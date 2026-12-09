@@ -29,6 +29,10 @@ import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema.ArraySchema;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
 import stroom.ai.impl.tools.sample.SampleTexts;
+import stroom.ai.impl.workspace.SessionWorkspace;
+import stroom.ai.impl.workspace.WorkspaceException;
+import stroom.ai.impl.workspace.WorkspacePath;
+import stroom.ai.impl.workspace.WorkspacePath.Area;
 import stroom.ai.shared.AiToolCategory;
 import stroom.config.common.UriFactory;
 import stroom.docref.DocRef;
@@ -42,7 +46,10 @@ import jakarta.inject.Inject;
 import jakarta.inject.Provider;
 
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -61,6 +68,7 @@ class UploadSampleTool extends AbstractBuiltInTool {
     static final String EFFECTIVE_TIME_ARG = "effective_time";
     static final String CONTEXT_ARG = "context";
     static final String PARTS_ARG = "parts";
+    static final String WORKSPACE_FILE_ARG = "workspace_file";
     static final String RAW_REFERENCE = "Raw Reference";
     /// A reference sample's default effective time.
     static final String ALWAYS_EFFECTIVE = "2000-01-01T00:00:00.000Z";
@@ -136,7 +144,8 @@ class UploadSampleTool extends AbstractBuiltInTool {
                              + "(test feeds for updates), never to a production feed whose processor filters would "
                              + "pick the data up. Sample files on the user's disk go with files=: a command per file "
                              + "for the user's terminal sends each from their disk, whole, not through you. sample= "
-                             + "is only for text the user pasted into the chat.")
+                             + "is only for text the user pasted into the chat; workspace_file= sends a file in "
+                             + "this session's workspace, read by the server.")
                 .parameters(ObjectSchema.builder()
                         .addStringProperty(FEED_ARG, "Feed name, e.g. one created with create_feed.")
                         .addStringProperty(SAMPLE_ARG, "The raw data to send, exactly as the source produces it. "
@@ -155,6 +164,10 @@ class UploadSampleTool extends AbstractBuiltInTool {
                                                                   + "sends the file from their disk to Stroom whole, "
                                                                   + "as them (signed in with their Stroom API key), "
                                                                   + "and prints its stream id."))
+                        .addStringProperty(WORKSPACE_FILE_ARG, "A file in this session's workspace to send in place "
+                                                               + "of sample, e.g. '/outputs/sample.log': read by "
+                                                               + "the server, so its text never passes through "
+                                                               + "you.")
                         .addProperty(HEADERS_ARG, ObjectSchema.builder()
                                 .description("Extra receipt headers, e.g. {'MyHost': 'ws01'}; readable in XSLT with "
                                              + "stroom:meta().")
@@ -217,8 +230,20 @@ class UploadSampleTool extends AbstractBuiltInTool {
         if (feed == null) {
             throw new ToolRefusal("Give feed");
         }
-        final String sample = rawArg(call, SAMPLE_ARG);
         final List<String> files = stringListArg(call, FILES_ARG);
+        final String workspaceFile = stringArg(call, WORKSPACE_FILE_ARG);
+        final String given = rawArg(call, SAMPLE_ARG);
+        if (workspaceFile != null && (!NullSafe.isEmptyString(given) || !files.isEmpty()
+                                      || argsMap(call).get(PARTS_ARG) != null)) {
+            throw new ToolRefusal("Give workspace_file alone, not with sample, files or parts: each is the sample "
+                                  + "in another way");
+        }
+        final String sample = workspaceFile == null
+                ? given
+                : workspaceText(context, workspaceFile);
+        final String sampleArg = workspaceFile == null
+                ? SAMPLE_ARG
+                : WORKSPACE_FILE_ARG;
         final Map<String, String> headers = headers(call);
         final String streamType = NullSafe.nonBlankStringElse(stringArg(call, STREAM_TYPE_ARG), "Raw Events");
         String effectiveTime = stringArg(call, EFFECTIVE_TIME_ARG);
@@ -245,10 +270,12 @@ class UploadSampleTool extends AbstractBuiltInTool {
             return commands(context, feed, files, streamType, fileHeaders);
         }
         if (NullSafe.isEmptyString(sample)) {
-            throw new ToolRefusal("Give files (the sample files' paths on the user's disk) or sample (only text the "
-                                  + "user pasted into the chat)");
+            throw new ToolRefusal(workspaceFile == null
+                    ? "Give files (the sample files' paths on the user's disk), sample (only text the user pasted "
+                      + "into the chat) or workspace_file (a file in this session's workspace)"
+                    : "workspace_file '" + workspaceFile + "' is empty: there is no sample in it to send");
         }
-        SampleTexts.checkSample(sample, SAMPLE_ARG);
+        SampleTexts.checkSample(sample, sampleArg);
         checkImportData(feed);
         // Before anything waits for them: a path no command can carry safely is refused.
         FeedUploads.checkPaths(files);
@@ -267,8 +294,12 @@ class UploadSampleTool extends AbstractBuiltInTool {
         }
         receipt.putAll(headers);
         final byte[] data = sample.getBytes(StandardCharsets.UTF_8);
-        final FeedUploads.Sent sent = feedUploads.send(feed, streamType, receipt, SAMPLE_ARG,
-                new ByteArrayInputStream(data), Math.max(sampleUploads.maxBytes(), data.length));
+        final FeedUploads.Sent sent = feedUploads.send(feed, streamType, receipt, workspaceFile == null
+                        ? SAMPLE_ARG
+                        : WorkspacePath.parse(workspaceFile).segments().getLast(),
+                new ByteArrayInputStream(data), workspaceFile == null
+                        ? Math.max(sampleUploads.maxBytes(), data.length)
+                        : sampleUploads.maxBytes());
         final Map<String, Object> result = new LinkedHashMap<>();
         result.put("feed", feed);
         if (sent.streamId() == null) {
@@ -281,6 +312,40 @@ class UploadSampleTool extends AbstractBuiltInTool {
         result.putAll(sent.toMap());
         result.put("hint", "One stream per sample file: upload the next file, or go on with the plan (next).");
         return plan.withNext(context, plan.buildOf(match).orElse(null), result);
+    }
+
+    // The text of a file in the session's workspace (decided by the user, 2026-12-10: a sample the agent has there,
+    // e.g. a chat's attachment or a file it wrote, is sent without its text passing through the model). Only the
+    // session's own workspace: WorkspacePath refuses '..' and anything outside its small character set, and its
+    // paths name the session's own files, never files on disk.
+    private String workspaceText(final ToolCallContext context, final String given) {
+        final SessionWorkspace workspace = context.workspace().orElseThrow(() -> new ToolRefusal(
+                "workspace_file reads a file in this session's workspace, which it has none of: give sample or "
+                + "files"));
+        final WorkspacePath path;
+        try {
+            path = WorkspacePath.parse(given);
+        } catch (final WorkspaceException e) {
+            throw new ToolRefusal("workspace_file '" + given + "' isn't a path in this session's workspace ("
+                                  + e.getMessage() + "): give a file's path, e.g. '/outputs/sample.log'");
+        }
+        if (!path.isFile() || (path.area() != Area.OUTPUTS && path.area() != Area.ATTACHMENTS)) {
+            throw new ToolRefusal("workspace_file is a file in /outputs/ or /attachments/ of this session's "
+                                  + "workspace, e.g. '/outputs/sample.log', not '" + given + "'");
+        }
+        try {
+            final long size = workspace.size(path);
+            if (size > sampleUploads.maxBytes()) {
+                throw new ToolRefusal("workspace_file '" + path + "' is " + size + " bytes, over the "
+                                      + sampleUploads.maxMb() + " MB a sample may be: send part of it");
+            }
+            return Files.readString(workspace.localFile(path), StandardCharsets.UTF_8);
+        } catch (final WorkspaceException e) {
+            throw new ToolRefusal("workspace_file '" + path + "' can't be read: " + e.getMessage());
+        } catch (final IOException | UncheckedIOException e) {
+            throw new ToolRefusal("workspace_file '" + path + "' can't be read as UTF-8 text: a sample sent from "
+                                  + "the workspace is text");
+        }
     }
 
     // Sample text with context data: one stream, a part (and its Context child) each.

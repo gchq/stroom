@@ -5826,13 +5826,21 @@ stored as the user, as Stroom's own Upload stores it, and must pass Stroom's rec
 
 Sends sample data into a build's feed as the real source's data is received. Only a build's feeds take samples
 (`BuildFeeds.buildFeed`), never a production feed whose filters would pick the data up; in a build on existing data,
-only a feed made for the user's own sample files. Two ways:
+only a feed made for the user's own sample files. Three ways:
 
 * **Text** (`sample`, only text the user pasted into the chat): checked as sample data, then sent at once through
   `FeedUploads.send`: Stroom's receipt checks for the feed as for data posted to the datafeed
   (`AttributeMapFilterFactory`: the feed's status or the data receipt policy, per `stroom.receive.receiptCheckMode`),
   then stored as the data browser's Upload stores it (`DataService.upload`). The receipt id is read back from the
   stream's receipt headers.
+* **A workspace file** (`workspace_file`, a file in `/outputs/` or `/attachments/` of the session's workspace, in a
+  chat or over `/mcp`; decided by the user 2026-12-10): read by the server, so its text never passes through the
+  model, then sent as `sample` is, with its checks (`SampleTexts.checkSample` as `workspace_file`, the refusal for a
+  feed whose samples are files), named by its file name and refused past `maxUploadMb` (text given as `sample` has
+  no such limit). Only the session's own workspace: `WorkspacePath.parse` refuses `..`, a backslash, a percent sign
+  and anything outside its small character set, and its paths name rows of the session's workspace, never files on
+  disk; another area (`/memories/`, `/documents/`, `/tabs/`) or a folder is refused. Seen 2026-12-10 with a local
+  model: in a chat only `$workspace:` expansion could send such a file, and only as `sample`.
 * **Files** (`files`, paths on the user's disk, any size): nothing is sent now. Each file gets a curl command (bash and
   PowerShell) for the user's terminal that posts it whole to `/mcp/upload/<id>?file=<name>` as the user, with their
   API key from `$STROOM_API_KEY` (never in the chat or the command). What is waiting is held in the database
@@ -5854,7 +5862,7 @@ file's 985 records).
   part per pair, each with its `Context` child. A file on the user's disk with context data is such a zip, sent with
   `files`. The reply has `parts` and `context: true`, and points to `fetch_events childType='Context'` and
   `propose_context_lookup`.
-* **Arguments**: `feed` (required), `sample` or `files`, `context`, `parts`, `headers` (extra receipt headers,
+* **Arguments**: `feed` (required), `sample`, `workspace_file` or `files`, `context`, `parts`, `headers` (extra receipt headers,
   readable with `stroom:meta()`), `stream_type` (Raw Events, or Raw Reference), `effective_time` (reference data; default
   `2000-01-01T00:00:00.000Z`, so it covers sample events uploaded before it; seen: without one a reference upload took
   effect after the events, whose lookups then found nothing).
@@ -5862,7 +5870,9 @@ file's 985 records).
   hint when the stream isn't visible yet (it is looked for once, not polled). Files: `feed`, `expires_in_minutes`,
   `max_mb`, `commands` (per file `file`, `bash`, `powershell`), and a hint (run each exactly as given; on Windows
   `--ssl-no-revoke` for `CRYPT_E_NO_REVOCATION_CHECK`, never `--insecure`).
-* **Refuses**: no `feed`; neither `sample` nor `files`; no Import Data (checked first); a sample that isn't sample
+* **Refuses**: no `feed`; none of `sample`, `workspace_file` and `files`; `workspace_file` with any of the others or
+  `parts`, in a session with no workspace, outside `/outputs/` and `/attachments/`, not a valid workspace path (`..`
+  among them), missing, empty, over `maxUploadMb` or not UTF-8 text; no Import Data (checked first); a sample that isn't sample
   data; a path no command can carry safely (`FeedUploads.checkPaths`); a feed not in a build, or not one for samples;
   text for a feed whose samples are files (seen: the terminal command failed and the agent uploaded two records of
   each file as text); `files` while the MCP endpoint is off or the user lacks Use MCP Tools (the user then uploads in

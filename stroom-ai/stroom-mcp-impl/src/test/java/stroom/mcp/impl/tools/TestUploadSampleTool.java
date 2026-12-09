@@ -19,7 +19,15 @@ package stroom.mcp.impl.tools;
 import stroom.ai.impl.AiConfig;
 import stroom.ai.impl.McpEndpointConfig;
 import stroom.ai.impl.tools.StroomLinks;
+import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolCaller;
 import stroom.ai.impl.tools.ToolResult;
+import stroom.ai.impl.tools.ToolSession;
+import stroom.ai.impl.tools.UserQuestions;
+import stroom.ai.impl.workspace.ChatWorkspace;
+import stroom.ai.impl.workspace.SessionWorkspace;
+import stroom.ai.impl.workspace.WorkspaceException;
+import stroom.ai.impl.workspace.WorkspacePath;
 import stroom.config.common.UriFactory;
 import stroom.docref.DocRef;
 import stroom.feed.shared.FeedDoc;
@@ -28,6 +36,7 @@ import stroom.util.shared.UserRef;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 
@@ -35,6 +44,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -43,6 +54,7 @@ import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -56,6 +68,8 @@ class TestUploadSampleTool {
     private final AiConfig aiConfig = Mockito.mock(AiConfig.class);
     private final UriFactory uriFactory = Mockito.mock(UriFactory.class);
     private final List<byte[]> sent = new ArrayList<>();
+    @TempDir
+    private Path tempDir;
     private SampleUploads sampleUploads;
     private UploadSampleTool tool;
 
@@ -237,9 +251,87 @@ class TestUploadSampleTool {
         assertThat(call("{\"feed\": \"FEED\", \"sample\": \"c:\\\\Users\\\\x\\\\001_1.json\"}").text())
                 .contains("read the file and pass its text");
         assertThat(call("{\"feed\": \"FEED\"}").text()).isEqualTo("Give files (the sample files' paths on the "
-                                                                  + "user's disk) or sample (only text the user "
-                                                                  + "pasted into the chat)");
+                                                                  + "user's disk), sample (only text the user "
+                                                                  + "pasted into the chat) or workspace_file (a file "
+                                                                  + "in this session's workspace)");
         assertThat(sent).isEmpty();
+    }
+
+    @Test
+    void aFileInTheSessionsWorkspaceIsSentReadByTheServer() throws IOException {
+        // Decided by the user (2026-12-10): a sample the agent has in its workspace is sent without its text
+        // passing through the model, over /mcp as in a chat.
+        feeds.buildFeed("acme", "ACME-EVENTS");
+        final ChatWorkspace chats = workspaceHolding("/outputs/acme/sample.log", "a=1 b=2\na=3 b=4\n");
+
+        final Map<String, Object> result = json(call("{\"feed\": \"ACME-EVENTS\", \"workspace_file\": "
+                                                     + "\"/outputs/acme/sample.log\"}", chats));
+
+        assertThat(result).containsEntry("stream_id", 77).containsEntry("bytes", 16);
+        assertThat(new String(sent.getFirst(), StandardCharsets.UTF_8)).isEqualTo("a=1 b=2\na=3 b=4\n");
+        final ArgumentCaptor<String> name = ArgumentCaptor.forClass(String.class);
+        final ArgumentCaptor<Long> limit = ArgumentCaptor.forClass(Long.class);
+        Mockito.verify(feedUploads).send(eq("ACME-EVENTS"), eq("Raw Events"), anyMap(), name.capture(),
+                any(InputStream.class), limit.capture());
+        assertThat(name.getValue()).isEqualTo("sample.log");
+        assertThat(limit.getValue()).isEqualTo(sampleUploads.maxBytes());
+    }
+
+    @Test
+    void aWorkspaceFileHasTheSampleTextsChecks() throws IOException {
+        feeds.buildFeed("acme", "FEED");
+        final ChatWorkspace chats = workspaceHolding("/outputs/escaped.log", "a=1 b=2\\na=3 b=4\\na=5 b=6");
+
+        assertThat(call("{\"feed\": \"FEED\", \"workspace_file\": \"/outputs/escaped.log\"}", chats).text())
+                .contains("workspace_file looks escaped twice");
+        Mockito.doReturn(sampleUploads.maxBytes() + 1).when(chats).size(eq(1), any());
+        assertThat(call("{\"feed\": \"FEED\", \"workspace_file\": \"/outputs/escaped.log\"}", chats).text())
+                .contains("over the " + sampleUploads.maxMb() + " MB a sample may be");
+        assertThat(sent).isEmpty();
+    }
+
+    @Test
+    void aWorkspaceFileIsRefusedForAFeedWhoseSamplesAreTheUsersFiles() throws IOException {
+        feeds.buildFeed("fortios", "FORTIOS-FIREWALL-V1.0");
+        json(call("{\"feed\": \"FORTIOS-FIREWALL-V1.0\", \"files\": [\"001_1.json\"]}"));
+        final ChatWorkspace chats = workspaceHolding("/outputs/a.json", "[{\"a\": 1}]");
+
+        assertThat(call("{\"feed\": \"FORTIOS-FIREWALL-V1.0\", \"workspace_file\": \"/outputs/a.json\"}",
+                chats).text()).contains("samples are files on the user's disk");
+        assertThat(sent).isEmpty();
+    }
+
+    @Test
+    void aWorkspaceFileOutsideTheSessionsWorkspaceIsRefused() throws IOException {
+        feeds.buildFeed("acme", "FEED");
+        final ChatWorkspace chats = workspaceHolding("/outputs/a.log", "a=1\n");
+
+        assertThat(call("{\"feed\": \"FEED\", \"workspace_file\": \"/outputs/../../etc/passwd\"}", chats).text())
+                .startsWith("workspace_file '/outputs/../../etc/passwd' isn't a path in this session's workspace");
+        assertThat(call("{\"feed\": \"FEED\", \"workspace_file\": \"/memories/notes.md\"}", chats).text())
+                .startsWith("workspace_file is a file in /outputs/ or /attachments/");
+        assertThat(call("{\"feed\": \"FEED\", \"workspace_file\": \"/outputs\"}", chats).text())
+                .startsWith("workspace_file is a file in /outputs/ or /attachments/");
+        assertThat(call("{\"feed\": \"FEED\", \"workspace_file\": \"/outputs/a.log\", \"sample\": \"a=1\"}",
+                chats).text()).startsWith("Give workspace_file alone");
+        assertThat(call("{\"feed\": \"FEED\", \"workspace_file\": \"/outputs/a.log\"}").text())
+                .as("a session with no workspace").startsWith("workspace_file reads a file in this session's "
+                                                              + "workspace, which it has none of");
+        Mockito.verify(chats, Mockito.never()).localFile(anyInt(), Mockito.argThat(path ->
+                !"/outputs/a.log".equals(path.path())));
+        assertThat(sent).isEmpty();
+    }
+
+    // A workspace holding one file, its other paths missing.
+    private ChatWorkspace workspaceHolding(final String path, final String text) throws IOException {
+        final Path file = Files.createTempFile(tempDir, "sample", ".txt");
+        Files.writeString(file, text, StandardCharsets.UTF_8);
+        final ChatWorkspace chats = Mockito.mock(ChatWorkspace.class);
+        Mockito.when(chats.size(eq(1), any())).thenThrow(new WorkspaceException("No such file"));
+        Mockito.when(chats.localFile(eq(1), any())).thenThrow(new WorkspaceException("No such file"));
+        Mockito.doReturn(Files.size(file)).when(chats).size(1, WorkspacePath.parse(path));
+        Mockito.doReturn(file).when(chats).localFile(1, WorkspacePath.parse(path));
+        return chats;
     }
 
     @Test
@@ -293,6 +385,16 @@ class TestUploadSampleTool {
 
     private ToolResult call(final String arguments) {
         return tool.execute(BuildToolCalls.call(UploadSampleTool.NAME, arguments), BuildToolCalls.context());
+    }
+
+    // A call over /mcp in a session with a workspace.
+    private ToolResult call(final String arguments, final ChatWorkspace chats) {
+        return tool.execute(BuildToolCalls.call(UploadSampleTool.NAME, arguments),
+                ToolCallContext.builder(new ToolSession(ToolSession.Kind.MCP, "mcp-session-1",
+                                new ToolCaller(ToolCaller.Kind.EXTERNAL_CLIENT, "A test client")))
+                        .userQuestions(UserQuestions.NONE)
+                        .workspace(new SessionWorkspace(chats, 1))
+                        .build());
     }
 
     private static Map<String, Object> json(final ToolResult result) {
