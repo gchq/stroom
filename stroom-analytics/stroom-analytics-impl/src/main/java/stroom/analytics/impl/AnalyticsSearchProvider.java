@@ -105,7 +105,7 @@ public class AnalyticsSearchProvider implements SearchProvider, IsSpecialExplore
                 modifiedSearchRequest.getDateTimeSettings(),
                 modifiedSearchRequest.getKey(),
                 coprocessorSettingsList,
-                query.getParams(),
+                query,
                 dataStoreSettings);
 
         // Create an asynchronous search task.

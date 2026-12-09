@@ -64,4 +64,10 @@ class Lead extends AbstractWindowShiftFunction {
     public Lead(final ExpressionContext expressionContext, final String name) {
         super(expressionContext, name, true);
     }
+
+    // The same type as what it is given.
+    @Override
+    Type resultType() {
+        return StaticTypes.of(params[0]);
+    }
 }

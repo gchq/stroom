@@ -122,6 +122,20 @@ class Case extends AbstractManyChildFunction {
         }
     }
 
+    // The one type of the results and of what is given otherwise.
+    @Override
+    Type resultType() {
+        if (params.length < 4) {
+            return null;
+        }
+        final Param[] results = new Param[params.length / 2];
+        for (int i = 2, j = 0; i < params.length; i += 2, j++) {
+            results[j] = params[i];
+        }
+        results[results.length - 1] = params[params.length - 1];
+        return OneType.staticType(results);
+    }
+
     @Override
     public Generator createGenerator() {
         if (gen != null) {

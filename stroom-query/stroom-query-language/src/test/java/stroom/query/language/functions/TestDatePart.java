@@ -16,7 +16,10 @@
 
 package stroom.query.language.functions;
 
+import stroom.query.api.token.TokenException;
+
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.ThrowingSupplier;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -104,11 +107,24 @@ class TestDatePart {
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
             "getYear(${field})|Text is not a date. Cast it, as in toDateTime(x)",
-            "getYear(power(10, 300))|A double is not a date",
+            "getYear(power(10, 300))|getYear() takes a date or a datetime, but is given a double. Make a number a "
+            + "datetime with its unit, as in fromEpoch(x, 'ms')",
             "datePart(2024-01-01T00:00:00Z, ${field})|Unknown part of a date 'soon'. Use one of year, quarter",
             "getYear(2024-01-01T00:00:00Z, ${field})|Unknown time zone 'soon'"})
-    void errors(final String expression, final String message) throws ParseException {
-        final Val val = eval(expression, ValString.create("soon"));
+    void errors(final String expression, final String message) {
+        assertRefusedOrError(() -> eval(expression, ValString.create("soon")), message);
+    }
+
+    // A mistake that can be seen when the expression is compiled is refused then, and one that can't is an error for
+    // the row, with the same message.
+    private static void assertRefusedOrError(final ThrowingSupplier<Val> eval, final String message) {
+        final Val val;
+        try {
+            val = eval.get();
+        } catch (final Throwable e) {
+            assertThat(e).isInstanceOf(TokenException.class).hasMessageContaining(message);
+            return;
+        }
         assertThat(val.type()).as(val.toString()).isEqualTo(Type.ERR);
         assertThat(val.toString()).contains(message);
     }

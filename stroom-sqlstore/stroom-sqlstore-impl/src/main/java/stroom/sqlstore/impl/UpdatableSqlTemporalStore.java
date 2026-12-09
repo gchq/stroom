@@ -656,7 +656,7 @@ public class UpdatableSqlTemporalStore implements UpdatableTemporalStore {
                 modifiedSearchRequest.getDateTimeSettings(),
                 modifiedSearchRequest.getKey(),
                 coprocessorSettingsList,
-                query.getParams(),
+                query,
                 dataStoreSettings);
 
         final ResultStore resultStore = resultStoreFactory.create(

@@ -45,6 +45,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 class TestDashboardContentProvider {
 
@@ -105,6 +106,37 @@ class TestDashboardContentProvider {
         assertThat(contents.get(1).fields()).extracting(QueryField::getFldType)
                 .containsExactly(FieldType.DATE, FieldType.TEXT);
         assertThat(contents.get(2).fields()).extracting(QueryField::getFldName).containsExactly("Time", "Count");
+    }
+
+    /// The columns of a table are given with the data source of the table's query, so that they are compiled with
+    /// the types of its fields, and a table with no query gives them with none.
+    @Test
+    void testTableColumnsHaveTheDataSourceOfTheQuery() {
+        final List<SavedQueryContent> contents = contents(DashboardConfig.builder()
+                .components(List.of(
+                        ComponentConfig.builder()
+                                .type("query")
+                                .id("q1")
+                                .settings(QueryComponentSettings.builder().dataSource(INDEX).build())
+                                .build(),
+                        ComponentConfig.builder()
+                                .type("table")
+                                .id("t1")
+                                .settings(TableComponentSettings.builder().queryId("q1").columns(List.of(COUNT))
+                                        .build())
+                                .build(),
+                        ComponentConfig.builder()
+                                .type("table")
+                                .id("t2")
+                                .settings(TableComponentSettings.builder().queryId("missing").columns(List.of(COUNT))
+                                        .build())
+                                .build()))
+                .build());
+        assertThat(contents).filteredOn(content -> content.kind() == Kind.EXPRESSION)
+                .extracting(SavedQueryContent::part, SavedQueryContent::dataSource)
+                .containsExactly(
+                        tuple("Pane 't1', column 'Count'", INDEX),
+                        tuple("Pane 't2', column 'Count'", null));
     }
 
     /// An embedded query gives its query and time range, unless it refers to a query document, which is checked on

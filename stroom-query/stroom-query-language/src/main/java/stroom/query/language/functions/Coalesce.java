@@ -68,6 +68,12 @@ class Coalesce extends AbstractManyChildFunction {
         return new Gen(childGenerators, oneType);
     }
 
+    // The one type of what it is given, or for a column the type of the column.
+    @Override
+    Type resultType() {
+        return OneType.staticType(params);
+    }
+
     private static final class Gen extends AbstractManyChildGenerator {
 
         private final OneType oneType;

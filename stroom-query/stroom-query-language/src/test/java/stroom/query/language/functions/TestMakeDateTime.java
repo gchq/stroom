@@ -19,6 +19,7 @@ package stroom.query.language.functions;
 import stroom.query.api.token.TokenException;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.ThrowingSupplier;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -78,14 +79,15 @@ class TestMakeDateTime {
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
             "makeDateTime(2024, 7, 1, param('p'))|BST|Unknown time zone 'BST'",
-            "makeDateTime(2024, 7, param('p'))|UTC|'makeDateTime' needs a year, month and day before the time zone",
+            // A query parameter is text, so is refused as the day.
+            "makeDateTime(2024, 7, param('p'))|UTC|makeDateTime() takes a long as its 3rd argument, but is given a "
+            + "string",
             "makeDateTime(2024, 7, 1, param('p'))|9|The hour is text, not a whole number. Cast it, as in toLong(x)"})
     void queryParametersThatCantBeUsed(final String expression,
                                        final String param,
                                        final String message) throws ParseException {
-        assertThat(DateFunctionTestUtil.eval(
-                DateFunctionTestUtil.LONDON, expression, Map.of("p", param), ValNull.INSTANCE).toString())
-                .contains(message);
+        assertRefusedOrError(() -> DateFunctionTestUtil.eval(
+                DateFunctionTestUtil.LONDON, expression, Map.of("p", param), ValNull.INSTANCE), message);
     }
 
     // Blank text is text, which is not a number, a duration or a name of a unit.
@@ -141,5 +143,19 @@ class TestMakeDateTime {
 
     private static Val eval(final String expression) throws ParseException {
         return eval(expression, ValNull.INSTANCE);
+    }
+
+    // A mistake that can be seen when the expression is compiled is refused then, and one that can't is an error for
+    // the row, with the same message.
+    private static void assertRefusedOrError(final ThrowingSupplier<Val> eval, final String message) {
+        final Val val;
+        try {
+            val = eval.get();
+        } catch (final Throwable e) {
+            assertThat(e).isInstanceOf(TokenException.class).hasMessageContaining(message);
+            return;
+        }
+        assertThat(val.type()).as(val.toString()).isEqualTo(Type.ERR);
+        assertThat(val.toString()).contains(message);
     }
 }

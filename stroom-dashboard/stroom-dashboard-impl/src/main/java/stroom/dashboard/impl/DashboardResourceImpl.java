@@ -23,6 +23,7 @@ import stroom.dashboard.shared.DashboardResource;
 import stroom.dashboard.shared.DashboardSearchRequest;
 import stroom.dashboard.shared.DashboardSearchResponse;
 import stroom.dashboard.shared.DownloadSearchResultsRequest;
+import stroom.dashboard.shared.ValidateExpressionRequest;
 import stroom.dashboard.shared.ValidateExpressionResult;
 import stroom.docref.DocRef;
 import stroom.event.logging.rs.api.AutoLogged;
@@ -31,6 +32,7 @@ import stroom.node.api.NodeService;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.shared.EntityServiceException;
+import stroom.util.shared.NullSafe;
 import stroom.util.shared.ResourceGeneration;
 import stroom.util.shared.ResourcePaths;
 
@@ -77,6 +79,14 @@ class DashboardResourceImpl implements DashboardResource {
     @AutoLogged(OperationType.UNLOGGED)
     public ValidateExpressionResult validateExpression(final String expressionString) {
         return dashboardServiceProvider.get().validateExpression(expressionString);
+    }
+
+    @Override
+    @AutoLogged(OperationType.UNLOGGED)
+    public ValidateExpressionResult validateExpressionOfDataSource(final ValidateExpressionRequest request) {
+        return dashboardServiceProvider.get().validateExpression(
+                NullSafe.get(request, ValidateExpressionRequest::getExpression),
+                NullSafe.get(request, ValidateExpressionRequest::getDataSourceRef));
     }
 
     @Override

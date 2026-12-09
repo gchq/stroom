@@ -62,15 +62,18 @@ class Add extends NumericFunction {
         calculator = Calc.create(expressionContext);
     }
 
+    // Text and other values are refused together even when the type of another value isn't known, which the check of
+    // NumericFunction leaves to the query.
     @Override
     public void setParams(final Param[] params) throws ParseException {
         super.setParams(params);
         boolean text = false;
         boolean other = false;
         for (final Param param : params) {
-            if (param instanceof final Val val && val.type().isValue()) {
-                text |= val instanceof ValString;
-                other |= !(val instanceof ValString);
+            final Type type = StaticTypes.valueOf(param);
+            if (type != null) {
+                text |= type == Type.STRING;
+                other |= type != Type.STRING;
             }
         }
         if (text && other) {

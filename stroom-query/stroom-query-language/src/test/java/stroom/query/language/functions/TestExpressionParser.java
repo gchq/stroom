@@ -2058,7 +2058,6 @@ class TestExpressionParser extends AbstractExpressionParserTest {
     @TestFactory
     Stream<DynamicTest> testBracketedComparisons() {
         return Stream.of(
-                        TestCase.of("2=(2=true())", ValBoolean.FALSE),
                         TestCase.of("(2=2)=true()", ValBoolean.TRUE),
                         TestCase.of("(3<5)=true()", ValBoolean.TRUE),
                         TestCase.of("(5>3)=(2<4)", ValBoolean.TRUE),
@@ -2164,20 +2163,25 @@ class TestExpressionParser extends AbstractExpressionParserTest {
                         .isEqualTo("ERR: Expected a number but got '" + "x".repeat(100) + "...'"));
     }
 
+    // A boolean isn't a number, and text is joined only to text, so each is refused when compiled.
     @ParameterizedTest
-    @ValueSource(strings = {
-            "true()*2",
-            "true()-1",
-            "true()+1",
-            "1+true()",
-            "true()+true()",
-            "add(1,2,true())",
-            "true()+null()",
-            // The boolean is added to the number before the text is joined.
-            "1+true()+'a'"})
-    void testBooleanInArithmetic(final String expression) {
-        compute(expression, out ->
-                assertThat(out.toString()).isEqualTo("ERR: Expected a number but got 'true'"));
+    @CsvSource(delimiter = '|', value = {
+            "true()*2|'*' takes a number, a duration or a period as its 1st argument, but is given a boolean",
+            "true()-1|but is given a boolean",
+            "true()+1|but is given a boolean",
+            "1+true()|but is given a boolean",
+            "true()+true()|but is given a boolean",
+            "add(1,2,true())|add() takes a number, a string, a date, a datetime, a duration or a period as its 3rd "
+            + "argument, but is given a boolean",
+            "true()+null()|but is given a boolean",
+            "null()+true()|but is given a boolean",
+            "1+true()+'a'|but is given a boolean",
+            "true()+'a'|but is given a boolean",
+            "'a'+1|'+' joins text only to text",
+            "2=(2=true())|Can't compare a long and a boolean"})
+    void testBooleanInArithmetic(final String expression, final String message) {
+        assertThatThrownBy(() -> compute(expression, out -> {
+        })).hasStackTraceContaining(message);
     }
 
     @Test
@@ -2190,11 +2194,6 @@ class TestExpressionParser extends AbstractExpressionParserTest {
     @TestFactory
     Stream<DynamicTest> testAddValuesOtherThanPlainNumbers() {
         return Stream.of(
-                        // Text is only joined to text.
-                        TestCase.of("true()+'a'", ValErr.create("'+' joins text only to text. Use concat(), which joins values of any type, or cast the text, as in toLong(x)")),
-                        TestCase.of("'a'+true()", ValErr.create("'+' joins text only to text. Use concat(), which joins values of any type, or cast the text, as in toLong(x)")),
-                        // As for the other operators, the first value that can't be added gives the result.
-                        TestCase.of("null()+true()", ValNull.INSTANCE),
                         // Booleans can be counted by making them numbers.
                         TestCase.of("sum(if(true(),1,0),if(false(),1,0),toInteger(true()))", ValLong.create(2)),
                         // Dates and durations are numbers.

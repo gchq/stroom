@@ -104,10 +104,16 @@ public class DashboardContentProvider implements SavedQueryContentProvider {
             }
             case final TableComponentSettings table -> {
                 final List<Column> columns = NullSafe.list(table.getColumns());
+                // The columns are compiled with the types of the fields of the data source of the table's query.
+                final DocRef dataSource = NullSafe.get(componentsById.get(table.getQueryId()),
+                        ComponentConfig::getSettings,
+                        settings -> settings instanceof final QueryComponentSettings query
+                                ? query.getDataSource()
+                                : null);
                 for (final Column column : columns) {
                     if (column != null && !NullSafe.isBlankString(column.getExpression())) {
                         consumer.accept(SavedQueryContent.expression(docRef,
-                                pane + ", column '" + column.getName() + "'", column.getExpression()));
+                                pane + ", column '" + column.getName() + "'", column.getExpression(), dataSource));
                     }
                 }
                 SavedQueryContent.formattingRules(docRef, pane, table.getConditionalFormattingRules(), columns,

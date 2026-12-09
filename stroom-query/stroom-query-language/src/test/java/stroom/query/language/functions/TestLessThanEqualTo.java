@@ -74,9 +74,6 @@ class TestLessThanEqualTo extends AbstractEqualityFunctionTest<LessThanOrEqualTo
                 Values.of(1.1F, 1.1D, true),
                 Values.of(1.1F, null, false),
 
-                Values.of(true, false, false),
-                Values.of(true, true, true),
-                Values.of(true, null, false),
 
                 Values.of(TOMORROW, TODAY, false),
                 Values.of(TODAY, TODAY, true),

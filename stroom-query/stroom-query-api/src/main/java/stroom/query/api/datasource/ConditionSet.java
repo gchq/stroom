@@ -458,6 +458,9 @@ public enum ConditionSet {
             case DAY: {
                 return ConditionSet.DEFAULT_DATE;
             }
+            case ANY: {
+                return ConditionSet.DEFAULT_TEXT;
+            }
             case DENSE_VECTOR: {
                 return ConditionSet.DEFAULT_DENSE_VECTOR;
             }
@@ -508,6 +511,9 @@ public enum ConditionSet {
             }
             case DAY: {
                 return ConditionSet.SOLR_DATE;
+            }
+            case ANY: {
+                return ConditionSet.SOLR_TEXT;
             }
             case DOC_REF: {
                 return ConditionSet.DOC_REF_ALL;

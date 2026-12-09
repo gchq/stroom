@@ -70,6 +70,15 @@ class Average extends AbstractManyChildFunction implements AggregateFunction {
         super.addValueReferences(valueReferenceIndex);
     }
 
+    // The average of whole numbers is a double, and of anything else the same type.
+    @Override
+    Type resultType() {
+        final Type type = StaticTypes.of(params[0]);
+        return type == Type.LONG
+                ? Type.DOUBLE
+                : type;
+    }
+
     @Override
     public Generator createGenerator() {
         // If we only have a single param then we are operating in aggregate

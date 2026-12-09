@@ -91,6 +91,14 @@ class If extends AbstractManyChildFunction {
         }
     }
 
+    // The one type of what it gives.
+    @Override
+    Type resultType() {
+        return params.length == 3
+                ? OneType.staticType(params[1], params[2])
+                : null;
+    }
+
     @Override
     public Generator createGenerator() {
         if (gen != null) {

@@ -97,26 +97,12 @@ class TestEquals extends AbstractEqualityFunctionTest<Equals> {
                 Values.of("1", "2", false),
                 Values.of("1", null, false),
 
-                Values.of(true, "true", true),
-                Values.of(true, 1, true),
-                Values.of(true, 1L, true),
-                Values.of(true, 1F, true),
-                Values.of(true, 1.0F, true),
-                Values.of(true, 1D, true),
-                Values.of(true, 1.0D, true),
                 Values.of(true, null, false),
 
-                Values.of(false, "false", true),
-                Values.of(false, 0, true),
-                Values.of(false, 0L, true),
-                Values.of(false, 0F, true),
-                Values.of(false, 0.0F, true),
-                Values.of(false, 0.0D, true),
                 Values.of(false, null, false),
 
                 Values.of(Duration.ofSeconds(2), Duration.ofSeconds(1), false),
                 Values.of(Duration.ofSeconds(1), Duration.ofSeconds(1), true),
-                Values.of(Duration.ofSeconds(1), 1_000, true),
 
                 Values.of(null, null, true)
         );

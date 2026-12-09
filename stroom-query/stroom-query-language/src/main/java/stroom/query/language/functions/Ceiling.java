@@ -132,6 +132,12 @@ class Ceiling extends AbstractRoundingFunction {
         return new DecimalPlaceCeiling(decimalPlaces.intValue());
     }
 
+    // The same type as what it is given.
+    @Override
+    Type resultType() {
+        return StaticTypes.of(params[0]);
+    }
+
     private static class NumericCeiling implements RoundCalculator {
 
         @Override

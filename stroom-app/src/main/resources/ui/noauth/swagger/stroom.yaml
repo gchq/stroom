@@ -2208,6 +2208,27 @@ paths:
       summary: Validate an expression
       tags:
       - Dashboards
+  /dashboard/v1/validateExpressionOfDataSource:
+    post:
+      operationId: validateDashboardExpressionOfDataSource
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ValidateExpressionRequest"
+        description: request
+        required: true
+      responses:
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidateExpressionResult"
+          description: default response
+      summary: Validate an expression against the types of the fields of its data
+        source
+      tags:
+      - Dashboards
   /dashboard/v1/{uuid}:
     get:
       operationId: fetchDashboard
@@ -14511,6 +14532,7 @@ components:
           - DURATION
           - DECIMAL
           - DAY
+          - ANY
         fldName:
           type: string
         fldType:
@@ -14533,6 +14555,7 @@ components:
           - DURATION
           - DECIMAL
           - DAY
+          - ANY
         indexed:
           type: boolean
         mappingParameters:
@@ -17180,6 +17203,7 @@ components:
           - DURATION
           - DECIMAL
           - DAY
+          - ANY
         indexed:
           type: boolean
         stored:
@@ -17937,6 +17961,7 @@ components:
           - DURATION
           - DECIMAL
           - DAY
+          - ANY
         indexed:
           type: boolean
         stored:
@@ -19841,6 +19866,7 @@ components:
           - DURATION
           - DECIMAL
           - DAY
+          - ANY
         name:
           type: string
         queryOptionSet:
@@ -22153,6 +22179,7 @@ components:
           - DURATION
           - DECIMAL
           - DAY
+          - ANY
         indexed:
           type: boolean
         multiValued:

@@ -46,6 +46,13 @@ public class Expression implements Function {
     }
 
     @Override
+    public Type staticType() {
+        return function == null
+                ? null
+                : function.staticType();
+    }
+
+    @Override
     public void setStaticMappedValues(final Map<String, String> staticMappedValues) {
         if (function != null) {
             function.setStaticMappedValues(staticMappedValues);

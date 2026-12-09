@@ -49,10 +49,40 @@ class Sum extends AbstractAggregateFunction {
 
     static final String NAME = "sum";
 
+    private final Calc calc;
+
     public Sum(final ExpressionContext expressionContext, final String name) {
-        super(name, new Calc(expressionContext));
+        this(name, new Calc(expressionContext));
     }
 
+    private Sum(final String name, final Calc calc) {
+        super(name, calc);
+        this.calc = calc;
+    }
+
+    // What its values add up to, worked out for a value of each type, as for '+'. A sum of
+    // one value is of the values of a column, so has their type. Any type if the type of a value isn't known, or if
+    // the values can't be added, which is an error for the row.
+    @Override
+    Type resultType() {
+        Val result = null;
+        for (final Param param : params) {
+            final Val sample = StaticTypes.sample(StaticTypes.of(param));
+            if (sample == null) {
+                return null;
+            }
+            try {
+                result = result == null
+                        ? sample
+                        : calc.calc(result, sample);
+            } catch (final RuntimeException e) {
+                return null;
+            }
+        }
+        return result == null || result.type().isError()
+                ? null
+                : StaticTypes.of(result);
+    }
 
     // --------------------------------------------------------------------------------
 

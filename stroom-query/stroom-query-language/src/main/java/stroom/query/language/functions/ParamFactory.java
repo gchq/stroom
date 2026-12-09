@@ -38,6 +38,6 @@ public class ParamFactory {
             return expression;
         }
         final int pos = fieldIndex.create(name);
-        return new Ref(name, pos);
+        return new Ref(name, pos, fieldIndex.getType(name));
     }
 }

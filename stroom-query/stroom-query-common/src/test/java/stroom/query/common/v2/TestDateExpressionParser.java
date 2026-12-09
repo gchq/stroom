@@ -75,7 +75,7 @@ class TestDateExpressionParser {
             "day() + 5000|Can't add",
             "'2024-07-01T00:00:00Z'|Text is not a date and time. Write one without quotes",
             "1w|A period is not a date and time. Add it to one, as in day() - 1w",
-            "count() + day()|can't have an aggregate"})
+            "max(day()) + 1d|can't have an aggregate"})
     void theErrorSaysWhatIsWrong(final String text, final String message) {
         assertThatThrownBy(() -> DateExpressionParser.parse(text, nowEpochMilli))
                 .isInstanceOf(DateTimeException.class)

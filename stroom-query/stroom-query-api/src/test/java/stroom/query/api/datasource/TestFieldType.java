@@ -58,6 +58,7 @@ class TestFieldType {
         assertThat(FieldType.fromTypeName("Duration")).isEqualTo(FieldType.DURATION);
         assertThat(FieldType.fromTypeName("Decimal")).isEqualTo(FieldType.DECIMAL);
         assertThat(FieldType.fromTypeName("Day")).isEqualTo(FieldType.DAY);
+        assertThat(FieldType.fromTypeName("Any")).isEqualTo(FieldType.ANY);
         assertThat(FieldType.fromTypeName("Nothing")).isNull();
     }
 

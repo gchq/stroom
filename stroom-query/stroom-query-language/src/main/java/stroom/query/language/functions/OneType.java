@@ -25,14 +25,15 @@ import java.util.function.Supplier;
 /// gives, with the widening of arithmetic: a long widens to a decimal and either to a double, and a date to a datetime
 /// at midnight in the time zone of the query. Null can be any type.
 ///
-/// Until the types of fields and functions are known when a query is compiled, the type is that of the values that
-/// are constants, which must be of one type, and a value of a row that doesn't fit it is an error for the row.
+/// The type is worked out when the expression is compiled from the types of the values that are known then, which
+/// must be of one type, and a value of a row that doesn't fit it, which can only come from a field or function of
+/// type `any`, is an error for the row.
 final class OneType {
 
     /// What the help of a function says of the one type of the values it gives.
     static final String HELP = "The values are of one type, with the widening of arithmetic: a long widens to a "
                                + "decimal or a double, a decimal to a double, and a date to a datetime at midnight "
-                               + "in the time zone of the query. Null can be any type. Constants of other types, "
+                               + "in the time zone of the query. Null can be any type. Values of other types, "
                                + "such as if(x, 1, 'none'), are refused, and a value of a row that doesn't fit the "
                                + "others is an error for the row.";
 
@@ -46,27 +47,52 @@ final class OneType {
         this.zone = zone;
     }
 
-    /// Finds the one type of the values that are constants.
+    /// Finds the one type of the values whose types are known when the expression is compiled.
     ///
     /// @param function The name of the function, for an error.
-    /// @param params   The values that the function gives, of which those that are values are looked at.
+    /// @param params   The values that the function gives, of which those whose types are known are looked at.
     /// @param zone     Gets the time zone that a date widens to a datetime in.
-    /// @return The one type, which knows no type if no value is a constant.
-    /// @throws ParseException If the constants are not of one type.
+    /// @return The one type, which knows no type if no value's type is known.
+    /// @throws ParseException If the values are not of one type.
     static OneType of(final String function, final Param[] params, final Supplier<ZoneId> zone)
             throws ParseException {
         Type type = null;
         for (final Param param : params) {
-            if (param instanceof final Val val && val.type().isValue()) {
-                final Type constantType = val.type();
-                final Type joined = join(type, constantType);
+            final Type paramType = StaticTypes.valueOf(param);
+            if (paramType != null) {
+                final Type joined = join(type, paramType);
                 if (joined == null) {
-                    throw new ParseException(mixed(function, type, constantType), 0);
+                    throw new ParseException(mixed(function, type, paramType), 0);
                 }
                 type = joined;
             }
         }
         return new OneType(function, type, zone);
+    }
+
+    /// Gives the one type of values, as it is known when the expression is compiled, for the type of the function that
+    /// gives them.
+    ///
+    /// @param params The values that the function gives.
+    /// @return The type, [Type#NULL] if every value is null, or `null` for `any` if a value's type isn't known or
+    ///         they aren't of one type.
+    static Type staticType(final Param... params) {
+        Type type = null;
+        for (final Param param : params) {
+            final Type paramType = StaticTypes.of(param);
+            if (paramType == null) {
+                // A value of type any can be any type.
+                return null;
+            } else if (!paramType.isNull()) {
+                type = join(type, paramType);
+                if (type == null) {
+                    return null;
+                }
+            }
+        }
+        return type == null
+                ? Type.NULL
+                : type;
     }
 
     /// Makes a constant that the function gives the one type, so that a long written in an expression is a decimal

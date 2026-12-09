@@ -188,7 +188,7 @@ public class LuceneSearchProvider implements SearchProvider {
                 modifiedSearchRequest.getDateTimeSettings(),
                 modifiedSearchRequest.getKey(),
                 coprocessorSettingsList,
-                query.getParams(),
+                query,
                 dataStoreSettings);
 
         // Create an asynchronous search task.

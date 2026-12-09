@@ -61,9 +61,6 @@ class TestGreaterThan extends AbstractEqualityFunctionTest<GreaterThan> {
                 Values.of(1.1F, 1.1F, false),
                 Values.of(1.1F, null, false),
 
-                Values.of(true, false, true),
-                Values.of(true, true, false),
-                Values.of(true, null, false),
 
                 Values.of(TOMORROW, TODAY, true),
                 Values.of(TODAY, TODAY, false),

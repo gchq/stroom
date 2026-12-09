@@ -19,6 +19,7 @@ package stroom.query.language.functions;
 import stroom.query.api.token.TokenException;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.ThrowingSupplier;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
@@ -56,9 +57,21 @@ class TestMakePeriod {
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
             "makePeriod(${field}, 0, 0)|The years '1.5' is not a whole number",
-            "makePeriod(isNull(1), 0, 0)|is not a whole number"})
-    void errors(final String expression, final String message) throws ParseException {
-        final Val val = eval(expression, ValDouble.create(1.5));
+            "makePeriod(isNull(1), 0, 0)|makePeriod() takes a long as its 1st argument, but is given a boolean"})
+    void errors(final String expression, final String message) {
+        assertRefusedOrError(() -> eval(expression, ValDouble.create(1.5)), message);
+    }
+
+    // A mistake that can be seen when the expression is compiled is refused then, and one that can't is an error for
+    // the row, with the same message.
+    private static void assertRefusedOrError(final ThrowingSupplier<Val> eval, final String message) {
+        final Val val;
+        try {
+            val = eval.get();
+        } catch (final Throwable e) {
+            assertThat(e).isInstanceOf(TokenException.class).hasMessageContaining(message);
+            return;
+        }
         assertThat(val.type()).as(val.toString()).isEqualTo(Type.ERR);
         assertThat(val.toString()).contains(message);
     }

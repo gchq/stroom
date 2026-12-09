@@ -72,8 +72,24 @@ public record SavedQueryContent(DocRef doc,
     /// @param expression The expression.
     /// @return The content.
     public static SavedQueryContent expression(final DocRef doc, final String part, final String expression) {
-        return new SavedQueryContent(Objects.requireNonNull(doc), part, Kind.EXPRESSION, expression, null, null,
-                null, null, null);
+        return expression(doc, part, expression, null);
+    }
+
+    /// Makes the content of an expression whose fields are those of a data source, as the column of a dashboard
+    /// table whose query has a data source has. The checker compiles it with the types that the data source
+    /// declares for its fields.
+    ///
+    /// @param doc        What it is saved in.
+    /// @param part       Where it is in what it is saved in, or null.
+    /// @param expression The expression.
+    /// @param dataSource The data source, or null if it isn't known, when no field has a type.
+    /// @return The content.
+    public static SavedQueryContent expression(final DocRef doc,
+                                               final String part,
+                                               final String expression,
+                                               final DocRef dataSource) {
+        return new SavedQueryContent(Objects.requireNonNull(doc), part, Kind.EXPRESSION, expression, null,
+                dataSource, null, null, null);
     }
 
     /// Makes the content of an expression tree whose terms are of the fields of a data source.

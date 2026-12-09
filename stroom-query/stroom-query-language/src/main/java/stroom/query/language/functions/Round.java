@@ -133,6 +133,12 @@ class Round extends AbstractRoundingFunction {
         return new DecimalPlaceRound(decimalPlaces.intValue(), multiplier);
     }
 
+    // The same type as what it is given.
+    @Override
+    Type resultType() {
+        return StaticTypes.of(params[0]);
+    }
+
     private static class NumericRound implements RoundCalculator {
 
 

@@ -112,6 +112,42 @@ class TestStroomQLChecker {
                 .containsExactly(Severity.WARNING);
     }
 
+    /// A column expression is compiled with the types that its data source declares for its fields, so one that uses
+    /// a text field as a number is an error, and without a data source its fields aren't checked.
+    @Test
+    void testExpressionOfTypedFields() {
+        final List<Finding> findings = check(SavedQueryContent.expression(DOC, "column 'Twice'", "${UserId} * 2",
+                DATA_SOURCE));
+        assertThat(findings).extracting(Finding::severity).containsExactly(Severity.ERROR);
+        assertThat(findings.getFirst().message()).contains("but is given a string");
+        assertThat(check(SavedQueryContent.expression(DOC, null, "${UserId} * 2"))).isEmpty();
+        assertThat(check(SavedQueryContent.expression(DOC, null, "toLong(${UserId}) * 2", DATA_SOURCE))).isEmpty();
+        assertThat(check(SavedQueryContent.expression(DOC, null, "getYear(${EventTime})", DATA_SOURCE))).isEmpty();
+    }
+
+    /// The columns of a query are compiled with the types that its data source declares for its fields.
+    @Test
+    void testQueryOfTypedFields() {
+        final List<Finding> findings = check(SavedQueryContent.query(DOC, null,
+                "from Events eval Twice = UserId * 2 select Twice"));
+        assertThat(findings).extracting(Finding::severity).containsExactly(Severity.ERROR);
+        assertThat(findings.getFirst().message()).contains("Twice").contains("but is given a string");
+        assertThat(check(SavedQueryContent.query(DOC, null,
+                "from Events eval Year = getYear(EventTime) select Year"))).isEmpty();
+    }
+
+    /// Every refused column of a query is listed, and its warnings are kept.
+    @Test
+    void testQueryWithTwoRefusedColumns() {
+        final List<Finding> findings = check(SavedQueryContent.query(DOC, null,
+                "from Events where UserId = 'a' and UserId = 'b' or UserId = 'c' "
+                + "eval Twice = UserId * 2 eval Year = getYear(UserId) select Twice, Year"));
+        assertThat(findings).extracting(Finding::severity)
+                .containsExactly(Severity.ERROR, Severity.ERROR, Severity.WARNING);
+        assertThat(findings.get(0).message()).contains("Twice");
+        assertThat(findings.get(1).message()).contains("Year");
+    }
+
     /// A date term that doesn't read gives an error, and one that does gives nothing.
     @Test
     void testDateTerms() {

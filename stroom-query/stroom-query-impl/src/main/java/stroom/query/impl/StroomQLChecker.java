@@ -17,13 +17,16 @@
 package stroom.query.impl;
 
 import stroom.docref.DocRef;
+import stroom.query.api.Column;
 import stroom.query.api.DateTimeSettings;
 import stroom.query.api.ExpressionItem;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionTerm;
 import stroom.query.api.ExpressionTerm.Condition;
 import stroom.query.api.Query;
+import stroom.query.api.ResultRequest;
 import stroom.query.api.SearchRequest;
+import stroom.query.api.TableSettings;
 import stroom.query.api.TimeRange;
 import stroom.query.api.datasource.FieldType;
 import stroom.query.api.datasource.FindFieldCriteria;
@@ -144,8 +147,8 @@ public class StroomQLChecker {
                final List<Finding> findings) {
         try {
             switch (content.kind()) {
-                case QUERY -> checkQuery(content, findings);
-                case EXPRESSION -> checkExpression(content, findings);
+                case QUERY -> checkQuery(content, fieldsOfDataSources, findings);
+                case EXPRESSION -> checkExpression(content, fieldsOfDataSources, findings);
                 case EXPRESSION_TREE -> checkTree(content, fieldsOfDataSources, findings);
                 case TIME_RANGE -> checkTimeRange(content, findings);
                 case UNREADABLE -> findings.add(Finding.error(content,
@@ -157,7 +160,9 @@ public class StroomQLChecker {
         }
     }
 
-    private void checkQuery(final SavedQueryContent content, final List<Finding> findings) {
+    private void checkQuery(final SavedQueryContent content,
+                            final Map<DocRef, DataSourceFields> fieldsOfDataSources,
+                            final List<Finding> findings) {
         final String query = content.text();
         if (NullSafe.isBlankString(query)) {
             return;
@@ -168,13 +173,62 @@ public class StroomQLChecker {
                 // parameters, which a dashboard or a query document gives when it is run.
                 LOGGER.debug("Only the grammar of a query that uses param() is checked");
             } else {
-                read(query);
+                final SearchRequest request = read(query);
+                typeRefusals(request, fieldsOfDataSources)
+                        .forEach(refusal -> findings.add(Finding.error(content, refusal)));
             }
         } catch (final RuntimeException e) {
             findings.add(Finding.error(content, e.getMessage()));
             return;
         }
         AndOrWithoutBrackets.inQuery(query).forEach(warning -> findings.add(Finding.warning(content, warning)));
+    }
+
+    // Why each column of a query is refused when it is compiled with the types that its data source declares for its
+    // fields, as a search compiles it. A column that is refused without the types too is left to the search, as it
+    // may only compile with what the search gives it.
+    private List<String> typeRefusals(final SearchRequest request,
+                                      final Map<DocRef, DataSourceFields> fieldsOfDataSources) {
+        final List<String> refusals = new ArrayList<>();
+        final DocRef dataSource = NullSafe.get(request, SearchRequest::getQuery, Query::getDataSource);
+        if (dataSource == null) {
+            return refusals;
+        }
+        final Map<String, FieldType> types = fieldsOfDataSources.computeIfAbsent(dataSource, this::fieldsOf).types();
+        if (types.isEmpty()) {
+            return refusals;
+        }
+        for (final ResultRequest resultRequest : NullSafe.list(request.getResultRequests())) {
+            for (final TableSettings table : NullSafe.list(resultRequest.getMappings())) {
+                for (final Column column : NullSafe.list(NullSafe.get(table, TableSettings::getColumns))) {
+                    final String expression = NullSafe.get(column, Column::getExpression);
+                    if (!NullSafe.isBlankString(expression) && compiles(expression, Map.of())) {
+                        final String refusal = refusal(expression, types);
+                        if (refusal != null) {
+                            refusals.add("Column '" + column.getName() + "': " + refusal);
+                        }
+                    }
+                }
+            }
+        }
+        return refusals;
+    }
+
+    private static boolean compiles(final String expression, final Map<String, FieldType> types) {
+        return refusal(expression, types) == null;
+    }
+
+    // Why an expression is refused when it is compiled with the given types of fields, or null if it isn't.
+    private static String refusal(final String expression, final Map<String, FieldType> types) {
+        final FieldIndex fieldIndex = new FieldIndex();
+        types.forEach(fieldIndex::setFieldType);
+        try {
+            new ExpressionParser(new ParamFactory(new HashMap<>()))
+                    .parse(new ExpressionContext(), fieldIndex, expression);
+            return null;
+        } catch (final ParseException | RuntimeException e) {
+            return Objects.requireNonNullElse(e.getMessage(), e.getClass().getSimpleName());
+        }
     }
 
     // Reads a query as a search does, with no parameters, so throws why it doesn't read.
@@ -202,14 +256,25 @@ public class StroomQLChecker {
         }
     }
 
-    private void checkExpression(final SavedQueryContent content, final List<Finding> findings) {
+    private void checkExpression(final SavedQueryContent content,
+                                 final Map<DocRef, DataSourceFields> fieldsOfDataSources,
+                                 final List<Finding> findings) {
         final String expression = content.text();
         if (NullSafe.isBlankString(expression)) {
             return;
         }
+        // An expression is compiled with the types that its data source declares for its fields, so one that uses a
+        // field as a type it isn't, as text as a number, is listed. A data source whose fields can't be read leaves
+        // its fields untyped, so they aren't checked.
+        final FieldIndex fieldIndex = new FieldIndex();
+        if (content.dataSource() != null) {
+            fieldsOfDataSources.computeIfAbsent(content.dataSource(), this::fieldsOf)
+                    .types()
+                    .forEach(fieldIndex::setFieldType);
+        }
         try {
             new ExpressionParser(new ParamFactory(new HashMap<>()))
-                    .parse(new ExpressionContext(), new FieldIndex(), expression);
+                    .parse(new ExpressionContext(), fieldIndex, expression);
         } catch (final ParseException | RuntimeException e) {
             findings.add(Finding.error(content, e.getMessage()));
             return;

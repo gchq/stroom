@@ -104,6 +104,12 @@ class GetState extends AbstractManyChildFunction {
     }
 
     // A date is its midnight in the time zone of the query, as an origin is.
+    // What is stored in the state, which can be of any type.
+    @Override
+    Type resultType() {
+        return null;
+    }
+
     private static long toMillis(final Val val, final Supplier<ZoneId> zone) {
         return DateReader.readInstant(val, zone).toEpochMilli();
     }

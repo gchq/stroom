@@ -67,6 +67,11 @@ class TypeOf extends AbstractFunction {
     }
 
     @Override
+    Type resultType() {
+        return Type.STRING;
+    }
+
+    @Override
     public Generator createGenerator() {
         if (gen != null) {
             return gen;

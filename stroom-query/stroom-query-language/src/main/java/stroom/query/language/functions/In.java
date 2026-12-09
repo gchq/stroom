@@ -62,6 +62,8 @@ class In extends AbstractManyChildFunction {
     @Override
     public void setParams(final Param[] params) throws ParseException {
         super.setParams(params);
+        // Each value is compared with the first by '=', so is of its kind.
+        StaticTypes.checkComparable(params, false);
         final Val[] vals = new Val[params.length];
         for (int i = 0; i < params.length; i++) {
             if (!(params[i] instanceof final Val val)) {

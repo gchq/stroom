@@ -132,6 +132,12 @@ class Floor extends AbstractRoundingFunction {
         return new DecimalPlaceFloor(decimalPlaces.intValue());
     }
 
+    // The same type as what it is given.
+    @Override
+    Type resultType() {
+        return StaticTypes.of(params[0]);
+    }
+
     private static class NumericFloor implements RoundCalculator {
 
 

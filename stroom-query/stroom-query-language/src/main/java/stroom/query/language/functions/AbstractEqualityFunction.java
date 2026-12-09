@@ -18,6 +18,7 @@ package stroom.query.language.functions;
 
 import stroom.query.language.functions.ref.StoredValues;
 
+import java.text.ParseException;
 import java.util.function.Supplier;
 
 abstract class AbstractEqualityFunction extends AbstractManyChildFunction {
@@ -29,6 +30,13 @@ abstract class AbstractEqualityFunction extends AbstractManyChildFunction {
     AbstractEqualityFunction(final String name, final String operator) {
         super(name, 2, 2);
         usingOperator = operator.equals(name);
+    }
+
+    // Values of different kinds, or that have no order when it is asked for, are refused when compiled.
+    @Override
+    public void setParams(final Param[] params) throws ParseException {
+        super.setParams(params);
+        StaticTypes.checkComparable(params, isOrdering());
     }
 
     @Override

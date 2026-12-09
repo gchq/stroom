@@ -25,6 +25,7 @@ import stroom.query.api.ParamUtil;
 import stroom.query.api.SearchRequest;
 import stroom.query.api.TableSettings;
 import stroom.query.common.v2.CompiledColumns;
+import stroom.query.common.v2.DataSourceFieldTypes;
 import stroom.query.common.v2.ExpressionContextFactory;
 import stroom.query.common.v2.ExpressionPredicateFactory;
 import stroom.query.common.v2.StringFieldValue;
@@ -65,6 +66,7 @@ public class StreamingAnalyticProcessorTaskDecorator implements ProcessorTaskDec
     private final FieldValueExtractorFactory fieldValueExtractorFactory;
     private final ExpressionPredicateFactory expressionPredicateFactory;
     private final WordListProvider wordListProvider;
+    private final DataSourceFieldTypes dataSourceFieldTypes;
 
     private AnalyticFieldListConsumer fieldListConsumer;
 
@@ -79,7 +81,8 @@ public class StreamingAnalyticProcessorTaskDecorator implements ProcessorTaskDec
                                                    final FieldListConsumerHolder fieldListConsumerHolder,
                                                    final FieldValueExtractorFactory fieldValueExtractorFactory,
                                                    final ExpressionPredicateFactory expressionPredicateFactory,
-                                                   final WordListProvider wordListProvider) {
+                                                   final WordListProvider wordListProvider,
+                                                   final DataSourceFieldTypes dataSourceFieldTypes) {
         this.streamingAnalyticCache = streamingAnalyticCache;
         this.expressionContextFactory = expressionContextFactory;
         this.memoryIndex = memoryIndex;
@@ -89,6 +92,7 @@ public class StreamingAnalyticProcessorTaskDecorator implements ProcessorTaskDec
         this.fieldValueExtractorFactory = fieldValueExtractorFactory;
         this.expressionPredicateFactory = expressionPredicateFactory;
         this.wordListProvider = wordListProvider;
+        this.dataSourceFieldTypes = dataSourceFieldTypes;
     }
 
     @Override
@@ -124,8 +128,11 @@ public class StreamingAnalyticProcessorTaskDecorator implements ProcessorTaskDec
                 .createContext(searchRequest);
         final TableSettings tableSettings = searchRequest.getResultRequests().getFirst().getMappings().getFirst();
         final Map<String, String> paramMap = ParamUtil.createParamMap(searchRequest.getQuery().getParams());
+        // The rule's expressions are compiled with the types that its view declares, as a search of the view compiles
+        // them.
         final CompiledColumns compiledColumns = CompiledColumns.create(expressionContext,
                 tableSettings.getColumns(),
+                dataSourceFieldTypes.fieldIndexOf(searchRequest.getQuery().getDataSource()),
                 paramMap);
         final FieldIndex fieldIndex = compiledColumns.getFieldIndex();
 

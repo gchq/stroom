@@ -178,10 +178,12 @@ public class SqlStatisticSearchProvider implements SearchProvider {
         fields.add(QueryField.createLong(StatisticStoreDoc.FIELD_NAME_COUNT, false));
 
         if (entity.getStatisticType().equals(StatisticType.VALUE)) {
-            fields.add(QueryField.createLong(StatisticStoreDoc.FIELD_NAME_VALUE, false));
+            // The average of the values in each bucket.
+            fields.add(QueryField.createDouble(StatisticStoreDoc.FIELD_NAME_VALUE, false));
         }
 
-        fields.add(QueryField.createLong(StatisticStoreDoc.FIELD_NAME_PRECISION_MS, false));
+        // The length of a bucket, given as a duration.
+        fields.add(QueryField.createDuration(StatisticStoreDoc.FIELD_NAME_PRECISION_MS, false));
 
         // Filter fields.
         if (entity.getConfig() != null) {

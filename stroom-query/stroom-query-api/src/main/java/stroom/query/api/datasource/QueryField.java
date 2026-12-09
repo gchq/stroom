@@ -121,6 +121,8 @@ public class QueryField implements Field, HasDisplayValue {
                         return FieldType.DECIMAL;
                     case "Day":
                         return FieldType.DAY;
+                    case "Any":
+                        return FieldType.ANY;
                     case "DocRef":
                         return FieldType.DOC_REF;
                 }
@@ -293,6 +295,22 @@ public class QueryField implements Field, HasDisplayValue {
                 .fldName(name)
                 .fldType(FieldType.DAY)
                 .conditionSet(ConditionSet.DEFAULT_DATE)
+                .queryable(queryable)
+                .build();
+    }
+
+    /// Creates a field whose values can be of any type, and differ from row to row, whose terms match the text of a
+    /// value.
+    ///
+    /// @param name      The name of the field.
+    /// @param queryable Whether it can be queried.
+    /// @return The field.
+    public static QueryField createAny(final String name,
+                                       final Boolean queryable) {
+        return builder()
+                .fldName(name)
+                .fldType(FieldType.ANY)
+                .conditionSet(ConditionSet.DEFAULT_TEXT)
                 .queryable(queryable)
                 .build();
     }

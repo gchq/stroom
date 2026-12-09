@@ -42,7 +42,7 @@ class TestOneType {
             "if(${a} > 0, ${b}, 0.5)|long:5|decimal:2.5|double 2.5",
             "if(${a} > 0, null(), ${b})|long:5|long:2|null null",
             // Only the branch that is given is worked out.
-            "if(${a} > 0, ${a}, 1 / 0)|long:5|long:0|long 5",
+            "if(${a} > 0, ${a}, 1 / 0)|long:5|long:0|double 5",
             // A value of a row of another type is an error for the row.
             "if(${a} > 0, ${b}, 'none')|long:5|long:2|error The values that if() gives must be of one type, but "
             + "are a string and a long",

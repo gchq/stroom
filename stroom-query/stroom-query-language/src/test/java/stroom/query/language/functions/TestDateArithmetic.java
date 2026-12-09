@@ -263,9 +263,7 @@ class TestDateArithmetic {
             "average(2024-01-01T00:00:00Z, 1h)|Can't average a datetime and a duration",
             "average(1h, 2024-01-01T00:00:00Z)|Can't average a datetime and a duration"})
     void mixedTypesAreRefused(final String expression, final String message) throws ParseException {
-        final Val val = eval(expression);
-        assertThat(val.type()).as(val.toString()).isEqualTo(Type.ERR);
-        assertThat(val.toString()).contains(message);
+        assertRefusedOrError(expression, message);
     }
 
     // The average of datetimes is a datetime, as Kusto's is. A standard deviation or variance of them isn't taken, as
@@ -331,19 +329,19 @@ class TestDateArithmetic {
             "1h % 0h|Result of 1h % 0ms is not a number",
             "1h / 0|Result of 1h / 0 is not a number",
             "5 % 0|Can't divide by zero",
-            "1d > '1M'|A period of months or years can't be compared",
+            "1d > '1M'|Can't compare a period and a string",
             "1h = 1M|Can't compare a duration and a period",
             "1M > 1h|A period of months or years can't be compared",
             "1M < 31d|A period of months or years can't be compared",
             "1y <= 12M|A period of months or years can't be compared",
             "1y >= 1y|A period of months or years can't be compared",
             "1d < 1M|A period of months or years can't be compared",
-            "1M < 'foo'|A period of months or years can't be compared",
-            "1M = 5|Can't compare a long and a period",
-            "2024-01-01T00:00:00Z = 1d|Can't compare a date and a period",
-            "1M != 5|Can't compare a long and a period",
-            "2024-01-01T00:00:00Z < 1d|Can't compare a date and a period",
-            "parseDuration(parsePeriod('P1M'))|parseDuration() takes text, but is given a period",
+            "1M < 'foo'|Can't compare a period and a string",
+            "1M = 5|Can't compare a period and a long",
+            "2024-01-01T00:00:00Z = 1d|Can't compare a datetime and a period",
+            "1M != 5|Can't compare a period and a long",
+            "2024-01-01T00:00:00Z < 1d|Can't compare a datetime and a period",
+            "parseDuration(parsePeriod('P1M'))|parseDuration() takes a string, but is given a period",
             "average(parsePeriod('P1M'), 1y)|Can't average a period",
             "max(1M)|A period of months or years can't be compared",
             "max(1y, 1y)|A period of months or years can't be compared",
@@ -357,13 +355,11 @@ class TestDateArithmetic {
             "inRange('soon', '1h', '2h')|must be valid ISO date strings",
             "inRange(1h, 'now', '2h')|must be all numeric or all ISO date strings",
             "inRange(true(), '0', '2')|must be all numeric or all ISO date strings",
-            "formatDuration(parsePeriod('P1M'))|A period is not a duration. Cast it, as in toDuration(x)",
-            "formatISODuration(parsePeriod('P1Y'))|A period is not a duration. Cast it, as in toDuration(x)",
+            "formatDuration(parsePeriod('P1M'))|but is given a period. Cast it, as in toDuration(x)",
+            "formatISODuration(parsePeriod('P1Y'))|but is given a period. Cast it, as in toDuration(x)",
             "parseDuration('106751991167d8h')|is too long"})
     void errors(final String expression, final String message) throws ParseException {
-        final Val val = eval(expression);
-        assertThat(val.type()).as(val.toString()).isEqualTo(Type.ERR);
-        assertThat(val.toString()).contains(message);
+        assertRefusedOrError(expression, message);
     }
 
     @ParameterizedTest
@@ -371,7 +367,6 @@ class TestDateArithmetic {
             "25h > 1d|true",
             "24h = 1d|true",
             "1d >= 25h|false",
-            "86400000 = 1d|true",
             "1w = 7d|true",
             "1y = 12M|true",
             "1y = 1y|true",
@@ -381,24 +376,8 @@ class TestDateArithmetic {
             "inRange(2h, 1h, 1d)|true",
             "inRange(2d, 1h, 1d)|false",
             "inRange(2d, 1d, 1w)|true",
-            "1M = '1M'|true",
-            "equals('1M', 1M)|true",
-            "1M = ' 1 M '|true",
-            "1M != '1M'|false",
-            "1M = 'P1M'|true",
             // Two texts are only text.
             "equals('1M', 'P1M')|false",
-            "1M = '2M'|false",
-            "1y = '12M'|true",
-            "parsePeriod('P1Y2M') = '1y2M'|true",
-            "1M = 'soon'|false",
-            "1M = ''|false",
-            "1d = '1d'|true",
-            "1d = '24h'|true",
-            "1w = '7d'|true",
-            "1d < '2d'|true",
-            "1d < '25h'|true",
-            "greaterThan('2d', 1d)|true",
             "inRange(2024-07-03T10:00:00Z, '2024-07-03T09:00:00Z', '2024-07-03T12:00:00+01:00')|true",
             "inRange(2024-07-03T10:00:00Z, '2024-07-03T09:00:00Z', '2024-07-03T10:30:00+01:00')|false",
             "inRange('2024-07-03T10:00:00Z', '2024-07-03T09:00:00Z', '2024-07-03T10:00:00Z')|true",
@@ -417,6 +396,20 @@ class TestDateArithmetic {
             "1M = ${field}|false"})
     void comparisons(final String expression, final boolean expected) throws ParseException {
         assertThat(eval(expression)).isEqualTo(ValBoolean.create(expected));
+    }
+
+    // Text is only read as a period by a cast, and a number has no unit, so neither is compared with a period.
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "86400000 = 1d|Can't compare a long and a period",
+            "1M = '1M'|Can't compare a period and a string. Cast the text, as in toPeriod(x)",
+            "equals('1M', 1M)|Can't compare a string and a period",
+            "1d < '25h'|Can't compare a period and a string",
+            "greaterThan('2d', 1d)|Can't compare a string and a period"})
+    void textAndNumbersAreNotComparedWithPeriods(final String expression, final String message) {
+        assertThatThrownBy(() -> eval(expression))
+                .isInstanceOf(TokenException.class)
+                .hasMessageContaining(message);
     }
 
     @ParameterizedTest
@@ -468,20 +461,23 @@ class TestDateArithmetic {
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', quoteCharacter = '"', value = {
-            "true() + 1d|Expected a number but got 'true'",
-            "1d + true()|Expected a number but got 'true'",
-            "true() * 1h|Expected a number but got 'true'",
-            "sum(1h, true())|Expected a number but got 'true'",
-            "sum(1d, true())|Expected a number but got 'true'"})
-    void valuesThatAreNotNumbers(final String expression, final String message) throws ParseException {
-        assertThat(eval(expression)).isEqualTo(ValErr.create(message));
+            "true() + 1d|'+' takes a number, a string, a date, a datetime, a duration or a period as its 1st "
+            + "argument, but is given a boolean",
+            "1d + true()|but is given a boolean",
+            "true() * 1h|but is given a boolean",
+            "sum(1h, true())|but is given a boolean",
+            "sum(1d, true())|but is given a boolean"})
+    void valuesThatAreNotNumbers(final String expression, final String message) {
+        assertThatThrownBy(() -> eval(expression))
+                .isInstanceOf(TokenException.class)
+                .hasMessageContaining(message);
     }
 
+    // A field of type any is checked when the query runs, and a null of a row is null.
     @Test
     void theFirstValueThatIsNotANumberDecidesTheResult() throws ParseException {
-        assertThat(eval("1d + ${field} + true()")).isEqualTo(ValNull.INSTANCE);
-        assertThat(eval("add(1d, ${field}, true())")).isEqualTo(ValNull.INSTANCE);
-        assertThat(eval("add(1d, true(), ${field})").type()).isEqualTo(Type.ERR);
+        assertThat(eval("1d + ${field} + 1d")).isEqualTo(ValNull.INSTANCE);
+        assertThat(eval("add(1d, ${field}, 1d)")).isEqualTo(ValNull.INSTANCE);
         assertThat(eval("sum(1d, ${field}, 1d)")).isEqualTo(ValPeriod.create(0, 0, 2));
     }
 
@@ -686,17 +682,16 @@ class TestDateArithmetic {
     // By the milliseconds, with any part of one, and the number exactly, until a mix of types is refused.
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
-            "1ms = 1.9|false",
-            "1ms < 1.5|true",
-            "1500us = 1.5|true",
-            "1500us > 1|true",
-            "1d = 86400000|true",
-            "1d < 86400000.5|true",
-            "2024-01-01T00:00:00Z > 1704067199999.5|true",
-            "2024-01-01T00:00:00Z < 1704067200000.5|true",
-            "2024-01-01T00:00:00.000500Z = 1704067200000.5|true"})
-    void comparedWithNumbersExactly(final String expression, final boolean expected) throws ParseException {
-        assertThat(eval(expression)).isEqualTo(ValBoolean.create(expected));
+            "1ms = 1.9|Can't compare a duration and a double. Make a number a duration with its unit, as in x * 1ms",
+            "1500us > 1|Can't compare a duration and a long",
+            "1d = 86400000|Can't compare a period and a long",
+            "2024-01-01T00:00:00Z > 1704067199999.5|Can't compare a datetime and a double. Make a number a datetime "
+            + "with its unit, as in fromEpoch(x, 'ms')",
+            "2024-01-01T00:00:00.000500Z = 1704067200000.5|Can't compare a datetime and a double"})
+    void notComparedWithNumbers(final String expression, final String message) {
+        assertThatThrownBy(() -> eval(expression))
+                .isInstanceOf(TokenException.class)
+                .hasMessageContaining(message);
     }
 
     // A datetime and a duration can't be compared, so go in an order of their types, the datetime first.
@@ -716,6 +711,20 @@ class TestDateArithmetic {
         assertThatThrownBy(() -> DateArithmetic.add(
                 ValDateTime.create(253_402_300_799_999L), ValPeriod.create(1, 0, 0), () -> ZoneOffset.UTC))
                 .isInstanceOfAny(DateTimeException.class, ArithmeticException.class);
+    }
+
+    // A mistake that can be seen when the expression is compiled is refused then, and one that can't is an error for
+    // the row, with the same message.
+    private static void assertRefusedOrError(final String expression, final String message) throws ParseException {
+        final Val val;
+        try {
+            val = eval(expression);
+        } catch (final TokenException e) {
+            assertThat(e.getMessage()).contains(message);
+            return;
+        }
+        assertThat(val.type()).as(val.toString()).isEqualTo(Type.ERR);
+        assertThat(val.toString()).contains(message);
     }
 
     private static Val eval(final String expression) throws ParseException {

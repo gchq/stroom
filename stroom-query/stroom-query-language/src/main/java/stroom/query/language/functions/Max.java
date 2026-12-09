@@ -81,6 +81,12 @@ class Max extends AbstractAggregateFunction {
     }
 
 
+    // The one type of what it is given, or for a column the type of the column.
+    @Override
+    Type resultType() {
+        return OneType.staticType(params);
+    }
+
     // --------------------------------------------------------------------------------
 
 

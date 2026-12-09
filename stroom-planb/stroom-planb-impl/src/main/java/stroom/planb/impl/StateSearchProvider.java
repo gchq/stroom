@@ -203,7 +203,7 @@ public class StateSearchProvider implements SearchProvider, IndexFieldProvider {
                 modifiedSearchRequest.getDateTimeSettings(),
                 modifiedSearchRequest.getKey(),
                 coprocessorSettingsList,
-                query.getParams(),
+                query,
                 dataStoreSettings);
 
         // Create an asynchronous search task.

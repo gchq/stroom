@@ -1185,6 +1185,52 @@ content can change its meaning, so the branch isn't run against real content unt
      - **What waits.** Solr's editor of fields offers none of the new types until 4g. The term editor gives a field of
        days a text box, which reads a date as typed. The memory index of streaming rules, as before, matches nothing
        for an event with no value of a term's field, so `!=` on a decimal finds only the rows with a value there.
+   - **The types of an expression, 4c**, decided 2026-12-08: every caller that knows the source gives the
+     expression the types its data source declares for its fields, a field with none being of any type and not
+     checked; a value used as a type it isn't, as a text field as a number in `${Bytes} * 2`, is refused when the
+     expression is compiled, with the reason and the cast; a function whose result type follows its arguments has a
+     rule for it, and the rest give any type.
+   - **How 4c was built**, 2026-12-08:
+     - **Types when compiled.** Each function gives the type of what it returns when it is compiled, or none for any
+       type: a constant its own, a field the type its data source declares, a function the one return type its
+       signatures declare for its arguments, and those whose type follows their arguments by a rule, as `if()`,
+       `coalesce()`, `max()`, `first()` and `round()` the type of their values, `average()` a double for longs, and
+       `count()` a long. The checks of arguments, of one type, and of comparisons, which looked only at constants,
+       look at every argument whose type is known.
+     - **Arithmetic** is checked by running the operator on a sample value of each known type, as `2` for a long and
+       `1h` for a duration, so that a refusal has the message the row would have, and the type of the result is that
+       of the sample's: `1 / 2` is a double, so `coalesce(${a}, 1 / 0)` is too. A constant is run as a value of its
+       type, not as itself, and a number is whole and not zero, so only what no value of a type can be used for is
+       refused; what only some values can't, as `1 / 0`, an overflow or `1d * 2.5`, is an error for the row. `sum()`
+       is worked out the same way, so `sum(1d, ${EventTime})` is a datetime. Text added to other values with `+` is
+       refused even when the type of another value isn't known. `getState()` gives any type, as a store holds
+       values of any type.
+     - **Comparisons** refuse values of two kinds, as a string and a long, or a datetime and a period, with the cast
+       that makes one the other, and `<` and the like on booleans, which have no order.
+     - **What is refused that wasn't.** A boolean in arithmetic, as `true() + 1`, and a boolean compared with a
+       number or text, as `true() = 1`, are refused rather than an error for each row or a match. A query parameter,
+       `param('x')`, is text, so is refused where another type is needed, and is cast, as in `toDuration(param('x'))`.
+       Text compared with a period, as `'1M' = 1M`, is refused when the text is typed, as a constant or a text field.
+     - **Callers.** `DataSourceFieldTypes` looks up the fields of a data source and keeps them for a minute, so that
+       a dashboard that refreshes often doesn't ask a source such as Elasticsearch each time. `CoprocessorsFactory`
+       uses it for the query's data source, and the search of every source gives it the query, so dashboard tables,
+       StroomQL and Views have the types; so do the stores of table builder rules, streaming rules, and the
+       dashboard's check of a column's expression, which now sends the table's data source. A data source whose
+       fields can't be found, as one whose fields depend on its query, gives none, so isn't checked.
+     - **What sources declare.** The types are only as good as what each source declares, so each was checked
+       against what its search gives. A new field type `ANY` is for values whose type differs from row to row; an
+       expression that uses one isn't checked, and a term matches its text. Plan B declares the key and the value of
+       each store from its schema, and `ANY` for a variable schema, a lookup table or tags; its metric and histogram
+       values are longs, and its resolution is text. The task manager's `Age` is a duration, the SQL Statistics
+       `Value` a double and `Precision ms` a duration, and the Annotation `UUID` text and `StreamId` and `EventId`
+       longs, each with the conditions it had. A stored Solr field has the type of Solr's own type, as `plong` or
+       `pdate`, which is what Solr gives for it, and a new field is searched as that type.
+     - **The checker** compiles the columns of a dashboard table with the types of the data source of the table's
+       query, and the columns of a StroomQL query with those of its `from`, listing every column that is refused, and
+       still giving a query's warnings. A column of a query that is refused without the types too is left to the
+       search, which gives it what it needs.
+     - **What waits.** `inRange()` and `case()` don't yet check that their values are of one kind, and a function
+       parameter's type isn't known when a named expression is compiled.
    - **The test of the sources, 4a**, built 2026-12-08: the table `sources.md` has nine rows of a text, a long, a
      double and a datetime field, with case, accents, a blank, a `*`, words in another order and nulls, and 43
      conditions as StroomQL writes them, each with the rows it finds. `SourceCases`, in the test fixtures of
@@ -1210,7 +1256,9 @@ content can change its meaning, so the branch isn't run against real content unt
 6. The grammars of quick filters and column filters, `RowValueFilter`, `ValPredicateFactory`, include and exclude, and
    the quick filters that match in the browser, moved to the server. Those whose rows are only in the browser send
    them or are given them. The old tokeniser and `SimpleStringExpressionParser` go.
-7. Lists and JSON, with the fields of sources that have more than one value.
+7. Lists and JSON, with the fields of sources that have more than one value. Elasticsearch joins the values of a
+   field with more than one into one text, even of a field of numbers, which is an error for the row where an
+   expression uses it as a number; such a field should give a list.
 8. Sorting and grouping by these rules, and then sort tables.
 9. The checker that fixes what is saved, where the fix is certain.
 

@@ -19,6 +19,7 @@ package stroom.query.language.functions;
 import stroom.query.language.functions.ref.StoredValues;
 import stroom.util.logging.LogUtil;
 
+import java.text.ParseException;
 import java.util.function.Supplier;
 
 public abstract class NumericFunction extends AbstractManyChildFunction {
@@ -32,10 +33,43 @@ public abstract class NumericFunction extends AbstractManyChildFunction {
     private static final int MAX_ERROR_VALUE_LENGTH = 100;
 
     private final boolean usingOperator;
+    private Type staticType;
 
     public NumericFunction(final String name, final int minParams, final int maxParams) {
         super(name, minParams, maxParams);
         usingOperator = name.length() == 1;
+    }
+
+    // Types that the function can't be used with are refused when the expression is compiled, with the reason that
+    // the function gives when the query runs, as the function is worked out for a value of each type. What it gives
+    // for them is the type of what it gives.
+    @Override
+    public void setParams(final Param[] params) throws ParseException {
+        super.setParams(params);
+        final Generator[] samples = new Generator[params.length];
+        for (int i = 0; i < params.length; i++) {
+            final Val sample = StaticTypes.sample(StaticTypes.of(params[i]));
+            if (sample == null) {
+                // A value of type any is checked when the query runs, and so is what is worked out from it.
+                return;
+            }
+            samples[i] = new StaticValueGen(sample);
+        }
+        final Val result;
+        try {
+            result = createGenerator(samples).eval(null, null);
+        } catch (final RuntimeException e) {
+            return;
+        }
+        if (result instanceof final ValErr error) {
+            throw new ParseException(error.getMessage(), 0);
+        }
+        staticType = StaticTypes.of(result);
+    }
+
+    @Override
+    Type resultType() {
+        return staticType;
     }
 
     @Override

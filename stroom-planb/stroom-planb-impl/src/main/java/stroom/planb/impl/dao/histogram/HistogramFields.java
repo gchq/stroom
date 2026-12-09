@@ -31,8 +31,9 @@ public interface HistogramFields {
 
     QueryField KEY_FIELD = QueryField.createText(KEY);
     QueryField TIME_FIELD = QueryField.createDate(TIME);
-    QueryField RESOLUTION_FIELD = QueryField.createInteger(RESOLUTION, false);
-    QueryField VALUE_FIELD = QueryField.createText(VALUE, false);
+    // The name of the resolution, as 'Minute'.
+    QueryField RESOLUTION_FIELD = QueryField.createText(RESOLUTION, false);
+    QueryField VALUE_FIELD = QueryField.createLong(VALUE, false);
 
     List<QueryField> FIELDS = Arrays.asList(
             KEY_FIELD,

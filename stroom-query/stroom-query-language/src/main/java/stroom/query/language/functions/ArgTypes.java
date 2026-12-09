@@ -27,10 +27,11 @@ import java.util.regex.Pattern;
 /// The types that the arguments of a function take, as the [FunctionArg]s of its [FunctionDef] say, so that what the
 /// help says is what is checked. Text is only read as another type by the casts, `to…()`, and by `parse…()`, so a
 /// constant of a type that an argument doesn't take, such as `getYear('2024-07-01')` or `'5' * 2`, is refused when
-/// the expression is parsed, with the cast that would make it one.
+/// the expression is parsed, with the cast that would make it one, and so is a field or a function of such a type,
+/// as [StaticTypes] knows it when the expression is compiled.
 ///
-/// Until the types of fields and functions are known when a query is compiled, only constants are checked here, and
-/// a value of a row of a type that an argument doesn't take is an error for the row, which [#notTaken] words.
+/// A value of a row of a type that an argument doesn't take, which can only come from a field or function of type
+/// `any`, is an error for the row, which [#notTaken] words.
 final class ArgTypes {
 
     // The types that every number is, as a narrower number is only a way to store a long or a double.
@@ -54,22 +55,24 @@ final class ArgTypes {
         // Utility class.
     }
 
-    /// Refuses a constant argument of a type that the function doesn't take there.
+    /// Refuses an argument of a type that the function doesn't take there, as it is known when the expression is
+    /// compiled.
     ///
     /// @param function The function, whose class has the [FunctionDef] that says what it takes.
     /// @param name     The name that the function is called by, for an error.
-    /// @param params   Its arguments, of which those that are constants are checked.
-    /// @throws ParseException If a constant is of a type that no signature of the function takes there.
+    /// @param params   Its arguments, of which those whose types are known are checked.
+    /// @throws ParseException If an argument is of a type that no signature of the function takes there.
     static void check(final Function function, final String name, final Param[] params) throws ParseException {
         final FunctionDef def = DEFS.get(function.getClass());
         if (def == null) {
             return;
         }
         for (int i = 0; i < params.length; i++) {
-            if (params[i] instanceof final Val val && val.type().isValue()) {
+            final Type type = StaticTypes.valueOf(params[i]);
+            if (type != null) {
                 final List<Class<? extends Val>> taken = takenAt(def, params.length, i);
-                if (taken != null && !takes(taken, val.type())) {
-                    throw new ParseException(refusal(name, params.length, i, val, taken), 0);
+                if (taken != null && !takes(taken, type)) {
+                    throw new ParseException(refusal(name, params.length, i, type, taken), 0);
                 }
             }
         }
@@ -208,13 +211,12 @@ final class ArgTypes {
     private static String refusal(final String name,
                                   final int count,
                                   final int pos,
-                                  final Val val,
+                                  final Type type,
                                   final List<Class<? extends Val>> taken) {
         final StringBuilder sb = new StringBuilder(describe(name)).append(" takes ").append(names(taken));
         if (count > 1) {
             sb.append(" as its ").append(ordinal(pos + 1)).append(" argument");
         }
-        final Type type = val.type();
         sb.append(", but is given ").append(Casts.lowerArticle(type));
         return sb.append(advice(type, cast(taken))).toString();
     }
@@ -234,6 +236,8 @@ final class ArgTypes {
             return ". Make a number a datetime with its unit, as in fromEpoch(x, 'ms')";
         } else if (given.isNumber() && "toDuration".equals(cast)) {
             return ". Make a number a duration with its unit, as in x * 1ms";
+        } else if (given == Type.PERIOD && "toDuration".equals(cast)) {
+            return ". Cast it, as in toDuration(x)";
         } else if ("toString".equals(cast)) {
             return ". Cast it, as in toString(x)";
         }

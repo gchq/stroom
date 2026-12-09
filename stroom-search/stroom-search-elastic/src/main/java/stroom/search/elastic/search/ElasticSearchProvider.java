@@ -171,7 +171,7 @@ public class ElasticSearchProvider implements SearchProvider, ElasticIndexServic
                 modifiedSearchRequest.getDateTimeSettings(),
                 modifiedSearchRequest.getKey(),
                 coprocessorSettingsList,
-                modifiedSearchRequest.getQuery().getParams(),
+                modifiedSearchRequest.getQuery(),
                 DataStoreSettings.createBasicSearchResultStoreSettings());
 
         // Create an asynchronous search task.

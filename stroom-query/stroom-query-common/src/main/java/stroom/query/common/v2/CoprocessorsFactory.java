@@ -28,6 +28,7 @@ import stroom.query.api.ResultRequest;
 import stroom.query.api.SearchRequest;
 import stroom.query.api.SearchRequestSource;
 import stroom.query.api.TableSettings;
+import stroom.query.api.datasource.QueryField;
 import stroom.query.common.v2.JoinTables.Registration;
 import stroom.query.language.JoinWhereSplitter;
 import stroom.query.language.functions.ExpressionContext;
@@ -65,18 +66,38 @@ public class CoprocessorsFactory {
     private final SizesProvider sizesProvider;
     private final Provider<Executor> executorProvider;
     private final Provider<JoinTables> joinTablesProvider;
+    private final Provider<DataSourceFieldTypes> dataSourceFieldTypesProvider;
 
-    @Inject
     public CoprocessorsFactory(final DataStoreFactory dataStoreFactory,
                                final ExpressionContextFactory expressionContextFactory,
                                final SizesProvider sizesProvider,
                                final Provider<Executor> executorProvider,
                                final Provider<JoinTables> joinTablesProvider) {
+        this(dataStoreFactory, expressionContextFactory, sizesProvider, executorProvider, joinTablesProvider, null);
+    }
+
+    /// Makes the factory, which finds the types of the fields of a data source so that the expressions of its
+    /// tables are checked when they are compiled.
+    ///
+    /// @param dataStoreFactory                   Makes the stores of results.
+    /// @param expressionContextFactory           Makes the context of expressions.
+    /// @param sizesProvider                      Gives the sizes of stores.
+    /// @param executorProvider                   Gives the executor of searches.
+    /// @param joinTablesProvider                 Gives the tables that searches with joins are joined to.
+    /// @param dataSourceFieldTypesProvider       Gives the fields of data sources, or `null` for no types of fields.
+    @Inject
+    public CoprocessorsFactory(final DataStoreFactory dataStoreFactory,
+                               final ExpressionContextFactory expressionContextFactory,
+                               final SizesProvider sizesProvider,
+                               final Provider<Executor> executorProvider,
+                               final Provider<JoinTables> joinTablesProvider,
+                               final Provider<DataSourceFieldTypes> dataSourceFieldTypesProvider) {
         this.dataStoreFactory = dataStoreFactory;
         this.expressionContextFactory = expressionContextFactory;
         this.sizesProvider = sizesProvider;
         this.executorProvider = executorProvider;
         this.joinTablesProvider = joinTablesProvider;
+        this.dataSourceFieldTypesProvider = dataSourceFieldTypesProvider;
     }
 
     public List<CoprocessorSettings> createSettings(final SearchRequest searchRequest) {
@@ -126,8 +147,41 @@ public class CoprocessorsFactory {
                 searchRequest.getDateTimeSettings(),
                 searchRequest.getKey(),
                 coprocessorSettingsList,
-                searchRequest.getQuery().getParams(),
+                searchRequest.getQuery(),
                 dataStoreSettings);
+    }
+
+    /// Makes the coprocessors of a query, whose expressions are checked when they are compiled against the types
+    /// that its data source declares for its fields.
+    ///
+    /// @param searchRequestSource     Where the search comes from.
+    /// @param dateTimeSettings        The settings of dates and times.
+    /// @param queryKey                The key of the query.
+    /// @param coprocessorSettingsList The settings of each coprocessor.
+    /// @param query                   The query, whose data source declares the types of its fields and which has
+    ///                                the parameters.
+    /// @param dataStoreSettings       The settings of the stores of results.
+    /// @return The coprocessors.
+    public CoprocessorsImpl create(final SearchRequestSource searchRequestSource,
+                                   final DateTimeSettings dateTimeSettings,
+                                   final QueryKey queryKey,
+                                   final List<CoprocessorSettings> coprocessorSettingsList,
+                                   final Query query,
+                                   final DataStoreSettings dataStoreSettings) {
+        return create(searchRequestSource,
+                dateTimeSettings,
+                queryKey,
+                coprocessorSettingsList,
+                NullSafe.get(query, Query::getParams),
+                fieldsOf(NullSafe.get(query, Query::getDataSource)),
+                dataStoreSettings);
+    }
+
+    // The fields of a data source, whose types it declares, or none if they can't be found.
+    private List<QueryField> fieldsOf(final DocRef dataSourceRef) {
+        return dataSourceFieldTypesProvider == null
+                ? List.of()
+                : dataSourceFieldTypesProvider.get().fieldsOf(dataSourceRef);
     }
 
     // Makes the rows of a search with joins go through its joins, once its join tables are built.
@@ -198,8 +252,26 @@ public class CoprocessorsFactory {
                                    final List<CoprocessorSettings> coprocessorSettingsList,
                                    final List<Param> params,
                                    final DataStoreSettings dataStoreSettings) {
-        // Create a field index map.
+        return create(searchRequestSource,
+                dateTimeSettings,
+                queryKey,
+                coprocessorSettingsList,
+                params,
+                List.of(),
+                dataStoreSettings);
+    }
+
+    private CoprocessorsImpl create(final SearchRequestSource searchRequestSource,
+                                    final DateTimeSettings dateTimeSettings,
+                                    final QueryKey queryKey,
+                                    final List<CoprocessorSettings> coprocessorSettingsList,
+                                    final List<Param> params,
+                                    final List<QueryField> fields,
+                                    final DataStoreSettings dataStoreSettings) {
+        // Create a field index map, with the types that the data source declares, so that expressions are checked
+        // when they are compiled.
         final FieldIndex fieldIndex = new FieldIndex();
+        fieldIndex.setFieldTypes(fields);
 
         // Create a parameter map.
         final Map<String, String> paramMap = ParamUtil.createParamMap(params);

@@ -49,6 +49,21 @@ abstract class AbstractFunction implements Function, Appendable {
     }
 
     @Override
+    public Type staticType() {
+        return params == null
+                ? null
+                : resultType();
+    }
+
+    /// Works out the type that the function gives from its definition, for [#staticType]. A function whose type
+    /// follows the types of its arguments works it out from [#params] instead.
+    ///
+    /// @return The type, or `null` for `any`.
+    Type resultType() {
+        return StaticTypes.declared(getClass().getAnnotation(FunctionDef.class), params.length);
+    }
+
+    @Override
     public void setStaticMappedValues(final Map<String, String> staticMappedValues) {
         if (params != null) {
             for (final Param param : params) {

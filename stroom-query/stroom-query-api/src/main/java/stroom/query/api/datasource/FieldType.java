@@ -192,6 +192,16 @@ public enum FieldType implements HasDisplayValue, HasPrimitiveValue {
             "\n" +
             "A date, a day in no time zone, in ISO 8601 format: yyyy-MM-dd.\n" +
             "Supports equality and range queries.",
+            false),
+    // Values of any type, which can differ from row to row, as the values of a Plan B store with a variable schema.
+    // An expression that uses one isn't checked when it is compiled, and a term matches its text.
+    ANY(17,
+            CIKey.internStaticKey("Any"),
+            "any",
+            "Any field type\n" +
+            "\n" +
+            "Values of any type, which can differ from row to row.\n" +
+            "A term matches the text of a value.",
             false);
 
     public static final List<FieldType> TYPES = Arrays.stream(values())

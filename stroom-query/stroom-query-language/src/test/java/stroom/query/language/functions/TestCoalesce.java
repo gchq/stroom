@@ -38,7 +38,7 @@ class TestCoalesce {
             // Blank text is a value, and not null.
             "coalesce('', 'x')|long:1|long:2|string ",
             // The values after the first that isn't null aren't worked out, and an error before it is that error.
-            "coalesce(${a}, 1 / 0)|long:1|long:2|long 1",
+            "coalesce(${a}, 1 / 0)|long:1|long:2|double 1",
             "coalesce(1 / 0, ${a})|long:1|long:2|error Can't divide by zero",
             "coalesce(null(), ${b}, 0.5)|long:1|long:2|double 2",
             "datetime_diff('day', coalesce(null(), ${a}), ${a})|date:2024-07-01|long:2|long 0"})

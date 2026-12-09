@@ -16,10 +16,12 @@
 
 package stroom.query.language.functions;
 
+import stroom.query.api.token.TokenException;
 import stroom.query.language.functions.ref.StoredValues;
 import stroom.query.language.functions.ref.ValueReferenceIndex;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.ThrowingSupplier;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvFileSource;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -207,30 +209,33 @@ class TestAbstractRoundingFunction {
             "floor(100m, 1M)|Can't round a duration by a period of months or years",
             "floor(power(10, 300), 1d)|A double is not a date",
             "floor(power(10, 300), 1d)|A double is not a date",
-            "floor(isNull(1), 1d)|A boolean is not a date",
+            "floor(isNull(1), 1d)|floor() takes a number, a duration, a date or a datetime as its 1st argument, but "
+            + "is given a boolean",
             "floor(100m, 1h, 2024-01-01T00:00:00Z)|An origin can only be used to round a date",
-            "floor(${field}, param('missing'))|no value was supplied for it",
+            // A query parameter is text, so is cast.
+            "floor(${field}, param('missing'))|floor() takes a long, a duration or a period as its 2nd argument, "
+            + "but is given a string. Cast it, as in toDuration(x)",
             "floor(${field}, parseDuration('15mm'))|Unknown unit 'mm' in a duration",
             "floorTime(${field}, parseDuration('soon'))|Text cannot be parsed to a Duration",
             // A whole number written in the expression is a double until the literals of stage 3.
             "floor(1715768400000, 1d)|is not a date. Make a number a datetime with its unit, as in fromEpoch(x, 'ms')",
             // A cast isn't worked out until the expression has its query parameters.
             "floor(${field}, toPeriod('P1M2D'))|it can't have both months and days",
-            "ceilingMonth(isNull(1))|A boolean is not a date",
+            "ceilingMonth(isNull(1))|ceilingMonth() takes a date or a datetime, but is given a boolean",
             "floorTime(${field}, 0h)|it must be at least one millisecond",
             // An origin of a query parameter that has no value.
-            "floor(${field}, 1d, param('missing'))|Invalid origin"})
-    void errors(final String expression, final String message) throws ParseException {
-        final Val val = eval(expression, Map.of(), ValDateTime.create(0));
-        assertThat(val.type()).as(val.toString()).isEqualTo(Type.ERR);
-        assertThat(val.toString()).contains(message);
+            "floor(${field}, 1d, param('missing'))|floor() takes a date or a datetime as its 3rd argument, but is "
+            + "given a string"})
+    void errors(final String expression, final String message) {
+        assertRefusedOrError(() -> eval(expression, Map.of(), ValDateTime.create(0)), message);
     }
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
             "floor(${field}, ${field})|expected to be a numeric or time period",
             "floor(${field}, ${field} + 1)|expected to be a numeric or time period",
-            "floor(${field}, concat('1', ${field}))|expected to be a numeric or time period",
+            "floor(${field}, concat('1', ${field}))|floor() takes a long, a duration or a period as its 2nd "
+            + "argument, but is given a string",
             "floor(${field}, count())|expected to be a numeric or time period",
             "floor(${field}, 1h, day() + ${field})|not something computed per row",
             "floor(${field}, 0)|must be positive",
@@ -288,15 +293,16 @@ class TestAbstractRoundingFunction {
                 .isEqualTo(ValDateTime.create(Instant.parse("2024-03-31T23:00:00Z").toEpochMilli()));
         assertThat(eval("floor(${field}, toLong(param('by')))", Map.of("by", "2"), ValDouble.create(1.239)))
                 .isEqualTo(ValDouble.create(1.23));
-        assertThat(eval("floor(${field}, param('by'))", Map.of("by", "15m"), time).toString())
-                .contains("is text, which is not a number of decimal places, a duration or a period. Cast it");
+        assertThatThrownBy(() -> eval("floor(${field}, param('by'))", Map.of("by", "15m"), time))
+                .hasMessageContaining("but is given a string. Cast it, as in toDuration(x)");
         // Text that the author wrote with no offset is in the time zone of the query.
         assertThat(eval("floor(${field}, 1w, toDateTime(param('origin')))", Map.of("origin", "2024-01-07T00:00:00"),
                 time)).isEqualTo(ValDateTime.create(Instant.parse("2024-05-11T23:00:00Z").toEpochMilli()));
-        assertThat(eval("floor(${field}, 1w, param('origin'))", Map.of("origin", "2024-01-07T00:00:00"), time)
-                .toString()).contains("Cast text, as in toDateTime(x)");
-        assertThat(eval("floor(${field}, param('by') + 1)", Map.of("by", "1"), ValDouble.create(1.239)).type())
-                .isEqualTo(Type.ERR);
+        assertThatThrownBy(() -> eval("floor(${field}, 1w, param('origin'))", Map.of("origin",
+                "2024-01-07T00:00:00"), time))
+                .hasMessageContaining("Cast it, as in toDateTime(x)");
+        assertThatThrownBy(() -> eval("floor(${field}, param('by') + 1)", Map.of("by", "1"), ValDouble.create(1.239)))
+                .hasMessageContaining("'+' joins text only to text");
         assertThat(eval("floor(${field}, 1d, null(), param('zone'))", Map.of("zone", "America/New_York"), time))
                 .isEqualTo(ValDateTime.create(Instant.parse("2024-05-15T04:00:00Z").toEpochMilli()));
     }
@@ -320,7 +326,7 @@ class TestAbstractRoundingFunction {
         fieldIndex.create("field");
         final ExpressionParser parser = new ExpressionParser(new ParamFactory(Map.of(
                 "perRow", parse("${field} + 1"),
-                "constant", parse("param('by')"))));
+                "constant", parse("toDuration(param('by'))"))));
 
         assertThatThrownBy(() -> parser.parse(DateFunctionTestUtil.LONDON, fieldIndex, "floor(${field}, perRow)"))
                 .hasMessageContaining("expected to be a numeric or time period");
@@ -338,6 +344,20 @@ class TestAbstractRoundingFunction {
         final String expression = "floor(${field}, 3M, 2024-04-01T00:00:00.000Z, 'Europe/Paris')";
 
         assertThat(parse(expression).toString()).isEqualTo(expression);
+    }
+
+    // A mistake that can be seen when the expression is compiled is refused then, and one that can't is an error for
+    // the row, with the same message.
+    private static void assertRefusedOrError(final ThrowingSupplier<Val> eval, final String message) {
+        final Val val;
+        try {
+            val = eval.get();
+        } catch (final Throwable e) {
+            assertThat(e).isInstanceOf(TokenException.class).hasMessageContaining(message);
+            return;
+        }
+        assertThat(val.type()).as(val.toString()).isEqualTo(Type.ERR);
+        assertThat(val.toString()).contains(message);
     }
 
     private static Val eval(final String input,

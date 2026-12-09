@@ -1362,6 +1362,7 @@ class stroom.query.api.datasource.QueryField - public java.lang.String stroom.qu
 class stroom.query.api.datasource.QueryField - public java.lang.String stroom.query.api.datasource.QueryField.getFldName()
 class stroom.query.api.datasource.QueryField - public java.lang.String stroom.query.api.datasource.QueryField.toString()
 class stroom.query.api.datasource.QueryField - public static java.util.Map<java.lang.String, stroom.query.api.datasource.QueryField> stroom.query.api.datasource.QueryField.buildFieldMap(stroom.query.api.datasource.QueryField...)
+class stroom.query.api.datasource.QueryField - public static stroom.query.api.datasource.QueryField stroom.query.api.datasource.QueryField.createAny(java.lang.String,java.lang.Boolean)
 class stroom.query.api.datasource.QueryField - public static stroom.query.api.datasource.QueryField stroom.query.api.datasource.QueryField.createBoolean(java.lang.String)
 class stroom.query.api.datasource.QueryField - public static stroom.query.api.datasource.QueryField stroom.query.api.datasource.QueryField.createBoolean(java.lang.String,java.lang.Boolean)
 class stroom.query.api.datasource.QueryField - public static stroom.query.api.datasource.QueryField stroom.query.api.datasource.QueryField.createDate(java.lang.String)

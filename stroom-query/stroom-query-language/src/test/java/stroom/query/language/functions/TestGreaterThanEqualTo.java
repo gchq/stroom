@@ -74,9 +74,6 @@ class TestGreaterThanEqualTo extends AbstractEqualityFunctionTest<GreaterThanOrE
                 Values.of(1.1F, 1.1D, true),
                 Values.of(1.1F, null, false),
 
-                Values.of(true, false, true),
-                Values.of(true, true, true),
-                Values.of(true, null, false),
 
                 Values.of(TOMORROW, TODAY, true),
                 Values.of(TODAY, TODAY, true),

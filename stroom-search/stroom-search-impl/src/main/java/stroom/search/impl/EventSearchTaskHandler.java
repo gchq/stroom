@@ -102,7 +102,7 @@ public class EventSearchTaskHandler {
                         dateTimeSettings,
                         task.getKey(),
                         Collections.singletonList(settings),
-                        modifiedQuery.getParams(),
+                        modifiedQuery,
                         DataStoreSettings.createBasicSearchResultStoreSettings());
                 final EventCoprocessor eventCoprocessor = (EventCoprocessor) coprocessors.get(coprocessorId);
 

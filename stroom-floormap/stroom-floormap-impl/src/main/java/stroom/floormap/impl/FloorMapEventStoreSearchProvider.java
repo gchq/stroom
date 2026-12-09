@@ -286,7 +286,7 @@ public class FloorMapEventStoreSearchProvider implements SearchProvider, IndexFi
                 modifiedSearchRequest.getDateTimeSettings(),
                 modifiedSearchRequest.getKey(),
                 coprocessorSettingsList,
-                query.getParams(),
+                query,
                 dataStoreSettings);
 
         // Create the result store that is returned to the caller. The caller polls it for
