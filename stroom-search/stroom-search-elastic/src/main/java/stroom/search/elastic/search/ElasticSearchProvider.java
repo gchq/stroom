@@ -83,10 +83,9 @@ import tools.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.io.StringWriter;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.NavigableMap;
@@ -103,9 +102,8 @@ public class ElasticSearchProvider implements SearchProvider, ElasticIndexServic
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(ElasticSearchProvider.class);
     // The most cluster and index pairs remembered as refusing their mapping, each logged once.
     private static final int MAX_REFUSED_MAPPINGS = 1_000;
-    // The cluster and index pairs whose mapping the cluster refused to read for want of privilege.
-    private static final Set<String> REFUSED_MAPPINGS = Collections.newSetFromMap(Collections.synchronizedMap(
-            new BoundedMap<>(MAX_REFUSED_MAPPINGS)));
+    // The cluster and index pairs whose mapping the cluster refused to read for want of privilege; emptied when full.
+    private static final Set<String> REFUSED_MAPPINGS = new HashSet<>();
     private static final String FIELD_PATH_SEPARATOR = ".";
     private static final JsonpMapper JSONP_MAPPER = new Jackson3JsonpMapper();
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
@@ -690,9 +688,14 @@ public class ElasticSearchProvider implements SearchProvider, ElasticIndexServic
     ///
     /// @param cluster   The Elastic Cluster.
     /// @param indexName The index name.
-    /// @return True the first time it is remembered (until it is among the eldest of too many).
+    /// @return True the first time it is remembered (since the remembered ones were last emptied, when too many).
     static boolean rememberRefusedMapping(final DocRef cluster, final String indexName) {
-        return REFUSED_MAPPINGS.add(cluster.getUuid() + "/" + indexName);
+        synchronized (REFUSED_MAPPINGS) {
+            if (REFUSED_MAPPINGS.size() >= MAX_REFUSED_MAPPINGS) {
+                REFUSED_MAPPINGS.clear();
+            }
+            return REFUSED_MAPPINGS.add(cluster.getUuid() + "/" + indexName);
+        }
     }
 
     // A refusal to read an index's mapping is the cluster's credentials lacking a privilege, not a fault in Stroom:
@@ -892,25 +895,6 @@ public class ElasticSearchProvider implements SearchProvider, ElasticIndexServic
                     .filter(entry -> entry.getValue().containsKey(fieldName))
                     .map(Map.Entry::getKey)
                     .toList();
-        }
-    }
-
-
-    // --------------------------------------------------------------------------------
-
-
-    // A map keeping at most so many entries, the eldest dropped first.
-    private static final class BoundedMap<K, V> extends LinkedHashMap<K, V> {
-
-        private final int max;
-
-        private BoundedMap(final int max) {
-            this.max = max;
-        }
-
-        @Override
-        protected boolean removeEldestEntry(final Map.Entry<K, V> eldest) {
-            return size() > max;
         }
     }
 }
