@@ -303,7 +303,8 @@ class TestCatalogueProposals {
                 .isEqualTo("basis: 'Audit records with Operation Send' is no basis: a basis says only where the "
                            + "event type comes from, and is one of draft (the draft's seed, as the evidence lists "
                            + "it), agent_knowledge (what you know of the product), documentation (the vendor's "
-                           + "documentation), user_confirmed (the user's, given only by their form, or with a drop "
+                           + "documentation), user_named (the user named this type in the chat), user_confirmed "
+                           + "(the user's, given only by their form, or with a drop "
                            + "they asked for) or existing_pipeline (read back from a pipeline the build started "
                            + "from). What the records are goes in description, a doubt in doubt")
                 .doesNotContain("Input should be");

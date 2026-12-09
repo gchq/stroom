@@ -91,6 +91,9 @@ public record EventType(String typeId,
     public static final String AGENT_KNOWLEDGE = "agent_knowledge";
     /// From the vendor's documentation.
     public static final String DOCUMENTATION = "documentation";
+    /// Named by the user in the chat (decided by the user, 2026-12-09): like a documented one, searched for in the
+    /// whole feed when the sample has no record of it ([#searchedFor]). Needs no documentation kept.
+    public static final String USER_NAMED = "user_named";
     /// The user's: confirmed (or amended, or dropped) in the user's form.
     public static final String USER_CONFIRMED = "user_confirmed";
     /// Read back from the XSLT of an existing pipeline a build started from (2026-11-24): its TypeId kept as that
@@ -99,8 +102,8 @@ public record EventType(String typeId,
     /// The key of where an event type comes from.
     public static final String BASIS = "basis";
     /// The bases an event type may have.
-    public static final List<String> BASES = List.of(DRAFT, AGENT_KNOWLEDGE, DOCUMENTATION, USER_CONFIRMED,
-            EXISTING_PIPELINE);
+    public static final List<String> BASES = List.of(DRAFT, AGENT_KNOWLEDGE, DOCUMENTATION, USER_NAMED,
+            USER_CONFIRMED, EXISTING_PIPELINE);
     /// The confidence of an event type the agent has no doubt of.
     public static final String HIGH = "high";
     /// The confidence of an event type the agent has some doubt of: proposed only with a doubt saying why.
@@ -217,6 +220,13 @@ public record EventType(String typeId,
                 : MEDIUM, CONFIDENCES);
     }
 
+    /// @param basis A basis, or null.
+    /// @return True if an event type of it with no record in the sample is put to the user to search the whole feed
+    /// for: [#DOCUMENTATION] or [#USER_NAMED].
+    public static boolean searchedFor(final String basis) {
+        return DOCUMENTATION.equals(basis) || USER_NAMED.equals(basis);
+    }
+
     /// @param confidence A confidence, or null.
     /// @return True if it is one that needs a doubt said with it: medium or low.
     public static boolean needsDoubt(final String confidence) {
@@ -284,7 +294,8 @@ public record EventType(String typeId,
     /// @return The bases an event type may have, each with what it is for, in words: what a refusal of a basis says.
     public static String basesSaid() {
         return DRAFT + " (the draft's seed, as the evidence lists it), " + AGENT_KNOWLEDGE + " (what you know of the "
-               + "product), " + DOCUMENTATION + " (the vendor's documentation), " + USER_CONFIRMED + " (the user's, "
+               + "product), " + DOCUMENTATION + " (the vendor's documentation), " + USER_NAMED + " (the user named "
+               + "this type in the chat), " + USER_CONFIRMED + " (the user's, "
                + "given only by their form, or with a drop they asked for) or " + EXISTING_PIPELINE + " (read back "
                + "from a pipeline the build started from)";
     }

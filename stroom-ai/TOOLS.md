@@ -5976,7 +5976,16 @@ type's records, whose entries reading fields at elements other than Data type th
 **Evidence** (called without proposals, `status: listed`): `fields` that would tell records apart (`KindFields`' value
 checks, with their exclusions: hosts, nodes, severities, shippers, times; never the build's source type field), each
 with its 10 commonest values, then its rarest, with counts (2026-12-04: up to 100 in all for the survey's kind
-fields, 20 more for the others; `more_values` past those shown, and `values_said` pointing to the survey doc); record `shapes` (the fields present together, `Shapes`'
+fields, 20 more for the others; `more_values` past those shown, and `values_said` pointing to the survey doc; the
+survey's kind fields are those it chose and those its shapes are signed by, a held object's pairs spelt `event.key`,
+2026-12-09). A kind field's value **far commoner in the survey** than in the sample (2026-12-09, `SurveyKindCounts`:
+at least 10 records in the survey, and its survey records scaled to the sample's records, `survey x sample ÷ survey
+records`, at least 4 times its sample records, a value the sample lacks weighed as one) is always shown (at 0 where
+the sample has none), with the survey's count in the field's `survey_counts` (those values only), a record of each
+among the `examples` first, and one line `commoner_in_survey` saying how many, of which fields, over how many records
+each; such values are found before the survey examples are read, and their shapes' survey examples (up to 3 a shape,
+those not already read, rarest first, within what the examples' budget has left) are read too, the reading derived
+again with them (`sample_streams.shapes_commoner_in_survey`). Record `shapes` (the fields present together, `Shapes`'
 signatures, with counts); `examples` per shape, those that differ most, rare records always among them; and the
 `seed`: the draft's own rules as proposed event types (`basis: draft`), for the agent to correct rather than start
 from nothing. The seed is evidence only: nothing enters the catalogue unless the agent adds it. A draft of one rule
@@ -6025,7 +6034,8 @@ matches or added, `{path, remove: true}` removing those at a path (refused where
 fields dropped those kept before); one giving `recognised_by` replaces the list too, and the result's
 `ways_dropped` says per event type how many of its ways the change dropped, with them, to send again to keep them:
 2026-12-03, eval case 140), `recognised_by` (`[{when: [conditions], names: []}]`, each way an AND of conditions; a second way
-when the type is written two ways), `drop`, `basis` (`draft`, `agent_knowledge`, `documentation`), `confidence`
+when the type is written two ways), `drop`, `basis` (`draft`, `agent_knowledge`, `documentation`, `user_named`: the
+user named this type in the chat, 2026-12-09, needing no documentation kept), `confidence`
 (high, medium, low), `one_type_because` and `doubt` (why the agent is unsure of it: said to the user among those
 worth a look; 2026-11-20). A medium or low add, or a change that sets the confidence or the doubt, without a non-blank
 `doubt` is refused before any record is read: "confidence medium needs a doubt: say briefly why you're unsure (e.g.
@@ -6362,7 +6372,9 @@ before either, by catalogue_event_types itself from the promoted notes beside th
 and removed since (`CatalogueDiff`).
 
 **Documented event types not in the sample** (decided by the user, 2026-12-05; `DocumentedTypes`, `DocumentedSearch`,
-`FeedParts`, and `DocumentedMatches` in the core). An event type of `basis: documentation` (not a drop rule) that no
+`FeedParts`, and `DocumentedMatches` in the core). An event type of `basis: documentation` or, since 2026-12-09,
+`user_named` (`EventType.searchedFor`; the forms then say "You named N event type(s)...", "Keep them, not seen yet"
+and "the event types you named", and `documented_unseen` says "named by the user") (not a drop rule) that no
 record of the check has is put to the user once the catalogue is checked: the first listing or `confirm=true` call
 after a proposal brings one (the proposals' result lists them as `documented_unseen`) asks, in a form, "Search the
 whole feed for them, keep them as documented but not seen yet, or leave them out of the catalogue?" (the first few

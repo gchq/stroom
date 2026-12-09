@@ -62,6 +62,9 @@ import java.util.function.LongSupplier;
 /// it ([#carryFromRegistry]). One found nowhere is put to the user again with the near misses of its conditions, to
 /// keep or leave out. Without forms, each question is asked in the chat and answered by `documented=`.
 ///
+/// An event type the user named in the chat (`basis: user_named`, decided by the user 2026-12-09) is searched for
+/// alike, the forms speaking of the event types the user named rather than the documentation's.
+///
 /// What is decided and found is kept with the catalogue's confirmation in the source notes ([#KEY]).
 final class DocumentedTypes {
 
@@ -99,6 +102,8 @@ final class DocumentedTypes {
     /// The answers.
     static final String SEARCH_OPTION = "Search the feed for them (recommended)";
     static final String KEEP_OPTION = "Keep them as documented, not seen yet";
+    /// The answer keeping them, where the user named some of them.
+    static final String KEEP_NAMED_OPTION = "Keep them, not seen yet";
     static final String LEAVE_OPTION = "Leave them out of the catalogue";
     static final String EACH_OPTION = "Choose for each one";
     static final String FURTHER_OPTION = "Search further";
@@ -194,8 +199,8 @@ final class DocumentedTypes {
         return Optional.of(search(calling, read, calling.catalogue(), searching, state, List.of()));
     }
 
-    /// The documented event types of a catalogue no record of the check's has: `basis: documentation`, not drop
-    /// rules.
+    /// The documented event types of a catalogue no record of the check's has: `basis: documentation` or
+    /// `user_named` ([EventType#searchedFor]), not drop rules.
     ///
     /// @param catalogue The catalogue.
     /// @param check     Its check.
@@ -203,7 +208,7 @@ final class DocumentedTypes {
     static List<EventType> unseen(final Catalogue catalogue, final CatalogueCheckResult check) {
         final Set<String> notInSample = new LinkedHashSet<>(CatalogueTables.notInSample(check));
         return catalogue.eventTypes().stream()
-                .filter(type -> EventType.DOCUMENTATION.equals(type.basis()) && !type.drop()
+                .filter(type -> EventType.searchedFor(type.basis()) && !type.drop()
                                 && notInSample.contains(type.typeId()))
                 .toList();
     }
@@ -253,7 +258,7 @@ final class DocumentedTypes {
                 .get(RecordSourceNotesTool.RECORDS));
         final Map<String, Object> decisions = JsonValues.mapOrEmpty(state(notes).get(DECISIONS));
         final List<String> unsettled = catalogue.eventTypes().stream()
-                .filter(type -> EventType.DOCUMENTATION.equals(type.basis()) && !type.drop())
+                .filter(type -> EventType.searchedFor(type.basis()) && !type.drop())
                 .filter(type -> records.get(type.typeId()) instanceof final Number count && count.longValue() == 0)
                 .map(EventType::typeId)
                 .filter(typeId -> decisions.get(typeId) == null || SEARCHING.equals(decisions.get(typeId)))
@@ -353,15 +358,18 @@ final class DocumentedTypes {
                                        final List<EventType> pending,
                                        final Map<String, Object> state) {
         final List<String> lines = pending.stream().map(DocumentedTypes::line).toList();
-        final String message = "The documentation lists " + pending.size() + " event type(s) the build's sample "
+        final String message = listedBy(pending) + " " + pending.size() + " event type(s) the build's sample "
                                + "has no record of:\n" + Consent.firstLines(lines, "the list in the chat") + "\n"
-                               + "Search the whole feed for them (newest streams first, in steps), keep them as "
-                               + "documented but not seen yet, or leave them out of the catalogue?";
-        final Optional<Map<String, String>> chosen = answers(calling, DECIDE_QUESTION, message, pending,
-                List.of(SEARCH_OPTION, KEEP_OPTION, LEAVE_OPTION, EACH_OPTION),
+                               + "Search the whole feed for them (newest streams first, in steps), keep them "
+                               + (documentedOnly(pending)
+                ? "as documented "
+                : "") + "but not seen yet, or leave them out of the catalogue?";
+        final String question = question(DECIDE_QUESTION, pending);
+        final Optional<Map<String, String>> chosen = answers(calling, question, message, pending,
+                List.of(SEARCH_OPTION, keepOption(pending), LEAVE_OPTION, EACH_OPTION),
                 List.of(EACH_SEARCH, EACH_KEEP, EACH_LEAVE));
         if (chosen.isEmpty()) {
-            return inChat(calling, DECIDE_QUESTION, message, pending, "search, keep or leave_out (all of them), "
+            return inChat(calling, question, message, pending, "search, keep or leave_out (all of them), "
                                                                        + "or '<TypeId>=search|keep|leave_out, ...' "
                                                                        + "for each");
         }
@@ -412,22 +420,22 @@ final class DocumentedTypes {
                                         final List<EventType> searching,
                                         final Map<String, Object> state) {
         final Map<String, Object> search = JsonValues.mapOrEmpty(state.get(SEARCH));
-        final String message = "The last search step found no record of " + searching.size() + " documented event "
-                               + "type(s): " + String.join(", ", searching.stream().map(EventType::typeId).toList())
+        final String message = "The last search step found no record of " + searching.size() + " " + kindSaid(searching)
+                               + ": " + String.join(", ", searching.stream().map(EventType::typeId).toList())
                                + ". " + progressSaid(search) + " Search further, carrying on from where it "
                                + "stopped, or stop searching?";
         final ToolCall call = calling.call();
         final ToolCallContext context = calling.context();
         final Object given = AbstractBuiltInTool.argsMap(call).get(ARG);
         final Optional<String> chosen;
-        if (given != null && consent.takesChatAnswer(context, NAME, FURTHER_QUESTION)) {
+        final String question = question(FURTHER_QUESTION, searching);
+        if (given != null && consent.takesChatAnswer(context, NAME, question)) {
             chosen = Optional.of(furtherInChat(given));
         } else {
-            chosen = consent.choose(call, context, NAME, message, List.of(FURTHER_OPTION, STOP_OPTION),
-                    FURTHER_QUESTION);
+            chosen = consent.choose(call, context, NAME, message, List.of(FURTHER_OPTION, STOP_OPTION), question);
         }
         if (chosen.isEmpty()) {
-            return inChat(calling, FURTHER_QUESTION, message, searching, "further or stop");
+            return inChat(calling, question, message, searching, "further or stop");
         }
         if (FURTHER_OPTION.equals(chosen.get())) {
             return search(calling, read, calling.catalogue(), searching, state, List.of());
@@ -463,15 +471,20 @@ final class DocumentedTypes {
                     ? ""
                     : ": " + DocumentedMatches.said(near.getFirst())));
         }
-        final String message = searching.size() + " documented event type(s) were not found in the feed ("
+        final boolean documented = documentedOnly(searching);
+        final String message = searching.size() + " " + kindSaid(searching) + " were not found in the feed ("
                                + progressSaid(search) + "):\n" + Consent.firstLines(lines, "the near misses in the "
                                                                                           + "chat") + "\n"
-                               + "Their conditions were written from the documentation and may be wrong. Keep them "
-                               + "as documented but not seen yet, or leave them out of the catalogue?";
-        final Optional<Map<String, String>> chosen = answers(calling, SETTLE_QUESTION, message, searching,
-                List.of(KEEP_OPTION, LEAVE_OPTION, EACH_OPTION), List.of(EACH_KEEP, EACH_LEAVE));
+                               + (documented
+                ? "Their conditions were written from the documentation and may be wrong. Keep them as documented "
+                  + "but not seen yet"
+                : "Their conditions may be wrong. Keep them but not seen yet") + ", or leave them out of the "
+                               + "catalogue?";
+        final String question = question(SETTLE_QUESTION, searching);
+        final Optional<Map<String, String>> chosen = answers(calling, question, message, searching,
+                List.of(keepOption(searching), LEAVE_OPTION, EACH_OPTION), List.of(EACH_KEEP, EACH_LEAVE));
         if (chosen.isEmpty()) {
-            final Map<String, Object> result = inChat(calling, SETTLE_QUESTION, message, searching,
+            final Map<String, Object> result = inChat(calling, question, message, searching,
                     "keep or leave_out (all of them), or '<TypeId>=keep|leave_out, ...' for each");
             result.put("documented", report(searching, search, Map.of()));
             return result;
@@ -1004,6 +1017,55 @@ final class DocumentedTypes {
             default -> "keep " + String.join(", ", typeIds) + " as documented, not seen yet";
         }));
         return out;
+    }
+
+    // Whether every type is the documentation's, none named by the user: the forms speak of the documentation then.
+    private static boolean documentedOnly(final List<EventType> types) {
+        return types.stream().allMatch(type -> EventType.DOCUMENTATION.equals(type.basis()));
+    }
+
+    // Whether every type was named by the user in the chat.
+    private static boolean namedOnly(final List<EventType> types) {
+        return types.stream().allMatch(type -> EventType.USER_NAMED.equals(type.basis()));
+    }
+
+    // Who lists the types, starting the first form's message.
+    private static String listedBy(final List<EventType> types) {
+        if (documentedOnly(types)) {
+            return "The documentation lists";
+        }
+        return namedOnly(types)
+                ? "You named"
+                : "The documentation lists, or you named,";
+    }
+
+    // The types spoken of in a form, with "event type(s)".
+    private static String kindSaid(final List<EventType> types) {
+        if (documentedOnly(types)) {
+            return "documented event type(s)";
+        }
+        return namedOnly(types)
+                ? "event type(s) you named"
+                : "documented or named event type(s)";
+    }
+
+    // A question as asked of the types: its documented wording where every one is the documentation's.
+    private static String question(final String documented, final List<EventType> types) {
+        if (documentedOnly(types)) {
+            return documented;
+        }
+        final String named = namedOnly(types)
+                ? "the event types you named"
+                : "the documented or named event types";
+        return documented.replace("the documented event types the sample", named + " that the sample")
+                .replace("the documented event types", named);
+    }
+
+    // The answer keeping the types, in plain words for them.
+    private static String keepOption(final List<EventType> types) {
+        return documentedOnly(types)
+                ? KEEP_OPTION
+                : KEEP_NAMED_OPTION;
     }
 
     // A type in a line: its TypeId and title.

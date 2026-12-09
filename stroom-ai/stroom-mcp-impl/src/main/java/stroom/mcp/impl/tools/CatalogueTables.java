@@ -177,6 +177,7 @@ final class CatalogueTables {
         final String from = switch (nonNull(type.basis())) {
             case EventType.USER_CONFIRMED -> "the user's";
             case EventType.DOCUMENTATION -> "from the documentation";
+            case EventType.USER_NAMED -> "named by the user";
             case EventType.DRAFT -> "from the draft's seed";
             default -> "from the agent's knowledge";
         };

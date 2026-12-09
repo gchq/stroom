@@ -454,7 +454,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                                              + "placements [{path (below event_detail, or from "
                                              + "EventSource/), field or value, "
                                              + "transform, time_format, map, for_each...}: the mapping's fields "
-                                             + "entries], kept_as_data, basis, confidence, one_type_because}. change "
+                                             + "entries], kept_as_data, basis (user_named: the user named this "
+                                             + "type in the chat), confidence, one_type_because}. change "
                                              + "gives only the keys that change, placements merged by path and "
                                              + "kept_as_data by field ({path, remove: true} or field: null "
                                              + "removes one); adopt takes another source type group's "
@@ -509,7 +510,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                                                            + "in the chat to how the build starts, existing, "
                                                            + "in_place or draft.")
                         .addStringProperty(DocumentedTypes.ARG, "Only where no form could ask it: the user's "
-                                                                + "answer in the chat about documented event types "
+                                                                + "answer in the chat about documented (or "
+                                                                + "user-named) event types "
                                                                 + "with no record in the sample: search, keep, "
                                                                 + "leave_out, further or stop, or "
                                                                 + "'<TypeId>=keep, ...' for each.")
@@ -1318,12 +1320,12 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                     .map(typeId -> typeId + ": not in the sample (kept, and said so in the review)")
                     .toList());
         }
-        final List<String> documentedUnseen = DocumentedTypes.unseen(kept, check).stream()
-                .map(EventType::typeId)
-                .toList();
+        final List<EventType> documentedUnseen = DocumentedTypes.unseen(kept, check);
         if (!documentedUnseen.isEmpty()) {
             result.put("documented_unseen", documentedUnseen.stream()
-                    .map(typeId -> typeId + ": from the documentation, no record in the sample: confirm=true first "
+                    .map(type -> type.typeId() + (EventType.USER_NAMED.equals(type.basis())
+                            ? ": named by the user"
+                            : ": from the documentation") + ", no record in the sample: confirm=true first "
                                    + "asks the user whether to search the feed for it, keep it, or leave it out "
                                    + "(unless they have)")
                     .toList());

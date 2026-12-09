@@ -150,6 +150,47 @@ class TestCatalogueDocumentedTypes {
     }
 
     @Test
+    void aTypeTheUserNamedIsSearchedForAsADocumentedOneIsInPlainWords() {
+        // Decided by the user (2026-12-09): an event type the user named in the chat, with no record in the sample,
+        // has no route to the whole feed's search but as documented; user_named needs no documentation kept.
+        final TestDocumentedSearch.Parts parts = new TestDocumentedSearch.Parts(Map.of(
+                5L, kv("login", "u1"), 3L, kv("login", "u3") + kv("archive", "u3")));
+        tool.setFeedParts(() -> parts);
+        final Map<String, Object> proposed = call(Map.of("build", BUILD, "stream_ids", List.of(SAMPLE_STREAM),
+                "proposals", List.of(
+                        kvType("Authenticate-Logon", "Authenticate", EventType.AGENT_KNOWLEDGE, "login"),
+                        kvType("Delete-Records", "Delete", EventType.AGENT_KNOWLEDGE, "purge"),
+                        kvType("Create-Archive", "Create", EventType.USER_NAMED, "archive"))),
+                BuildToolCalls.context());
+        assertThat(proposed).as("proposed: %s", proposed).containsEntry("recorded", true);
+        assertThat(list(proposed.get("documented_unseen"))).singleElement().asString()
+                .startsWith("Create-Archive: named by the user, no record in the sample");
+        final Answering user = new Answering(intro -> Map.of("choice", DocumentedTypes.SEARCH_OPTION));
+
+        final Map<String, Object> searched = call(confirm(), user.context());
+
+        assertThat(user.asked).singleElement().satisfies(intro -> assertThat(intro)
+                .startsWith("You named 1 event type(s) the build's sample has no record of")
+                .contains("Create-Archive").contains("keep them but not seen yet").doesNotContain("documentation"));
+        assertThat(searched).containsEntry("status", "documented_searched");
+        assertThat(DocumentedTypes.joined(notes())).containsExactly(List.of(3L, 0L, 1L));
+    }
+
+    @Test
+    void aTypeTheUserNamedIsAskedOfInTheChatInPlainWords() {
+        tool.setFeedParts(() -> new TestDocumentedSearch.Parts(Map.of()));
+        call(Map.of("build", BUILD, "stream_ids", List.of(SAMPLE_STREAM), "proposals", List.of(
+                kvType("Authenticate-Logon", "Authenticate", EventType.AGENT_KNOWLEDGE, "login"),
+                kvType("Delete-Records", "Delete", EventType.AGENT_KNOWLEDGE, "purge"),
+                kvType("Create-Archive", "Create", EventType.USER_NAMED, "archive"))), BuildToolCalls.context());
+
+        final Map<String, Object> asked = call(confirm(), BuildToolCalls.context());
+
+        assertThat(asked).containsEntry("status", "needs_documented_choice").containsEntry("question",
+                "Search the feed for the event types you named that the sample has no record of?");
+    }
+
+    @Test
     void typesLeftOutLeaveTheCatalogueAndThePlanNoLongerShowsThem() {
         tool.setFeedParts(() -> new TestDocumentedSearch.Parts(Map.of()));
         propose();
