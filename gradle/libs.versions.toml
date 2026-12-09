@@ -238,7 +238,7 @@ shadow = { id = "com.gradleup.shadow", version = "9.6.1" }
 jooq = { id = "nu.studer.jooq", version = "10.2.1" }
 
 # Plugin for performing DB migrations
-flyway = { id = "org.flywaydb.flyway", version = "11.9.1" }
+flyway = { id = "org.flywaydb.flyway", version = "13.13.0" }
 
 jdeps = { id = "org.kordamp.gradle.jdeps", version = "0.20.0" }
 
