@@ -469,19 +469,23 @@ public class AiDaoImpl implements AiDao {
 
     @Override
     public void updateMessageText(final int messageId, final String message) {
+        final String text = NullSafe.string(message);
         JooqUtil.context(aiDbConnProvider, context -> context
                 .update(AI_CHAT_MESSAGE)
-                .set(AI_CHAT_MESSAGE.MESSAGE, message)
+                .set(AI_CHAT_MESSAGE.MESSAGE, text)
+                .set(AI_CHAT_MESSAGE.TOKEN_COUNT, TOKEN_COUNT_ESTIMATOR.estimateTokenCountInText(text))
                 .where(AI_CHAT_MESSAGE.ID.eq(messageId))
                 .execute());
     }
 
     @Override
     public void askAsQuestion(final int messageId, final String question) {
+        final String text = NullSafe.string(question);
         JooqUtil.context(aiDbConnProvider, context -> context
                 .update(AI_CHAT_MESSAGE)
                 .set(AI_CHAT_MESSAGE.MESSAGE_TYPE, (int) AiMessageType.USER_MESSAGE.getPrimitiveValue())
-                .set(AI_CHAT_MESSAGE.MESSAGE, question)
+                .set(AI_CHAT_MESSAGE.MESSAGE, text)
+                .set(AI_CHAT_MESSAGE.TOKEN_COUNT, TOKEN_COUNT_ESTIMATOR.estimateTokenCountInText(text))
                 // A question starts its own turn.
                 .set(AI_CHAT_MESSAGE.TURN_ID, messageId)
                 .where(AI_CHAT_MESSAGE.ID.eq(messageId))
@@ -882,9 +886,11 @@ public class AiDaoImpl implements AiDao {
 
     @Override
     public boolean compareAndSetMessageText(final int messageId, final String expected, final String message) {
+        final String text = NullSafe.string(message);
         return JooqUtil.contextResult(aiDbConnProvider, context -> context
                 .update(AI_CHAT_MESSAGE)
-                .set(AI_CHAT_MESSAGE.MESSAGE, message)
+                .set(AI_CHAT_MESSAGE.MESSAGE, text)
+                .set(AI_CHAT_MESSAGE.TOKEN_COUNT, TOKEN_COUNT_ESTIMATOR.estimateTokenCountInText(text))
                 .where(AI_CHAT_MESSAGE.ID.eq(messageId))
                 .and(AI_CHAT_MESSAGE.MESSAGE.eq(expected))
                 .execute()) == 1;

@@ -179,6 +179,38 @@ class TestAiDaoImpl {
     }
 
     @Test
+    void testChangingAMessagesTextCountsItsTokensAgain() {
+        // Seen 2026-12-09: a message whose text was changed kept the token count of its first text, e.g. a form
+        // answered, so the chat's usage estimate (made from the counts) was off.
+        final AiChat chat = aiDao.createChat(UserRef.builder().uuid("user1").build());
+        final AiChatMessage updated = aiDao.storeMessage(chat.getId(), AiMessageType.ELICITATION, "x".repeat(40));
+        final AiChatMessage swapped = aiDao.storeMessage(chat.getId(), AiMessageType.APPROVAL_REQUEST, "pending");
+        final AiChatMessage asked = aiDao.storeMessage(chat.getId(), AiMessageType.STEER_MESSAGE, "go");
+
+        aiDao.updateMessageText(updated.getId(), "x".repeat(400));
+        assertThat(aiDao.compareAndSetMessageText(swapped.getId(), "pending", "y".repeat(800))).isTrue();
+        // Not changed, as the text expected isn't the text it has: the count stays as it was.
+        assertThat(aiDao.compareAndSetMessageText(swapped.getId(), "pending", "z")).isFalse();
+        aiDao.askAsQuestion(asked.getId(), "q".repeat(120));
+
+        final Map<Integer, AiChatMessage> stored = storedById(chat.getId());
+        assertThat(stored.get(updated.getId()).getTokenCount()).isEqualTo(100);
+        assertThat(stored.get(swapped.getId()).getTokenCount()).isEqualTo(200);
+        assertThat(stored.get(asked.getId()).getTokenCount()).isEqualTo(30);
+
+        // A null text is stored as empty, as a new message's is.
+        aiDao.updateMessageText(updated.getId(), null);
+        assertThat(storedById(chat.getId()).get(updated.getId()))
+                .extracting(AiChatMessage::getMessage, AiChatMessage::getTokenCount)
+                .containsExactly("", 0);
+    }
+
+    private Map<Integer, AiChatMessage> storedById(final int chatId) {
+        return aiDao.getMessages(chatId).stream()
+                .collect(Collectors.toMap(AiChatMessage::getId, message -> message));
+    }
+
+    @Test
     void testGetMessagesSince_inIdOrder() {
         final AiChat chat = aiDao.createChat(UserRef.builder().uuid("user1").build());
         final AiChatMessage first = aiDao.storeMessage(chat.getId(), AiMessageType.USER_MESSAGE, "q1");
