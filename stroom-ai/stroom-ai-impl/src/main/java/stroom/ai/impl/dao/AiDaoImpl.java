@@ -513,16 +513,13 @@ public class AiDaoImpl implements AiDao {
 
     @Override
     public List<AiChatMessage> getLatestQuestionOnwards(final int chatId) {
-        return JooqUtil.contextResult(aiDbConnProvider, context -> {
-                    final int questionId = getLatestTurnId(context, chatId);
-                    return context
-                            .select()
-                            .from(AI_CHAT_MESSAGE)
-                            .where(AI_CHAT_MESSAGE.FK_AI_CHAT_ID.eq(chatId))
-                            .and(AI_CHAT_MESSAGE.ID.ge(questionId))
-                            .orderBy(AI_CHAT_MESSAGE.ID.asc())
-                            .fetch();
-                })
+        return JooqUtil.contextResult(aiDbConnProvider, context -> context
+                        .select()
+                        .from(AI_CHAT_MESSAGE)
+                        .where(AI_CHAT_MESSAGE.FK_AI_CHAT_ID.eq(chatId))
+                        .and(AI_CHAT_MESSAGE.ID.ge(getLatestTurnId(context, chatId)))
+                        .orderBy(AI_CHAT_MESSAGE.ID.asc())
+                        .fetch())
                 .map(RECORD_TO_AI_CHAT_MESSAGE::apply);
     }
 
