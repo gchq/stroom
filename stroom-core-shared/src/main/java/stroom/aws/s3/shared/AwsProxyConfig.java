@@ -115,7 +115,8 @@ public class AwsProxyConfig {
                ", port=" + port +
                ", scheme='" + scheme + '\'' +
                ", username='" + username + '\'' +
-               ", password='" + password + '\'' +
+               // Never printed, as this is logged.
+               ", password=" + (password == null ? "null" : "'****'") +
                ", useSystemPropertyValues=" + useSystemPropertyValues +
                '}';
     }

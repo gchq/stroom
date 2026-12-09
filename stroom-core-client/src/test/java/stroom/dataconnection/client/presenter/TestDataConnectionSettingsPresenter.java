@@ -16,6 +16,8 @@
 
 package stroom.dataconnection.client.presenter;
 
+import stroom.aws.common.shared.AwsIdentity;
+import stroom.aws.common.shared.AwsIdentitySource;
 import stroom.dataconnection.client.presenter.DataConnectionSettingsPresenter.DataConnectionSettingsView;
 import stroom.dataconnection.shared.AthenaConnectionSettings;
 import stroom.dataconnection.shared.DataColumn;
@@ -36,6 +38,8 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class TestDataConnectionSettingsPresenter {
+
+    private static final String ROLE = "arn:aws:iam::123456789012:role/StroomAthenaReadOnly";
 
     private DataConnectionSettingsPresenter presenter;
     private DataConnectionSettingsView view;
@@ -96,6 +100,21 @@ class TestDataConnectionSettingsPresenter {
 
         assertThat(DataConnectionSettingsPresenter.writeJdbc(view, null, null)).isNull();
         assertThat(DataConnectionSettingsPresenter.writeAthena(view, null, null)).isNull();
+        // What the identity part writes for a document with none.
+        assertThat(DataConnectionSettingsPresenter.writeAthena(view, AwsIdentity.builder()
+                .source(AwsIdentitySource.CREDENTIAL)
+                .build(), null)).isNull();
+    }
+
+    /// A new Athena document saves the identity it shows, so a query is refused with the screen's
+    /// message rather than for having no identity.
+    @Test
+    void testNewAthenaDocumentSavesTheIdentityItShows() {
+        Mockito.when(view.getSourceType()).thenReturn(DataConnectionType.ATHENA);
+        showJdbcAndAthenaDefaults();
+        final AwsIdentity shown = AwsIdentity.builder().source(AwsIdentitySource.CREDENTIAL).build();
+
+        assertThat(DataConnectionSettingsPresenter.writeAthena(view, shown, null).getIdentity()).isEqualTo(shown);
     }
 
     @Test
@@ -125,7 +144,24 @@ class TestDataConnectionSettingsPresenter {
                 .build();
 
         assertThat(DataConnectionSettingsPresenter.writeJdbc(view, null, storedJdbc)).isEqualTo(storedJdbc);
-        assertThat(DataConnectionSettingsPresenter.writeAthena(view, null, storedAthena)).isEqualTo(storedAthena);
+        assertThat(DataConnectionSettingsPresenter.writeAthena(view, null, storedAthena))
+                .isEqualTo(storedAthena);
+    }
+
+    @Test
+    void testAthenaIdentityIsSavedAsTheIdentityPartGivesIt() {
+        Mockito.when(view.getSourceType()).thenReturn(DataConnectionType.ATHENA);
+        showJdbcAndAthenaDefaults();
+        final AwsIdentity identity = AwsIdentity.builder()
+                .source(AwsIdentitySource.PROFILE)
+                .profileName("athena-readonly")
+                .roleArn(ROLE)
+                .build();
+
+        final AthenaConnectionSettings athena = DataConnectionSettingsPresenter.writeAthena(
+                view, identity, AthenaConnectionSettings.builder().build());
+
+        assertThat(athena.getIdentity()).isEqualTo(identity);
     }
 
     @Test

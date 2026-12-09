@@ -20,11 +20,14 @@ import stroom.cluster.task.api.NodeNotFoundException;
 import stroom.cluster.task.api.NullClusterStateException;
 import stroom.cluster.task.api.TargetNodeSetFactory;
 import stroom.index.impl.IndexShardDao;
+import stroom.index.impl.IndexShardSearchConfig;
 import stroom.index.impl.IndexStore;
 import stroom.index.shared.FindIndexShardCriteria;
 import stroom.index.shared.IndexShard;
 import stroom.index.shared.IndexShard.IndexShardStatus;
 import stroom.index.shared.LuceneIndexDoc;
+import stroom.node.api.NodeGroupCache;
+import stroom.node.api.NodeGroupState;
 import stroom.query.api.DateTimeSettings;
 import stroom.query.api.Query;
 import stroom.query.api.TimeFilter;
@@ -40,6 +43,7 @@ import stroom.util.shared.Range;
 import stroom.util.shared.ResultPage;
 
 import jakarta.inject.Inject;
+import jakarta.inject.Provider;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -48,22 +52,32 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 public class NodeSearchTaskCreator implements NodeTaskCreator {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(NodeSearchTaskCreator.class);
 
+    private static final String NODE_GROUP_PROPERTY_HINT =
+            "The group is set by the property stroom.search.shard.nodeGroup.";
+
     private final IndexStore indexStore;
     private final IndexShardDao indexShardDao;
     private final TargetNodeSetFactory targetNodeSetFactory;
+    private final NodeGroupCache nodeGroupCache;
+    private final Provider<IndexShardSearchConfig> indexShardSearchConfigProvider;
 
     @Inject
     public NodeSearchTaskCreator(final IndexStore indexStore,
                                  final IndexShardDao indexShardDao,
-                                 final TargetNodeSetFactory targetNodeSetFactory) {
+                                 final TargetNodeSetFactory targetNodeSetFactory,
+                                 final NodeGroupCache nodeGroupCache,
+                                 final Provider<IndexShardSearchConfig> indexShardSearchConfigProvider) {
         this.indexStore = indexStore;
         this.indexShardDao = indexShardDao;
         this.targetNodeSetFactory = targetNodeSetFactory;
+        this.nodeGroupCache = nodeGroupCache;
+        this.indexShardSearchConfigProvider = indexShardSearchConfigProvider;
     }
 
     @Override
@@ -88,8 +102,9 @@ public class NodeSearchTaskCreator implements NodeTaskCreator {
         final ResultPage<IndexShard> indexShards = indexShardDao.find(findIndexShardCriteria);
 
         // Build a map of nodes that will deal with each set of shards. A shard on a local volume is read by
-        // the node that owns it. A shard on a shared volume is read by one of the nodes that are running.
+        // the node that owns it. A shard on a shared volume is read by one of the search nodes.
         final Set<String> runningNodes = getRunningNodes();
+        final Set<String> searchNodes = getSearchNodes(runningNodes);
         final Map<String, List<Long>> shardMap = new HashMap<>();
         for (final IndexShard indexShard : indexShards.getValues()) {
             if (IndexShardStatus.CORRUPT.equals(indexShard.getStatus())) {
@@ -99,7 +114,7 @@ public class NodeSearchTaskCreator implements NodeTaskCreator {
                                 indexShard.getId() +
                                 "."));
             } else {
-                ShardNodeAssigner.chooseNode(indexShard, runningNodes).ifPresent(nodeName ->
+                ShardNodeAssigner.chooseNode(indexShard, runningNodes, searchNodes).ifPresent(nodeName ->
                         shardMap.computeIfAbsent(nodeName, k -> new ArrayList<>()).add(indexShard.getId()));
             }
         }
@@ -129,7 +144,7 @@ public class NodeSearchTaskCreator implements NodeTaskCreator {
             return new NodeSearchReassignment(Map.of(), false);
         }
 
-        final Set<String> remainingNodes = new HashSet<>(getRunningNodes());
+        final Set<String> remainingNodes = new HashSet<>(getSearchNodes(getRunningNodes()));
         remainingNodes.removeAll(failedNodes);
 
         // Read the shards again as the task only holds their ids, and they may have changed since.
@@ -161,7 +176,38 @@ public class NodeSearchTaskCreator implements NodeTaskCreator {
         return new NodeSearchReassignment(tasks, workLost);
     }
 
-    // The nodes that a shard on a shared volume can be given to.
+    // The running nodes that a shard on a shared volume can be given to, which are those in the node group
+    // set for searching, or all of them if none is set. Empty if it is not known which nodes are running.
+    private Set<String> getSearchNodes(final Set<String> runningNodes) {
+        // Spaces around the name in the property are not part of it.
+        final String nodeGroupName = NullSafe.trim(indexShardSearchConfigProvider.get().getNodeGroup());
+        if (NullSafe.isBlankString(nodeGroupName) || runningNodes.isEmpty()) {
+            return runningNodes;
+        }
+
+        final NodeGroupState nodeGroupState = nodeGroupCache.getSelectedGroupNodes(nodeGroupName)
+                .orElseThrow(() -> new SearchException("No node group called '" + nodeGroupName
+                                                       + "' can be found to search index shards with. "
+                                                       + NODE_GROUP_PROPERTY_HINT));
+        if (!nodeGroupState.isEnabled()) {
+            throw new SearchException("The node group '" + nodeGroupName
+                                      + "' that searches index shards is disabled. " + NODE_GROUP_PROPERTY_HINT);
+        }
+
+        final Set<String> searchNodes = runningNodes.stream()
+                .filter(nodeGroupState::isIncludedNode)
+                .collect(Collectors.toUnmodifiableSet());
+        if (searchNodes.isEmpty()) {
+            throw new SearchException("None of the nodes in the node group '" + nodeGroupName
+                                      + "' that searches index shards is enabled and active. "
+                                      + NODE_GROUP_PROPERTY_HINT);
+        }
+        LOGGER.debug("getSearchNodes() - nodeGroup: {}, runningNodes: {}, searchNodes: {}",
+                nodeGroupName, runningNodes, searchNodes);
+        return searchNodes;
+    }
+
+    // The nodes that are enabled and active, or empty if that is not known.
     private Set<String> getRunningNodes() {
         try {
             return targetNodeSetFactory.getEnabledActiveTargetNodeSet();

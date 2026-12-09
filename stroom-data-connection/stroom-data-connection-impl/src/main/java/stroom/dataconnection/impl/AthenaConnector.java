@@ -16,6 +16,8 @@
 
 package stroom.dataconnection.impl;
 
+import stroom.aws.common.AwsClientWithCredentials;
+import stroom.aws.common.AwsIdentityErrors;
 import stroom.dataconnection.shared.AthenaConnectionSettings;
 import stroom.dataconnection.shared.DataConnectionDoc;
 import stroom.dataconnection.shared.DataConnectionTestResponse;
@@ -137,7 +139,8 @@ class AthenaConnector implements Connector {
     @Override
     public DataConnectionTestResponse testConnection(final DataConnectionDoc doc) throws Exception {
         final ResolvedAthenaConnection connection = connectionResolver.resolve(doc.getAthena());
-        try (final AthenaClient client = clientFactory.create(connection)) {
+        try (final AwsClientWithCredentials<AthenaClient> athenaClient = clientFactory.create(connection)) {
+            final AthenaClient client = athenaClient.client();
             final WorkGroup workGroup = client.getWorkGroup(builder -> builder
                     .workGroup(connection.workGroup())).workGroup();
             final Database database = client.getDatabase(builder -> builder
@@ -145,6 +148,8 @@ class AthenaConnector implements Connector {
                     .databaseName(connection.database())).database();
             return new DataConnectionTestResponse(true, describe(connection, workGroup, database,
                     AthenaQueryRunner.maxDataScannedMb(doc.getAthena())));
+        } catch (final RuntimeException e) {
+            throw AwsIdentityErrors.translate(connection.identity(), e);
         }
     }
 
@@ -173,9 +178,7 @@ class AthenaConnector implements Connector {
                        ? "yes"
                        : "no, so the document's output location is used if it sets one")
                + "\nDatabase: " + connection.catalog() + "." + database.name()
-               + "\nCredentials: " + (connection.awsKey() == null
-                       ? "Stroom's own AWS identity"
-                       : "access key " + connection.awsKey().getAccessKeyId())
+               + "\nAWS identity: " + AwsIdentityErrors.describe(connection.identity().identity())
                + "\n\n" + ADVICE;
     }
 

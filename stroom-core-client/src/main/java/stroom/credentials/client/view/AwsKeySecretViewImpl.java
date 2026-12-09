@@ -45,6 +45,10 @@ public class AwsKeySecretViewImpl
     PasswordTextBox secretAccessKey;
     @UiField
     InlineSvgButton showSecretAccessKey;
+    @UiField
+    PasswordTextBox sessionToken;
+    @UiField
+    InlineSvgButton showSessionToken;
 
     /// @param binder Binds the UiBinder template.
     @Inject
@@ -56,6 +60,10 @@ public class AwsKeySecretViewImpl
         showSecretAccessKey.setTitle("Show Secret Access Key");
         showSecretAccessKey.setEnabled(true);
         secretAccessKey.getElement().setAttribute("placeholder", "Enter Secret Access Key");
+        sessionToken.getElement().setAttribute("placeholder", "Only for temporary credentials");
+        showSessionToken.setSvg(SvgImage.EYE);
+        showSessionToken.setTitle("Show Session Token");
+        showSessionToken.setEnabled(true);
     }
 
     @Override
@@ -84,6 +92,16 @@ public class AwsKeySecretViewImpl
     }
 
     @Override
+    public String getSessionToken() {
+        return sessionToken.getValue();
+    }
+
+    @Override
+    public void setSessionToken(final String sessionToken) {
+        this.sessionToken.setValue(sessionToken);
+    }
+
+    @Override
     public void focus() {
         accessKeyId.setFocus(true);
     }
@@ -93,15 +111,29 @@ public class AwsKeySecretViewImpl
     /// @param e The click.
     @UiHandler("showSecretAccessKey")
     public void onShowSecretAccessKey(final ClickEvent e) {
-        final String type = secretAccessKey.getElement().getAttribute("type");
+        toggleShown(secretAccessKey, showSecretAccessKey, "Secret Access Key");
+    }
+
+    /// Shows or hides the session token.
+    ///
+    /// @param e The click.
+    @UiHandler("showSessionToken")
+    public void onShowSessionToken(final ClickEvent e) {
+        toggleShown(sessionToken, showSessionToken, "Session Token");
+    }
+
+    private static void toggleShown(final PasswordTextBox textBox,
+                                    final InlineSvgButton button,
+                                    final String name) {
+        final String type = textBox.getElement().getAttribute("type");
         if (type == null || "password".equals(type)) {
-            secretAccessKey.getElement().setAttribute("type", "text");
-            showSecretAccessKey.setSvg(SvgImage.EYE_OFF);
-            showSecretAccessKey.setTitle("Hide Secret Access Key");
+            textBox.getElement().setAttribute("type", "text");
+            button.setSvg(SvgImage.EYE_OFF);
+            button.setTitle("Hide " + name);
         } else {
-            secretAccessKey.getElement().setAttribute("type", "password");
-            showSecretAccessKey.setSvg(SvgImage.EYE);
-            showSecretAccessKey.setTitle("Show Secret Access Key");
+            textBox.getElement().setAttribute("type", "password");
+            button.setSvg(SvgImage.EYE);
+            button.setTitle("Show " + name);
         }
     }
 

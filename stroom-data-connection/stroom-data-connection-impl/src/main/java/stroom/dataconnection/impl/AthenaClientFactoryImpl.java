@@ -16,37 +16,53 @@
 
 package stroom.dataconnection.impl;
 
-import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
+import stroom.aws.common.AwsClientWithCredentials;
+import stroom.aws.common.AwsCredentialsProviderFactory;
+
 import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider;
-import software.amazon.awssdk.auth.credentials.DefaultCredentialsProvider;
-import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
 import software.amazon.awssdk.http.apache5.Apache5HttpClient;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.athena.AthenaClient;
 
-/// Makes Amazon Athena clients with the AWS SDK.
-///
-/// A static access key from a Credential is used if the document names one. Otherwise the default
-/// credentials chain gives Stroom's own AWS identity: environment variables, system properties, web
-/// identity, the shared profile file or the instance or container role.
+/// Makes Amazon Athena clients with the AWS SDK, with credentials from the connection's resolved
+/// AWS identity: a stored access key, a profile, Stroom's default identity, or a role assumed as
+/// one of these.
 class AthenaClientFactoryImpl implements AthenaClientFactory {
 
     @Override
-    public AthenaClient create(final ResolvedAthenaConnection connection) {
-        return AthenaClient.builder()
-                .region(Region.of(connection.region()))
-                .credentialsProvider(credentialsProvider(connection))
-                // Several HTTP clients are on Stroom's class path, so name the one to use.
-                .httpClientBuilder(Apache5HttpClient.builder())
-                .build();
+    public AwsClientWithCredentials<AthenaClient> create(final ResolvedAthenaConnection connection) {
+        // Each client serves one query or test, so a role's session is not renewed in the background.
+        return build(connection.region(), AwsCredentialsProviderFactory.create(
+                connection.identity(),
+                connection.region(),
+                false));
     }
 
-    private static AwsCredentialsProvider credentialsProvider(final ResolvedAthenaConnection connection) {
-        if (connection.awsKey() == null) {
-            return DefaultCredentialsProvider.builder().build();
+    /// Builds a client with the credentials provider given, closing the provider if the client
+    /// cannot be built.
+    ///
+    /// @param region              The AWS region.
+    /// @param credentialsProvider The credentials provider, which the returned client owns.
+    /// @param <P>                 The provider's type.
+    /// @return A client, with its credentials provider, that the caller must close.
+    static <P extends AwsCredentialsProvider & AutoCloseable> AwsClientWithCredentials<AthenaClient> build(
+            final String region,
+            final P credentialsProvider) {
+        try {
+            final AthenaClient client = AthenaClient.builder()
+                    .region(Region.of(region))
+                    .credentialsProvider(credentialsProvider)
+                    // Several HTTP clients are on Stroom's class path, so name the one to use.
+                    .httpClientBuilder(Apache5HttpClient.builder())
+                    .build();
+            return new AwsClientWithCredentials<>(client, credentialsProvider);
+        } catch (final RuntimeException e) {
+            try {
+                credentialsProvider.close();
+            } catch (final Exception closeException) {
+                e.addSuppressed(closeException);
+            }
+            throw e;
         }
-        return StaticCredentialsProvider.create(AwsBasicCredentials.create(
-                connection.awsKey().getAccessKeyId(),
-                connection.awsKey().getSecretAccessKey()));
     }
 }

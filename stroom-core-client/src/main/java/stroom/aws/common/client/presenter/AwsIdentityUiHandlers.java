@@ -1,5 +1,5 @@
 /*
- * Copyright 2019 Crown Copyright
+ * Copyright 2026 Crown Copyright
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -14,17 +14,16 @@
  * limitations under the License.
  */
 
-package stroom.aws.s3.shared;
+package stroom.aws.common.client.presenter;
 
+import com.gwtplatform.mvp.client.UiHandlers;
 
-import java.util.Optional;
+/// What the AWS identity view tells its presenter.
+public interface AwsIdentityUiHandlers extends UiHandlers {
 
-public interface S3ClientConfigService {
+    /// Called on each key typed in Role ARN or External ID.
+    void onTextEdit();
 
-    Optional<S3ClientConfig> getS3ClientConfig(final String regionName,
-                                               final String bucketName);
-
-    default Optional<S3ClientConfig> getS3ClientConfig(final S3Location s3Location) {
-        return getS3ClientConfig(s3Location.getRegionName(), s3Location.getBucketName());
-    }
+    /// Called when Role ARN or External ID has changed and lost focus.
+    void onTextChange();
 }

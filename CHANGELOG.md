@@ -13,6 +13,17 @@ DO NOT ADD CHANGES HERE - ADD THEM USING log_change.sh
 ~~~
 
 
+* Feature **#6178** : Add a shared AWS identity for Athena Data Connections, S3 Config documents and S3 volumes: a stored credential, an AWS profile, Stroom's default identity or (for S3) no credentials, optionally assuming an IAM role. Administrators choose which profiles, roles and default identity Athena and S3 Config documents may use with the new `aws` properties, which allow none by default; S3 volumes, which only volume managers can change, may use any. S3 client settings may no longer name a file on the Stroom server, or set `endpointOverride` or `httpConfiguration.trustAllCertificatesEnabled` while requests are signed with Stroom's own identity or a profile.
+
+* Feature **#6178** : Upgrade note for S3 Config documents: before upgrading, set `aws.allowDefaultCredentials` to true if their S3 client settings hold no credentials of their own, add any role their settings assume to `aws.allowedRoleArns`, and any profile they name to `aws.allowedProfiles`, or they stop working. Stroom logs an ERROR at startup for each one refused, saying why. S3 volumes are not limited by these properties, as only a user who may manage volumes can change one, but a volume that sends requests signed with the server's identity or a profile to an `endpointOverride`, or trusts all certificates, is refused and logged at startup.
+
+* Feature **#6178** : Upgrade note for v7.14-beta.16 to beta.18: remove `dataConnection.allowDefaultAwsCredentials` from `config.yml` before upgrading, as Stroom will not start with it (use `aws.allowDefaultCredentials`), and choose an AWS identity again on every Athena Data Connection.
+
+* Feature **#6178** : Upgrade note: S3 client settings may no longer set `assumeRole.request.roleSessionName` or a web identity `roleSessionName`, as IAM policies can grant access on them; remove them, as Stroom names the session itself. Saving an S3 Config document or Athena Data Connection that names a stored credential now needs Use permission on it when its identity or settings change.
+
+* Feature **#6143** : Add property `stroom.search.shard.nodeGroup` to name the node group whose nodes read index shards on shared volumes during a search, e.g. to keep UI nodes from searching. If not set, any enabled and active node reads them as before. Shards on local volumes are still read by their owner, and a shard open for writing by its writer. A search fails if the group does not exist, is disabled or has no enabled and active node. The node that receives the search still coordinates it.
+
+
 ## [v7.14-beta.21-parallel-pathways] - 2026-11-27
 
 * Bug **#6130** : Disable Dashboard _Process_ button when no datasource is selected.

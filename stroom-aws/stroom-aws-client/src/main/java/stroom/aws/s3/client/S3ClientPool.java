@@ -27,38 +27,105 @@ import java.util.function.Function;
 public interface S3ClientPool {
 
     /**
-     * Get a pooled {@link S3Client} corresponding to the supplied {@link S3ClientConfig}.
+     * Get a pooled {@link S3Client} corresponding to the supplied {@link S3ClientConfig}, using
+     * the credentials in the config.
      * <p>
      * The {@link PooledClient} object must be used within a try-with-resources block or closed after
      * use. Do not call close() on the contained client object though.
      * </p>
      */
-    PooledClient<S3Client> getPooledS3Client(final S3ClientConfig config);
+    default PooledClient<S3Client> getPooledS3Client(final S3ClientConfig config) {
+        return getPooledS3Client(new S3ClientKey(config, null));
+    }
 
     /**
-     * Get a pooled {@link S3Client} corresponding to the supplied {@link S3ClientConfig}.
+     * Get a pooled {@link S3AsyncClient} corresponding to the supplied {@link S3ClientConfig},
+     * using the credentials in the config.
      * <p>
      * The {@link PooledClient} object must be used within a try-with-resources block or closed after
      * use. Do not call close() on the contained client object though.
      * </p>
      */
-    PooledClient<S3AsyncClient> getPooledS3AsyncClient(final S3ClientConfig config);
+    default PooledClient<S3AsyncClient> getPooledS3AsyncClient(final S3ClientConfig config) {
+        return getPooledS3AsyncClient(new S3ClientKey(config, null));
+    }
 
+    /// Gets a pooled [S3Client] for the settings and AWS identity in the key. The pooled client must
+    /// be closed after use, for example with try-with-resources, but not the client it holds.
+    ///
+    /// @param key The settings and, optionally, the resolved AWS identity.
+    /// @return The pooled client.
+    PooledClient<S3Client> getPooledS3Client(S3ClientKey key);
 
+    /// Gets a pooled [S3AsyncClient] for the settings and AWS identity in the key. The pooled
+    /// client must be closed after use, for example with try-with-resources, but not the client it
+    /// holds.
+    ///
+    /// @param key The settings and, optionally, the resolved AWS identity.
+    /// @return The pooled client.
+    PooledClient<S3AsyncClient> getPooledS3AsyncClient(S3ClientKey key);
+
+    /// Removes every pooled client built from a stored credential, to free them once the
+    /// credential has changed or been deleted. A client in use is closed once its last user is
+    /// done. Nothing depends on this for using the right key: a key holds the access key it was
+    /// resolved with, so a changed key never shares a client with the old one. An operation still
+    /// running with the old key may build and pool a client for it again, which then expires.
+    ///
+    /// @param credentialUuid The UUID of the credential.
+    void evictClientsUsingCredential(String credentialUuid);
+
+    /// Does some work with a pooled [S3Client] that uses the credentials in the S3 client settings,
+    /// returning it to the pool afterwards.
+    ///
+    /// @param config The S3 client settings.
+    /// @param work   The work to do with the client.
+    /// @param <T>    The type of the work's result.
+    /// @return The work's result.
     default <T> T getWithS3Client(final S3ClientConfig config,
                                   final Function<S3Client, T> work) {
         Objects.requireNonNull(config);
+        return getWithS3Client(new S3ClientKey(config, null), work);
+    }
+
+    /// Does some work with a pooled [S3AsyncClient] that uses the credentials in the S3 client
+    /// settings, returning it to the pool afterwards.
+    ///
+    /// @param config The S3 client settings.
+    /// @param work   The work to do with the client.
+    /// @param <T>    The type of the work's result.
+    /// @return The work's result.
+    default <T> T getWithAsyncS3Client(final S3ClientConfig config,
+                                       final Function<S3AsyncClient, T> work) {
+        Objects.requireNonNull(config);
+        return getWithAsyncS3Client(new S3ClientKey(config, null), work);
+    }
+
+    /// Does some work with a pooled [S3Client], returning it to the pool afterwards.
+    ///
+    /// @param key  The settings and, optionally, the resolved AWS identity.
+    /// @param work The work to do with the client.
+    /// @param <T>  The type of the work's result.
+    /// @return The work's result.
+    default <T> T getWithS3Client(final S3ClientKey key,
+                                  final Function<S3Client, T> work) {
+        Objects.requireNonNull(key);
         Objects.requireNonNull(work);
-        try (final PooledClient<S3Client> pooledClient = getPooledS3Client(config)) {
+        try (final PooledClient<S3Client> pooledClient = getPooledS3Client(key)) {
             return work.apply(pooledClient.getClient());
         }
     }
 
-    default <T> T getWithAsyncS3Client(final S3ClientConfig config,
+    /// Does some work with a pooled [S3AsyncClient], returning it to the pool afterwards.
+    ///
+    /// @param key  The settings and, optionally, the resolved AWS identity.
+    /// @param work The work to do with the client.
+    /// @param <T>  The type of the work's result.
+    /// @return The work's result.
+    default <T> T getWithAsyncS3Client(final S3ClientKey key,
                                        final Function<S3AsyncClient, T> work) {
-        Objects.requireNonNull(config);
+        Objects.requireNonNull(key);
         Objects.requireNonNull(work);
-        try (final PooledClient<S3AsyncClient> pooledClient = getPooledS3AsyncClient(config)) {
+        try (final PooledClient<S3AsyncClient> pooledClient = getPooledS3AsyncClient(key)) {
             return work.apply(pooledClient.getClient());
         }
     }

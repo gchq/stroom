@@ -45,6 +45,8 @@ public class FsVolumeEditViewImpl extends ViewImpl implements FsVolumeEditView {
     TextBox byteLimit;
     @UiField
     SimplePanel configEditorContainer;
+    @UiField
+    SimplePanel identityContainer;
 
     @Inject
     public FsVolumeEditViewImpl(final Binder binder) {
@@ -85,6 +87,16 @@ public class FsVolumeEditViewImpl extends ViewImpl implements FsVolumeEditView {
     @Override
     public void setConfigView(final View view) {
         configEditorContainer.setWidget(view.asWidget());
+    }
+
+    @Override
+    public void setIdentityView(final View view) {
+        identityContainer.setWidget(view.asWidget());
+    }
+
+    @Override
+    public void setIdentityVisible(final boolean visible) {
+        identityContainer.setVisible(visible);
     }
 
 
