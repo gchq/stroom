@@ -140,6 +140,9 @@ public class GitRepoStorageServiceImpl implements GitRepoStorageService {
     // Checks the user can see everything a push would replace on the remote
     private final SecurityContext securityContext;
 
+    // Stops the scheduled push reporting the same failure every minute
+    private final ScheduledPushFailures scheduledPushFailures;
+
     /**
      * System temporary directory for SSH home and SSH directories. Not used.
      */
@@ -204,7 +207,8 @@ public class GitRepoStorageServiceImpl implements GitRepoStorageService {
                                      final HttpConfigResolver httpConfigResolver,
                                      final HttpClientProviderCache httpClientProviderCache,
                                      final GitRepoEventLog gitRepoEventLog,
-                                     final SecurityContext securityContext) {
+                                     final SecurityContext securityContext,
+                                     final ScheduledPushFailures scheduledPushFailures) {
         this.explorerService = explorerService;
         this.explorerNodeService = explorerNodeService;
         this.importExportSerializer = importExportSerializer;
@@ -216,6 +220,7 @@ public class GitRepoStorageServiceImpl implements GitRepoStorageService {
         this.httpClientProviderCache = httpClientProviderCache;
         this.gitRepoEventLog = gitRepoEventLog;
         this.securityContext = securityContext;
+        this.scheduledPushFailures = scheduledPushFailures;
     }
 
     /**
@@ -242,13 +247,45 @@ public class GitRepoStorageServiceImpl implements GitRepoStorageService {
         // later failure isn't audited as a failed push
         final AtomicBoolean pushLogged = new AtomicBoolean();
         try {
-            return exportDocToGit(gitRepoDoc, commitMessage, calledFromUi, pushLogged);
+            final List<Message> messages = exportDocToGit(gitRepoDoc, commitMessage, calledFromUi, pushLogged);
+            if (!calledFromUi) {
+                scheduledPushFailures.succeeded(gitRepoDoc.getUuid());
+            }
+            return messages;
         } catch (final IOException | RuntimeException e) {
-            if (!pushLogged.get()) {
-                gitRepoEventLog.push(gitRepoDoc, !calledFromUi, null, e);
+            // The UI shows the user every failure, and the REST resource logs it.
+            // The job runs every minute, so it only reports a failure that is new,
+            // or that hasn't been reported for an hour.
+            final String failure = firstLine(e, gitRepoDoc);
+            if (calledFromUi || scheduledPushFailures.shouldReport(gitRepoDoc.getUuid(), failure)) {
+                if (!pushLogged.get()) {
+                    gitRepoEventLog.push(gitRepoDoc, !calledFromUi, null, e);
+                }
+                if (!calledFromUi) {
+                    LOGGER.error(() -> LogUtil.message("Scheduled push of Git repo '{}' failed: {}",
+                            gitRepoDoc.getName(), failure));
+                }
+            } else {
+                LOGGER.debug(() -> LogUtil.message("Scheduled push of Git repo '{}' failed again: {}",
+                        gitRepoDoc.getName(), failure));
             }
             throw e;
         }
+    }
+
+    /// The first line of an error, without credentials, to log it and to
+    /// tell whether a scheduled push keeps failing the same way.
+    ///
+    /// @param e          The error.
+    /// @param gitRepoDoc The Git repo, whose URL is removed from the error.
+    /// @return The first line of the error message, or the error's type.
+    private static String firstLine(final Exception e, final GitRepoDoc gitRepoDoc) {
+        final String message = Objects.requireNonNullElse(e.getMessage(), e.getClass().getSimpleName());
+        final String cleaned = GitRepoEventLog.removeCredentials(message, gitRepoDoc.getUrl());
+        final int lineEnd = cleaned.indexOf('\n');
+        return lineEnd < 0
+                ? cleaned
+                : cleaned.substring(0, lineEnd);
     }
 
     /// Does the work of exportDoc().
@@ -345,8 +382,8 @@ public class GitRepoStorageServiceImpl implements GitRepoStorageService {
                 // remote, so nothing is pushed unless everything exported
                 final IOException exportErrors = errorsAsException(exportSummary.getMessages());
                 if (exportErrors != null) {
-                    throw new IOException("Export to disk failed, so nothing was pushed: "
-                                          + exportErrors.getMessage());
+                    throw new PushRefusedException("Export to disk failed, so nothing was pushed: "
+                                                   + exportErrors.getMessage());
                 }
                 addMessage(messages, Severity.INFO, "Export to disk successful");
 
@@ -394,6 +431,9 @@ public class GitRepoStorageServiceImpl implements GitRepoStorageService {
                 }
             } catch (final GitAPIException e) {
                 this.throwException("Couldn't commit and push Git", e, messages, gitRepoDoc.getUrl());
+            } catch (final PushRefusedException e) {
+                // Already says why, without the messages of every exported document
+                throw e;
             } catch (final IOException e) {
                 this.throwException("Error pushing to Git", e, messages, gitRepoDoc.getUrl());
             }
@@ -482,7 +522,13 @@ public class GitRepoStorageServiceImpl implements GitRepoStorageService {
         }
         // Documents that failed to import make the pull a failure, though the
         // others were imported
-        gitRepoEventLog.pull(gitRepoDoc, calledFromUi, pulledCommit.get(), errorsAsException(messages));
+        final IOException importErrors = errorsAsException(messages);
+        gitRepoEventLog.pull(gitRepoDoc, calledFromUi, pulledCommit.get(), importErrors);
+        // Only a pull that imported everything is up to date with the commit,
+        // so a failed one still shows updates are available
+        if (importErrors == null && pulledCommit.get() != null) {
+            gitRepoDao.storeHash(gitRepoDoc.getUuid(), pulledCommit.get());
+        }
         return messages;
     }
 
@@ -656,7 +702,8 @@ public class GitRepoStorageServiceImpl implements GitRepoStorageService {
         final String causes = cause == null
                 ? null
                 : GitRepoEventLog.removeCredentials(walkExceptions(cause), url);
-        LOGGER.error(() -> LogUtil.message("{}, {}, {}", errorMessage, causes, messages));
+        // Reported by exportDoc() or the REST resource, which know whether to
+        LOGGER.debug(() -> LogUtil.message("{}, {}, {}", errorMessage, causes, messages));
         final StringBuilder buf = new StringBuilder(errorMessage);
 
         if (causes != null) {
@@ -750,22 +797,6 @@ public class GitRepoStorageServiceImpl implements GitRepoStorageService {
      * @param node    The root node of the search.
      * @param docRefs The set of DocRefs that were found.
      */
-    /// Refuses a push by a user who can't see every document under the Git
-    /// repo. The export leaves such documents out, so the push would delete
-    /// them from the remote.
-    ///
-    /// @param docRefs The documents under the Git repo.
-    /// @throws IOException if the user can't VIEW one or more of them.
-    private void checkCanViewAll(final Set<DocRef> docRefs) throws IOException {
-        final long hidden = docRefs.stream()
-                .filter(docRef -> !securityContext.hasDocumentPermission(docRef, DocumentPermission.VIEW))
-                .count();
-        if (hidden > 0) {
-            throw new IOException("You can't view " + hidden + " of the documents under this Git repository, "
-                                  + "so pushing would delete them from the remote. Nothing was pushed.");
-        }
-    }
-
     private void recurseExplorerNodes(final ExplorerNode node, final Set<DocRef> docRefs) {
         if (!node.getType().equals(GitRepoDoc.TYPE)) {
             docRefs.add(node.getDocRef());
@@ -779,6 +810,22 @@ public class GitRepoStorageServiceImpl implements GitRepoStorageService {
         }
     }
 
+    /// Refuses a push by a user who can't see every document under the Git
+    /// repo. The export leaves such documents out, so the push would delete
+    /// them from the remote.
+    ///
+    /// @param docRefs The documents under the Git repo.
+    /// @throws PushRefusedException if the user can't VIEW one or more of them.
+    private void checkCanViewAll(final Set<DocRef> docRefs) throws PushRefusedException {
+        final long hidden = docRefs.stream()
+                .filter(docRef -> !securityContext.hasDocumentPermission(docRef, DocumentPermission.VIEW))
+                .count();
+        if (hidden > 0) {
+            throw new PushRefusedException("You can't view " + hidden + " of the documents under this Git repository, "
+                                  + "so pushing would delete them from the remote. Nothing was pushed.");
+        }
+    }
+
     /**
      * Exports the given node to the given export directory in the standard
      * Stroom import/export format (unzipped).
@@ -786,11 +833,11 @@ public class GitRepoStorageServiceImpl implements GitRepoStorageService {
      * @param node      The root node to export.
      * @param exportDir The directory to export to.
      * @return The export summary.
-     * @throws IOException if the user can't see every document under the node.
+     * @throws PushRefusedException if the user can't see every document under the node.
      */
     private ExportSummary export(final List<ExplorerNode> gitRepoNodePath,
                                  final ExplorerNode node,
-                                 final Path exportDir) throws IOException {
+                                 final Path exportDir) throws PushRefusedException {
         final Set<DocRef> docRefs = new HashSet<>();
         this.recurseExplorerNodes(node, docRefs);
         checkCanViewAll(docRefs);
@@ -952,10 +999,8 @@ public class GitRepoStorageServiceImpl implements GitRepoStorageService {
 
             try (final Git git = cloneCommand.call()) {
 
-                // Store the commit we've got
-                final String commit = this.gitGetCurrentRevCommitName(git);
-                gitRepoDao.storeHash(gitRepoDoc.getUuid(), commit);
-                return commit;
+                // The caller stores the commit once the import has worked
+                return this.gitGetCurrentRevCommitName(git);
 
             } catch (final GitAPIException e) {
                 final String url = GitRepoEventLog.removeUserInfo(gitRepoDoc.getUrl());
@@ -978,10 +1023,8 @@ public class GitRepoStorageServiceImpl implements GitRepoStorageService {
                         .setName(gitCommit)
                         .call();
 
-                // Store the commit we've got
-                final String commit = this.gitGetCurrentRevCommitName(git);
-                gitRepoDao.storeHash(gitRepoDoc.getUuid(), commit);
-                return commit;
+                // The caller stores the commit once the import has worked
+                return this.gitGetCurrentRevCommitName(git);
 
             } catch (final GitAPIException e) {
                 LOGGER.error(() -> LogUtil.message("Error cloning git commit '{}': {}", gitCommit,
@@ -1290,6 +1333,15 @@ public class GitRepoStorageServiceImpl implements GitRepoStorageService {
                     return FileVisitResult.CONTINUE;
                 }
             });
+        }
+    }
+
+    /// Refuses a push before anything is committed, saying why. Not wrapped
+    /// with the messages of every exported document.
+    static class PushRefusedException extends IOException {
+
+        PushRefusedException(final String message) {
+            super(message);
         }
     }
 }

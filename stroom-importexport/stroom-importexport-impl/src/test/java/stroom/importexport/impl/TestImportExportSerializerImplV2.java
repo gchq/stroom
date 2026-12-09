@@ -31,8 +31,10 @@ import stroom.processor.shared.ProcessorFilter;
 import stroom.security.api.SecurityContext;
 import stroom.security.shared.DocumentPermission;
 import stroom.util.shared.Message;
+import stroom.util.shared.PermissionException;
 import stroom.util.shared.Severity;
 
+import org.assertj.core.api.InstanceOfAssertFactories;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -362,6 +364,68 @@ class TestImportExportSerializerImplV2 {
         assertThat(exceptionCaptor.getValue())
                 .hasMessageStartingWith("No Processor Filter found for document reference");
         assertThat(errorMessages(summary)).hasSize(1);
+    }
+
+    /// An export for a Git push reports a processor filter the user can't VIEW
+    /// as an error, naming it only by type and UUID, as leaving it out would
+    /// delete it from the remote.
+    @Test
+    void testHiddenFilterIsAnErrorInGitExport() {
+        givenExportedFilter();
+        when(securityContext.hasDocumentPermission(FILTER_DOC_REF, DocumentPermission.VIEW)).thenReturn(false);
+
+        final ExportSummary summary = createSerializer().writeWithoutDocumentEvents(
+                null, exportDir, Set.of(FOLDER.getDocRef()), Set.of(), true);
+
+        assertThat(errorMessages(summary))
+                .extracting(Message::getMessage)
+                .containsExactly("You can't view the " + ProcessorFilter.ENTITY_TYPE + " 'filter-uuid', "
+                                 + "so it can't be exported");
+    }
+
+    /// An ordinary export still skips a hidden processor filter quietly.
+    @Test
+    void testHiddenFilterIsSkippedInOrdinaryExport() {
+        givenExportedFilter();
+        when(securityContext.hasDocumentPermission(FILTER_DOC_REF, DocumentPermission.VIEW)).thenReturn(false);
+
+        final ExportSummary summary = createSerializer().write(
+                null, exportDir, Set.of(FOLDER.getDocRef()), Set.of(), true);
+
+        assertThat(errorMessages(summary)).isEmpty();
+    }
+
+    /// A user without Manage Processors is told that is why processor filters
+    /// can't be exported.
+    @Test
+    void testFilterRefusalSaysWhichPermission() {
+        when(docHandler.findAssociatedNonExplorerDocRefs(DOC_1.getDocRef()))
+                .thenReturn(Set.of(FILTER_DOC_REF));
+        when(processorFilterService.fetchByUuid(FILTER_DOC_REF.getUuid()))
+                .thenThrow(new PermissionException(null, "User does not have the required permission"));
+
+        final ExportSummary summary = createSerializer().writeWithoutDocumentEvents(
+                null, exportDir, Set.of(FOLDER.getDocRef()), Set.of(), true);
+
+        assertThat(errorMessages(summary))
+                .extracting(Message::getMessage)
+                .singleElement(InstanceOfAssertFactories.STRING)
+                .endsWith(": You need the Manage Processors permission to export processor filters");
+    }
+
+    private void givenExportedFilter() {
+        final ImportExportActionHandler filterHandler = Mockito.mock(
+                ImportExportActionHandler.class,
+                Mockito.withSettings().extraInterfaces(NonExplorerDocRefProvider.class));
+        lenient().when(filterHandler.getType()).thenReturn(ProcessorFilter.ENTITY_TYPE);
+        handlers.add(filterHandler);
+        when(docHandler.findAssociatedNonExplorerDocRefs(DOC_1.getDocRef()))
+                .thenReturn(Set.of(FILTER_DOC_REF));
+        when(processorFilterService.fetchByUuid(FILTER_DOC_REF.getUuid()))
+                .thenReturn(Optional.of(ProcessorFilter.builder()
+                        .uuid(FILTER_DOC_REF.getUuid())
+                        .export(true)
+                        .build()));
     }
 
     private ImportExportSerializerImplV2 createSerializer() {

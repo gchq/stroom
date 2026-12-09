@@ -42,6 +42,7 @@ import stroom.importexport.shared.ImportState.State;
 import stroom.processor.api.ProcessorFilterService;
 import stroom.processor.shared.ProcessorFilter;
 import stroom.security.api.SecurityContext;
+import stroom.security.shared.AppPermission;
 import stroom.security.shared.DocumentPermission;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
@@ -1663,6 +1664,12 @@ public class ImportExportSerializerImplV2 implements ImportExportSerializer {
             return true;
         }
         LOGGER.debug("Not exporting '{}' as the user can't VIEW it", currentDocRef);
+        if (chosen && exportInfo.isReportHiddenItems()) {
+            // Named by type and UUID only, as the user can't see its name
+            exportInfo.addMessage(new Message(Severity.ERROR,
+                    "You can't view the " + currentDocRef.getType() + " '" + currentDocRef.getUuid()
+                    + "', so it can't be exported"));
+        }
         return false;
     }
 
@@ -1839,6 +1846,9 @@ public class ImportExportSerializerImplV2 implements ImportExportSerializer {
                 for (final DocRef docRef : associatedNonExplorerDocRefs) {
                     try {
                         writeAssociatedDocRef(exportInfo, pathToCurrentNode, docRef, parentDirPath, chosen);
+                    } catch (final PermissionException e) {
+                        // Count the failure against the associated item, not currentNode
+                        exportInfo.failedToExport(toExplorerNode(docRef), explainRefusal(docRef, e));
                     } catch (final IOException | RuntimeException e) {
                         // Count the failure against the associated item, not currentNode
                         exportInfo.failedToExport(toExplorerNode(docRef), e);
@@ -1899,6 +1909,21 @@ public class ImportExportSerializerImplV2 implements ImportExportSerializer {
                     parentDirPath,
                     chosen);
         }
+    }
+
+    /// Says which permission a user needs to export a processor filter, as the
+    /// refusal from the processor filter service doesn't.
+    ///
+    /// @param docRef The DocRef that couldn't be exported.
+    /// @param e      Why it couldn't be.
+    /// @return The reason to report.
+    private static Exception explainRefusal(final DocRef docRef, final PermissionException e) {
+        if (ProcessorFilter.ENTITY_TYPE.equals(docRef.getType())) {
+            return new PermissionException(e.getUser(),
+                    "You need the " + AppPermission.MANAGE_PROCESSORS_PERMISSION.getDisplayValue()
+                    + " permission to export processor filters");
+        }
+        return e;
     }
 
     /// Makes an ExplorerNode for a DocRef outside the Explorer Tree, named by
@@ -2046,6 +2071,15 @@ public class ImportExportSerializerImplV2 implements ImportExportSerializer {
         /// @return true if an ExportDocument audit event is logged for each item exported.
         public boolean isLogDocumentEvents() {
             return logDocumentEvents;
+        }
+
+        /// Whether an item the user can't VIEW is reported as an error. Exports
+        /// without document events are Git pushes, which would delete a missing
+        /// item from the remote.
+        ///
+        /// @return true if hidden items are errors.
+        public boolean isReportHiddenItems() {
+            return !logDocumentEvents;
         }
 
         /// Adds a message to return to the user.

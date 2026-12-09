@@ -191,6 +191,24 @@ class TestGitRepoStorageServiceImpl {
         assertThat(exceptionCaptor.getValue()).isInstanceOf(IOException.class);
     }
 
+    /// The job runs every minute, so a scheduled push that keeps failing the
+    /// same way is audited once, not on every run; a push from the UI always is.
+    @Test
+    void testRepeatedScheduledFailureIsAuditedOnce() {
+        final GitRepoDoc missingRemote = createGitRepoDoc(tempDir.resolve("missing.git").toUri().toString());
+        final GitRepoStorageServiceImpl service = createService();
+
+        for (int run = 0; run < 3; run++) {
+            assertThatThrownBy(() -> service.exportDoc(missingRemote, "Job commit", false))
+                    .isInstanceOf(IOException.class);
+        }
+        assertThatThrownBy(() -> service.exportDoc(missingRemote, "UI commit", true))
+                .isInstanceOf(IOException.class);
+
+        verify(gitRepoEventLog).push(eq(missingRemote), eq(true), isNull(), any(IOException.class));
+        verify(gitRepoEventLog).push(eq(missingRemote), eq(false), isNull(), any(IOException.class));
+    }
+
     /// A push from the UI logs a success event that isn't marked as scheduled.
     ///
     /// @throws IOException if the push fails.
@@ -245,10 +263,11 @@ class TestGitRepoStorageServiceImpl {
         final String headBefore = remoteHead();
         final GitRepoStorageServiceImpl service = createService();
 
+        // Just the refusal, not a line for every exported document
         assertThatThrownBy(() -> service.exportDoc(gitRepoDoc, "Job commit", false))
                 .isInstanceOf(IOException.class)
-                .hasMessageContaining("Export to disk failed, so nothing was pushed: "
-                                      + "Failed to export 'Broken feed': Bad XML");
+                .hasMessage("Export to disk failed, so nothing was pushed: "
+                            + "Failed to export 'Broken feed': Bad XML");
 
         assertThat(remoteHead()).isEqualTo(headBefore);
         verify(gitRepoEventLog).push(eq(gitRepoDoc), eq(true), isNull(), any(IOException.class));
@@ -293,6 +312,7 @@ class TestGitRepoStorageServiceImpl {
                 .extracting(Message::getMessage)
                 .contains("Imported 'My feed'");
         verify(gitRepoEventLog).pull(gitRepoDoc, true, remoteHead(), null);
+        verify(gitRepoDao).storeHash(gitRepoDoc.getUuid(), remoteHead());
     }
 
     /// A document that fails to import is reported to the user, and the pull
@@ -323,6 +343,8 @@ class TestGitRepoStorageServiceImpl {
         verify(gitRepoEventLog).pull(eq(gitRepoDoc), eq(false), eq(remoteHead()), exceptionCaptor.capture());
         assertThat(exceptionCaptor.getValue())
                 .hasMessage("Failed to import 'Broken feed': Bad XML");
+        // Not up to date with the commit, so check for updates still shows it
+        verify(gitRepoDao, never()).storeHash(anyString(), anyString());
     }
 
     /// A pull from a remote that doesn't exist logs one failure event.
@@ -420,7 +442,8 @@ class TestGitRepoStorageServiceImpl {
                 httpConfigResolver,
                 httpClientProviderCache,
                 gitRepoEventLog,
-                securityContext);
+                securityContext,
+                new ScheduledPushFailures());
     }
 
     private static GitRepoDoc createGitRepoDoc(final String url) {

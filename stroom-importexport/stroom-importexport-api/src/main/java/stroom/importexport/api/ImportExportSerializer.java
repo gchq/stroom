@@ -91,6 +91,8 @@ public interface ImportExportSerializer {
     /// but without logging an ExportDocument audit event for each item exported.
     /// For exports that re-export the same items over and over, such as pushes
     /// to a Git repository, where the caller logs the export itself.
+    /// As anything left out of a Git push is deleted from the remote, an item
+    /// the user can't VIEW is reported as an error, not skipped quietly.
     ///
     /// @param rootNodePath    Path to root node of the export. If null then
     ///                        performs the same as the other write() method.

@@ -23,7 +23,6 @@ import stroom.util.logging.DurationTimer;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
-import stroom.util.shared.EntityServiceException;
 import stroom.util.shared.NullSafe;
 
 import jakarta.inject.Inject;
@@ -95,17 +94,15 @@ public class GitRepoPushExecutor {
                         // The doc's URL may hold a password, so it is named instead
                         LOGGER.info(() -> LogUtil.message("{} - Pushed Git repo '{}' ({}) in {}",
                                 TASK_NAME, gitRepoDoc.getName(), gitRepoDoc.getUuid(), timer));
-                    } catch (final IOException | EntityServiceException e) {
-                        LOGGER.error(() -> LogUtil.message("{} - error pushing Git repo '{}': {}: {}",
+                    } catch (final IOException | RuntimeException e) {
+                        // One repo's failure mustn't stop the others being pushed.
+                        // GitRepoStorageService logs it at ERROR when it is new, so
+                        // a repo that keeps failing doesn't log it every minute.
+                        LOGGER.debug(() -> LogUtil.message("{} - error pushing Git repo '{}': {}: {}",
                                 TASK_NAME,
                                 gitRepoDoc.getName(),
                                 e.getClass().getSimpleName(),
-                                cleanMessage(e, gitRepoDoc)));
-                    } catch (final RuntimeException e) {
-                        // One repo's failure mustn't stop the others being pushed
-                        LOGGER.error(() -> LogUtil.message("{} - error pushing Git repo '{}': {}",
-                                TASK_NAME, gitRepoDoc.getName(), cleanMessage(e, gitRepoDoc)));
-                        LOGGER.debug(() -> "Stack trace of the error pushing to Git", e);
+                                cleanMessage(e, gitRepoDoc)), e);
                     }
                 });
         LOGGER.debug("{} - Finished", TASK_NAME);
