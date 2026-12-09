@@ -16,10 +16,6 @@
 
 package stroom.query.language.functions;
 
-import stroom.query.language.functions.ref.StoredValues;
-
-import java.util.function.Supplier;
-
 /**
  * See also HyperlinkOpener
  */
@@ -99,38 +95,20 @@ class CreateAnnotation extends AbstractLink {
         }
 
         @Override
-        public Val eval(final StoredValues storedValues, final Supplier<ChildData> childDataSupplier) {
+        Val link(final Val[] values) {
             final StringBuilder sb = new StringBuilder();
-            append(storedValues, sb, 1, ARG_TITLE);
-            append(storedValues, sb, 2, ARG_SUBJECT);
-            append(storedValues, sb, 3, ARG_STATUS);
-            append(storedValues, sb, 4, ARG_ASSIGNED_TO);
-            append(storedValues, sb, 5, ARG_COMMENT);
-            append(storedValues, sb, 6, ARG_EVENT_ID_LIST);
+            append(values, sb, 1, ARG_TITLE);
+            append(values, sb, 2, ARG_SUBJECT);
+            append(values, sb, 3, ARG_STATUS);
+            append(values, sb, 4, ARG_ASSIGNED_TO);
+            append(values, sb, 5, ARG_COMMENT);
+            append(values, sb, 6, ARG_EVENT_ID_LIST);
 
             return makeLink(getEscapedString(
-                            childGenerators[0].eval(storedValues, childDataSupplier)),
+                            values[0]),
                     EncodingUtil.encodeUrl(sb.toString()),
                     "annotation");
         }
 
-        private void append(final StoredValues storedValues,
-                            final StringBuilder sb,
-                            final int index,
-                            final String key) {
-            if (index < childGenerators.length) {
-                final Val val = childGenerators[index].eval(storedValues, null);
-                if (val.type().isValue()) {
-                    if (!sb.isEmpty()) {
-                        sb.append("&");
-                    } else {
-                        sb.append("?");
-                    }
-                    sb.append(key);
-                    sb.append("=");
-                    sb.append(getEscapedString(val));
-                }
-            }
-        }
     }
 }

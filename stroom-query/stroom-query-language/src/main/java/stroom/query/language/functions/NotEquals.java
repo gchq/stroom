@@ -16,6 +16,9 @@
 
 package stroom.query.language.functions;
 
+import java.time.ZoneId;
+import java.util.function.Supplier;
+
 @SuppressWarnings("unused") //Used by FunctionFactory
 @FunctionDef(
         name = NotEquals.NAME,
@@ -24,8 +27,9 @@ package stroom.query.language.functions;
         commonReturnType = ValBoolean.class,
         commonReturnDescription = "True if the two values are not equal.",
         signatures = @FunctionSignature(
-                description = "Tests the non equality of two values. It will attempt to convert the parameters " +
-                        "to the type of the first parameter, e.g. ne(123, \"123\") returns true.",
+                description = "Tests whether two values are not equal, exactly, as '=' compares them. Values of " +
+                        "different kinds, as text and a number, are not compared: cast one, as in toLong(x). It " +
+                        "is null if either is null. Can be expressed as 'a != b'.",
                 args = {
                         @FunctionArg(
                                 name = "arg1",
@@ -40,35 +44,19 @@ class NotEquals extends AbstractEqualityFunction {
     static final String NAME = "!=";
     static final String ALIAS = "notEquals";
     static final String SHORT_ALIAS = "ne";
-    private static final NotEqualsEvaluator EVALUATOR = new NotEqualsEvaluator();
 
-    public NotEquals(final String name) {
-        super(name, NAME);
+    public NotEquals(final ExpressionContext expressionContext, final String name) {
+        super(expressionContext, name, NAME);
     }
 
+    // They are not equal.
     @Override
-    Evaluator createEvaluator() {
-        return EVALUATOR;
+    boolean test(final Val a, final Val b, final Supplier<ZoneId> zone) {
+        return !Compare.isEqual(a, b, zone);
     }
 
     @Override
     boolean isOrdering() {
         return false;
-    }
-
-
-    // --------------------------------------------------------------------------------
-
-
-    private static class NotEqualsEvaluator extends Evaluator {
-
-        @Override
-        protected Val evaluate(final Val a, final Val b) {
-
-            final int compareResult = ValComparators.GENERIC_CASE_SENSITIVE_COMPARATOR.compare(a, b);
-            return compareResult != 0
-                    ? ValBoolean.TRUE
-                    : ValBoolean.FALSE;
-        }
     }
 }

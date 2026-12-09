@@ -316,7 +316,8 @@ class TestAbstractRoundingFunction {
         assertThat(eval(expression, Map.of(), ValString.create("Mars/Base")).toString())
                 .contains("Unknown time zone 'Mars/Base'");
         assertThat(eval(expression, Map.of(), ValString.create("")).toString()).contains("There is no time zone");
-        assertThat(eval(expression, Map.of(), ValNull.INSTANCE).toString()).contains("There is no time zone");
+        // A null time zone gives null, as a function given a null does.
+        assertThat(eval(expression, Map.of(), ValNull.INSTANCE)).isEqualTo(ValNull.INSTANCE);
         assertThat(eval(expression, Map.of(), ValErr.create("bad"))).isEqualTo(ValErr.create("bad"));
     }
 

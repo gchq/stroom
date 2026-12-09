@@ -55,15 +55,16 @@ class TestToDateTime {
                 .hasMessageContaining("can't be read as a datetime");
     }
 
-    // Text of a datetime is not a number.
+    // Text of a datetime is not a number, and is only a datetime when cast.
     @Test
     void textOfADateTimeIsNotANumber() throws ParseException {
         final Val text = ValString.create("2024-02-30T10:00:00Z");
         assertThat(eval("toLong(${field})", text)).isEqualTo(ValNull.INSTANCE);
         assertThat(eval("toDouble(${field})", text)).isEqualTo(ValNull.INSTANCE);
-        assertThat(eval("${field} = 2024-02-29T10:00:00Z", text)).isEqualTo(ValBoolean.FALSE);
+        assertThat(eval("${field} = 2024-02-29T10:00:00Z", text).toString())
+                .contains("Can't compare a string and a datetime");
         assertThat(eval("toLong(${field})", ValString.create("2024-02-29T10:00:00Z"))).isEqualTo(ValNull.INSTANCE);
-        assertThat(eval("${field} = 2024-02-29T10:00:00Z", ValString.create("2024-02-29T10:00:00Z")))
+        assertThat(eval("toDateTime(${field}) = 2024-02-29T10:00:00Z", ValString.create("2024-02-29T10:00:00Z")))
                 .isEqualTo(ValBoolean.TRUE);
     }
 

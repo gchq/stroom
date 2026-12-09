@@ -168,7 +168,10 @@ class Joining extends AbstractFunction implements AggregateFunction {
             List<String> list = stringListReference.get(storedValues);
             if (list.size() < limit) {
                 final Val val = childGenerator.eval(storedValues, null);
-                final String value = val.toString();
+                // A null is left out, and so is an error, rather than its message being joined as if it were text.
+                final String value = val.type().isValue()
+                        ? val.toString()
+                        : null;
                 if (value != null) {
                     list.add(value);
                     list = trimList(list);

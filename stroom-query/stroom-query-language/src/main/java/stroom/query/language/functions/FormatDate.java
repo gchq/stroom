@@ -103,6 +103,9 @@ class FormatDate extends AbstractFunction {
             }
             if (params.length >= 3 && params[2] instanceof final Function func) {
                 zoneFunction = func;
+            } else if (params.length >= 3 && !((Val) params[2]).type().isValue()) {
+                // A null time zone gives null, and an error that error, for each row.
+                zoneFunction = new StaticValueFunction((Val) params[2]);
             } else if (params.length >= 3) {
                 zoneId = FormatterCache.getZoneId(ParamParseUtil.parseStringParam(params, 2, name));
             } else if (params.length == 2 && FormatterCache.isMarkedUtc(params[1].toString())) {
@@ -185,17 +188,17 @@ class FormatDate extends AbstractFunction {
         @Override
         public Val eval(final StoredValues storedValues, final Supplier<ChildData> childDataSupplier) {
             final Val val = childGenerators[0].eval(storedValues, childDataSupplier);
-            if (!val.type().isValue()) {
-                return val;
+            final Val zone = childGenerators.length > 1
+                    ? childGenerators[1].eval(storedValues, childDataSupplier)
+                    : ValString.create("UTC");
+            final Val notAValue = ArgTypes.notAValue(val, zone);
+            if (notAValue != null) {
+                return notAValue;
             }
 
             try {
                 if (childGenerators.length == 1) {
                     return format(val, formatter, zoneId);
-                }
-                final Val zone = childGenerators[1].eval(storedValues, childDataSupplier);
-                if (zone.type().isError()) {
-                    return zone;
                 }
                 final ZoneId rowZoneId = UserTimeZoneUtil.getZoneId(zone);
                 return format(val, formatter, rowZoneId);

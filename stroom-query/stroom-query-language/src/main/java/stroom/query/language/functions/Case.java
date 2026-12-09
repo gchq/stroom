@@ -18,7 +18,6 @@ package stroom.query.language.functions;
 
 import stroom.query.language.functions.ref.StoredValues;
 
-import java.math.BigDecimal;
 import java.text.ParseException;
 import java.time.ZoneId;
 import java.util.function.Supplier;
@@ -98,6 +97,11 @@ class Case extends AbstractManyChildFunction {
             params[params.length - 1] = oneType.fitConstant(params[params.length - 1]);
         }
         super.setParams(params);
+        // Each test is compared with the input as `=` compares them.
+        for (int i = 1; i < params.length - 1; i += 2) {
+            StaticTypes.checkNotComparedWithNull(new Param[]{params[0], params[i]});
+            StaticTypes.checkComparable(new Param[]{params[0], params[i]}, false);
+        }
 
         simple = true;
         for (final Param param : params) {
@@ -111,10 +115,18 @@ class Case extends AbstractManyChildFunction {
             final Val input = (Val) params[0];
 
             Val newValue = (Val) params[params.length - 1];
-            for (int i = 1; i < params.length - 1; i += 2) {
-                if (isSameValue(input, (Val) params[i])) {
-                    newValue = (Val) params[i + 1];
-                    break;
+            if (input.type().isError()) {
+                newValue = input;
+            } else {
+                for (int i = 1; i < params.length - 1; i += 2) {
+                    final Val equal = Compare.equal(input, (Val) params[i], zone);
+                    if (equal.type().isError()) {
+                        newValue = equal;
+                        break;
+                    } else if (ValBoolean.TRUE.equals(equal)) {
+                        newValue = (Val) params[i + 1];
+                        break;
+                    }
                 }
             }
 
@@ -146,7 +158,7 @@ class Case extends AbstractManyChildFunction {
 
     @Override
     protected Generator createGenerator(final Generator[] childGenerators) {
-        return new Gen(childGenerators, oneType);
+        return new Gen(childGenerators, oneType, zone);
     }
 
     @Override
@@ -157,44 +169,23 @@ class Case extends AbstractManyChildFunction {
         return super.hasAggregate();
     }
 
-    // A test is `=` with the input, under which numbers are the same exact value whatever their types, as `=` is
-    // from stage 4, so the double 1 matches the long 1 written in the expression. Other values are compared as they
-    // are until stage 4.
-    private static boolean isSameValue(final Val input, final Val test) {
-        if (input.type().isNumber() && test.type().isNumber()) {
-            final BigDecimal left = toExact(input);
-            final BigDecimal right = toExact(test);
-            return left != null && right != null && left.compareTo(right) == 0;
-        }
-        return input.equals(test);
-    }
-
-    private static BigDecimal toExact(final Val number) {
-        if (number instanceof final ValDecimal decimal) {
-            return decimal.getValue();
-        } else if (number instanceof ValDouble || number instanceof ValFloat) {
-            final double value = number.toDouble();
-            return Double.isFinite(value)
-                    ? new BigDecimal(value)
-                    : null;
-        }
-        return BigDecimal.valueOf(number.toLong());
-    }
-
     private static final class Gen extends AbstractManyChildGenerator {
 
         private final OneType oneType;
+        private final Supplier<ZoneId> zone;
 
-        Gen(final Generator[] childGenerators, final OneType oneType) {
+        Gen(final Generator[] childGenerators, final OneType oneType, final Supplier<ZoneId> zone) {
             super(childGenerators);
             this.oneType = oneType;
+            this.zone = zone;
         }
 
-        // Only the tests up to the one that matches, and the one result that is given, are worked out.
+        // Only the tests up to the one that matches, and the one result that is given, are worked out. A test is
+        // `=` with the input, so a null input or test matches nothing, and the default is given if nothing does.
         @Override
         public Val eval(final StoredValues storedValues, final Supplier<ChildData> childDataSupplier) {
             final Val val = childGenerators[0].eval(storedValues, childDataSupplier);
-            if (!val.type().isValue()) {
+            if (val.type().isError()) {
                 return val;
             }
 
@@ -202,18 +193,18 @@ class Case extends AbstractManyChildFunction {
                 int result = childGenerators.length - 1;
                 for (int i = 1; i < childGenerators.length - 1; i += 2) {
                     final Val testValue = childGenerators[i].eval(storedValues, childDataSupplier);
-                    if (!testValue.type().isValue()) {
-                        return ValErr.wrap(testValue);
-                    }
-                    if (isSameValue(val, testValue)) {
+                    final Val equal = Compare.equal(val, testValue, zone);
+                    if (equal.type().isError()) {
+                        return equal;
+                    } else if (ValBoolean.TRUE.equals(equal)) {
                         result = i + 1;
                         break;
                     }
                 }
 
                 final Val newVal = childGenerators[result].eval(storedValues, childDataSupplier);
-                if (!newVal.type().isNull() && !newVal.type().isValue()) {
-                    return ValErr.wrap(newVal);
+                if (newVal.type().isError()) {
+                    return newVal;
                 }
                 return oneType.fit(newVal);
 

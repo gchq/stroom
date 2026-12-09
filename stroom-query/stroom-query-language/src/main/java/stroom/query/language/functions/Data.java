@@ -16,10 +16,6 @@
 
 package stroom.query.language.functions;
 
-import stroom.query.language.functions.ref.StoredValues;
-
-import java.util.function.Supplier;
-
 @SuppressWarnings("unused") //Used by FunctionFactory
 @FunctionDef(
         name = Data.NAME,
@@ -121,20 +117,20 @@ class Data extends AbstractLink {
         }
 
         @Override
-        public Val eval(final StoredValues storedValues, final Supplier<ChildData> childDataSupplier) {
+        Val link(final Val[] values) {
             final StringBuilder sb = new StringBuilder();
 
-            append(storedValues, sb, 1, ARG_ID);
-            append(storedValues, sb, 2, ARG_PART_NO);
-            append(storedValues, sb, 3, ARG_RECORD_NO);
-            append(storedValues, sb, 4, ARG_LINE_FROM);
-            append(storedValues, sb, 5, ARG_COL_FROM);
-            append(storedValues, sb, 6, ARG_LINE_TO);
-            append(storedValues, sb, 7, ARG_COL_TO);
-            append(storedValues, sb, 8, ARG_VIEW_TYPE);
-            append(storedValues, sb, 9, ARG_DISPLAY_TYPE);
+            append(values, sb, 1, ARG_ID);
+            append(values, sb, 2, ARG_PART_NO);
+            append(values, sb, 3, ARG_RECORD_NO);
+            append(values, sb, 4, ARG_LINE_FROM);
+            append(values, sb, 5, ARG_COL_FROM);
+            append(values, sb, 6, ARG_LINE_TO);
+            append(values, sb, 7, ARG_COL_TO);
+            append(values, sb, 8, ARG_VIEW_TYPE);
+            append(values, sb, 9, ARG_DISPLAY_TYPE);
 
-            final Val val = childGenerators[0].eval(storedValues, childDataSupplier);
+            final Val val = values[0];
             final String escaped = getEscapedString(val);
             return makeLink(
                     escaped,
@@ -142,23 +138,5 @@ class Data extends AbstractLink {
                     "data");
         }
 
-        private void append(final StoredValues storedValues,
-                            final StringBuilder sb,
-                            final int index,
-                            final String key) {
-            if (index < childGenerators.length) {
-                final Val val = childGenerators[index].eval(storedValues, null);
-                if (val.type().isValue()) {
-                    if (sb.length() > 0) {
-                        sb.append("&");
-                    } else {
-                        sb.append("?");
-                    }
-                    sb.append(key);
-                    sb.append("=");
-                    sb.append(getEscapedString(val));
-                }
-            }
-        }
     }
 }

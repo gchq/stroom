@@ -418,44 +418,6 @@ final class DateArithmetic {
         return null;
     }
 
-    /// Checks that it makes sense to test whether two values are equal.
-    ///
-    /// @param left  The first value.
-    /// @param right The second value.
-    /// @return An error, or `null` if they can be tested.
-    static ValErr checkEquality(final Val left, final Val right) {
-        if (left instanceof final ValPeriod period) {
-            return checkEquality(period, right);
-        } else if (right instanceof final ValPeriod period) {
-            return checkEquality(period, left);
-        }
-        return null;
-    }
-
-    private static ValErr checkEquality(final ValPeriod period, final Val other) {
-        if (isDate(other)) {
-            return ValErr.create("Can't compare a date and a period");
-        } else if (!period.hasOnlyDays() && (other.type().isNumber() || isDuration(other))) {
-            return ValErr.create("Can't compare " + Casts.lowerArticle(other.type())
-                                 + " and a period of months or years");
-        }
-        return null;
-    }
-
-    /// Checks that it makes sense to test which of two values is the greater.
-    ///
-    /// @param left  The first value.
-    /// @param right The second value.
-    /// @return An error, or `null` if they can be tested, or if either is null as then there is nothing to test.
-    static ValErr checkOrder(final Val left, final Val right) {
-        if (left.type().isNull() || right.type().isNull()) {
-            return null;
-        } else if (hasNoOrder(left) || hasNoOrder(right)) {
-            return noOrder();
-        }
-        return checkEquality(left, right);
-    }
-
     /// Gets a value that can be put in order with others. A period of only days becomes a duration.
     ///
     /// @param val The value.
@@ -466,19 +428,6 @@ final class DateArithmetic {
         }
         return val instanceof final ValPeriod period
                 ? ValDuration.create(Duration.ofDays(period.getDays()))
-                : val;
-    }
-
-    /// Reads text that is compared with a period, so that `1M` is equal to `'1M'` as well as to `'P1M'`.
-    ///
-    /// @param other The value that it is compared with.
-    /// @param val   The value.
-    /// @return A period if it is text of one and the other value is a period, otherwise the value.
-    static Val readPeriodFor(final Val other, final Val val) {
-        return other instanceof ValPeriod
-               && val instanceof ValString
-               && ValPeriodUtil.parsePeriod(val) instanceof final ValPeriod period
-                ? period
                 : val;
     }
 

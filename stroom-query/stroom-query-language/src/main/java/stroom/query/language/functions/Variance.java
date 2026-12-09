@@ -162,8 +162,11 @@ class Variance extends AbstractManyChildFunction implements AggregateFunction {
             final List<Double> list = new ArrayList<>(childGenerators.length);
             for (final Generator gen : childGenerators) {
                 final Val val = gen.eval(storedValues, childDataSupplier);
-                if (!val.type().isValue()) {
+                if (val.type().isError()) {
                     return val;
+                } else if (val.type().isNull()) {
+                    // Nulls are left out, as they are of a group.
+                    continue;
                 } else if (val instanceof ValString) {
                     return ValErr.create(ArgTypes.notTaken(NAME, val, "a number", "toDouble"));
                 }

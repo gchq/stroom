@@ -85,9 +85,14 @@ abstract class AbstractAggregateFunction extends AbstractManyChildFunction imple
         @Override
         public void set(final Val[] values, final StoredValues storedValues) {
             childGenerator.set(values, storedValues);
+            final Val value = childGenerator.eval(storedValues, null);
+            if (value.type().isError()) {
+                // An error in a row's value is left out, so that one bad row doesn't spoil the total. An error of
+                // the total itself, as a sum that is out of range, is kept.
+                return;
+            }
             final Val current = valReference.get(storedValues);
-            final Val val = calculator.calc(current, childGenerator.eval(storedValues, null));
-            valReference.set(storedValues, val);
+            valReference.set(storedValues, calculator.calc(current, value));
         }
 
         @Override

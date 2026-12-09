@@ -123,10 +123,10 @@ abstract class AbstractTextOperator extends AbstractManyChildFunction {
     private Val eval(final Val text, final Val pattern) {
         if (constantTest != null) {
             return test(text, constantTest);
-        } else if (!text.type().isValue()) {
-            return text;
-        } else if (!pattern.type().isValue()) {
-            return pattern;
+        }
+        final Val notAValue = ArgTypes.notAValue(text, pattern);
+        if (notAValue != null) {
+            return notAValue;
         } else if (!(pattern instanceof ValString)) {
             return ValErr.create(ArgTypes.notTaken(name, pattern, "a string", "toString"));
         }

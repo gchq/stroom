@@ -268,9 +268,10 @@ class TestExpressionParser extends AbstractExpressionParserTest {
 
     @Test
     void testIf_nullHandling() {
-        compute("if(${val1}=null(), true(), false())",
+        // A null condition is not true, so if() gives its other value.
+        compute("if(${val1}=1, true(), false())",
                 Val.of(ValNull.INSTANCE),
-                ValAssertions.valTrue());
+                ValAssertions.valFalse());
     }
 
     @Test
@@ -707,30 +708,38 @@ class TestExpressionParser extends AbstractExpressionParserTest {
 
     @Test
     void testEqualsNull1() {
-        compute("${val1}=null()",
-                Val.of(ValNull.INSTANCE),
-                ValAssertions.valTrue());
+        // A comparison with a null value is null.
+        compute("${val1}=${val2}",
+                2,
+                Val.of(ValNull.INSTANCE, ValString.create("plop")),
+                ValAssertions.valNull());
     }
 
     @Test
     void testEqualsNull2() {
-        compute("${val1}=null()",
-                Val.of("plop"),
-                ValAssertions.valFalse());
+        compute("${val1}=${val2}",
+                2,
+                Val.of(ValNull.INSTANCE, ValNull.INSTANCE),
+                ValAssertions.valNull());
     }
 
     @Test
     void testEqualsNull3() {
-        compute("null()=null()",
-                Val.of("plop"),
-                ValAssertions.valTrue());
+        // A comparison with a written null is always null, so is refused, with the test to use instead.
+        assertThatThrownBy(() -> compute("${val1}=null()",
+                Val.of(ValNull.INSTANCE),
+                ValAssertions.valNull()))
+                .isInstanceOf(TokenException.class)
+                .hasMessageContaining("Ask whether a value is null with x is null, or isNull(x)");
     }
 
     @Test
     void testEqualsNull4() {
-        compute("if(${val1}=null(), true(), false())",
-                Val.of(ValNull.INSTANCE),
-                ValAssertions.valTrue());
+        // A null condition is not true, so if() gives its other value.
+        compute("if(${val1}=${val2}, true(), false())",
+                2,
+                Val.of(ValNull.INSTANCE, ValString.create("plop")),
+                ValAssertions.valFalse());
     }
 
     @Test
@@ -901,11 +910,12 @@ class TestExpressionParser extends AbstractExpressionParserTest {
         final ValString vStrF = ValString.create("false");
         final ValString vStr_ = ValString.EMPTY;
 
-        // Don't use List.of() as there are so many varargs it kills IJ performance
+        // Don't use List.of() as there are so many varargs it kills IJ performance.
+        // A null gives null, values of two kinds an error, and booleans have no order.
         final QuadList<Val, String, Val, Val> testCases = new QuadList<>();
 
         // null/error, equals
-        testCases.add(vNull, "=", vNull, vTrue);
+        testCases.add(vNull, "=", vNull, vNull);
         testCases.add(vNull, "=", vEror, vEror);
         testCases.add(vEror, "=", vEror, vEror);
 
@@ -915,90 +925,90 @@ class TestExpressionParser extends AbstractExpressionParserTest {
         testCases.add(vTrue, "=", vFals, vFals);
 
         // longs, equals
-        testCases.add(vLng1, "=", vNull, vFals);
-        testCases.add(vNull, "=", vLng1, vFals);
+        testCases.add(vLng1, "=", vNull, vNull);
+        testCases.add(vNull, "=", vLng1, vNull);
         testCases.add(vLng1, "=", vLng1, vTrue);
         testCases.add(vLng1, "=", vLng2, vFals);
-        testCases.add(vLng1, "=", vTrue, vTrue); // true() cast to 1
-        testCases.add(vLng1, "=", vFals, vFals);
+        testCases.add(vLng1, "=", vTrue, vEror);
+        testCases.add(vLng1, "=", vFals, vEror);
 
         // integers, equals
-        testCases.add(vInt1, "=", vNull, vFals);
-        testCases.add(vNull, "=", vInt1, vFals);
+        testCases.add(vInt1, "=", vNull, vNull);
+        testCases.add(vNull, "=", vInt1, vNull);
         testCases.add(vInt1, "=", vInt1, vTrue);
         testCases.add(vInt1, "=", vInt2, vFals);
-        testCases.add(vInt1, "=", vTrue, vTrue); // true() cast to 1
-        testCases.add(vInt1, "=", vFals, vFals);
+        testCases.add(vInt1, "=", vTrue, vEror);
+        testCases.add(vInt1, "=", vFals, vEror);
 
         // doubles, equals
-        testCases.add(vDbl1, "=", vNull, vFals);
-        testCases.add(vNull, "=", vDbl1, vFals);
+        testCases.add(vDbl1, "=", vNull, vNull);
+        testCases.add(vNull, "=", vDbl1, vNull);
         testCases.add(vDbl1, "=", vDbl1, vTrue);
         testCases.add(vDbl1, "=", vDbl2, vFals);
-        testCases.add(vDbl1, "=", vTrue, vTrue); // true() cast to 1
-        testCases.add(vDbl1, "=", vFals, vFals);
+        testCases.add(vDbl1, "=", vTrue, vEror);
+        testCases.add(vDbl1, "=", vFals, vEror);
 
         // strings, equals
-        testCases.add(vStrA, "=", vNull, vFals);
-        testCases.add(vNull, "=", vStrA, vFals);
+        testCases.add(vStrA, "=", vNull, vNull);
+        testCases.add(vNull, "=", vStrA, vNull);
         testCases.add(vStrA, "=", vStrA, vTrue);
         testCases.add(vStrA, "=", vStrB, vFals);
-        testCases.add(vStrA, "=", vTrue, vFals);
-        testCases.add(vStrA, "=", vFals, vTrue);
+        testCases.add(vStrA, "=", vTrue, vEror);
+        testCases.add(vStrA, "=", vFals, vEror);
         testCases.add(vStrA, "=", vStra, vFals);
 
         // mixed types, equals
-        testCases.add(vLng1, "=", vStr1, vTrue);
-        testCases.add(vDbl1, "=", vStr1, vTrue);
-        testCases.add(vLng1, "=", vTrue, vTrue); //true cast to 1
-        testCases.add(vInt1, "=", vTrue, vTrue); //true cast to 1
-        testCases.add(vDbl1, "=", vTrue, vTrue);
-        testCases.add(vLng0, "=", vFals, vTrue); // false() cast to 0
-        testCases.add(vInt0, "=", vFals, vTrue); // false() cast to 0
-        testCases.add(vDbl0, "=", vFals, vTrue); // false() cast to 0
+        testCases.add(vLng1, "=", vStr1, vEror);
+        testCases.add(vDbl1, "=", vStr1, vEror);
+        testCases.add(vLng1, "=", vTrue, vEror);
+        testCases.add(vInt1, "=", vTrue, vEror);
+        testCases.add(vDbl1, "=", vTrue, vEror);
+        testCases.add(vLng0, "=", vFals, vEror);
+        testCases.add(vInt0, "=", vFals, vEror);
+        testCases.add(vDbl0, "=", vFals, vEror);
         testCases.add(vDbl1, "=", vLng1, vTrue);
-        testCases.add(vStrT, "=", vTrue, vTrue); // true() cast to "true"
-        testCases.add(vStrF, "=", vFals, vTrue); // false() cast to "false"
+        testCases.add(vStrT, "=", vTrue, vEror);
+        testCases.add(vStrF, "=", vFals, vEror);
 
         // null/error, equals
-        testCases.add(vNull, ">", vNull, vFals);
+        testCases.add(vNull, ">", vNull, vNull);
         testCases.add(vNull, ">", vEror, vEror);
         testCases.add(vEror, ">", vEror, vEror);
 
         // booleans, greater than
-        testCases.add(vTrue, ">", vTrue, vFals);
-        testCases.add(vFals, ">", vFals, vFals);
-        testCases.add(vTrue, ">", vFals, vTrue);
+        testCases.add(vTrue, ">", vTrue, vEror);
+        testCases.add(vFals, ">", vFals, vEror);
+        testCases.add(vTrue, ">", vFals, vEror);
 
         // longs, greater than
-        testCases.add(vLng1, ">", vNull, vFals);
-        testCases.add(vNull, ">", vLng1, vFals);
+        testCases.add(vLng1, ">", vNull, vNull);
+        testCases.add(vNull, ">", vLng1, vNull);
         testCases.add(vLng1, ">", vLng1, vFals);
         testCases.add(vLng1, ">", vLng2, vFals);
         testCases.add(vLng2, ">", vLng1, vTrue);
-        testCases.add(vLng1, ">", vTrue, vFals); //true cast to 1
+        testCases.add(vLng1, ">", vTrue, vEror);
         testCases.add(vLng2, ">", vDbl1, vTrue);
-        testCases.add(vLng2, ">", vStr1, vTrue);
+        testCases.add(vLng2, ">", vStr1, vEror);
 
         // longs, greater than
-        testCases.add(vInt1, ">", vNull, vFals);
-        testCases.add(vNull, ">", vInt1, vFals);
+        testCases.add(vInt1, ">", vNull, vNull);
+        testCases.add(vNull, ">", vInt1, vNull);
         testCases.add(vInt1, ">", vInt1, vFals);
         testCases.add(vInt1, ">", vInt2, vFals);
         testCases.add(vInt2, ">", vInt1, vTrue);
-        testCases.add(vInt1, ">", vTrue, vFals); // true cast to 1
+        testCases.add(vInt1, ">", vTrue, vEror);
         testCases.add(vInt2, ">", vDbl1, vTrue);
-        testCases.add(vInt2, ">", vStr1, vTrue);
+        testCases.add(vInt2, ">", vStr1, vEror);
 
         // doubles, greater than
-        testCases.add(vDbl1, ">", vNull, vFals);
-        testCases.add(vNull, ">", vDbl1, vFals);
+        testCases.add(vDbl1, ">", vNull, vNull);
+        testCases.add(vNull, ">", vDbl1, vNull);
         testCases.add(vDbl1, ">", vDbl1, vFals);
         testCases.add(vDbl1, ">", vDbl2, vFals);
         testCases.add(vDbl2, ">", vDbl1, vTrue);
-        testCases.add(vDbl1, ">", vTrue, vFals); //true() cast to 1
+        testCases.add(vDbl1, ">", vTrue, vEror);
         testCases.add(vDbl2, ">", vDbl1, vTrue);
-        testCases.add(vDbl2, ">", vStr1, vTrue);
+        testCases.add(vDbl2, ">", vStr1, vEror);
 
         // strings, greater than
         testCases.add(vStrA, ">", vStrA, vFals);
@@ -1006,51 +1016,51 @@ class TestExpressionParser extends AbstractExpressionParserTest {
         testCases.add(vStrB, ">", vStrA, vTrue);
         testCases.add(vStrA, ">", vStr_, vTrue);
         testCases.add(vStrA, ">", vStr1, vTrue);
-        testCases.add(vStrA, ">", vNull, vFals);
+        testCases.add(vStrA, ">", vNull, vNull);
         testCases.add(vStrA, ">", vStra, vFals);
         testCases.add(vStra, ">", vStrA, vTrue);
 
         // null/error, equals
-        testCases.add(vNull, ">=", vNull, vTrue);
+        testCases.add(vNull, ">=", vNull, vNull);
         testCases.add(vNull, ">=", vEror, vEror);
         testCases.add(vEror, ">=", vEror, vEror);
 
         // booleans, greater than or equal to
-        testCases.add(vNull, ">=", vNull, vTrue);
-        testCases.add(vTrue, ">=", vTrue, vTrue);
-        testCases.add(vFals, ">=", vFals, vTrue);
-        testCases.add(vTrue, ">=", vFals, vTrue);
-        testCases.add(vFals, ">=", vTrue, vFals);
+        testCases.add(vNull, ">=", vNull, vNull);
+        testCases.add(vTrue, ">=", vTrue, vEror);
+        testCases.add(vFals, ">=", vFals, vEror);
+        testCases.add(vTrue, ">=", vFals, vEror);
+        testCases.add(vFals, ">=", vTrue, vEror);
 
         // longs, greater than or equal to
-        testCases.add(vLng1, ">=", vNull, vFals);
-        testCases.add(vNull, ">=", vLng1, vFals);
+        testCases.add(vLng1, ">=", vNull, vNull);
+        testCases.add(vNull, ">=", vLng1, vNull);
         testCases.add(vLng1, ">=", vLng1, vTrue);
         testCases.add(vLng1, ">=", vLng2, vFals);
         testCases.add(vLng2, ">=", vLng1, vTrue);
-        testCases.add(vLng1, ">=", vTrue, vTrue); // true() cast to 1
+        testCases.add(vLng1, ">=", vTrue, vEror);
         testCases.add(vLng2, ">=", vDbl1, vTrue);
-        testCases.add(vLng2, ">=", vStr1, vTrue);
+        testCases.add(vLng2, ">=", vStr1, vEror);
 
         // integers, greater than or equal to
-        testCases.add(vInt1, ">=", vNull, vFals);
-        testCases.add(vNull, ">=", vInt1, vFals);
+        testCases.add(vInt1, ">=", vNull, vNull);
+        testCases.add(vNull, ">=", vInt1, vNull);
         testCases.add(vInt1, ">=", vInt1, vTrue);
         testCases.add(vInt1, ">=", vInt2, vFals);
         testCases.add(vInt2, ">=", vInt1, vTrue);
-        testCases.add(vInt1, ">=", vTrue, vTrue); //true() cast to 1
+        testCases.add(vInt1, ">=", vTrue, vEror);
         testCases.add(vInt2, ">=", vDbl1, vTrue);
-        testCases.add(vInt2, ">=", vStr1, vTrue);
+        testCases.add(vInt2, ">=", vStr1, vEror);
 
         // doubles, greater than or equal to
-        testCases.add(vDbl1, ">=", vNull, vFals);
-        testCases.add(vNull, ">=", vDbl1, vFals);
+        testCases.add(vDbl1, ">=", vNull, vNull);
+        testCases.add(vNull, ">=", vDbl1, vNull);
         testCases.add(vDbl1, ">=", vDbl1, vTrue);
         testCases.add(vDbl1, ">=", vDbl2, vFals);
         testCases.add(vDbl2, ">=", vDbl1, vTrue);
-        testCases.add(vDbl1, ">=", vTrue, vTrue); // true() cast to 1
+        testCases.add(vDbl1, ">=", vTrue, vEror);
         testCases.add(vDbl2, ">=", vDbl1, vTrue);
-        testCases.add(vDbl2, ">=", vStr1, vTrue);
+        testCases.add(vDbl2, ">=", vStr1, vEror);
 
         // strings, greater than or equal to
         testCases.add(vStrA, ">=", vStrA, vTrue);
@@ -1058,48 +1068,48 @@ class TestExpressionParser extends AbstractExpressionParserTest {
         testCases.add(vStrB, ">=", vStrA, vTrue);
         testCases.add(vStrA, ">=", vStr_, vTrue);
         testCases.add(vStrA, ">=", vStr1, vTrue);
-        testCases.add(vStrA, ">=", vNull, vFals);
+        testCases.add(vStrA, ">=", vNull, vNull);
 
         // null/error, equals
-        testCases.add(vNull, "<", vNull, vFals);
+        testCases.add(vNull, "<", vNull, vNull);
         testCases.add(vNull, "<", vEror, vEror);
         testCases.add(vEror, "<", vEror, vEror);
 
         // booleans, less than
-        testCases.add(vTrue, "<", vTrue, vFals);
-        testCases.add(vFals, "<", vFals, vFals);
-        testCases.add(vTrue, "<", vFals, vFals);
-        testCases.add(vFals, "<", vTrue, vTrue);
+        testCases.add(vTrue, "<", vTrue, vEror);
+        testCases.add(vFals, "<", vFals, vEror);
+        testCases.add(vTrue, "<", vFals, vEror);
+        testCases.add(vFals, "<", vTrue, vEror);
 
         // longs, less than
-        testCases.add(vLng1, "<", vNull, vFals);
-        testCases.add(vNull, "<", vLng1, vFals);
+        testCases.add(vLng1, "<", vNull, vNull);
+        testCases.add(vNull, "<", vLng1, vNull);
         testCases.add(vLng1, "<", vLng1, vFals);
         testCases.add(vLng1, "<", vLng2, vTrue);
         testCases.add(vLng2, "<", vLng1, vFals);
-        testCases.add(vLng1, "<", vTrue, vFals); // true() cast to 1
+        testCases.add(vLng1, "<", vTrue, vEror);
         testCases.add(vLng2, "<", vDbl1, vFals);
-        testCases.add(vLng2, "<", vStr1, vFals);
+        testCases.add(vLng2, "<", vStr1, vEror);
 
         // integers, less than
-        testCases.add(vInt1, "<", vNull, vFals);
-        testCases.add(vNull, "<", vInt1, vFals);
+        testCases.add(vInt1, "<", vNull, vNull);
+        testCases.add(vNull, "<", vInt1, vNull);
         testCases.add(vInt1, "<", vInt1, vFals);
         testCases.add(vInt1, "<", vInt2, vTrue);
         testCases.add(vInt2, "<", vInt1, vFals);
-        testCases.add(vInt1, "<", vTrue, vFals); // true() cast to 1
+        testCases.add(vInt1, "<", vTrue, vEror);
         testCases.add(vInt2, "<", vDbl1, vFals);
-        testCases.add(vInt2, "<", vStr1, vFals);
+        testCases.add(vInt2, "<", vStr1, vEror);
 
         // doubles, less than
-        testCases.add(vDbl1, "<", vNull, vFals);
-        testCases.add(vNull, "<", vDbl1, vFals);
+        testCases.add(vDbl1, "<", vNull, vNull);
+        testCases.add(vNull, "<", vDbl1, vNull);
         testCases.add(vDbl1, "<", vDbl1, vFals);
         testCases.add(vDbl1, "<", vDbl2, vTrue);
         testCases.add(vDbl2, "<", vDbl1, vFals);
-        testCases.add(vDbl1, "<", vTrue, vFals); // true() cast to 1
+        testCases.add(vDbl1, "<", vTrue, vEror);
         testCases.add(vDbl2, "<", vDbl1, vFals);
-        testCases.add(vDbl2, "<", vStr1, vFals);
+        testCases.add(vDbl2, "<", vStr1, vEror);
 
         // strings, less than
         testCases.add(vStrA, "<", vStrA, vFals);
@@ -1107,51 +1117,51 @@ class TestExpressionParser extends AbstractExpressionParserTest {
         testCases.add(vStrB, "<", vStrA, vFals);
         testCases.add(vStrA, "<", vStr_, vFals);
         testCases.add(vStrA, "<", vStr1, vFals);
-        testCases.add(vStrA, "<", vNull, vFals);
+        testCases.add(vStrA, "<", vNull, vNull);
 
         // null/error, equals
-        testCases.add(vNull, "<=", vNull, vTrue);
+        testCases.add(vNull, "<=", vNull, vNull);
         testCases.add(vNull, "<=", vEror, vEror);
         testCases.add(vEror, "<=", vEror, vEror);
 
         // booleans, less than or equal to
-        testCases.add(vTrue, "<=", vTrue, vTrue);
-        testCases.add(vFals, "<=", vFals, vTrue);
-        testCases.add(vTrue, "<=", vFals, vFals);
-        testCases.add(vFals, "<=", vTrue, vTrue);
+        testCases.add(vTrue, "<=", vTrue, vEror);
+        testCases.add(vFals, "<=", vFals, vEror);
+        testCases.add(vTrue, "<=", vFals, vEror);
+        testCases.add(vFals, "<=", vTrue, vEror);
 
         // longs, less than or equal to
-        testCases.add(vLng1, "<=", vNull, vFals);
-        testCases.add(vNull, "<=", vLng1, vFals);
+        testCases.add(vLng1, "<=", vNull, vNull);
+        testCases.add(vNull, "<=", vLng1, vNull);
         testCases.add(vLng1, "<=", vLng1, vTrue);
         testCases.add(vLng1, "<=", vLng2, vTrue);
         testCases.add(vLng2, "<=", vLng1, vFals);
-        testCases.add(vLng1, "<=", vTrue, vTrue); // true() cast to 1
+        testCases.add(vLng1, "<=", vTrue, vEror);
         testCases.add(vLng2, "<=", vDbl1, vFals);
         testCases.add(vDbl1, "<=", vLng2, vTrue);
-        testCases.add(vLng2, "<=", vStr1, vFals);
+        testCases.add(vLng2, "<=", vStr1, vEror);
 
         // integers, less than or equal to
-        testCases.add(vInt1, "<=", vNull, vFals);
-        testCases.add(vNull, "<=", vInt1, vFals);
+        testCases.add(vInt1, "<=", vNull, vNull);
+        testCases.add(vNull, "<=", vInt1, vNull);
         testCases.add(vInt1, "<=", vInt1, vTrue);
         testCases.add(vInt1, "<=", vInt2, vTrue);
         testCases.add(vInt2, "<=", vInt1, vFals);
-        testCases.add(vInt1, "<=", vTrue, vTrue); //true() cast to 1
+        testCases.add(vInt1, "<=", vTrue, vEror);
         testCases.add(vInt2, "<=", vDbl1, vFals);
         testCases.add(vInt1, "<=", vDbl2, vTrue);
-        testCases.add(vInt2, "<=", vStr1, vFals);
-        testCases.add(vInt1, "<=", vStr2, vTrue);
+        testCases.add(vInt2, "<=", vStr1, vEror);
+        testCases.add(vInt1, "<=", vStr2, vEror);
 
         // doubles, less than or equal to
-        testCases.add(vDbl1, "<=", vNull, vFals);
-        testCases.add(vNull, "<=", vDbl1, vFals);
+        testCases.add(vDbl1, "<=", vNull, vNull);
+        testCases.add(vNull, "<=", vDbl1, vNull);
         testCases.add(vDbl1, "<=", vDbl1, vTrue);
         testCases.add(vDbl1, "<=", vDbl2, vTrue);
         testCases.add(vDbl2, "<=", vDbl1, vFals);
-        testCases.add(vDbl1, "<=", vTrue, vTrue); // true() caste to 1
-        testCases.add(vDbl2, "<=", vStr1, vFals);
-        testCases.add(vDbl1, "<=", vStr2, vTrue);
+        testCases.add(vDbl1, "<=", vTrue, vEror);
+        testCases.add(vDbl2, "<=", vStr1, vEror);
+        testCases.add(vDbl1, "<=", vStr2, vEror);
 
         // strings, less than or equal to
         testCases.add(vStrA, "<=", vStrA, vTrue);
@@ -1159,7 +1169,7 @@ class TestExpressionParser extends AbstractExpressionParserTest {
         testCases.add(vStrB, "<=", vStrA, vFals);
         testCases.add(vStrA, "<=", vStr_, vFals);
         testCases.add(vStrA, "<=", vStr1, vFals);
-        testCases.add(vStrA, "<=", vNull, vFals);
+        testCases.add(vStrA, "<=", vNull, vNull);
 
         return testCases.stream()
                 .map(tuple4 -> {
@@ -1876,28 +1886,28 @@ class TestExpressionParser extends AbstractExpressionParserTest {
         return Stream.of(
                         "(${val1}=err())",
                         "(err()=${val1})",
-                        "(err()=null())",
-                        "(null()=err())",
+                        "(err()=toLong(null()))",
+                        "(toLong(null())=err())",
 
                         "(${val1}>=err())",
                         "(err()>=${val1})",
-                        "(err()>=null())",
-                        "(null()>=err())",
+                        "(err()>=toLong(null()))",
+                        "(toLong(null())>=err())",
 
                         "(${val1}>err())",
                         "(err()>${val1})",
-                        "(err()>null())",
-                        "(null()>err())",
+                        "(err()>toLong(null()))",
+                        "(toLong(null())>err())",
 
                         "(${val1}<=err())",
                         "(err()<=${val1})",
-                        "(err()<=null())",
-                        "(null()<=err())",
+                        "(err()<=toLong(null()))",
+                        "(toLong(null())<=err())",
 
                         "(${val1}<err())",
                         "(err()<${val1})",
-                        "(err()<null())",
-                        "(null()<err())")
+                        "(err()<toLong(null()))",
+                        "(toLong(null())<err())")
                 .map(expr ->
                         DynamicTest.dynamicTest(expr, () ->
                                 assertThatItEvaluatesToValErr(expr, valLong)));

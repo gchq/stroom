@@ -128,6 +128,10 @@ class Average extends AbstractManyChildFunction implements AggregateFunction {
             childGenerator.set(values, storedValues);
             final Val current = valReference.get(storedValues);
             final Val value = childGenerator.eval(storedValues, null);
+            if (value.type().isError()) {
+                // An error in a row's value is left out, so that one bad row doesn't spoil the average.
+                return;
+            }
             valReference.set(storedValues,
                     DateArithmetic.addToAverage(calculator, current, countReference.get(storedValues), value, 1));
             // A null, or text, isn't averaged, so isn't counted either.
@@ -188,8 +192,11 @@ class Average extends AbstractManyChildFunction implements AggregateFunction {
             boolean decimals = false;
             for (final Generator gen : childGenerators) {
                 final Val val = gen.eval(storedValues, childDataSupplier);
-                if (!val.type().isValue()) {
+                if (val.type().isError()) {
                     return val;
+                } else if (val.type().isNull()) {
+                    // Nulls are left out, as they are of a group.
+                    continue;
                 } else if (val instanceof ValString) {
                     // Text is only read as a number by a cast.
                     return ValErr.create(ArgTypes.notTaken(NAME, val, "a number", "toDouble"));

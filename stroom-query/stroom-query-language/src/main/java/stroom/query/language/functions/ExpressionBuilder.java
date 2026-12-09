@@ -217,8 +217,13 @@ final class ExpressionBuilder extends StroomQLParserBaseVisitor<Param> {
                         ? test
                         : not(isNull.NOT().getSymbol(), test);
             }
-            case final DistinctConditionContext distinct -> throw refuse(distinct.getStart(),
-                    "is distinct from comes in stage 4 of types-and-comparisons.md, with the rules of nulls");
+            case final DistinctConditionContext distinct -> {
+                final Param test = function(distinct.IS().getSymbol(), IsDistinctFrom.NAME,
+                        List.of(left, visit(distinct.additive())));
+                yield distinct.NOT() == null
+                        ? test
+                        : not(distinct.NOT().getSymbol(), test);
+            }
             case final TextConditionContext text -> text(left, text);
             default -> throw new IllegalStateException("Unknown condition " + condition.getText());
         };

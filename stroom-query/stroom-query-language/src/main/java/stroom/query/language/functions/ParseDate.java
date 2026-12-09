@@ -107,6 +107,9 @@ class ParseDate extends AbstractFunction {
             }
             if (params.length >= 3 && params[2] instanceof final Function func) {
                 zoneFunction = func;
+            } else if (params.length >= 3 && !((Val) params[2]).type().isValue()) {
+                // A null time zone gives null, and an error that error, for each row.
+                zoneFunction = new StaticValueFunction((Val) params[2]);
             } else if (params.length >= 3) {
                 final ZoneId zoneId = FormatterCache.getZoneId(ParamParseUtil.parseStringParam(params, 2, name));
                 zone = () -> zoneId;
@@ -206,18 +209,20 @@ class ParseDate extends AbstractFunction {
         @Override
         public Val eval(final StoredValues storedValues, final Supplier<ChildData> childDataSupplier) {
             final Val val = childGenerators[0].eval(storedValues, childDataSupplier);
-            if (!val.type().isValue()) {
-                return val;
+            final Val zoneVal = childGenerators.length > 1
+                    ? childGenerators[1].eval(storedValues, childDataSupplier)
+                    : null;
+            final Val notAValue = zoneVal == null
+                    ? ArgTypes.notAValue(val)
+                    : ArgTypes.notAValue(val, zoneVal);
+            if (notAValue != null) {
+                return notAValue;
             } else if (DateReader.isBlank(val)) {
                 return ValNull.INSTANCE;
             }
 
             Supplier<ZoneId> rowZone = zone;
-            if (childGenerators.length > 1) {
-                final Val zoneVal = childGenerators[1].eval(storedValues, childDataSupplier);
-                if (zoneVal.type().isError()) {
-                    return zoneVal;
-                }
+            if (zoneVal != null) {
                 try {
                     final ZoneId rowZoneId = UserTimeZoneUtil.getZoneId(zoneVal);
                     rowZone = () -> rowZoneId;

@@ -68,7 +68,9 @@ class SubstringAfter extends AbstractFunction {
             function = new StaticValueFunction((Val) param);
 
             // Optimise replacement of static input in case user does something stupid.
-            if (afterFunction instanceof StaticValueFunction) {
+            if (afterFunction instanceof final StaticValueFunction constant
+                && constant.getValue().type().isValue()
+                && ((Val) param).type().isValue()) {
                 final String after = ((StaticValueFunction) afterFunction).getValue().toString();
                 if (after != null) {
                     final String value = param.toString();
@@ -132,15 +134,12 @@ class SubstringAfter extends AbstractFunction {
         @Override
         public Val eval(final StoredValues storedValues, final Supplier<ChildData> childDataSupplier) {
             final Val val = childGenerator.eval(storedValues, childDataSupplier);
-            if (!val.type().isValue()) {
-                return ValErr.wrap(val);
+            final Val strVal = stringGenerator.eval(storedValues, childDataSupplier);
+            final Val notAValue = ArgTypes.notAValue(val, strVal);
+            if (notAValue != null) {
+                return notAValue;
             }
             final String value = val.toString();
-
-            final Val strVal = stringGenerator.eval(storedValues, childDataSupplier);
-            if (!strVal.type().isValue()) {
-                return ValErr.wrap(strVal);
-            }
             final String str = strVal.toString();
 
             final int index = value.indexOf(str);

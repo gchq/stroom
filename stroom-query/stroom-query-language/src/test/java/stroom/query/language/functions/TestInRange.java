@@ -16,6 +16,8 @@
 
 package stroom.query.language.functions;
 
+import java.time.Instant;
+import java.time.LocalDate;
 import java.util.stream.Stream;
 
 class TestInRange extends AbstractFunctionTest<InRange> {
@@ -46,18 +48,33 @@ class TestInRange extends AbstractFunctionTest<InRange> {
                 // above upper bound
                 TestCase.of("value above upper",
                         ValBoolean.FALSE, ValDouble.create(11), ValDouble.create(1), ValDouble.create(10)),
-                // non-numeric
-                TestCase.of("non-numeric value",
-                        ValErr.create("Parameters must be all numeric or all ISO date strings for between function"),
-                        ValString.create("a"), ValDouble.create(1), ValDouble.create(10)),
-                // null
+                // A null in any gives null.
                 TestCase.of("null value",
-                        ValErr.create("Null parameter in between function"),
-                        ValNull.INSTANCE, ValDouble.create(1), ValDouble.create(10)),
-                // date
-                TestCase.of("date in range",
+                        ValNull.INSTANCE,
+                        untypedNull(), ValDouble.create(1), ValDouble.create(10)),
+                TestCase.of("null bound",
+                        ValNull.INSTANCE,
+                        ValDouble.create(5), ValDouble.create(1), untypedNull()),
+                // An error in any is the result, even with a null.
+                TestCase.of("error bound",
+                        ValErr.create("bad"),
+                        untypedNull(), ValErr.create("bad"), ValDouble.create(10)),
+                // Text is compared by its code points.
+                TestCase.of("text in range",
                         ValBoolean.TRUE, ValString.create("2023-01-05"),
-                        ValString.create("2023-01-01"), ValString.create("2023-01-10"))
+                        ValString.create("2023-01-01"), ValString.create("2023-01-10")),
+                TestCase.of("text of numbers",
+                        ValBoolean.FALSE, ValString.create("10"),
+                        ValString.create("9"), ValString.create("11")),
+                // A long and a double are compared by their exact values.
+                TestCase.of("long and doubles",
+                        ValBoolean.TRUE, ValLong.create(1),
+                        ValDouble.create(1), ValDouble.create(1)),
+                // A date is its midnight in the time zone of the query, which is UTC here.
+                TestCase.of("date and datetimes",
+                        ValBoolean.TRUE, ValDate.create(LocalDate.parse("2023-01-05")),
+                        ValDateTime.create(Instant.parse("2023-01-05T00:00:00Z")),
+                        ValDateTime.create(Instant.parse("2023-01-05T00:00:00Z")))
         );
     }
 }

@@ -98,7 +98,8 @@ public class TestParseDate extends AbstractFunctionTest<ParseDate> {
                 .isEqualTo(ValDateTime.create(Instant.parse("2024-07-01T00:00:00Z").toEpochMilli()));
         assertThat(evalInLondon(expression, ValString.create("Mars/Base")).toString())
                 .contains("Unknown time zone 'Mars/Base'");
-        assertThat(evalInLondon(expression, ValNull.INSTANCE).toString()).contains("There is no time zone");
+        // A null time zone gives null, as a function given a null does.
+        assertThat(evalInLondon(expression, ValNull.INSTANCE)).isEqualTo(ValNull.INSTANCE);
     }
 
     // Without a pattern a number is milliseconds, but a pattern is of text.

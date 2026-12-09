@@ -105,6 +105,9 @@ class FormatIECByteSize extends AbstractFunction {
             function = (Function) param;
             hasAggregate = function.hasAggregate();
 
+        } else if (!((Val) param).type().isValue()) {
+            // A null gives null and an error that error.
+            gen = new StaticValueFunction((Val) param).createGenerator();
         } else {
             final Long bytes = ((Val) param).toLong();
             if (bytes == null) {

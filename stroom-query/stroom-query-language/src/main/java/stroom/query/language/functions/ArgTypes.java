@@ -90,6 +90,23 @@ final class ArgTypes {
                + advice(val.type(), cast);
     }
 
+    /// Finds what a function gives for arguments that aren't all values: the first error, as an error comes
+    /// before a null wherever each is, and otherwise the first null.
+    ///
+    /// @param vals The arguments, all of which have been worked out.
+    /// @return The first error, or else the first null, or `null` if all are values.
+    static Val notAValue(final Val... vals) {
+        Val firstNull = null;
+        for (final Val val : vals) {
+            if (val.type().isError()) {
+                return val;
+            } else if (firstNull == null && !val.type().isValue()) {
+                firstNull = val;
+            }
+        }
+        return firstNull;
+    }
+
     /// Reads a condition, which is a boolean, or a number, which is true if it isn't 0. Text is only read as a
     /// boolean by `toBoolean()`.
     ///

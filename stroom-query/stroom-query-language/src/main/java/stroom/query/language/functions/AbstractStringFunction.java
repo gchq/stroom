@@ -39,6 +39,9 @@ abstract class AbstractStringFunction extends AbstractFunction {
         if (param instanceof Function) {
             function = (Function) param;
             hasAggregate = function.hasAggregate();
+        } else if (param instanceof final Val val && !val.type().isValue()) {
+            // A null gives null and an error that error.
+            gen = new StaticValueGen(val);
         } else {
             // Optimise replacement of static input in case user does something stupid.
             gen = new StaticValueGen(ValString.create(getOperation().apply(param.toString())));

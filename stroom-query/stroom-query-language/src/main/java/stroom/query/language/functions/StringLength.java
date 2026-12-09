@@ -53,11 +53,12 @@ class StringLength extends AbstractFunction {
         if (param instanceof Function) {
             function = (Function) param;
             hasAggregate = function.hasAggregate();
+        } else if (param instanceof final Val val && !val.type().isValue()) {
+            // A null gives null and an error that error.
+            gen = new StaticValueFunction(val).createGenerator();
+            hasAggregate = false;
         } else {
-            /*
-             * Optimise replacement of static input in case user does something
-             * stupid.
-             */
+            // Optimise replacement of static input in case user does something stupid.
             gen = new StaticValueFunction(ValInteger.create(param.toString().length())).createGenerator();
             hasAggregate = false;
         }
@@ -101,7 +102,7 @@ class StringLength extends AbstractFunction {
         public Val eval(final StoredValues storedValues, final Supplier<ChildData> childDataSupplier) {
             final Val val = childGenerator.eval(storedValues, childDataSupplier);
             if (!val.type().isValue()) {
-                return ValErr.wrap(val);
+                return val;
             }
 
             return ValInteger.create(val.toString().length());

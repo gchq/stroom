@@ -73,7 +73,10 @@ class Substring extends AbstractFunction {
             function = new StaticValueFunction((Val) param);
 
             // Optimise replacement of static input in case user does something stupid.
-            if (startFunction instanceof StaticValueFunction && endFunction instanceof StaticValueFunction) {
+            if (startFunction instanceof StaticValueFunction && endFunction instanceof StaticValueFunction
+                && ((Val) param).type().isValue()
+                && ((StaticValueFunction) startFunction).getValue().type().isValue()
+                && ((StaticValueFunction) endFunction).getValue().type().isValue()) {
                 final String value = param.toString();
                 final Double startPos = ((StaticValueFunction) startFunction).getValue().toDouble();
                 final Double endPos = ((StaticValueFunction) endFunction).getValue().toDouble();
@@ -104,6 +107,9 @@ class Substring extends AbstractFunction {
         final Function function;
         if (param instanceof Function) {
             function = (Function) param;
+        } else if (!((Val) param).type().isValue()) {
+            // A null gives null and an error that error, for each row.
+            function = new StaticValueFunction((Val) param);
         } else {
             final Integer pos = ((Val) param).toInteger();
             if (pos == null) {
@@ -165,16 +171,11 @@ class Substring extends AbstractFunction {
         @Override
         public Val eval(final StoredValues storedValues, final Supplier<ChildData> childDataSupplier) {
             final Val val = childGenerator.eval(storedValues, childDataSupplier);
-            if (!val.type().isValue()) {
-                return ValErr.wrap(val);
-            }
             final Val startVal = startPosGenerator.eval(storedValues, childDataSupplier);
-            if (!startVal.type().isValue()) {
-                return ValErr.wrap(startVal);
-            }
             final Val endVal = endPosGenerator.eval(storedValues, childDataSupplier);
-            if (!endVal.type().isValue()) {
-                return ValErr.wrap(endVal);
+            final Val notAValue = ArgTypes.notAValue(val, startVal, endVal);
+            if (notAValue != null) {
+                return notAValue;
             }
 
             // A position is a number: text is only read as one by a cast.

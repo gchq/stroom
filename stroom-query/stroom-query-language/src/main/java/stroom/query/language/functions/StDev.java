@@ -162,8 +162,11 @@ class StDev extends AbstractManyChildFunction implements AggregateFunction {
             boolean hasDuration = false;
             for (final Generator gen : childGenerators) {
                 final Val val = gen.eval(storedValues, childDataSupplier);
-                if (!val.type().isValue()) {
+                if (val.type().isError()) {
                     return val;
+                } else if (val.type().isNull()) {
+                    // Nulls are left out, as they are of a group.
+                    continue;
                 } else if (val instanceof ValString) {
                     return ValErr.create(ArgTypes.notTaken(NAME, val, "a number", "toDouble"));
                 }

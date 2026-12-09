@@ -134,8 +134,8 @@ class TestDatePart {
     void blankZoneIsAnError(final String zone) throws ParseException {
         assertThat(eval("getYear(2024-01-01T00:00:00Z, ${field})", ValString.create(zone)).toString())
                 .contains("There is no time zone");
-        assertThat(eval("getYear(2024-01-01T00:00:00Z, ${field})", ValNull.INSTANCE).toString())
-                .contains("There is no time zone");
+        // A null time zone gives null, as a function given a null does.
+        assertThat(eval("getYear(2024-01-01T00:00:00Z, ${field})", ValNull.INSTANCE)).isEqualTo(ValNull.INSTANCE);
     }
 
     @ParameterizedTest

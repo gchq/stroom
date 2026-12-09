@@ -60,7 +60,10 @@ abstract class AbstractCalendarFunction extends AbstractManyChildFunction {
             for (int i = 0; i < params.length; i++) {
                 if (params[i] instanceof final Val val) {
                     if (i == zonePos) {
-                        UserTimeZoneUtil.getZoneId(val);
+                        // A null time zone gives null.
+                        if (val.type().isValue()) {
+                            UserTimeZoneUtil.getZoneId(val);
+                        }
                     } else if (isDate(i)
                             ? !DateReader.isBlank(val)
                             : val.type().isValue()) {
@@ -219,9 +222,11 @@ abstract class AbstractCalendarFunction extends AbstractManyChildFunction {
                 if (val.type().isError()) {
                     return val;
                 }
-                hasNull |= i != zonePos && (function.isDate(i)
-                        ? DateReader.isBlank(val)
-                        : !val.type().isValue());
+                hasNull |= i == zonePos
+                        ? !val.type().isValue()
+                        : function.isDate(i)
+                                ? DateReader.isBlank(val)
+                                : !val.type().isValue();
                 vals[i] = val;
             }
             if (hasNull) {

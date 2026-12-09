@@ -82,7 +82,8 @@ class Decode extends AbstractManyChildFunction {
         // See if this is a static computation.
         simple = true;
         for (final Param param : params) {
-            if (!(param instanceof Val)) {
+            if (!(param instanceof final Val val) || !val.type().isValue()) {
+                // A null or an error is given by each row, as it is for a field.
                 simple = false;
                 break;
             }
@@ -122,7 +123,7 @@ class Decode extends AbstractManyChildFunction {
 
         } else {
             for (int i = 1; i < params.length - 1; i += 2) {
-                if (params[i] instanceof Val) {
+                if (params[i] instanceof final Val regexVal && regexVal.type().isValue()) {
                     // Test regex is valid.
                     final String regex = params[i].toString();
                     if (regex.isEmpty()) {
@@ -168,23 +169,20 @@ class Decode extends AbstractManyChildFunction {
 
         @Override
         public Val eval(final StoredValues storedValues, final Supplier<ChildData> childDataSupplier) {
+            // As case() does, only the patterns up to the one that matches, and the one result that is given, are
+            // worked out. A null input or pattern matches nothing, and a null result is null.
             final Val val = childGenerators[0].eval(storedValues, childDataSupplier);
-            if (!val.type().isValue()) {
+            if (val.type().isError()) {
                 return val;
             }
 
             try {
-                final String value = val.toString();
-                Val newVal = childGenerators[childGenerators.length - 1].eval(storedValues, childDataSupplier);
-                if (!newVal.type().isValue()) {
-                    return ValErr.wrap(newVal);
-                }
-                String newValue = newVal.toString();
-
-                for (int i = 1; i < childGenerators.length - 1; i += 2) {
+                for (int i = 1; i < childGenerators.length - 1 && val.type().isValue(); i += 2) {
                     final Val valRegex = childGenerators[i].eval(storedValues, childDataSupplier);
-                    if (!valRegex.type().isValue()) {
-                        return ValErr.wrap(valRegex);
+                    if (valRegex.type().isError()) {
+                        return valRegex;
+                    } else if (valRegex.type().isNull()) {
+                        continue;
                     }
 
                     final String regex = valRegex.toString();
@@ -193,38 +191,36 @@ class Decode extends AbstractManyChildFunction {
                     }
 
                     final Pattern pattern = PatternCache.get(regex);
-                    final Matcher matcher = pattern.matcher(value);
+                    final Matcher matcher = pattern.matcher(val.toString());
                     if (matcher.matches()) {
-                        newVal = childGenerators[i + 1].eval(storedValues, childDataSupplier);
-                        if (!newVal.type().isValue()) {
-                            return ValErr.wrap(newVal);
-                        }
-                        final String returnValue = newVal.toString();
-                        if (returnValue.startsWith("$")) {
-                            try {
-                                final int index = Integer.parseInt(returnValue.substring(1));
-                                newValue = matcher.group(index);
-                            } catch (final NumberFormatException
-                                           | IllegalStateException
-                                           | IndexOutOfBoundsException ex) {
-                                return ValErr.create("Unable to get capture group " + returnValue + " from regex");
-                            }
-                        } else {
-                            newValue = returnValue;
-                        }
-                        break;
+                        return result(childGenerators[i + 1].eval(storedValues, childDataSupplier), matcher);
                     }
                 }
-
-                if (newValue == null) {
-                    return ValNull.INSTANCE;
-                }
-
-                return ValString.create(newValue);
+                return result(childGenerators[childGenerators.length - 1].eval(storedValues, childDataSupplier),
+                        null);
 
             } catch (final RuntimeException e) {
                 return ValErr.create(e.getMessage());
             }
+        }
+
+        // The text of a result, or a group of the match that it names, as $1.
+        private static Val result(final Val newVal, final Matcher matcher) {
+            if (!newVal.type().isValue()) {
+                return newVal;
+            }
+            final String returnValue = newVal.toString();
+            if (matcher != null && returnValue.startsWith("$")) {
+                try {
+                    final String group = matcher.group(Integer.parseInt(returnValue.substring(1)));
+                    return group == null
+                            ? ValNull.INSTANCE
+                            : ValString.create(group);
+                } catch (final NumberFormatException | IllegalStateException | IndexOutOfBoundsException ex) {
+                    return ValErr.create("Unable to get capture group " + returnValue + " from regex");
+                }
+            }
+            return ValString.create(returnValue);
         }
     }
 }

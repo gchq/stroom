@@ -434,7 +434,8 @@ them is null, as in SQL. Until stage 5, `has` is refused, and until stage 7, `in
 
 | | Result |
 | --- | --- |
-| Any comparison or arithmetic with null, including `null = null`, `x != 5` and `'a' + null` | Null |
+| Any comparison or arithmetic with null, including `x = y` when both are null, `x != 5` and `'a' + null` | Null |
+| A comparison with a written null, as `x = null`, `x in (1, null)` or `case(x, null, …)` | Refused, as it is always null: use `x is null` |
 | `x is null`, `x is not null` | True or false |
 | `a is distinct from b`, `a is not distinct from b` | True or false: as `!=` and `=`, with two nulls the same |
 | `null in (…)`, and `x in (…)` with no match and a null in the list | Null, and so is `not in` |
@@ -903,11 +904,11 @@ four comparisons and of 16 with four operators, and about 60 conditions, and by 
 | `2024-07-01T00:00:00Z > 1h` and `1h = 3600000` are true | Refused |
 | A float and a double are equal within a millionth, and `-0.0 = 0` is false | Exact, true |
 | A float of 0.1 is shown as `0.10000000149011612` | `0.1`, as it is read as the double that is nearest to its shortest text |
-| `null() = null()` and `null() != 5` are true | Null |
+| `null() = null()` and `null() != 5` are true | Refused, and null for values that are null |
 | `1d = 24h` is true | Refused |
 | Text compares with case in expressions, and without in conditions, where `=` has wildcards. `in` has case. | Exact in both |
 | `if('a', 1, 2)` is 2, and `if(null(), 1, 2)` and `not(null())` are null | Refused, 2, null |
-| `case('5', 5, …)` is not a match, and `inRange(null(), 1, 2)` is an error | Refused, null |
+| `case('5', 5, …)` is not a match, and `inRange(null(), 1, 2)` is an error | Refused, refused |
 | **Rows** | |
 | Nulls are last ascending, text ignores case, and text that can be read as a number is in its order | First, exact, text order |
 | Long `5` and double `5` are two groups, and joins compare text and don't match blanks | One group, by value, match |
@@ -1229,8 +1230,45 @@ content can change its meaning, so the branch isn't run against real content unt
        query, and the columns of a StroomQL query with those of its `from`, listing every column that is refused, and
        still giving a query's warnings. A column of a query that is refused without the types too is left to the
        search, which gives it what it needs.
-     - **What waits.** `inRange()` and `case()` don't yet check that their values are of one kind, and a function
-       parameter's type isn't known when a named expression is compiled.
+     - **What waits.** `inRange()` and `case()` don't yet check that their values are of one kind (4d does), and a
+       function parameter's type isn't known when a named expression is compiled.
+   - **How 4d was built**, 2026-12-09:
+     - **One comparison.** `=`, `!=`, `<`, `<=`, `>`, `>=`, `in`, `between`, `inRange()`, `case()` and `is
+       distinct from` compare by one set of rules, apart from the comparators that sort and filter, which wait for
+       stage 8. A number is its exact value, a float the double of its shortest text, text its code points, a date
+       with a datetime its midnight in the time zone of the query, a period equal by its months and days and with no
+       order, a boolean with no order, and an IP address by its bytes with IPv4 first. The same reason refuses two
+       kinds when the expression is compiled and, for values whose types weren't known then, is the error for the
+       row, so `'5' = 5` is refused if `'5'` is typed and an error if it comes from an untyped field. A period and a
+       duration don't compare, so `Age > 1d` is refused, with the advice to cast, as in `toDuration(1d)`.
+     - **Nulls and errors** are as the table of nulls says. Every argument of a comparison, `and`, `or` and `in` is
+       worked out, so an error is reported even where it doesn't decide the result, and an error comes before a
+       null. `if()`, `case()`, `decode()` and `coalesce()` only work out what they give.
+     - **Every function** is given a null, then an error, then both, in each argument, by a test that tries sample
+       values of each argument's types until the call works. It found `hostName(null)` giving the name of the
+       server, a written `null` that made `upperCase()`, the URI functions, `match()` and others throw or be
+       refused, nulls that were the error "Unknown", errors lost after a null, an error in a link made part of its
+       text, and a null time zone that was an error. A null time zone gives null now. Calls that need a store, AI,
+       XML or a query parameter, and the operators that have no function form, can't be tried, and there are 18.
+     - **The exceptions found**, beyond those that the table names: the links leave a null part out, as `concat()`
+       does, and give the first error of their parts; `sum()`, `average()`, `stDev()` and `variance()` of several
+       values leave nulls out, as `max(a, b)` does and as they do of a group; `decode()` is as `case()` is; and
+       `include()` and `exclude()` are null when a pattern is null and none other matches, as `not in` is.
+     - **Aggregates** leave out an error in a row's value, so that one bad row doesn't spoil a total; an error of
+       the total itself, as a sum out of range, is kept. Reporting what was left out is 4e's.
+     - **Decided in review**, 2026-12-09: a comparison with a written null, as `if(x = null(), …)`, is refused with
+       the advice to use `x is null`, as it would otherwise quietly never be true where it was once true, and the
+       checker lists the saved expressions that have one; `and` and `or` work out every condition, and their help
+       says to guard with `if()`; a time zone of the query that can't be used is an error for the row when a date
+       is compared with a datetime; the advice to cast a period with `toDuration()` is given only when the other
+       value is a duration; `hash()` makes a digest for each row, as one was shared between threads; and the old
+       comparisons, `Evaluator` and those of `DateArithmetic`, are removed.
+   - **Nulls, errors and exact `=` in expressions, 4d**, decided 2026-12-09: values whose type wasn't known when
+     the expression was compiled, as an untyped field's, that turn out to be of two kinds give an error for the row,
+     with the message and cast of the refusal when compiled, so `'5' = 5` is no longer true; every function is
+     tested with a null, and then an error, in each of its arguments, and gives null or that error, but for the
+     record's exceptions; aggregates leave errors out now, and report them in 4e, which reports the errors of
+     conditions the same way; text is compared by its code points in expressions now, and in sorting in stage 8.
    - **The test of the sources, 4a**, built 2026-12-08: the table `sources.md` has nine rows of a text, a long, a
      double and a datetime field, with case, accents, a blank, a `*`, words in another order and nulls, and 43
      conditions as StroomQL writes them, each with the rows it finds. `SourceCases`, in the test fixtures of

@@ -56,7 +56,8 @@ class Match extends AbstractManyChildFunction {
         // See if this is a static computation.
         simple = true;
         for (final Param param : params) {
-            if (!(param instanceof Val)) {
+            if (!(param instanceof final Val val) || !val.type().isValue()) {
+                // A null or an error is given by each row, as it is for a field.
                 simple = false;
                 break;
             }
@@ -77,7 +78,7 @@ class Match extends AbstractManyChildFunction {
             gen = new StaticValueFunction(ValBoolean.create(matches)).createGenerator();
 
         } else {
-            if (params[1] instanceof Val) {
+            if (params[1] instanceof final Val regexVal && regexVal.type().isValue()) {
                 // Test regex is valid.
                 final String regex = params[1].toString();
                 if (regex.isEmpty()) {
@@ -119,12 +120,10 @@ class Match extends AbstractManyChildFunction {
         @Override
         public Val eval(final StoredValues storedValues, final Supplier<ChildData> childDataSupplier) {
             final Val val = childGenerators[0].eval(storedValues, childDataSupplier);
-            if (!val.type().isValue()) {
-                return val;
-            }
             final Val valRegex = childGenerators[1].eval(storedValues, childDataSupplier);
-            if (!valRegex.type().isValue()) {
-                return ValErr.wrap(valRegex);
+            final Val notAValue = ArgTypes.notAValue(val, valRegex);
+            if (notAValue != null) {
+                return notAValue;
             }
 
             try {

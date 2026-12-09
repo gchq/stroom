@@ -16,10 +16,6 @@
 
 package stroom.query.language.functions;
 
-import stroom.query.language.functions.ref.StoredValues;
-
-import java.util.function.Supplier;
-
 @SuppressWarnings("unused") //Used by FunctionFactory
 @FunctionDef(
         name = Link.NAME,
@@ -82,33 +78,24 @@ class Link extends AbstractLink {
         return new LinkGen(childGenerators);
     }
 
-
     // --------------------------------------------------------------------------------
 
-
     private static final class LinkGen extends AbstractLinkGen {
-
 
         LinkGen(final Generator[] childGenerators) {
             super(childGenerators);
         }
 
         @Override
-        public Val eval(final StoredValues storedValues, final Supplier<ChildData> childDataSupplier) {
+        Val link(final Val[] values) {
             Val link = ValNull.INSTANCE;
 
-            if (childGenerators.length == 1) {
-                final Val url = childGenerators[0].eval(storedValues, childDataSupplier);
-                link = makeLink(url, url, ValNull.INSTANCE);
-            } else if (childGenerators.length == 2) {
-                final Val text = childGenerators[0].eval(storedValues, childDataSupplier);
-                final Val url = childGenerators[1].eval(storedValues, childDataSupplier);
-                link = makeLink(text, url, ValNull.INSTANCE);
-            } else if (childGenerators.length == 3) {
-                final Val text = childGenerators[0].eval(storedValues, childDataSupplier);
-                final Val url = childGenerators[1].eval(storedValues, childDataSupplier);
-                final Val type = childGenerators[2].eval(storedValues, childDataSupplier);
-                link = makeLink(text, url, type);
+            if (values.length == 1) {
+                link = makeLink(values[0], values[0], ValNull.INSTANCE);
+            } else if (values.length == 2) {
+                link = makeLink(values[0], values[1], ValNull.INSTANCE);
+            } else if (values.length == 3) {
+                link = makeLink(values[0], values[1], values[2]);
             }
 
             return link;

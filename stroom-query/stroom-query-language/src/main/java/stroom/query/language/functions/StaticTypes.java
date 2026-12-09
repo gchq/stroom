@@ -215,17 +215,58 @@ final class StaticTypes {
         for (final Param param : params) {
             final Type type = valueOf(param);
             if (type != null) {
-                if (ordering && (type == Type.BOOLEAN || type == Type.XML)) {
-                    throw new ParseException("A value of type " + type + " has no order, so can't be compared "
-                                             + "with '<', '>' or the like", 0);
-                } else if (first == null) {
+                final String refusal = comparisonRefusal(first != null
+                        ? first
+                        : type, type, ordering);
+                if (refusal != null) {
+                    throw new ParseException(refusal, 0);
+                }
+                if (first == null) {
                     first = type;
-                } else if (!sameKind(first, type)) {
-                    throw new ParseException("Can't compare " + Casts.lowerArticle(first) + " and "
-                                             + Casts.lowerArticle(type) + comparisonAdvice(first, type), 0);
                 }
             }
         }
+    }
+
+    /// Refuses a comparison with a written null, as `x = null()`, which is null whatever the other value is, so is
+    /// never true. Whether a value is null is asked with `x is null` or `isNull(x)`.
+    ///
+    /// @param params The values compared.
+    /// @throws ParseException If one is always null.
+    static void checkNotComparedWithNull(final Param[] params) throws ParseException {
+        for (final Param param : params) {
+            if (of(param) == Type.NULL) {
+                throw new ParseException("A comparison with null is null whatever the other value is, so is never "
+                                         + "true. Ask whether a value is null with x is null, or isNull(x)", 0);
+            }
+        }
+    }
+
+    /// Says why two values can't be compared, as values of different kinds, a period with anything but a period,
+    /// XML, or an order of values that have none, as booleans and periods. The same reason is given when an
+    /// expression is compiled and, for values whose types weren't known then, for the row.
+    ///
+    /// @param first    The type of a value, which is a value.
+    /// @param second   The type of another, which is a value.
+    /// @param ordering True if which is the greater is asked, and false if only whether they are equal.
+    /// @return Why they can't be compared, or `null` if they can.
+    static String comparisonRefusal(final Type first, final Type second, final boolean ordering) {
+        for (final Type type : new Type[]{first, second}) {
+            if (type == Type.XML) {
+                return "A value of type xml can't be compared. Cast it, as in toString(x)";
+            } else if (ordering && type == Type.BOOLEAN) {
+                return "A value of type boolean has no order, so can't be compared with '<', '>' or the like";
+            } else if (ordering && type == Type.PERIOD) {
+                return "A period has no order, as its length depends on the date it is added to, so can't be "
+                       + "compared with '<', '>' or the like. A period of days can be made a duration, as in "
+                       + "toDuration(x)";
+            }
+        }
+        if (!sameKind(first, second) || (first == Type.PERIOD) != (second == Type.PERIOD)) {
+            return "Can't compare " + Casts.lowerArticle(first) + " and " + Casts.lowerArticle(second)
+                   + comparisonAdvice(first, second);
+        }
+        return null;
     }
 
     // How to make one of two values of different kinds the kind of the other.
@@ -264,6 +305,9 @@ final class StaticTypes {
             return ". Make a number a datetime with its unit, as in fromEpoch(x, 'ms')";
         } else if (number == Type.DURATION) {
             return ". Make a number a duration with its unit, as in x * 1ms";
+        } else if ((first == Type.PERIOD && second == Type.DURATION)
+                   || (first == Type.DURATION && second == Type.PERIOD)) {
+            return ". A period of days can be made a duration, as in toDuration(x)";
         }
         return "";
     }

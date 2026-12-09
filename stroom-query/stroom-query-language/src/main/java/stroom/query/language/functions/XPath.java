@@ -356,7 +356,7 @@ class XPath extends AbstractManyChildFunction {
 
             final Val valXPath = childGenerators[XPATH_ARG].eval(storedValues, childDataSupplier);
             if (!valXPath.type().isValue()) {
-                return ValErr.wrap(valXPath);
+                return valXPath;
             }
             final String xpathPattern = valXPath.toString();
             if (xpathPattern.isEmpty()) {

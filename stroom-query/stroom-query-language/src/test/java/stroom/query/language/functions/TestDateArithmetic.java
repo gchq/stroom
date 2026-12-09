@@ -329,32 +329,44 @@ class TestDateArithmetic {
             "1h % 0h|Result of 1h % 0ms is not a number",
             "1h / 0|Result of 1h / 0 is not a number",
             "5 % 0|Can't divide by zero",
-            "1d > '1M'|Can't compare a period and a string",
+            "1d > '1M'|A period has no order",
             "1h = 1M|Can't compare a duration and a period",
-            "1M > 1h|A period of months or years can't be compared",
-            "1M < 31d|A period of months or years can't be compared",
-            "1y <= 12M|A period of months or years can't be compared",
-            "1y >= 1y|A period of months or years can't be compared",
-            "1d < 1M|A period of months or years can't be compared",
-            "1M < 'foo'|Can't compare a period and a string",
+            "1M > 1h|A period has no order",
+            "1M < 31d|A period has no order",
+            "1y <= 12M|A period has no order",
+            "1y >= 1y|A period has no order",
+            "1d < 1M|A period has no order",
+            "1M < 'foo'|A period has no order",
             "1M = 5|Can't compare a period and a long",
             "2024-01-01T00:00:00Z = 1d|Can't compare a datetime and a period",
             "1M != 5|Can't compare a period and a long",
-            "2024-01-01T00:00:00Z < 1d|Can't compare a datetime and a period",
+            "2024-01-01T00:00:00Z < 1d|A period has no order",
             "parseDuration(parsePeriod('P1M'))|parseDuration() takes a string, but is given a period",
             "average(parsePeriod('P1M'), 1y)|Can't average a period",
             "max(1M)|A period of months or years can't be compared",
             "max(1y, 1y)|A period of months or years can't be compared",
-            "inRange(1d, 1h, 1M)|A period of months or years can't be compared",
-            "inRange(12M, 1y, 2y)|A period of months or years can't be compared",
-            "inRange(2024-01-01T00:00:00Z, 1d, 7d)|Can't compare a date and a period",
-            "inRange(1M, 1h, 2h)|A period of months or years can't be compared",
-            "inRange(1h, 1m, 1M)|A period of months or years can't be compared",
-            "inRange('2024-07-03T10:00:00Z', '2024-07-01', '2024-07-31')|must be valid ISO date strings",
-            "inRange(2024-07-03T10:00:00Z, '2024-07-01', '2024-07-31')|must be all numeric or all ISO date strings",
-            "inRange('soon', '1h', '2h')|must be valid ISO date strings",
-            "inRange(1h, 'now', '2h')|must be all numeric or all ISO date strings",
-            "inRange(true(), '0', '2')|must be all numeric or all ISO date strings",
+            "inRange(1d, 1h, 1M)|A period has no order",
+            "inRange(12M, 1y, 2y)|A period has no order",
+            "inRange(2024-01-01T00:00:00Z, 1d, 7d)|A period has no order",
+            "inRange(1M, 1h, 2h)|A period has no order",
+            "inRange(1h, 1m, 1M)|A period has no order",
+            "inRange(2024-07-03T10:00:00Z, '2024-07-01', '2024-07-31')|Can't compare a datetime and a string",
+            "inRange(1h, 'now', '2h')|Can't compare a duration and a string",
+            "inRange(true(), '0', '2')|A value of type boolean has no order",
+            // A period of days is not a duration, and has no order.
+            "25h > 1d|A period has no order",
+            "24h = 1d|Can't compare a duration and a period",
+            "1d < 1w|A period has no order",
+            "inRange(2h, 1h, 1d)|A period has no order",
+            "1M < ${field}|A period has no order",
+            // Text is only read as a datetime or a duration by a cast.
+            "inRange(2024-07-03T10:00:00Z, '2024-07-03T09:00:00Z', '2024-07-03T12:00:00+01:00')|Can't compare a "
+            + "datetime and a string",
+            "inRange('2024-07-03T10:00:00Z', 2024-07-03T10:00:00Z, 2024-07-03T11:00:00Z)|Can't compare a string "
+            + "and a datetime",
+            "inRange(90m, '1h', '2h')|Can't compare a duration and a string",
+            "inRange('90m', 1h, 1d)|Can't compare a string and a duration",
+            "inRange(10, '9', '11')|Can't compare a long and a string",
             "formatDuration(parsePeriod('P1M'))|but is given a period. Cast it, as in toDuration(x)",
             "formatISODuration(parsePeriod('P1Y'))|but is given a period. Cast it, as in toDuration(x)",
             "parseDuration('106751991167d8h')|is too long"})
@@ -364,38 +376,74 @@ class TestDateArithmetic {
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
-            "25h > 1d|true",
-            "24h = 1d|true",
-            "1d >= 25h|false",
+            "25h > toDuration(1d)|true",
+            "24h = toDuration(1d)|true",
+            "toDuration(1d) >= 25h|false",
             "1w = 7d|true",
             "1y = 12M|true",
             "1y = 1y|true",
             "1y != 12M|false",
-            "1d < 1w|true",
-            "1w <= 7d|true",
-            "inRange(2h, 1h, 1d)|true",
-            "inRange(2d, 1h, 1d)|false",
-            "inRange(2d, 1d, 1w)|true",
+            "toDuration(1d) < toDuration(1w)|true",
+            "toDuration(1w) <= toDuration(7d)|true",
+            "inRange(2h, 1h, toDuration(1d))|true",
+            "inRange(toDuration(2d), 1h, toDuration(1d))|false",
+            "inRange(toDuration(2d), toDuration(1d), toDuration(1w))|true",
             // Two texts are only text.
             "equals('1M', 'P1M')|false",
-            "inRange(2024-07-03T10:00:00Z, '2024-07-03T09:00:00Z', '2024-07-03T12:00:00+01:00')|true",
-            "inRange(2024-07-03T10:00:00Z, '2024-07-03T09:00:00Z', '2024-07-03T10:30:00+01:00')|false",
+            "inRange(2024-07-03T10:00:00Z, toDateTime('2024-07-03T09:00:00Z'), "
+            + "toDateTime('2024-07-03T12:00:00+01:00'))|true",
+            "inRange(2024-07-03T10:00:00Z, toDateTime('2024-07-03T09:00:00Z'), "
+            + "toDateTime('2024-07-03T10:30:00+01:00'))|false",
+            // Text is compared as text, by its code points, however it looks.
             "inRange('2024-07-03T10:00:00Z', '2024-07-03T09:00:00Z', '2024-07-03T10:00:00Z')|true",
-            "inRange('2024-07-03T10:00:00Z', 2024-07-03T10:00:00Z, 2024-07-03T11:00:00Z)|true",
-            "inRange('2024-07-03T10:00:00Z', 2024-07-03T10:00:01Z, 2024-07-03T11:00:00Z)|false",
-            "inRange(90m, '1h', '2h')|true",
-            "inRange('90m', '1h', '2h')|true",
+            "inRange('2024-07-03T10:00:00Z', '2024-07-01', '2024-07-31')|true",
+            "inRange('soon', '1h', '2h')|false",
+            "inRange('90m', '1h', '2h')|false",
             "inRange('150m', '1h', '2h')|false",
             "inRange('30m', '1h', '2h')|false",
-            "inRange('90m', 1h, 1d)|true",
-            "inRange('10', '9', '11')|true",
-            "inRange(10, '9', '11')|true",
+            "inRange('10', '9', '11')|false",
             "inRange('2024-07-03', '2024-07-01', '2024-07-31')|true",
-            "inRange('2024-08-03', '2024-07-01', '2024-07-31')|false",
-            "1M < ${field}|false",
-            "1M = ${field}|false"})
+            "inRange('2024-08-03', '2024-07-01', '2024-07-31')|false"})
     void comparisons(final String expression, final boolean expected) throws ParseException {
         assertThat(eval(expression)).isEqualTo(ValBoolean.create(expected));
+    }
+
+    // A comparison with a blank is null.
+    @Test
+    void periodsCompareWithABlankAsNull() throws ParseException {
+        assertThat(eval("1M = ${field}")).isEqualTo(ValNull.INSTANCE);
+    }
+
+    // A period of days can be made a duration, which helps only where the other value is a duration.
+    @Test
+    void theAdviceToCastAPeriodIsOnlyForADuration() {
+        assertThatThrownBy(() -> eval("1h = 1d"))
+                .hasMessageContaining("Can't compare a duration and a period. A period of days can be made a "
+                                      + "duration, as in toDuration(x)");
+        assertThatThrownBy(() -> eval("5 = 1d"))
+                .hasMessageContaining("Can't compare a long and a period")
+                .hasMessageNotContaining("toDuration");
+        assertThatThrownBy(() -> eval("2024-01-01T00:00:00Z = 1d"))
+                .hasMessageContaining("Can't compare a datetime and a period")
+                .hasMessageNotContaining("toDuration");
+    }
+
+    // A date is compared with a datetime in the time zone of the query, so one that can't be used is an error for
+    // the row, and not one that ends the search.
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "toDate('2024-07-01') = ${field}",
+            "toDate('2024-07-01') < ${field}",
+            "toDate('2024-07-01') in (${field})",
+            "inRange(${field}, toDate('2024-07-01'), toDate('2024-07-02'))",
+            "toDate('2024-07-01') is distinct from ${field}",
+            "case(${field}, toDate('2024-07-01'), 'a', 'b')"})
+    void anUnusableZoneIsAnErrorForTheRow(final String expression) throws ParseException {
+        final Val result = DateFunctionTestUtil.eval(DateFunctionTestUtil.UNKNOWN_ZONE, expression,
+                ValDateTime.create(Instant.parse("2024-07-01T12:00:00Z")));
+        assertThat(result.type().isError())
+                .as(result.toString())
+                .isTrue();
     }
 
     // Text is only read as a period by a cast, and a number has no unit, so neither is compared with a period.
@@ -404,8 +452,8 @@ class TestDateArithmetic {
             "86400000 = 1d|Can't compare a long and a period",
             "1M = '1M'|Can't compare a period and a string. Cast the text, as in toPeriod(x)",
             "equals('1M', 1M)|Can't compare a string and a period",
-            "1d < '25h'|Can't compare a period and a string",
-            "greaterThan('2d', 1d)|Can't compare a string and a period"})
+            "1d = '25h'|Can't compare a period and a string",
+            "notEquals('2d', 1d)|Can't compare a string and a period"})
     void textAndNumbersAreNotComparedWithPeriods(final String expression, final String message) {
         assertThatThrownBy(() -> eval(expression))
                 .isInstanceOf(TokenException.class)
@@ -505,7 +553,7 @@ class TestDateArithmetic {
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
             "(1h < 2h) = true()|true",
-            "(1d = 24h) = true()|true",
+            "(toDuration(1d) = 24h) = true()|true",
             "(1h = 2h) = false()|true",
             "(2024-01-01T00:00:00Z < 2024-01-02T00:00:00Z) != false()|true"})
     void chainedComparisons(final String expression, final boolean expected) throws ParseException {
@@ -612,7 +660,7 @@ class TestDateArithmetic {
     @Test
     void inRangeOfAField() throws ParseException {
         assertThat(DateFunctionTestUtil.eval(
-                DateFunctionTestUtil.LONDON, "inRange(${field}, 1h, 1d)", ValDuration.create(7_200_000)))
+                DateFunctionTestUtil.LONDON, "inRange(${field}, 1h, 24h)", ValDuration.create(7_200_000)))
                 .isEqualTo(ValBoolean.TRUE);
         assertThat(DateFunctionTestUtil.eval(
                 DateFunctionTestUtil.LONDON, "inRange(${field}, 1, 10)", ValLong.create(11)))
@@ -640,6 +688,21 @@ class TestDateArithmetic {
                 .isEqualTo(ValDouble.create(1.7e18));
     }
 
+    // An error in a row's value is left out of a total, so that one bad row doesn't spoil it, but an error of the
+    // total itself is kept.
+    @Test
+    void errorsOfRowsAreLeftOutOfTotals() throws ParseException {
+        final ValErr bad = ValErr.create("bad");
+        assertThat(evalGroup("sum(${field})", ValLong.create(1), bad, ValLong.create(2))).isEqualTo(ValLong.create(3));
+        assertThat(evalGroup("max(${field})", bad, ValLong.create(2))).isEqualTo(ValLong.create(2));
+        assertThat(evalGroup("min(${field})", ValLong.create(2), bad)).isEqualTo(ValLong.create(2));
+        assertThat(evalGroup("average(${field})", ValLong.create(1), bad, ValLong.create(3)))
+                .isEqualTo(ValDouble.create(2));
+        assertThat(evalGroup("sum(${field})", bad)).isEqualTo(ValNull.INSTANCE);
+        assertThat(evalGroup("sum(${field})", ValLong.create(Long.MAX_VALUE), ValLong.create(1)).type())
+                .isEqualTo(Type.ERR);
+    }
+
     // A null isn't averaged, so isn't counted, for datetimes and numbers alike.
     @Test
     void nullsOfGroupsAreNotAveraged() throws ParseException {
@@ -650,12 +713,13 @@ class TestDateArithmetic {
                 .isEqualTo(ValDouble.create(2));
     }
 
-    // An error is kept, and a datetime isn't averaged with anything else, whichever comes first.
+    // An error in a row's value is left out, and a datetime isn't averaged with anything else, whichever comes
+    // first.
     @Test
     void datetimesOfGroupsAreNotAveragedWithOtherValues() throws ParseException {
         final ValDateTime dateTime = ValDateTime.create(Instant.parse("2024-01-01T00:00:00Z"));
-        assertThat(evalGroup("average(${field})", ValErr.create("bad"), dateTime).toString()).contains("bad");
-        assertThat(evalGroup("average(${field})", dateTime, ValErr.create("bad")).toString()).contains("bad");
+        assertThat(evalGroup("average(${field})", ValErr.create("bad"), dateTime)).isEqualTo(dateTime);
+        assertThat(evalGroup("average(${field})", dateTime, ValErr.create("bad"))).isEqualTo(dateTime);
         assertThat(evalGroup("average(${field})", dateTime, ValDuration.create(3_600_000L)).toString())
                 .contains("Can't average a datetime and a duration");
         assertThat(evalGroup("average(${field})", ValDuration.create(3_600_000L), dateTime).toString())

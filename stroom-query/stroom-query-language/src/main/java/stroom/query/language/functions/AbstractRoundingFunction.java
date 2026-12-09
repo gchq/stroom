@@ -69,7 +69,7 @@ abstract class AbstractRoundingFunction extends AbstractManyChildFunction {
                 throw new IllegalArgumentException("Invalid origin: " + params[ORIGIN_POS] + " - "
                                                    + ConstantParam.whyNotConstant(params[ORIGIN_POS]));
             }
-            if (params.length > ZONE_POS && params[ZONE_POS] instanceof final Val zone) {
+            if (params.length > ZONE_POS && params[ZONE_POS] instanceof final Val zone && zone.type().isValue()) {
                 UserTimeZoneUtil.getZoneId(zone);
             }
         } catch (final IllegalArgumentException | DateTimeException e) {
@@ -241,17 +241,18 @@ abstract class AbstractRoundingFunction extends AbstractManyChildFunction {
         @Override
         public Val eval(final StoredValues storedValues, final Supplier<ChildData> childDataSupplier) {
             final Val val = childGenerators[0].eval(storedValues, childDataSupplier);
-            if (!val.type().isValue()) {
-                return val;
-            }
             try {
                 if (childGenerators.length > 1) {
                     final Val zone = childGenerators[1].eval(storedValues, childDataSupplier);
-                    if (zone.type().isError()) {
-                        return zone;
+                    final Val notAValue = ArgTypes.notAValue(val, zone);
+                    if (notAValue != null) {
+                        return notAValue;
                     }
                     final ZoneId zoneId = UserTimeZoneUtil.getZoneId(zone);
                     return rounder.round(val, () -> zoneId);
+                }
+                if (!val.type().isValue()) {
+                    return val;
                 }
                 return rounder.round(val, queryZone);
             } catch (final RuntimeException e) {

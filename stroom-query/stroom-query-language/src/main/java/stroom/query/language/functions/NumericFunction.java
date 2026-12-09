@@ -156,17 +156,26 @@ public abstract class NumericFunction extends AbstractManyChildFunction {
 
         @Override
         public Val eval(final StoredValues storedValues, final Supplier<ChildData> childDataSupplier) {
+            // Every value is worked out, so that an error comes before a null wherever each is.
             final Val[] vals = new Val[childGenerators.length];
+            Val firstNull = null;
             for (int i = 0; i < vals.length; i++) {
                 final Val val = childGenerators[i].eval(storedValues, childDataSupplier);
                 if (!isOperand(val)) {
-                    return getResultForNonNumber(val);
+                    final Val result = getResultForNonNumber(val);
+                    if (result.type().isError()) {
+                        return result;
+                    } else if (firstNull == null) {
+                        firstNull = result;
+                    }
                 }
 
                 vals[i] = val;
             }
 
-            return calculate(vals, calculator);
+            return firstNull != null
+                    ? firstNull
+                    : calculate(vals, calculator);
         }
     }
 }

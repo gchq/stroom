@@ -119,12 +119,95 @@ A case of a later stage than the one that is built isn't run, unless the system 
 | `5 not between 1 and 3` | `true` | boolean | 3 |
 | `2 in (1, 2)` | `true` | boolean | 3 |
 | `3 not in (1, 2)` | `true` | boolean | 3 |
-| `1 in (2, null)` | | null | 3 |
+| `1 in (2, toLong(null))` | | null | 3 |
 | `null is null` | `true` | boolean | 3 |
 | `1 is not null` | `true` | boolean | 3 |
 | `1 == 1` | `true` | boolean | 3 |
 | `null + 1` | | null | 0 |
-| `null = null` | | null | 4 |
+| `toLong(null) = toLong(null)` | | null | 4 |
+
+## Equality and order
+
+| Expression | Gives | Type | Stage |
+| --- | --- | --- | --- |
+| `5 = 5.0` | `true` | boolean | 4 |
+| `0.1 + 0.2 = 0.3` | `false` | boolean | 4 |
+| `toDecimal('0.1') = 0.1` | `false` | boolean | 4 |
+| `toDecimal('0.5') = 0.5` | `true` | boolean | 4 |
+| `-0.0 = 0` | `true` | boolean | 4 |
+| `9007199254740993 = 9007199254740992.0` | `false` | boolean | 4 |
+| `12M = 1y` | `true` | boolean | 4 |
+| `7d = 1w` | `true` | boolean | 4 |
+| `1M = 30d` | `false` | boolean | 4 |
+| `1M < 2M` | | refused | 4 |
+| `true < false` | | refused | 4 |
+| `2024-07-01 = 2024-07-01T00:00Z` | `true` | boolean | 4 |
+| `2024-07-01T01:00+01:00 = 2024-07-01T00:00Z` | `true` | boolean | 4 |
+| `2024-07-01 < 2024-07-01T00:00:00.001Z` | `true` | boolean | 4 |
+| `toIp('::ffff:10.0.0.1') = toIp('10.0.0.1')` | `true` | boolean | 4 |
+| `toIp('10.0.0.1') < toIp('::1')` | `true` | boolean | 4 |
+| `'10' < '9'` | `true` | boolean | 4 |
+| `'Z' < 'a'` | `true` | boolean | 4 |
+
+## Nulls
+
+| Expression | Gives | Type | Stage |
+| --- | --- | --- | --- |
+| `toLong(null) != 5` | | null | 4 |
+| `toLong(null) < 5` | | null | 4 |
+| `null = null` | `A comparison with null is null` | refused | 4 |
+| `5 != null` | `Ask whether a value is null with x is null` | refused | 4 |
+| `5 in (1, null)` | `A comparison with null is null` | refused | 4 |
+| `5 between null and 10` | `A comparison with null is null` | refused | 4 |
+| `case(null, 1, 'a', 'b')` | `A comparison with null is null` | refused | 4 |
+| `inRange(5, null, 10)` | `A comparison with null is null` | refused | 4 |
+| `'a' + null` | | null | 4 |
+| `toLong(null) in (1, 2)` | | null | 4 |
+| `toLong(null) not in (1, 2)` | | null | 4 |
+| `3 not in (1, toLong(null))` | | null | 4 |
+| `1 not in (1, toLong(null))` | `false` | boolean | 4 |
+| `5 between toLong(null) and 10` | | null | 4 |
+| `null and false` | `false` | boolean | 4 |
+| `false and null` | `false` | boolean | 4 |
+| `null or true` | `true` | boolean | 4 |
+| `null and true` | | null | 4 |
+| `null or false` | | null | 4 |
+| `not null` | | null | 4 |
+| `if(null, 1, 2)` | `2` | long | 4 |
+| `concat('a', null)` | `a` | text | 4 |
+| `concat(null, null)` | | text | 4 |
+| `max(1, null)` | `1` | long | 4 |
+| `max(null, null)` | | null | 4 |
+| `coalesce(null, 1)` | `1` | long | 4 |
+| `inRange(toLong(null), 1, 2)` | | null | 4 |
+| `upperCase(null)` | | null | 4 |
+| `null is distinct from null` | `false` | boolean | 4 |
+| `1 is distinct from null` | `true` | boolean | 4 |
+| `1 is not distinct from 1` | `true` | boolean | 4 |
+| `1 is distinct from 2` | `true` | boolean | 4 |
+
+## Errors
+
+| Expression | Gives | Type | Stage |
+| --- | --- | --- | --- |
+| `1 / 0 = 1` | `divide by zero` | error | 4 |
+| `(1 / 0) is null` | `false` | boolean | 4 |
+| `isError(1 / 0)` | `true` | boolean | 4 |
+| `isNull(1 / 0)` | `false` | boolean | 4 |
+| `isValue(1 / 0)` | `false` | boolean | 4 |
+| `false and 1 / 0 = 1` | `divide by zero` | error | 4 |
+| `true or 1 / 0 = 1` | `divide by zero` | error | 4 |
+| `not (1 / 0 = 1)` | `divide by zero` | error | 4 |
+| `if(1 / 0 = 1, 1, 2)` | `divide by zero` | error | 4 |
+| `if(true, 1.5, 1 / 0)` | `1.5` | double | 4 |
+| `coalesce(1.5, 1 / 0)` | `1.5` | double | 4 |
+| `1 / 0 + null` | `divide by zero` | error | 4 |
+| `null + 1 / 0` | `divide by zero` | error | 4 |
+| `1 / 0 in (1, 2)` | `divide by zero` | error | 4 |
+| `1 in (1 / 0, 1)` | `divide by zero` | error | 4 |
+| `1 / 0 is distinct from 1` | `divide by zero` | error | 4 |
+| `toLong(null) = 1 / 0` | `divide by zero` | error | 4 |
+| `concat('a', toString(1 / 0))` | `divide by zero` | error | 4 |
 
 ## Text operators
 

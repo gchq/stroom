@@ -258,7 +258,7 @@ class TestValString {
         assertThat(text.toDouble()).isEqualTo(12345678901234567890d);
         assertThat(text.toNumber()).isEqualTo(Long.MAX_VALUE);
         assertThat(DateFunctionTestUtil.eval(
-                DateFunctionTestUtil.LONDON, "${field} = 12345678901234567890.0", text))
+                DateFunctionTestUtil.LONDON, "toDouble(${field}) = 12345678901234567890.0", text))
                 .isEqualTo(ValBoolean.TRUE);
     }
 }

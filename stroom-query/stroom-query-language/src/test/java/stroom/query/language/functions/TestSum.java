@@ -103,11 +103,12 @@ class TestSum extends AbstractFunctionTest<Sum> {
                         ValInteger.create(1),
                         ValBoolean.TRUE,
                         ValInteger.create(2)),
+                // An error in a row's value is left out, so that one bad row doesn't spoil the total.
                 TestCase.ofAggregate(
-                        "aggregate error before boolean",
+                        "aggregate error of a row left out",
+                        ValLong.create(2),
                         ValErr.create("other"),
-                        ValErr.create("other"),
-                        ValBoolean.TRUE)
+                        ValLong.create(2))
         );
     }
 
