@@ -392,11 +392,13 @@ public class ChatCompactor {
     }
 
     /// Called when a message of a turn has been changed or deleted: the turn's digest is rebuilt when next
-    /// needed, and any compaction covering the turn is marked stale, so the chat is compacted afresh.
+    /// needed, what the usage estimate keeps of it is forgotten, and any compaction covering the turn is marked
+    /// stale, so the chat is compacted afresh.
     ///
     /// @param chatId The chat.
     /// @param turnId The turn changed.
     public void onTurnChanged(final int chatId, final int turnId) {
+        contextAssembler.forgetTurn(chatId, turnId);
         for (final AiChatMessage message : aiService.getMessages(chatId)) {
             if (message.getMessageType() == AiMessageType.TURN_DIGEST && message.getTurnId() == turnId) {
                 aiService.deleteMessage(message.getId());

@@ -63,6 +63,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.IntFunction;
 import java.util.function.Predicate;
 
 /// Builds what the model is sent for a question: the system prompt, the earlier conversation (compacted turns as
@@ -427,6 +428,7 @@ public class ContextAssembler {
     private final AiMemoryService memoryService;
     private final DocumentReferences documentReferences;
     private final TabSnapshots tabSnapshots;
+    private final TurnEstimateCache turnEstimateCache;
 
     ContextAssembler(final Provider<AskStroomAiConfig> defaultConfigProvider,
                      final Provider<AiConfig> aiConfigProvider,
@@ -441,7 +443,6 @@ public class ContextAssembler {
                 memoryService, documentReferences, null);
     }
 
-    @Inject
     ContextAssembler(final Provider<AskStroomAiConfig> defaultConfigProvider,
                      final Provider<AiConfig> aiConfigProvider,
                      final WorkspaceStore workspaceStore,
@@ -452,7 +453,24 @@ public class ContextAssembler {
                      final AiMemoryService memoryService,
                      final DocumentReferences documentReferences,
                      final TabSnapshots tabSnapshots) {
+        this(defaultConfigProvider, aiConfigProvider, workspaceStore, aiService, aiDao, workspaceDao, usageTracker,
+                memoryService, documentReferences, tabSnapshots, new TurnEstimateCache());
+    }
+
+    @Inject
+    ContextAssembler(final Provider<AskStroomAiConfig> defaultConfigProvider,
+                     final Provider<AiConfig> aiConfigProvider,
+                     final WorkspaceStore workspaceStore,
+                     final AiService aiService,
+                     final AiDao aiDao,
+                     final AiWorkspaceDao workspaceDao,
+                     final ContextUsageTracker usageTracker,
+                     final AiMemoryService memoryService,
+                     final DocumentReferences documentReferences,
+                     final TabSnapshots tabSnapshots,
+                     final TurnEstimateCache turnEstimateCache) {
         this.tabSnapshots = tabSnapshots;
+        this.turnEstimateCache = turnEstimateCache;
         this.defaultConfigProvider = defaultConfigProvider;
         this.aiConfigProvider = aiConfigProvider;
         this.workspaceStore = workspaceStore;
@@ -800,7 +818,19 @@ public class ContextAssembler {
         if (compaction.digestsUpToTurnId() <= 0) {
             return null;
         }
-        final Map<Integer, String> digests = TurnDigests.digests(history, digestMaxRows());
+        return earlierTurns(relevantHistory, compaction, TurnDigests.digests(history, digestMaxRows())::get);
+    }
+
+    /// @param relevantHistory The messages sent to the model ([#selectHistoryForModel]).
+    /// @param compaction      Which earlier turns the model sees as digests or a summary.
+    /// @param digests         The digest of a turn, by its id: asked only of the turns given as digests.
+    /// @return The text standing in for the compacted turns, or null if no turns are compacted.
+    private static String earlierTurns(final List<AiChatMessage> relevantHistory,
+                                       final CompactionRecord compaction,
+                                       final IntFunction<String> digests) {
+        if (compaction.digestsUpToTurnId() <= 0) {
+            return null;
+        }
         final StringBuilder sb = new StringBuilder(EARLIER_TURNS_INTRO).append("\n\n");
         if (compaction.summaryUpToTurnId() > 0) {
             sb.append("Summary of the turns up to turn ").append(compaction.summaryUpToTurnId()).append(":\n")
@@ -813,7 +843,7 @@ public class ContextAssembler {
                 .filter(m -> m.getMessageType() == AiMessageType.USER_MESSAGE)
                 .mapToInt(AiChatMessage::getTurnId)
                 .filter(turnId -> turnId > compaction.summaryUpToTurnId() && compaction.covers(turnId))
-                .forEach(turnId -> sb.append(digests.get(turnId)).append("\n\n"));
+                .forEach(turnId -> sb.append(digests.apply(turnId)).append("\n\n"));
         return sb.toString().strip();
     }
 
@@ -1157,16 +1187,22 @@ public class ContextAssembler {
      * @return The estimate, with where the tokens go.
      */
     public AiContextUsage estimateUsage(final int chatId) {
-        final List<AiChatMessage> history = aiService.getMessages(chatId);
-        final CompactionRecord compaction = currentCompaction(history);
+        // Run on every poll of a chat while a run works on it, so the messages are read without their text, and
+        // only the text the estimate can't do without is read: the compaction in use, the digests of the turns it
+        // covers, and (once per turn, see TurnEstimateCache) an answered turn's tool calls and results. Reading
+        // every message in full ran a node out of memory (2026-12-09).
+        final List<AiChatMessage> history = aiDao.getMessageHeads(chatId);
+        final CompactionRecord compaction = currentCompaction(chatId, history);
         final List<AiChatMessage> relevantHistory = selectHistoryForModel(history);
         final Map<String, Long> parts = new LinkedHashMap<>();
         parts.put(PART_SYSTEM_PROMPT, (long) ESTIMATOR.estimateTokenCountInText(systemPrompt() + TOOL_GUIDANCE));
         parts.put(PART_TOOL_DEFINITIONS, (long) usageTracker.getToolDefinitionTokens(chatId));
         parts.put(PART_SERVER_INSTRUCTIONS, (long) usageTracker.getServerInstructionTokens(chatId));
         parts.put(PART_MEMORY, (long) ESTIMATOR.estimateTokenCountInText(NullSafe.string(memory(chatId))));
+        final Map<Integer, List<AiChatMessage>> byTurn = TurnDigests.byTurn(history);
         parts.put(PART_EARLIER_TURNS, (long) ESTIMATOR.estimateTokenCountInText(
-                NullSafe.string(earlierTurns(history, relevantHistory, compaction))));
+                NullSafe.string(earlierTurns(relevantHistory, compaction,
+                        turnId -> digestOf(chatId, turnId, byTurn.get(turnId))))));
 
         final Map<Integer, List<AiChatMessage>> toolMessagesByTurn = toolMessagesByTurn(history);
         final int latestTurn = history.stream().mapToInt(AiChatMessage::getTurnId).max().orElse(0);
@@ -1187,8 +1223,8 @@ public class ContextAssembler {
                 // an answered question is sent with.
                 if (message.getMessageType() == AiMessageType.USER_MESSAGE
                     && message.getTurnId() != turnBeingAnswered) {
-                    conversation += ESTIMATOR.estimateTokenCountInText(
-                            NullSafe.string(toolLog(toolMessagesByTurn.get(message.getTurnId()))));
+                    conversation += toolLogTokens(chatId, message.getTurnId(),
+                            toolMessagesByTurn.get(message.getTurnId()));
                 }
             }
         }
@@ -1266,6 +1302,72 @@ public class ContextAssembler {
                         .filter(message -> message.getCreateTimeMs() > call.timeMs())
                         .mapToLong(ContextAssembler::tokens)
                         .sum());
+    }
+
+    /// @param chatId  The chat.
+    /// @param history The chat's messages, in order, without their text ([AiDao#getMessageHeads(int)]).
+    /// @return The chat's latest compaction that is still in use, or [CompactionRecord#NONE], as
+    /// [#currentCompaction(List)] gives it, reading only the text of compactions, newest first.
+    private CompactionRecord currentCompaction(final int chatId, final List<AiChatMessage> history) {
+        for (final AiChatMessage head : history.reversed()) {
+            if (head.getMessageType() == AiMessageType.COMPACTION_SUMMARY) {
+                final CompactionRecord record = aiDao.getMessagesById(chatId, List.of(head.getId())).stream()
+                        .findFirst()
+                        .map(ContextAssembler::readCompaction)
+                        .orElse(null);
+                if (record != null && !record.stale()) {
+                    return record;
+                }
+            }
+        }
+        return CompactionRecord.NONE;
+    }
+
+    /// @param chatId    The chat.
+    /// @param turnId    A turn given as a digest.
+    /// @param turnHeads The turn's messages, without their text.
+    /// @return The turn's digest, as [TurnDigests#digests] gives it: its latest stored digest, or one built from
+    /// its messages if none is stored. Kept, so it is read once.
+    private String digestOf(final int chatId, final int turnId, final List<AiChatMessage> turnHeads) {
+        final int maxRows = digestMaxRows();
+        return turnEstimateCache.digest(chatId, turnId, maxRows, turnHeads, () -> {
+            final Optional<AiChatMessage> stored = turnHeads.reversed().stream()
+                    .filter(m -> m.getMessageType() == AiMessageType.TURN_DIGEST)
+                    .findFirst();
+            if (stored.isPresent()) {
+                return aiDao.getMessagesById(chatId, List.of(stored.get().getId())).stream()
+                        .findFirst()
+                        .map(AiChatMessage::getMessage)
+                        .orElse("");
+            }
+            return TurnDigests.build(turnId, aiDao.getMessagesById(chatId, turnHeads.stream()
+                    .map(AiChatMessage::getId)
+                    .toList()), maxRows);
+        });
+    }
+
+    /// @param chatId        The chat.
+    /// @param turnId        An answered turn.
+    /// @param toolMessages  The turn's TOOL_CALL and TOOL_RESULT messages, without their text, or null.
+    /// @return The tokens of the one-line record of each call the turn is sent with ([#toolLog]). Kept, so the
+    /// turn's calls and results are read once.
+    private long toolLogTokens(final int chatId, final int turnId, final List<AiChatMessage> toolMessages) {
+        if (NullSafe.isEmptyCollection(toolMessages)) {
+            return 0;
+        }
+        return turnEstimateCache.toolLogTokens(chatId, turnId, toolMessages, () ->
+                ESTIMATOR.estimateTokenCountInText(NullSafe.string(toolLog(aiDao.getMessagesById(chatId,
+                        toolMessages.stream()
+                                .map(AiChatMessage::getId)
+                                .toList())))));
+    }
+
+    /// Forgets what the usage estimate keeps of a turn, as one of its messages has changed.
+    ///
+    /// @param chatId The chat.
+    /// @param turnId The turn.
+    public void forgetTurn(final int chatId, final int turnId) {
+        turnEstimateCache.forgetTurn(chatId, turnId);
     }
 
     private String systemPrompt() {

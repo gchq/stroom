@@ -99,7 +99,7 @@ class TestContextAssembler {
         final ContextUsageTracker tracker = Mockito.mock(ContextUsageTracker.class);
         final ContextAssembler assembler = new ContextAssembler(
                 () -> null, AiConfig::new, null, aiService, aiDao, workspaceDao, tracker, null, null);
-        Mockito.when(aiService.getMessages(1)).thenReturn(List.of(
+        StoredChats.stub(aiDao, 1, List.of(
                 new AiChatMessage(1, 1, 0L, AiMessageType.ATTACHMENT, 50, "table", 1, null),
                 new AiChatMessage(2, 1, 0L, AiMessageType.USER_MESSAGE, null, "q", 1, 100),
                 new AiChatMessage(3, 1, 0L, AiMessageType.AI_RESPONSE, null, "a", 1, 200),
@@ -166,7 +166,7 @@ class TestContextAssembler {
                 new AiChatMessage(11, 1, 1_500L, AiMessageType.TOOL_RESULT, null, "{}", 10, 90_000),
                 // Since the last call, so the next call adds it.
                 new AiChatMessage(12, 1, 2_500L, AiMessageType.TOOL_RESULT, null, "{}", 10, 300));
-        Mockito.when(aiService.getMessages(1)).thenReturn(answering);
+        StoredChats.stub(aiDao, 1, answering);
         Mockito.when(tracker.getLastCall(1)).thenReturn(java.util.Optional.of(
                 new ContextUsageTracker.MeasuredCall(5_000, 2_000L)));
         Mockito.when(tracker.getShortenedParts(1)).thenReturn(7);
@@ -192,7 +192,7 @@ class TestContextAssembler {
                 new ContextUsageTracker.MeasuredCall(5_000, 2_000L)));
         final List<AiChatMessage> answered = new java.util.ArrayList<>(answering);
         answered.add(new AiChatMessage(13, 1, 3_000L, AiMessageType.AI_RESPONSE, null, "done", 10, 2));
-        Mockito.when(aiService.getMessages(1)).thenReturn(answered);
+        StoredChats.stub(aiDao, 1, answered);
         assertThat(assembler.estimateUsage(1).getShortenedParts()).isZero();
     }
 
@@ -214,7 +214,7 @@ class TestContextAssembler {
                 new AiChatMessage(3, 1, 0L, AiMessageType.TOOL_RESULT, null, JsonUtil.writeValueAsString(
                         new ToolResultRecord("c1", "search", false, "y".repeat(150), null, 150, 1, null), false),
                         1, 200));
-        Mockito.when(aiService.getMessages(1)).thenReturn(answering);
+        StoredChats.stub(aiDao, 1, answering);
         Mockito.when(tracker.getCorrection(1)).thenReturn(java.util.Optional.empty());
 
         final stroom.ai.shared.AiContextUsage usage = assembler.estimateUsage(1);
@@ -226,7 +226,7 @@ class TestContextAssembler {
         // Once answered, the next question is sent the calls as a one-line record each, not in full.
         final List<AiChatMessage> answered = new java.util.ArrayList<>(answering);
         answered.add(new AiChatMessage(4, 1, 0L, AiMessageType.AI_RESPONSE, null, "a", 1, 2));
-        Mockito.when(aiService.getMessages(1)).thenReturn(answered);
+        StoredChats.stub(aiDao, 1, answered);
 
         final stroom.ai.shared.AiContextUsage afterwards = assembler.estimateUsage(1);
 
@@ -242,7 +242,7 @@ class TestContextAssembler {
         final ContextAssembler assembler = new ContextAssembler(
                 () -> null, AiConfig::new, null, aiService, aiDao, Mockito.mock(AiWorkspaceDao.class), tracker,
                 null, null);
-        Mockito.when(aiService.getMessages(1)).thenReturn(List.of(
+        StoredChats.stub(aiDao, 1, List.of(
                 new AiChatMessage(10, 1, 1_000L, AiMessageType.USER_MESSAGE, null, "onboard it", 10, 5),
                 new AiChatMessage(11, 1, 1_500L, AiMessageType.TOOL_RESULT, null, "{}", 10, 90_000)));
         Mockito.when(tracker.getLastCall(1)).thenReturn(java.util.Optional.of(
@@ -733,10 +733,10 @@ class TestContextAssembler {
         final stroom.ai.api.AiService aiService = Mockito.mock(stroom.ai.api.AiService.class);
         final AiWorkspaceDao workspaceDao = Mockito.mock(AiWorkspaceDao.class);
         final ContextUsageTracker tracker = Mockito.mock(ContextUsageTracker.class);
+        final AiDao aiDao = Mockito.mock(AiDao.class);
         final ContextAssembler assembler = new ContextAssembler(
-                () -> null, AiConfig::new, null, aiService, Mockito.mock(AiDao.class), workspaceDao, tracker,
-                null, null);
-        Mockito.when(aiService.getMessages(1)).thenReturn(List.of(
+                () -> null, AiConfig::new, null, aiService, aiDao, workspaceDao, tracker, null, null);
+        StoredChats.stub(aiDao, 1, List.of(
                 new AiChatMessage(1, 1, 0L, AiMessageType.ATTACHMENT, 50, "table", 1, null),
                 new AiChatMessage(2, 1, 0L, AiMessageType.USER_MESSAGE, null, "q", 1, 1)));
         Mockito.when(tracker.getCorrection(1)).thenReturn(java.util.Optional.empty());
@@ -967,21 +967,36 @@ class TestContextAssembler {
                 history.add(new AiChatMessage(id++, 1, turn * 1_000L, AiMessageType.AI_RESPONSE, null, "a", turn, 1));
             }
         }
-        final stroom.ai.api.AiService aiService = Mockito.mock(stroom.ai.api.AiService.class);
+        final AiDao aiDao = Mockito.mock(AiDao.class);
         final ContextUsageTracker tracker = Mockito.mock(ContextUsageTracker.class);
-        Mockito.when(aiService.getMessages(1)).thenReturn(history);
+        StoredChats.stub(aiDao, 1, history);
         Mockito.when(tracker.getCorrection(1)).thenReturn(java.util.Optional.empty());
         Mockito.when(tracker.getLastCall(1)).thenReturn(java.util.Optional.empty());
-        final ContextAssembler assembler = new ContextAssembler(() -> null, AiConfig::new, null, aiService,
-                Mockito.mock(AiDao.class), Mockito.mock(AiWorkspaceDao.class), tracker, null, null);
-        assembler.estimateUsage(1);
+        final ContextAssembler assembler = new ContextAssembler(() -> null, AiConfig::new, null,
+                Mockito.mock(stroom.ai.api.AiService.class), aiDao, Mockito.mock(AiWorkspaceDao.class), tracker,
+                null, null);
+        final long whenFirstEstimated = assembler.estimateUsage(1).getUsedTokens();
+        // The first estimate reads each answered question's calls and results, a question at a time, never the
+        // whole chat in full.
+        Mockito.verify(aiDao, Mockito.never()).getMessages(1);
+        Mockito.verify(aiDao, Mockito.times(10)).getMessagesById(Mockito.eq(1),
+                Mockito.argThat(ids -> ids.size() == 20));
 
+        Mockito.clearInvocations(aiDao);
         final ThreadMXBean threads = (ThreadMXBean) ManagementFactory.getThreadMXBean();
         final long before = threads.getCurrentThreadAllocatedBytes();
-        assembler.estimateUsage(1);
+        final long whenEstimatedAgain = assembler.estimateUsage(1).getUsedTokens();
         assertThat(threads.getCurrentThreadAllocatedBytes() - before)
                 .as("bytes one estimate allocated")
                 .isLessThan(8L * 1024 * 1024);
+        // Later estimates read no message's text, as what the answered questions' records take is kept.
+        Mockito.verify(aiDao, Mockito.never()).getMessagesById(Mockito.anyInt(), Mockito.any());
+        assertThat(whenEstimatedAgain).isEqualTo(whenFirstEstimated);
+
+        // A question changed (ChatCompactor.onTurnChanged) is read again.
+        assembler.forgetTurn(1, 1);
+        assertThat(assembler.estimateUsage(1).getUsedTokens()).isEqualTo(whenFirstEstimated);
+        Mockito.verify(aiDao, Mockito.times(1)).getMessagesById(Mockito.anyInt(), Mockito.any());
     }
 
     @Test
@@ -1032,7 +1047,7 @@ class TestContextAssembler {
         final AiDao aiDao = Mockito.mock(AiDao.class);
         final AiWorkspaceDao workspaceDao = Mockito.mock(AiWorkspaceDao.class);
         final ContextUsageTracker tracker = Mockito.mock(ContextUsageTracker.class);
-        Mockito.when(aiService.getMessages(1)).thenReturn(history);
+        StoredChats.stub(aiDao, 1, history);
         Mockito.when(workspaceDao.getSize(50)).thenReturn(4_000L);
         Mockito.when(workspaceDao.getSize(60)).thenReturn(30_000L);
         Mockito.when(workspaceDao.findFile(1, "/attachments/60.profile.md")).thenReturn(java.util.Optional.of(61));
