@@ -50,6 +50,28 @@ class TestShapes {
     }
 
     @Test
+    void aKindFieldsQualifiedValueLongerThanSixtyCharactersStillSignsTheRecords() {
+        // Fail-first repro (2026-12-09, a case management feed's loggers): KindFields chooses a Java class path as a
+        // kind field at up to 200 characters (KindFields#qualifiedName), but Shapes signs by a kind value only up to
+        // 60, so a logger of 61 or more is left out of the signature and its records are signed by their masked
+        // message: two loggers writing alike messages become one shape.
+        final String longer = "com.pega.pegarules.session.internal.async.agent.QueueProcessor";
+        final String other = "com.pega.pegarules.integration.engine.internal.services.soap.SOAPService";
+        assertThat(longer.length()).isGreaterThan(60);
+        assertThat(KindFields.qualifiedName(longer)).isTrue();
+        final Shapes shapes = new Shapes();
+        shapes.useKindFields(List.of("event.logger_name"));
+        final RecordSplitter.Chunk chunk = RecordSplitter.split(IntStream.range(0, 4)
+                .mapToObj(i -> "{\"host\": \"h\", \"event\": \"{\\\"logger_name\\\": \\\"" + (i % 2 == 0
+                        ? longer
+                        : other) + "\\\", \\\"message\\\": \\\"Agent run finished: " + i + " items processed\\\"}\"}")
+                .collect(Collectors.joining("\n")));
+
+        assertThat(shapes.signature(chunk, 0)).contains("event.logger_name=" + longer);
+        assertThat(shapes.signature(chunk, 1)).contains("event.logger_name=" + other);
+    }
+
+    @Test
     void aRecordPreparedBeforehandIsSignedAsItWouldBeWhenAdded() {
         final RecordSplitter.Chunk json = RecordSplitter.split(IntStream.range(0, 6)
                 .mapToObj(i -> "{\"action\": \"a" + (i % 3) + "\", \"user\": \"u" + i + "\"}")
