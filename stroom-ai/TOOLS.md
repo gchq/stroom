@@ -6569,7 +6569,8 @@ count (counts of 10 or more; `1,444` read as 1444): proposals bringing it are re
 
 **Evening fixes (2026-11-25).** A set's form asks for the timeline roles the schema doesn't settle itself ("timeline
 roles"; the given ones no longer listed since 2026-12-07; in a form of their own after the set's since 2026-12-08). `draft_translation_mapping` is refused in a build started from an existing
-pipeline (copy or in place), except after a failed read-back.
+pipeline (copy or in place), except after a failed read-back; with `long_values` it records that choice there and
+drafts nothing (2026-12-10).
 
 ### `record_source_notes`
 
@@ -7074,7 +7075,9 @@ Shared behaviour:
   element, so stepping was clean and the value lost; found testing awkward values, 2026-11-18), unless the user
   chose to cut long values for the pipeline's build (`draft_translation_mapping long_values=cut`, 2026-11-22): then
   it is benign, accepted, its reason naming the choice and when it was recorded. With no choice recorded, the
-  review's reason says to ask the user and record it with `draft_translation_mapping build= long_values=`. Where the
+  review's reason says to ask the user and record it with `draft_translation_mapping build= long_values=` (in a
+  build started from an existing pipeline too, where that call records the choice and drafts nothing, 2026-12-10).
+  Where the
   user chose to keep them whole and the parser still cut one (a value longer than the limit set, or the limit never
   set on the pipeline), it stays for review, but with the build's reason in place of the rule's
   (`BuildProgress.explainedErrors`, through `AcceptedErrors.explainedFor`; `LongValues.stillCut`, 2026-11-22): the
@@ -8406,7 +8409,19 @@ records hold no object of is left out.
 * **Refuses**: no samples and no stream_ids; a pattern of the agent's that took too long on the sample
   (`PatternTimeoutException`, returned as the refusal); with `build`, a catalogue whose event types or catch-all are
   still to confirm (`The catalogue's N event type(s) and the catch-all for uncatalogued records are still to confirm:
-  call catalogue_event_types build=... confirm=true ...`).
+  call catalogue_event_types build=... confirm=true ...`); a build started from an existing pipeline, copied or
+  described in place (`... starts from '<pipeline>', as the user chose ... Nothing drafted.`), unless
+  `rebuild_mapping` couldn't read the copy's XSLT back (then drafted anew) or the call gives `long_values` (below).
+* **A build started from an existing pipeline, with `long_values`** (2026-12-10, eval case 61 on Haiku: stepping's
+  review of the parser's cut said to record the choice with this call, which was refused, so no step could be
+  clean): the choice is recorded through `LongValues.apply`, as a draft records it (refused if it differs from the
+  one recorded without `user_changed`), and nothing is drafted (`DraftTranslationMappingTool.longValuesOnly`). The
+  sample (`stream_ids` or `samples`), where given, is read only to measure its long values (`long_strings`, the
+  limit kept whole); the other draft arguments are not used, listed in `not_used`. Returns `long_values`,
+  `long_strings` (where measured), `notes` (kept whole or left out with nothing measured: no limit is recorded, so
+  give `stream_ids` or set the parser's limit; left out: the mapping read from the pipeline is unchanged), `drafted`
+  (nothing drafted, what was not used, and to step again, or to raise the parser's limit with `update_pipeline`
+  first) and the plan's `next`.
 * **Notes**:
   * **Long values, the user's choice** (`LongValues`, 2026-11-22): where the sample's JSON holds string values longer
     than the JSON parser's `stringTruncateLength` (10,000), a draft with `build` asks the user in a short form
