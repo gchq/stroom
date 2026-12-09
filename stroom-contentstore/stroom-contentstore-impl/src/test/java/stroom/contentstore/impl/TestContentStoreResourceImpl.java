@@ -27,6 +27,7 @@ import stroom.gitrepo.api.GitRepoStore;
 import stroom.gitrepo.shared.GitRepoDoc;
 import stroom.security.api.SecurityContext;
 import stroom.security.shared.AppPermission;
+import stroom.security.shared.DocumentPermission;
 import stroom.util.shared.EntityServiceException;
 import stroom.util.shared.Message;
 import stroom.util.shared.PermissionException;
@@ -109,6 +110,7 @@ class TestContentStoreResourceImpl {
         resource = createResource();
         resource.addTestFileContentStoreUrl(tempDir, "content-store.yml");
         lenient().when(securityContext.hasAppPermission(AppPermission.IMPORT_CONFIGURATION)).thenReturn(true);
+        lenient().when(securityContext.hasDocumentPermission(any(), eq(DocumentPermission.EDIT))).thenReturn(true);
     }
 
     /// Installing a pack takes its Git settings, path and name from the
@@ -212,6 +214,21 @@ class TestContentStoreResourceImpl {
         final ArgumentCaptor<GitRepoDoc> pulled = ArgumentCaptor.forClass(GitRepoDoc.class);
         verify(gitRepoStorageService).importDoc(pulled.capture(), eq(false), eq(false));
         assertThat(pulled.getValue().getUrl()).isEqualTo(STORE_GIT_URL);
+    }
+
+    /// Upgrading a pack replaces its Git repo's content, so needs Edit on the
+    /// Git repo, checked before anything is pulled or saved.
+    @Test
+    void testUpgradeNeedsEditOnGitRepo() {
+        givenInstalledPack();
+        when(securityContext.hasDocumentPermission(any(), eq(DocumentPermission.EDIT))).thenReturn(false);
+        final ContentStoreContentPack pack = clientPack(PACK_ID, CLIENT_GIT_URL);
+
+        assertThatThrownBy(() -> resource.upgradeContentPack(pack))
+                .isInstanceOf(PermissionException.class)
+                .hasMessageContaining("Edit permission on the Git repository");
+        verifyNoInteractions(gitRepoStorageService);
+        verify(gitRepoStore, never()).writeDocument(any());
     }
 
     private void givenInstalledPack() {

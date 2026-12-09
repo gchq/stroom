@@ -34,6 +34,7 @@ import stroom.gitrepo.api.GitRepoStore;
 import stroom.gitrepo.shared.GitRepoDoc;
 import stroom.security.api.SecurityContext;
 import stroom.security.shared.AppPermission;
+import stroom.security.shared.DocumentPermission;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
@@ -458,6 +459,20 @@ public class ContentStoreResourceImpl implements ContentStoreResource {
         return new ContentStoreResponse(ContentStoreResponse.Status.OK, buf.toString());
     }
 
+    /// Refuses an upgrade of a content pack whose Git repo the user can't edit.
+    ///
+    /// @param gitRepoDoc The installed Git repo of the content pack.
+    /// @throws PermissionException if the user lacks Edit on it.
+    private void checkCanEdit(final GitRepoDoc gitRepoDoc) {
+        final SecurityContext securityContext = this.securityContext.get();
+        if (!securityContext.hasDocumentPermission(gitRepoDoc.asDocRef(), DocumentPermission.EDIT)) {
+            LOGGER.warn(() -> LogUtil.message("Refused upgrade of content pack Git repo '{}' by '{}' without Edit",
+                    gitRepoDoc.getName(), securityContext.getUserRef()));
+            throw new PermissionException(securityContext.getUserRef(),
+                    "You need Edit permission on the Git repository of this content pack to upgrade it");
+        }
+    }
+
     private static boolean hasErrors(final List<Message> messages) {
         return messages.stream().anyMatch(m -> m.getSeverity().greaterThanOrEqual(Severity.ERROR));
     }
@@ -566,6 +581,10 @@ public class ContentStoreResourceImpl implements ContentStoreResource {
             if (gitRepoDoc == null) {
                 throw new IOException("Cannot upgrade Content Pack as it is not installed");
             }
+            // The pull replaces the Git repo's content, so it needs Edit, as a
+            // pull from the Git repo settings does. Thrown, so automatic
+            // logging audits it as a failure.
+            checkCanEdit(gitRepoDoc);
 
             // Do a pack upgrade
             // i.e. copy settings from Content Pack into GitRepo
