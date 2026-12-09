@@ -31,7 +31,9 @@ import stroom.pipeline.stepping.fingerprint.ElementFingerprinter;
 import stroom.pipeline.stepping.fingerprint.ElementFingerprints;
 import stroom.pipeline.stepping.read.SessionStepResolver;
 import stroom.pipeline.stepping.read.SessionStepResolver.SessionStepResult;
+import stroom.pipeline.stepping.read.StagePlanner.PlannerElement;
 import stroom.pipeline.stepping.read.SteppableElements;
+import stroom.pipeline.stepping.read.SteppingGraphBuilder.Graph;
 import stroom.pipeline.stepping.session.SteppingSession;
 import stroom.pipeline.stepping.session.SteppingSessionRegistry;
 import stroom.pipeline.stepping.store.StepDataStore;
@@ -53,6 +55,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
@@ -250,6 +253,27 @@ class TestSteppingService {
         assertThatThrownBy(() -> steppingService.step(stepRequest()))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("boom");
+    }
+
+    @Test
+    void testStartAndBelowFindsElementsListedBeforeTheirParent() {
+        // The graph lists the edited element before the element above it, as it can for a real pipeline.
+        final Graph graph = new Graph(
+                List.of(new PlannerElement("writer", false),
+                        new PlannerElement("edited", false),
+                        new PlannerElement("middle", false),
+                        new PlannerElement("start", false),
+                        new PlannerElement("parser", true)),
+                Map.of("writer", List.of("edited"),
+                        "edited", List.of("middle"),
+                        "middle", List.of("start"),
+                        "start", List.of("parser"),
+                        "parser", List.of()));
+
+        assertThat(SteppingService.startAndBelow(graph, "start"))
+                .containsExactlyInAnyOrder("start", "middle", "edited", "writer")
+                .first()
+                .isEqualTo("start");
     }
 
     // Let step() run as far as resolving the step against a mocked session.
