@@ -16,6 +16,7 @@
 
 package stroom.search.solr.search;
 
+import stroom.annotation.shared.AnnotationDecorationFields;
 import stroom.dictionary.api.WordListProvider;
 import stroom.docref.DocRef;
 import stroom.docstore.api.DocFinder;
@@ -37,6 +38,8 @@ import stroom.query.common.v2.IndexFieldProvider;
 import stroom.query.common.v2.ResultStore;
 import stroom.query.common.v2.ResultStoreFactory;
 import stroom.query.common.v2.SearchProvider;
+import stroom.query.common.v2.TableCoprocessorSettings;
+import stroom.search.extraction.ExpressionFilter;
 import stroom.search.solr.SolrIndexStore;
 import stroom.search.solr.search.SearchExpressionQueryBuilder.SearchExpressionQuery;
 import stroom.search.solr.shared.SolrIndexDataSourceFieldUtil;
@@ -180,8 +183,13 @@ public class SolrSearchProvider implements SearchProvider, IndexFieldProvider {
                 modifiedSearchRequest.getDateTimeSettings());
 
         // Create a coprocessor settings list.
+        final SolrIndexDoc index = securityContext.useAsReadResult(() ->
+                solrIndexStore.readDocument(query.getDataSource()));
         final List<CoprocessorSettings> coprocessorSettingsList = coprocessorsFactory
-                .createSettings(modifiedSearchRequest);
+                .createSettings(modifiedSearchRequest, index == null
+                        ? null
+                        : index.getDefaultExtractionPipeline());
+        refuseUnfetchable(query, coprocessorSettingsList, modifiedSearchRequest.getDateTimeSettings());
 
         // Create a handler for search results.
         final CoprocessorsImpl coprocessors = coprocessorsFactory.create(
@@ -211,6 +219,36 @@ public class SolrSearchProvider implements SearchProvider, IndexFieldProvider {
         solrSearchExecutor.start(asyncSearchTask, resultStore);
 
         return resultStore;
+    }
+
+    // Refuses a search that Stroom must check a field of, that Solr doesn't store and that isn't extracted, as Stroom
+    // has no value of it to check.
+    private void refuseUnfetchable(final Query query,
+                                   final List<CoprocessorSettings> coprocessorSettingsList,
+                                   final DateTimeSettings dateTimeSettings) {
+        final boolean extracted = !coprocessorSettingsList.isEmpty() && coprocessorSettingsList.stream()
+                .allMatch(settings -> settings instanceof final TableCoprocessorSettings table
+                                      && table.getTableSettings().extractValues()
+                                      && table.getTableSettings().getExtractionPipeline() != null);
+        final ExpressionOperator where = ExpressionFilter.builder()
+                .addPrefixExcludeFilter(AnnotationDecorationFields.ANNOTATION_FIELD_PREFIX)
+                .build()
+                .copy(query.getExpression());
+        final List<String> unfetchable = new SearchExpressionQueryBuilder(
+                query.getDataSource(),
+                indexFieldCache,
+                wordListProvider,
+                searchConfig.getMaxBooleanClauseCount(),
+                dateTimeSettings)
+                .plan()
+                .unfetchable(where, extracted, dateTimeSettings);
+        if (!unfetchable.isEmpty()) {
+            throw new SearchException("Solr can only narrow the conditions on " +
+                                      String.join(", ", unfetchable.stream().map(field -> "'" + field + "'").toList()) +
+                                      ", so Stroom checks each row, but Solr doesn't store their values and the " +
+                                      "rows aren't extracted. Store the fields in Solr, or give the index an " +
+                                      "extraction pipeline.");
+        }
     }
 
     /**

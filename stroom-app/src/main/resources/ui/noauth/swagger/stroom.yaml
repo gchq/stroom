@@ -19812,11 +19812,13 @@ components:
             \ null'"
           - "'=', '!=', 'is null', 'is not null'"
           - "'=', '!=', 'in', 'in dictionary'"
-          - "'=', '!=', 'in', 'in dictionary'"
-          - "'=', '!=', 'in', 'in dictionary'"
-          - "'=', '!=', '>', '>=', '<', '<=', 'between', 'in', 'in dictionary'"
-          - "'=', '!='"
-          - "'=', '!=', '>', '>=', '<', '<=', 'between', 'in', 'in dictionary'"
+          - "'=', '!=', 'in', 'in dictionary', 'is null', 'is not null'"
+          - "'=', '!=', 'in', 'in dictionary', 'is null', 'is not null'"
+          - "'=', '!=', '>', '>=', '<', '<=', 'between', 'in', 'in dictionary', 'is\
+            \ null', 'is not null'"
+          - "'=', '!=', 'is null', 'is not null'"
+          - "'=', '!=', '>', '>=', '<', '<=', 'between', 'in', 'in dictionary', 'is\
+            \ null', 'is not null'"
           - "'=', '!=', 'in', 'in dictionary'"
           - "'is', '=', '!='"
           - '''between'''

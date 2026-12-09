@@ -1183,7 +1183,8 @@ content can change its meaning, so the branch isn't run against real content unt
        datetimes is its midnight in UTC to a term of a datetime. A dashboard column added from a field of durations
        has the Duration format, from decimals the Number format, and from days the Date Time format, which shows a
        day as its date.
-     - **What waits.** Solr's editor of fields offers none of the new types until 4g. The term editor gives a field of
+     - **What waits.** Solr's editor of fields offers none of the new types (decided in 4g2 to leave them out, as
+       there is no Solr in the tests to try them against, until someone needs them). The term editor gives a field of
        days a text box, which reads a date as typed. The memory index of streaming rules, as before, matches nothing
        for an event with no value of a term's field, so `!=` on a decimal finds only the rows with a value there.
    - **The types of an expression, 4c**, decided 2026-12-08: every caller that knows the source gives the
@@ -1396,6 +1397,38 @@ content can change its meaning, so the branch isn't run against real content unt
        nearest neighbour search that Stroom would have to check refuses the search; `is null` on a virtual field
        is refused with the reason; and the value picker leaves out of its scope a time term that Elasticsearch
        didn't search.
+   - **How 4g2 was built**, 2026-12-09:
+     - **Solr's plan.** `is null` and `is not null` are searched by whether a field has a term, and Solr's fields
+       offer them (issue 5914). A typed `=` or `in` on a field of Solr's `string` type is its exact values,
+       and `!=` narrows; on any other text field, `=` and `in` are a phrase of the text, which narrows if the text
+       has a letter or a digit; the other typed conditions on text, and a condition item, are checked. Untyped terms
+       and numbers and dates are searched as before.
+     - **Solr's query text.** Only the text of the Lucene query is sent, so the builder writes it as Solr reads it:
+       a typed value is a phrase, in which only quotes and backslashes are syntax; a float or double field is
+       searched as a double, not refused as a long; a date is written as Solr's date, `2024-01-01T00:00:00Z`, if
+       Solr's type of the field is a date, and otherwise as milliseconds (`SolrFieldStorage`); and not is fixed as
+       Lucene's was in 4f. The indexing
+       filter writes a float or double as a double, which it parsed as a long, and a date as a date or
+       milliseconds by the same rule.
+     - **The check of a hit.** Solr gives every stored field of a hit, so if every field of the check is stored,
+       each hit is checked as it arrives against all its values, as Elasticsearch's are, and counted as found
+       first. If one isn't, the rows are checked after extraction, as Lucene's are, against the value the row
+       shows, and a search whose check needs a field that is neither stored nor extracted is refused.
+     - **Retention.** Solr's retention deletes by the query, so an expression with a part Solr can't search
+       exactly, which would delete too much, deletes nothing and logs an error.
+     - **What waits.** A phrase of only stop words may find no row, as Stroom can't ask Solr which words its
+       analyser keeps. The new types of 4b aren't offered in Solr's editor of fields.
+     - **After review**, 2026-12-09, decided and fixed: a typed value on a `string` field is a quoted phrase, exact
+       there, so an empty value or the word `AND`, `OR` or `NOT` is a value and not an error; `is null` and `is not
+       null` are exact only on an indexed field of whole values (a string, number, date or boolean), and on another
+       `is null` narrows and `is not null` is checked, as an analysed value may have no word; a field indexed
+       without the positions of its words is searched for each word, as `(+a +b)`, still narrowed; a Solr float is
+       read as a float, so a typed `=` finds it; a Stroom date that Solr holds as milliseconds is read as a
+       datetime, in the check and the row; the table settings are given the index's default extraction pipeline,
+       as Lucene's are; Solr's types are read by the shared `SolrNativeTypes.fieldType`, and a type it doesn't know
+       is searched and indexed as before. An untyped term has only its whitespace escaped, so is one value, and
+       any other syntax of Solr in it is read as it was; but a range with spaces in it, as `[1 TO 5]`, is no longer
+       read as a range.
    - **The test of the sources, 4a**, built 2026-12-08: the table `sources.md` has nine rows of a text, a long, a
      double and a datetime field, with case, accents, a blank, a `*`, words in another order and nulls, and 43
      conditions as StroomQL writes them, each with the rows it finds. `SourceCases`, in the test fixtures of

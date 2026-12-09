@@ -169,12 +169,16 @@ public enum ConditionSet {
             Condition.EQUALS,
             Condition.NOT_EQUALS,
             Condition.IN,
-            Condition.IN_DICTIONARY),
+            Condition.IN_DICTIONARY,
+            Condition.IS_NULL,
+            Condition.IS_NOT_NULL),
     SOLR_TEXT(
             Condition.EQUALS,
             Condition.NOT_EQUALS,
             Condition.IN,
-            Condition.IN_DICTIONARY),
+            Condition.IN_DICTIONARY,
+            Condition.IS_NULL,
+            Condition.IS_NOT_NULL),
     SOLR_DATE(
             Condition.EQUALS,
             Condition.NOT_EQUALS,
@@ -184,10 +188,14 @@ public enum ConditionSet {
             Condition.LESS_THAN_OR_EQUAL_TO,
             Condition.BETWEEN,
             Condition.IN,
-            Condition.IN_DICTIONARY),
+            Condition.IN_DICTIONARY,
+            Condition.IS_NULL,
+            Condition.IS_NOT_NULL),
     SOLR_BOOLEAN(
             Condition.EQUALS,
-            Condition.NOT_EQUALS),
+            Condition.NOT_EQUALS,
+            Condition.IS_NULL,
+            Condition.IS_NOT_NULL),
     SOLR_NUMERIC(
             Condition.EQUALS,
             Condition.NOT_EQUALS,
@@ -197,7 +205,9 @@ public enum ConditionSet {
             Condition.LESS_THAN_OR_EQUAL_TO,
             Condition.BETWEEN,
             Condition.IN,
-            Condition.IN_DICTIONARY),
+            Condition.IN_DICTIONARY,
+            Condition.IS_NULL,
+            Condition.IS_NOT_NULL),
 
     // Reference Data Conditions.
     REF_DATA_TEXT(
