@@ -155,6 +155,46 @@ class TestModelStreamer {
     }
 
     @Test
+    void theReasoningIsWrittenLessOftenAsItGrows() {
+        assertThat(ModelStreamer.thinkingInterval(0)).isEqualTo(ModelStreamer.FLUSH_INTERVAL);
+        assertThat(ModelStreamer.thinkingInterval(ModelStreamer.THINKING_CHARS_PER_INTERVAL - 1))
+                .isEqualTo(ModelStreamer.FLUSH_INTERVAL);
+        assertThat(ModelStreamer.thinkingInterval(ModelStreamer.THINKING_CHARS_PER_INTERVAL * 3))
+                .isEqualTo(ModelStreamer.FLUSH_INTERVAL.multipliedBy(4));
+        assertThat(ModelStreamer.thinkingInterval(1_000_000)).isEqualTo(ModelStreamer.MAX_THINKING_INTERVAL);
+        assertThat(ModelStreamer.thinkingInterval(Integer.MAX_VALUE)).isEqualTo(ModelStreamer.MAX_THINKING_INTERVAL);
+    }
+
+    @Test
+    void longReasoningIsNotRewrittenEveryInterval() {
+        // Seen with a local Qwen model: 100,000s of characters of reasoning, rewritten whole every 300 ms.
+        final String longThinking = "x".repeat(100_000);
+        final StreamingChatModel model = new StreamingChatModel() {
+            @Override
+            public void doChat(final ChatRequest chatRequest, final StreamingChatResponseHandler handler) {
+                handler.onPartialThinking(new PartialThinking(longThinking));
+                // More arrives for several intervals, each of which rewrote the whole text.
+                for (int i = 0; i < 30; i++) {
+                    sleep(50);
+                    handler.onPartialThinking(new PartialThinking("y"));
+                }
+                handler.onPartialResponse("Done.");
+                sleep(ModelStreamer.FLUSH_INTERVAL.toMillis() * 2);
+                handler.onCompleteResponse(ChatResponse.builder()
+                        .aiMessage(AiMessage.builder().text("Done.").thinking(longThinking).build())
+                        .build());
+            }
+        };
+
+        modelStreamer.chat(model, request, 5, true, () -> false);
+
+        // Written once, as the reasoning had already grown long; the answer is still written as it arrives.
+        assertThat(written).filteredOn(row -> row.startsWith("STREAMING_THINKING:")).hasSize(1);
+        Mockito.verify(aiService, Mockito.never()).updateMessageText(Mockito.eq(100), Mockito.anyString());
+        assertThat(written).contains("STREAMING_ANSWER:Done.");
+    }
+
+    @Test
     void stoppingAStreamedAnswerAbortsTheRequestAtOnce() throws Exception {
         // The model streams a chunk every 50 ms for ever. Closing the stream read the rest of its body, so a stop
         // waited for the model to finish.

@@ -47,13 +47,18 @@ import java.util.function.BooleanSupplier;
 /// answer and reasoning.
 ///
 /// The messages are written from the calling thread, at most every [#FLUSH_INTERVAL], rather than for every
-/// chunk the model sends.
+/// chunk the model sends. Each write is of the whole text, so the reasoning, which can run to hundreds of
+/// thousands of characters, is written less often as it grows (see [#thinkingInterval(int)]).
 class ModelStreamer {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(ModelStreamer.class);
 
     static final Duration FLUSH_INTERVAL = Duration.ofMillis(300);
     private static final Duration MAX_WAIT = Duration.ofMinutes(30);
+    /// The reasoning is written one [#FLUSH_INTERVAL] later for each this many characters it has.
+    static final int THINKING_CHARS_PER_INTERVAL = 4_000;
+    /// The longest the reasoning goes unwritten while more of it arrives.
+    static final Duration MAX_THINKING_INTERVAL = Duration.ofSeconds(10);
 
     private final AiService aiService;
 
@@ -83,7 +88,10 @@ class ModelStreamer {
         try {
             final ChatResponse response = await(collector.future, chatId, cancelled, collector::cancel, () -> {
                 if (keepReasoning) {
-                    thinkingRow.write(collector.thinking());
+                    final int thinkingLength = collector.thinkingLength();
+                    if (thinkingRow.isDue(thinkingLength, thinkingInterval(thinkingLength))) {
+                        thinkingRow.write(collector.thinking());
+                    }
                 }
                 answerRow.write(collector.answer());
             });
@@ -136,6 +144,18 @@ class ModelStreamer {
             future.cancel(false);
         }, () -> {
         });
+    }
+
+    /// How long the reasoning goes unwritten while more of it arrives: [#FLUSH_INTERVAL], and one more for each
+    /// [#THINKING_CHARS_PER_INTERVAL] characters it has, up to [#MAX_THINKING_INTERVAL]. As each write is of the
+    /// whole text, the bytes written each second then stay about the same as it grows, rather than growing with
+    /// it.
+    ///
+    /// @param length How many characters of reasoning have arrived.
+    /// @return How long to leave between writes of it.
+    static Duration thinkingInterval(final int length) {
+        final long intervalMs = FLUSH_INTERVAL.toMillis() * (1 + (long) length / THINKING_CHARS_PER_INTERVAL);
+        return Duration.ofMillis(Math.min(intervalMs, MAX_THINKING_INTERVAL.toMillis()));
     }
 
     // Some models stream on the calling thread, so the call is made on its own thread to leave the caller free to
@@ -214,21 +234,29 @@ class ModelStreamer {
     // --------------------------------------------------------------------------------
 
 
-    /// A message holding what has been streamed so far, written only when it changes.
+    /// A message holding what has been streamed so far, written only when it changes. What is streamed is only
+    /// ever added to, so it has changed when it is longer.
     private final class StreamedRow {
 
         private final int chatId;
         private final AiMessageType type;
         private Integer messageId;
-        private String written = "";
+        private int writtenLength;
+        private long writtenMs;
 
         private StreamedRow(final int chatId, final AiMessageType type) {
             this.chatId = chatId;
             this.type = type;
         }
 
+        // Whether text of this length is to be written, at least the interval having passed since the last write.
+        private boolean isDue(final int length, final Duration interval) {
+            return length > writtenLength
+                   && System.currentTimeMillis() - writtenMs >= interval.toMillis();
+        }
+
         private void write(final String text) {
-            if (text.isEmpty() || text.equals(written)) {
+            if (text.length() <= writtenLength) {
                 return;
             }
             try {
@@ -237,7 +265,8 @@ class ModelStreamer {
                 } else {
                     aiService.updateMessageText(messageId, text);
                 }
-                written = text;
+                writtenLength = text.length();
+                writtenMs = System.currentTimeMillis();
             } catch (final RuntimeException e) {
                 // Streaming is only to show progress, so the answer carries on without it.
                 LOGGER.debug(() -> "Unable to write the " + type + " message for chatId=" + chatId, e);
@@ -318,6 +347,10 @@ class ModelStreamer {
 
         private synchronized String thinking() {
             return thinking.toString();
+        }
+
+        private synchronized int thinkingLength() {
+            return thinking.length();
         }
 
         private synchronized long thinkingMs(final long nowMs) {
