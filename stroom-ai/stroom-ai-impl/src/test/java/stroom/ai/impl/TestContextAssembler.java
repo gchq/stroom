@@ -985,6 +985,153 @@ class TestContextAssembler {
     }
 
     @Test
+    void estimatesRepresentativeChatsAsBefore() {
+        // The figures the estimate gave when it read every message of the chat in full (2026-12-09), kept so that
+        // reading less of the chat gives the same estimate: compaction (a stale one after it, a summary, a stored
+        // digest and one built), attached tables, answered turns and a running one.
+        final List<AiChatMessage> running = representativeChat(false);
+        final stroom.ai.shared.AiContextUsage whileRunning = estimateOf(running, false);
+        assertThat(withoutSystemPrompt(whileRunning)).isEqualTo(expectedParts(111L, 2_540L));
+        assertThat(whileRunning.getUsedTokens()).isEqualTo(Math.round(sum(whileRunning) * 1.25));
+        // What the model reported for its latest call, and the result stored since.
+        assertThat(estimateOf(running, true).getUsedTokens()).isEqualTo(9_522L);
+
+        final List<AiChatMessage> answered = representativeChat(true);
+        final stroom.ai.shared.AiContextUsage onceAnswered = estimateOf(answered, false);
+        assertThat(withoutSystemPrompt(onceAnswered)).isEqualTo(expectedParts(178L, 0L));
+        assertThat(onceAnswered.getUsedTokens()).isEqualTo(Math.round(sum(onceAnswered) * 1.25));
+        assertThat(estimateOf(answered, true).getUsedTokens()).isEqualTo(onceAnswered.getUsedTokens());
+    }
+
+    // The system prompt's part changes whenever the prompt is reworded, so is left out.
+    private static java.util.Map<String, Long> withoutSystemPrompt(final stroom.ai.shared.AiContextUsage usage) {
+        final java.util.Map<String, Long> parts = new java.util.HashMap<>(usage.getParts());
+        parts.remove(ContextAssembler.PART_SYSTEM_PROMPT);
+        return parts;
+    }
+
+    private static long sum(final stroom.ai.shared.AiContextUsage usage) {
+        return usage.getParts().values().stream().mapToLong(Long::longValue).sum();
+    }
+
+    private static java.util.Map<String, Long> expectedParts(final long conversation, final long toolResults) {
+        return java.util.Map.of(
+                ContextAssembler.PART_TOOL_DEFINITIONS, 120L,
+                ContextAssembler.PART_SERVER_INSTRUCTIONS, 30L,
+                ContextAssembler.PART_MEMORY, 0L,
+                ContextAssembler.PART_EARLIER_TURNS, 412L,
+                ContextAssembler.PART_CONVERSATION, conversation,
+                ContextAssembler.PART_ATTACHMENTS, 1_225L,
+                ContextAssembler.PART_TOOL_RESULTS, toolResults);
+    }
+
+    // The estimate of a chat, with a model call measured since its latest question was asked, or none.
+    private static stroom.ai.shared.AiContextUsage estimateOf(final List<AiChatMessage> history,
+                                                             final boolean measured) {
+        final stroom.ai.api.AiService aiService = Mockito.mock(stroom.ai.api.AiService.class);
+        final AiDao aiDao = Mockito.mock(AiDao.class);
+        final AiWorkspaceDao workspaceDao = Mockito.mock(AiWorkspaceDao.class);
+        final ContextUsageTracker tracker = Mockito.mock(ContextUsageTracker.class);
+        Mockito.when(aiService.getMessages(1)).thenReturn(history);
+        Mockito.when(workspaceDao.getSize(50)).thenReturn(4_000L);
+        Mockito.when(workspaceDao.getSize(60)).thenReturn(30_000L);
+        Mockito.when(workspaceDao.findFile(1, "/attachments/60.profile.md")).thenReturn(java.util.Optional.of(61));
+        Mockito.when(workspaceDao.getSize(61)).thenReturn(900L);
+        Mockito.when(tracker.getToolDefinitionTokens(1)).thenReturn(120);
+        Mockito.when(tracker.getServerInstructionTokens(1)).thenReturn(30);
+        Mockito.when(tracker.getCorrection(1)).thenReturn(java.util.Optional.of(1.25));
+        Mockito.when(tracker.getLastCall(1)).thenReturn(measured
+                ? java.util.Optional.of(new ContextUsageTracker.MeasuredCall(7_000, 2_850L))
+                : java.util.Optional.empty());
+        Mockito.when(aiDao.getUsage(1)).thenReturn(new AiDao.ChatUsage("m", 200_000, null, 0, 0));
+        return new ContextAssembler(() -> null, AiConfig::new, null, aiService, aiDao, workspaceDao, tracker, null,
+                null).estimateUsage(1);
+    }
+
+    // A chat of five turns: the first two compacted (the first in a summary, the second as a digest built from it,
+    // as none is stored), a third compacted as its stored digest, a fourth answered in full, and a fifth being
+    // answered (or answered, if asked). A compaction made later was marked stale, so the earlier one is in use.
+    private static List<AiChatMessage> representativeChat(final boolean lastAnswered) {
+        final List<AiChatMessage> history = new ArrayList<>();
+        final String table = "| Column | Type |\n| User | text |";
+        history.add(new AiChatMessage(1, 1, 100L, AiMessageType.ATTACHMENT, 50, table, 0, null));
+        // Turn 2: in the summary.
+        history.add(new AiChatMessage(2, 1, 200L, AiMessageType.USER_MESSAGE, null, "Which feeds failed?", 2, 5));
+        history.add(toolCall(3, 2, "c1", "find_feeds", "{\"status\":\"failed\"}"));
+        history.add(toolResult(4, 2, "c1", "find_feeds", "FEED_A\nFEED_B\n".repeat(40), null));
+        history.add(new AiChatMessage(5, 1, 500L, AiMessageType.AI_RESPONSE, null, "FEED_A and FEED_B.", 2, 4));
+        history.add(new AiChatMessage(6, 1, 600L, AiMessageType.TURN_DIGEST, null, "Turn 2:\n- Question: feeds", 2,
+                6));
+        // Turn 7: a digest built when needed, as none is stored.
+        history.add(new AiChatMessage(7, 1, 700L, AiMessageType.USER_MESSAGE, null, "Why did FEED_A fail? "
+                                                                                      + "x".repeat(700), 7, 180));
+        history.add(new AiChatMessage(8, 1, 800L, AiMessageType.STEER_MESSAGE, null, "Look at today only", 7, 4));
+        history.add(toolCall(9, 7, "c2", "fetch_events", "{\"feed\":\"FEED_A\",\"query\":\""
+                                                         + "y".repeat(300) + "\"}"));
+        history.add(toolResult(10, 7, "c2", "fetch_events", "z".repeat(5_000), "/results/c2.txt"));
+        history.add(toolCall(11, 7, "c3", "read_file", "{}"));
+        history.add(toolResult(12, 7, "c3", "read_file", "line one\nline two", null));
+        history.add(new AiChatMessage(13, 1, 1_300L, AiMessageType.AI_RESPONSE, null,
+                "It failed as its pipeline was missing.\n\nMore detail follows.", 7, 15));
+        // Turn 14: compacted as its stored digest.
+        history.add(new AiChatMessage(14, 1, 1_400L, AiMessageType.USER_MESSAGE, null, "Fix it", 14, 2));
+        history.add(toolCall(15, 14, "c4", "update_pipeline", "{\"name\":\"P\"}"));
+        history.add(toolResult(16, 14, "c4", "update_pipeline", "Done", null));
+        history.add(new AiChatMessage(17, 1, 1_700L, AiMessageType.AI_RESPONSE, null, "Fixed.", 14, 2));
+        history.add(new AiChatMessage(18, 1, 1_800L, AiMessageType.TURN_DIGEST, null,
+                "Turn 14:\n- Question: Fix it\n- Tool update_pipeline -> Done\n- Answer (start): Fixed.", 14, 20));
+        history.add(compaction(19, 14, new CompactionRecord(14, 2, "The user asked which feeds failed.", 9_000,
+                2_000, 9, false, false, false)));
+        // Turn 20: answered, so sent with a one-line record of each call. The question is from before token
+        // counts were stored.
+        history.add(new AiChatMessage(20, 1, 2_000L, AiMessageType.USER_MESSAGE, null, "Check it again "
+                                                                                       + "w".repeat(97), 20, null));
+        history.add(toolCall(21, 20, "c5", "fetch_events", "{\"feed\":\"FEED_A\"}"));
+        history.add(toolResult(22, 20, "c5", "fetch_events", "row\t1\n".repeat(3_000), null));
+        history.add(toolCall(23, 20, "c6", "fetch_events", "{\"feed\":\"FEED_B\"}"));
+        history.add(new AiChatMessage(24, 1, 2_400L, AiMessageType.AI_RESPONSE, null, "All good now.", 20, 3));
+        history.add(compaction(25, 20, new CompactionRecord(20, 14, "Stale", 9_000, 2_000, 9, false, false, true)));
+        // Turn 27: being answered, with a large table attached for it.
+        history.add(new AiChatMessage(26, 1, 2_600L, AiMessageType.ATTACHMENT, 60, table, 20, null));
+        history.add(new AiChatMessage(27, 1, 2_700L, AiMessageType.USER_MESSAGE, null, "Summarise the table", 27,
+                5));
+        history.add(toolCall(28, 27, "c7", "query_table", "{\"sql\":\"select *\"}"));
+        history.add(toolResult(29, 27, "c7", "query_table", "a,b\n".repeat(2_000), null));
+        history.add(new AiChatMessage(30, 1, 3_000L, AiMessageType.THINKING, null, "Thinking...", 27, 3));
+        if (lastAnswered) {
+            history.add(new AiChatMessage(31, 1, 3_100L, AiMessageType.AI_RESPONSE, null, "It holds rows.", 27,
+                    4));
+        }
+        return history;
+    }
+
+    private static AiChatMessage toolCall(final int id,
+                                          final int turnId,
+                                          final String callId,
+                                          final String tool,
+                                          final String arguments) {
+        final String text = JsonUtil.writeValueAsString(new ToolCallRecord(callId, tool, arguments, null), false);
+        return new AiChatMessage(id, 1, id * 100L, AiMessageType.TOOL_CALL, null, text, turnId, text.length() / 4);
+    }
+
+    private static AiChatMessage toolResult(final int id,
+                                            final int turnId,
+                                            final String callId,
+                                            final String tool,
+                                            final String result,
+                                            final String path) {
+        final String text = JsonUtil.writeValueAsString(new ToolResultRecord(callId, tool, false, result, path,
+                result.length(), 1, null), false);
+        return new AiChatMessage(id, 1, id * 100L, AiMessageType.TOOL_RESULT, null, text, turnId, text.length() / 4);
+    }
+
+    private static AiChatMessage compaction(final int id, final int turnId, final CompactionRecord record) {
+        final String text = JsonUtil.writeValueAsString(record, false);
+        return new AiChatMessage(id, 1, id * 100L, AiMessageType.COMPACTION_SUMMARY, null, text, turnId,
+                text.length() / 4);
+    }
+
+    @Test
     void attachedTablesWithEventIdsMentionTheEventTools() {
         assertThat(ContextAssembler.eventsNote("| Column | Type |\n| User | text |\n| StreamId | number |\n"
                                                + "| EventId | number |"))
