@@ -42,6 +42,8 @@ import org.mockito.Mock;
 import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collections;
 import java.util.HashMap;
@@ -52,7 +54,6 @@ import java.util.Optional;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
@@ -112,6 +113,7 @@ class TestImportExportSerializerImplV2 {
     // The handlers the serialiser can find
     private final Set<ImportExportActionHandler> handlers = new HashSet<>();
 
+    /// Sets up a folder holding two documents, both viewable, with a handler for each type.
     @BeforeEach
     void setUp() {
         children.put(ExplorerConstants.SYSTEM_NODE.getUuid(), List.of(FOLDER));
@@ -135,6 +137,7 @@ class TestImportExportSerializerImplV2 {
         handlers.add(docHandler);
     }
 
+    /// The folder and each document get one success event.
     @Test
     void testOneSuccessEventPerItem() {
         final ExportSummary summary = createSerializer().write(
@@ -147,6 +150,8 @@ class TestImportExportSerializerImplV2 {
         assertThat(errorMessages(summary)).isEmpty();
     }
 
+    /// A handler ERROR message gives a failure event and goes in the export summary;
+    /// a WARNING doesn't.
     @Test
     void testHandlerErrorGivesFailureEventAndMessage() {
         when(docHandler.exportDocument(eq(DOC_1.getDocRef()), anyBoolean(), any()))
@@ -172,20 +177,42 @@ class TestImportExportSerializerImplV2 {
                 .containsExactly("Broken doc");
     }
 
+    /// A handler that throws fails only its own item: the export carries on.
     @Test
-    void testHandlerExceptionGivesFailureEventAndIsThrown() {
+    void testHandlerExceptionGivesFailureEventAndExportCarriesOn() {
         final RuntimeException exception = new RuntimeException("Handler failed");
         when(docHandler.exportDocument(eq(DOC_1.getDocRef()), anyBoolean(), any()))
                 .thenThrow(exception);
 
-        final ImportExportSerializerImplV2 serializer = createSerializer();
-        assertThatThrownBy(() -> serializer.write(
-                null, exportDir, Set.of(FOLDER.getDocRef()), Set.of(), true))
-                .isSameAs(exception);
+        final ExportSummary summary = createSerializer().write(
+                null, exportDir, Set.of(FOLDER.getDocRef()), Set.of(), true);
 
         verify(importExportDocumentEventLog).exportDocument(DOC_1.getDocRef(), exception);
+        verify(importExportDocumentEventLog).exportDocument(DOC_2.getDocRef(), null);
+        assertThat(errorMessages(summary))
+                .extracting(Message::getMessage)
+                .containsExactly("Failed to export 'Doc one': Handler failed");
     }
 
+    /// A .node file that can't be written gives a failure event.
+    @Test
+    void testNodeFileWriteFailureGivesFailureEvent() throws IOException {
+        // A directory where the .node file should go stops it being written
+        final Path folderDir = exportDir.resolve(ImportExportFileNameUtil.createFilePrefix(FOLDER.getDocRef()));
+        Files.createDirectories(folderDir.resolve(
+                ImportExportFileNameUtil.createFilePrefix(DOC_1.getDocRef()) + ".node"));
+
+        final ExportSummary summary = createSerializer().write(
+                null, exportDir, Set.of(FOLDER.getDocRef()), Set.of(), true);
+
+        final ArgumentCaptor<Exception> exceptionCaptor = ArgumentCaptor.forClass(Exception.class);
+        verify(importExportDocumentEventLog).exportDocument(eq(DOC_1.getDocRef()), exceptionCaptor.capture());
+        assertThat(exceptionCaptor.getValue()).isInstanceOf(IOException.class);
+        verify(importExportDocumentEventLog).exportDocument(DOC_2.getDocRef(), null);
+        assertThat(errorMessages(summary)).hasSize(1);
+    }
+
+    /// A document the user can't view isn't exported, so gets no event.
     @Test
     void testNoEventWithoutViewPermission() {
         when(securityContext.hasDocumentPermission(DOC_2.getDocRef(), DocumentPermission.VIEW))
@@ -198,6 +225,7 @@ class TestImportExportSerializerImplV2 {
         verify(importExportDocumentEventLog, never()).exportDocument(eq(DOC_2.getDocRef()), any());
     }
 
+    /// A document type with no handler gets no event, as in version 1.
     @Test
     void testNoEventWithoutHandler() {
         handlers.remove(docHandler);
@@ -208,6 +236,7 @@ class TestImportExportSerializerImplV2 {
         Mockito.verifyNoMoreInteractions(importExportDocumentEventLog);
     }
 
+    /// A processor filter marked for export gets an event, named by its handler.
     @Test
     void testProcessorFilterEventHasItsName() {
         final ImportExportActionHandler filterHandler = Mockito.mock(
@@ -239,6 +268,7 @@ class TestImportExportSerializerImplV2 {
                 .isEqualTo(FILTER_NAME);
     }
 
+    /// An export for a Git push logs no events, but still reports errors.
     @Test
     void testWriteWithoutDocumentEventsLogsNothing() {
         when(docHandler.exportDocument(eq(DOC_1.getDocRef()), anyBoolean(), any()))

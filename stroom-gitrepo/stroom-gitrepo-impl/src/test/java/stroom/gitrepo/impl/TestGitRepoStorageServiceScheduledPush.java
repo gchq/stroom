@@ -53,10 +53,12 @@ import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 /// Tests the audit event logged when the job pushes a Git repository (gh-6200),
 /// using a local bare repository as the remote.
@@ -94,6 +96,10 @@ class TestGitRepoStorageServiceScheduledPush {
     // What the mocked export writes into the clone; null writes nothing
     private String exportedContent;
 
+    /// Creates the remote repository and the mocks for a Git repo document
+    /// that points at it.
+    ///
+    /// @throws Exception if the remote can't be created.
     @BeforeEach
     void setUp() throws Exception {
         remoteDir = tempDir.resolve("remote.git");
@@ -124,6 +130,9 @@ class TestGitRepoStorageServiceScheduledPush {
                 });
     }
 
+    /// A job push with changes logs one success event with the pushed commit.
+    ///
+    /// @throws IOException if the push fails.
     @Test
     void testScheduledPushWithChangesLogsSuccess() throws IOException {
         exportedContent = "changed";
@@ -138,6 +147,9 @@ class TestGitRepoStorageServiceScheduledPush {
         verify(importExportSerializer, never()).write(any(), any(), any(), any(), anyBoolean());
     }
 
+    /// A job run with nothing to push logs nothing.
+    ///
+    /// @throws IOException if the export fails.
     @Test
     void testScheduledPushWithNoChangesLogsNothing() throws IOException {
         exportedContent = null;
@@ -147,6 +159,7 @@ class TestGitRepoStorageServiceScheduledPush {
         verifyNoInteractions(gitRepoPushEventLog);
     }
 
+    /// A job push to a remote that doesn't exist logs one failure event.
     @Test
     void testFailedScheduledPushLogsFailure() {
         final GitRepoDoc missingRemote = createGitRepoDoc(tempDir.resolve("missing.git").toUri().toString());
@@ -160,6 +173,9 @@ class TestGitRepoStorageServiceScheduledPush {
         assertThat(exceptionCaptor.getValue()).isInstanceOf(IOException.class);
     }
 
+    /// A push from the UI is logged by the REST resource, not here.
+    ///
+    /// @throws IOException if the push fails.
     @Test
     void testPushFromUiLogsNoScheduledEvent() throws IOException {
         exportedContent = "changed";
@@ -170,6 +186,7 @@ class TestGitRepoStorageServiceScheduledPush {
         verify(gitRepoDao).storeHash(gitRepoDoc.getUuid(), remoteHead());
     }
 
+    /// A failed push from the UI logs no scheduled push event.
     @Test
     void testFailedPushFromUiLogsNoScheduledEvent() {
         final GitRepoDoc missingRemote = createGitRepoDoc(tempDir.resolve("missing.git").toUri().toString());
@@ -179,6 +196,36 @@ class TestGitRepoStorageServiceScheduledPush {
                 .isInstanceOf(IOException.class);
 
         verifyNoInteractions(gitRepoPushEventLog);
+    }
+
+    /// A failure after the commit is pushed, here storing its ID, doesn't make
+    /// the pushed commit look like a failed push.
+    @Test
+    void testFailureAfterPushLogsOnlySuccess() {
+        exportedContent = "changed";
+        doThrow(new RuntimeException("Database down"))
+                .when(gitRepoDao).storeHash(anyString(), anyString());
+        final GitRepoStorageServiceImpl service = createService();
+
+        assertThatThrownBy(() -> service.exportDoc(gitRepoDoc, "Job commit", false))
+                .hasMessage("Database down");
+
+        verify(gitRepoPushEventLog).scheduledPush(eq(gitRepoDoc), anyString(), isNull());
+        verify(gitRepoPushEventLog, never()).scheduledPush(eq(gitRepoDoc), isNull(), any());
+    }
+
+    /// A failure before anything is cloned, such as a missing explorer node,
+    /// still logs a failure event.
+    @Test
+    void testMissingExplorerNodeLogsFailure() {
+        when(explorerService.getFromDocRef(any(DocRef.class))).thenReturn(Optional.empty());
+        final GitRepoStorageServiceImpl service = createService();
+
+        assertThatThrownBy(() -> service.exportDoc(gitRepoDoc, "Job commit", false))
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("No explorer node");
+
+        verify(gitRepoPushEventLog).scheduledPush(eq(gitRepoDoc), isNull(), any(IOException.class));
     }
 
     private GitRepoStorageServiceImpl createService() {

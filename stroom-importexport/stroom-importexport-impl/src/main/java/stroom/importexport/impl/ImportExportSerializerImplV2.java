@@ -1456,19 +1456,15 @@ public class ImportExportSerializerImplV2 implements ImportExportSerializer {
 
                             try {
                                 // Create the associated .node file for the folder
-                                writeNodeFile(
+                                // and any other files associated with the Doc e.g. GitRepo stuff
+                                writeItemFiles(
+                                        exportInfo,
                                         pathToIter,
                                         currentNode.getDocRef(),
                                         currentNode.getTags(),
                                         nodeParentPathOnDisk);
-
-                                // Create any other files associated with the Doc e.g. GitRepo stuff
-                                writeHandlerFiles(
-                                        exportInfo,
-                                        currentNode.getDocRef(),
-                                        nodeParentPathOnDisk);
                                 exportInfo.successfullyExported(currentNode);
-                            } catch (final IOException e) {
+                            } catch (final IOException | RuntimeException e) {
                                 exportInfo.failedToExport(currentNode, e);
                             }
                         }
@@ -1482,14 +1478,11 @@ public class ImportExportSerializerImplV2 implements ImportExportSerializer {
                         // Don't write surrogates out - their job is to provide
                         // a location for the associated nodes
                         if (!exportInfo.isSurrogate(currentNode.getDocRef())) {
-                            writeNodeFile(
+                            writeItemFiles(
+                                    exportInfo,
                                     pathToIter,
                                     currentNode.getDocRef(),
                                     currentNode.getTags(),
-                                    nodeParentPathOnDisk);
-                            writeHandlerFiles(
-                                    exportInfo,
-                                    currentNode.getDocRef(),
                                     nodeParentPathOnDisk);
                         }
 
@@ -1502,7 +1495,7 @@ public class ImportExportSerializerImplV2 implements ImportExportSerializer {
                                 nodeParentPathOnDisk);
 
                         exportInfo.successfullyExported(currentNode);
-                    } catch (final IOException e) {
+                    } catch (final IOException | RuntimeException e) {
                         exportInfo.failedToExport(currentNode, e);
                     }
                 }
@@ -1600,34 +1593,41 @@ public class ImportExportSerializerImplV2 implements ImportExportSerializer {
         }
     }
 
-    /**
-     * Writes all the files associated with the Handler for the Doc.
-     * Logs an ExportDocument audit event for the Doc, unless this export
-     * doesn't log them, and adds any errors from the Handler to the
-     * messages returned to the user.
-     *
-     * @param exportInfo    Static info associated with the export
-     * @param currentDocRef Current DocRef to export
-     * @param parentDirPath Where to export the currentNode
-     * @throws IOException if something goes wrong.
-     */
-    private void writeHandlerFiles(final ExportInfo exportInfo,
-                                   final DocRef currentDocRef,
-                                   final Path parentDirPath)
+    /// Writes the .node file for the Doc and all the files associated with
+    /// the Handler for the Doc. Logs an ExportDocument audit event for the Doc,
+    /// unless this export doesn't log them, and adds any errors from the
+    /// Handler to the messages returned to the user.
+    ///
+    /// @param exportInfo        Static info associated with the export.
+    /// @param pathToCurrentNode Where the Doc is within the ExplorerNode
+    ///                          structure, including the Doc at the end.
+    /// @param currentDocRef     Current DocRef to export.
+    /// @param tags              The tags of the Doc's node, or null if none.
+    /// @param parentDirPath     Where to export the Doc.
+    /// @throws IOException if something goes wrong.
+    private void writeItemFiles(final ExportInfo exportInfo,
+                                final SequencedCollection<ExplorerNode> pathToCurrentNode,
+                                final DocRef currentDocRef,
+                                @Nullable final Set<String> tags,
+                                final Path parentDirPath)
             throws IOException {
 
         // TODO May get security exceptions which should be ignored?
         if (securityContext.hasDocumentPermission(currentDocRef, DocumentPermission.VIEW)) {
             final ImportExportActionHandler handler = importExportActionHandlers.getHandler(currentDocRef.getType());
-            if (handler != null) {
-                try {
+            try {
+                writeNodeFile(pathToCurrentNode, currentDocRef, tags, parentDirPath);
+                // A Doc without a Handler has nothing more to export, and no event, as in version 1
+                if (handler != null) {
                     final List<Message> errors = writeHandlerAssets(exportInfo, handler, currentDocRef, parentDirPath);
                     errors.forEach(exportInfo::addMessage);
                     logExportEvent(exportInfo, handler, currentDocRef, toExportException(errors));
-                } catch (final IOException | RuntimeException e) {
-                    logExportEvent(exportInfo, handler, currentDocRef, e);
-                    throw e;
                 }
+            } catch (final IOException | RuntimeException e) {
+                if (handler != null) {
+                    logExportEvent(exportInfo, handler, currentDocRef, e);
+                }
+                throw e;
             }
         }
     }
@@ -1813,14 +1813,11 @@ public class ImportExportSerializerImplV2 implements ImportExportSerializer {
                         } else {
                             if (optProcessorFilter.get().isExport()) {
                                 LOGGER.debug("Writing associated docRef '{}'", docRef);
-                                writeNodeFile(
+                                writeItemFiles(
+                                        exportInfo,
                                         pathToCurrentNode,
                                         docRef,
                                         null,
-                                        parentDirPath);
-                                writeHandlerFiles(
-                                        exportInfo,
-                                        docRef,
                                         parentDirPath);
                             } else {
                                 LOGGER.info("DocRef '{}' is not marked for export", docRef);
@@ -1828,14 +1825,11 @@ public class ImportExportSerializerImplV2 implements ImportExportSerializer {
                         }
                     } else {
                         LOGGER.debug("Writing associated docRef '{}'", docRef);
-                        writeNodeFile(
+                        writeItemFiles(
+                                exportInfo,
                                 pathToCurrentNode,
                                 docRef,
                                 null,
-                                parentDirPath);
-                        writeHandlerFiles(
-                                exportInfo,
-                                docRef,
                                 parentDirPath);
                     }
                 }
@@ -1899,20 +1893,18 @@ public class ImportExportSerializerImplV2 implements ImportExportSerializer {
          */
         private final List<String> failedTypes = new ArrayList<>();
 
-        /**
-         * Constructor.
-         *
-         * @param diskDirectory    Location on disk where we're going to export to.
-         * @param docRefsToExport  The document references that we want to export.
-         *                         Defensively copied. If null then everything
-         *                         gets exported.
-         * @param surrogateDocRefs DocRefs that act as a placeholder for docRefs that
-         *                         aren't in the Explorer Tree.
-         * @param typesToIgnore    Ignore these types. Defensively copied.
-         * @param omitAuditFields  Whether to omit the audit fields.
-         * @param logDocumentEvents Whether to log an ExportDocument audit event
-         *                          for each item exported.
-         */
+        /// Constructor.
+        ///
+        /// @param diskDirectory     Location on disk where we're going to export to.
+        /// @param docRefsToExport   The document references that we want to export.
+        ///                          Defensively copied. If null then everything
+        ///                          gets exported.
+        /// @param surrogateDocRefs  DocRefs that act as a placeholder for docRefs that
+        ///                          aren't in the Explorer Tree.
+        /// @param typesToIgnore     Ignore these types. Defensively copied.
+        /// @param omitAuditFields   Whether to omit the audit fields.
+        /// @param logDocumentEvents Whether to log an ExportDocument audit event
+        ///                          for each item exported.
         public ExportInfo(final Path diskDirectory,
                           @Nullable final Set<DocRef> docRefsToExport,
                           final Set<DocRef> surrogateDocRefs,

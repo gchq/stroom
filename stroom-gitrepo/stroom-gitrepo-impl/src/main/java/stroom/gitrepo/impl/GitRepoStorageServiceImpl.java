@@ -78,6 +78,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Class to call the ImportExport mechanism to handle the import and export to
@@ -224,12 +225,39 @@ public class GitRepoStorageServiceImpl implements GitRepoStorageService {
                                                 final String commitMessage,
                                                 final boolean calledFromUi)
             throws IOException {
+        // Set once a commit has been pushed, so a later failure isn't audited as a failed push
+        final AtomicReference<String> pushedCommit = new AtomicReference<>();
+        try {
+            return exportDocToGit(gitRepoDoc, commitMessage, calledFromUi, pushedCommit);
+        } catch (final IOException | RuntimeException e) {
+            // A push from the UI is logged by the REST resource
+            if (!calledFromUi && pushedCommit.get() == null) {
+                gitRepoPushEventLog.scheduledPush(gitRepoDoc, null, e);
+            }
+            throw e;
+        }
+    }
+
+    /// Does the work of exportDoc().
+    ///
+    /// @param gitRepoDoc    The document that we're pushing.
+    /// @param commitMessage The Git commit message.
+    /// @param calledFromUi  True if called from the UI, false if from a Job.
+    /// @param pushedCommit  Set to the ID of the commit once it has been pushed.
+    /// @return Messages about the export.
+    /// @throws IOException if something goes wrong.
+    private List<Message> exportDocToGit(final GitRepoDoc gitRepoDoc,
+                                         final String commitMessage,
+                                         final boolean calledFromUi,
+                                         final AtomicReference<String> pushedCommit)
+            throws IOException {
         LOGGER.debug("Exporting document '{}' to Git; UUID is '{}'", gitRepoDoc.getUrl(), gitRepoDoc.getUuid());
         final List<Message> messages = new ArrayList<>();
 
         final DocRef gitRepoDocRef = GitRepoDoc.getDocRef(gitRepoDoc.getUuid());
         final Optional<ExplorerNode> optGitRepoExplorerNode = explorerService.getFromDocRef(gitRepoDocRef);
-        final ExplorerNode gitRepoExplorerNode = optGitRepoExplorerNode.orElseThrow(IOException::new);
+        final ExplorerNode gitRepoExplorerNode = optGitRepoExplorerNode.orElseThrow(() ->
+                new IOException("No explorer node found for Git repo '" + gitRepoDoc.getName() + "'"));
 
         // Work out where the GitRepo node is in the explorer tree
         final List<ExplorerNode> gitRepoNodePath = this.explorerNodeService.getPath(gitRepoDocRef);
@@ -237,20 +265,13 @@ public class GitRepoStorageServiceImpl implements GitRepoStorageService {
 
         // Only try to do anything if the settings exist
         if (!gitRepoDoc.getUrl().isEmpty()) {
-            try {
-                commitAndPush(gitRepoDoc,
-                        commitMessage,
-                        calledFromUi,
-                        gitRepoNodePath,
-                        gitRepoExplorerNode,
-                        messages);
-            } catch (final IOException | RuntimeException e) {
-                // A push from the UI is logged by the REST resource
-                if (!calledFromUi) {
-                    gitRepoPushEventLog.scheduledPush(gitRepoDoc, null, e);
-                }
-                throw e;
-            }
+            commitAndPush(gitRepoDoc,
+                    commitMessage,
+                    calledFromUi,
+                    gitRepoNodePath,
+                    gitRepoExplorerNode,
+                    messages,
+                    pushedCommit);
         } else {
             if (calledFromUi) {
                 throw new IOException("Git repository URL isn't configured; cannot push");
@@ -272,13 +293,15 @@ public class GitRepoStorageServiceImpl implements GitRepoStorageService {
     /// @param gitRepoNodePath     The path to the GitRepo node, including that node.
     /// @param gitRepoExplorerNode The GitRepo node.
     /// @param messages            Messages for the user are added to this list.
+    /// @param pushedCommit        Set to the ID of the commit once it has been pushed.
     /// @throws IOException if the export, commit or push fails.
     private void commitAndPush(final GitRepoDoc gitRepoDoc,
                                final String commitMessage,
                                final boolean calledFromUi,
                                final List<ExplorerNode> gitRepoNodePath,
                                final ExplorerNode gitRepoExplorerNode,
-                               final List<Message> messages)
+                               final List<Message> messages,
+                               final AtomicReference<String> pushedCommit)
             throws IOException {
         // Find the path to the root of the local Git repository
         final Path localDir = pathCreator.toAppPath(config.get().getLocalDir());
@@ -329,6 +352,7 @@ public class GitRepoStorageServiceImpl implements GitRepoStorageService {
                     setGitCreds(gitRepoDoc, pushCommand);
                     pushCommand.call();
                     addMessage(messages, Severity.INFO, "Pushed to Git");
+                    pushedCommit.set(gitCommit.getName());
 
                     // A push from the UI is logged by the REST resource
                     if (!calledFromUi) {

@@ -23,6 +23,7 @@ import event.logging.Data;
 import event.logging.EventAction;
 import event.logging.ExportEventAction;
 import event.logging.OtherObject;
+import event.logging.Outcome;
 import event.logging.Resource;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -32,6 +33,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.io.IOException;
 import java.util.Map;
 import java.util.stream.Collectors;
 
@@ -58,6 +60,8 @@ class TestGitRepoPushEventLog {
     @Mock
     private StroomEventLoggingService eventLoggingService;
 
+    /// A pushed commit gives a success event naming the repo, the URL without
+    /// its password, the branch, the path and the commit.
     @Test
     void testSuccessfulPush() {
         new GitRepoPushEventLog(eventLoggingService).scheduledPush(GIT_REPO_DOC, "abc123", null);
@@ -84,6 +88,7 @@ class TestGitRepoPushEventLog {
         assertThat(action.getOutcome()).isNull();
     }
 
+    /// A failed push gives a failure event with the error message and no commit.
     @Test
     void testFailedPush() {
         new GitRepoPushEventLog(eventLoggingService)
@@ -97,6 +102,7 @@ class TestGitRepoPushEventLog {
         assertThat(action.getOutcome().getDescription()).isEqualTo("Remote refused");
     }
 
+    /// An error logging the event must not stop the push job.
     @Test
     void testLoggingErrorIsNotThrown() {
         doThrow(new RuntimeException("Logging broken"))
@@ -108,19 +114,50 @@ class TestGitRepoPushEventLog {
                 .doesNotThrowAnyException();
     }
 
+    /// User names and passwords never reach the event, even when the password
+    /// holds an '@' or a '/'.
+    ///
+    /// @param url      The URL of the Git repo.
+    /// @param expected The URL expected in the event, where null means "".
     @ParameterizedTest
     @CsvSource(value = {
             "https://user:pass@host/repo.git|https://host/repo.git",
             "https://user@host/repo.git|https://host/repo.git",
+            "https://user:p@ss@host/repo.git|https://host/repo.git",
+            "https://user:p%40ss@host/repo.git|https://host/repo.git",
+            "https://user:a/b@host/repo.git|" + GitRepoPushEventLog.UNREADABLE_URL,
             "https://host/repo.git|https://host/repo.git",
             "https://host/path/with@sign.git|https://host/path/with@sign.git",
             "ssh://git@host:22/repo.git|ssh://host:22/repo.git",
-            "git@github.com:org/repo.git|git@github.com:org/repo.git",
+            "git@github.com:org/repo.git|github.com:org/repo.git",
+            "file:///tmp/remote.git|file:///tmp/remote.git",
             "|"
     }, delimiter = '|')
     void testRemoveUserInfo(final String url, final String expected) {
         assertThat(GitRepoPushEventLog.removeUserInfo(url))
-                .isEqualTo(expected == null ? "" : expected);
+                .isEqualTo(expected == null ? "" : expected)
+                .doesNotContain("pass")
+                .doesNotContain("p@ss")
+                .doesNotContain("a/b");
+    }
+
+    /// Only the first paragraph of the error, cut to a maximum length, goes in
+    /// the event, so a long list of export messages can't fill the audit log.
+    @Test
+    void testFailureDescriptionIsShortened() {
+        final String longLine = "x".repeat(GitRepoPushEventLog.MAX_DESCRIPTION_LENGTH + 500);
+        final Outcome firstParagraph = GitRepoPushEventLog.createOutcome(
+                new IOException("Error pushing to Git\n    Rejected\n\nAdditional information:\n    Exported 'a'"));
+        final Outcome capped = GitRepoPushEventLog.createOutcome(new IOException(longLine));
+        final Outcome noMessage = GitRepoPushEventLog.createOutcome(new IOException());
+
+        assertThat(firstParagraph.isSuccess()).isFalse();
+        assertThat(firstParagraph.getDescription()).isEqualTo("Error pushing to Git\n    Rejected");
+        assertThat(capped.getDescription())
+                .hasSize(GitRepoPushEventLog.MAX_DESCRIPTION_LENGTH + 3)
+                .endsWith("...");
+        assertThat(noMessage.getDescription()).isEqualTo("IOException");
+        assertThat(GitRepoPushEventLog.createOutcome(null)).isNull();
     }
 
     private ExportEventAction captureAction(final String expectedDescription) {
