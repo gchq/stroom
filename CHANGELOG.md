@@ -13,6 +13,8 @@ DO NOT ADD CHANGES HERE - ADD THEM USING log_change.sh
 ~~~
 
 
+## [v7.14-beta.22-parallel-pathways] - 2026-12-09
+
 * Feature **#6178** : Add a shared AWS identity for Athena Data Connections, S3 Config documents and S3 volumes: a stored credential, an AWS profile, Stroom's default identity or (for S3) no credentials, optionally assuming an IAM role. Administrators choose which profiles, roles and default identity Athena and S3 Config documents may use with the new `aws` properties, which allow none by default; S3 volumes, which only volume managers can change, may use any. S3 client settings may no longer name a file on the Stroom server, or set `endpointOverride` or `httpConfiguration.trustAllCertificatesEnabled` while requests are signed with Stroom's own identity or a profile.
 
 * Feature **#6178** : Upgrade note for S3 Config documents: before upgrading, set `aws.allowDefaultCredentials` to true if their S3 client settings hold no credentials of their own, add any role their settings assume to `aws.allowedRoleArns`, and any profile they name to `aws.allowedProfiles`, or they stop working. Stroom logs an ERROR at startup for each one refused, saying why. S3 volumes are not limited by these properties, as only a user who may manage volumes can change one, but a volume that sends requests signed with the server's identity or a profile to an `endpointOverride`, or trusts all certificates, is refused and logged at startup.
@@ -3029,7 +3031,8 @@ DO NOT ADD CHANGES HERE - ADD THEM USING log_change.sh
 * Issue **#3830** : Add S3 data storage option.
 
 
-[Unreleased]: https://github.com/gchq/stroom/compare/v7.14-beta.21-parallel-pathways...HEAD
+[Unreleased]: https://github.com/gchq/stroom/compare/v7.14-beta.22-parallel-pathways...HEAD
+[v7.14-beta.22-parallel-pathways]: https://github.com/gchq/stroom/compare/v7.14-beta.21-parallel-pathways...v7.14-beta.22-parallel-pathways
 [v7.14-beta.21-parallel-pathways]: https://github.com/gchq/stroom/compare/v7.14-beta.20-parallel-pathways...v7.14-beta.21-parallel-pathways
 [v7.14-beta.20-parallel-pathways]: https://github.com/gchq/stroom/compare/v7.14-beta.19-parallel-pathways...v7.14-beta.20-parallel-pathways
 [v7.14-beta.19-parallel-pathways]: https://github.com/gchq/stroom/compare/v7.14-beta.18-parallel-pathways...v7.14-beta.19-parallel-pathways
