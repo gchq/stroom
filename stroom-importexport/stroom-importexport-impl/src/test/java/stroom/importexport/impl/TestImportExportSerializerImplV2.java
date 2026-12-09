@@ -288,6 +288,52 @@ class TestImportExportSerializerImplV2 {
                 .containsExactly("Broken doc");
     }
 
+    /// Exporting one document writes the folder above it, but only the chosen
+    /// document is audited as exported, as in version 1.
+    @Test
+    void testFolderAboveChosenDocumentGetsNoEvent() {
+        createSerializer().write(null, exportDir, Set.of(DOC_1.getDocRef()), Set.of(), true);
+
+        verify(importExportDocumentEventLog).exportDocument(DOC_1.getDocRef(), null);
+        Mockito.verifyNoMoreInteractions(importExportDocumentEventLog);
+        // The folder's .node file is still written to give the document a place
+        assertThat(exportDir.resolve(ImportExportFileNameUtil.createFilePrefix(FOLDER.getDocRef()) + ".node"))
+                .exists();
+    }
+
+    /// A processor filter that fails is reported as failed itself; the
+    /// pipeline it belongs to is still exported.
+    @Test
+    void testFailedProcessorFilterIsReportedAgainstItself() {
+        final ImportExportActionHandler filterHandler = Mockito.mock(
+                ImportExportActionHandler.class,
+                Mockito.withSettings().extraInterfaces(NonExplorerDocRefProvider.class));
+        when(filterHandler.getType()).thenReturn(ProcessorFilter.ENTITY_TYPE);
+        final RuntimeException exception = new RuntimeException("Unable to create meta file");
+        when(filterHandler.exportDocument(any(), anyBoolean(), any())).thenThrow(exception);
+        when(((NonExplorerDocRefProvider) filterHandler).findNameOfDocRef(FILTER_DOC_REF))
+                .thenReturn(FILTER_NAME);
+        handlers.add(filterHandler);
+
+        when(docHandler.findAssociatedNonExplorerDocRefs(DOC_1.getDocRef()))
+                .thenReturn(Set.of(FILTER_DOC_REF));
+        when(processorFilterService.fetchByUuid(FILTER_DOC_REF.getUuid()))
+                .thenReturn(Optional.of(ProcessorFilter.builder()
+                        .uuid(FILTER_DOC_REF.getUuid())
+                        .export(true)
+                        .build()));
+
+        final ExportSummary summary = createSerializer().write(
+                null, exportDir, Set.of(FOLDER.getDocRef()), Set.of(), true);
+
+        verify(importExportDocumentEventLog).exportDocument(DOC_1.getDocRef(), null);
+        verify(importExportDocumentEventLog).exportDocument(
+                new DocRef(ProcessorFilter.ENTITY_TYPE, FILTER_DOC_REF.getUuid(), FILTER_NAME), exception);
+        assertThat(errorMessages(summary))
+                .extracting(Message::getMessage)
+                .containsExactly("Failed to export '" + FILTER_NAME + "': Unable to create meta file");
+    }
+
     private ImportExportSerializerImplV2 createSerializer() {
         return new ImportExportSerializerImplV2(
                 importExportSerializerV1,

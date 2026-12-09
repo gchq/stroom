@@ -94,6 +94,10 @@ public class GitRepoPushExecutor {
                         LOGGER.info("{} - Pushed gitRepoDoc {} in {}", TASK_NAME, gitRepoDoc, timer);
                     } catch (final IOException | EntityServiceException e) {
                         LOGGER.error("{} - error: {}: {} ", TASK_NAME, e.getClass().getSimpleName(), e.getMessage());
+                    } catch (final RuntimeException e) {
+                        // One repo's failure mustn't stop the others being pushed
+                        LOGGER.error("{} - error pushing gitRepoDoc {}: {}",
+                                TASK_NAME, gitRepoDoc, e.getMessage(), e);
                     }
                 });
         LOGGER.debug("{} - Finished", TASK_NAME);

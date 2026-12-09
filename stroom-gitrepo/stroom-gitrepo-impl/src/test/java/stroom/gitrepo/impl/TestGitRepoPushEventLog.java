@@ -141,15 +141,48 @@ class TestGitRepoPushEventLog {
                 .doesNotContain("a/b");
     }
 
+    /// Credentials that JGit quotes in an error message never reach the event.
+    ///
+    /// @param url      The URL of the Git repo.
+    /// @param message  The error message.
+    /// @param expected The message expected in the event.
+    @ParameterizedTest
+    @CsvSource(value = {
+            // Token given as the user name, quoted with the URL
+            "https://ghp_abcdefgh123@github.com/org/repo"
+            + "|https://ghp_abcdefgh123@github.com/org/repo: not authorized"
+            + "|https://github.com/org/repo: not authorized",
+            // JGit drops the password when it quotes the URL
+            "https://bob:secretpw@host/repo.git"
+            + "|https://bob@host/repo.git: Authentication is required"
+            + "|https://host/repo.git: Authentication is required",
+            // A URL JGit can't parse is quoted whole
+            "https://bob:a/bcdef@host/repo.git"
+            + "|Invalid remote: https://bob:a/bcdef@host/repo.git"
+            + "|Invalid remote: " + GitRepoPushEventLog.UNREADABLE_URL,
+            // The password on its own, and a password holding an '@'
+            "https://bob:p@sswd@host/repo.git"
+            + "|Failed for p@sswd at https://bob:p@sswd@host/repo.git now"
+            + "|Failed for *** at https://host/repo.git now",
+            // Another URL in the message, not the repo's own
+            "https://host/repo.git"
+            + "|Redirected to https://other:pw@mirror/repo.git"
+            + "|Redirected to https://mirror/repo.git"
+    }, delimiter = '|')
+    void testRemoveCredentials(final String url, final String message, final String expected) {
+        assertThat(GitRepoPushEventLog.removeCredentials(message, url))
+                .isEqualTo(expected);
+    }
+
     /// Only the first paragraph of the error, cut to a maximum length, goes in
     /// the event, so a long list of export messages can't fill the audit log.
     @Test
     void testFailureDescriptionIsShortened() {
         final String longLine = "x".repeat(GitRepoPushEventLog.MAX_DESCRIPTION_LENGTH + 500);
-        final Outcome firstParagraph = GitRepoPushEventLog.createOutcome(
+        final Outcome firstParagraph = GitRepoPushEventLog.createOutcome(null,
                 new IOException("Error pushing to Git\n    Rejected\n\nAdditional information:\n    Exported 'a'"));
-        final Outcome capped = GitRepoPushEventLog.createOutcome(new IOException(longLine));
-        final Outcome noMessage = GitRepoPushEventLog.createOutcome(new IOException());
+        final Outcome capped = GitRepoPushEventLog.createOutcome(null, new IOException(longLine));
+        final Outcome noMessage = GitRepoPushEventLog.createOutcome(null, new IOException());
 
         assertThat(firstParagraph.isSuccess()).isFalse();
         assertThat(firstParagraph.getDescription()).isEqualTo("Error pushing to Git\n    Rejected");
@@ -157,7 +190,7 @@ class TestGitRepoPushEventLog {
                 .hasSize(GitRepoPushEventLog.MAX_DESCRIPTION_LENGTH + 3)
                 .endsWith("...");
         assertThat(noMessage.getDescription()).isEqualTo("IOException");
-        assertThat(GitRepoPushEventLog.createOutcome(null)).isNull();
+        assertThat(GitRepoPushEventLog.createOutcome(null, null)).isNull();
     }
 
     private ExportEventAction captureAction(final String expectedDescription) {

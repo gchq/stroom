@@ -34,6 +34,7 @@ import org.jspecify.annotations.Nullable;
 
 import java.net.URISyntaxException;
 import java.util.Objects;
+import java.util.regex.Pattern;
 
 /// Logs an audit event for each scheduled push of a Git repository.
 /// A push from the UI is logged by the REST resource instead.
@@ -49,8 +50,21 @@ public class GitRepoPushEventLog {
     // The most characters of an error message to put in the event
     static final int MAX_DESCRIPTION_LENGTH = 1_000;
 
+    // Put in place of a password or token found in an error message
+    static final String MASK = "***";
+
     private static final String FILE_SCHEME = "file";
     private static final String PARAGRAPH_BREAK = "\n\n";
+
+    // Shorter passwords and user names are left in error messages as they are
+    // too likely to match ordinary words; the URL forms are still removed
+    private static final int MIN_PASSWORD_LENGTH_TO_MASK = 4;
+    private static final int MIN_TOKEN_LENGTH_TO_MASK = 8;
+
+    // The user info of any URL in a piece of text, up to the last '@' before the
+    // next '/' or white space, so a password holding an '@' is removed whole
+    private static final Pattern URL_USER_INFO_IN_TEXT =
+            Pattern.compile("([A-Za-z][A-Za-z0-9+.-]*://)[^\\s/]*@");
 
     private final StroomEventLoggingService eventLoggingService;
 
@@ -88,7 +102,7 @@ public class GitRepoPushEventLog {
                             .build())
                     .addData(EventLoggingUtil.createData("Branch", gitRepoDoc.getBranch()))
                     .addData(EventLoggingUtil.createData("Path", gitRepoDoc.getPath()))
-                    .withOutcome(createOutcome(e));
+                    .withOutcome(createOutcome(gitRepoDoc.getUrl(), e));
             if (commit != null) {
                 action.addData(EventLoggingUtil.createData("Commit", commit));
             }
@@ -130,14 +144,20 @@ public class GitRepoPushEventLog {
 
     /// Creates the outcome of the push for the event.
     ///
-    /// @param e Why the push failed, or null if it succeeded.
+    /// @param url The URL of the Git repository, which may hold a user name and
+    ///            password that must be kept out of the description.
+    /// @param e   Why the push failed, or null if it succeeded.
     /// @return null if it succeeded, otherwise a failed outcome holding the
-    /// first paragraph of the error message, cut to a maximum length.
-    static @Nullable Outcome createOutcome(@Nullable final Exception e) {
+    /// first paragraph of the error message, without credentials, cut to a
+    /// maximum length.
+    static @Nullable Outcome createOutcome(@Nullable final String url,
+                                           @Nullable final Exception e) {
         if (e == null) {
             return null;
         }
-        String description = Objects.requireNonNullElse(e.getMessage(), e.getClass().getSimpleName());
+        String description = removeCredentials(
+                Objects.requireNonNullElse(e.getMessage(), e.getClass().getSimpleName()),
+                url);
         final int paragraphEnd = description.indexOf(PARAGRAPH_BREAK);
         if (paragraphEnd >= 0) {
             description = description.substring(0, paragraphEnd);
@@ -146,5 +166,37 @@ public class GitRepoPushEventLog {
             description = description.substring(0, MAX_DESCRIPTION_LENGTH) + "...";
         }
         return EventLoggingUtil.createOutcome(false, description);
+    }
+
+    /// Removes the user name and password of the Git repository's URL from a
+    /// piece of text, such as an error message from JGit, which may quote the URL.
+    ///
+    /// @param text The text to clean.
+    /// @param url  The URL of the Git repository, or null.
+    /// @return The text without the URL's user name or password.
+    static String removeCredentials(final String text,
+                                    @Nullable final String url) {
+        String cleaned = text;
+        if (!NullSafe.isBlankString(url)) {
+            cleaned = cleaned.replace(url, removeUserInfo(url));
+            try {
+                final URIish uri = new URIish(url);
+                final String pass = uri.getPass();
+                if (pass != null && pass.length() >= MIN_PASSWORD_LENGTH_TO_MASK) {
+                    cleaned = cleaned.replace(pass, MASK);
+                }
+                // An access token is often given as the user name of an HTTP URL
+                final String user = uri.getUser();
+                if (user != null
+                    && user.length() >= MIN_TOKEN_LENGTH_TO_MASK
+                    && uri.getScheme() != null
+                    && uri.getScheme().startsWith("http")) {
+                    cleaned = cleaned.replace(user, MASK);
+                }
+            } catch (final URISyntaxException e) {
+                // The URL itself has already been replaced
+            }
+        }
+        return URL_USER_INFO_IN_TEXT.matcher(cleaned).replaceAll("$1");
     }
 }

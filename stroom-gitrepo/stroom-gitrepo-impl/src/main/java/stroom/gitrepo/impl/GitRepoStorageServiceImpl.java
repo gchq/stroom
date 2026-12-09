@@ -58,6 +58,8 @@ import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.revwalk.RevCommit;
+import org.eclipse.jgit.transport.PushResult;
+import org.eclipse.jgit.transport.RemoteRefUpdate;
 import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider;
 import org.eclipse.jgit.treewalk.CanonicalTreeParser;
 import org.jspecify.annotations.NonNull;
@@ -350,7 +352,7 @@ public class GitRepoStorageServiceImpl implements GitRepoStorageService {
                     // Push to remote
                     final PushCommand pushCommand = git.push();
                     setGitCreds(gitRepoDoc, pushCommand);
-                    pushCommand.call();
+                    checkPushAccepted(pushCommand.call());
                     addMessage(messages, Severity.INFO, "Pushed to Git");
                     pushedCommit.set(gitCommit.getName());
 
@@ -520,6 +522,30 @@ public class GitRepoStorageServiceImpl implements GitRepoStorageService {
         }
 
         return messages;
+    }
+
+    /// Checks the remote accepted every ref update in a push. JGit doesn't
+    /// throw when the remote rejects an update, e.g. a non-fast-forward or a
+    /// protected branch, so a rejected push would otherwise look like it worked.
+    ///
+    /// @param pushResults The results of the push.
+    /// @throws IOException if the remote didn't accept every update.
+    static void checkPushAccepted(final Iterable<PushResult> pushResults) throws IOException {
+        final List<String> rejections = new ArrayList<>();
+        for (final PushResult pushResult : pushResults) {
+            for (final RemoteRefUpdate update : pushResult.getRemoteUpdates()) {
+                final RemoteRefUpdate.Status status = update.getStatus();
+                if (status != RemoteRefUpdate.Status.OK && status != RemoteRefUpdate.Status.UP_TO_DATE) {
+                    final String reason = update.getMessage() == null
+                            ? ""
+                            : " (" + update.getMessage() + ")";
+                    rejections.add(update.getRemoteName() + ": " + status + reason);
+                }
+            }
+        }
+        if (!rejections.isEmpty()) {
+            throw new IOException("The remote didn't accept the push: " + String.join(", ", rejections));
+        }
     }
 
     /**

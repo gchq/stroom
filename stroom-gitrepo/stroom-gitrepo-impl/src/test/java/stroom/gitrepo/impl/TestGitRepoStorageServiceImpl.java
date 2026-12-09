@@ -31,6 +31,8 @@ import stroom.util.jersey.HttpClientProviderCache;
 import org.eclipse.jgit.api.Git;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.ObjectId;
+import org.eclipse.jgit.transport.PushResult;
+import org.eclipse.jgit.transport.RemoteRefUpdate;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -47,6 +49,7 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
@@ -55,6 +58,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -63,7 +67,7 @@ import static org.mockito.Mockito.when;
 /// Tests the audit event logged when the job pushes a Git repository (gh-6200),
 /// using a local bare repository as the remote.
 @ExtendWith(MockitoExtension.class)
-class TestGitRepoStorageServiceScheduledPush {
+class TestGitRepoStorageServiceImpl {
 
     private static final String BRANCH = "main";
     private static final String CONTENT_FILE = "content.txt";
@@ -226,6 +230,47 @@ class TestGitRepoStorageServiceScheduledPush {
                 .hasMessageContaining("No explorer node");
 
         verify(gitRepoPushEventLog).scheduledPush(eq(gitRepoDoc), isNull(), any(IOException.class));
+    }
+
+    /// A push the remote rejects, which JGit doesn't throw for, is an error.
+    @Test
+    void testRejectedPushIsAnError() {
+        final PushResult pushResult = pushResult(
+                refUpdate(RemoteRefUpdate.Status.OK, null),
+                refUpdate(RemoteRefUpdate.Status.REJECTED_NONFASTFORWARD, null),
+                refUpdate(RemoteRefUpdate.Status.REJECTED_OTHER_REASON, "protected branch"));
+
+        assertThatThrownBy(() -> GitRepoStorageServiceImpl.checkPushAccepted(List.of(pushResult)))
+                .isInstanceOf(IOException.class)
+                .hasMessage("The remote didn't accept the push: "
+                            + "refs/heads/main: REJECTED_NONFASTFORWARD, "
+                            + "refs/heads/main: REJECTED_OTHER_REASON (protected branch)");
+    }
+
+    /// A push whose updates are all OK or up to date is accepted.
+    @Test
+    void testAcceptedPushIsNotAnError() {
+        final PushResult pushResult = pushResult(
+                refUpdate(RemoteRefUpdate.Status.OK, null),
+                refUpdate(RemoteRefUpdate.Status.UP_TO_DATE, null));
+
+        assertThatCode(() -> GitRepoStorageServiceImpl.checkPushAccepted(List.of(pushResult)))
+                .doesNotThrowAnyException();
+    }
+
+    private static PushResult pushResult(final RemoteRefUpdate... updates) {
+        final PushResult pushResult = mock(PushResult.class);
+        when(pushResult.getRemoteUpdates()).thenReturn(List.of(updates));
+        return pushResult;
+    }
+
+    private static RemoteRefUpdate refUpdate(final RemoteRefUpdate.Status status,
+                                             final String message) {
+        final RemoteRefUpdate update = mock(RemoteRefUpdate.class);
+        when(update.getStatus()).thenReturn(status);
+        lenient().when(update.getMessage()).thenReturn(message);
+        lenient().when(update.getRemoteName()).thenReturn(Constants.R_HEADS + BRANCH);
+        return update;
     }
 
     private GitRepoStorageServiceImpl createService() {

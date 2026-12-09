@@ -643,6 +643,11 @@ public class ImportExportSerializerImpl implements ImportExportSerializer {
                 performExport(rootNodePath, dir, docRef, omitAuditFields, logDocumentEvents, messageList);
                 exportSummary.addSuccess(docRef.getType());
             } catch (final IOException | RuntimeException e) {
+                // A handler that throws, e.g. for a processor filter, fails before
+                // performExport() logs an event, so log the failure here
+                if (logDocumentEvents) {
+                    importExportDocumentEventLog.exportDocument(docRef, e);
+                }
                 messageList.add(new Message(Severity.ERROR,
                         "Error created while exporting (" + docRef.toString() + ") : "
                         + LogUtil.exceptionMessage(e)));
