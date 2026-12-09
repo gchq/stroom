@@ -306,6 +306,38 @@ class TestDraftPairs extends DraftFixtures {
                 .anySatisfy(warning -> assertThat(warning).contains("leave text unread in 6 of 6 sample records"));
     }
 
+    @Test
+    void wordColonValueItemsInATextHeldAsTextAreSaidAndNotMapped() {
+        // A case management feed's audit messages (2026-12-09): one pair (the phrase) is fewer than a text of pairs
+        // needs, so the message is text; its items, read by no pairs entry, are said, and nothing new is mapped.
+        final Map<String, Object> draft = DraftMapping.draft(List.of(lines(n -> "Case is Viewed: ViewedBy:u" + n
+                                                                                 + "@example.com, CaseID:T-" + n
+                                                                                 + ", CaseType:Enquiry")),
+                "Cases", "Cases", "Test", null, null, null);
+
+        assertThat(JsonValues.strings(draft.get("notes"))).anySatisfy(note -> assertThat(note)
+                .startsWith("'" + MESSAGE + "' holds items written word:value, no space after the colon, in 6 of 6 "
+                            + "values (e.g. 'ViewedBy:u0@example.com, CaseID:T-0, CaseType:Enquiry')")
+                .endsWith("Read them through extract if they're wanted."));
+        assertThat(mappingOf(draft)).doesNotContainKey("pairs");
+    }
+
+    @Test
+    void wordColonValueItemsInAPairsValueAreSaidLeftOverByTheDraftAndTheSampleCheck() {
+        final IntFunction<String> body = n -> "user=alice" + n + " src=10.0.0." + n + " Note: ViewedBy:u" + n
+                                              + ", CaseID:T-" + n;
+        final Map<String, Object> draft = DraftMapping.draft(List.of(lines(body)), "Gateway", "Gateway", "Test", null,
+                null, null);
+        assertThat(JsonValues.strings(draft.get("notes"))).anySatisfy(note -> assertThat(note)
+                .contains("Its pairs leave text unread in 6 values").contains("ViewedBy:u0, CaseID:T-0"));
+        final Map<String, Object> mapping = TestDraftMapping.decided(mappingOf(draft));
+        final List<Object> records = new ArrayList<>(LocalCheck.sampleRecords(mapping(mapping), lines(body), null)
+                .records());
+        assertThat(JsonValues.strings(LocalCheck.checkMapping(mapping(mapping), records).get("warnings")))
+                .anySatisfy(warning -> assertThat(warning).contains("leave text unread in 6 of 6 sample records")
+                        .contains("ViewedBy:u0, CaseID:T-0"));
+    }
+
     // JSON lines, each with a message holding the text the function gives.
     private static String lines(final IntFunction<String> message) {
         return IntStream.range(0, 6).mapToObj(n -> {

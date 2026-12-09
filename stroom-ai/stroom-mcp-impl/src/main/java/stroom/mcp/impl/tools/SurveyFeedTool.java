@@ -53,6 +53,7 @@ import stroom.ai.impl.tools.sample.SourceTypeRows;
 import stroom.ai.impl.tools.sample.SourceTypeScope;
 import stroom.ai.impl.tools.sample.StroomInput;
 import stroom.ai.impl.tools.sample.SurveyDoc;
+import stroom.ai.impl.tools.sample.UnreadItems;
 import stroom.ai.impl.tools.streams.RecordPicks;
 import stroom.ai.impl.tools.streams.StreamReader;
 import stroom.ai.impl.tools.streams.StreamReader.RawHead;
@@ -133,6 +134,9 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
     static final String NAME = "survey_feed";
     /// The result's key saying the source type field changed and the survey started afresh under it.
     static final String FIELD_CHANGED_KEY = "source_type_field_changed";
+    /// The result's key for the text fields whose values list items written `word:value` that no pairs reading
+    /// reads ([UnreadItems]).
+    static final String UNREAD_ITEMS = "unread_items";
     static final String FEED_ARG = "feed";
     static final String STREAM_TYPE_ARG = "stream_type";
     static final String STREAM_IDS_ARG = "stream_ids";
@@ -4914,6 +4918,15 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         result.put("per_stream", reading.perStream);
         if (!reading.sentinelWarnings.isEmpty()) {
             result.put("sentinel_warnings", List.copyOf(reading.sentinelWarnings));
+        }
+        // A text field listing items written word:value, no space after the colon, in the shapes' examples: read by
+        // no pairs reading, so said (decided by the user 2026-12-09).
+        final List<String> unreadItems = UnreadItems.notesOfTexts(found.stream()
+                .flatMap(shape -> JsonValues.maps(shape.get("examples")).stream())
+                .map(example -> String.valueOf(example.get("text")))
+                .toList());
+        if (!unreadItems.isEmpty()) {
+            result.put(UNREAD_ITEMS, unreadItems);
         }
         if (!reading.quotedNewlinesIn.isEmpty()) {
             result.put("quoted_newlines", QUOTED_NEWLINES_NOTE.replace("{streams}",

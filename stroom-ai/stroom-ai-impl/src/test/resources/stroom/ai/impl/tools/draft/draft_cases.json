@@ -2984,7 +2984,7 @@
     "extract": [
      {
       "field": "message",
-      "regex": "^(?:\\s*(?:user|peer)(?: = |=|: ).*|(.+?)\\s*(?:[\\s\\[({<,;|&]\\s*(?:user|peer)(?: = |=|: ).*)?)$",
+      "regex": "^(?:\\s*(?:user|peer)(?: = |=|:[ \\t]).*|(.+?)\\s*(?:[\\s\\[({<,;|&]\\s*(?:user|peer)(?: = |=|:[ \\t]).*)?)$",
       "flags": "s",
       "names": [
        "message.text"

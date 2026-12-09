@@ -37,12 +37,23 @@ public final class Pairs {
     // `/a[1]/b` stay whole. Seen in production: Secret Server's audit
     // text in a Windows event's Data, "... Event: [User] Action: [Login] By User: domain.com\priya.patel (Item Id:
     // 219); Source IP: 192.0.2.45", its pairs parted by ;, | or ' - ' from record to record.
-    /// Where a key starts: the text's start, white space, an item separator, a quote or a bracket.
-    public static final String KEY_START = "(?:^|[\\s,;|&'\"\\[\\](){}<>])";
+    // A key's letters are any language's (`Größe`, `Nom d'hôte`), and a word of a key of words may hold an
+    // apostrophe between letters (`Author's ID`), never at its start or end, so a quoted value is read as before
+    // (decided by the user 2026-12-09).
+    /// Where a key starts: the text's start, white space, an item separator, a quote or a bracket; never an
+    /// apostrophe after a letter, which is inside a word (`Author's`).
+    public static final String KEY_START = "(?:^|[\\s,;|&\"\\[\\](){}<>]|(?<!\\p{L})')";
+    /// A colon and the white space after it that make a `key: value`: a space or a tab (Windows' event messages,
+    /// `Account Name:\t\tSYSTEM`). Never a colon with no white space after it (`k:v`, a time's `12:30`).
+    public static final String COLON_MARK = ":[ \\t]";
+    /// A word of a key of words: letters, digits, `_` and `-`, starting with a letter, an apostrophe only between
+    /// letters.
+    public static final String WORD_OF_KEY = "\\p{L}[\\p{L}0-9_-]*(?:'\\p{L}[\\p{L}0-9_-]*)*";
     /// A key of one to four words.
-    public static final String WORDS = "[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}";
+    public static final String WORDS = WORD_OF_KEY + "(?: " + WORD_OF_KEY + "){0,3}";
     /// The next pair's key and separator, where a value written with spaces stops before it.
-    public static final String NEXT_KEY = "[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )";
+    public static final String NEXT_KEY = "[\\p{L}_][\\p{L}0-9_.-]*(?:'\\p{L}[\\p{L}0-9_.-]*)*(?: = |=|"
+                                          + COLON_MARK + ")";
 
     /// The style of a key = value with spaces round the '=': `(cpu = 99, threshold = 90)`, `[Remote ip = ..]`.
     public static final String SPACED_EQUALS = "spaced_equals";
@@ -83,17 +94,18 @@ public final class Pairs {
     /// `listed`, `spaced_equals`, `semicolons`, `commas`, `tabs`, `ampersands`, `pipes`.
     public static final List<String> STYLES;
 
-    /// A value's end where it is written with spaces: a separator, a bracket, a quote, a spaced dash or colon before
-    /// a key, a comma before a key, or the next key.
-    public static final String SPACED_END = "(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*" + WORDS + "(?: = |=|: )|\\s+-\\s+"
-                                             + "(?:\\[|" + WORDS + "(?: = |: ))|\\s+:\\s|\\s+" + NEXT_KEY + "|\\s*$)";
-    /// What a key a text writes may be: letters, digits and `_ . ( ) : -`, spaces between words. Never a `#`
+    /// A value's end where it is written with spaces: a separator, a tab, a bracket, a quote, a spaced dash or colon
+    /// before a key, a comma before a key, or the next key.
+    public static final String SPACED_END = "(?:\\s*[;|\\[\\](){}<>\"\\t]|\\s*,\\s*" + WORDS + "(?: = |=|"
+                                             + COLON_MARK + ")|\\s+-\\s+(?:\\[|" + WORDS + "(?: = |: ))|\\s+:\\s|\\s+"
+                                             + NEXT_KEY + "|\\s*$)";
+    /// What a key a text writes may be: letters, digits and `_ . ( ) : ' -`, spaces between words. Never a `#`
     /// ([#OCCURRENCE] parts a key from its time).
-    static final Pattern KEY = Pattern.compile("[A-Za-z_][A-Za-z0-9_. ():-]*");
+    static final Pattern KEY = Pattern.compile("[\\p{L}_][\\p{L}0-9_. ():'-]*");
     // An unquoted value's characters and its end: white space, a separator, a quote, or a closing bracket followed
     // by one of those, another closing bracket or the end.
     private static final String UNQUOTED = "([^\\s,;\"]*?)(?:[\\s,;\"]|[\\])}>](?:[\\s,;\"\\])}>]|$)|$)";
-    private static final Pattern NOT_NAME = Pattern.compile("[^A-Za-z0-9_]+");
+    private static final Pattern NOT_NAME = Pattern.compile("[^\\p{L}0-9_]+");
     // A regex's special characters, escaped in a key (Group(s)) so it is read as written.
     private static final Pattern SPECIAL = Pattern.compile("([\\\\^$.|?*+()\\[\\]{}])");
     private static final Pattern NOT_URL_ENCODED_PATTERN = Pattern.compile(NOT_URL_ENCODED);
@@ -102,8 +114,8 @@ public final class Pairs {
 
     static {
         final Map<String, String> bodies = new LinkedHashMap<>();
-        bodies.put(COLON, "{key}: \\s*\"?([^;|\\[\\](){}<>\"]*?)" + SPACED_END);
-        bodies.put(BRACKETED, "{key}: \\[([^\\]]*)\\]");
+        bodies.put(COLON, "{key}" + COLON_MARK + "\\s*+\"?([^;|\\[\\](){}<>\"]*?)" + SPACED_END);
+        bodies.put(BRACKETED, "{key}" + COLON_MARK + "\\[([^\\]]*)\\]");
         bodies.put(EQUALS, "{key}=" + UNQUOTED);
         // A quoted value's characters a run at a time, then each escape and the run after it ("unrolled"): the same
         // values as (?:[^"\\]|\\.)*, which Java's regex repeats with a recursion a character, overflowing its stack
@@ -125,7 +137,7 @@ public final class Pairs {
         // A key = value with spaces round the '=', its value to a separator, a bracket or the next key (asked for by
         // the user: seen in chat 171, NetScaler's SNMP traps' "(cpu = 99, threshold = 90)" read into no field; a
         // trace's "[Remote ip = ..][Username = ..] Message = Launch requested {..}", eval case 136).
-        bodies.put(SPACED_EQUALS, "{key} = \\s*\"?([^;|\\[\\](){}<>\"]*?)" + SPACED_END);
+        bodies.put(SPACED_EQUALS, "{key} = \\s*+\"?([^;|\\[\\](){}<>\"]*?)" + SPACED_END);
         for (final char separator : List.of(';', ',', '\t')) {
             final String escaped = escaped(separator);
             bodies.put(SEPARATED.get(separator), "{key}=\\s*([^" + escaped + "]*?)\\s*(?:" + escaped + "|$)");

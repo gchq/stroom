@@ -20,6 +20,7 @@ import stroom.ai.impl.tools.catalogue.CatalogueCheckResult;
 import stroom.ai.impl.tools.catalogue.CatalogueValidation;
 import stroom.ai.impl.tools.catalogue.EventType;
 import stroom.ai.impl.tools.sample.KindFields;
+import stroom.ai.impl.tools.sample.UnreadItems;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -44,8 +45,13 @@ import java.util.Set;
 /// * **The seed** ([stroom.ai.impl.tools.catalogue.CatalogueSeed]): the draft's own rules as event types, marked as
 ///   the draft's (basis `draft`), for the agent to correct rather than start from nothing: nothing of it enters the
 ///   catalogue by itself.
+/// * **Unread items**: each text field (held ones too) whose values list items written `word:value`, no space after
+///   the colon, that no pairs reading reads ([UnreadItems]), said with an example.
 final class CatalogueEvidence {
 
+    /// The evidence's key for the text fields whose values list items written `word:value` that no pairs reading
+    /// reads ([UnreadItems]).
+    static final String UNREAD_ITEMS = "unread_items";
     // The commonest values said of a field, before its rarest.
     private static final int VALUES_SHOWN = 10;
     // The most values said of one of the survey's kind fields, the commonest and the rarest.
@@ -86,7 +92,8 @@ final class CatalogueEvidence {
     /// @param sourceTypeField The build's source type field, or null.
     /// @param kindFields      The fields the survey found telling the kinds of event apart.
     /// @param surveyDoc       The survey document's name, pointed to for the values not shown, or null.
-    /// @return The evidence: `fields`, `shapes`, `examples`, `seed`, and `values_said` where values were left out.
+    /// @return The evidence: `fields`, `shapes`, `examples`, `seed`, `values_said` where values were left out, and
+    /// `unread_items` where a text field lists items no pairs reading reads.
     @SuppressWarnings("unchecked")
     static Map<String, Object> of(final List<Map<String, Object>> records,
                                   final CatalogueCheckResult asIs,
@@ -149,6 +156,12 @@ final class CatalogueEvidence {
                                    + "shown" + (surveyDoc == null
                     ? ""
                     : ": the survey doc '" + surveyDoc + "' has the kinds of event the survey found") + ".");
+        }
+        // A text field listing items written word:value, no space after the colon: read by no pairs reading, so
+        // said (decided by the user 2026-12-09).
+        final List<String> unreadItems = UnreadItems.notes(records);
+        if (!unreadItems.isEmpty()) {
+            out.put(UNREAD_ITEMS, unreadItems);
         }
         out.put("shapes", shapes);
         out.put("examples", examples);

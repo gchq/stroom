@@ -85,6 +85,13 @@ class TestPairMap {
                         values("cpu", "99", "threshold", "90", "Message", "a b")),
                 Arguments.of("Key: value", Pairs.COLON, "Source IP: 10.0.0.1; User Name: alice; Action: log in",
                         values("Source IP", "10.0.0.1", "User Name", "alice", "Action", "log in")),
+                Arguments.of("Key:<tab>value", Pairs.COLON, "Account Name:\t\tSYSTEM\tLogon Type:\t3",
+                        values("Account Name", "SYSTEM", "Logon Type", "3")),
+                Arguments.of("Key: value, an apostrophe and letters not ASCII", PairMap.MIXED, "ViewedBy: x, "
+                                                                                     + "Author's ID: z; Nom d'hôte: "
+                                                                                     + "srv1; Größe=12",
+                        values("ViewedBy", "x", "Author's ID", "z", "Nom d'hôte", "srv1", "Größe", "12")),
+                Arguments.of("Key:value is no pair", PairMap.MIXED, "user:alice, src:10.0.0.1", values()),
                 Arguments.of("Key: [value]", Pairs.BRACKETED, "Event: [Login] Group(s): [x] By User: [bob]",
                         values("Event", "Login", "By User", "bob")),
                 Arguments.of("dashed parts", Pairs.DASHED, "Context a@b - SessionId: 120 - User bob - Group(s) "
@@ -229,7 +236,9 @@ class TestPairMap {
     @Timeout(20)
     void hostileTextsAreReadInLinearTimeByTheXslt() throws SaxonApiException {
         for (final String text : List.of(pega(50), "a=\"" + "x y ".repeat(25_000), "k: [ab ".repeat(10_000),
-                "uid=1 ".repeat(20_000), "Message: a" + ", ".repeat(50_000) + "b")) {
+                "uid=1 ".repeat(20_000), "Message: a" + ", ".repeat(50_000) + "b",
+                "Account Name:" + "\t".repeat(50_000) + "x", ", Author's ".repeat(10_000) + "ID: 1",
+                "Nom d'hôte: " + "é".repeat(100_000))) {
             assertThat(xsltRead(text, PairMap.MIXED)).isEqualTo(PairMap.read(text, PairMap.MIXED));
         }
     }

@@ -41,8 +41,15 @@ import java.util.regex.Pattern;
 /// and JSON objects are no pairs. A quoted `key=` value holding two or more pairs of its own has them read too
 /// ([Pair#nested]).
 ///
+/// A key's letters may be any language's (`Größe`), and a word of a key of words may hold an apostrophe between
+/// letters (`Author's ID`); `key: value`'s colon may be followed by a tab (`Account Name:\t\tSYSTEM`), which also
+/// ends a value written with spaces (decided by the user 2026-12-09).
+///
 /// Left to the model, the tools saying what is left ([Scan#leftover]): a run-on unquoted value (`msg=a b c` reads
-/// `a`), `=>` and `->`, `k:v` with no space, JSON in the middle of words, deeper nesting.
+/// `a`), `=>` and `->`, JSON in the middle of words, deeper nesting, and `k:v` with no white space after the colon,
+/// never read as a pair (a time, an address or a path is written so too: decided by the user 2026-12-09). Two or
+/// more such items listed with `,` or `;` ([Scan#unreadItems]) are said unread even inside a value a pair reads
+/// (`Case is Viewed: ViewedBy:a@b, CaseID:T-1` reads one pair, its value those items, which are left over).
 public final class PairScanner {
 
     // The characters parting items.
@@ -50,30 +57,51 @@ public final class PairScanner {
     private static final String OPENING = "[({<";
     private static final String CLOSING = "])}>";
     // A key read before = (a word, dotted or dashed).
-    private static final Pattern WORD = Pattern.compile("[A-Za-z_][A-Za-z0-9_.-]*");
-    // A key of one to four words before ': ' or ' = '.
-    private static final Pattern WORDS = Pattern.compile("(" + Pairs.WORDS + ")(?=: | = )");
+    private static final Pattern WORD = Pattern.compile("[\\p{L}_][\\p{L}0-9_.-]*");
+    // A key of one to four words before ': ' (or a colon and a tab) or ' = '.
+    private static final Pattern WORDS = Pattern.compile("(" + Pairs.WORDS + ")(?=" + Pairs.COLON_MARK + "| = )");
     // A dashed part's key: a word (Group(s)), or two parted by a colon (username:domainname).
-    private static final Pattern DASHED_KEY = Pattern.compile("[A-Za-z][A-Za-z0-9_()]*(?::[A-Za-z][A-Za-z0-9_]*)?");
-    // A colon after a word and before a space: a `key: value`.
-    private static final Pattern COLON_AFTER_WORD = Pattern.compile("[A-Za-z0-9_]: ");
+    private static final Pattern DASHED_KEY = Pattern.compile("\\p{L}[\\p{L}0-9_()]*(?::\\p{L}[\\p{L}0-9_]*)?");
+    // A colon after a word and before a space or a tab: a `key: value`.
+    private static final Pattern COLON_AFTER_WORD = Pattern.compile("[\\p{L}0-9_]" + Pairs.COLON_MARK);
     // A key= in a text (group 1), for which separator parts the text's pairs. Tried only where a run of a key's
     // characters starts, its digits, dots and dashes before the key passed over, and each run taken whole
     // (possessive): otherwise a long run with no = after it (a 250,000-character URL) is scanned to its end from
     // every position in it (lane 2b, 2026-12-02). It finds the keys the plain regex finds.
     private static final Pattern EQUALS_KEY = Pattern.compile(
-            "(?<![A-Za-z0-9_.-])[0-9.-]*+([A-Za-z_][A-Za-z0-9_.-]*+)=(?![=>])");
+            "(?<![\\p{L}0-9_.-])[0-9.-]*+([\\p{L}_][\\p{L}0-9_.-]*+)=(?![=>])");
     // The separators a list of pairs is parted by, each value read to it, spaces and all.
     private static final String LIST_SEPARATORS = ";,\t";
     // Pairs joined by & or | with no white space (a query string): values holding no = or white space.
     private static final Map<Character, Pattern> JOINED = Map.of(
-            '&', Pattern.compile("[A-Za-z_][A-Za-z0-9_.-]*=[^&=\\s]*(?:&[A-Za-z_][A-Za-z0-9_.-]*=[^&=\\s]*)+"),
-            '|', Pattern.compile("[A-Za-z_][A-Za-z0-9_.-]*=[^|=\\s]*(?:\\|[A-Za-z_][A-Za-z0-9_.-]*=[^|=\\s]*)+"));
+            '&', Pattern.compile("[\\p{L}_][\\p{L}0-9_.-]*=[^&=\\s]*(?:&[\\p{L}_][\\p{L}0-9_.-]*=[^&=\\s]*)+"),
+            '|', Pattern.compile("[\\p{L}_][\\p{L}0-9_.-]*=[^|=\\s]*(?:\\|[\\p{L}_][\\p{L}0-9_.-]*=[^|=\\s]*)+"));
     // Markup: a start, end or empty element tag.
     private static final Pattern MARKUP = Pattern.compile("</?[A-Za-z_][\\w:.-]*(?:\\s+[^<>]*)?/?>");
     // Two words of letters, one with a small letter: words a person wrote.
     private static final Pattern PROSE = Pattern.compile("(?<![\\w.])[A-Za-z]{2,} [A-Za-z]{2,}(?![\\w.])");
     private static final Pattern LOWER = Pattern.compile("[a-z]");
+    // An item written `word:value`, no white space after its colon (`CaseID:T-1`): never read as a pair (decided by
+    // the user 2026-12-09: a time, an address or a path is written so too), only said unread where two or more are
+    // listed ([Scan#unreadItems]). Its word starts with a letter after none of a word's, an address's or a path's
+    // characters (so a time's `T12:30` or an email's `@a:b` is none); its value starts with no `:`, `/` or `\` (an
+    // IPv6 address `fe80::1`, a URL, a Windows path `C:\x`) and runs to white space, a separator, a closing bracket
+    // or a quote.
+    private static final Pattern COLON_ITEM = Pattern.compile(
+            "(?<![\\p{L}0-9_.'/\\\\:@-])\\p{L}[\\p{L}0-9_.-]*+:[^\\s,;:/\\\\)\\]}>\"'][^\\s,;)\\]}>\"]*+");
+    // An item of hexadecimal groups parted by two or more colons: an IPv6 or MAC address, no item. Tried only on an
+    // item no longer than an address (its repeated group recurses a group in Java's regex, overflowing on a long
+    // one).
+    private static final int LONGEST_ADDRESS = 45;
+    private static final Pattern HEX_GROUPS = Pattern.compile("[0-9A-Fa-f]{1,4}(?::[0-9A-Fa-f]{0,4}){2,}");
+    // What parts two items of a list: a comma or semicolon, spaces round it, then up to three words of the next
+    // item's word (`, Author's ID:x`).
+    private static final Pattern ITEM_GAP = Pattern.compile(
+            "[ \\t]*+[,;][ \\t]*+(?:\\p{L}[\\p{L}0-9_.'-]*+ ){0,3}");
+    // The longest gap between two items of a list.
+    private static final int MAX_ITEM_GAP = 120;
+    // The fewest items listed for them to be said unread.
+    private static final int LISTED_ITEMS = 2;
     // The most bodies compiled; past it each is compiled when used.
     private static final int MAX_BODIES = 5_000;
     private static final Map<String, Pattern> BODIES = new ConcurrentHashMap<>();
@@ -102,7 +130,44 @@ public final class PairScanner {
                 ? ""
                 : text);
         scanner.items(0, scanner.text.length(), false);
-        return new Scan(scanner.text, List.copyOf(scanner.pairs), scanner.covered, scanner.structure);
+        return new Scan(scanner.text, List.copyOf(scanner.pairs), scanner.covered, scanner.structure,
+                scanner.listedItems());
+    }
+
+    // The characters of each list of two or more `word:value` items ([#COLON_ITEM]) parted by `,` or `;`: read by no
+    // pair, so said unread wherever they are (a pair's value, or a text of no pairs).
+    private BitSet listedItems() {
+        final BitSet out = new BitSet();
+        if (text.indexOf(':') < 0) {
+            return out;
+        }
+        final Matcher item = COLON_ITEM.matcher(guarded);
+        final Matcher gap = ITEM_GAP.matcher(guarded);
+        int start = -1;
+        int end = -1;
+        int items = 0;
+        while (item.find()) {
+            final boolean address = item.end() - item.start() <= LONGEST_ADDRESS
+                                    && HEX_GROUPS.matcher(guarded).region(item.start(), item.end()).matches();
+            final boolean listed = items > 0 && !address && item.start() - end <= MAX_ITEM_GAP
+                                   && gap.region(end, item.start()).matches();
+            if (!listed) {
+                if (items >= LISTED_ITEMS) {
+                    out.set(start, end);
+                }
+                start = item.start();
+                items = 0;
+            }
+            if (address) {
+                continue;
+            }
+            items++;
+            end = item.end();
+        }
+        if (items >= LISTED_ITEMS) {
+            out.set(start, end);
+        }
+        return out;
     }
 
     // --- reading ---
@@ -230,7 +295,7 @@ public final class PairScanner {
         if (equals) {
             return equalsPair(p, to, key, w + 1, separator, strong || enclosed);
         }
-        if (text.startsWith(": ", w)) {
+        if (colonAt(w)) {
             return valuePair(p, to, key, w + 2, strong || enclosed);
         }
         if (text.startsWith(" = ", w)) {
@@ -238,9 +303,10 @@ public final class PairScanner {
         }
         if (strong) {
             final Matcher words = WORDS.matcher(guarded).region(p, to);
-            if (words.lookingAt() && words.group(1).indexOf(' ') > 0) {
+            // Words, or a word holding an apostrophe (`Author's: x`): longer than the word read before =.
+            if (words.lookingAt() && words.end() > w) {
                 final String multi = words.group(1);
-                return text.startsWith(": ", words.end())
+                return colonAt(words.end())
                         ? valuePair(p, to, multi, words.end() + 2, true)
                         : read(p, to, multi, Pairs.SPACED_EQUALS, true);
             }
@@ -248,10 +314,16 @@ public final class PairScanner {
         return null;
     }
 
+    // Whether a `key: value`'s colon is at p: a colon then a space or a tab.
+    private boolean colonAt(final int p) {
+        return p + 1 < text.length() && text.charAt(p) == ':' && (text.charAt(p + 1) == ' '
+                                                                  || text.charAt(p + 1) == '\t');
+    }
+
     // A key: value, the value bracketed or not.
     private Pair valuePair(final int p, final int to, final String key, final int value, final boolean strong) {
         int v = value;
-        while (v < to && text.charAt(v) == ' ') {
+        while (v < to && (text.charAt(v) == ' ' || text.charAt(v) == '\t')) {
             v++;
         }
         return read(p, to, key, v < to && text.charAt(v) == '['
@@ -617,7 +689,10 @@ public final class PairScanner {
     /// @param pairs     Its pairs, in order (a quoted value's own pairs after it).
     /// @param covered   The characters the pairs read: keys, separators and values.
     /// @param structure The separators and brackets parting them.
-    public record Scan(String text, List<Pair> pairs, BitSet covered, BitSet structure) {
+    /// @param listed    The characters of each list of two or more `word:value` items (no white space after the
+    ///                  colon) parted by `,` or `;`: read by no pair, so unread even inside a value a pair reads
+    ///                  (`Case is Viewed: ViewedBy:a@b, CaseID:T-1`).
+    public record Scan(String text, List<Pair> pairs, BitSet covered, BitSet structure, BitSet listed) {
 
         /// @return How many of its pairs are strong ([Pair#strong]), its quoted values' own pairs aside.
         public long strongPairs() {
@@ -631,14 +706,16 @@ public final class PairScanner {
         }
 
         /// @param read The characters read (by regexes run over the text, say).
-        /// @return The share of the text's characters that say something that are read.
+        /// @return The share of the text's characters that say something that are read, the `word:value` items
+        /// listed ([#unreadItems()]) never among them.
         public double coverage(final BitSet read) {
+            final BitSet counted = withoutListed(read);
             int said = 0;
             int readSaid = 0;
             for (int i = 0; i < text.length(); i++) {
                 if (says(i)) {
                     said++;
-                    if (read.get(i)) {
+                    if (counted.get(i)) {
                         readSaid++;
                     }
                 }
@@ -655,8 +732,35 @@ public final class PairScanner {
 
         /// @param read The characters read.
         /// @return The text's parts left unread, each trimmed: runs of characters not read, parted by the
-        /// separators and brackets between pairs.
+        /// separators and brackets between pairs; a list of `word:value` items ([#unreadItems()]) among them,
+        /// even where a pair's value holds it.
         public List<String> leftover(final BitSet read) {
+            return parts(withoutListed(read));
+        }
+
+        /// @return Each list of two or more `word:value` items, no white space after the colon, parted by `,` or
+        /// `;` (`ViewedBy:a@b, CaseID:T-1`), as the text writes it: no pair reads such an item (a time or an address
+        /// is written so too), so it is left to the model, said unread. Two URLs or `host:port`s listed are such a
+        /// list too, an IPv6 or MAC address none.
+        public List<String> unreadItems() {
+            final List<String> out = new ArrayList<>();
+            for (int i = listed.nextSetBit(0); i >= 0; i = listed.nextSetBit(listed.nextClearBit(i))) {
+                out.add(text.substring(i, listed.nextClearBit(i)));
+            }
+            return out;
+        }
+
+        // The characters read, those of the items listed taken out.
+        private BitSet withoutListed(final BitSet read) {
+            if (listed.isEmpty()) {
+                return read;
+            }
+            final BitSet out = (BitSet) read.clone();
+            out.andNot(listed);
+            return out;
+        }
+
+        private List<String> parts(final BitSet read) {
             final List<String> out = new ArrayList<>();
             int start = -1;
             for (int i = 0; i <= text.length(); i++) {

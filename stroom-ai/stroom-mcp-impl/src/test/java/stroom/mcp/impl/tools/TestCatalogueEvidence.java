@@ -74,6 +74,24 @@ class TestCatalogueEvidence {
         assertThat(evidence).doesNotContainKey("values_said");
     }
 
+    @Test
+    void aHeldMessageListingWordColonValueItemsIsSaidUnread() {
+        // A case management feed's audit messages (2026-12-09): read as one pair and held as text, the items never
+        // said; now said, with an example.
+        final List<Object> out = new ArrayList<>();
+        for (int n = 0; n < 12; n++) {
+            out.add(record(SECURITY, "Case is Viewed: ViewedBy:u" + n + "@example.com, CaseID:T-" + n
+                                     + ", CaseType:Enquiry, Author's ID:A" + n));
+        }
+        final Map<String, Object> evidence = evidence(ToolJson.dumps(out), Set.of(), null);
+
+        assertThat(JsonValues.strings(evidence.get(CatalogueEvidence.UNREAD_ITEMS))).singleElement()
+                .satisfies(note -> assertThat(note).contains("holds items written word:value, no space after the "
+                                                             + "colon, in 12 of 12 values")
+                        .contains("(e.g. 'ViewedBy:u0@example.com, CaseID:T-0, CaseType:Enquiry, Author's ID:A0')"));
+        assertThat(evidence(logs(4, 40), Set.of(), null)).doesNotContainKey(CatalogueEvidence.UNREAD_ITEMS);
+    }
+
     private static Map<String, Object> evidence(final String text,
                                                 final Set<String> kindFields,
                                                 final String surveyDoc) {

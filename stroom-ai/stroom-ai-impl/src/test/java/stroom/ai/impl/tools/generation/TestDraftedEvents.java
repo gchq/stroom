@@ -146,6 +146,38 @@ class TestDraftedEvents extends XsltRuns {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void keysWithAnApostropheOrLettersNotAsciiComeOutAsTheirFields() {
+        // A key's word may hold an apostrophe inside it and letters not ASCII (decided by the user 2026-12-09): the
+        // XSLT's string literals quote the key, and its one pass reads the value the draft read.
+        final StringBuilder lines = new StringBuilder();
+        for (int n = 0; n < 4; n++) {
+            lines.append("{\"time\": \"2026-11-20T10:0").append(n).append(":00.000Z\", \"msg\": \"ViewedBy: u")
+                    .append(n).append(", CaseID: T-").append(n).append(", Author's ID: A").append(n)
+                    .append(", Nom d'hôte: srv").append(n).append("\"}\n");
+        }
+        final Map<String, Object> mapping = decided(DraftMapping.draft(Map.of("case.jsonl", lines.toString()),
+                "Cases", "Cases", "Prod", null, null, null));
+        mapping.put("unmatched", "skip");
+        final List<Object> common = new ArrayList<>((List<Object>) mapping.get("common"));
+        common.add(Map.of("path", "EventSource/Device/HostName", "value", "host-1"));
+        mapping.put("common", common);
+        final XsltGenerator.Generated result = XsltGenerator.generate(TranslationMapping.fromJson(mapping), SCHEMA,
+                "4.1.0");
+        assertThat(result.problems()).as(String.valueOf(mapping)).isEmpty();
+        final String xml = "<map xmlns=\"http://www.w3.org/2013/XSL/json\"><map><string key=\"time\">"
+                           + "2026-11-20T10:00:00.000Z</string><string key=\"msg\">ViewedBy: u0, CaseID: T-0, "
+                           + "Author's ID: A0, Nom d'hôte: srv0</string></map></map>";
+        final XmlElement events = transform(result.xslt().replace("stroom:format-date(", "string(")
+                .replace(", 'yyyy-MM-dd''T''HH:mm:ss.SSSX')", ")"), xml);
+        assertThat(invalid(events, XSD)).isEmpty();
+        final Map<String, String> values = new LinkedHashMap<>();
+        events.iterElements(EVT, "Data").forEach(d -> values.put(d.get("Name"), d.get("Value")));
+        assertThat(values).containsEntry("Author's ID", "A0").containsEntry("Nom d'hôte", "srv0")
+                .containsEntry("CaseID", "T-0");
+    }
+
+    @Test
     void aSyslogLinesPairsHeldTwoLevelsDownComeOutFromItsMessage() {
         // A probe's records (2026-12-08): JSON whose message holds JSON whose msg is mostly a syslog line with pairs,
         // a quarter plain text. The XSLT reads the pairs from the line's message, as the draft did, not the header's

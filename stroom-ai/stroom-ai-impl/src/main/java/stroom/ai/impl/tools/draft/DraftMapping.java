@@ -46,6 +46,7 @@ import stroom.ai.impl.tools.sample.StroomInput;
 import stroom.ai.impl.tools.sample.SyslogHeaders;
 import stroom.ai.impl.tools.sample.TimePatterns;
 import stroom.ai.impl.tools.sample.ToolJson;
+import stroom.ai.impl.tools.sample.UnreadItems;
 import stroom.ai.impl.tools.sample.XmlFields;
 import stroom.ai.impl.tools.sample.XmlTree;
 import stroom.ai.impl.workspace.SafePattern;
@@ -1116,7 +1117,8 @@ public final class DraftMapping {
                 if (leftover.size() < LEFTOVER_SHOWN && !leftover.contains(part)) {
                     leftover.add(part);
                 }
-                if (PairScanner.Scan.isProse(part)) {
+                // A list of word:value items is said, never read as prose before the pairs (no new extract from it).
+                if (PairScanner.Scan.isProse(part) && !scan.unreadItems().contains(part)) {
                     prose = true;
                     final int at = scan.text().indexOf(part);
                     proseFirst |= first < 0 || (at >= 0 && at < first);
@@ -1151,7 +1153,7 @@ public final class DraftMapping {
     // starting with a pair is the first alternative, its group left empty; any other has a character or more.
     static String proseRegex(final List<String> firstKeys) {
         final String keys = firstKeys.stream().map(Pairs::literal).collect(Collectors.joining("|"));
-        final String pair = "(?:" + keys + ")(?: = |=|: ).*";
+        final String pair = "(?:" + keys + ")(?: = |=|" + Pairs.COLON_MARK + ").*";
         return "^(?:\\s*" + pair + "|(.+?)\\s*(?:[\\s\\[({<,;|&]\\s*" + pair + ")?)$";
     }
 
@@ -2575,6 +2577,14 @@ public final class DraftMapping {
                         : "; the words before its pairs are '" + prose + "'") + ". "
                           + leftoverNote(pairs)
                           + "A key only one record shows is left out: add it the same way if it's wanted.");
+            });
+            // Items written word:value, no space after the colon, listed in a text: read by no pairs entry, said so
+            // (decided by the user 2026-12-09), whether the text's other pairs are read or it is held as text.
+            values.forEach((name, held) -> {
+                if (!skipped.contains(name)) {
+                    UnreadItems.note(name, held).ifPresent(note -> notes.add(note + " Read them through extract if "
+                                                                             + "they're wanted."));
+                }
             });
             if (!paired.isEmpty()) {
                 survey();

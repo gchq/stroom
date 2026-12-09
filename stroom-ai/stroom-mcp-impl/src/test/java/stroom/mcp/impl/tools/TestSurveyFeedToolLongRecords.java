@@ -18,6 +18,7 @@ package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.AiAuditLog;
 import stroom.ai.impl.AiConfig;
+import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.sample.BinaryText;
@@ -199,6 +200,30 @@ class TestSurveyFeedToolLongRecords {
                 .filter(entry -> entry.get("note") != null)
                 .map(entry -> String.valueOf(entry.get("note")))
                 .toList();
+    }
+
+    @Test
+    void aHeldMessageListingWordColonValueItemsIsSaidUnread() {
+        // A case management feed's audit messages (2026-12-09): colon items with no space read by no pairs reading,
+        // said so the model knows, with an example.
+        final StringBuilder text = new StringBuilder();
+        for (int i = 0; i < 6; i++) {
+            final String event = "{\"logger_name\": \"Audit\", \"message\": \"Case is Viewed: ViewedBy:u" + i
+                                 + "@example.com, CaseID:T-" + i + ", CaseType:Enquiry\"}";
+            text.append("{\"time\": \"2026-12-09T10:00:0").append(i).append(".000Z\", \"event\": ")
+                    .append(JsonUtil.writeValueAsString(event)).append("}\n");
+        }
+
+        final Map<String, Object> result = survey(text.toString());
+
+        assertThat(JsonValues.strings(result.get(SurveyFeedTool.UNREAD_ITEMS))).singleElement()
+                .satisfies(note -> assertThat(note).startsWith("'event>message' holds items written word:value")
+                        .contains("ViewedBy:u").contains("no pairs reading reads such an item"));
+    }
+
+    @Test
+    void recordsListingNoWordColonValueItemsSayNothingOfThem() {
+        assertThat(survey(jsonLinesSmall(30))).doesNotContainKey(SurveyFeedTool.UNREAD_ITEMS);
     }
 
     private Map<String, Object> survey(final String text) {

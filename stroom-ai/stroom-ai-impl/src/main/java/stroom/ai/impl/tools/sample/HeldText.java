@@ -87,10 +87,13 @@ public final class HeldText {
     /// Where a key of pairs starts: the text's start, or after white space, a separator (`, ; | &`), a quote or a
     /// bracket. XPath's dialect too.
     public static final String PAIR_START = "[ \\t\\n\\r,;|&'\"\\[\\](){}<>]";
-    /// Where a key of pairs starts ([#PAIR_START]), then the key and its `=`, ` = ` or `: `. XPath's dialect too.
-    public static final String PAIR = "(^|" + PAIR_START + ")[A-Za-z_][A-Za-z0-9_.\\-]*(=| = |: )";
-    /// What a key of pairs is: a word (dotted or dashed), or one to four words (before ` = ` or `: `).
-    public static final String KEY = "[A-Za-z_][A-Za-z0-9_.\\-]*( [A-Za-z][A-Za-z0-9_\\-]*){0,3}";
+    /// Where a key of pairs starts ([#PAIR_START]), then the key and its `=`, ` = `, or a colon and a space or a
+    /// tab. Its letters any language's. XPath's dialect too.
+    public static final String PAIR = "(^|" + PAIR_START + ")[\\p{L}_][\\p{L}0-9_.\\-]*(=| = |:[ \\t])";
+    /// What a key of pairs is: a word (dotted or dashed), or one to four words (before ` = ` or `: `), its letters
+    /// any language's, a word holding an apostrophe only between letters (`Author's ID`). XPath's dialect too.
+    public static final String KEY = "[\\p{L}_][\\p{L}0-9_.\\-]*('\\p{L}[\\p{L}0-9_.\\-]*)*"
+                                     + "( \\p{L}[\\p{L}0-9_\\-]*('\\p{L}[\\p{L}0-9_\\-]*)*){0,3}";
     /// The fewest pairs a key=value text holds.
     public static final int MIN_PAIRS = 2;
     /// An RFC 5424 header: priority and version, time, then `host` (group 1), `app` (group 2), process id and

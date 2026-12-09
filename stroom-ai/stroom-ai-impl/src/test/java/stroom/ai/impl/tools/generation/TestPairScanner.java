@@ -134,6 +134,19 @@ class TestPairScanner {
                         List.of("Saved <e user=\"alice0\" src=\"10.0.0.0\"/>")),
                 Arguments.of("JSON is no pairs", "Session launched {\"user\":\"alice0\",\"src\":\"10.0.0.0\"}",
                         pairs(), List.of("Session launched {\"user\":\"alice0\",\"src\":\"10.0.0.0\"}")),
+                Arguments.of("colon, tabs after it", "Account Name:\t\tSYSTEM\tLogon Type:\t\t3\tAccount Domain:\tNT "
+                                                     + "AUTHORITY",
+                        pairs("Account Name", "SYSTEM", "Logon Type", "3", "Account Domain", "NT AUTHORITY"),
+                        List.of()),
+                Arguments.of("colon, an apostrophe inside a key's word", "ViewedBy: x, CaseID: T-1, CaseType: y, "
+                                                                         + "Author's ID: z",
+                        pairs("ViewedBy", "x", "CaseID", "T-1", "CaseType", "y", "Author's ID", "z"), List.of()),
+                Arguments.of("colon, keys of letters not ASCII", "Nom d'hôte: srv1; Utilisateur: émile; Größe: 12",
+                        pairs("Nom d'hôte", "srv1", "Utilisateur", "émile", "Größe", "12"), List.of()),
+                Arguments.of("equals, a key of letters not ASCII", "usuário=joão ação=login",
+                        pairs("usuário", "joão", "ação", "login"), List.of()),
+                Arguments.of("quoted values keep their quotes' reading", "name='x y' user='bob' it's done",
+                        pairs("name", "x y", "user", "bob"), List.of("it's done")),
                 Arguments.of("empty", "", pairs(), List.of()));
     }
 
@@ -207,6 +220,96 @@ class TestPairScanner {
         assertThat(PairScanner.Scan.isProse("TECHSUPPORT LAUNCH")).isFalse();
         assertThat(PairScanner.Scan.isProse("ns_vpn_csg.c:880")).isFalse();
         assertThat(PairScanner.Scan.isProse("Session launched")).isTrue();
+    }
+
+    @Test
+    void colonItemsWithNoSpaceInAValueAreLeftOverNotRead() {
+        // A case management feed's audit messages (2026-12-09): `k:v` with no space is never read as a pair
+        // (decided by the user: timestamps and the like would be false pairs), but a value holding two or more
+        // such items parted by `,` or `;` is said left over, so the tools tell the model it went unread.
+        final String items = "ViewedBy:test.user@example.com.au, CaseID:T-3366123, CaseType:TestEvent, "
+                             + "Author's ID:ABC123";
+        final PairScanner.Scan scan = PairScanner.scan("Case is Viewed: " + items);
+
+        assertThat(scan.pairs()).extracting(PairScanner.Pair::key).containsExactly("Case is Viewed");
+        assertThat(scan.pairs().getFirst().value()).isEqualTo(items);
+        assertThat(scan.leftover()).containsExactly(items);
+        assertThat(scan.coverage()).isLessThan(0.5);
+    }
+
+    @Test
+    void colonItemsInAValueAfterReadWordsAreLeftOverAlone() {
+        // A `;` ends a colon pair's value, so a list in one is parted by commas.
+        final PairScanner.Scan scan = PairScanner.scan("Note: a:1, b:2 then more words");
+
+        assertThat(scan.pairs()).extracting(PairScanner.Pair::key).containsExactly("Note");
+        assertThat(scan.leftover()).containsExactly("a:1, b:2");
+        assertThat(scan.unreadItems()).containsExactly("a:1, b:2");
+    }
+
+    @Test
+    void colonItemsInATextOfNoPairsAreListedUnread() {
+        final PairScanner.Scan scan = PairScanner.scan("ViewedBy:a@b.example;CaseID:T-1 {x:1,y:2} k:v once");
+
+        assertThat(scan.pairs()).isEmpty();
+        assertThat(scan.unreadItems()).containsExactly("ViewedBy:a@b.example;CaseID:T-1", "x:1,y:2");
+        assertThat(PairScanner.scan("user:alice src:10.0.0.1").unreadItems()).isEmpty();
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("noColonItems")
+    void colonsThatAreNoItemsLeaveAReadValueRead(final String name, final String value) {
+        // Times, addresses, paths and a single `word:x`: never said unread pairs.
+        final PairScanner.Scan scan = PairScanner.scan("Detail: " + value);
+
+        assertThat(scan.pairs()).extracting(PairScanner.Pair::key).containsExactly("Detail");
+        assertThat(scan.leftover()).as(value).isEmpty();
+        assertThat(scan.unreadItems()).as(value).isEmpty();
+    }
+
+    static Stream<Arguments> noColonItems() {
+        return Stream.of(
+                Arguments.of("a time", "12:30:05"),
+                Arguments.of("an ISO time", "2026-12-09T12:30:05Z"),
+                Arguments.of("an IPv6 address", "fe80::1:2"),
+                Arguments.of("two IPv6 addresses", "fe80::1:2, fe80:0:0::3"),
+                Arguments.of("a URL", "https://x.example/a"),
+                Arguments.of("two URLs", "https://x.example/a, http://y.example/b"),
+                Arguments.of("a Windows path", "C:\\Windows\\x"),
+                Arguments.of("two Windows paths", "C:\\Windows\\x, D:\\data"),
+                Arguments.of("a namespaced tag", "ns:tag"),
+                Arguments.of("a date", "Mon Dec 09 12:30:05 2026"),
+                Arguments.of("a MAC address", "00:1a:2b:3c:4d:5e"),
+                Arguments.of("two MAC addresses", "aa:1a:2b:3c:4d:5e, bb:1a:2b:3c:4d:5f"),
+                Arguments.of("a host and port", "host.example:8443"),
+                Arguments.of("items parted by spaces alone", "user:alice src:10.0.0.1"));
+    }
+
+    @Test
+    void aKeyWithAnApostropheAfterWordsIsItsLastWord() {
+        // An apostrophe inside a word starts no key: between words (weak), only the word before the colon is one,
+        // as in the XSLT's one pass.
+        final String text = "Case closed by Author's ID: z";
+        assertThat(PairScanner.scan(text).pairs()).extracting(PairScanner.Pair::key).containsExactly("ID");
+        assertThat(PairMap.read(text, PairMap.MIXED)).containsOnlyKeys("ID");
+    }
+
+    @Test
+    @Timeout(10)
+    void hostileColonItemsAreFoundInLinearTime() {
+        // The ReDoS of 2026-12-08: shapes made to fail at the end, each read within the limit.
+        for (final String text : List.of(
+                "Note: " + "a:1, ".repeat(40_000),
+                "Note: " + "a".repeat(200_000) + ":",
+                "Note: " + "ab cd ef gh, ".repeat(20_000) + "x:",
+                "Note: " + "a:b".repeat(60_000),
+                "Note: " + "Author's ".repeat(30_000) + "ID:1",
+                "Note: " + ", ".repeat(100_000) + "a:1",
+                "Note: " + "a:1,".repeat(30_000) + " b c d e f",
+                "Account Name:" + "\t".repeat(100_000) + "x")) {
+            PairScanner.scan(text).leftover();
+            PairMap.read(text, PairMap.MIXED);
+        }
     }
 
     @Test

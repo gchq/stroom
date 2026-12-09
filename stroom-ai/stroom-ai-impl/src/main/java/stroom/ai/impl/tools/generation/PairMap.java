@@ -62,18 +62,20 @@ public final class PairMap {
     public static final List<String> STYLES;
 
     // A key read before =: a word, dotted or dashed.
-    private static final String WORD = "[A-Za-z_][A-Za-z0-9_.-]*";
+    private static final String WORD = "[\\p{L}_][\\p{L}0-9_.-]*";
     // Where a key of words may start: as PairScanner reads one, at the text's start, after a separator, a quote or
     // a bracket, or after a spaced dash or colon, white space between (a key of words after a word is the word's
-    // own: `user logged in Source IP: x` reads IP).
-    private static final String STRONG_BEFORE = "(?<=^|[,;|&\\t?'\"\\[\\](){}<>]|[,;|&\\t?'\"\\[\\](){}<>][ \\t]{1,20}"
-                                                + "|^[ \\t]{1,20}|[ \\t][-:][ \\t]{1,20})";
-    // A key before `: ` or ` = `: words after a strong start, or a word.
-    private static final String SPACED_KEY = "((?=[A-Za-z])" + STRONG_BEFORE + Pairs.WORDS + "(?=: | = )|" + WORD
-                                             + ")";
+    // own: `user logged in Source IP: x` reads IP). Never just after an apostrophe after a letter, which is inside a
+    // word (`Author's ID: x` after words reads ID, as the scanner does).
+    private static final String STRONG_BEFORE = "(?<=^|^'|[^\\p{L}]'|[,;|&\\t?\"\\[\\](){}<>]"
+                                                + "|[,;|&\\t?'\"\\[\\](){}<>][ \\t]{1,20}|^[ \\t]{1,20}"
+                                                + "|[ \\t][-:][ \\t]{1,20})";
+    // A key before `: ` (or a colon and a tab) or ` = `: words after a strong start, or a word.
+    private static final String SPACED_KEY = "((?=\\p{L})" + STRONG_BEFORE + Pairs.WORDS + "(?=" + Pairs.COLON_MARK
+                                             + "| = )|" + WORD + ")";
     // A dashed part's key: words before `: `, or a word (Group(s)) or two parted by a colon (username:domain).
-    private static final String DASHED_KEY = "(" + Pairs.WORDS + "(?=: )|[A-Za-z][A-Za-z0-9_()]*"
-                                             + "(?::[A-Za-z][A-Za-z0-9_]*)?)";
+    private static final String DASHED_KEY = "(" + Pairs.WORDS + "(?=: )|\\p{L}[\\p{L}0-9_()]*"
+                                             + "(?::\\p{L}[\\p{L}0-9_]*)?)";
     // An unquoted value's end: white space, a separator, a quote, or a closing bracket followed by one of those,
     // another closing bracket or the end.
     private static final String UNQUOTED_END = "(?=[\\s,;\"]|[\\])}>](?:[\\s,;\"\\])}>]|$)|$)";
@@ -96,7 +98,7 @@ public final class PairMap {
     private static final Pattern WORD_KEYS = Pattern.compile(WORD);
     private static final Pattern SPACED_KEYS = Pattern.compile(Pairs.WORDS + "|" + WORD);
     private static final Pattern DASHED_KEYS = Pattern.compile(Pairs.WORDS
-                                                               + "|[A-Za-z][A-Za-z0-9_()]*(?::[A-Za-z][A-Za-z0-9_]*)?");
+                                                               + "|\\p{L}[\\p{L}0-9_()]*(?::\\p{L}[\\p{L}0-9_]*)?");
     // Each style's rest, after its key, and the value regex reading the value from it (with DOTALL).
     private static final Map<String, Rest> RESTS;
     private static final Map<String, Pattern> PATTERNS = new LinkedHashMap<>();
@@ -108,11 +110,12 @@ public final class PairMap {
                 "=\"[^\"\\\\]*+(?:\\\\.[^\"\\\\]*+)*+\"", "=\"(.*)\""));
         rests.put(Pairs.SINGLE_QUOTED, new Rest(Pairs.KEY_START + "(" + WORD + ")",
                 "='[^'\\\\]*+(?:\\\\.[^'\\\\]*+)*+'", "='(.*)'"));
-        rests.put(Pairs.BRACKETED, new Rest(Pairs.KEY_START + SPACED_KEY, ": \\[[^\\[\\]]*+\\]", ": \\[(.*)\\]"));
+        rests.put(Pairs.BRACKETED, new Rest(Pairs.KEY_START + SPACED_KEY, Pairs.COLON_MARK + "\\[[^\\[\\]]*+\\]",
+                Pairs.COLON_MARK + "\\[(.*)\\]"));
         rests.put(Pairs.SPACED_EQUALS, new Rest(Pairs.KEY_START + SPACED_KEY, " = \\s*+\"?" + SPACED_VALUE + "\"?",
                 " = \\s*\"?(.*?)\"?"));
-        rests.put(Pairs.COLON, new Rest(Pairs.KEY_START + SPACED_KEY, ": \\s*+\"?" + SPACED_VALUE + "\"?",
-                ": \\s*\"?(.*?)\"?"));
+        rests.put(Pairs.COLON, new Rest(Pairs.KEY_START + SPACED_KEY, Pairs.COLON_MARK + "\\s*+\"?" + SPACED_VALUE
+                                                                      + "\"?", Pairs.COLON_MARK + "\\s*\"?(.*?)\"?"));
         rests.put(Pairs.EQUALS, new Rest(Pairs.KEY_START + "(" + WORD + ")", "=[^\\s,;\"]*?" + UNQUOTED_END,
                 "=(.*)"));
         rests.put(Pairs.LISTED, new Rest(Pairs.KEY_START + "(" + WORD + ")",
