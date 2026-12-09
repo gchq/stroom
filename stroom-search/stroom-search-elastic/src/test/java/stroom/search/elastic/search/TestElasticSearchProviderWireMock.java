@@ -364,6 +364,55 @@ class TestElasticSearchProviderWireMock {
     }
 
     @Test
+    void testMappingRefusedForWantOfPrivilegeIsLoggedOnce() {
+        // Seen: an ERROR with a stack trace each time the fields of an index were listed, as the cluster's
+        // credentials lacked the privilege to read its mapping.
+        final String index = "refused-" + System.nanoTime();
+        ELASTIC.stubFor(WireMock.get(WireMock.urlPathEqualTo("/" + index + "/_mapping"))
+                .willReturn(ElasticWireMock.elasticResponse(403, """
+                        {
+                          "error" : {
+                            "root_cause" : [
+                              {
+                                "type" : "security_exception",
+                                "reason" : "action [indices:admin/mappings/get] is unauthorized for user [stroom]"
+                              }
+                            ],
+                            "type" : "security_exception",
+                            "reason" : "action [indices:admin/mappings/get] is unauthorized for user [stroom]"
+                          },
+                          "status" : 403
+                        }""")));
+        final ElasticIndexDoc refused = createIndex().copy().indexName(index).build();
+
+        assertThat(elasticSearchProvider.getDataSourceFields(refused)).isEmpty();
+        assertThat(elasticSearchProvider.getDataSourceFields(refused)).isEmpty();
+
+        // Remembered at the first refusal, so logged (as a warning, with no stack trace) only then.
+        assertThat(ElasticSearchProvider.rememberRefusedMapping(CLUSTER_REF, index)).isFalse();
+    }
+
+    @Test
+    void testOtherRequestFailuresAreNotTakenForARefusedMapping() {
+        final String index = "failing-" + System.nanoTime();
+        ELASTIC.stubFor(WireMock.get(WireMock.urlPathEqualTo("/" + index + "/_mapping"))
+                .willReturn(ElasticWireMock.elasticResponse(403, """
+                        {
+                          "error" : {
+                            "type" : "some_exception",
+                            "reason" : "Something went wrong"
+                          },
+                          "status" : 403
+                        }""")));
+
+        assertThat(elasticSearchProvider.getDataSourceFields(createIndex().copy().indexName(index).build()))
+                .isEmpty();
+
+        // Still logged as an error each time, with its stack trace.
+        assertThat(ElasticSearchProvider.rememberRefusedMapping(CLUSTER_REF, index)).isTrue();
+    }
+
+    @Test
     void testMalformedResponse() {
         stubMapping(ElasticWireMock.elasticResponse(200, "{ \"logs-2026.10.20\" : { \"mappings\" : "));
 

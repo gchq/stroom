@@ -55,6 +55,7 @@ import stroom.util.shared.NullSafe;
 import stroom.util.shared.ResultPage;
 
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
+import co.elastic.clients.elasticsearch._types.ElasticsearchException;
 import co.elastic.clients.elasticsearch._types.ExpandWildcard;
 import co.elastic.clients.elasticsearch._types.mapping.BooleanProperty;
 import co.elastic.clients.elasticsearch._types.mapping.DateNanosProperty;
@@ -82,8 +83,10 @@ import tools.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.io.StringWriter;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.NavigableMap;
@@ -98,6 +101,11 @@ public class ElasticSearchProvider implements SearchProvider, ElasticIndexServic
 
     public static final String ENTITY_TYPE = ElasticIndexDoc.TYPE;
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(ElasticSearchProvider.class);
+    // The most cluster and index pairs remembered as refusing their mapping, each logged once.
+    private static final int MAX_REFUSED_MAPPINGS = 1_000;
+    // The cluster and index pairs whose mapping the cluster refused to read for want of privilege.
+    private static final Set<String> REFUSED_MAPPINGS = Collections.newSetFromMap(Collections.synchronizedMap(
+            new BoundedMap<>(MAX_REFUSED_MAPPINGS)));
     private static final String FIELD_PATH_SEPARATOR = ".";
     private static final JsonpMapper JSONP_MAPPER = new Jackson3JsonpMapper();
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
@@ -651,10 +659,54 @@ public class ElasticSearchProvider implements SearchProvider, ElasticIndexServic
                 result = elasticClientCache.contextResult(elasticCluster.getConnection(), elasticClient ->
                         getFlattenedFieldMappings(elasticIndex, elasticClient));
             } catch (final RuntimeException e) {
-                LOGGER.error(e::getMessage, e);
+                if (isPrivilegeRefusal(e)) {
+                    logRefusedMapping(elasticIndex);
+                } else {
+                    LOGGER.error(e::getMessage, e);
+                }
             }
         }
         return result;
+    }
+
+    /// @param e What a request to a cluster threw.
+    /// @return Whether the cluster refused it for want of privilege (a `security_exception`), however it was wrapped.
+    static boolean isPrivilegeRefusal(final Throwable e) {
+        Throwable cause = e;
+        while (cause != null) {
+            if (cause instanceof final ElasticsearchException elasticsearchException
+                && elasticsearchException.error() != null
+                && "security_exception".equals(elasticsearchException.error().type())) {
+                return true;
+            }
+            cause = cause.getCause() == cause
+                    ? null
+                    : cause.getCause();
+        }
+        return false;
+    }
+
+    /// Remembers that a cluster refused to read an index's mapping for want of privilege, so it is logged once.
+    ///
+    /// @param cluster   The Elastic Cluster.
+    /// @param indexName The index name.
+    /// @return True the first time it is remembered (until it is among the eldest of too many).
+    static boolean rememberRefusedMapping(final DocRef cluster, final String indexName) {
+        return REFUSED_MAPPINGS.add(cluster.getUuid() + "/" + indexName);
+    }
+
+    // A refusal to read an index's mapping is the cluster's credentials lacking a privilege, not a fault in Stroom:
+    // logged once per cluster and index, as a warning with no stack trace (seen: an ERROR with a stack trace each
+    // time an index's fields were listed).
+    private static void logRefusedMapping(final ElasticIndexDoc elasticIndex) {
+        final DocRef cluster = elasticIndex.getClusterRef();
+        if (rememberRefusedMapping(cluster, elasticIndex.getIndexName())) {
+            LOGGER.warn("The credentials of Elastic Cluster '{}' lack the privilege to read the mapping of index "
+                        + "'{}' (indices:admin/mappings/get), so its fields can't be listed. Logged once for "
+                        + "this cluster and index.",
+                    NullSafe.nonBlankStringElse(cluster.getName(), cluster.getUuid()),
+                    elasticIndex.getIndexName());
+        }
     }
 
     /**
@@ -840,6 +892,25 @@ public class ElasticSearchProvider implements SearchProvider, ElasticIndexServic
                     .filter(entry -> entry.getValue().containsKey(fieldName))
                     .map(Map.Entry::getKey)
                     .toList();
+        }
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    // A map keeping at most so many entries, the eldest dropped first.
+    private static final class BoundedMap<K, V> extends LinkedHashMap<K, V> {
+
+        private final int max;
+
+        private BoundedMap(final int max) {
+            this.max = max;
+        }
+
+        @Override
+        protected boolean removeEldestEntry(final Map.Entry<K, V> eldest) {
+            return size() > max;
         }
     }
 }
