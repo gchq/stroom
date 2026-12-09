@@ -20,7 +20,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -33,73 +32,9 @@ final class DataRuns {
     private DataRuns() {
     }
 
-    /// The runs to write once each, in the order chosen, by enumerating every run of every list: quadratic in the
-    /// Data a list holds in the runs it keeps, cubic in the memory it takes (the search used up to 2026-12-09; kept to
-    /// check [#choose] against).
-    ///
-    /// @param lists   Each distinct list of Data tokens.
-    /// @param writers The number of rules writing each list.
-    /// @param least   The fewest entries a run holds.
-    /// @return The runs chosen, in order.
-    static List<Choice> chooseByEnumeration(final List<List<String>> lists, final int[] writers, final long least) {
-        final List<Choice> choices = new ArrayList<>();
-        final List<boolean[]> taken = lists.stream().map(tokens -> new boolean[tokens.size()]).toList();
-        while (true) {
-            final Map<List<String>, List<int[]>> places = new LinkedHashMap<>();
-            for (int n = 0; n < lists.size(); n++) {
-                final List<String> tokens = lists.get(n);
-                for (int i = 0; i < tokens.size(); i++) {
-                    for (int j = i + 1; j <= tokens.size(); j++) {
-                        if (taken.get(n)[j - 1]) {
-                            break;
-                        }
-                        if (j - i >= least) {
-                            places.computeIfAbsent(List.copyOf(tokens.subList(i, j)), ignored -> new ArrayList<>())
-                                    .add(new int[]{n, i});
-                        }
-                    }
-                }
-            }
-            // Where a run occurs in distinct places (one list may hold it twice only if they don't overlap).
-            List<String> best = null;
-            List<int[]> bestSpots = null;
-            int bestSaving = 0;
-            for (final Map.Entry<List<String>, List<int[]>> place : places.entrySet()) {
-                final List<String> run = place.getKey();
-                final List<int[]> spots = new ArrayList<>();
-                final Map<Integer, Integer> last = new HashMap<>();
-                for (final int[] found : place.getValue()) {
-                    if (found[1] >= last.getOrDefault(found[0], -1)) {
-                        spots.add(found);
-                        last.put(found[0], found[1] + run.size());
-                    }
-                }
-                final int count = spots.stream().mapToInt(spot -> writers[spot[0]]).sum();
-                final int saving = run.size() * (count - 1);
-                if (count > 1 && (saving > bestSaving || (saving == bestSaving && best != null
-                                                          && run.size() > best.size()))) {
-                    best = run;
-                    bestSpots = spots;
-                    bestSaving = saving;
-                }
-            }
-            if (best == null) {
-                break;
-            }
-            final List<Spot> chosen = new ArrayList<>();
-            for (final int[] spot : bestSpots) {
-                for (int k = spot[1]; k < spot[1] + best.size(); k++) {
-                    taken.get(spot[0])[k] = true;
-                }
-                chosen.add(new Spot(spot[0], spot[1]));
-            }
-            choices.add(new Choice(best.size(), List.copyOf(chosen)));
-        }
-        return choices;
-    }
-
-    /// The runs to write once each, in the order chosen: the same runs, in the same order, as
-    /// [#chooseByEnumeration], found from a suffix array of the lists, in memory linear in the Data they hold.
+    /// The runs to write once each, in the order chosen, found from a suffix array of the lists in memory linear in
+    /// the Data they hold (the same runs, in the same order, as the enumeration of every run of every list it
+    /// replaced, 2026-12-09, which took memory cubic in the Data a list holds).
     ///
     /// @param lists   Each distinct list of Data tokens.
     /// @param writers The number of rules writing each list.

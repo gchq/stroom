@@ -43,7 +43,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
-import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -140,10 +139,6 @@ public final class XsltGenerator {
     private static final Pattern REQUIRED_LEFT_OUT_WARNING = Pattern.compile(
             "^\\[([^\\]]+)\\] required \\[('[^\\]]*')\\](" + Pattern.quote(REQUIRED_LEFT_OUT) + ".*)$",
             Pattern.DOTALL);
-    // Which search chooses the data runs (investigation, 2026-12-09): the suffix array's (the default), the
-    // enumeration's it replaces, or both, compared.
-    static volatile String dataRunSearch = System.getProperty("stroom.ai.dataRunSearch", "suffix");
-    static final AtomicLong DATA_RUN_COMPARISONS = new AtomicLong();
     // The rule the common module's parts are written from: the wrapper's entries alone.
     private static final String COMMON_RULE = "common";
     // The attributes a variable is read in, and a read of one: $ and the name characters after it (as a variable's
@@ -1669,21 +1664,7 @@ public final class XsltGenerator {
             collectData(rooted.root(), rooted.rule().name(), lists, writers, index);
         }
         final int[] counts = writers.stream().mapToInt(List::size).toArray();
-        final List<DataRuns.Choice> choices = switch (dataRunSearch) {
-            case "enumeration" -> DataRuns.chooseByEnumeration(lists, counts, style.dataRunMin());
-            case "compare" -> {
-                final List<DataRuns.Choice> found = DataRuns.choose(lists, counts, style.dataRunMin());
-                final List<DataRuns.Choice> enumerated = DataRuns.chooseByEnumeration(lists, counts,
-                        style.dataRunMin());
-                DATA_RUN_COMPARISONS.incrementAndGet();
-                if (!found.equals(enumerated)) {
-                    throw new IllegalStateException("Data runs differ: " + found + " found, " + enumerated
-                                                    + " enumerated, from " + lists + " written by " + writers);
-                }
-                yield found;
-            }
-            default -> DataRuns.choose(lists, counts, style.dataRunMin());
-        };
+        final List<DataRuns.Choice> choices = DataRuns.choose(lists, counts, style.dataRunMin());
         for (final DataRuns.Choice choice : choices) {
             final DataRuns.Spot first = choice.spots().getFirst();
             final List<String> best = List.copyOf(lists.get(first.list()).subList(first.start(),
