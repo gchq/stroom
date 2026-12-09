@@ -25,8 +25,11 @@ import stroom.explorer.shared.ExplorerNode;
 import stroom.gitrepo.shared.GitRepoDoc;
 import stroom.importexport.api.ExportSummary;
 import stroom.importexport.api.ImportExportSerializer;
+import stroom.importexport.shared.ImportState;
 import stroom.util.io.PathCreator;
 import stroom.util.jersey.HttpClientProviderCache;
+import stroom.util.shared.Message;
+import stroom.util.shared.Severity;
 
 import org.eclipse.jgit.api.Git;
 import org.eclipse.jgit.lib.Constants;
@@ -47,6 +50,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -206,16 +210,76 @@ class TestGitRepoStorageServiceImpl {
     }
 
     /// A push from the UI with nothing to push is reported to the user as an
-    /// error, so is audited as a failed push.
+    /// error, but nothing went wrong, so it's audited as a push with nothing to
+    /// push, not a failure.
     @Test
-    void testPushFromUiWithNoChangesLogsFailure() {
+    void testPushFromUiWithNoChangesLogsNothingToPush() {
         final GitRepoStorageServiceImpl service = createService();
 
         assertThatThrownBy(() -> service.exportDoc(gitRepoDoc, "UI commit", true))
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("No local changes");
 
-        verify(gitRepoEventLog).push(eq(gitRepoDoc), eq(false), isNull(), any(IOException.class));
+        verify(gitRepoEventLog).nothingToPush(gitRepoDoc);
+        verify(gitRepoEventLog, never()).push(any(), anyBoolean(), any(), any());
+    }
+
+    /// A pull logs one success event.
+    ///
+    /// @throws IOException if the pull fails.
+    @Test
+    void testPullLogsSuccess() throws IOException {
+        when(importExportSerializer.read(any(Path.class), any(), any()))
+                .thenReturn(Set.of(new DocRef("Feed", "feed-uuid", "My feed")));
+
+        final List<Message> messages = createService().importDoc(gitRepoDoc, false, true);
+
+        assertThat(messages)
+                .extracting(Message::getMessage)
+                .contains("Imported 'My feed'");
+        verify(gitRepoEventLog).pull(gitRepoDoc, true, null);
+    }
+
+    /// A document that fails to import is reported to the user, and the pull
+    /// is audited as failed, though the import carried on (gh-6200).
+    ///
+    /// @throws IOException if the pull fails.
+    @Test
+    void testPullWithImportErrorLogsFailure() throws IOException {
+        when(importExportSerializer.read(any(Path.class), any(), any()))
+                .thenAnswer(invocation -> {
+                    final List<ImportState> importStates = invocation.getArgument(1);
+                    final ImportState broken = new ImportState(
+                            new DocRef("Feed", "broken-uuid", "Broken feed"), "Broken_feed.Feed.node");
+                    broken.addMessage(Severity.ERROR, "Bad XML");
+                    importStates.add(broken);
+                    importStates.add(new ImportState(
+                            new DocRef("Feed", "good-uuid", "Good feed"), "Good_feed.Feed.node"));
+                    return Set.of();
+                });
+
+        final List<Message> messages = createService().importDoc(gitRepoDoc, false, false);
+
+        assertThat(messages)
+                .filteredOn(message -> message.getSeverity() == Severity.ERROR)
+                .extracting(Message::getMessage)
+                .containsExactly("Failed to import 'Broken feed': Bad XML");
+        final ArgumentCaptor<Exception> exceptionCaptor = ArgumentCaptor.forClass(Exception.class);
+        verify(gitRepoEventLog).pull(eq(gitRepoDoc), eq(false), exceptionCaptor.capture());
+        assertThat(exceptionCaptor.getValue())
+                .hasMessage("Failed to import 'Broken feed': Bad XML");
+    }
+
+    /// A pull from a remote that doesn't exist logs one failure event.
+    @Test
+    void testFailedPullLogsFailure() {
+        final GitRepoDoc missingRemote = createGitRepoDoc(tempDir.resolve("missing.git").toUri().toString());
+        final GitRepoStorageServiceImpl service = createService();
+
+        assertThatThrownBy(() -> service.importDoc(missingRemote, false, true))
+                .isInstanceOf(IOException.class);
+
+        verify(gitRepoEventLog).pull(eq(missingRemote), eq(true), any(IOException.class));
     }
 
     /// A failure after the commit is pushed, here storing its ID, doesn't make

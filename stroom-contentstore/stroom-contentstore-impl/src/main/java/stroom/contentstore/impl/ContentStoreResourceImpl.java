@@ -326,7 +326,8 @@ public class ContentStoreResourceImpl implements ContentStoreResource {
                 // Do the pull
                 final List<Message> pullMessages = gitRepoStorageService.get().importDoc(
                         gitRepoDoc,
-                        isMockEnvironment);
+                        isMockEnvironment,
+                        false);
                 messages.addAll(pullMessages);
 
                 // Tell the user it worked
@@ -474,7 +475,7 @@ public class ContentStoreResourceImpl implements ContentStoreResource {
             gitRepoDoc = contentPack.updateSettingsIn(gitRepoDoc);
 
             // Pull down any new content
-            messages.addAll(this.gitRepoStorageService.get().importDoc(gitRepoDoc, false));
+            messages.addAll(this.gitRepoStorageService.get().importDoc(gitRepoDoc, false, false));
 
             return createOkResponse("Upgraded", contentPack, messages);
 

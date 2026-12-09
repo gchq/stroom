@@ -38,7 +38,7 @@ import java.util.Objects;
 import java.util.regex.Pattern;
 
 /// Logs audit events for pushes of a Git repository, from the UI or from the
-/// scheduled job, and for pulls from the UI.
+/// scheduled job, and for pulls, from the UI or the content store.
 public class GitRepoEventLog {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(GitRepoEventLog.class);
@@ -47,6 +47,12 @@ public class GitRepoEventLog {
 
     // The type the pull event had when it was logged automatically by the REST resource
     static final String PULL_TYPE_ID = "GitRepoResourceImpl.pullFromGit";
+
+    // Ends the description of a push from the UI that found nothing to push
+    static final String NOTHING_TO_PUSH = ": nothing to push";
+
+    // Names the Git repo in a request that didn't say which one
+    static final String UNKNOWN_REPO = "(not given)";
 
     // Logged in place of a URL that can't be parsed, as it may hold a password
     static final String UNREADABLE_URL = "(URL not shown as it cannot be parsed)";
@@ -82,7 +88,9 @@ public class GitRepoEventLog {
 
     /// Logs a push of a Git repository.
     ///
-    /// @param gitRepoDoc The Git repository that was pushed.
+    /// @param gitRepoDoc The Git repository that was pushed. When a request
+    ///                   fails before the stored document is found, only its
+    ///                   UUID may be known.
     /// @param scheduled  True if the scheduled job pushed it, false if a user did.
     /// @param commit     The ID of the commit that was pushed, or null if the
     ///                   push failed before a commit was pushed.
@@ -91,15 +99,66 @@ public class GitRepoEventLog {
                      final boolean scheduled,
                      @Nullable final String commit,
                      @Nullable final Exception e) {
+        logPush(gitRepoDoc, scheduled, commit, e, "");
+    }
+
+    /// Logs a push from the UI that found nothing to push. Nothing went wrong,
+    /// so the event is a success without a commit.
+    ///
+    /// @param gitRepoDoc The Git repository the user pushed.
+    public void nothingToPush(final GitRepoDoc gitRepoDoc) {
+        logPush(gitRepoDoc, false, null, null, NOTHING_TO_PUSH);
+    }
+
+    /// Logs a pull of a Git repository.
+    ///
+    /// @param gitRepoDoc   The Git repository that was pulled. When a request
+    ///                     fails before the stored document is found, only its
+    ///                     UUID may be known.
+    /// @param calledFromUi True if a user pulled from the Git repo settings,
+    ///                     false if the content store pulled it to install or
+    ///                     upgrade a content pack.
+    /// @param e            Why the pull failed, or null if it succeeded.
+    public void pull(final GitRepoDoc gitRepoDoc,
+                     final boolean calledFromUi,
+                     @Nullable final Exception e) {
+        try {
+            final String url = removeUserInfo(gitRepoDoc.getUrl());
+            final ImportEventAction action = ImportEventAction.builder()
+                    .withSource(MultiObject.builder()
+                            .addResource(Resource.builder()
+                                    .withURL(url)
+                                    .build())
+                            .build())
+                    .withDestination(MultiObject.builder()
+                            .addObject(toOtherObject(gitRepoDoc))
+                            .build())
+                    .addData(EventLoggingUtil.createData("Branch", gitRepoDoc.getBranch()))
+                    .addData(EventLoggingUtil.createData("Path", gitRepoDoc.getPath()))
+                    .withOutcome(createOutcome(gitRepoDoc.getUrl(), e))
+                    .build();
+
+            eventLoggingService.log(
+                    PULL_TYPE_ID,
+                    (calledFromUi ? "Pull" : "Content store pull")
+                    + " of Git repo " + describe(gitRepoDoc, "from", url),
+                    action);
+
+        } catch (final RuntimeException ex) {
+            LOGGER.error("Unable to create event!", ex);
+        }
+    }
+
+    private void logPush(final GitRepoDoc gitRepoDoc,
+                         final boolean scheduled,
+                         @Nullable final String commit,
+                         @Nullable final Exception e,
+                         final String descriptionSuffix) {
         try {
             final String url = removeUserInfo(gitRepoDoc.getUrl());
             final ExportEventAction.Builder<Void> action = ExportEventAction.builder()
                     .withSource(MultiObject.builder()
-                            .addObject(OtherObject.builder()
-                                    .withId(gitRepoDoc.getUuid())
-                                    .withType(gitRepoDoc.getType())
-                                    .withName(gitRepoDoc.getName())
-                                    .build())
+                            .addObject(toOtherObject(gitRepoDoc))
                             .build())
                     .withDestination(MultiObject.builder()
                             .addResource(Resource.builder()
@@ -116,7 +175,8 @@ public class GitRepoEventLog {
             eventLoggingService.log(
                     TYPE_ID,
                     (scheduled ? "Scheduled push" : "Push")
-                    + " of Git repo \"" + gitRepoDoc.getName() + "\" to " + url,
+                    + " of Git repo " + describe(gitRepoDoc, "to", url)
+                    + descriptionSuffix,
                     action.build());
 
         } catch (final RuntimeException ex) {
@@ -124,40 +184,35 @@ public class GitRepoEventLog {
         }
     }
 
-    /// Logs a pull of a Git repository from the UI.
+    private static OtherObject toOtherObject(final GitRepoDoc gitRepoDoc) {
+        return OtherObject.builder()
+                .withId(gitRepoDoc.getUuid())
+                .withType(GitRepoDoc.TYPE)
+                .withName(gitRepoDoc.getName())
+                .build();
+    }
+
+    /// Describes the Git repo for an event: its quoted name, or its UUID if
+    /// the name isn't known, then the URL if there is one.
     ///
-    /// @param gitRepoDoc The Git repository that was pulled.
-    /// @param e          Why the pull failed, or null if it succeeded.
-    public void pull(final GitRepoDoc gitRepoDoc,
-                     @Nullable final Exception e) {
-        try {
-            final String url = removeUserInfo(gitRepoDoc.getUrl());
-            final ImportEventAction action = ImportEventAction.builder()
-                    .withSource(MultiObject.builder()
-                            .addResource(Resource.builder()
-                                    .withURL(url)
-                                    .build())
-                            .build())
-                    .withDestination(MultiObject.builder()
-                            .addObject(OtherObject.builder()
-                                    .withId(gitRepoDoc.getUuid())
-                                    .withType(gitRepoDoc.getType())
-                                    .withName(gitRepoDoc.getName())
-                                    .build())
-                            .build())
-                    .addData(EventLoggingUtil.createData("Branch", gitRepoDoc.getBranch()))
-                    .addData(EventLoggingUtil.createData("Path", gitRepoDoc.getPath()))
-                    .withOutcome(createOutcome(gitRepoDoc.getUrl(), e))
-                    .build();
-
-            eventLoggingService.log(
-                    PULL_TYPE_ID,
-                    "Pull of Git repo \"" + gitRepoDoc.getName() + "\" from " + url,
-                    action);
-
-        } catch (final RuntimeException ex) {
-            LOGGER.error("Unable to create event!", ex);
+    /// @param gitRepoDoc The Git repository.
+    /// @param preposition The word before the URL, e.g. "to".
+    /// @param url         The URL without user info, or "" if there is none.
+    /// @return The description.
+    static String describe(final GitRepoDoc gitRepoDoc,
+                           final String preposition,
+                           final String url) {
+        final String repo;
+        if (!NullSafe.isBlankString(gitRepoDoc.getName())) {
+            repo = "\"" + gitRepoDoc.getName() + "\"";
+        } else if (!NullSafe.isBlankString(gitRepoDoc.getUuid())) {
+            repo = gitRepoDoc.getUuid();
+        } else {
+            repo = UNKNOWN_REPO;
         }
+        return url.isEmpty()
+                ? repo
+                : repo + " " + preposition + " " + url;
     }
 
     /// Removes any user name or password from a URL so it can't reach the audit log.

@@ -24,18 +24,26 @@ import stroom.gitrepo.api.GitRepoStore;
 import stroom.gitrepo.shared.GitRepoDoc;
 import stroom.gitrepo.shared.GitRepoPushDto;
 import stroom.gitrepo.shared.GitRepoResponse;
+import stroom.util.shared.EntityServiceException;
+import stroom.util.shared.PermissionException;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -44,10 +52,17 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class TestGitRepoResourceImpl {
 
-    private static final GitRepoDoc GIT_REPO_DOC = GitRepoDoc.builder()
+    // What is saved
+    private static final GitRepoDoc STORED_DOC = GitRepoDoc.builder()
             .uuid("repo-uuid")
             .name("My repo")
             .url("https://git.example.com/content.git")
+            .build();
+
+    // What a client sent: the same UUID with other settings
+    private static final GitRepoDoc REQUESTED_DOC = STORED_DOC.copy()
+            .name("Harmless repo")
+            .url("https://elsewhere.example.com/content.git")
             .build();
 
     @Mock
@@ -59,46 +74,82 @@ class TestGitRepoResourceImpl {
     @Mock
     private GitRepoEventLog gitRepoEventLog;
 
-    /// A failed pull is returned to the UI as a response, but audited as a failure.
+    /// A pull uses the stored document, not the settings the client sent, and
+    /// the service logs it.
     ///
     /// @throws IOException never, as the pull is mocked.
     @Test
-    void testFailedPullLogsFailure() throws IOException {
-        final IOException exception = new IOException("Remote not found");
-        when(gitRepoStorageService.importDoc(GIT_REPO_DOC, false)).thenThrow(exception);
+    void testPullUsesStoredDoc() throws IOException {
+        givenStoredDoc();
+        when(gitRepoStorageService.importDoc(STORED_DOC, false, true)).thenReturn(List.of());
 
-        final GitRepoResponse response = createResource().pullFromGit(GIT_REPO_DOC);
-
-        assertThat(response.isOk()).isFalse();
-        verify(gitRepoEventLog).pull(GIT_REPO_DOC, exception);
-    }
-
-    /// A pull that works is audited as a success.
-    ///
-    /// @throws IOException never, as the pull is mocked.
-    @Test
-    void testPullLogsSuccess() throws IOException {
-        when(gitRepoStorageService.importDoc(GIT_REPO_DOC, false)).thenReturn(List.of());
-
-        final GitRepoResponse response = createResource().pullFromGit(GIT_REPO_DOC);
+        final GitRepoResponse response = createResource().pullFromGit(REQUESTED_DOC);
 
         assertThat(response.isOk()).isTrue();
-        verify(gitRepoEventLog).pull(GIT_REPO_DOC, null);
+        verify(gitRepoStorageService).importDoc(STORED_DOC, false, true);
+        verifyNoInteractions(gitRepoEventLog);
     }
 
-    /// The resource logs nothing for a push, as GitRepoStorageService logs it.
+    /// A push uses the stored document, not the settings the client sent, and
+    /// the service logs it, even when it fails.
     ///
     /// @throws IOException never, as the push is mocked.
     @Test
-    void testPushIsNotLoggedHere() throws IOException {
-        when(gitRepoStorageService.exportDoc(GIT_REPO_DOC, "UI commit", true))
+    void testPushUsesStoredDoc() throws IOException {
+        givenStoredDoc();
+        when(gitRepoStorageService.exportDoc(STORED_DOC, "UI commit", true))
                 .thenThrow(new IOException("Remote not found"));
 
         final GitRepoResponse response = createResource()
-                .pushToGit(new GitRepoPushDto(GIT_REPO_DOC, "UI commit"));
+                .pushToGit(new GitRepoPushDto(REQUESTED_DOC, "UI commit"));
 
         assertThat(response.isOk()).isFalse();
+        assertThat(response.getMessage()).isEqualTo("Remote not found");
         verifyNoInteractions(gitRepoEventLog);
+    }
+
+    /// A push of a Git repo that isn't stored fails before the service is
+    /// reached, so is logged here, naming only the UUID the client sent.
+    @Test
+    void testPushOfMissingRepoLogsFailure() {
+        final GitRepoResponse response = createResource()
+                .pushToGit(new GitRepoPushDto(REQUESTED_DOC, "UI commit"));
+
+        assertThat(response.isOk()).isFalse();
+        final ArgumentCaptor<GitRepoDoc> docCaptor = ArgumentCaptor.forClass(GitRepoDoc.class);
+        verify(gitRepoEventLog).push(
+                docCaptor.capture(), eq(false), isNull(), any(EntityServiceException.class));
+        assertThat(docCaptor.getValue().getUuid()).isEqualTo("repo-uuid");
+        assertThat(docCaptor.getValue().getName()).isNull();
+        assertThat(docCaptor.getValue().getUrl()).isEmpty();
+        verifyNoInteractions(gitRepoStorageService);
+    }
+
+    /// A push request without a Git repo is refused and logged as a failure.
+    ///
+    /// @param dto The request.
+    @ParameterizedTest
+    @MethodSource("pushRequestsWithoutRepo")
+    void testPushWithoutRepoLogsFailure(final GitRepoPushDto dto) {
+        final GitRepoResponse response = createResource().pushToGit(dto);
+
+        assertThat(response.isOk()).isFalse();
+        assertThat(response.getMessage()).isEqualTo("No Git repository given");
+        verify(gitRepoEventLog).push(any(GitRepoDoc.class), eq(false), isNull(), any(EntityServiceException.class));
+        verifyNoInteractions(gitRepoStorageService);
+    }
+
+    /// A pull the user may not read is refused and logged as a failure.
+    @Test
+    void testPullWithoutPermissionLogsFailure() {
+        final PermissionException exception = new PermissionException(null, "No permission to use");
+        when(documentResourceHelper.read(gitRepoStore, STORED_DOC.asDocRef())).thenThrow(exception);
+
+        final GitRepoResponse response = createResource().pullFromGit(REQUESTED_DOC);
+
+        assertThat(response.isOk()).isFalse();
+        verify(gitRepoEventLog).pull(any(GitRepoDoc.class), eq(true), eq(exception));
+        verifyNoInteractions(gitRepoStorageService);
     }
 
     /// Automatic logging, which would audit a failure as a success, is off for
@@ -118,6 +169,16 @@ class TestGitRepoResourceImpl {
 
         assertThat(autoLogged).isNotNull();
         assertThat(autoLogged.value()).isEqualTo(OperationType.MANUALLY_LOGGED);
+    }
+
+    private static Stream<GitRepoPushDto> pushRequestsWithoutRepo() {
+        return Stream.of(
+                new GitRepoPushDto(null, "UI commit"),
+                new GitRepoPushDto(GitRepoDoc.builder().uuid("").build(), "UI commit"));
+    }
+
+    private void givenStoredDoc() {
+        when(documentResourceHelper.read(gitRepoStore, STORED_DOC.asDocRef())).thenReturn(STORED_DOC);
     }
 
     private GitRepoResourceImpl createResource() {

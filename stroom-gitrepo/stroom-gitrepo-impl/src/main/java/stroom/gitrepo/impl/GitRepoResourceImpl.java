@@ -32,12 +32,14 @@ import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.shared.EntityServiceException;
 import stroom.util.shared.Message;
+import stroom.util.shared.NullSafe;
 import stroom.util.shared.http.HttpClientConfig;
 import stroom.util.shared.time.SimpleDuration;
 import stroom.util.shared.time.TimeUnit;
 
 import jakarta.inject.Inject;
 import jakarta.inject.Provider;
+import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -98,59 +100,75 @@ class GitRepoResourceImpl implements GitRepoResource {
 
     /**
      * Called on the server when a REST request is received from the
-     * UI for a Git Push.
+     * UI for a Git Push. Pushes the stored Git repo document, not the
+     * settings in the request, which are only used for its UUID.
      *
      * @param gitRepoPushDto The DTO holding the info.
      * @return a GitRepoResponse with all the messages about
      * whether it worked.
      */
-    // GitRepoStorageService logs the push, as the response hides any failure
-    // from automatic logging
+    // GitRepoStorageService logs the push, and this logs a request that fails
+    // before reaching it, as the response hides any failure from automatic logging
     @AutoLogged(OperationType.MANUALLY_LOGGED)
     @Override
     public GitRepoResponse pushToGit(final GitRepoPushDto gitRepoPushDto) {
-        Objects.requireNonNull(gitRepoPushDto);
+        final GitRepoDoc requestedDoc = NullSafe.get(gitRepoPushDto, GitRepoPushDto::getGitRepoDoc);
+        final GitRepoDoc gitRepoDoc;
+        try {
+            gitRepoDoc = readStoredDoc(requestedDoc);
+        } catch (final RuntimeException e) {
+            gitRepoEventLogProvider.get().push(uuidOnly(requestedDoc), false, null, e);
+            return failureResponse(e);
+        }
+
         GitRepoResponse response;
         try {
-            LOGGER.debug("Pushing to Git repo: '{}'", gitRepoPushDto.getGitRepoDoc().getUrl());
+            LOGGER.debug("Pushing to Git repo: '{}'", gitRepoDoc.getUrl());
             final List<Message> messages = gitRepoStorageServiceProvider.get()
-                    .exportDoc(gitRepoPushDto.getGitRepoDoc(),
+                    .exportDoc(gitRepoDoc,
                             gitRepoPushDto.getCommitMessage(),
                             true);
             response = this.createResponse("Success:", messages);
         } catch (final Exception e) {
             LOGGER.error("Error pushing to Git URL '{}': {}",
-                    gitRepoPushDto.getGitRepoDoc().getUrl(),
+                    gitRepoDoc.getUrl(),
                     e.getMessage(),
                     e);
-            response = new GitRepoResponse(false, e.getMessage());
+            response = failureResponse(e);
         }
         return response;
     }
 
     /**
      * Called on the server when a REST request is received from the
-     * UI for a Git Pull.
+     * UI for a Git Pull. Pulls into the stored Git repo document, not the
+     * settings in the request, which are only used for its UUID.
      *
      * @param gitRepoDoc The doc holding git repo info.
      * @return a GitRepoRespose with all the messages about
      * whether it worked.
      */
-    // Logged here, as the response hides any failure from automatic logging
+    // GitRepoStorageService logs the pull, and this logs a request that fails
+    // before reaching it, as the response hides any failure from automatic logging
     @AutoLogged(OperationType.MANUALLY_LOGGED)
     @Override
     public GitRepoResponse pullFromGit(final GitRepoDoc gitRepoDoc) {
-        Objects.requireNonNull(gitRepoDoc);
+        final GitRepoDoc storedDoc;
+        try {
+            storedDoc = readStoredDoc(gitRepoDoc);
+        } catch (final RuntimeException e) {
+            gitRepoEventLogProvider.get().pull(uuidOnly(gitRepoDoc), true, e);
+            return failureResponse(e);
+        }
+
         GitRepoResponse response;
         try {
-            LOGGER.info("Pulling from Git repo: {}", gitRepoDoc.getUrl());
+            LOGGER.info("Pulling from Git repo: {}", storedDoc.getUrl());
             final List<Message> messages = gitRepoStorageServiceProvider.get()
-                    .importDoc(gitRepoDoc, false);
-            gitRepoEventLogProvider.get().pull(gitRepoDoc, null);
+                    .importDoc(storedDoc, false, true);
             response = this.createResponse("Success: ", messages);
         } catch (final Exception e) {
-            gitRepoEventLogProvider.get().pull(gitRepoDoc, e);
-            response = new GitRepoResponse(false, e.getMessage());
+            response = failureResponse(e);
         }
         return response;
     }
@@ -178,6 +196,45 @@ class GitRepoResourceImpl implements GitRepoResource {
         }
 
         return response;
+    }
+
+    /// Reads the stored Git repo document named by the UUID of the one in a
+    /// request, so a push or pull, and its audit event, use the saved settings
+    /// rather than what the client sent.
+    ///
+    /// @param requestedDoc The document in the request, or null.
+    /// @return The stored document.
+    /// @throws EntityServiceException if the request names no document or it
+    /// doesn't exist.
+    /// @throws stroom.util.shared.PermissionException if the user can't read it.
+    private GitRepoDoc readStoredDoc(@Nullable final GitRepoDoc requestedDoc) {
+        final String uuid = NullSafe.get(requestedDoc, GitRepoDoc::getUuid);
+        if (NullSafe.isBlankString(uuid)) {
+            throw new EntityServiceException("No Git repository given");
+        }
+        final GitRepoDoc storedDoc = documentResourceHelperProvider.get()
+                .read(gitRepoStoreProvider.get(), getDocRef(uuid));
+        if (storedDoc == null) {
+            throw new EntityServiceException("Git repository " + uuid + " not found");
+        }
+        return storedDoc;
+    }
+
+    /// Makes a document holding only the UUID of the one in a request, for the
+    /// audit event of a request that failed before the stored one was read.
+    /// The rest of the request isn't trusted.
+    ///
+    /// @param requestedDoc The document in the request, or null.
+    /// @return A document with only the UUID, which is empty if there was none.
+    private static GitRepoDoc uuidOnly(@Nullable final GitRepoDoc requestedDoc) {
+        return GitRepoDoc.builder()
+                .uuid(NullSafe.getOrElse(requestedDoc, GitRepoDoc::getUuid, ""))
+                .build();
+    }
+
+    private static GitRepoResponse failureResponse(final Exception e) {
+        return new GitRepoResponse(false,
+                Objects.requireNonNullElse(e.getMessage(), e.getClass().getSimpleName()));
     }
 
     private DocRef getDocRef(final String uuid) {

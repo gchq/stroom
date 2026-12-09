@@ -42,6 +42,7 @@ import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
 import stroom.util.shared.Message;
+import stroom.util.shared.NullSafe;
 import stroom.util.shared.Severity;
 
 import jakarta.inject.Inject;
@@ -63,6 +64,7 @@ import org.eclipse.jgit.transport.RemoteRefUpdate;
 import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider;
 import org.eclipse.jgit.treewalk.CanonicalTreeParser;
 import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -80,7 +82,8 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.stream.Collectors;
 
 /**
  * Class to call the ImportExport mechanism to handle the import and export to
@@ -227,12 +230,13 @@ public class GitRepoStorageServiceImpl implements GitRepoStorageService {
                                                 final String commitMessage,
                                                 final boolean calledFromUi)
             throws IOException {
-        // Set once a commit has been pushed, so a later failure isn't audited as a failed push
-        final AtomicReference<String> pushedCommit = new AtomicReference<>();
+        // Set once the push has been audited, e.g. a commit was pushed, so a
+        // later failure isn't audited as a failed push
+        final AtomicBoolean pushLogged = new AtomicBoolean();
         try {
-            return exportDocToGit(gitRepoDoc, commitMessage, calledFromUi, pushedCommit);
+            return exportDocToGit(gitRepoDoc, commitMessage, calledFromUi, pushLogged);
         } catch (final IOException | RuntimeException e) {
-            if (pushedCommit.get() == null) {
+            if (!pushLogged.get()) {
                 gitRepoEventLog.push(gitRepoDoc, !calledFromUi, null, e);
             }
             throw e;
@@ -244,13 +248,13 @@ public class GitRepoStorageServiceImpl implements GitRepoStorageService {
     /// @param gitRepoDoc    The document that we're pushing.
     /// @param commitMessage The Git commit message.
     /// @param calledFromUi  True if called from the UI, false if from a Job.
-    /// @param pushedCommit  Set to the ID of the commit once it has been pushed.
+    /// @param pushLogged    Set once the push has been audited.
     /// @return Messages about the export.
     /// @throws IOException if something goes wrong.
     private List<Message> exportDocToGit(final GitRepoDoc gitRepoDoc,
                                          final String commitMessage,
                                          final boolean calledFromUi,
-                                         final AtomicReference<String> pushedCommit)
+                                         final AtomicBoolean pushLogged)
             throws IOException {
         LOGGER.debug("Exporting document '{}' to Git; UUID is '{}'", gitRepoDoc.getUrl(), gitRepoDoc.getUuid());
         final List<Message> messages = new ArrayList<>();
@@ -272,7 +276,7 @@ public class GitRepoStorageServiceImpl implements GitRepoStorageService {
                     gitRepoNodePath,
                     gitRepoExplorerNode,
                     messages,
-                    pushedCommit);
+                    pushLogged);
         } else {
             if (calledFromUi) {
                 throw new IOException("Git repository URL isn't configured; cannot push");
@@ -294,7 +298,7 @@ public class GitRepoStorageServiceImpl implements GitRepoStorageService {
     /// @param gitRepoNodePath     The path to the GitRepo node, including that node.
     /// @param gitRepoExplorerNode The GitRepo node.
     /// @param messages            Messages for the user are added to this list.
-    /// @param pushedCommit        Set to the ID of the commit once it has been pushed.
+    /// @param pushLogged          Set once the push has been audited.
     /// @throws IOException if the export, commit or push fails.
     private void commitAndPush(final GitRepoDoc gitRepoDoc,
                                final String commitMessage,
@@ -302,7 +306,7 @@ public class GitRepoStorageServiceImpl implements GitRepoStorageService {
                                final List<ExplorerNode> gitRepoNodePath,
                                final ExplorerNode gitRepoExplorerNode,
                                final List<Message> messages,
-                               final AtomicReference<String> pushedCommit)
+                               final AtomicBoolean pushLogged)
             throws IOException {
         // Find the path to the root of the local Git repository
         final Path localDir = pathCreator.toAppPath(config.get().getLocalDir());
@@ -353,7 +357,7 @@ public class GitRepoStorageServiceImpl implements GitRepoStorageService {
                     setGitCreds(gitRepoDoc, pushCommand);
                     checkPushAccepted(pushCommand.call());
                     addMessage(messages, Severity.INFO, "Pushed to Git");
-                    pushedCommit.set(gitCommit.getName());
+                    pushLogged.set(true);
 
                     gitRepoEventLog.push(gitRepoDoc, !calledFromUi, gitCommit.getName(), null);
 
@@ -362,6 +366,9 @@ public class GitRepoStorageServiceImpl implements GitRepoStorageService {
                 } else {
                     // Jobs don't need to know that this didn't do anything
                     if (calledFromUi) {
+                        // Nothing went wrong, so the user's push is audited as a success
+                        gitRepoEventLog.nothingToPush(gitRepoDoc);
+                        pushLogged.set(true);
                         throw new IOException("No local changes; therefore not pushing to Git");
                     } else {
                         LOGGER.debug(() -> LogUtil.message("{}: No local changes; not pushing to Git",
@@ -430,18 +437,44 @@ public class GitRepoStorageServiceImpl implements GitRepoStorageService {
     }
 
     /**
-     * Called when the user presses the Pull from Git button in the UI.
+     * Called when the user presses the Pull from Git button in the UI, or
+     * when the content store installs or upgrades a content pack.
      * Synchronised to avoid multiple threads writing to the same
      * directory structure.
      *
-     * @param gitRepoDoc The document holding the Git repo settings
+     * @param gitRepoDoc        The document holding the Git repo settings
+     * @param isMockEnvironment Whether ExplorerTree is missing, during testing.
+     * @param calledFromUi      True if called from the UI, false if from the content store.
      * @return A list of messages about the import
      * @throws IOException if something goes wrong
      */
     @Override
     public synchronized List<Message> importDoc(
             final GitRepoDoc gitRepoDoc,
-            final boolean isMockEnvironment)
+            final boolean isMockEnvironment,
+            final boolean calledFromUi)
+            throws IOException {
+        final List<Message> messages;
+        try {
+            messages = importDocFromGit(gitRepoDoc, isMockEnvironment);
+        } catch (final IOException | RuntimeException e) {
+            gitRepoEventLog.pull(gitRepoDoc, calledFromUi, e);
+            throw e;
+        }
+        // Documents that failed to import make the pull a failure, though the
+        // others were imported
+        gitRepoEventLog.pull(gitRepoDoc, calledFromUi, toImportException(messages));
+        return messages;
+    }
+
+    /// Does the work of importDoc().
+    ///
+    /// @param gitRepoDoc        The document holding the Git repo settings.
+    /// @param isMockEnvironment Whether ExplorerTree is missing, during testing.
+    /// @return Messages about the import.
+    /// @throws IOException if something goes wrong.
+    private List<Message> importDocFromGit(final GitRepoDoc gitRepoDoc,
+                                           final boolean isMockEnvironment)
             throws IOException {
         final List<Message> messages = new ArrayList<>();
 
@@ -511,6 +544,7 @@ public class GitRepoStorageServiceImpl implements GitRepoStorageService {
                         addMessage(messages, Severity.INFO, "Imported '" + docRef.getName() + "'");
                     }
                 }
+                addImportErrors(importStates, messages);
                 addMessage(messages, Severity.INFO, "Completed Git Pull");
             }
         } else {
@@ -518,6 +552,40 @@ public class GitRepoStorageServiceImpl implements GitRepoStorageService {
         }
 
         return messages;
+    }
+
+    /// Adds a message for each error the import recorded against a document,
+    /// as the import carries on past them.
+    ///
+    /// @param importStates The import's record of each document.
+    /// @param messages     Where to add the messages.
+    void addImportErrors(final List<ImportState> importStates,
+                                final List<Message> messages) {
+        for (final ImportState importState : importStates) {
+            for (final Message message : importState.getMessageList()) {
+                if (message.getSeverity().greaterThanOrEqual(Severity.ERROR)) {
+                    final String name = NullSafe.getOrElse(
+                            importState.getDocRef(), DocRef::getName, importState.getSourcePath());
+                    addMessage(messages, message.getSeverity(),
+                            "Failed to import '" + name + "': " + message.getMessage());
+                }
+            }
+        }
+    }
+
+    /// Makes an exception from the error messages of a pull, to audit the pull
+    /// as failed.
+    ///
+    /// @param messages The messages about the pull.
+    /// @return null if there are no errors, otherwise an exception holding them.
+    static @Nullable IOException toImportException(final List<Message> messages) {
+        final String errors = messages.stream()
+                .filter(message -> message.getSeverity().greaterThanOrEqual(Severity.ERROR))
+                .map(Message::getMessage)
+                .collect(Collectors.joining(", "));
+        return errors.isEmpty()
+                ? null
+                : new IOException(errors);
     }
 
     /// Checks the remote accepted every ref update in a push. JGit doesn't

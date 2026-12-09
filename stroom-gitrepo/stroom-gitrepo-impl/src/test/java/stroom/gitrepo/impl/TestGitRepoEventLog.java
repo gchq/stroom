@@ -118,9 +118,10 @@ class TestGitRepoEventLog {
     /// repo, keeping the type it had when it was logged automatically.
     @Test
     void testSuccessfulPull() {
-        new GitRepoEventLog(eventLoggingService).pull(GIT_REPO_DOC, null);
+        new GitRepoEventLog(eventLoggingService).pull(GIT_REPO_DOC, true, null);
 
-        final ImportEventAction action = capturePullAction();
+        final ImportEventAction action = capturePullAction(
+                "Pull of Git repo \"My repo\" from https://git.example.com/content.git");
 
         assertThat(action.getSource().getObjects())
                 .singleElement()
@@ -138,14 +139,52 @@ class TestGitRepoEventLog {
     /// A failed pull gives a failure event, without credentials in the error.
     @Test
     void testFailedPull() {
-        new GitRepoEventLog(eventLoggingService).pull(GIT_REPO_DOC, new RuntimeException(
+        new GitRepoEventLog(eventLoggingService).pull(GIT_REPO_DOC, true, new RuntimeException(
                 "https://someone:secret@git.example.com/content.git: not authorized"));
 
-        final ImportEventAction action = capturePullAction();
+        final ImportEventAction action = capturePullAction(
+                "Pull of Git repo \"My repo\" from https://git.example.com/content.git");
 
         assertThat(action.getOutcome().isSuccess()).isFalse();
         assertThat(action.getOutcome().getDescription())
                 .isEqualTo("https://git.example.com/content.git: not authorized");
+    }
+
+    /// A pull by the content store says so.
+    @Test
+    void testContentStorePull() {
+        new GitRepoEventLog(eventLoggingService).pull(GIT_REPO_DOC, false, null);
+
+        capturePullAction("Content store pull of Git repo \"My repo\" from https://git.example.com/content.git");
+    }
+
+    /// A push from the UI with nothing to push is a success with no commit.
+    @Test
+    void testNothingToPush() {
+        new GitRepoEventLog(eventLoggingService).nothingToPush(GIT_REPO_DOC);
+
+        final ExportEventAction action = captureAction(
+                "Push of Git repo \"My repo\" to https://git.example.com/content.git: nothing to push");
+
+        assertThat(dataByName(action)).doesNotContainKey("Commit");
+        assertThat(action.getOutcome()).isNull();
+    }
+
+    /// A request that failed before the stored document was read names the
+    /// repo by its UUID, or says none was given.
+    @Test
+    void testPushOfUnknownRepo() {
+        final RuntimeException exception = new RuntimeException("Not found");
+        final GitRepoEventLog gitRepoEventLog = new GitRepoEventLog(eventLoggingService);
+        gitRepoEventLog.push(GitRepoDoc.builder().uuid("some-uuid").build(), false, null, exception);
+        gitRepoEventLog.push(GitRepoDoc.builder().uuid("").build(), false, null, exception);
+
+        verify(eventLoggingService).log(
+                eq(GitRepoEventLog.TYPE_ID), eq("Push of Git repo some-uuid"), any(EventAction.class));
+        verify(eventLoggingService).log(
+                eq(GitRepoEventLog.TYPE_ID),
+                eq("Push of Git repo " + GitRepoEventLog.UNKNOWN_REPO),
+                any(EventAction.class));
     }
 
     /// An error logging the event must not stop the push job.
@@ -249,11 +288,11 @@ class TestGitRepoEventLog {
         return (ExportEventAction) actionCaptor.getValue();
     }
 
-    private ImportEventAction capturePullAction() {
+    private ImportEventAction capturePullAction(final String expectedDescription) {
         final ArgumentCaptor<EventAction> actionCaptor = ArgumentCaptor.forClass(EventAction.class);
         verify(eventLoggingService).log(
                 eq(GitRepoEventLog.PULL_TYPE_ID),
-                eq("Pull of Git repo \"My repo\" from https://git.example.com/content.git"),
+                eq(expectedDescription),
                 actionCaptor.capture());
         assertThat(actionCaptor.getValue()).isInstanceOf(ImportEventAction.class);
         return (ImportEventAction) actionCaptor.getValue();

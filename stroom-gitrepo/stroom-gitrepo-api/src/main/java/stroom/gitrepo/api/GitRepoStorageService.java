@@ -46,16 +46,22 @@ public interface GitRepoStorageService {
         throws IOException;
 
     /**
-     * Called when the user presses the Pull from Git button in the UI.
+     * Called when the user presses the Pull from Git button in the UI, or
+     * when the content store installs or upgrades a content pack.
+     * Logs an audit event for the pull.
      *
      * @param gitRepoDoc The document holding the Git repo settings
      * @param isMockEnvironment Whether we're in a Mock environment during testing
      *                          thus ExplorerTree isn't there.
-     * @return A list of messages about the import
+     * @param calledFromUi True if called from the Git repo settings in the UI,
+     *                     false if called by the content store.
+     * @return A list of messages about the import, including an error for
+     * each document that failed to import.
      * @throws IOException if something goes wrong
      */
     List<Message> importDoc(GitRepoDoc gitRepoDoc,
-                            boolean isMockEnvironment) throws IOException;
+                            boolean isMockEnvironment,
+                            boolean calledFromUi) throws IOException;
 
     /**
      * Checks if any updates are available in the Git Repo.
