@@ -64,10 +64,10 @@ import stroom.util.servlet.HttpServletRequestHolder;
 import stroom.util.shared.PermissionException;
 import stroom.util.shared.UserRef;
 
+import org.jooq.exception.DataAccessException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.jooq.exception.DataAccessException;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.Mockito;
