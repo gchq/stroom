@@ -23,6 +23,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -73,6 +74,30 @@ class TestUnreadItems {
     void recordsAlreadyFlattenedAreSaidByTheirFieldsNames() {
         assertThat(UnreadItems.notes(List.of(Map.of("event.message", PEGA, "n", 1)))).singleElement()
                 .satisfies(note -> assertThat(note).startsWith("'event.message' holds"));
+    }
+
+    @Test
+    void aRecordMayListItemsWhereTwoColonsFollowALetterWithAValueAfter() {
+        assertThat(UnreadItems.mayListItems(PEGA)).isTrue();
+        assertThat(UnreadItems.mayListItems("{\"event\": \"{\\\"message\\\": \\\"ViewedBy:u, CaseID:T\\\"}\"}"))
+                .isTrue();
+        assertThat(UnreadItems.mayListItems("{\"a\":\"b\",\"c\":1}")).isFalse();
+        assertThat(UnreadItems.mayListItems("at 12:30:05, https://x.example/a, C:\\Windows")).isFalse();
+        assertThat(UnreadItems.mayListItems("User: x, Src: y")).isFalse();
+        assertThat(UnreadItems.mayListItems("ViewedBy:u CaseID:T")).isFalse();
+        assertThat(UnreadItems.mayListItems(null)).isFalse();
+    }
+
+    @Test
+    void textsAreTakenAGroupAtATimeUpToTheMost() {
+        assertThat(UnreadItems.takeInTurn(List.of(List.of("a1", "a2", "a3"), List.of("b1"), List.of())))
+                .containsExactly("a1", "b1", "a2", "a3");
+        assertThat(UnreadItems.takeInTurn(List.of())).isEmpty();
+
+        final List<String> big = IntStream.range(0, 700).mapToObj(i -> "a" + i).toList();
+        final List<String> taken = UnreadItems.takeInTurn(List.of(big, List.of("rare")));
+        assertThat(taken).hasSize(UnreadItems.MAX_VALUES).contains("rare");
+        assertThat(taken.subList(0, 2)).containsExactly("a0", "rare");
     }
 
     @Test

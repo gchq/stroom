@@ -222,8 +222,50 @@ class TestSurveyFeedToolLongRecords {
     }
 
     @Test
+    void aRareMessageListingWordColonValueItemsOutsideTheExamplesIsSaidUnread() {
+        // The audit messages are a few among thousands of the same shape (2026-12-09): never among the shape's kept
+        // examples, which once alone were looked at, so nothing was said of them.
+        final Map<String, Object> result = survey(auditFeed(3_000, 1_000));
+
+        assertThat(JsonValues.strings(result.get(SurveyFeedTool.UNREAD_ITEMS))).singleElement()
+                .satisfies(note -> assertThat(note).startsWith("'event>message' holds items written word:value")
+                        .contains("ViewedBy:u"));
+    }
+
+    @Test
+    void aFeedOfManyRecordsListingNoItemsSaysNothingOfThem() {
+        assertThat(survey(auditFeed(3_000, 0))).doesNotContainKey(SurveyFeedTool.UNREAD_ITEMS);
+    }
+
+    @Test
+    void theValuesLookedAtAreCappedWhereEveryRecordListsItems() {
+        // Every record from the 500th lists items: the note looks at no more than UnreadItems' 500 values of a field.
+        final Map<String, Object> result = survey(auditFeed(3_000, 1));
+
+        assertThat(JsonValues.strings(result.get(SurveyFeedTool.UNREAD_ITEMS))).singleElement()
+                .satisfies(note -> assertThat(Integer.parseInt(note.replaceAll(".* of (\\d+) values.*", "$1")))
+                        .isEqualTo(500));
+    }
+
+    @Test
     void recordsListingNoWordColonValueItemsSayNothingOfThem() {
         assertThat(survey(jsonLinesSmall(30))).doesNotContainKey(SurveyFeedTool.UNREAD_ITEMS);
+    }
+
+    // A case management feed's lines: each an `event` holding JSON, its message plain words, but every `every`th
+    // from the 500th (none where 0) an audit message listing word:value items.
+    private static String auditFeed(final int count, final int every) {
+        final StringBuilder text = new StringBuilder();
+        for (int i = 0; i < count; i++) {
+            final String message = every > 0 && i >= 500 && (i - 500) % every == 0
+                    ? "Case is Viewed: ViewedBy:u" + i + "@example.com, CaseID:T-" + i + ", CaseType:Enquiry"
+                    : "Request " + i + " served in " + (i % 97) + " ms";
+            final String event = "{\"logger_name\": \"Audit\", \"message\": " + JsonUtil.writeValueAsString(message)
+                                 + "}";
+            text.append("{\"time\": \"2026-12-09T10:").append(String.format("%02d:%02d", i / 60 % 60, i % 60))
+                    .append(".000Z\", \"event\": ").append(JsonUtil.writeValueAsString(event)).append("}\n");
+        }
+        return text.toString();
     }
 
     private Map<String, Object> survey(final String text) {

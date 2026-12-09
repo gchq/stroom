@@ -163,6 +163,10 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
     private static final int MORE_EXAMPLES = 2;
     private static final int SHAPES_WITH_MORE = 20;
     private static final int MORE_EXAMPLE_CHARS = 300;
+    // The records that may list word:value items each shape keeps for the unread_items note first, and the most all
+    // keep past them together (Shapes#keepListing).
+    private static final int LISTING_EACH = 5;
+    private static final int LISTING_MORE = UnreadItems.MAX_VALUES;
     // Formats of one record a line, read from a window as from the head; not XML, a JSON document, or records of
     // several lines, whose records a window can't be started in.
     // Lines of mixed formats too (seen in testing: a NetScaler stream read to its 10,000th record was never offered
@@ -942,6 +946,7 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
                     : ""));
         }
         final Shapes shapes = new Shapes(new ArrayList<>(known), request.examples());
+        shapes.keepListing(LISTING_EACH, LISTING_MORE);
         // Fields an earlier call found no kind fields (each record's own values): records aren't signed by them.
         shapes.notKinds(state == null
                 ? null
@@ -2567,6 +2572,7 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         }
         known.removeAll(surveyed.dropped());
         final Shapes shapes = new Shapes(new ArrayList<>(known), request.examples());
+        shapes.keepListing(LISTING_EACH, LISTING_MORE);
         shapes.notKinds(state == null
                 ? null
                 : JsonValues.strings(state.get(SurveyDoc.NOT_KINDS)));
@@ -4919,12 +4925,9 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         if (!reading.sentinelWarnings.isEmpty()) {
             result.put("sentinel_warnings", List.copyOf(reading.sentinelWarnings));
         }
-        // A text field listing items written word:value, no space after the colon, in the shapes' examples: read by
-        // no pairs reading, so said (decided by the user 2026-12-09).
-        final List<String> unreadItems = UnreadItems.notesOfTexts(found.stream()
-                .flatMap(shape -> JsonValues.maps(shape.get("examples")).stream())
-                .map(example -> String.valueOf(example.get("text")))
-                .toList());
+        // A text field listing items written word:value, no space after the colon, in the records read: read by no
+        // pairs reading, so said (decided by the user 2026-12-09).
+        final List<String> unreadItems = UnreadItems.notesOfTexts(unreadItemsLookedAt(found, shapes));
         if (!unreadItems.isEmpty()) {
             result.put(UNREAD_ITEMS, unreadItems);
         }
@@ -4939,6 +4942,25 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         result.put("locations", locations(toStep, drop, naming));
         result.put("hint", FeedSampling.hint(saturated, !newShapes.isEmpty(), outcome.known()));
         return result;
+    }
+
+    // The records the unread_items note looks at: each shape's records read that may list word:value items
+    // (Shapes#keepListing), then its examples, taken a shape at a time, the rarest shape first, so the few records of
+    // a rare shape, or rare within its shape (seen 2026-12-09: a case management feed's audit messages, a few in
+    // 5,000 records of one shape, never among its examples), aren't crowded out of the most looked at.
+    private static List<String> unreadItemsLookedAt(final List<Map<String, Object>> found, final Shapes shapes) {
+        final List<Map<String, Object>> rarestFirst = new ArrayList<>(found);
+        rarestFirst.sort(Comparator.comparingLong(SurveyFeedTool::count));
+        final List<List<String>> groups = new ArrayList<>();
+        for (final Map<String, Object> shape : rarestFirst) {
+            final List<String> group = new ArrayList<>(shapes.listing(signature(shape)));
+            JsonValues.maps(shape.get("examples")).stream()
+                    .map(example -> String.valueOf(example.get("text")))
+                    .filter(text -> !group.contains(text))
+                    .forEach(group::add);
+            groups.add(group);
+        }
+        return UnreadItems.takeInTurn(groups);
     }
 
     private static String coverage(final Outcome outcome,

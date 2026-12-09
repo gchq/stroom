@@ -72,6 +72,39 @@ class TestShapes {
     }
 
     @Test
+    void eachShapeKeepsItsFirstRecordsThatMayListItemsThenAnyWhileAllKeepFewerThanTheMore() {
+        // Two shapes (by action): a0 lists items in every record, a1 in its 3rd and 9th only; plain records never.
+        final RecordSplitter.Chunk json = RecordSplitter.split(IntStream.range(0, 40)
+                .mapToObj(i -> "{\"action\": \"a" + (i % 2) + "\", \"message\": \""
+                               + (i % 2 == 0 || i == 5 || i == 17
+                        ? "Case is Viewed: ViewedBy:u" + i + ", CaseID:T-" + i
+                        : "Request " + i + " served, at 12:30:05") + "\"}")
+                .collect(Collectors.joining("\n")));
+        final Shapes shapes = new Shapes();
+        shapes.useKindFields(List.of("action"));
+        shapes.keepListing(2, 3);
+        for (int i = 0; i < 40; i++) {
+            shapes.add(json, i, 1L);
+        }
+
+        // a0: its first 2, then 3 more (the most past the first together); a1: its 2, kept first whatever a0 kept.
+        assertThat(shapes.listing("fields:action,message | action=a0")).hasSize(5)
+                .allSatisfy(text -> assertThat(text).contains("ViewedBy:"));
+        assertThat(shapes.listing("fields:action,message | action=a1")).hasSize(2)
+                .anySatisfy(text -> assertThat(text).contains("ViewedBy:u17"));
+        assertThat(shapes.listing("no such shape")).isEmpty();
+    }
+
+    @Test
+    void noRecordIsKeptAsListingItemsUnlessAsked() {
+        final Shapes shapes = new Shapes();
+        shapes.useKindFields(List.of("action"));
+        shapes.add(RecordSplitter.split("{\"action\": \"a\", \"message\": \"ViewedBy:u, CaseID:T\"}"), 0, 1L);
+
+        assertThat(shapes.listing("fields:action,message | action=a")).isEmpty();
+    }
+
+    @Test
     void aRecordPreparedBeforehandIsSignedAsItWouldBeWhenAdded() {
         final RecordSplitter.Chunk json = RecordSplitter.split(IntStream.range(0, 6)
                 .mapToObj(i -> "{\"action\": \"a" + (i % 3) + "\", \"user\": \"u" + i + "\"}")

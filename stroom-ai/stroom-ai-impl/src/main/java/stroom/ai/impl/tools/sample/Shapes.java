@@ -142,6 +142,12 @@ public final class Shapes {
     private long atStream = -1;
     private int atPart = -1;
     private Map<String, Object> atFields = Map.of();
+    // The records that may list word:value items (UnreadItems#mayListItems) kept by signature, how many each shape
+    // keeps whatever the others keep (0 to keep none), and how many more all shapes keep together, and have kept.
+    private final Map<String, List<String>> listing = new HashMap<>();
+    private int listingEach;
+    private int listingMore;
+    private int listingMoreKept;
 
     /// Shapes with none known, keeping two examples each.
     public Shapes() {
@@ -209,6 +215,24 @@ public final class Shapes {
     /// @param value A record's source type field value (null when it has none); null to keep none.
     public void keepSourceValues(final Function<Map<String, Object>, String> value) {
         this.sourceValue = value;
+    }
+
+    /// Keeps, from now on, the records each shape counts that may list word:value items
+    /// ([UnreadItems#mayListItems]): its first `each`, and past them any while all shapes together have kept fewer
+    /// than `more` past their first. So a shape's rare records are looked at, not only its examples ([#listing]).
+    ///
+    /// @param each The records each shape keeps first.
+    /// @param more The records all shapes keep past their first together.
+    public void keepListing(final int each, final int more) {
+        this.listingEach = each;
+        this.listingMore = more;
+    }
+
+    /// @param signature A shape's signature.
+    /// @return The records it counted that may list word:value items, as [#keepListing] keeps them, in the order
+    /// read.
+    public List<String> listing(final String signature) {
+        return listing.getOrDefault(signature, List.of());
     }
 
     /// Lays each part's fields over its records from now on, as the scope, the observer and the source type values
@@ -631,11 +655,15 @@ public final class Shapes {
     }
 
     // A shape given another signature, merged into a shape that already has it: counts add up, streams, source type
-    // values and locations are joined, and examples are kept up to the most.
+    // values, locations and the records kept that may list items are joined, and examples are kept up to the most.
     @SuppressWarnings("unchecked")
     private void moveShape(final String key, final String name) {
         final Map<String, Object> shape = shapes.remove(key);
         final Map<String, Object> into = shapes.get(name);
+        final List<String> listed = listing.remove(key);
+        if (listed != null) {
+            listing.computeIfAbsent(name, k -> new ArrayList<>()).addAll(listed);
+        }
         if (into == null) {
             final Map<String, Object> moved = new LinkedHashMap<>(shape);
             moved.put("signature", name);
@@ -848,6 +876,7 @@ public final class Shapes {
             kept.add(SampleProfiler.map("text", text, "location",
                     SampleProfiler.map("stream", streamId, "part", part, "record", recordNumber(firstRecord + index))));
         }
+        keepListing(signature, text);
         if (sourceValue != null) {
             final String value = sourceValue.apply(view(chunk, index));
             if (value != null) {
@@ -858,6 +887,20 @@ public final class Shapes {
             observer.added(view(chunk, index), text, chunk.format(), streamId, part, firstRecord + index, observed);
         }
         return isNew;
+    }
+
+    // A record kept as one that may list word:value items, where its shape keeps it (keepListing).
+    private void keepListing(final String signature, final String text) {
+        if (listingEach <= 0 || !UnreadItems.mayListItems(text)) {
+            return;
+        }
+        final List<String> kept = listing.computeIfAbsent(signature, k -> new ArrayList<>());
+        if (kept.size() < listingEach) {
+            kept.add(text);
+        } else if (listingMoreKept < listingMore) {
+            kept.add(text);
+            listingMoreKept++;
+        }
     }
 
     /// What tells an example apart from another of the same record: a JSON record's value, written one way, so the

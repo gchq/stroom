@@ -24,6 +24,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /// The text fields whose values list `word:value` items with no white space after the colon (`ViewedBy:a@b,
 /// CaseID:T-1`), which no pairs reading reads ([PairScanner.Scan#unreadItems]): said, so the model knows they went
@@ -35,10 +37,13 @@ public final class UnreadItems {
     /// The name a record that isn't a JSON object is said by: its text is its one field.
     public static final String RECORD_TEXT = "(the record's text)";
 
-    // The most values of a field looked at.
-    private static final int MAX_VALUES = 500;
+    /// The most values of a field looked at.
+    public static final int MAX_VALUES = 500;
     // The characters of the example shown.
     private static final int EXAMPLE = 120;
+    // A letter, a colon and no white space, slash, backslash, colon or quote after it: how a word:value item starts
+    // its value (`ViewedBy:a`), and never a JSON name (`"a":`), a time (`12:30`) or a URL (`https://`).
+    private static final Pattern ITEM_COLON = Pattern.compile("\\p{L}:[^\\s/\\\\:\"]");
 
     private UnreadItems() {
         // Static only.
@@ -120,6 +125,46 @@ public final class UnreadItems {
                     : Map.of(RECORD_TEXT, text));
         }
         return notes(records, true);
+    }
+
+    /// A record's text that may list word:value items: a comma or semicolon, and two colons each after a letter and
+    /// before a value (`ViewedBy:a, CaseID:b`). Cheap, and wider than [PairScanner.Scan#unreadItems]: it chooses the
+    /// records [#notesOfTexts] looks at, which says whether they do.
+    ///
+    /// @param text A record's text, or null.
+    /// @return True if it may list such items.
+    public static boolean mayListItems(final String text) {
+        if (text == null || !mayList(text)) {
+            return false;
+        }
+        final Matcher matcher = ITEM_COLON.matcher(text);
+        return matcher.find() && matcher.find();
+    }
+
+    /// Records' texts taken a group at a time, so a small group isn't crowded out by a big one: the first of each
+    /// group, then the second of each, and so on, until every group's are taken or [#MAX_VALUES] are.
+    ///
+    /// @param groups Groups of records' texts (each a survey's shape's), the group to come first in each round
+    ///               first.
+    /// @return The texts taken, in the order taken.
+    public static List<String> takeInTurn(final List<List<String>> groups) {
+        final List<String> out = new ArrayList<>();
+        for (int round = 0; out.size() < MAX_VALUES; round++) {
+            boolean any = false;
+            for (final List<String> group : groups) {
+                if (round < group.size()) {
+                    any = true;
+                    out.add(group.get(round));
+                    if (out.size() == MAX_VALUES) {
+                        break;
+                    }
+                }
+            }
+            if (!any) {
+                break;
+            }
+        }
+        return out;
     }
 
     private static void add(final Map<String, List<String>> values, final String name, final Object value) {
