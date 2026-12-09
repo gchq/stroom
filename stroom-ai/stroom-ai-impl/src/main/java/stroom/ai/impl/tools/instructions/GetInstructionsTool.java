@@ -38,6 +38,7 @@ import jakarta.inject.Inject;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 
@@ -56,6 +57,13 @@ public class GetInstructionsTool extends AbstractBuiltInTool {
     static final String FEEDS_ARG = "feeds";
     static final String DOCS_ARG = "docs";
     static final String GUIDE_ARG = "guide";
+    static final String SECTION_ARG = "section";
+    /// A guide longer than this is given as its outline and start unless a section is asked for: whole, the
+    /// largest guides (some 32,000 characters) were saved to the chat's workspace and read back 100 lines at a
+    /// time, some nine reads a guide (seen 2026-12-10 with a local model).
+    static final int WHOLE_GUIDE_CHARS = 12_000;
+    /// The most characters of a large guide's start given with its outline.
+    static final int GUIDE_START_CHARS = 10_000;
     /// The guide name that lists the guides.
     static final String GUIDES = "guides";
 
@@ -93,7 +101,8 @@ public class GetInstructionsTool extends AbstractBuiltInTool {
                              + "user's own request takes precedence, and no instruction lifts an approval. Other "
                              + AgentInstructions.DOC_NAME + " docs are listed by folder so you know they exist. "
                              + "Give guide to read one of the working guides bundled with Stroom instead (how to "
-                             + "write event-logging XSLT, a Data Splitter, reference data, an index, and so on).")
+                             + "write event-logging XSLT, a Data Splitter, reference data, an index, and so on); "
+                             + "a large one is given as its outline, read a section at a time.")
                 .parameters(ObjectSchema.builder()
                         .addProperty(FOLDERS_ARG, stringArraySchema("Folders the work touches, by UUID or Explorer "
                                                                       + "path, e.g. '/Feeds/Events/Acme' (where the "
@@ -115,6 +124,8 @@ public class GetInstructionsTool extends AbstractBuiltInTool {
                         .addStringProperty(GUIDE_ARG, "Optional. A working guide to read instead, by name, e.g. "
                                                       + "'xslt', 'event-logging', 'indexing'; '" + GUIDES
                                                       + "' lists them.")
+                        .addStringProperty(SECTION_ARG, "Optional, with guide: one section of it, by its heading "
+                                                        + "as the outline lists it (with the sections below it).")
                         .build())
                 .build();
     }
@@ -122,8 +133,13 @@ public class GetInstructionsTool extends AbstractBuiltInTool {
     @Override
     public ToolResult execute(final ToolCall request, final ToolCallContext context) {
         final String guide = stringArg(request, GUIDE_ARG);
+        final String section = stringArg(request, SECTION_ARG);
         if (guide != null) {
-            return ToolResult.text(guide(guide));
+            return ToolResult.text(guide(guide, section));
+        }
+        if (section != null) {
+            return ToolResult.text("Error: section is a section of a guide: give guide too, e.g. " + GUIDE_ARG
+                                   + "='mapping' " + SECTION_ARG + "='" + section + "'.");
         }
         final Targets targets = agentInstructions.targets(stringListArg(request, FOLDERS_ARG),
                 stringListArg(request, UUIDS_ARG), stringListArg(request, FEEDS_ARG), docTargets(request));
@@ -170,8 +186,8 @@ public class GetInstructionsTool extends AbstractBuiltInTool {
                 .withStructuredContent(standing.asJson(paths));
     }
 
-    // A guide's text, or the list of them.
-    private String guide(final String name) {
+    // A guide's text, a section of it or its outline, or the list of them.
+    private String guide(final String name, final String section) {
         if (knowledge.isEmpty() || knowledge.get().guideNames().isEmpty()) {
             return "Error: no working guides are bundled with this Stroom.";
         }
@@ -184,8 +200,53 @@ public class GetInstructionsTool extends AbstractBuiltInTool {
             return sb.append("\n\nRead one with ").append(NAME).append(' ').append(GUIDE_ARG)
                     .append("='<name>'.").toString();
         }
-        return guides.guide(name)
-                .orElseGet(() -> "Error: No guide '" + name + "'. Guides: " + String.join(", ", guides.guideNames()));
+        final Optional<String> text = guides.guide(name);
+        if (text.isEmpty()) {
+            return "Error: No guide '" + name + "'. Guides: " + String.join(", ", guides.guideNames());
+        }
+        if (section != null) {
+            return section(name, text.get(), section);
+        }
+        return text.get().length() > WHOLE_GUIDE_CHARS
+                ? outline(name, text.get())
+                : text.get();
+    }
+
+    // A section of a guide, or a refusal listing its headings.
+    private static String section(final String name, final String text, final String section) {
+        final GuideSections sections = GuideSections.of(text);
+        final List<GuideSections.Section> found = sections.find(section);
+        if (found.size() == 1) {
+            return sections.text(found.getFirst());
+        }
+        final List<GuideSections.Section> listed = found.isEmpty()
+                ? sections.sections()
+                : found;
+        return "Error: " + (found.isEmpty()
+                ? "No section '" + section + "' in guide '" + name + "'. Its sections: "
+                : "'" + section + "' is part of several headings of guide '" + name + "': ")
+               + String.join("; ", listed.stream().map(GuideSections.Section::title).toList()) + ".";
+    }
+
+    // A large guide's outline (its headings, with their sections' sizes), and its start where that is short.
+    private static String outline(final String name, final String text) {
+        final GuideSections sections = GuideSections.of(text);
+        final StringBuilder sb = new StringBuilder("Guide '").append(name).append("' is ")
+                .append(String.format(Locale.ROOT, "%,d", text.length()))
+                .append(" characters, so it is read a section at a time: ").append(NAME).append(' ')
+                .append(GUIDE_ARG).append("='").append(name).append("' ").append(SECTION_ARG)
+                .append("='<heading>' gives a heading's section, with the sections below it.\n\nSections "
+                        + "(characters):");
+        for (final GuideSections.Section section : sections.sections()) {
+            sb.append('\n').append("  ".repeat(Math.max(0, section.level() - 2))).append("- ")
+                    .append(section.title())
+                    .append(section.guideTitle()
+                            ? " (its introduction, "
+                            : " (")
+                    .append(String.format(Locale.ROOT, "%,d", section.length())).append(')');
+        }
+        sections.start(GUIDE_START_CHARS).ifPresent(start -> sb.append("\n\nIts start:\n\n").append(start));
+        return sb.toString();
     }
 
     // The documents the work touches, each {type, name, uuid?}; one given alone, not in a list, is taken too.

@@ -2025,7 +2025,7 @@ offered in modes: AGENT, ASK, PLAN
 
 ### Description
 
-Gives the standing instructions (Documentation docs named AGENTS) that apply to some folders, feeds or documents: a doc applies to its folder and below, and one at the top of the tree everywhere. Most general first, with their text. They can say how XSLT is written, how fields are mapped, how things are named, or which folders searches leave out. Call it before proposing code or names for documents in a folder, and follow what it says, the most specific last; the user's own request takes precedence, and no instruction lifts an approval. Other AGENTS docs are listed by folder so you know they exist. Give guide to read one of the working guides bundled with Stroom instead (how to write event-logging XSLT, a Data Splitter, reference data, an index, and so on).
+Gives the standing instructions (Documentation docs named AGENTS) that apply to some folders, feeds or documents: a doc applies to its folder and below, and one at the top of the tree everywhere. Most general first, with their text. They can say how XSLT is written, how fields are mapped, how things are named, or which folders searches leave out. Call it before proposing code or names for documents in a folder, and follow what it says, the most specific last; the user's own request takes precedence, and no instruction lifts an approval. Other AGENTS docs are listed by folder so you know they exist. Give guide to read one of the working guides bundled with Stroom instead (how to write event-logging XSLT, a Data Splitter, reference data, an index, and so on); a large one is given as its outline, read a section at a time.
 
 ### Parameters
 
@@ -2069,6 +2069,10 @@ Gives the standing instructions (Documentation docs named AGENTS) that apply to 
     },
     "guide" : {
       "description" : "Optional. A working guide to read instead, by name, e.g. 'xslt', 'event-logging', 'indexing'; 'guides' lists them.",
+      "type" : "string"
+    },
+    "section" : {
+      "description" : "Optional, with guide: one section of it, by its heading as the outline lists it (with the sections below it).",
       "type" : "string"
     },
     "uuids" : {

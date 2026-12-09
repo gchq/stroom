@@ -32,6 +32,7 @@ import org.mockito.Mockito;
 
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 
@@ -204,6 +205,68 @@ class TestGetInstructionsTool {
                 .startsWith("# Guides\n\n- cef: \n- xslt: Writing XSLT");
         assertThat(run(tool, "{\"guide\":\"nope\"}").text()).isEqualTo("Error: No guide 'nope'. Guides: cef, xslt");
         assertThat(run("{\"guide\":\"xslt\"}").text()).startsWith("Error: no working guides are bundled");
+    }
+
+    @Test
+    void aLargeGuideIsGivenAsItsOutlineAndStartAndReadBySection() {
+        // Whole, a 32,000-character guide was saved to the chat's workspace and read back some nine times.
+        final String rules = "## Rules\n\n" + "A rule. ".repeat(200) + "\n\n";
+        final String times = "## Times\n\n" + "A time. ".repeat(1_000) + "\n\n### Zones\n\nZone text.\n\n";
+        final String data = "## Data\n\n" + "Data. ".repeat(1_000) + "\n";
+        final String mapping = "# Translation mapping\n\nThe introduction.\n\n" + rules + times + data;
+        final GetInstructionsTool tool = new GetInstructionsTool(fixture.agentInstructions(),
+                Optional.of(knowledge(Map.of("mapping", mapping, "small", "# Small\n\n## One\n\nText."))));
+
+        final String outline = run(tool, "{\"guide\":\"mapping\"}").text();
+        assertThat(mapping.length()).isGreaterThan(GetInstructionsTool.WHOLE_GUIDE_CHARS);
+        assertThat(outline)
+                .startsWith("Guide 'mapping' is " + String.format(Locale.ROOT, "%,d", mapping.length())
+                            + " characters, so it is read a section at a time: get_instructions guide='mapping' "
+                            + "section='<heading>'")
+                .contains("- Translation mapping (its introduction, 42)\n- Rules (",
+                        "- Times (", "\n  - Zones (", "- Data (",
+                        "Its start:\n\n# Translation mapping\n\nThe introduction.\n\n## Rules\n\nA rule.")
+                .doesNotContain("A time.");
+        assertThat(outline.length()).isLessThan(4_000);
+
+        assertThat(run(tool, "{\"guide\":\"mapping\", \"section\":\"## times\"}").text())
+                .startsWith("## Times\n\nA time.").contains("### Zones").doesNotContain("## Data");
+        assertThat(run(tool, "{\"guide\":\"mapping\", \"section\":\"Zones\"}").text())
+                .isEqualTo("### Zones\n\nZone text.");
+        assertThat(run(tool, "{\"guide\":\"mapping\", \"section\":\"Translation mapping\"}").text())
+                .isEqualTo("# Translation mapping\n\nThe introduction.");
+        assertThat(run(tool, "{\"guide\":\"mapping\", \"section\":\"Entries\"}").text())
+                .isEqualTo("Error: No section 'Entries' in guide 'mapping'. Its sections: Translation mapping; "
+                           + "Rules; Times; Zones; Data.");
+        assertThat(run(tool, "{\"guide\":\"small\"}").text()).as("a small guide is given whole")
+                .isEqualTo("# Small\n\n## One\n\nText.");
+        assertThat(run(tool, "{\"guide\":\"small\", \"section\":\"one\"}").text()).isEqualTo("## One\n\nText.");
+        assertThat(run(tool, "{\"section\":\"Times\"}").text())
+                .startsWith("Error: section is a section of a guide: give guide too");
+    }
+
+    private static AgentKnowledge knowledge(final Map<String, String> guides) {
+        return new AgentKnowledge() {
+            @Override
+            public List<String> guideNames() {
+                return guides.keySet().stream().sorted().toList();
+            }
+
+            @Override
+            public Optional<String> guide(final String name) {
+                return Optional.ofNullable(guides.get(name));
+            }
+
+            @Override
+            public List<String> conventionNames() {
+                return List.of();
+            }
+
+            @Override
+            public Optional<String> convention(final String name) {
+                return Optional.empty();
+            }
+        };
     }
 
     private ToolResult run(final String arguments) {

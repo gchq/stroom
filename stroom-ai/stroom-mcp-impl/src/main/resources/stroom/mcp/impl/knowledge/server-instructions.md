@@ -1,5 +1,5 @@
 Stroom's tools build Stroom content (feeds, translation and indexing pipelines) from raw data, through tools
-that enforce the rules; stroom://guide/* (or get_instructions guide=) is the reference.
+that enforce the rules; stroom://guide/* (or get_instructions guide=, a large one by section=) is the reference.
 
 Which work: what the user has and wants decides the path, before any tool. A new source's sample: onboarding
 (start_onboarding, below). A feed already holding data: start_build feeds=[it], then its events pipeline (survey_feed).

@@ -884,15 +884,26 @@ request takes precedence, and no instruction lifts an approval.
 
 Given `guide`, it reads one of the working guides bundled with Stroom instead (`AgentKnowledge`, bound by
 `stroom-mcp-impl`, which serves the same guides to MCP clients as `stroom://guide/<name>` resources); `guide='guides'`
-lists them with their titles.
+lists them with their titles. A guide over 12,000 characters (`WHOLE_GUIDE_CHARS`) is given as its outline: its
+headings, nested by level, each with its section's size, then its start (the introduction and the first section, while
+they come to no more than 10,000 characters; else the introduction alone, if it does; else nothing), and how to ask for
+a section. `section=<heading>` gives one section of any guide (`GuideSections`): the heading and what follows it up to
+the next heading of the same or a higher level, so with the sections below it; the guide's title gives its
+introduction only. A heading is matched in any case, with or without its `#`s, else as the one heading holding the
+text given; headings in fenced code are not headings. Seen 2026-12-10 with a local model: whole guides of 31,000 to
+33,000 characters were over the chat's 4,000-character cut, saved to the workspace and read back 100 lines at a time,
+some nine reads a guide. The same over `/mcp` (decided: one behaviour; a client given 32,000 characters it
+needed a section of pays for them all, and the `stroom://guide/<name>` resources still give a guide whole).
 
 * **Arguments**: `folders` (UUIDs or Explorer paths), `uuids` (documents), `feeds` (feed names), `docs` (each
   `{type, name, uuid?}`; one given alone, not in a list, is taken too); the folders of the documents and feeds are
-  used, and `/` always. Or `guide`.
+  used, and `/` always. Or `guide`, with `section`.
 * **Returns**: text, with the JSON as structured content (`AgentInstructions.applicableInstructions`): `doc_name`,
   `instructions` (each `folder`, `uuid`, `applies_to`, `instructions`), `other_instruction_docs`,
   `unreadable_instruction_docs` (only if any) and `hint`. "No AGENTS docs apply there" when none do.
-* **Refuses**: a guide that doesn't exist (listing those that do), or no guides bundled. Names not found or not
+* **Refuses**: a guide that doesn't exist (listing those that do), or no guides bundled; a section that
+  doesn't exist (listing the guide's headings), or text in several headings and none whole (listing those); `section`
+  without `guide`. Names not found or not
   viewable are listed, not refused.
 * **Notes**: one section of an AGENTS doc is applied by the tools themselves, not only handed to the agent:
   `## Ignore` with a `- folders:` line, which `folder_contents`, `find_in_content` and `list_data_sources` leave
