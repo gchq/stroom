@@ -19,8 +19,11 @@ package stroom.mcp.impl.tools;
 import stroom.ai.api.ElasticIndexPresence.Presence;
 import stroom.ai.api.ElasticIndexPresence.State;
 import stroom.ai.impl.AiBuildsConfig;
+import stroom.ai.impl.AiChatRunManager;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolResult;
+import stroom.ai.impl.tools.ToolSession;
+import stroom.ai.impl.tools.UserQuestions;
 import stroom.ai.impl.tools.sample.SurveyDoc;
 import stroom.docref.DocRef;
 import stroom.documentation.shared.DocumentationDoc;
@@ -34,6 +37,7 @@ import stroom.query.api.ExpressionOperator.Op;
 import stroom.query.api.ExpressionTerm;
 import stroom.util.json.JsonUtil;
 
+import io.modelcontextprotocol.spec.McpSchema.ElicitResult;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -47,9 +51,12 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 /// create_processor_filter, its filters and the wrong moves refused: each case was seen in testing, as its comment
 /// says.
@@ -250,7 +257,9 @@ class TestCreateProcessorFilterTool {
 
         final Gated gated = gatedThrough(Map.of());
 
-        assertThat(String.valueOf(details(gated.gates().getFirst()).get("scope"))).startsWith("feed ACME");
+        // Neither the epoch nor the time now said (the form is found again by its text).
+        assertThat(String.valueOf(details(gated.gates().getFirst()).get("scope")))
+                .isEqualTo("feed ACME (Raw Events) streams created until now");
         assertThat(w.created.getLast().getMinMetaCreateTimeMs()).isZero();
         assertThat(details(gated.gates().getFirst()).get("sample")).isEqualTo("the build's survey sample of feed "
                                                                               + "ACME: all the feed's streams");
@@ -380,10 +389,43 @@ class TestCreateProcessorFilterTool {
         assertThat(gated.statuses()).containsExactly("needs_approval");
         assertThat(String.valueOf(gated.gates().getFirst().get("summary"))).contains("process the feed");
         assertThat(String.valueOf(details(gated.gates().getFirst()).get("scope")))
-                .isEqualTo("feed ACME (Raw Events) streams created from 2026-10-10T00:00:00.000Z to "
-                           + "2026-11-08T21:06:40.000Z");
+                .isEqualTo("feed ACME (Raw Events) streams created from 2026-10-10T00:00:00.000Z until now");
         assertThat(w.created.getLast().isEnabled()).isTrue();
         assertThat(gated.result().get("enabled")).isEqualTo(true);
+    }
+
+    @Test
+    void aFeedFormMadeAgainLaterIsTheSameFormSoOneAnswerCompletesTheCall() {
+        // Seen with a local model: ~550 forms in 30 minutes, as the scope said the time now, so each time the call
+        // was made again its form was another, and the user's answer to the last was never found.
+        translationInBuild(true);
+        w.stream(Meta.builder().id(12).feedName("ACME").typeName("Raw Events").status(Status.UNLOCKED)
+                .createMs(ProcessingWorld.FEED_MADE + 100_000_000L).build());
+        final AtomicLong now = new AtomicLong(ProcessingWorld.NOW);
+        final ReplayUser user = new ReplayUser();
+        final String arguments = JsonUtil.writeValueAsString(Map.of("pipeline_uuid", "p1", "feed", "ACME",
+                "created_after", "2026-10-10T00:00:00Z"));
+
+        for (int call = 0; call < 3; call++) {
+            final CreateProcessorFilterTool tool = w.createTool();
+            tool.setClock(now::get);
+            assertThat(catchThrowable(() -> tool.execute(BuildToolCalls.call(CreateProcessorFilterTool.NAME,
+                    arguments), user.context()))).isInstanceOf(AiChatRunManager.WaitingForUserException.class);
+            now.addAndGet(60_000L);
+        }
+        assertThat(user.asked).hasSize(3);
+        assertThat(Set.copyOf(user.asked)).hasSize(1);
+        assertThat(user.asked.getFirst()).contains("from 2026-10-10T00:00:00.000Z until now");
+
+        user.answered = true;
+        final CreateProcessorFilterTool tool = w.createTool();
+        tool.setClock(now::get);
+        final ToolResult done = tool.execute(BuildToolCalls.call(CreateProcessorFilterTool.NAME, arguments),
+                user.context());
+
+        assertThat(done.isError()).as(done.text()).isFalse();
+        assertThat(user.asked).hasSize(4);
+        assertThat(w.created).isNotEmpty();
     }
 
     @Test
@@ -1049,7 +1091,7 @@ class TestCreateProcessorFilterTool {
         assertThat(w.created.getLast().getMinMetaCreateTimeMs())
                 .isEqualTo(Instant.parse("2026-10-01T00:00:00Z").toEpochMilli());
         assertThat(String.valueOf(gated.result().get("scope")))
-                .contains("created from 2026-10-01T00:00:00.000Z to ")
+                .contains("created from 2026-10-01T00:00:00.000Z until now")
                 .doesNotContain("when the feed was created");
     }
 
@@ -1451,6 +1493,35 @@ class TestCreateProcessorFilterTool {
 
     // --------------------------------------------------------------------------------
 
+
+    // A user of the chat: a form's answer is found by its id when the call is made again, as the chat does; until the
+    // user answers, the call waits (each form asked kept as its id and text).
+    static final class ReplayUser implements UserQuestions {
+
+        private final List<String> asked = new ArrayList<>();
+        private boolean answered;
+
+        private ToolCallContext context() {
+            return ToolCallContext.builder(ToolSession.chat(1)).userQuestions(this).build();
+        }
+
+        @Override
+        public boolean canAsk() {
+            return true;
+        }
+
+        @Override
+        public ElicitResult ask(final String toolName,
+                                final String callId,
+                                final String intro,
+                                final Map<String, Object> form) {
+            asked.add(callId + "\n" + intro);
+            if (!answered) {
+                throw new AiChatRunManager.WaitingForUserException("Waiting for the user");
+            }
+            return new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("value", true));
+        }
+    }
 
     // The gates a call went through, and its result.
     record Gated(List<Map<String, Object>> gates, Map<String, Object> result) {

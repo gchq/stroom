@@ -649,7 +649,7 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
         }
         refuseBeforeSurvey(pipeline, feed, given, until, zone);
         final ProcessorFilterWrites.FeedBounds bounds = filterWrites.feedBounds(pipeline, feed, streamType, given,
-                until, zone);
+                until, createdBefore == null, zone);
         // With the source pipeline named (below), its Events are those meant, whatever feed they are in: no feed
         // condition (asked for by the user).
         final List<ExpressionItem> children = new ArrayList<>();

@@ -6709,7 +6709,13 @@ feeds is refused, naming them; one with none is refused as before. The plan's `p
   (decided by the user, 2026-12-02): the streams of the type created from `created_after` to `created_before`
   (both included, as Stroom applies a filter's min and max create times), `created_before` defaulting to the time
   the filter is made and never later, so the filter processes a fixed set and stops; streams arriving later are
-  processed once promoted, by the filters promotion makes (the only open-ended ones). The form's `window` detail,
+  processed once promoted, by the filters promotion makes (the only open-ended ones). Without `created_before` the
+  scope says `until now`, never the time (2026-12-09; seen with a local model: ~550 forms in 30 minutes, as the time
+  in the form's text made each call's form another, so the user's answer, found by the form's digest, never was),
+  and a window from the feed's first stream (the build's sample of all its streams) says no start. The form's
+  details are the pipeline, where the output goes (`events go to`, `indexes into`, `sends`), then the scope, sample
+  and window, with `priority` and `max tasks` only when not the defaults (2026-12-09; seen: a form too long for its
+  client cut its last detail, the destination). The form's `window` detail,
   the reply's `window` and its hint say so ("Only the streams created in this window are processed; streams
   arriving later are not processed until the build is promoted"). At most 2 tasks at a time
   (`ProcessorFilterWrites.MAX_FEED_FILTER_TASKS`). `stream_type` defaults to the feed's own type. An indexing

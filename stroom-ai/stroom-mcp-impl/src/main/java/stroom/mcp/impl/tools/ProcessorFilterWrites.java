@@ -389,13 +389,23 @@ class ProcessorFilterWrites {
                           final String streamType,
                           final long minMs,
                           final long maxMs,
+                          final boolean untilNow,
                           final ToolTimeZone zone) {
         if (maxMs < minMs) {
             throw new ToolRefusal("created_before (" + zone.dateTime(maxMs) + ") is before created_after ("
                                   + zone.dateTime(minMs) + "): a feed scope is the window of streams created from "
                                   + "created_after to created_before (now, when left out).");
         }
-        final String said = "from " + zone.dateTime(minMs) + " to " + zone.dateTime(maxMs);
+        // Said without the time now, as a form's text is how its answer is found when the call is made again (seen:
+        // the time in it changed on each call, so the answer was never found and the form asked again, hundreds of
+        // times); nor the epoch, for a window from the feed's first stream.
+        final String said = (minMs <= 0
+                ? ""
+                : "from " + zone.dateTime(minMs) + " ") + (untilNow
+                ? "until now"
+                : (minMs <= 0
+                        ? "until "
+                        : "to ") + zone.dateTime(maxMs));
         final ExpressionOperator inWindow = ExpressionOperator.builder().op(Op.AND)
                 .addTextTerm(MetaFields.FEED, Condition.EQUALS, feed)
                 .addTextTerm(MetaFields.TYPE, Condition.EQUALS, streamType)
