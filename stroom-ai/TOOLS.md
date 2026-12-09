@@ -6743,8 +6743,9 @@ given stream must be an Events stream it produced, superseded Events are refused
 IS_DOC_REF <source>` (a feed-wide one then has no feed condition).
 
 Then how it runs (`ProcessingApprovals.reprocessRuns`): an events, records, indexing or discovery pipeline runs on the
-user's approval: the form shows the scope, priority, max tasks, where Events go, what a Kafka pipeline sends (stepping
-sends nothing; processing does), and the index template; once approved the filter is created **enabled** (asked for by
+user's approval: the form shows where Events go, what a Kafka pipeline sends (stepping sends nothing; processing
+does), the scope, priority and max tasks when not the defaults, and the index template (reprocess_streams' form: the
+test index first, no task limit); once approved the filter is created **enabled** (asked for by
 the user: filters left disabled had to be enabled by hand between steps). Any other pipeline (CEF output, reference
 data) gets a **disabled** filter and no form: enabling it in Stroom is the user's approval, and the reply says where,
 what it will do and what comes first (`before_enabling`, with buttons). A new processor is enabled with it, as a
