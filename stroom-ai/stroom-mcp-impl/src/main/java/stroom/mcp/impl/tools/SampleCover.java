@@ -194,7 +194,48 @@ final class SampleCover {
                     .add(location.get(2)));
         }
         return new Read(List.copyOf(streams), held, shapes.size(), fromExamples, unread, examples,
-                List.copyOf(exampleShapes), List.copyOf(leftOut), budget, full, 0, List.of());
+                List.copyOf(exampleShapes), List.copyOf(leftOut), budget, full, 0, List.of(), 0);
+    }
+
+    /// The survey's examples of shapes the streams read hold, but whose kind values are far commoner in the survey
+    /// than in what was read ([SurveyKindCounts], decided by the user 2026-12-09): up to [#EXAMPLES_A_SHAPE] of
+    /// each, as for a shape the streams don't hold, those already read left out; to be read in the order
+    /// [Read#examplesInOrder()] gives.
+    ///
+    /// @param states      The build's survey states (one a feed).
+    /// @param keys        The shapes, by their keys ([#key]).
+    /// @param readAlready Whether a location (stream, part, record) was read already.
+    /// @return Only the shapes' examples to read: no streams.
+    static Read commoner(final List<Map<String, Object>> states,
+                         final Set<String> keys,
+                         final Predicate<List<Long>> readAlready) {
+        final Map<String, List<List<Long>>> locations = shapeLocations(states);
+        final Map<String, Integer> counts = shapeCounts(states);
+        final Map<Long, Map<Integer, Set<Long>>> examples = new TreeMap<>();
+        final List<ExampleShape> exampleShapes = new ArrayList<>();
+        for (final String key : keys) {
+            final List<List<Long>> found = locations.getOrDefault(key, List.of()).stream()
+                    .filter(location -> !readAlready.test(location))
+                    .limit(EXAMPLES_A_SHAPE)
+                    .toList();
+            if (found.isEmpty()) {
+                continue;
+            }
+            exampleShapes.add(new ExampleShape(key, counts.getOrDefault(key, 0), found));
+            found.forEach(location -> examples.computeIfAbsent(location.get(0), stream -> new TreeMap<>())
+                    .computeIfAbsent(location.get(1).intValue(), part -> new TreeSet<>())
+                    .add(location.get(2)));
+        }
+        return new Read(List.of(), 0, 0, 0, 0, examples, List.copyOf(exampleShapes), List.of(), null, false, 0,
+                List.of(), 0);
+    }
+
+    /// @param index     A survey state's index among the build's.
+    /// @param state     The survey state.
+    /// @param signature A shape's signature in it.
+    /// @return The shape's key, as the cover keys it (`<state index>\n<feed>\n<signature>`).
+    static String key(final int index, final Map<String, Object> state, final String signature) {
+        return index + "\n" + state.get("feed") + "\n" + signature;
     }
 
     // Each shape's count of records in the survey, by the shape as [#shapeStreams] keys it.
@@ -335,6 +376,8 @@ final class SampleCover {
     /// @param full         True if the budget held no more streams.
     /// @param examplesCut  How many of the examples' records were left out, past the budget.
     /// @param noExample    The shapes (their keys) left with no example read, every one of theirs past the budget.
+    /// @param commoner     How many shapes the streams hold were read from their examples too, their kind values
+    ///                     far commoner in the survey ([#commoner]).
     record Read(List<Long> streams,
                 int held,
                 int shapes,
@@ -346,7 +389,8 @@ final class SampleCover {
                 Long budget,
                 boolean full,
                 int examplesCut,
-                List<String> noExample) {
+                List<String> noExample,
+                int commoner) {
 
         /// @param budget The budget, in characters, or null without one.
         /// @param full   True if the budget held no more streams.
@@ -354,7 +398,7 @@ final class SampleCover {
         /// differs.
         Read withBudget(final Long budget, final boolean full) {
             return new Read(streams, held, shapes, fromExamples, unread, examples, exampleShapes, leftOut, budget,
-                    full, examplesCut, noExample);
+                    full, examplesCut, noExample, commoner);
         }
 
         /// @param cut The examples' records left out, past the budget (stream, part, record).
@@ -367,7 +411,14 @@ final class SampleCover {
                     .map(ExampleShape::key)
                     .toList();
             return new Read(streams, held, shapes, fromExamples, unread, examples, exampleShapes, leftOut, budget,
-                    full, cutAt.size(), none);
+                    full, cutAt.size(), none, commoner);
+        }
+
+        /// @param shapes How many shapes the streams hold were read from their examples too ([SampleCover#commoner]).
+        /// @return This, saying so.
+        Read withCommoner(final int shapes) {
+            return new Read(streams, held, this.shapes, fromExamples, unread, examples, exampleShapes, leftOut,
+                    budget, full, examplesCut, noExample, shapes);
         }
 
         /// The examples' records in the order they are read within the budget (decided by the user 2026-12-07):
@@ -406,6 +457,11 @@ final class SampleCover {
             if (fromExamples > 0) {
                 said.put("shapes_from_examples", fromExamples);
                 text.append("; ").append(fromExamples).append(" rarer kind(s) read from their survey examples only");
+            }
+            if (commoner > 0) {
+                said.put("shapes_commoner_in_survey", commoner);
+                text.append("; ").append(commoner).append(" kind(s) far commoner in the survey than in what was "
+                                                          + "read also read from their survey examples");
             }
             if (examplesCut > 0) {
                 said.put("examples_cut", examplesCut);

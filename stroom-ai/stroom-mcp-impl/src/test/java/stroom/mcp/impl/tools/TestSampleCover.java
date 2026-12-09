@@ -340,6 +340,44 @@ class TestSampleCover {
     }
 
     @Test
+    void aHeldShapeCommonerInTheSurveyIsReadFromItsExamplesNotYetRead() {
+        // Decided by the user (2026-12-09): a logger with a record or two where the catalogue read and dozens past
+        // it; its survey examples are read too, up to three, rarest shape first, those read already left out.
+        final Map<String, Object> rare = counted(40, List.of(1L));
+        rare.put("examples", List.of(example(1L, 1), example(1L, 300), example(1L, 7_000), example(1L, 9_000),
+                example(1L, 9_500)));
+        final Map<String, Object> common = counted(900, List.of(1L));
+        common.put("examples", List.of(example(1L, 8_000)));
+        final Map<String, Object> state = state("F", Map.of("rare", rare, "common", common, "other", counted(5,
+                List.of(1L))));
+        final String rareKey = SampleCover.key(0, state, "rare");
+        final String commonKey = SampleCover.key(0, state, "common");
+
+        final SampleCover.Read read = SampleCover.commoner(List.of(state), Set.of(commonKey, rareKey),
+                location -> location.get(2) < 5_000);
+
+        assertThat(read.streams()).isEmpty();
+        assertThat(read.exampleShapes()).extracting(SampleCover.ExampleShape::key)
+                .containsExactlyInAnyOrder(rareKey, commonKey);
+        assertThat(read.examples()).isEqualTo(Map.of(1L, Map.of(0, Set.of(7_000L, 9_000L, 9_500L, 8_000L))));
+        assertThat(read.examplesInOrder()).containsExactly(List.of(1L, 0L, 7_000L), List.of(1L, 0L, 8_000L),
+                List.of(1L, 0L, 9_000L), List.of(1L, 0L, 9_500L));
+        assertThat(read.withCommoner(2).said()).isNull();
+    }
+
+    @Test
+    void theKindsCommonerInTheSurveyReadFromTheirExamplesAreSaid() {
+        final Map<String, Object> state = state("F", Map.of("a", shape(List.of(1L), List.of())));
+
+        final SampleCover.Read read = SampleCover.within(List.of(state), null, null).withCommoner(1);
+
+        assertThat(read.said()).containsEntry("shapes_commoner_in_survey", 1)
+                .containsEntry("said", "1 stream(s) read for every one of the 1 kinds of event the survey found; 1 "
+                                       + "kind(s) far commoner in the survey than in what was read also read from "
+                                       + "their survey examples");
+    }
+
+    @Test
     void streamsGivenWithoutASurveyAreReadAsGivenWithinTheBudget() {
         final SampleCover.Read read = SampleCover.within(List.of(), List.of(3L, 4L, 5L), costs(Map.of(), 10, 20));
 
@@ -407,6 +445,10 @@ class TestSampleCover {
         final Map<String, Object> shape = shape(located, List.of());
         shape.put("count", count);
         return shape;
+    }
+
+    private static Map<String, Object> example(final long stream, final long record) {
+        return Map.of("text", "x" + record, "location", Map.of("stream", stream, "part", 0, "record", record));
     }
 
     // A shape with a location in each of the streams, and an example in each of the others.

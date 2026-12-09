@@ -1076,9 +1076,9 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                 ? List.of()
                 : builds.surveyStatesInBuild(calling.build());
         result.put("evidence", CatalogueEvidence.of(read.evidenceRecords(), asIs, seed,
-                calling.catalogue().scope().sourceTypeField(), kindFields(states), states.isEmpty()
+                calling.catalogue().scope().sourceTypeField(), SurveyKindCounts.of(states).fields(), states.isEmpty()
                         ? null
-                        : SurveyDoc.docName(ToolText.str(states.getFirst().get("feed")))));
+                        : SurveyDoc.docName(ToolText.str(states.getFirst().get("feed"))), read.commoner()));
         if (!calling.catalogue().eventTypes().isEmpty()) {
             final CatalogueCheckResult check = check(calling, calling.catalogue(), read);
             // Documented event types the sample has no record of, put to the user first (decided by the user,
@@ -1154,18 +1154,6 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                 ? " The feed's other source type groups (other_groups, placed_before): adopt their event type where "
                   + "it is the same event, and place a field where they placed it, unless it means otherwise here."
                 : "";
-    }
-
-    // The fields the build's surveys found telling the kinds of event apart (none for one kind, or for an aggregated
-    // feed's, told apart within each source type).
-    private static Set<String> kindFields(final List<Map<String, Object>> states) {
-        final Set<String> out = new LinkedHashSet<>();
-        for (final Map<String, Object> state : states) {
-            JsonValues.strings(JsonValues.mapOrEmpty(state.get(SurveyDoc.KIND_FIELDS)).get("fields")).stream()
-                    .filter(field -> !KindFields.ONE_KIND.equals(field))
-                    .forEach(out::add);
-        }
-        return out;
     }
 
     // The seed: the draft's own rules as event types. Within a source type group the draft may tell its records

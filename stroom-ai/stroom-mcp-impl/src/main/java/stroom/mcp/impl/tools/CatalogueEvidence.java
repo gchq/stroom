@@ -37,7 +37,9 @@ import java.util.Set;
 /// * **Fields that would tell records apart** ([KindFields]' value checks, with their exclusions: hosts, nodes,
 ///   severities, shippers, times), each with its values and their counts, the commonest first, then the rarest
 ///   (decided by the user, 2026-12-04: a rare logger's records were cut from the top ten and never proposed); never
-///   the build's source type field, whose value is one source type's in every record of it.
+///   the build's source type field, whose value is one source type's in every record of it. A kind field's values
+///   far commoner in the survey than here ([SurveyKindCounts]) are always shown, each with the survey's count
+///   (`survey_counts`), and a record of each is among the examples (decided by the user, 2026-12-09).
 /// * **Record shapes**: the distinct sets of fields present together, with counts (the check's shapes, over a
 ///   catalogue with no event types).
 /// * **Example records**: per shape, those that differ most; rare records (a telling field's value seen once or
@@ -80,7 +82,7 @@ final class CatalogueEvidence {
                                   final CatalogueCheckResult asIs,
                                   final List<EventType> seed,
                                   final String sourceTypeField) {
-        return of(records, asIs, seed, sourceTypeField, Set.of(), null);
+        return of(records, asIs, seed, sourceTypeField, Set.of(), null, SurveyKindCounts.Commoner.NONE);
     }
 
     /// As [#of(List, CatalogueCheckResult, List, String)], the survey's kind fields given up to
@@ -92,39 +94,64 @@ final class CatalogueEvidence {
     /// @param sourceTypeField The build's source type field, or null.
     /// @param kindFields      The fields the survey found telling the kinds of event apart.
     /// @param surveyDoc       The survey document's name, pointed to for the values not shown, or null.
-    /// @return The evidence: `fields`, `shapes`, `examples`, `seed`, `values_said` where values were left out, and
-    /// `unread_items` where a text field lists items no pairs reading reads.
+    /// @param commoner        The kind fields' values far commoner in the survey than in these records.
+    /// @return The evidence: `fields`, `shapes`, `examples`, `seed`, `values_said` where values were left out,
+    /// `unread_items` where a text field lists items no pairs reading reads, and `commoner_in_survey` where values
+    /// are far commoner in the survey.
     @SuppressWarnings("unchecked")
     static Map<String, Object> of(final List<Map<String, Object>> records,
                                   final CatalogueCheckResult asIs,
                                   final List<EventType> seed,
                                   final String sourceTypeField,
                                   final Set<String> kindFields,
-                                  final String surveyDoc) {
+                                  final String surveyDoc,
+                                  final SurveyKindCounts.Commoner commoner) {
         final List<Map<String, Object>> telling = withoutSourceType(records, sourceTypeField);
         final List<KindFields.Candidate> candidates = KindFields.candidates(telling).candidates();
         final List<Map<String, Object>> fields = new ArrayList<>();
         final Set<Integer> rare = new LinkedHashSet<>();
+        final Set<Integer> commonerThere = new LinkedHashSet<>();
+        final Set<String> commonerFields = new LinkedHashSet<>(commoner.values().keySet());
         boolean leftOut = false;
         for (final KindFields.Candidate candidate : candidates) {
             final Map<String, Integer> counts = counts(telling, candidate.field());
             final Map<String, Object> field = new LinkedHashMap<>();
             field.put("field", candidate.field());
             field.put("records", candidate.records());
-            final Map<String, Integer> shown = shown(counts, kindFields.contains(candidate.field())
+            final Map<String, Long> surveyed = commoner.values().getOrDefault(candidate.field(), Map.of());
+            commonerFields.remove(candidate.field());
+            final Map<String, Integer> shown = withCommoner(shown(counts, kindFields.contains(candidate.field())
                     ? KIND_VALUES_SHOWN
-                    : VALUES_SHOWN + RARE_VALUES_SHOWN);
+                    : VALUES_SHOWN + RARE_VALUES_SHOWN), counts, surveyed);
             field.put("values", shown);
+            if (!surveyed.isEmpty()) {
+                field.put("survey_counts", surveyed);
+            }
             if (counts.size() > shown.size()) {
                 field.put("more_values", counts.size() - shown.size());
                 leftOut = true;
             }
             fields.add(field);
+            surveyed.keySet().forEach(value -> firstWith(telling, candidate.field(), value)
+                    .ifPresent(commonerThere::add));
             counts.forEach((value, count) -> {
                 if (count <= RARE) {
                     firstWith(telling, candidate.field(), value).ifPresent(rare::add);
                 }
             });
+        }
+        // A field the survey signs records by with values commoner there, not among those that would tell these
+        // records apart: its values so, all the same.
+        for (final String name : commonerFields) {
+            final Map<String, Integer> counts = counts(telling, name);
+            final Map<String, Long> surveyed = commoner.values().get(name);
+            final Map<String, Object> field = new LinkedHashMap<>();
+            field.put("field", name);
+            field.put("records", counts.values().stream().mapToInt(Integer::intValue).sum());
+            field.put("values", withCommoner(Map.of(), counts, surveyed));
+            field.put("survey_counts", surveyed);
+            fields.add(field);
+            surveyed.keySet().forEach(value -> firstWith(telling, name, value).ifPresent(commonerThere::add));
         }
         final Map<String, Object> uncatalogued = (Map<String, Object>) asIs.toJson().get("uncatalogued");
         final List<Map<String, Object>> shapes = new ArrayList<>();
@@ -141,7 +168,14 @@ final class CatalogueEvidence {
                 }
             }
         }
-        rare.stream().limit(RARE_SHOWN).forEach(index -> {
+        // A record of each value commoner in the survey first, then the rare ones.
+        commonerThere.stream().limit(RARE_SHOWN).forEach(index -> {
+            final String said = said(records.get(index));
+            if (!examples.contains(said)) {
+                examples.add(said);
+            }
+        });
+        rare.stream().filter(index -> !commonerThere.contains(index)).limit(RARE_SHOWN).forEach(index -> {
             final String said = said(records.get(index));
             if (!examples.contains(said)) {
                 examples.add(said);
@@ -162,6 +196,9 @@ final class CatalogueEvidence {
         final List<String> unreadItems = UnreadItems.notes(records);
         if (!unreadItems.isEmpty()) {
             out.put(UNREAD_ITEMS, unreadItems);
+        }
+        if (!commoner.isEmpty()) {
+            out.put("commoner_in_survey", commonerSaid(commoner));
         }
         out.put("shapes", shapes);
         out.put("examples", examples);
@@ -198,6 +235,32 @@ final class CatalogueEvidence {
                     .forEach(entry -> out.put(entry.getKey(), entry.getValue()));
         }
         return out;
+    }
+
+    // The values shown, with every value commoner in the survey among them (at its count here, none for one the
+    // records lack), in the order shown, then the commoner ones not shown.
+    private static Map<String, Integer> withCommoner(final Map<String, Integer> shown,
+                                                     final Map<String, Integer> counts,
+                                                     final Map<String, Long> surveyed) {
+        if (surveyed.isEmpty()) {
+            return shown;
+        }
+        final Map<String, Integer> out = new LinkedHashMap<>(shown);
+        surveyed.keySet().forEach(value -> out.putIfAbsent(value, counts.getOrDefault(value, 0)));
+        return out;
+    }
+
+    // What is said of the values commoner in the survey: how many, of which fields, and the records weighed.
+    private static String commonerSaid(final SurveyKindCounts.Commoner commoner) {
+        final int size = commoner.size();
+        return size + (size == 1
+                ? " value"
+                : " values") + " of " + String.join(", ", commoner.values().keySet()) + " " + (size == 1
+                ? "is"
+                : "are") + " at least " + SurveyKindCounts.TIMES + " times commoner in the survey's "
+               + commoner.surveyRecords() + " records than in these " + commoner.sampleRecords()
+               + " (the survey's count scaled to these records): the survey's counts are in survey_counts beside "
+               + "values, and a record of each is among the examples where these records hold one.";
     }
 
     // Each value of the field, with the records holding it.

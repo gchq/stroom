@@ -92,14 +92,53 @@ class TestCatalogueEvidence {
         assertThat(evidence(logs(4, 40), Set.of(), null)).doesNotContainKey(CatalogueEvidence.UNREAD_ITEMS);
     }
 
+    @Test
+    void aKindValueFarCommonerInTheSurveyIsShownWithItsSurveyCountAndARecordAmongTheExamples() {
+        // Decided by the user (2026-12-09): a case audit logger with 117 records in the survey and 1 or 2 in the
+        // catalogue's sample was shown among 100 loggers as noise.
+        final SurveyKindCounts.Commoner commoner = new SurveyKindCounts.Commoner(12_000, 602, Map.of(
+                "event.logger_name", Map.of(SECURITY, 117L, "app.NotRead", 40L)));
+
+        final Map<String, Object> evidence = evidence(logs(30, 600), Set.of("event.logger_name"), "ACME survey",
+                commoner);
+
+        final Map<String, Object> logger = field(evidence, "event.logger_name");
+        assertThat(JsonValues.mapOrEmpty(logger.get("values"))).containsEntry(SECURITY, 2)
+                .containsEntry("app.NotRead", 0);
+        assertThat(JsonValues.mapOrEmpty(logger.get("survey_counts"))).containsOnly(Map.entry(SECURITY, 117L),
+                Map.entry("app.NotRead", 40L));
+        assertThat((String) evidence.get("commoner_in_survey")).isEqualTo(
+                "2 values of event.logger_name are at least 4 times commoner in the survey's 12000 records than in "
+                + "these 602 (the survey's count scaled to these records): the survey's counts are in survey_counts "
+                + "beside values, and a record of each is among the examples where these records hold one.");
+        assertThat(JsonValues.strings(evidence.get("examples"))).anySatisfy(example -> assertThat(example)
+                .contains(SECURITY, "View case"));
+    }
+
+    @Test
+    void noValueCommonerInTheSurveyAddsNothing() {
+        final Map<String, Object> evidence = evidence(logs(30, 600), Set.of("event.logger_name"), null,
+                SurveyKindCounts.Commoner.NONE);
+
+        assertThat(field(evidence, "event.logger_name")).doesNotContainKey("survey_counts");
+        assertThat(evidence).doesNotContainKey("commoner_in_survey");
+    }
+
     private static Map<String, Object> evidence(final String text,
                                                 final Set<String> kindFields,
                                                 final String surveyDoc) {
+        return evidence(text, kindFields, surveyDoc, SurveyKindCounts.Commoner.NONE);
+    }
+
+    private static Map<String, Object> evidence(final String text,
+                                                final Set<String> kindFields,
+                                                final String surveyDoc,
+                                                final SurveyKindCounts.Commoner commoner) {
         final List<Map<String, Object>> records = DraftMapping.records(Map.of("s1", text), null).records();
         final CatalogueCheckResult asIs = CatalogueCheck.check(new Catalogue(List.of(), null, Catalogue.Scope.NONE),
                 CatalogueSample.read(CatalogueSample.reading("json", null, null, null, null, null, null), text, null,
                         LocalCheck.JSON_PARSER_CUT, null), null);
-        return CatalogueEvidence.of(records, asIs, List.of(), null, kindFields, surveyDoc);
+        return CatalogueEvidence.of(records, asIs, List.of(), null, kindFields, surveyDoc, commoner);
     }
 
     private static Map<String, Object> field(final Map<String, Object> evidence, final String name) {

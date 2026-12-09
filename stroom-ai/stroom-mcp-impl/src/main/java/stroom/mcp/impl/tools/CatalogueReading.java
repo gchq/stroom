@@ -207,10 +207,13 @@ class CatalogueReading {
                     : scoped.texts().texts();
             key.add(samples);
             final SampleCover.Read said = cover;
-            sampled = readings.reading(key, () -> new Sampled(derive(calling, samples, readBy, cutLength,
-                    columnNames), said, scoped == null
-                    ? null
-                    : scoped.said(), characters(samples, texts)), Sampled::characters);
+            sampled = readings.reading(key, () -> {
+                final Derived derived = derive(calling, samples, readBy, cutLength, columnNames);
+                return new Sampled(derived, said, scoped == null
+                        ? null
+                        : scoped.said(), characters(samples, texts), SurveyKindCounts.of(states).commoner(
+                        derived.evidenceRecords(), calling.catalogue().scope().sourceTypeField()));
+            }, Sampled::characters);
         } else {
             // Keyed before anything is read (seen in a timed reproduction, 2026-12-07: keyed on the texts read, a
             // call that found its reading kept had already spent some 100 s reading the records again): on what
@@ -233,7 +236,8 @@ class CatalogueReading {
                         ? null
                         : "the build's Data Splitter '" + readWith + "'", derived.draft(),
                 derived.sample().withFreshMatches(), derived.splitter(), sampled.scopeSaid(), derived.evidenceRecords(),
-                derived.given(), streamsCut, derived.checks(), sampleSaid, new Progress(calling.context()));
+                derived.given(), streamsCut, derived.checks(), sampleSaid, sampled.commoner(),
+                new Progress(calling.context()));
     }
 
     // What decides the records a call reads from the sample streams, but for how they are then read: the user and
@@ -286,6 +290,51 @@ class CatalogueReading {
         final Covered covered = withExamples(read, cover, costs, progress::nowAndThen);
         cover = covered.cover();
         final SampleStreamTexts.Texts texts = withDocumented(covered.texts(), calling.notesNow(), counts);
+        final ScopedReading first = scopedReading(calling, texts, scope, deriving, progress);
+        // The kind values far commoner in the survey than in what was read (decided by the user, 2026-12-09): their
+        // shapes' survey examples read too, within what the examples' budget has left, and the reading derived again
+        // with them.
+        final SurveyKindCounts surveyed = SurveyKindCounts.of(states);
+        final SurveyKindCounts.Commoner commoner = surveyed.commoner(first.derived().evidenceRecords(),
+                calling.catalogue().scope().sourceTypeField());
+        final Set<List<Long>> readAlready = new HashSet<>(DocumentedTypes.joined(calling.notesNow()));
+        if (cover != null) {
+            cover.examples().forEach((stream, parts) -> parts.forEach((part, records) -> records.forEach(record ->
+                    readAlready.add(List.of(stream, (long) part, record)))));
+        }
+        final Predicate<List<Long>> inRead = readAt(read, counts);
+        final SampleCover.Read more = commoner.isEmpty() || cover == null
+                ? null
+                : SampleCover.commoner(states, surveyed.shapesOf(commoner), location -> readAlready.contains(location)
+                                                                                        || inRead.test(location));
+        if (more == null || more.examples().isEmpty()) {
+            return new Sampled(first.derived(), cover, first.scopeSaid(), first.characters(), commoner);
+        }
+        final long left = costs == null
+                ? Long.MAX_VALUE
+                : Math.max(0L, costs.budget() - covered.examplesRead());
+        final SampleStreamTexts.Examples examples = sampleStreamTexts.readExamples(more.examples(),
+                more.examplesInOrder(), left, progress::nowAndThen);
+        if (examples == null || examples.texts().texts().isEmpty()) {
+            return new Sampled(first.derived(), cover, first.scopeSaid(), first.characters(), commoner);
+        }
+        final Set<List<Long>> cutAt = Set.copyOf(examples.cutAt());
+        final int shapesRead = (int) more.exampleShapes().stream()
+                .filter(shape -> !cutAt.containsAll(shape.locations()))
+                .count();
+        final SampleStreamTexts.Texts withMore = joined(texts, examples.texts(), "a kind of event commoner in the "
+                                                                                 + "survey");
+        final ScopedReading again = scopedReading(calling, withMore, scope, deriving, progress);
+        return new Sampled(again.derived(), cover.withCommoner(shapesRead), again.scopeSaid(), again.characters(),
+                commoner);
+    }
+
+    // The scope's records derived from the texts read: the reading, what the scope left out, and the characters.
+    private ScopedReading scopedReading(final CatalogueEventTypesTool.Calling calling,
+                                        final SampleStreamTexts.Texts texts,
+                                        final Optional<SourceTypeScope> scope,
+                                        final Deriving deriving,
+                                        final Progress progress) {
         final SampleStreamTexts.Scoped scoped = scope.map(found -> sampleStreamTexts.scoped(texts, found))
                 .orElse(null);
         final Map<String, String> samples = scoped == null
@@ -293,9 +342,31 @@ class CatalogueReading {
                 : scoped.texts().texts();
         final Derived derived = progress.whileWorking("Reading the sample's records as processing will",
                 () -> derive(calling, samples, deriving.splitter(), deriving.cutLength(), deriving.columnNames()));
-        return new Sampled(derived, cover, scoped == null
+        return new ScopedReading(derived, scoped == null
                 ? null
                 : scoped.said(), characters(samples, texts));
+    }
+
+    // The texts with more records read joined, each where it is: a record in a stream of one part read in part is
+    // kept under the part's own name; one in a part of several read in part can't be told apart from it, and is said.
+    private static SampleStreamTexts.Texts joined(final SampleStreamTexts.Texts texts,
+                                                  final SampleStreamTexts.Texts more,
+                                                  final String what) {
+        final Map<String, String> all = new LinkedHashMap<>(texts.texts());
+        final List<String> notesSaid = new ArrayList<>(texts.notes());
+        notesSaid.addAll(more.notes());
+        more.texts().forEach((name, text) -> {
+            if (!all.containsKey(name)) {
+                all.put(name, text);
+            } else if (SampleStreamTexts.partOf(name).filter(part -> name.equals("stream " + part.stream()))
+                    .isPresent() && !all.containsKey(name + " part 0")) {
+                all.put(name + " part 0", text);
+            } else {
+                notesSaid.add(name + ": " + what + "'s record found further in than the sample read of it isn't "
+                              + "read with it");
+            }
+        });
+        return new SampleStreamTexts.Texts(all, notesSaid, texts.cut(), texts.skipped());
     }
 
     private static String thousands(final long number) {
@@ -376,7 +447,7 @@ class CatalogueReading {
                                  final SampleCover.Costs costs,
                                  final Consumer<String> progress) {
         if (cover == null || cover.examples().isEmpty()) {
-            return new Covered(texts, cover);
+            return new Covered(texts, cover, 0L);
         }
         final SampleStreamTexts.Examples read = sampleStreamTexts.readExamples(cover.examples(),
                 cover.examplesInOrder(), costs == null
@@ -389,13 +460,14 @@ class CatalogueReading {
                 ? cover
                 : cover.withExamplesCut(read.cutAt());
         if (examples == null || examples.texts().isEmpty() && examples.notes().isEmpty()) {
-            return new Covered(texts, said);
+            return new Covered(texts, said, 0L);
         }
         final Map<String, String> all = new LinkedHashMap<>(texts.texts());
         examples.texts().forEach(all::putIfAbsent);
         final List<String> notes = new ArrayList<>(texts.notes());
         notes.addAll(examples.notes());
-        return new Covered(new SampleStreamTexts.Texts(all, notes, texts.cut(), texts.skipped()), said);
+        return new Covered(new SampleStreamTexts.Texts(all, notes, texts.cut(), texts.skipped()), said,
+                examples.texts().values().stream().mapToLong(String::length).sum());
     }
 
     // The texts with the records the documented search found of documented event types in the build's scope
@@ -667,6 +739,8 @@ class CatalogueReading {
     ///                        kept with the reading for the calls after.
     /// @param sampleSaid      The streams read, the survey's kinds of event they hold and those read from their
     ///                        examples ([SampleCover.Read#said()]), or null without a survey.
+    /// @param commoner        The kind fields' values far commoner in the survey than in what was read, before
+    ///                        their survey examples were read ([SurveyKindCounts]).
     /// @param progress        Tells the call's client how a long check is getting on.
     record Records(List<Long> streams,
                    String readWith,
@@ -679,6 +753,7 @@ class CatalogueReading {
                    String streamsCut,
                    Map<String, CatalogueCheckResult> checks,
                    Map<String, Object> sampleSaid,
+                   SurveyKindCounts.Commoner commoner,
                    Progress progress) {
 
         /// The check kept with the reading for what it was of, else the one made now, kept: the client told that it
@@ -725,8 +800,16 @@ class CatalogueReading {
     // --------------------------------------------------------------------------------
 
 
-    // The texts read with the examples' records, and the cover, with how many examples its budget left out.
-    private record Covered(SampleStreamTexts.Texts texts, SampleCover.Read cover) {
+    // The texts read with the examples' records, the cover, with how many examples its budget left out, and the
+    // characters of the examples' records read.
+    private record Covered(SampleStreamTexts.Texts texts, SampleCover.Read cover, long examplesRead) {
+
+    }
+
+
+    // The scope's records derived from the texts read, what the scope left out, said, and the characters of the
+    // texts they were derived from.
+    private record ScopedReading(Derived derived, Map<String, Object> scopeSaid, long characters) {
 
     }
 
@@ -743,7 +826,8 @@ class CatalogueReading {
     private record Sampled(Derived derived,
                            SampleCover.Read cover,
                            Map<String, Object> scopeSaid,
-                           long characters) {
+                           long characters,
+                           SurveyKindCounts.Commoner commoner) {
 
     }
 
