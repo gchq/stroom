@@ -88,8 +88,12 @@ class ModelStreamer {
         try {
             final ChatResponse response = await(collector.future, chatId, cancelled, collector::cancel, () -> {
                 if (keepReasoning) {
+                    // Once the answer has started the reasoning is complete, so it is written in full at once.
                     final int thinkingLength = collector.thinkingLength();
-                    if (thinkingRow.isDue(thinkingLength, thinkingInterval(thinkingLength))) {
+                    final Duration interval = collector.isThinkingDone()
+                            ? Duration.ZERO
+                            : thinkingInterval(thinkingLength);
+                    if (thinkingRow.isDue(thinkingLength, interval)) {
                         thinkingRow.write(collector.thinking());
                     }
                 }
@@ -351,6 +355,10 @@ class ModelStreamer {
 
         private synchronized int thinkingLength() {
             return thinking.length();
+        }
+
+        private synchronized boolean isThinkingDone() {
+            return thinkingEndMs > 0;
         }
 
         private synchronized long thinkingMs(final long nowMs) {

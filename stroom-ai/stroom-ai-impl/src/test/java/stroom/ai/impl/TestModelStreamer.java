@@ -188,9 +188,11 @@ class TestModelStreamer {
 
         modelStreamer.chat(model, request, 5, true, () -> false);
 
-        // Written once, as the reasoning had already grown long; the answer is still written as it arrives.
+        // Written once while it grew, as it had already grown long, then in full once the answer started; the
+        // answer is still written as it arrives.
         assertThat(written).filteredOn(row -> row.startsWith("STREAMING_THINKING:")).hasSize(1);
-        Mockito.verify(aiService, Mockito.never()).updateMessageText(Mockito.eq(100), Mockito.anyString());
+        Mockito.verify(aiService, Mockito.times(1)).updateMessageText(Mockito.eq(100), Mockito.anyString());
+        Mockito.verify(aiService).updateMessageText(100, longThinking + "y".repeat(30));
         assertThat(written).contains("STREAMING_ANSWER:Done.");
     }
 

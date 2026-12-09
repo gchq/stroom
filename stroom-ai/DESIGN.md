@@ -3858,7 +3858,8 @@ sequenceDiagram
   close, so the run waited for the model to finish (seen: 14 s; a reasoning loop ran 9 minutes); a stop before
   the first chunk cancelled nothing, and the request ran on. The stop is logged when it is seen. The reasoning
   is written into its streaming message less often as it grows (every 300 ms, plus 300 ms per 4,000
-  characters, at most every 10 s), as each write is of the whole text; the answer still every 300 ms.
+  characters, at most every 10 s), as each write is of the whole text, and in full once the answer starts; the
+  answer still every 300 ms.
 * **Output limit**: the OpenAI Model document's optional _Maximum output tokens_ (`maxOutputTokens`, none by
   default, omitted from the document's JSON when none) is sent as `max_tokens` on every call (a side call's own
   limit replaces it). A reply cut off at the length limit whose output tokens reached it is carried on from
