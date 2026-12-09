@@ -27,6 +27,8 @@ import stroom.gitrepo.shared.GitRepoDoc;
 import stroom.gitrepo.shared.GitRepoPushDto;
 import stroom.gitrepo.shared.GitRepoResource;
 import stroom.gitrepo.shared.GitRepoResponse;
+import stroom.security.api.SecurityContext;
+import stroom.security.shared.DocumentPermission;
 import stroom.util.http.HttpClientUtil;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
@@ -34,6 +36,7 @@ import stroom.util.logging.LogUtil;
 import stroom.util.shared.EntityServiceException;
 import stroom.util.shared.Message;
 import stroom.util.shared.NullSafe;
+import stroom.util.shared.PermissionException;
 import stroom.util.shared.Severity;
 import stroom.util.shared.http.HttpClientConfig;
 import stroom.util.shared.time.SimpleDuration;
@@ -72,6 +75,7 @@ class GitRepoResourceImpl implements GitRepoResource {
     private final Provider<DocumentResourceHelper> documentResourceHelperProvider;
     private final Provider<GitRepoStorageService> gitRepoStorageServiceProvider;
     private final Provider<GitRepoEventLog> gitRepoEventLogProvider;
+    private final Provider<SecurityContext> securityContextProvider;
 
     /**
      * Injected constructor.
@@ -80,11 +84,13 @@ class GitRepoResourceImpl implements GitRepoResource {
     GitRepoResourceImpl(final Provider<GitRepoStore> gitRepoStoreProvider,
                         final Provider<DocumentResourceHelper> documentResourceHelperProvider,
                         final Provider<GitRepoStorageService> gitRepoStorageServiceProvider,
-                        final Provider<GitRepoEventLog> gitRepoEventLogProvider) {
+                        final Provider<GitRepoEventLog> gitRepoEventLogProvider,
+                        final Provider<SecurityContext> securityContextProvider) {
         this.gitRepoStoreProvider = gitRepoStoreProvider;
         this.documentResourceHelperProvider = documentResourceHelperProvider;
         this.gitRepoStorageServiceProvider = gitRepoStorageServiceProvider;
         this.gitRepoEventLogProvider = gitRepoEventLogProvider;
+        this.securityContextProvider = securityContextProvider;
     }
 
     @Override
@@ -117,7 +123,7 @@ class GitRepoResourceImpl implements GitRepoResource {
         final GitRepoDoc requestedDoc = NullSafe.get(gitRepoPushDto, GitRepoPushDto::getGitRepoDoc);
         final GitRepoDoc gitRepoDoc;
         try {
-            gitRepoDoc = readStoredDoc(requestedDoc);
+            gitRepoDoc = readStoredDoc(requestedDoc, DocumentPermission.EDIT);
         } catch (final RuntimeException e) {
             gitRepoEventLogProvider.get().push(uuidOnly(requestedDoc), false, null, e);
             return failureResponse(e);
@@ -160,9 +166,9 @@ class GitRepoResourceImpl implements GitRepoResource {
     public GitRepoResponse pullFromGit(final GitRepoDoc gitRepoDoc) {
         final GitRepoDoc storedDoc;
         try {
-            storedDoc = readStoredDoc(gitRepoDoc);
+            storedDoc = readStoredDoc(gitRepoDoc, DocumentPermission.EDIT);
         } catch (final RuntimeException e) {
-            gitRepoEventLogProvider.get().pull(uuidOnly(gitRepoDoc), true, e);
+            gitRepoEventLogProvider.get().pull(uuidOnly(gitRepoDoc), true, null, e);
             return failureResponse(e);
         }
 
@@ -192,9 +198,12 @@ class GitRepoResourceImpl implements GitRepoResource {
      */
     @Override
     public GitRepoResponse areUpdatesAvailable(final GitRepoDoc gitRepoDoc) {
+        // Thrown, not returned in the response, so automatic logging audits a
+        // refused or unknown Git repo as a failure
+        final GitRepoDoc storedDoc = readStoredDoc(gitRepoDoc, DocumentPermission.VIEW);
+
         GitRepoResponse response;
         try {
-            final GitRepoDoc storedDoc = readStoredDoc(gitRepoDoc);
             final List<String> messages = new ArrayList<>();
             if (gitRepoStorageServiceProvider.get().areUpdatesAvailable(messages, storedDoc)) {
                 response = this.createResponseForUpdates("Updates are available:\n", messages);
@@ -213,11 +222,14 @@ class GitRepoResourceImpl implements GitRepoResource {
     /// rather than what the client sent.
     ///
     /// @param requestedDoc The document in the request, or null.
+    /// @param permission   The permission the user needs on it: EDIT to push or
+    ///                     pull, as they replace content, VIEW to check for updates.
     /// @return The stored document.
     /// @throws EntityServiceException if the request names no document or it
     /// doesn't exist.
-    /// @throws stroom.util.shared.PermissionException if the user can't read it.
-    private GitRepoDoc readStoredDoc(@Nullable final GitRepoDoc requestedDoc) {
+    /// @throws PermissionException if the user lacks the permission.
+    private GitRepoDoc readStoredDoc(@Nullable final GitRepoDoc requestedDoc,
+                                     final DocumentPermission permission) {
         final String uuid = NullSafe.get(requestedDoc, GitRepoDoc::getUuid);
         if (NullSafe.isBlankString(uuid)) {
             throw new EntityServiceException("No Git repository given");
@@ -226,6 +238,11 @@ class GitRepoResourceImpl implements GitRepoResource {
                 .read(gitRepoStoreProvider.get(), getDocRef(uuid));
         if (storedDoc == null) {
             throw new EntityServiceException("Git repository " + uuid + " not found");
+        }
+        final SecurityContext securityContext = securityContextProvider.get();
+        if (!securityContext.hasDocumentPermission(storedDoc.asDocRef(), permission)) {
+            throw new PermissionException(securityContext.getUserRef(),
+                    "You need " + permission.getDisplayValue() + " permission on this Git repository");
         }
         return storedDoc;
     }

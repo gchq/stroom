@@ -26,6 +26,8 @@ import stroom.gitrepo.shared.GitRepoDoc;
 import stroom.importexport.api.ExportSummary;
 import stroom.importexport.api.ImportExportSerializer;
 import stroom.importexport.shared.ImportState;
+import stroom.security.api.SecurityContext;
+import stroom.security.shared.DocumentPermission;
 import stroom.util.io.PathCreator;
 import stroom.util.jersey.HttpClientProviderCache;
 import stroom.util.shared.Message;
@@ -94,6 +96,8 @@ class TestGitRepoStorageServiceImpl {
     private HttpClientProviderCache httpClientProviderCache;
     @Mock
     private GitRepoEventLog gitRepoEventLog;
+    @Mock
+    private SecurityContext securityContext;
 
     @TempDir
     private Path tempDir;
@@ -103,6 +107,8 @@ class TestGitRepoStorageServiceImpl {
 
     // What the mocked export writes into the clone; null writes nothing
     private String exportedContent;
+    // The errors the mocked export reports
+    private List<Message> exportErrors = List.of();
 
     /// Creates the remote repository and the mocks for a Git repo document
     /// that points at it.
@@ -126,6 +132,8 @@ class TestGitRepoStorageServiceImpl {
                 .thenAnswer(invocation -> new ArrayList<>());
         final Path localDir = Files.createDirectories(tempDir.resolve("local"));
         lenient().when(pathCreator.toAppPath(anyString())).thenReturn(localDir);
+        lenient().when(securityContext.hasDocumentPermission(any(DocRef.class), any(DocumentPermission.class)))
+                .thenReturn(true);
 
         lenient().when(importExportSerializer.writeWithoutDocumentEvents(
                         any(), any(Path.class), any(), any(), anyBoolean()))
@@ -134,7 +142,9 @@ class TestGitRepoStorageServiceImpl {
                     if (exportedContent != null) {
                         Files.writeString(exportDir.resolve(CONTENT_FILE), exportedContent);
                     }
-                    return new ExportSummary();
+                    final ExportSummary exportSummary = new ExportSummary();
+                    exportSummary.setMessages(new ArrayList<>(exportErrors));
+                    return exportSummary;
                 });
     }
 
@@ -209,19 +219,64 @@ class TestGitRepoStorageServiceImpl {
         verify(gitRepoEventLog).push(eq(missingRemote), eq(false), isNull(), any(IOException.class));
     }
 
-    /// A push from the UI with nothing to push is reported to the user as an
-    /// error, but nothing went wrong, so it's audited as a push with nothing to
-    /// push, not a failure.
+    /// A push from the UI with nothing to push isn't an error: the user is told
+    /// and it's audited as a push with nothing to push.
+    ///
+    /// @throws IOException if the push fails.
     @Test
-    void testPushFromUiWithNoChangesLogsNothingToPush() {
+    void testPushFromUiWithNoChangesLogsNothingToPush() throws IOException {
+        final List<Message> messages = createService().exportDoc(gitRepoDoc, "UI commit", true);
+
+        assertThat(messages)
+                .extracting(Message::getMessage)
+                .contains("No changes, so nothing was pushed to Git");
+        verify(gitRepoEventLog).nothingToPush(gitRepoDoc);
+        verify(gitRepoEventLog, never()).push(any(), anyBoolean(), any(), any());
+    }
+
+    /// A document that fails to export would be deleted from the remote, so
+    /// nothing is pushed and the push is audited as failed.
+    ///
+    /// @throws IOException if the remote can't be read.
+    @Test
+    void testExportErrorStopsPush() throws IOException {
+        exportedContent = "changed";
+        exportErrors = List.of(new Message(Severity.ERROR, "Failed to export 'Broken feed': Bad XML"));
+        final String headBefore = remoteHead();
+        final GitRepoStorageServiceImpl service = createService();
+
+        assertThatThrownBy(() -> service.exportDoc(gitRepoDoc, "Job commit", false))
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("Export to disk failed, so nothing was pushed: "
+                                      + "Failed to export 'Broken feed': Bad XML");
+
+        assertThat(remoteHead()).isEqualTo(headBefore);
+        verify(gitRepoEventLog).push(eq(gitRepoDoc), eq(true), isNull(), any(IOException.class));
+    }
+
+    /// A user who can't see every document under the repo can't push, as the
+    /// documents they can't see would be deleted from the remote.
+    ///
+    /// @throws IOException if the remote can't be read.
+    @Test
+    void testHiddenDocumentStopsPush() throws IOException {
+        exportedContent = "changed";
+        final DocRef hidden = new DocRef("Feed", "hidden-uuid", "Hidden feed");
+        when(explorerNodeService.getChildren(any(DocRef.class)))
+                .thenAnswer(invocation -> GitRepoDoc.TYPE.equals(invocation.<DocRef>getArgument(0).getType())
+                        ? List.of(ExplorerNode.builder().docRef(hidden).build())
+                        : List.of());
+        when(securityContext.hasDocumentPermission(hidden, DocumentPermission.VIEW)).thenReturn(false);
+        final String headBefore = remoteHead();
         final GitRepoStorageServiceImpl service = createService();
 
         assertThatThrownBy(() -> service.exportDoc(gitRepoDoc, "UI commit", true))
                 .isInstanceOf(IOException.class)
-                .hasMessageContaining("No local changes");
+                .hasMessageContaining("You can't view 1 of the documents under this Git repository");
 
-        verify(gitRepoEventLog).nothingToPush(gitRepoDoc);
-        verify(gitRepoEventLog, never()).push(any(), anyBoolean(), any(), any());
+        assertThat(remoteHead()).isEqualTo(headBefore);
+        verify(gitRepoEventLog).push(eq(gitRepoDoc), eq(false), isNull(), any(IOException.class));
+        verify(importExportSerializer, never()).writeWithoutDocumentEvents(any(), any(), any(), any(), anyBoolean());
     }
 
     /// A pull logs one success event.
@@ -237,7 +292,7 @@ class TestGitRepoStorageServiceImpl {
         assertThat(messages)
                 .extracting(Message::getMessage)
                 .contains("Imported 'My feed'");
-        verify(gitRepoEventLog).pull(gitRepoDoc, true, null);
+        verify(gitRepoEventLog).pull(gitRepoDoc, true, remoteHead(), null);
     }
 
     /// A document that fails to import is reported to the user, and the pull
@@ -265,7 +320,7 @@ class TestGitRepoStorageServiceImpl {
                 .extracting(Message::getMessage)
                 .containsExactly("Failed to import 'Broken feed': Bad XML");
         final ArgumentCaptor<Exception> exceptionCaptor = ArgumentCaptor.forClass(Exception.class);
-        verify(gitRepoEventLog).pull(eq(gitRepoDoc), eq(false), exceptionCaptor.capture());
+        verify(gitRepoEventLog).pull(eq(gitRepoDoc), eq(false), eq(remoteHead()), exceptionCaptor.capture());
         assertThat(exceptionCaptor.getValue())
                 .hasMessage("Failed to import 'Broken feed': Bad XML");
     }
@@ -279,7 +334,7 @@ class TestGitRepoStorageServiceImpl {
         assertThatThrownBy(() -> service.importDoc(missingRemote, false, true))
                 .isInstanceOf(IOException.class);
 
-        verify(gitRepoEventLog).pull(eq(missingRemote), eq(true), any(IOException.class));
+        verify(gitRepoEventLog).pull(eq(missingRemote), eq(true), isNull(), any(IOException.class));
     }
 
     /// A failure after the commit is pushed, here storing its ID, doesn't make
@@ -364,7 +419,8 @@ class TestGitRepoStorageServiceImpl {
                 storedSecrets,
                 httpConfigResolver,
                 httpClientProviderCache,
-                gitRepoEventLog);
+                gitRepoEventLog,
+                securityContext);
     }
 
     private static GitRepoDoc createGitRepoDoc(final String url) {

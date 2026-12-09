@@ -35,6 +35,8 @@ import stroom.importexport.api.ImportExportSerializer;
 import stroom.importexport.shared.ImportSettings;
 import stroom.importexport.shared.ImportSettings.ImportMode;
 import stroom.importexport.shared.ImportState;
+import stroom.security.api.SecurityContext;
+import stroom.security.shared.DocumentPermission;
 import stroom.util.http.HttpClientConfiguration;
 import stroom.util.io.PathCreator;
 import stroom.util.jersey.HttpClientProviderCache;
@@ -83,6 +85,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 
 /**
@@ -131,8 +134,11 @@ public class GitRepoStorageServiceImpl implements GitRepoStorageService {
     private final HttpConfigResolver httpConfigResolver;
     private final HttpClientProviderCache httpClientProviderCache;
 
-    // Logs an audit event for each push
+    // Logs an audit event for each push and pull
     private final GitRepoEventLog gitRepoEventLog;
+
+    // Checks the user can see everything a push would replace on the remote
+    private final SecurityContext securityContext;
 
     /**
      * System temporary directory for SSH home and SSH directories. Not used.
@@ -197,7 +203,8 @@ public class GitRepoStorageServiceImpl implements GitRepoStorageService {
                                      final StoredSecrets storedSecrets,
                                      final HttpConfigResolver httpConfigResolver,
                                      final HttpClientProviderCache httpClientProviderCache,
-                                     final GitRepoEventLog gitRepoEventLog) {
+                                     final GitRepoEventLog gitRepoEventLog,
+                                     final SecurityContext securityContext) {
         this.explorerService = explorerService;
         this.explorerNodeService = explorerNodeService;
         this.importExportSerializer = importExportSerializer;
@@ -208,6 +215,7 @@ public class GitRepoStorageServiceImpl implements GitRepoStorageService {
         this.httpConfigResolver = httpConfigResolver;
         this.httpClientProviderCache = httpClientProviderCache;
         this.gitRepoEventLog = gitRepoEventLog;
+        this.securityContext = securityContext;
     }
 
     /**
@@ -333,6 +341,13 @@ public class GitRepoStorageServiceImpl implements GitRepoStorageService {
                         gitRepoExplorerNode,
                         exportDir);
                 messages.addAll(exportSummary.getMessages());
+                // A document missing from the export would be deleted from the
+                // remote, so nothing is pushed unless everything exported
+                final IOException exportErrors = errorsAsException(exportSummary.getMessages());
+                if (exportErrors != null) {
+                    throw new IOException("Export to disk failed, so nothing was pushed: "
+                                          + exportErrors.getMessage());
+                }
                 addMessage(messages, Severity.INFO, "Export to disk successful");
 
                 // Has anything changed against the remote?
@@ -367,10 +382,11 @@ public class GitRepoStorageServiceImpl implements GitRepoStorageService {
                 } else {
                     // Jobs don't need to know that this didn't do anything
                     if (calledFromUi) {
-                        // Nothing went wrong, so the user's push is audited as a success
+                        // Nothing went wrong, so the user's push is audited and
+                        // reported as a success
                         gitRepoEventLog.nothingToPush(gitRepoDoc);
                         pushLogged.set(true);
-                        throw new IOException("No local changes; therefore not pushing to Git");
+                        addMessage(messages, Severity.INFO, "No changes, so nothing was pushed to Git");
                     } else {
                         LOGGER.debug(() -> LogUtil.message("{}: No local changes; not pushing to Git",
                                 gitRepoDoc.getName()));
@@ -455,16 +471,18 @@ public class GitRepoStorageServiceImpl implements GitRepoStorageService {
             final boolean isMockEnvironment,
             final boolean calledFromUi)
             throws IOException {
+        // Set to the commit once it has been cloned
+        final AtomicReference<String> pulledCommit = new AtomicReference<>();
         final List<Message> messages;
         try {
-            messages = importDocFromGit(gitRepoDoc, isMockEnvironment);
+            messages = importDocFromGit(gitRepoDoc, isMockEnvironment, pulledCommit);
         } catch (final IOException | RuntimeException e) {
-            gitRepoEventLog.pull(gitRepoDoc, calledFromUi, e);
+            gitRepoEventLog.pull(gitRepoDoc, calledFromUi, pulledCommit.get(), e);
             throw e;
         }
         // Documents that failed to import make the pull a failure, though the
         // others were imported
-        gitRepoEventLog.pull(gitRepoDoc, calledFromUi, toImportException(messages));
+        gitRepoEventLog.pull(gitRepoDoc, calledFromUi, pulledCommit.get(), errorsAsException(messages));
         return messages;
     }
 
@@ -472,10 +490,12 @@ public class GitRepoStorageServiceImpl implements GitRepoStorageService {
     ///
     /// @param gitRepoDoc        The document holding the Git repo settings.
     /// @param isMockEnvironment Whether ExplorerTree is missing, during testing.
+    /// @param pulledCommit      Set to the ID of the commit once it has been cloned.
     /// @return Messages about the import.
     /// @throws IOException if something goes wrong.
     private List<Message> importDocFromGit(final GitRepoDoc gitRepoDoc,
-                                           final boolean isMockEnvironment)
+                                           final boolean isMockEnvironment,
+                                           final AtomicReference<String> pulledCommit)
             throws IOException {
         final List<Message> messages = new ArrayList<>();
 
@@ -499,7 +519,7 @@ public class GitRepoStorageServiceImpl implements GitRepoStorageService {
             try (final AutoDeletingTempDirectory gitWorkDir = new AutoDeletingTempDirectory(localDir, "gitrepo-")) {
 
                 // Grab everything from server - it won't be too big
-                this.gitCloneForPull(gitRepoDoc, gitWorkDir.getDirectory());
+                pulledCommit.set(this.gitCloneForPull(gitRepoDoc, gitWorkDir.getDirectory()));
                 addMessage(messages, Severity.INFO, "Cloned from Git repository");
 
                 // ImportSettings.auto() is used in a few places. This consists of
@@ -574,12 +594,12 @@ public class GitRepoStorageServiceImpl implements GitRepoStorageService {
         }
     }
 
-    /// Makes an exception from the error messages of a pull, to audit the pull
-    /// as failed.
+    /// Makes an exception from the error messages of an export or import, to
+    /// refuse a push or audit a pull as failed.
     ///
-    /// @param messages The messages about the pull.
+    /// @param messages The messages about the export or import.
     /// @return null if there are no errors, otherwise an exception holding them.
-    static @Nullable IOException toImportException(final List<Message> messages) {
+    static @Nullable IOException errorsAsException(final List<Message> messages) {
         final String errors = messages.stream()
                 .filter(message -> message.getSeverity().greaterThanOrEqual(Severity.ERROR))
                 .map(Message::getMessage)
@@ -730,6 +750,22 @@ public class GitRepoStorageServiceImpl implements GitRepoStorageService {
      * @param node    The root node of the search.
      * @param docRefs The set of DocRefs that were found.
      */
+    /// Refuses a push by a user who can't see every document under the Git
+    /// repo. The export leaves such documents out, so the push would delete
+    /// them from the remote.
+    ///
+    /// @param docRefs The documents under the Git repo.
+    /// @throws IOException if the user can't VIEW one or more of them.
+    private void checkCanViewAll(final Set<DocRef> docRefs) throws IOException {
+        final long hidden = docRefs.stream()
+                .filter(docRef -> !securityContext.hasDocumentPermission(docRef, DocumentPermission.VIEW))
+                .count();
+        if (hidden > 0) {
+            throw new IOException("You can't view " + hidden + " of the documents under this Git repository, "
+                                  + "so pushing would delete them from the remote. Nothing was pushed.");
+        }
+    }
+
     private void recurseExplorerNodes(final ExplorerNode node, final Set<DocRef> docRefs) {
         if (!node.getType().equals(GitRepoDoc.TYPE)) {
             docRefs.add(node.getDocRef());
@@ -750,12 +786,14 @@ public class GitRepoStorageServiceImpl implements GitRepoStorageService {
      * @param node      The root node to export.
      * @param exportDir The directory to export to.
      * @return The export summary.
+     * @throws IOException if the user can't see every document under the node.
      */
     private ExportSummary export(final List<ExplorerNode> gitRepoNodePath,
                                  final ExplorerNode node,
-                                 final Path exportDir) {
+                                 final Path exportDir) throws IOException {
         final Set<DocRef> docRefs = new HashSet<>();
         this.recurseExplorerNodes(node, docRefs);
+        checkCanViewAll(docRefs);
         final Set<String> docTypesToIgnore = Set.of(GitRepoDoc.TYPE);
 
         // No ExportDocument event per item: a push re-exports every item,
@@ -891,11 +929,11 @@ public class GitRepoStorageServiceImpl implements GitRepoStorageService {
      * @param gitWorkDir Where to put the Git repo files.
      * @throws IOException If something goes wrong.
      */
-    private void gitCloneForPull(final GitRepoDoc gitRepoDoc,
-                                 final Path gitWorkDir)
+    private String gitCloneForPull(final GitRepoDoc gitRepoDoc,
+                                   final Path gitWorkDir)
             throws IOException {
         LOGGER.info(() -> LogUtil.message("Cloning repository '{}' to '{}' for pull",
-                gitRepoDoc.getUrl(), gitWorkDir));
+                GitRepoEventLog.removeUserInfo(gitRepoDoc.getUrl()), gitWorkDir));
 
         // Delete everything under gitWork (including all git stuff)
         this.ensureDirectoryExists(gitWorkDir);
@@ -915,7 +953,9 @@ public class GitRepoStorageServiceImpl implements GitRepoStorageService {
             try (final Git git = cloneCommand.call()) {
 
                 // Store the commit we've got
-                gitRepoDao.storeHash(gitRepoDoc.getUuid(), this.gitGetCurrentRevCommitName(git));
+                final String commit = this.gitGetCurrentRevCommitName(git);
+                gitRepoDao.storeHash(gitRepoDoc.getUuid(), commit);
+                return commit;
 
             } catch (final GitAPIException e) {
                 final String url = GitRepoEventLog.removeUserInfo(gitRepoDoc.getUrl());
@@ -939,13 +979,19 @@ public class GitRepoStorageServiceImpl implements GitRepoStorageService {
                         .call();
 
                 // Store the commit we've got
-                gitRepoDao.storeHash(gitRepoDoc.getUuid(), this.gitGetCurrentRevCommitName(git));
+                final String commit = this.gitGetCurrentRevCommitName(git);
+                gitRepoDao.storeHash(gitRepoDoc.getUuid(), commit);
+                return commit;
 
             } catch (final GitAPIException e) {
-                LOGGER.error("Error cloning git commit '{}': {}", gitCommit, e.getMessage(), e);
+                LOGGER.error(() -> LogUtil.message("Error cloning git commit '{}': {}", gitCommit,
+                        GitRepoEventLog.removeCredentials(walkExceptions(e), gitRepoDoc.getUrl())));
+                LOGGER.debug(() -> "Stack trace of the error cloning the Git commit", e);
                 throw new IOException("Git error cloning / checking out commit '"
                                       + gitCommit
-                                      + "':\n" + walkExceptions(e), e);
+                                      + "':\n"
+                                      + GitRepoEventLog.removeCredentials(walkExceptions(e), gitRepoDoc.getUrl()),
+                                      e);
             }
 
         }
@@ -992,10 +1038,10 @@ public class GitRepoStorageServiceImpl implements GitRepoStorageService {
 
         // Clone the remote repo
         // Note depth is 1 - we only want the latest items not the history
-        LOGGER.debug(
+        LOGGER.debug(() -> LogUtil.message(
                 "Cloning repository '{}' to '{}' for whether updates are available",
-                gitRepoDoc.getUrl(),
-                gitWorkDir);
+                GitRepoEventLog.removeUserInfo(gitRepoDoc.getUrl()),
+                gitWorkDir));
 
         // Depth to clone - as little as possible to save bandwidth
         int gitCloneDepth = 1;

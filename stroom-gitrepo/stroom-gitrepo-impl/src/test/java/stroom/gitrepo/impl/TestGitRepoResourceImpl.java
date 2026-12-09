@@ -16,6 +16,7 @@
 
 package stroom.gitrepo.impl;
 
+import stroom.docref.DocRef;
 import stroom.docstore.api.DocumentResourceHelper;
 import stroom.event.logging.rs.api.AutoLogged;
 import stroom.event.logging.rs.api.AutoLogged.OperationType;
@@ -24,6 +25,8 @@ import stroom.gitrepo.api.GitRepoStore;
 import stroom.gitrepo.shared.GitRepoDoc;
 import stroom.gitrepo.shared.GitRepoPushDto;
 import stroom.gitrepo.shared.GitRepoResponse;
+import stroom.security.api.SecurityContext;
+import stroom.security.shared.DocumentPermission;
 import stroom.util.shared.EntityServiceException;
 import stroom.util.shared.Message;
 import stroom.util.shared.PermissionException;
@@ -43,9 +46,11 @@ import java.util.List;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -75,6 +80,8 @@ class TestGitRepoResourceImpl {
     private GitRepoStorageService gitRepoStorageService;
     @Mock
     private GitRepoEventLog gitRepoEventLog;
+    @Mock
+    private SecurityContext securityContext;
 
     /// A pull uses the stored document, not the settings the client sent, and
     /// the service logs it.
@@ -183,7 +190,40 @@ class TestGitRepoResourceImpl {
         final GitRepoResponse response = createResource().pullFromGit(REQUESTED_DOC);
 
         assertThat(response.isOk()).isFalse();
-        verify(gitRepoEventLog).pull(any(GitRepoDoc.class), eq(true), eq(exception));
+        verify(gitRepoEventLog).pull(any(GitRepoDoc.class), eq(true), isNull(), eq(exception));
+        verifyNoInteractions(gitRepoStorageService);
+    }
+
+    /// Push and pull replace content, so need EDIT on the Git repo, not just
+    /// VIEW; a refusal is audited as a failure.
+    @Test
+    void testPushAndPullNeedEdit() {
+        givenStoredDoc();
+        when(securityContext.hasDocumentPermission(STORED_DOC.asDocRef(), DocumentPermission.EDIT))
+                .thenReturn(false);
+        final GitRepoResourceImpl resource = createResource();
+
+        final GitRepoResponse pushResponse = resource.pushToGit(new GitRepoPushDto(REQUESTED_DOC, "UI commit"));
+        final GitRepoResponse pullResponse = resource.pullFromGit(REQUESTED_DOC);
+
+        assertThat(pushResponse.isOk()).isFalse();
+        assertThat(pushResponse.getMessage()).isEqualTo("You need Edit permission on this Git repository");
+        assertThat(pullResponse.isOk()).isFalse();
+        verify(gitRepoEventLog).push(any(GitRepoDoc.class), eq(false), isNull(), any(PermissionException.class));
+        verify(gitRepoEventLog).pull(any(GitRepoDoc.class), eq(true), isNull(), any(PermissionException.class));
+        verifyNoInteractions(gitRepoStorageService);
+    }
+
+    /// A refused check for updates is thrown, so automatic logging audits it
+    /// as a failure rather than a success.
+    @Test
+    void testRefusedCheckForUpdatesIsThrown() {
+        final PermissionException exception = new PermissionException(null, "No permission to use");
+        when(documentResourceHelper.read(gitRepoStore, STORED_DOC.asDocRef())).thenThrow(exception);
+        final GitRepoResourceImpl resource = createResource();
+
+        assertThatThrownBy(() -> resource.areUpdatesAvailable(REQUESTED_DOC))
+                .isSameAs(exception);
         verifyNoInteractions(gitRepoStorageService);
     }
 
@@ -214,6 +254,8 @@ class TestGitRepoResourceImpl {
 
     private void givenStoredDoc() {
         when(documentResourceHelper.read(gitRepoStore, STORED_DOC.asDocRef())).thenReturn(STORED_DOC);
+        lenient().when(securityContext.hasDocumentPermission(any(DocRef.class), any(DocumentPermission.class)))
+                .thenReturn(true);
     }
 
     private GitRepoResourceImpl createResource() {
@@ -221,6 +263,7 @@ class TestGitRepoResourceImpl {
                 () -> gitRepoStore,
                 () -> documentResourceHelper,
                 () -> gitRepoStorageService,
-                () -> gitRepoEventLog);
+                () -> gitRepoEventLog,
+                () -> securityContext);
     }
 }

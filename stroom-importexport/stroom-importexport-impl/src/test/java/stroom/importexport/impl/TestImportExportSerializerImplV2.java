@@ -341,6 +341,29 @@ class TestImportExportSerializerImplV2 {
                 .containsExactly("Failed to export '" + FILTER_NAME + "': Unable to create meta file");
     }
 
+    /// A processor filter that can't be found fails before it is written, but
+    /// still gets a failure event.
+    @Test
+    void testMissingProcessorFilterLogsFailure() {
+        final ImportExportActionHandler filterHandler = Mockito.mock(
+                ImportExportActionHandler.class,
+                Mockito.withSettings().extraInterfaces(NonExplorerDocRefProvider.class));
+        when(filterHandler.getType()).thenReturn(ProcessorFilter.ENTITY_TYPE);
+        handlers.add(filterHandler);
+        when(docHandler.findAssociatedNonExplorerDocRefs(DOC_1.getDocRef()))
+                .thenReturn(Set.of(FILTER_DOC_REF));
+        when(processorFilterService.fetchByUuid(FILTER_DOC_REF.getUuid())).thenReturn(Optional.empty());
+
+        final ExportSummary summary = createSerializer().write(
+                null, exportDir, Set.of(FOLDER.getDocRef()), Set.of(), true);
+
+        final ArgumentCaptor<Exception> exceptionCaptor = ArgumentCaptor.forClass(Exception.class);
+        verify(importExportDocumentEventLog).exportDocument(eq(FILTER_DOC_REF), exceptionCaptor.capture());
+        assertThat(exceptionCaptor.getValue())
+                .hasMessageStartingWith("No Processor Filter found for document reference");
+        assertThat(errorMessages(summary)).hasSize(1);
+    }
+
     private ImportExportSerializerImplV2 createSerializer() {
         return new ImportExportSerializerImplV2(
                 importExportSerializerV1,

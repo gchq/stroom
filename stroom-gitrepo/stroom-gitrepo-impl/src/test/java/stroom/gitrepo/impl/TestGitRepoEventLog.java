@@ -40,6 +40,7 @@ import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -118,7 +119,7 @@ class TestGitRepoEventLog {
     /// repo, keeping the type it had when it was logged automatically.
     @Test
     void testSuccessfulPull() {
-        new GitRepoEventLog(eventLoggingService).pull(GIT_REPO_DOC, true, null);
+        new GitRepoEventLog(eventLoggingService).pull(GIT_REPO_DOC, true, "abc123", null);
 
         final ImportEventAction action = capturePullAction(
                 "Pull of Git repo \"My repo\" from https://git.example.com/content.git");
@@ -133,13 +134,16 @@ class TestGitRepoEventLog {
                     assertThat(object.getId()).isEqualTo("repo-uuid");
                     assertThat(object.getName()).isEqualTo("My repo");
                 });
+        assertThat(action.getData())
+                .extracting(Data::getName, Data::getValue)
+                .contains(tuple("Commit", "abc123"));
         assertThat(action.getOutcome()).isNull();
     }
 
     /// A failed pull gives a failure event, without credentials in the error.
     @Test
     void testFailedPull() {
-        new GitRepoEventLog(eventLoggingService).pull(GIT_REPO_DOC, true, new RuntimeException(
+        new GitRepoEventLog(eventLoggingService).pull(GIT_REPO_DOC, true, null, new RuntimeException(
                 "https://someone:secret@git.example.com/content.git: not authorized"));
 
         final ImportEventAction action = capturePullAction(
@@ -153,7 +157,7 @@ class TestGitRepoEventLog {
     /// A pull by the content store says so.
     @Test
     void testContentStorePull() {
-        new GitRepoEventLog(eventLoggingService).pull(GIT_REPO_DOC, false, null);
+        new GitRepoEventLog(eventLoggingService).pull(GIT_REPO_DOC, false, null, null);
 
         capturePullAction("Content store pull of Git repo \"My repo\" from https://git.example.com/content.git");
     }

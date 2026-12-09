@@ -45,8 +45,7 @@ public class GitRepoEventLog {
 
     static final String TYPE_ID = "GitRepoPush";
 
-    // The type the pull event had when it was logged automatically by the REST resource
-    static final String PULL_TYPE_ID = "GitRepoResourceImpl.pullFromGit";
+    static final String PULL_TYPE_ID = "GitRepoPull";
 
     // Ends the description of a push from the UI that found nothing to push
     static final String NOTHING_TO_PUSH = ": nothing to push";
@@ -118,13 +117,16 @@ public class GitRepoEventLog {
     /// @param calledFromUi True if a user pulled from the Git repo settings,
     ///                     false if the content store pulled it to install or
     ///                     upgrade a content pack.
+    /// @param commit       The ID of the commit that was pulled, or null if the
+    ///                     pull failed before it was cloned.
     /// @param e            Why the pull failed, or null if it succeeded.
     public void pull(final GitRepoDoc gitRepoDoc,
                      final boolean calledFromUi,
+                     @Nullable final String commit,
                      @Nullable final Exception e) {
         try {
             final String url = removeUserInfo(gitRepoDoc.getUrl());
-            final ImportEventAction action = ImportEventAction.builder()
+            final ImportEventAction.Builder<Void> action = ImportEventAction.builder()
                     .withSource(MultiObject.builder()
                             .addResource(Resource.builder()
                                     .withURL(url)
@@ -135,14 +137,16 @@ public class GitRepoEventLog {
                             .build())
                     .addData(EventLoggingUtil.createData("Branch", gitRepoDoc.getBranch()))
                     .addData(EventLoggingUtil.createData("Path", gitRepoDoc.getPath()))
-                    .withOutcome(createOutcome(gitRepoDoc.getUrl(), e))
-                    .build();
+                    .withOutcome(createOutcome(gitRepoDoc.getUrl(), e));
+            if (commit != null) {
+                action.addData(EventLoggingUtil.createData("Commit", commit));
+            }
 
             eventLoggingService.log(
                     PULL_TYPE_ID,
                     (calledFromUi ? "Pull" : "Content store pull")
                     + " of Git repo " + describe(gitRepoDoc, "from", url),
-                    action);
+                    action.build());
 
         } catch (final RuntimeException ex) {
             LOGGER.error("Unable to create event!", ex);

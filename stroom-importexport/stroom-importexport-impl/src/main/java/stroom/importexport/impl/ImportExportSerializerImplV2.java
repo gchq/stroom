@@ -1867,8 +1867,14 @@ public class ImportExportSerializerImplV2 implements ImportExportSerializer {
             final Optional<ProcessorFilter> optProcessorFilter =
                     processorFilterService.fetchByUuid(docRef.getUuid());
             if (optProcessorFilter.isEmpty()) {
-                throw new IOException("No Processor Filter found for document reference '"
-                                      + docRef + "'");
+                final IOException e = new IOException("No Processor Filter found for document reference '"
+                                                      + docRef + "'");
+                // It fails before writeItemFiles() would log its event
+                final ImportExportActionHandler handler = importExportActionHandlers.getHandler(docRef.getType());
+                if (chosen && handler != null) {
+                    logExportEvent(exportInfo, handler, docRef, e);
+                }
+                throw e;
             } else {
                 if (optProcessorFilter.get().isExport()) {
                     LOGGER.debug("Writing associated docRef '{}'", docRef);
