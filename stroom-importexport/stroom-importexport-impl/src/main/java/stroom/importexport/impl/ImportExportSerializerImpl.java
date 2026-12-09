@@ -596,6 +596,36 @@ public class ImportExportSerializerImpl implements ImportExportSerializer {
                                        + version);
         }
 
+        return writeV1(rootNodePath, dir, docRefs, docTypesToIgnore, omitAuditFields, true);
+    }
+
+    /// Exports in version 1 format without logging an ExportDocument
+    /// audit event for each item exported.
+    ///
+    /// @param rootNodePath     Path to root node of the export. The method
+    ///                         removes these path elements from the start of
+    ///                         the exported path.
+    /// @param dir              Where to serialize the DocRef items to on disk.
+    /// @param docRefs          Set of the DocRefs to serialize.
+    /// @param docTypesToIgnore Set of the Doc types that shouldn't be exported, nor
+    ///                         their children. Must not be null.
+    /// @param omitAuditFields  Do not export audit fields.
+    /// @return The summary of the export.
+    @Override
+    public ExportSummary writeWithoutDocumentEvents(final List<ExplorerNode> rootNodePath,
+                                                    final Path dir,
+                                                    final Set<DocRef> docRefs,
+                                                    final Set<String> docTypesToIgnore,
+                                                    final boolean omitAuditFields) {
+        return writeV1(rootNodePath, dir, docRefs, docTypesToIgnore, omitAuditFields, false);
+    }
+
+    private ExportSummary writeV1(final List<ExplorerNode> rootNodePath,
+                                  final Path dir,
+                                  final Set<DocRef> docRefs,
+                                  final Set<String> docTypesToIgnore,
+                                  final boolean omitAuditFields,
+                                  final boolean logDocumentEvents) {
         Objects.requireNonNull(docTypesToIgnore);
 
         // Create a set of all entities that we are going to try and export.
@@ -610,7 +640,7 @@ public class ImportExportSerializerImpl implements ImportExportSerializer {
         for (final DocRef docRef : expandedDocRefs) {
             try {
                 LOGGER.debug("Exporting '{}' to '{}', omitAuditFields: '{}'", docRef, dir, omitAuditFields);
-                performExport(rootNodePath, dir, docRef, omitAuditFields, messageList);
+                performExport(rootNodePath, dir, docRef, omitAuditFields, logDocumentEvents, messageList);
                 exportSummary.addSuccess(docRef.getType());
             } catch (final IOException | RuntimeException e) {
                 messageList.add(new Message(Severity.ERROR,
@@ -762,6 +792,7 @@ public class ImportExportSerializerImpl implements ImportExportSerializer {
                                final Path dir,
                                final DocRef initialDocRef,
                                final boolean omitAuditFields,
+                               final boolean logDocumentEvents,
                                final List<Message> messageList) throws IOException {
 
         final ImportExportActionHandler importExportActionHandler = importExportActionHandlers.getHandler(
@@ -856,7 +887,9 @@ public class ImportExportSerializerImpl implements ImportExportSerializer {
                                                || Severity.ERROR.equals(message.getSeverity()))
                             .toList();
 
-                    if (errors.isEmpty()) {
+                    if (!logDocumentEvents) {
+                        LOGGER.debug("Not logging an ExportDocument event for '{}'", docRef);
+                    } else if (errors.isEmpty()) {
                         importExportDocumentEventLog.exportDocument(docRef, null);
                     } else {
                         final String errorText = errors.stream()
@@ -867,7 +900,9 @@ public class ImportExportSerializerImpl implements ImportExportSerializer {
                     }
                 }
             } catch (final Exception e) {
-                importExportDocumentEventLog.exportDocument(docRef, e);
+                if (logDocumentEvents) {
+                    importExportDocumentEventLog.exportDocument(docRef, e);
+                }
                 localMessageList.add(new Message(
                         Severity.ERROR,
                         "Error exporting directory '"

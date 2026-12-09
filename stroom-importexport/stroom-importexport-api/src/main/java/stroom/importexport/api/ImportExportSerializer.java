@@ -86,4 +86,26 @@ public interface ImportExportSerializer {
                         Set<String> typesToIgnore,
                         boolean omitAuditFields,
                         ImportExportVersion version);
+
+    /// Exports data in the same way as the `write()` method without a version,
+    /// but without logging an ExportDocument audit event for each item exported.
+    /// For exports that re-export the same items over and over, such as pushes
+    /// to a Git repository, where the caller logs the export itself.
+    ///
+    /// @param rootNodePath    Path to root node of the export. If null then
+    ///                        performs the same as the other write() method.
+    ///                        Otherwise removes these path elements from the start of
+    ///                        the exported path. Normally this should be the path to the
+    ///                        GitRepo node, including that node.
+    /// @param dir             Where to serialize the DocRef items to on disk.
+    /// @param docRefs         Set of the DocRefs to serialize.
+    /// @param typesToIgnore   Set of the Doc types that shouldn't be exported, nor
+    ///                        their children. Must not be null.
+    /// @param omitAuditFields Do not export audit fields.
+    /// @return summary of the export.
+    ExportSummary writeWithoutDocumentEvents(List<ExplorerNode> rootNodePath,
+                                             Path dir,
+                                             Set<DocRef> docRefs,
+                                             Set<String> typesToIgnore,
+                                             boolean omitAuditFields);
 }

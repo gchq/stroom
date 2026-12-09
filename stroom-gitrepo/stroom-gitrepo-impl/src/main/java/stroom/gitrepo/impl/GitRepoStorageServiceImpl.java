@@ -125,6 +125,9 @@ public class GitRepoStorageServiceImpl implements GitRepoStorageService {
     private final HttpConfigResolver httpConfigResolver;
     private final HttpClientProviderCache httpClientProviderCache;
 
+    // Logs an audit event for each scheduled push
+    private final GitRepoPushEventLog gitRepoPushEventLog;
+
     /**
      * System temporary directory for SSH home and SSH directories. Not used.
      */
@@ -187,7 +190,8 @@ public class GitRepoStorageServiceImpl implements GitRepoStorageService {
                                      final GitRepoDao gitRepoDao,
                                      final StoredSecrets storedSecrets,
                                      final HttpConfigResolver httpConfigResolver,
-                                     final HttpClientProviderCache httpClientProviderCache) {
+                                     final HttpClientProviderCache httpClientProviderCache,
+                                     final GitRepoPushEventLog gitRepoPushEventLog) {
         this.explorerService = explorerService;
         this.explorerNodeService = explorerNodeService;
         this.importExportSerializer = importExportSerializer;
@@ -197,6 +201,7 @@ public class GitRepoStorageServiceImpl implements GitRepoStorageService {
         this.storedSecrets = storedSecrets;
         this.httpConfigResolver = httpConfigResolver;
         this.httpClientProviderCache = httpClientProviderCache;
+        this.gitRepoPushEventLog = gitRepoPushEventLog;
     }
 
     /**
@@ -232,72 +237,19 @@ public class GitRepoStorageServiceImpl implements GitRepoStorageService {
 
         // Only try to do anything if the settings exist
         if (!gitRepoDoc.getUrl().isEmpty()) {
-            // Find the path to the root of the local Git repository
-            final Path localDir = pathCreator.toAppPath(config.get().getLocalDir());
-            try (final AutoDeletingTempDirectory gitWorkDir
-                    = new AutoDeletingTempDirectory(localDir, "gitrepo-")) {
-
-                // Create Git object for the gitWork directory
-                try (final Git git = this.gitConstructForPush(gitRepoDoc, gitWorkDir.getDirectory())) {
-
-                    // The export directory is somewhere within the gitWorkDir,
-                    // defined by the path the user specified
-                    final Path exportDir = addDirectoryToPath(gitWorkDir.getDirectory(),
-                            Paths.get(gitRepoDoc.getPath()));
-                    this.ensureDirectoryExists(exportDir);
-
-                    // Delete all the files that are currently in the repo
-                    // so we can overwrite any changes and detect deletions.
-                    // We keep the README.md and the .git/ directory.
-                    this.deleteFileTree(exportDir, true);
-
-                    // Export everything from Stroom to local git repo dir
-                    final ExportSummary exportSummary = this.export(gitRepoNodePath,
-                            gitRepoExplorerNode,
-                            exportDir);
-                    messages.addAll(exportSummary.getMessages());
-                    addMessage(messages, Severity.INFO, "Export to disk successful");
-
-                    // Has anything changed against the remote?
-                    final Status gitStatus = git.status().call();
-                    if (!gitStatus.isClean()) {
-
-                        this.gitStatusToMessages(gitStatus, messages);
-
-                        // Add everything to commit & commit locally
-                        // Match already tracked files - detects deletions
-                        git.add().setUpdate(true).addFilepattern(".").call();
-                        // Match new files
-                        git.add().setUpdate(false).addFilepattern(".").call();
-
-                        final RevCommit gitCommit = git.commit()
-                                .setCommitter(GIT_USERNAME, GIT_EMAIL)
-                                .setMessage(commitMessage)
-                                .call();
-                        addMessage(messages, Severity.INFO, "Local commit successful");
-
-                        // Push to remote
-                        final PushCommand pushCommand = git.push();
-                        setGitCreds(gitRepoDoc, pushCommand);
-                        pushCommand.call();
-                        addMessage(messages, Severity.INFO, "Pushed to Git");
-
-                        // Store the commit version
-                        gitRepoDao.storeHash(gitRepoDoc.getUuid(), gitCommit.getName());
-                    } else {
-                        // Jobs don't need to know that this didn't do anything
-                        if (calledFromUi) {
-                            throw new IOException("No local changes; therefore not pushing to Git");
-                        } else {
-                            LOGGER.debug(() -> LogUtil.message("{}: No local changes; not pushing to Git",
-                                    gitRepoDoc.getName()));
-                        }
-                    }
-                } catch (final GitAPIException e) {
-                    this.throwException("Couldn't commit and push Git", e, messages);
-                } catch (final IOException e) {
-                    this.throwException("Error pushing to Git", e, messages);
+            try {
+                commitAndPush(gitRepoDoc,
+                        commitMessage,
+                        calledFromUi,
+                        gitRepoNodePath,
+                        gitRepoExplorerNode,
+                        messages);
+            } catch (final IOException | RuntimeException e) {
+                // A push from the UI is logged by the REST resource
+                if (!calledFromUi) {
+                    gitRepoPushEventLog.scheduledPush(gitRepoDoc, null, e);
                 }
+                throw e;
             }
         } else {
             if (calledFromUi) {
@@ -308,6 +260,98 @@ public class GitRepoStorageServiceImpl implements GitRepoStorageService {
         }
 
         return messages;
+    }
+
+    /// Exports the Git repository's content to a local clone, then commits
+    /// and pushes any changes to the remote. Logs an audit event for a
+    /// scheduled push that pushes a commit.
+    ///
+    /// @param gitRepoDoc          The Git repository to push.
+    /// @param commitMessage       The Git commit message.
+    /// @param calledFromUi        True if called from the UI, false if from a Job.
+    /// @param gitRepoNodePath     The path to the GitRepo node, including that node.
+    /// @param gitRepoExplorerNode The GitRepo node.
+    /// @param messages            Messages for the user are added to this list.
+    /// @throws IOException if the export, commit or push fails.
+    private void commitAndPush(final GitRepoDoc gitRepoDoc,
+                               final String commitMessage,
+                               final boolean calledFromUi,
+                               final List<ExplorerNode> gitRepoNodePath,
+                               final ExplorerNode gitRepoExplorerNode,
+                               final List<Message> messages)
+            throws IOException {
+        // Find the path to the root of the local Git repository
+        final Path localDir = pathCreator.toAppPath(config.get().getLocalDir());
+        try (final AutoDeletingTempDirectory gitWorkDir
+                = new AutoDeletingTempDirectory(localDir, "gitrepo-")) {
+
+            // Create Git object for the gitWork directory
+            try (final Git git = this.gitConstructForPush(gitRepoDoc, gitWorkDir.getDirectory())) {
+
+                // The export directory is somewhere within the gitWorkDir,
+                // defined by the path the user specified
+                final Path exportDir = addDirectoryToPath(gitWorkDir.getDirectory(),
+                        Paths.get(gitRepoDoc.getPath()));
+                this.ensureDirectoryExists(exportDir);
+
+                // Delete all the files that are currently in the repo
+                // so we can overwrite any changes and detect deletions.
+                // We keep the README.md and the .git/ directory.
+                this.deleteFileTree(exportDir, true);
+
+                // Export everything from Stroom to local git repo dir
+                final ExportSummary exportSummary = this.export(gitRepoNodePath,
+                        gitRepoExplorerNode,
+                        exportDir);
+                messages.addAll(exportSummary.getMessages());
+                addMessage(messages, Severity.INFO, "Export to disk successful");
+
+                // Has anything changed against the remote?
+                final Status gitStatus = git.status().call();
+                if (!gitStatus.isClean()) {
+
+                    this.gitStatusToMessages(gitStatus, messages);
+
+                    // Add everything to commit & commit locally
+                    // Match already tracked files - detects deletions
+                    git.add().setUpdate(true).addFilepattern(".").call();
+                    // Match new files
+                    git.add().setUpdate(false).addFilepattern(".").call();
+
+                    final RevCommit gitCommit = git.commit()
+                            .setCommitter(GIT_USERNAME, GIT_EMAIL)
+                            .setMessage(commitMessage)
+                            .call();
+                    addMessage(messages, Severity.INFO, "Local commit successful");
+
+                    // Push to remote
+                    final PushCommand pushCommand = git.push();
+                    setGitCreds(gitRepoDoc, pushCommand);
+                    pushCommand.call();
+                    addMessage(messages, Severity.INFO, "Pushed to Git");
+
+                    // A push from the UI is logged by the REST resource
+                    if (!calledFromUi) {
+                        gitRepoPushEventLog.scheduledPush(gitRepoDoc, gitCommit.getName(), null);
+                    }
+
+                    // Store the commit version
+                    gitRepoDao.storeHash(gitRepoDoc.getUuid(), gitCommit.getName());
+                } else {
+                    // Jobs don't need to know that this didn't do anything
+                    if (calledFromUi) {
+                        throw new IOException("No local changes; therefore not pushing to Git");
+                    } else {
+                        LOGGER.debug(() -> LogUtil.message("{}: No local changes; not pushing to Git",
+                                gitRepoDoc.getName()));
+                    }
+                }
+            } catch (final GitAPIException e) {
+                this.throwException("Couldn't commit and push Git", e, messages);
+            } catch (final IOException e) {
+                this.throwException("Error pushing to Git", e, messages);
+            }
+        }
     }
 
     /**
@@ -592,7 +636,9 @@ public class GitRepoStorageServiceImpl implements GitRepoStorageService {
         this.recurseExplorerNodes(node, docRefs);
         final Set<String> docTypesToIgnore = Set.of(GitRepoDoc.TYPE);
 
-        return importExportSerializer.write(
+        // No ExportDocument event per item: a push re-exports every item,
+        // changed or not, and the push itself is logged instead
+        return importExportSerializer.writeWithoutDocumentEvents(
                 gitRepoNodePath,
                 exportDir,
                 docRefs,

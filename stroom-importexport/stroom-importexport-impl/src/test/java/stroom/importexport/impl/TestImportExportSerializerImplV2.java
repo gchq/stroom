@@ -1,0 +1,279 @@
+/*
+ * Copyright 2026 Crown Copyright
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package stroom.importexport.impl;
+
+import stroom.docref.DocRef;
+import stroom.explorer.api.ExplorerNodeService;
+import stroom.explorer.api.ExplorerService;
+import stroom.explorer.shared.ExplorerConstants;
+import stroom.explorer.shared.ExplorerNode;
+import stroom.importexport.api.ExportSummary;
+import stroom.importexport.api.ImportExportActionHandler;
+import stroom.importexport.api.ImportExportDocument;
+import stroom.importexport.api.ImportExportDocumentEventLog;
+import stroom.importexport.api.NonExplorerDocRefProvider;
+import stroom.processor.api.ProcessorFilterService;
+import stroom.processor.shared.ProcessorFilter;
+import stroom.security.api.SecurityContext;
+import stroom.security.shared.DocumentPermission;
+import stroom.util.shared.Message;
+import stroom.util.shared.Severity;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.io.TempDir;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mock;
+import org.mockito.Mockito;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.nio.file.Path;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+/// Tests the ExportDocument audit events logged by export (gh-6200).
+@ExtendWith(MockitoExtension.class)
+class TestImportExportSerializerImplV2 {
+
+    private static final String DOC_TYPE = "MyDoc";
+    private static final String FILTER_NAME = "My filter";
+
+    private static final ExplorerNode FOLDER = ExplorerNode.builder()
+            .type(ExplorerConstants.FOLDER_TYPE)
+            .uuid("folder-uuid")
+            .name("My folder")
+            .build();
+    private static final ExplorerNode DOC_1 = ExplorerNode.builder()
+            .type(DOC_TYPE)
+            .uuid("doc1-uuid")
+            .name("Doc one")
+            .build();
+    private static final ExplorerNode DOC_2 = ExplorerNode.builder()
+            .type(DOC_TYPE)
+            .uuid("doc2-uuid")
+            .name("Doc two")
+            .build();
+    private static final DocRef FILTER_DOC_REF = new DocRef(ProcessorFilter.ENTITY_TYPE, "filter-uuid", null);
+
+    @Mock
+    private ImportExportSerializerImpl importExportSerializerV1;
+    @Mock
+    private ExplorerService explorerService;
+    @Mock
+    private ExplorerNodeService explorerNodeService;
+    @Mock
+    private ProcessorFilterService processorFilterService;
+    @Mock
+    private SecurityContext securityContext;
+    @Mock
+    private ImportExportDocumentEventLog importExportDocumentEventLog;
+    @Mock
+    private ImportExportActionHandler folderHandler;
+    @Mock
+    private ImportExportActionHandler docHandler;
+
+    @TempDir
+    private Path exportDir;
+
+    // Children of each node by UUID; nodes not in the map have no children
+    private final Map<String, List<ExplorerNode>> children = new HashMap<>();
+
+    // The handlers the serialiser can find
+    private final Set<ImportExportActionHandler> handlers = new HashSet<>();
+
+    @BeforeEach
+    void setUp() {
+        children.put(ExplorerConstants.SYSTEM_NODE.getUuid(), List.of(FOLDER));
+        children.put(FOLDER.getUuid(), List.of(DOC_1, DOC_2));
+        lenient().when(explorerNodeService.getChildren(any()))
+                .thenAnswer(invocation -> {
+                    final DocRef parent = invocation.getArgument(0);
+                    return children.getOrDefault(parent.getUuid(), Collections.emptyList());
+                });
+
+        lenient().when(securityContext.hasDocumentPermission(any(), eq(DocumentPermission.VIEW)))
+                .thenReturn(true);
+
+        lenient().when(folderHandler.getType()).thenReturn(ExplorerConstants.FOLDER_TYPE);
+        lenient().when(folderHandler.exportDocument(any(), anyBoolean(), any()))
+                .thenReturn(new ImportExportDocument());
+        lenient().when(docHandler.getType()).thenReturn(DOC_TYPE);
+        lenient().when(docHandler.exportDocument(any(), anyBoolean(), any()))
+                .thenReturn(new ImportExportDocument());
+        handlers.add(folderHandler);
+        handlers.add(docHandler);
+    }
+
+    @Test
+    void testOneSuccessEventPerItem() {
+        final ExportSummary summary = createSerializer().write(
+                null, exportDir, Set.of(FOLDER.getDocRef()), Set.of(), true);
+
+        verify(importExportDocumentEventLog).exportDocument(FOLDER.getDocRef(), null);
+        verify(importExportDocumentEventLog).exportDocument(DOC_1.getDocRef(), null);
+        verify(importExportDocumentEventLog).exportDocument(DOC_2.getDocRef(), null);
+        Mockito.verifyNoMoreInteractions(importExportDocumentEventLog);
+        assertThat(errorMessages(summary)).isEmpty();
+    }
+
+    @Test
+    void testHandlerErrorGivesFailureEventAndMessage() {
+        when(docHandler.exportDocument(eq(DOC_1.getDocRef()), anyBoolean(), any()))
+                .thenAnswer(invocation -> {
+                    final List<Message> messages = invocation.getArgument(2);
+                    messages.add(new Message(Severity.WARNING, "Just a warning"));
+                    messages.add(new Message(Severity.ERROR, "Broken doc"));
+                    return new ImportExportDocument();
+                });
+
+        final ExportSummary summary = createSerializer().write(
+                null, exportDir, Set.of(FOLDER.getDocRef()), Set.of(), true);
+
+        final ArgumentCaptor<Exception> exceptionCaptor = ArgumentCaptor.forClass(Exception.class);
+        verify(importExportDocumentEventLog).exportDocument(eq(DOC_1.getDocRef()), exceptionCaptor.capture());
+        assertThat(exceptionCaptor.getValue())
+                .isNotNull()
+                .hasMessage("ERROR: Broken doc");
+        verify(importExportDocumentEventLog).exportDocument(DOC_2.getDocRef(), null);
+
+        assertThat(errorMessages(summary))
+                .extracting(Message::getMessage)
+                .containsExactly("Broken doc");
+    }
+
+    @Test
+    void testHandlerExceptionGivesFailureEventAndIsThrown() {
+        final RuntimeException exception = new RuntimeException("Handler failed");
+        when(docHandler.exportDocument(eq(DOC_1.getDocRef()), anyBoolean(), any()))
+                .thenThrow(exception);
+
+        final ImportExportSerializerImplV2 serializer = createSerializer();
+        assertThatThrownBy(() -> serializer.write(
+                null, exportDir, Set.of(FOLDER.getDocRef()), Set.of(), true))
+                .isSameAs(exception);
+
+        verify(importExportDocumentEventLog).exportDocument(DOC_1.getDocRef(), exception);
+    }
+
+    @Test
+    void testNoEventWithoutViewPermission() {
+        when(securityContext.hasDocumentPermission(DOC_2.getDocRef(), DocumentPermission.VIEW))
+                .thenReturn(false);
+
+        createSerializer().write(null, exportDir, Set.of(FOLDER.getDocRef()), Set.of(), true);
+
+        verify(importExportDocumentEventLog).exportDocument(FOLDER.getDocRef(), null);
+        verify(importExportDocumentEventLog).exportDocument(DOC_1.getDocRef(), null);
+        verify(importExportDocumentEventLog, never()).exportDocument(eq(DOC_2.getDocRef()), any());
+    }
+
+    @Test
+    void testNoEventWithoutHandler() {
+        handlers.remove(docHandler);
+
+        createSerializer().write(null, exportDir, Set.of(FOLDER.getDocRef()), Set.of(), true);
+
+        verify(importExportDocumentEventLog).exportDocument(FOLDER.getDocRef(), null);
+        Mockito.verifyNoMoreInteractions(importExportDocumentEventLog);
+    }
+
+    @Test
+    void testProcessorFilterEventHasItsName() {
+        final ImportExportActionHandler filterHandler = Mockito.mock(
+                ImportExportActionHandler.class,
+                Mockito.withSettings().extraInterfaces(NonExplorerDocRefProvider.class));
+        when(filterHandler.getType()).thenReturn(ProcessorFilter.ENTITY_TYPE);
+        when(filterHandler.exportDocument(any(), anyBoolean(), any()))
+                .thenReturn(new ImportExportDocument());
+        when(((NonExplorerDocRefProvider) filterHandler).findNameOfDocRef(FILTER_DOC_REF))
+                .thenReturn(FILTER_NAME);
+        handlers.add(filterHandler);
+
+        when(docHandler.findAssociatedNonExplorerDocRefs(DOC_1.getDocRef()))
+                .thenReturn(Set.of(FILTER_DOC_REF));
+        when(processorFilterService.fetchByUuid(FILTER_DOC_REF.getUuid()))
+                .thenReturn(Optional.of(ProcessorFilter.builder()
+                        .uuid(FILTER_DOC_REF.getUuid())
+                        .export(true)
+                        .build()));
+
+        createSerializer().write(null, exportDir, Set.of(FOLDER.getDocRef()), Set.of(), true);
+
+        final ArgumentCaptor<DocRef> docRefCaptor = ArgumentCaptor.forClass(DocRef.class);
+        verify(importExportDocumentEventLog, Mockito.times(4)).exportDocument(docRefCaptor.capture(), isNull());
+        assertThat(docRefCaptor.getAllValues())
+                .filteredOn(docRef -> ProcessorFilter.ENTITY_TYPE.equals(docRef.getType()))
+                .singleElement()
+                .extracting(DocRef::getName)
+                .isEqualTo(FILTER_NAME);
+    }
+
+    @Test
+    void testWriteWithoutDocumentEventsLogsNothing() {
+        when(docHandler.exportDocument(eq(DOC_1.getDocRef()), anyBoolean(), any()))
+                .thenAnswer(invocation -> {
+                    final List<Message> messages = invocation.getArgument(2);
+                    messages.add(new Message(Severity.ERROR, "Broken doc"));
+                    return new ImportExportDocument();
+                });
+
+        final ExportSummary summary = createSerializer().writeWithoutDocumentEvents(
+                null, exportDir, Set.of(FOLDER.getDocRef()), Set.of(), true);
+
+        Mockito.verifyNoInteractions(importExportDocumentEventLog);
+        // The user still sees the handler's errors
+        assertThat(errorMessages(summary))
+                .extracting(Message::getMessage)
+                .containsExactly("Broken doc");
+    }
+
+    private ImportExportSerializerImplV2 createSerializer() {
+        return new ImportExportSerializerImplV2(
+                importExportSerializerV1,
+                explorerService,
+                explorerNodeService,
+                new ImportExportActionHandlersImpl(() -> handlers),
+                processorFilterService,
+                securityContext,
+                importExportDocumentEventLog);
+    }
+
+    private static List<Message> errorMessages(final ExportSummary summary) {
+        return summary.getMessages()
+                .stream()
+                .filter(message -> Severity.ERROR.equals(message.getSeverity())
+                                   || Severity.FATAL_ERROR.equals(message.getSeverity()))
+                .toList();
+    }
+}
