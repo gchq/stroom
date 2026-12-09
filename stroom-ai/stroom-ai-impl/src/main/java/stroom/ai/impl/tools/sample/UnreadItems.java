@@ -53,6 +53,12 @@ public final class UnreadItems {
     /// @param values Its values (nulls passed over).
     /// @return What is said of the items its values list unread, or empty where none does.
     public static Optional<String> note(final String field, final List<String> values) {
+        return note(field, values, false);
+    }
+
+    // As note(field, values); where the values were chosen as likely to list items (notesOfChosenTexts), how many of
+    // them did is no share of the field's values, so is said alone.
+    private static Optional<String> note(final String field, final List<String> values, final boolean chosen) {
         int with = 0;
         int looked = 0;
         String example = null;
@@ -77,20 +83,26 @@ public final class UnreadItems {
         if (with == 0) {
             return Optional.empty();
         }
-        return Optional.of("'" + field + "' holds items written word:value, no space after the colon, in " + with
-                           + " of " + looked + " values (e.g. '" + example + "'): no pairs reading reads such an item "
-                           + "(a time or an address is written so too), so they stay in its text.");
+        final String among = chosen
+                ? "at least " + with + " values read"
+                : with + " of " + looked + " values";
+        return Optional.of("'" + field + "' holds items written word:value, no space after the colon, in " + among
+                           + " (e.g. '" + example + "'): no pairs reading reads such an item (a time or an address "
+                           + "is written so too), so they stay in its text.");
     }
 
     /// @param records Records, flattened (each field's name to its value), the fields inside held values among them.
     /// @return What is said of each text field whose values list items unread, in the order first seen; a field
     /// holding JSON or XML is not looked at as text.
     public static List<String> notes(final List<Map<String, Object>> records) {
-        return notes(records, false);
+        return notes(records, false, false);
     }
 
-    // As notes(records), the held structured data's names (HeldText#expand) added where asked.
-    private static List<String> notes(final List<Map<String, Object>> records, final boolean expand) {
+    // As notes(records), the held structured data's names (HeldText#expand) added where asked, each said as of values
+    // chosen (note(field, values, chosen)) where they were.
+    private static List<String> notes(final List<Map<String, Object>> records,
+                                      final boolean expand,
+                                      final boolean chosen) {
         final Map<String, List<String>> values = new LinkedHashMap<>();
         for (final Map<String, Object> record : records) {
             record.forEach((name, value) -> add(values, name, value));
@@ -99,7 +111,7 @@ public final class UnreadItems {
             }
         }
         final List<String> out = new ArrayList<>();
-        values.forEach((field, held) -> note(field, held).ifPresent(out::add));
+        values.forEach((field, held) -> note(field, held, chosen).ifPresent(out::add));
         return out;
     }
 
@@ -107,6 +119,22 @@ public final class UnreadItems {
     /// @return [#notes(List)] of the records, a JSON object flattened, any other text the field [#RECORD_TEXT];
     /// the names in structured data held in a field ([HeldText#expand]: `event>message`) looked at too.
     public static List<String> notesOfTexts(final List<String> texts) {
+        return notes(records(texts), true, false);
+    }
+
+    /// As [#notesOfTexts], of records chosen as likely to list items ([#mayListItems]) from more read (survey_feed's
+    /// records read): how many values list them is said as "at least N values read", no share of the values looked
+    /// at, which the choosing makes far more than the records read hold (seen 2026-12-09: "5 of 7" said of 5 audit
+    /// messages in 10,000 records).
+    ///
+    /// @param texts Records' texts, so chosen: a JSON object each, or any other text.
+    /// @return What is said of each text field whose values list items unread, in the order first seen.
+    public static List<String> notesOfChosenTexts(final List<String> texts) {
+        return notes(records(texts), true, true);
+    }
+
+    // Records' texts read as records: a JSON object flattened, any other text the field RECORD_TEXT.
+    private static List<Map<String, Object>> records(final List<String> texts) {
         final List<Map<String, Object>> records = new ArrayList<>();
         for (final String text : texts) {
             if (text == null) {
@@ -124,7 +152,7 @@ public final class UnreadItems {
                     ? SampleProfiler.flatten(parsed)
                     : Map.of(RECORD_TEXT, text));
         }
-        return notes(records, true);
+        return records;
     }
 
     /// A record's text that may list word:value items: a comma or semicolon, and two colons each after a letter and

@@ -229,7 +229,7 @@ class TestSurveyFeedToolLongRecords {
 
         assertThat(JsonValues.strings(result.get(SurveyFeedTool.UNREAD_ITEMS))).singleElement()
                 .satisfies(note -> assertThat(note).startsWith("'event>message' holds items written word:value")
-                        .contains("ViewedBy:u"));
+                        .contains("in at least 3 values read (e.g. 'ViewedBy:u500@example.com"));
     }
 
     @Test
@@ -243,8 +243,7 @@ class TestSurveyFeedToolLongRecords {
         final Map<String, Object> result = survey(auditFeed(3_000, 1));
 
         assertThat(JsonValues.strings(result.get(SurveyFeedTool.UNREAD_ITEMS))).singleElement()
-                .satisfies(note -> assertThat(Integer.parseInt(note.replaceAll(".* of (\\d+) values.*", "$1")))
-                        .isEqualTo(500));
+                .satisfies(note -> assertThat(note).contains("in at least 500 values read (e.g."));
     }
 
     @Test

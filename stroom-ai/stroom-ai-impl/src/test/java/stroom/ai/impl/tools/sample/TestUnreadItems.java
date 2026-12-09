@@ -71,6 +71,16 @@ class TestUnreadItems {
     }
 
     @Test
+    void recordsChosenAsLikelyListsSayHowManyListItemsAndNoShare() {
+        assertThat(UnreadItems.notesOfChosenTexts(List.of("a:1, b:2", "c:x, d:y", "plain:x, words:y at 12:30")))
+                .singleElement().satisfies(note -> assertThat(note)
+                        .startsWith("'" + UnreadItems.RECORD_TEXT + "' holds items written word:value, no space after "
+                                    + "the colon, in at least 3 values read (e.g. 'a:1, b:2'): ")
+                        .doesNotContain(" of "));
+        assertThat(UnreadItems.notesOfChosenTexts(List.of("plain words", "at 12:30:05, ok"))).isEmpty();
+    }
+
+    @Test
     void recordsAlreadyFlattenedAreSaidByTheirFieldsNames() {
         assertThat(UnreadItems.notes(List.of(Map.of("event.message", PEGA, "n", 1)))).singleElement()
                 .satisfies(note -> assertThat(note).startsWith("'event.message' holds"));

@@ -4927,7 +4927,7 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         }
         // A text field listing items written word:value, no space after the colon, in the records read: read by no
         // pairs reading, so said (decided by the user 2026-12-09).
-        final List<String> unreadItems = UnreadItems.notesOfTexts(unreadItemsLookedAt(found, shapes));
+        final List<String> unreadItems = UnreadItems.notesOfChosenTexts(unreadItemsLookedAt(found, shapes));
         if (!unreadItems.isEmpty()) {
             result.put(UNREAD_ITEMS, unreadItems);
         }
