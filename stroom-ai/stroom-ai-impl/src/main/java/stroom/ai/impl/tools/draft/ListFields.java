@@ -18,6 +18,7 @@ package stroom.ai.impl.tools.draft;
 
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolText;
+import stroom.ai.impl.tools.generation.DataNameJoin;
 import stroom.ai.impl.tools.generation.DataNames;
 import stroom.ai.impl.tools.generation.DataNaming;
 import stroom.ai.impl.tools.generation.FieldMapping;
@@ -39,6 +40,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 /// Fields whose values are lists, drafted as repeated groups (one level deep): a field whose text is often a list of
 /// values of one kind (addresses, ids, hosts...) parted by `,` or `;` is split, each piece a Data of its own; a JSON
@@ -208,7 +210,7 @@ final class ListFields {
                 afters.put(entry, both.get(1));
             } else if (update && targetLists.containsKey(field)) {
                 final List<Map<String, Object>> both = targetSnapshots(field, arrays.get(field),
-                        targetLists.get(field), objects.get(entry));
+                        targetLists.get(field), objects.get(entry), naming.join());
                 replace(entry, both.get(0));
                 afters.put(entry, both.get(1));
             } else if (pairLists.containsKey(field)) {
@@ -603,12 +605,16 @@ final class ListFields {
     /// @param path  The Data entry's path (ending Data).
     /// @param field The field holding the array.
     /// @param keys  The objects' keys.
+    /// @param join  How a key's path is joined into one Data Name ([DataNames#objectKeyNames]).
     /// @return The group entry.
-    static Map<String, Object> arrayGroup(final String path, final String field, final List<String> keys) {
+    static Map<String, Object> arrayGroup(final String path,
+                                          final String field,
+                                          final List<String> keys,
+                                          final DataNameJoin join) {
         final Map<String, Object> forEach = new LinkedHashMap<>();
         forEach.put("array", field);
         final String item = itemName(field);
-        return group(path, field, forEach, item, itemData(keys, List.of(), List.of(), item));
+        return group(path, field, forEach, item, itemData(keys, List.of(), List.of(), item, join));
     }
 
     /// As [#arrayGroup(String, String, List)], each list a key of the objects holds (a folder's items) a group of
@@ -630,9 +636,9 @@ final class ListFields {
                                           final List<String> listKeys,
                                           final List<String> values,
                                           final DataNaming naming) {
-        final Map<String, Object> group = arrayGroup(path, field, keys);
+        final Map<String, Object> group = arrayGroup(path, field, keys, naming.join());
         group.put(DATA_NAME, DataNames.itemName(field, naming));
-        group.put(FIELDS, itemData(keys, listKeys, values, String.valueOf(group.get("as"))));
+        group.put(FIELDS, itemData(keys, listKeys, values, String.valueOf(group.get("as")), naming.join()));
         unwrapChanges(group, values);
         return group;
     }
@@ -656,22 +662,27 @@ final class ListFields {
     /// per key holding no list, and each list a key holds a group of its own, as
     /// [#arrayGroup(String, String, List, List, List)] writes them inside its Data per item; also what a placed group
     /// over the array writes inside its own element, where that element takes Data (decided by the user
-    /// 2026-12-05).
+    /// 2026-12-05). Each Data named by its key as every route names a key of JSON, below the item
+    /// ([DataNames#objectKeyNames]: `['@odata.id']` is `odata.id`), the key read as it is spelt.
     ///
     /// @param keys     The objects' keys holding no list.
     /// @param listKeys The objects' keys holding a list ([#nestedListKeys]).
     /// @param values   The array field's values, as JSON text.
     /// @param outer    The item name (`as`) of the group they go in, which an inner group's is told apart from.
+    /// @param join     How a key's path is joined into one Data Name.
     /// @return The entries, in that order.
     static List<Map<String, Object>> itemData(final List<String> keys,
                                               final List<String> listKeys,
                                               final List<String> values,
-                                              final String outer) {
+                                              final String outer,
+                                              final DataNameJoin join) {
         final List<Map<String, Object>> fields = new ArrayList<>();
+        final Map<String, String> names = DataNames.objectKeyNames(
+                Stream.concat(keys.stream(), listKeys.stream()).toList(), join);
         for (final String key : keys) {
             final Map<String, Object> data = new LinkedHashMap<>();
             data.put(PATH, DATA);
-            data.put(DATA_NAME, key);
+            data.put(DATA_NAME, names.get(key));
             data.put(FIELD, key);
             fields.add(data);
         }
@@ -681,7 +692,8 @@ final class ListFields {
                     .toList();
             final List<String> innerKeys = arrayKeys(held);
             if (!innerKeys.isEmpty()) {
-                final Map<String, Object> inner = arrayGroup(DATA, key, innerKeys);
+                final Map<String, Object> inner = arrayGroup(DATA, key, innerKeys, join);
+                inner.put(DATA_NAME, names.get(key));
                 if (outer.equals(inner.get("as"))) {
                     inner.put("as", outer + "2");
                 }
@@ -698,6 +710,7 @@ final class ListFields {
                         outer.equals(item)
                                 ? item + "2"
                                 : item, new ArrayList<>(List.of(itemData)));
+                inner.put(DATA_NAME, names.get(key));
                 fields.add(inner);
             }
         }
@@ -762,18 +775,21 @@ final class ListFields {
     /// @param keys    The items' keys (those holding lists left out).
     /// @param held    The items' key holding the old/new list, with the list's keys.
     /// @param object  The object each item is (`Object` where nothing better is known).
+    /// @param join    How a key's path is joined into one Data Name ([DataNames#objectKeyNames]).
     /// @return The Before group, then the After group.
     static List<Map<String, Object>> targetSnapshots(final String field,
                                                      final List<String> keys,
                                                      final Map.Entry<String, ChangeList> held,
-                                                     final String object) {
+                                                     final String object,
+                                                     final DataNameJoin join) {
         final List<Map<String, Object>> out = new ArrayList<>();
+        final Map<String, String> names = DataNames.objectKeyNames(keys, join);
         for (final String side : List.of("Before", "After")) {
             final List<Map<String, Object>> fields = new ArrayList<>();
             for (final String key : keys) {
                 final Map<String, Object> data = new LinkedHashMap<>();
                 data.put(PATH, DATA);
-                data.put(DATA_NAME, key);
+                data.put(DATA_NAME, names.get(key));
                 data.put(FIELD, key);
                 fields.add(data);
             }

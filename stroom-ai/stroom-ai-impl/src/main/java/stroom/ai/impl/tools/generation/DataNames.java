@@ -56,6 +56,8 @@ public final class DataNames {
     // A step's predicate on an attribute's value: the item's name, where it keys its siblings.
     private static final Pattern KEYED = Pattern.compile("\\[\\s*@(?:(?:[\\w.-]+|\\*):)?[\\w.-]+\\s*=\\s*"
                                                          + "(['\"])(.*?)\\1\\s*]");
+    // A run of the characters a Data's Name the tools write never holds: a selector's, and the closing bracket and
+    // parenthesis paired with its opening ones.
     private static final Pattern NOT_NAME = Pattern.compile("[/@\\[\\]()*]+");
     private static final Pattern LEADING_UNDERSCORES = Pattern.compile("^_+");
     // The most renamed Data Names a note shows, and how deep a mapping's JSON is searched for them.
@@ -78,6 +80,48 @@ public final class DataNames {
         return dropped.isEmpty()
                 ? UNNAMED
                 : dropped;
+    }
+
+    /// The one route a source's spelling of an item (a key of JSON, a path's step) takes into a Data's Name the tools
+    /// write (decided by the user 2026-12-09, seen in an Azure Log Analytics feed's OData keys, `@odata.id`, drafted as
+    /// Names the mapping's own validation refused): each run of the characters a selector holds (`/ @ [ ] ( ) *`) an
+    /// underscore, underscores then trimmed from the ends (`@odata.id` is `odata.id`, `Target@odata.type`
+    /// `Target_odata.type`, `c[0]` `c_0`). A spelling holding none of them is kept as it is, its own underscores
+    /// included. Its result never reads like a selector ([#selectorLike(String)]).
+    ///
+    /// @param spelling A key or step as its source spells it, or null.
+    /// @return It as a Name holds it; null for null; empty where it holds nothing else.
+    public static String plainName(final String spelling) {
+        if (spelling == null || !NOT_NAME.matcher(spelling).find()) {
+            return spelling;
+        }
+        return ToolText.strip(NOT_NAME.matcher(spelling).replaceAll("_"), "_");
+    }
+
+    /// The Names of the Data of one JSON object's keys (an item of a list, its keys spelt from the item as
+    /// [JsonFieldNames] spells them): each named as a key of JSON is below the field holding it
+    /// ([#itemName(String, DataNaming)]: its path's keys joined, each through [#plainName(String)], leading
+    /// underscores dropped), so `['@odata.id']` is `odata.id` and `user.name` `user_name`; names made alike by that
+    /// numbered (`_2`, `_3`, ...) after the one a key already spells so, as [#inElement(List, int)] numbers them.
+    ///
+    /// @param keys The object's keys, as spelt from the object.
+    /// @param join How a path's keys are joined into one Name; underscores for null.
+    /// @return Each key's Data's Name.
+    public static Map<String, String> objectKeyNames(final Collection<String> keys, final DataNameJoin join) {
+        final DataNameJoin joined = Objects.requireNonNullElse(join, DataNameJoin.UNDERSCORE);
+        final List<String> distinct = new ArrayList<>(new LinkedHashSet<>(keys));
+        final Map<String, String> named = new LinkedHashMap<>();
+        final Map<String, String> spelt = new LinkedHashMap<>();
+        for (final String key : distinct) {
+            final List<String> path = JsonFieldNames.keys(key);
+            named.put(key, keysName(path, true, joined));
+            // A key alone as its source spells it (`x.y` of `['x.y']`); a path of keys as the field spells it, a
+            // Name of a path never its spelling.
+            spelt.put(key, path.size() == 1
+                    ? path.getFirst()
+                    : key);
+        }
+        return apartByNumber(distinct, named, spelt);
     }
 
     /// The Name of one of the Data of an element, its leading underscores dropped ([#dataName(String)]): a name
@@ -118,9 +162,9 @@ public final class DataNames {
     /// The Name of a field's Data, as every route writing a field as Data names it (decided by the user
     /// 2026-12-06): a key of JSON by its path below the field holding the JSON (from the record's top for the JSON
     /// input's own fields), its keys joined by underscores: `event.user.name`, `event` holding JSON, is `user_name`,
-    /// `event.elapsedMs` is `elapsedMs`, a JSON record's `user.name` is `user_name`. A key alone is named as
-    /// [#itemName(String)] names it (a bracketed key as it is spelt, `['log.level']` is `log.level`); of several, each
-    /// key's selector characters (`/ @ [ ] ( ) *`) are underscores. Leading underscores are dropped
+    /// `event.elapsedMs` is `elapsedMs`, a JSON record's `user.name` is `user_name`. Each key goes through
+    /// [#plainName(String)]: kept as spelt (`['log.level']` is `log.level`), its selector characters
+    /// (`/ @ [ ] ( ) *`) underscores (`['@odata.id']` is `odata.id`). Leading underscores are dropped
     /// ([#dataName(String)]: `event._timestamp` is `timestamp`). Any other field is named as [#itemName(String)]
     /// names it.
     ///
@@ -263,20 +307,22 @@ public final class DataNames {
                 .toList();
     }
 
-    // A key of JSON's name of its keys: a key alone as itemName names it; several joined as the mapping joins them
-    // (underscores, unless its data_name_join says otherwise), each key's selector characters underscores. With
-    // leading underscores dropped, or as spelt.
+    // A key of JSON's name of its keys: a key alone, or several joined as the mapping joins them (underscores, unless
+    // its data_name_join says otherwise), each through plainName. With leading underscores dropped, or (a key alone)
+    // as spelt.
     private static String keysName(final List<String> keys, final boolean dropped, final DataNameJoin join) {
         if (keys.size() == 1) {
-            final String field = JsonFieldNames.of(keys);
-            return dropped
-                    ? itemName(field)
-                    : Objects.requireNonNullElse(rawItemName(field), field);
+            final String key = keys.getFirst();
+            if (!dropped) {
+                return key;
+            }
+            final String name = dataName(plainName(key));
+            return name.isEmpty()
+                    ? UNNAMED
+                    : name;
         }
         final String joined = join.join(keys.stream()
-                .map(key -> selectorLike(key)
-                        ? ToolText.strip(NOT_NAME.matcher(key).replaceAll("_"), "_")
-                        : key)
+                .map(DataNames::plainName)
                 .filter(key -> !key.isEmpty())
                 .toList());
         if (!dropped) {
@@ -372,8 +418,10 @@ public final class DataNames {
     /// @param path     The entry's path.
     /// @param dataName Its data_name.
     /// @param field    Its field, or null.
-    /// @return Why the data_name is refused, with the name to give instead; null where it is a name (or the key its
-    /// field names in brackets, `labels['app.kubernetes.io/name']`: a key's own spelling, not a selector).
+    /// @return Why the data_name is refused, with the name to give instead (one this check never refuses); null where
+    /// it is a name, or the key its field names in brackets, `labels['app.kubernetes.io/name']`: a key's own
+    /// spelling, not a selector, kept for a data_name given so (decided by the user 2026-12-02), though no tool
+    /// writes one ([#plainName(String)]).
     static String problem(final String path, final String dataName, final String field) {
         if (!selectorLike(dataName) || quotedKey(field, dataName)) {
             return null;
@@ -387,9 +435,10 @@ public final class DataNames {
     /// @param field A field, as the mapping reads it.
     /// @return The name of the item it holds, as its Data is named: a path's last step (an attribute's name, a
     /// sibling keyed by an attribute that value: `EventData/Data[@Name='TargetUserName']` is `TargetUserName`), a
-    /// field with no path itself; what no name holds left out.
+    /// field with no path itself; what no name holds left out, through [#plainName(String)] (a bracketed key,
+    /// `['@odata.id']`, is `odata.id`).
     public static String itemName(final String field) {
-        final String name = dataName(rawItemName(field));
+        final String name = dataName(plainName(rawItemName(field)));
         // A name of no letters or digits at all (`Data[@Name='_']`) keeps a safe one.
         return name != null && name.isEmpty() && !field.isEmpty()
                 ? UNNAMED

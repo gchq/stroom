@@ -224,7 +224,9 @@ class TestListFields extends DraftFixtures {
                 .containsEntry("for_each", map("array", "recipients"))
                 .containsEntry("fields", List.of(
                         map("path", "Data", "data_name", "id", "field", "id"),
-                        map("path", "Data", "data_name", "address.domain", "field", "address.domain"),
+                        // A nested key named by its path below the item, as every key of JSON is (decided by the
+                        // user 2026-12-06, the item's keys through that route since 2026-12-09).
+                        map("path", "Data", "data_name", "address_domain", "field", "address.domain"),
                         map("path", "Data", "data_name", "status", "field", "status"),
                         // A list of values inside each object: a Data per value (chat 211: lists inside the items
                         // were in no Event, only named in a note).
@@ -465,6 +467,39 @@ class TestListFields extends DraftFixtures {
                 .startsWith("'modifiedProperties' in each item of 'targetResources' (properties")
                 .contains("each item's type is one of User, Group"));
         assertThat(notes).noneSatisfy(note -> assertThat(note).startsWith("Not drafted"));
+        assertThat(XsltGenerator.generate(TranslationMapping.fromJson(mapping), SCHEMA, "4.1.0").ok()).isTrue();
+    }
+
+    @Test
+    void targetsKeysHoldingRefusedCharactersAreNamedAsNoSelectorInBothSnapshots() {
+        // Decided by the user 2026-12-09 (an Azure feed's OData keys): each target key's Data named as every route
+        // names a key of JSON, its refused characters underscores; the key read as it is spelt.
+        final List<String> targets = List.of("""
+                [{"id": "u-1", "type": "User", "@odata.type": "#User", "Target@odata.type": "#User",
+                  "a/b": "1", "a_b": "2", "modifiedProperties": [{"displayName": "DisplayName",
+                  "oldValue": "[\\"Sam T\\"]", "newValue": "[\\"Sam Taylor\\"]"}]}]""", """
+                [{"id": "u-2", "type": "User", "@odata.type": "#User", "Target@odata.type": "#User",
+                  "a/b": "3", "a_b": "4", "modifiedProperties": [{"displayName": "AccountEnabled",
+                  "oldValue": "[true]", "newValue": "[false]"}, {"displayName": "DisplayName",
+                  "oldValue": "[\\"Kate\\"]", "newValue": "[\\"Kate Jones\\"]"}]}]""", """
+                [{"id": "u-3", "type": "User", "@odata.type": "#User", "Target@odata.type": "#User",
+                  "a/b": "5", "a_b": "6", "modifiedProperties": [{"displayName": "AccountEnabled",
+                  "oldValue": "[false]", "newValue": "[true]"}]}]""");
+        final Map<String, Object> mapping = ruleMapping("""
+                {"path": "EventDetail/Update/Data", "data_name": "targetResources", "field": "targetResources"}""");
+
+        ListFields.propose(mapping, Map.of("targetResources", targets), true);
+
+        final List<Map<String, Object>> fields = fieldsOf(mapping);
+        assertThat(fields).extracting(field -> field.get("path")).containsExactly("EventDetail/TypeId",
+                "EventDetail/Update/Before/Object", "EventDetail/Update/After/Object");
+        for (final Map<String, Object> group : fields.subList(1, 3)) {
+            assertThat(JsonValues.maps(group.get("fields")))
+                    .filteredOn(data -> data.containsKey("data_name"))
+                    .extracting(data -> data.get("data_name") + "<-" + data.get("field"))
+                    .containsExactly("id<-id", "type<-type", "odata.type<-['@odata.type']",
+                            "Target_odata.type<-['Target@odata.type']", "a_b_2<-['a/b']", "a_b<-a_b");
+        }
         assertThat(XsltGenerator.generate(TranslationMapping.fromJson(mapping), SCHEMA, "4.1.0").ok()).isTrue();
     }
 }

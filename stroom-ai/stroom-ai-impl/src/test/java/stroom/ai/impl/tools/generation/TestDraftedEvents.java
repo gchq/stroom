@@ -16,6 +16,7 @@
 
 package stroom.ai.impl.tools.generation;
 
+import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.draft.DraftMapping;
 
 import org.junit.jupiter.api.Test;
@@ -56,6 +57,57 @@ class TestDraftedEvents extends XsltRuns {
         }
         mapping.put("events", events);
         return mapping;
+    }
+
+    // OData keys (an Azure Log Analytics feed's): the record's own, and those of the objects in its list.
+    private static final String ODATA_JSON = """
+            {"TimeGenerated":"2026-10-01T09:00:12Z","OperationName":"Add member","@odata.id":"r1","a/b":"s1",\
+            "value":[{"@odata.id":"rows(1)","@odata.type":"#Row","Target@odata.type":"#User","Target":"alice",\
+            "d(e)":"z1"}]}
+            {"TimeGenerated":"2026-10-01T09:01:12Z","OperationName":"Remove member","@odata.id":"r2","a/b":"s2",\
+            "value":[{"@odata.id":"rows(2)","@odata.type":"#Row","Target@odata.type":"#User","Target":"bob",\
+            "d(e)":"z2"}]}
+            """;
+
+    private static final String ODATA_RECORD = """
+            <map xmlns="http://www.w3.org/2013/XSL/json"><map>
+            <string key="TimeGenerated">2026-10-01T09:00:12Z</string>
+            <string key="OperationName">Add member</string><string key="@odata.id">r1</string>
+            <string key="a/b">s1</string>
+            <array key="value"><map><string key="@odata.id">rows(1)</string><string key="@odata.type">#Row</string>
+            <string key="Target@odata.type">#User</string><string key="Target">alice</string>
+            <string key="d(e)">z1</string></map></array>
+            </map></map>""";
+
+    @Test
+    void keysHoldingCharactersANameMayNotHoldAreReadByTheirOwnSpelling() {
+        // Decided by the user 2026-12-09: each Data named with the key's refused characters underscores, its value
+        // still read by the key as spelt (*[@key='@odata.id']).
+        final Map<String, Object> mapping = decided(DraftMapping.draft(Map.of("law.jsonl", ODATA_JSON),
+                "Log Analytics", "LAW", "Prod", null, null, null));
+        final List<Map<String, Object>> common = new ArrayList<>(JsonValues.maps(mapping.get("common")));
+        common.add(Map.of("path", "EventSource/Device/HostName", "value", "law"));
+        mapping.put("common", common);
+        final XsltGenerator.Generated result = XsltGenerator.generate(TranslationMapping.fromJson(mapping), SCHEMA,
+                "4.1.0");
+        assertThat(result.ok()).as("%s", result.problems()).isTrue();
+        assertThat(result.xslt()).contains("*[@key='@odata.id']", "*[@key='Target@odata.type']");
+
+        final XmlElement events = transform(result.xslt(), ODATA_RECORD, Map.of(), new ArrayList<>());
+
+        assertThat(invalid(events, XSD)).isEmpty();
+        final List<String> data = new ArrayList<>();
+        children(events, "Event").forEach(event -> collectData(event, data));
+        assertThat(data).contains("odata.id=r1", "a_b=s1",
+                "value{odata.id=rows(1), odata.type=#Row, Target_odata.type=#User, Target=alice, d_e=z1}");
+    }
+
+    // Every Data tree below an element, as TestListChange writes them.
+    private static void collectData(final XmlElement in, final List<String> out) {
+        out.addAll(TestListChange.dataTrees(in));
+        in.childElements().stream()
+                .filter(child -> !"Data".equals(child.localName()))
+                .forEach(child -> collectData(child, out));
     }
 
     @Test

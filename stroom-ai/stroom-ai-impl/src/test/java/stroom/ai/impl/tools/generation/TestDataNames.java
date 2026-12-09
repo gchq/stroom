@@ -16,6 +16,8 @@
 
 package stroom.ai.impl.tools.generation;
 
+import stroom.ai.impl.tools.sample.JsonFieldNames;
+
 import org.assertj.core.api.InstanceOfAssertFactories;
 import org.junit.jupiter.api.Test;
 
@@ -23,6 +25,9 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -42,7 +47,8 @@ class TestDataNames {
         assertThat(DataNames.itemName("payload.op")).isEqualTo("payload.op");
         assertThat(DataNames.itemName("src_ip")).isEqualTo("src_ip");
         assertThat(DataNames.itemName(null)).isNull();
-        assertThat(DataNames.itemName("labels['app.kubernetes.io/name']")).isEqualTo("app.kubernetes.io/name");
+        // A bracketed key's selector characters underscores (decided by the user 2026-12-09).
+        assertThat(DataNames.itemName("labels['app.kubernetes.io/name']")).isEqualTo("app.kubernetes.io_name");
         // A key value no name holds as it is.
         assertThat(DataNames.itemName("EventData/Data[@Name='a/b']")).isEqualTo("a_b");
     }
@@ -90,10 +96,11 @@ class TestDataNames {
     void aBracketedKeyIsOneKeyItsDotsItsOwn() {
         final DataNaming json = new DataNaming(true, List.of("event"), List.of());
 
-        // Alone, as it is spelt (as before 2026-12-06).
+        // Alone, as it is spelt (as before 2026-12-06), its selector characters underscores (decided by the user
+        // 2026-12-09: no Name the tools write leans on the bracketed-key exception).
         assertThat(DataNames.itemName("['log.level']", json)).isEqualTo("log.level");
         assertThat(DataNames.itemName("event['log.level']", json)).isEqualTo("log.level");
-        assertThat(DataNames.itemName("['app.kubernetes.io/name']", json)).isEqualTo("app.kubernetes.io/name");
+        assertThat(DataNames.itemName("['app.kubernetes.io/name']", json)).isEqualTo("app.kubernetes.io_name");
         // Joined to another key, its selector characters underscores, so the Name reads as no path.
         assertThat(DataNames.itemName("labels['app.kubernetes.io/name']", json))
                 .isEqualTo("labels_app.kubernetes.io_name");
@@ -519,7 +526,8 @@ class TestDataNames {
                 "EventData/Data[@Name='TargetUserName']"))
                 .contains("reads like a path or selector").contains("'TargetUserName'");
         assertThat(DataNames.problem("EventDetail/Authenticate/Data", "TargetUserName", null)).isNull();
-        // A JSON key its field names in brackets is the key's own spelling, not a selector.
+        // A JSON key its field names in brackets is the key's own spelling, not a selector: kept for a data_name
+        // given so (decided by the user 2026-12-02), though the tools never write one.
         assertThat(DataNames.problem("EventDetail/Authenticate/Data", "app.kubernetes.io/name",
                 "labels['app.kubernetes.io/name']")).isNull();
         assertThat(DataNames.problem("EventDetail/Authenticate/Data", "app.kubernetes.io/name", "labels.app"))
@@ -540,6 +548,98 @@ class TestDataNames {
                 .isInstanceOf(MappingValidationException.class)
                 .hasMessageContaining("data_name 'EventData/Data/@Name' reads like a path or selector")
                 .hasMessageContaining("data_name 'Name'");
+    }
+
+    // Decided by the user 2026-12-09 (an Azure Log Analytics feed's OData keys drafted as Names the mapping refused,
+    // its refusal offering a name it refused too): one route for a key's spelling into a Name.
+    @Test
+    void aKeysRefusedCharactersAreUnderscoredAndTrimmed() {
+        assertThat(DataNames.plainName("@odata.id")).isEqualTo("odata.id");
+        assertThat(DataNames.plainName("Target@odata.type")).isEqualTo("Target_odata.type");
+        assertThat(DataNames.plainName("a/b")).isEqualTo("a_b");
+        assertThat(DataNames.plainName("c[0]")).isEqualTo("c_0");
+        assertThat(DataNames.plainName("d(e)")).isEqualTo("d_e");
+        assertThat(DataNames.plainName("f*")).isEqualTo("f");
+        assertThat(DataNames.plainName("g]h")).isEqualTo("g_h");
+        assertThat(DataNames.plainName("i)j")).isEqualTo("i_j");
+        // A run is one underscore.
+        assertThat(DataNames.plainName("k/@[*l")).isEqualTo("k_l");
+        // Nothing else: kept as spelt, its own underscores and dots included.
+        assertThat(DataNames.plainName("_id_")).isEqualTo("_id_");
+        assertThat(DataNames.plainName("log.level")).isEqualTo("log.level");
+        assertThat(DataNames.plainName("@*")).isEmpty();
+        assertThat(DataNames.plainName(null)).isNull();
+    }
+
+    @Test
+    void aKeyOfJsonHoldingAnyRefusedCharacterIsNamedAsNoSelector() {
+        final DataNaming json = new DataNaming(true, List.of("event"), List.of());
+
+        for (final String key : List.of("@odata.id", "a/b", "c[0]", "d(e)", "f*", "g]h", "i)j", "@", "*")) {
+            final String alone = JsonFieldNames.of(List.of(key));
+            final String nested = JsonFieldNames.of(List.of("meta", key));
+            final String held = JsonFieldNames.of(List.of("event", key));
+            for (final String field : List.of(alone, nested, held)) {
+                assertThat(DataNames.itemName(field, json)).as(field)
+                        .isNotEmpty()
+                        .satisfies(name -> assertThat(DataNames.selectorLike(name)).isFalse())
+                        .satisfies(name -> assertThat(DataNames.problem("EventDetail/Unknown/Data", name, field))
+                                .isNull());
+            }
+        }
+        assertThat(DataNames.itemName("['@odata.id']", json)).isEqualTo("odata.id");
+        assertThat(DataNames.itemName("['Target@odata.type']", json)).isEqualTo("Target_odata.type");
+        assertThat(DataNames.itemName("event['@odata.id']", json)).isEqualTo("odata.id");
+        assertThat(DataNames.itemName("meta['@odata.id']", json)).isEqualTo("meta_odata.id");
+        assertThat(DataNames.itemName("['@']", json)).isEqualTo(DataNames.UNNAMED);
+    }
+
+    @Test
+    void anObjectsKeysAreNamedAsKeysOfJsonBelowIt() {
+        assertThat(DataNames.objectKeyNames(List.of("['@odata.id']", "['Target@odata.type']", "Target", "c[0]",
+                "d(e)", "f*", "user.name", "_id", "plain"), null)).containsExactly(
+                Map.entry("['@odata.id']", "odata.id"),
+                Map.entry("['Target@odata.type']", "Target_odata.type"),
+                Map.entry("Target", "Target"),
+                Map.entry("c[0]", "c_0"),
+                Map.entry("d(e)", "d_e"),
+                Map.entry("f*", "f"),
+                Map.entry("user.name", "user_name"),
+                Map.entry("_id", "id"),
+                Map.entry("plain", "plain"));
+        assertThat(DataNames.objectKeyNames(List.of("user.name"), DataNameJoin.DOT))
+                .containsEntry("user.name", "user.name");
+    }
+
+    @Test
+    void anObjectsKeysNamedAlikeAreNumberedAfterTheOneSpeltSo() {
+        assertThat(DataNames.objectKeyNames(List.of("['a/b']", "a_b", "@x", "x", "['@x.y']", "['x.y']"), null))
+                .containsExactly(
+                        Map.entry("['a/b']", "a_b_2"),
+                        Map.entry("a_b", "a_b"),
+                        Map.entry("@x", "x_2"),
+                        Map.entry("x", "x"),
+                        Map.entry("['@x.y']", "x.y_2"),
+                        Map.entry("['x.y']", "x.y"));
+        // Two keys alike, neither spelt so: numbered in order.
+        assertThat(DataNames.objectKeyNames(List.of("@x", "*x"), null))
+                .containsExactly(Map.entry("@x", "x"), Map.entry("*x", "x_2"));
+    }
+
+    @Test
+    void theRefusalOnlyOffersANameItAccepts() {
+        // As ToolText.repr gives it: in single quotes, or double where it holds one.
+        final Pattern offered = Pattern.compile("e\\.g\\. data_name (?:'([^']*)'|\"([^\"]*)\")");
+        for (final String given : List.of("['@odata.id']", "@odata.id", "['Target@odata.type']", "a/b", "c[0]",
+                "d(e)", "f*", "EventData/Data[@Name='Tar@get']", "Data[@Name='*']", "@*", "x[@k='(a)']/y")) {
+            final String problem = DataNames.problem("EventDetail/Unknown/Data", given, null);
+            assertThat(problem).as(given).isNotNull();
+            final Matcher matcher = offered.matcher(problem);
+            assertThat(matcher.find()).as(problem).isTrue();
+            final String offer = Objects.requireNonNullElse(matcher.group(1), matcher.group(2));
+            assertThat(offer).as(given).isNotEmpty();
+            assertThat(DataNames.problem("EventDetail/Unknown/Data", offer, null)).as(offer).isNull();
+        }
     }
 
     private static List<String> dataNamesOf(final TranslationMapping mapping) {

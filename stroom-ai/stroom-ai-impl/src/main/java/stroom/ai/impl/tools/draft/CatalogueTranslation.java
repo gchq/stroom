@@ -970,7 +970,7 @@ final class CatalogueTranslation {
             final String as = host.get("as") instanceof final String name && !name.isBlank()
                     ? name
                     : "item";
-            inside.addAll(ListFields.itemData(keys, lists, held, as));
+            inside.addAll(ListFields.itemData(keys, lists, held, as, naming().join()));
             host.put(FIELDS, inside);
         });
     }

@@ -106,8 +106,9 @@ class TestXsltGeneratorReads extends XsltRuns {
             records.add(record(i, "headers['host']", "h" + i));
         }
         final Map<String, Object> mapping = drafted(records);
-        // The Data named by the key as it is spelt (2026-12-01: by the item, not the field's bracketed spelling).
-        final String name = "headers['host']";
+        // The Data named by the item, not the field's bracketed spelling (2026-12-01), its refused characters
+        // underscores (decided by the user 2026-12-09: no Name the draft writes leans on the bracketed-key exception).
+        final String name = "headers_'host'";
         assertThat(dataNames(mapping)).as("the draft's Data").contains(name);
 
         final XmlElement event = events(mapping, records).getFirst();

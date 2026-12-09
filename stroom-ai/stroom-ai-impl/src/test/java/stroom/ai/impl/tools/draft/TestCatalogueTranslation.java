@@ -718,8 +718,10 @@ class TestCatalogueTranslation extends DraftFixtures {
                 .filter(field -> "Data".equals(field.get("path")))
                 .map(field -> field.get("data_name") + "=" + field.get("field"))
                 .toList())
-                .containsExactly("InternetMessageId=InternetMessageId", "ParentFolder.Id=ParentFolder.Id",
-                        "ParentFolder.Path=ParentFolder.Path");
+                // A nested key named by its path below the item, joined in the records' key style (decided by the user
+                // 2026-12-06 and 2026-12-07; the item's keys through that route since 2026-12-09).
+                .containsExactly("InternetMessageId=InternetMessageId", "ParentFolderId=ParentFolder.Id",
+                        "ParentFolderPath=ParentFolder.Path");
         // No Data group beside the items' elements, matched to them only by position.
         assertThat(dataGroupsOver(rules.get("view_mail_items"))).isEmpty();
         assertThat(dataGroupsOver(rules.get("move_mail_items"))).isEmpty();
