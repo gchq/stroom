@@ -365,7 +365,13 @@ public class ContentStoreResourceImpl implements ContentStoreResource {
         final StringBuilder buf = new StringBuilder(operation);
         buf.append(" '");
         buf.append(contentPack.getUiName());
-        buf.append("'\n");
+        buf.append("'");
+        // The pack is installed, so the status stays OK, but documents that
+        // failed to import must not look like a clean install
+        if (messages.stream().anyMatch(m -> m.getSeverity().greaterThanOrEqual(Severity.ERROR))) {
+            buf.append(" with errors");
+        }
+        buf.append("\n");
         for (final Message m : messages) {
             buf.append('\n');
             buf.append(m);

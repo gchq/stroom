@@ -1459,14 +1459,16 @@ public class ImportExportSerializerImplV2 implements ImportExportSerializer {
                             try {
                                 // Create the associated .node file for the folder
                                 // and any other files associated with the Doc e.g. GitRepo stuff
-                                writeItemFiles(
+                                final boolean written = writeItemFiles(
                                         exportInfo,
                                         pathToIter,
                                         currentNode.getDocRef(),
                                         currentNode.getTags(),
                                         nodeParentPathOnDisk,
                                         chosen);
-                                exportInfo.successfullyExported(currentNode);
+                                if (written) {
+                                    exportInfo.successfullyExported(currentNode);
+                                }
                             } catch (final IOException | RuntimeException e) {
                                 exportInfo.failedToExport(currentNode, e);
                             }
@@ -1480,8 +1482,9 @@ public class ImportExportSerializerImplV2 implements ImportExportSerializer {
                     try {
                         // Don't write surrogates out - their job is to provide
                         // a location for the associated nodes
+                        boolean written = true;
                         if (!exportInfo.isSurrogate(currentNode.getDocRef())) {
-                            writeItemFiles(
+                            written = writeItemFiles(
                                     exportInfo,
                                     pathToIter,
                                     currentNode.getDocRef(),
@@ -1499,7 +1502,11 @@ public class ImportExportSerializerImplV2 implements ImportExportSerializer {
                                 nodeParentPathOnDisk,
                                 chosen);
 
-                        exportInfo.successfullyExported(currentNode);
+                        // A Doc the user can't see is skipped without an event,
+                        // and mustn't be reported as exported
+                        if (written) {
+                            exportInfo.successfullyExported(currentNode);
+                        }
                     } catch (final IOException | RuntimeException e) {
                         exportInfo.failedToExport(currentNode, e);
                     }
@@ -1624,8 +1631,9 @@ public class ImportExportSerializerImplV2 implements ImportExportSerializer {
     /// @param parentDirPath     Where to export the Doc.
     /// @param chosen            Whether the Doc was chosen for export, so gets an
     ///                          audit event, rather than being a folder above one.
+    /// @return false if the user can't VIEW the Doc, so nothing was written.
     /// @throws IOException if something goes wrong.
-    private void writeItemFiles(final ExportInfo exportInfo,
+    private boolean writeItemFiles(final ExportInfo exportInfo,
                                 final SequencedCollection<ExplorerNode> pathToCurrentNode,
                                 final DocRef currentDocRef,
                                 @Nullable final Set<String> tags,
@@ -1652,7 +1660,10 @@ public class ImportExportSerializerImplV2 implements ImportExportSerializer {
                 }
                 throw e;
             }
+            return true;
         }
+        LOGGER.debug("Not exporting '{}' as the user can't VIEW it", currentDocRef);
+        return false;
     }
 
     /// Exports the Doc through its Handler and writes the resulting assets to disk.
@@ -1796,8 +1807,8 @@ public class ImportExportSerializerImplV2 implements ImportExportSerializer {
                     return docRef.copy().name(name).build();
                 }
             } catch (final RuntimeException e) {
-                LOGGER.debug("Couldn't find the name of '{}' for the audit event: {}",
-                        docRef, e.getMessage(), e);
+                LOGGER.debug(() -> LogUtil.message("Couldn't find the name of '{}' for the audit event: {}",
+                        docRef, e.getMessage()), e);
             }
         }
         return docRef;

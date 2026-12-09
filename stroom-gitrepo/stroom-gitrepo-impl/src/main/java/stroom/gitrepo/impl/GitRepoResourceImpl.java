@@ -30,9 +30,11 @@ import stroom.gitrepo.shared.GitRepoResponse;
 import stroom.util.http.HttpClientUtil;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
+import stroom.util.logging.LogUtil;
 import stroom.util.shared.EntityServiceException;
 import stroom.util.shared.Message;
 import stroom.util.shared.NullSafe;
+import stroom.util.shared.Severity;
 import stroom.util.shared.http.HttpClientConfig;
 import stroom.util.shared.time.SimpleDuration;
 import stroom.util.shared.time.TimeUnit;
@@ -123,17 +125,20 @@ class GitRepoResourceImpl implements GitRepoResource {
 
         GitRepoResponse response;
         try {
-            LOGGER.debug("Pushing to Git repo: '{}'", gitRepoDoc.getUrl());
+            LOGGER.debug(() -> LogUtil.message("Pushing to Git repo: '{}'",
+                    GitRepoEventLog.removeUserInfo(gitRepoDoc.getUrl())));
             final List<Message> messages = gitRepoStorageServiceProvider.get()
                     .exportDoc(gitRepoDoc,
                             gitRepoPushDto.getCommitMessage(),
                             true);
             response = this.createResponse("Success:", messages);
         } catch (final Exception e) {
-            LOGGER.error("Error pushing to Git URL '{}': {}",
-                    gitRepoDoc.getUrl(),
-                    e.getMessage(),
-                    e);
+            // The message may quote the URL, so the stack trace, which can't be
+            // cleaned, is only logged at debug
+            LOGGER.error(() -> LogUtil.message("Error pushing to Git URL '{}': {}",
+                    GitRepoEventLog.removeUserInfo(gitRepoDoc.getUrl()),
+                    GitRepoEventLog.removeCredentials(String.valueOf(e.getMessage()), gitRepoDoc.getUrl())));
+            LOGGER.debug(() -> "Stack trace of the error pushing to Git", e);
             response = failureResponse(e);
         }
         return response;
@@ -163,10 +168,14 @@ class GitRepoResourceImpl implements GitRepoResource {
 
         GitRepoResponse response;
         try {
-            LOGGER.info("Pulling from Git repo: {}", storedDoc.getUrl());
+            LOGGER.info(() -> LogUtil.message("Pulling from Git repo: {}",
+                    GitRepoEventLog.removeUserInfo(storedDoc.getUrl())));
             final List<Message> messages = gitRepoStorageServiceProvider.get()
                     .importDoc(storedDoc, false, true);
-            response = this.createResponse("Success: ", messages);
+            // Documents that failed to import fail the pull, as in its audit event
+            response = hasErrors(messages)
+                    ? createResponse(false, "Pull finished with errors:", messages)
+                    : createResponse("Success: ", messages);
         } catch (final Exception e) {
             response = failureResponse(e);
         }
@@ -175,24 +184,25 @@ class GitRepoResourceImpl implements GitRepoResource {
 
     /**
      * Called to determine whether updates are available for a Git repository.
+     * Checks the stored Git repo document, as a pull would use, not the
+     * settings in the request, which are only used for its UUID.
      * @param gitRepoDoc The git repository to check.
      * @return A response with a message in it saying whether updates
      * could be applied, plus diffs.
      */
     @Override
     public GitRepoResponse areUpdatesAvailable(final GitRepoDoc gitRepoDoc) {
-        Objects.requireNonNull(gitRepoDoc);
-
         GitRepoResponse response;
         try {
+            final GitRepoDoc storedDoc = readStoredDoc(gitRepoDoc);
             final List<String> messages = new ArrayList<>();
-            if (gitRepoStorageServiceProvider.get().areUpdatesAvailable(messages, gitRepoDoc)) {
+            if (gitRepoStorageServiceProvider.get().areUpdatesAvailable(messages, storedDoc)) {
                 response = this.createResponseForUpdates("Updates are available:\n", messages);
             } else {
                 response = new GitRepoResponse(true, "No updates available");
             }
         } catch (final Exception e) {
-            response = new GitRepoResponse(false, e.getMessage());
+            response = failureResponse(e);
         }
 
         return response;
@@ -254,6 +264,17 @@ class GitRepoResourceImpl implements GitRepoResource {
      */
     private GitRepoResponse createResponse(final String message,
                                            final List<Message> messages) {
+        return createResponse(true, message, messages);
+    }
+
+    private static boolean hasErrors(final List<Message> messages) {
+        return messages.stream()
+                .anyMatch(message -> message.getSeverity().greaterThanOrEqual(Severity.ERROR));
+    }
+
+    private GitRepoResponse createResponse(final boolean ok,
+                                           final String message,
+                                           final List<Message> messages) {
         Objects.requireNonNull(messages);
         final StringBuilder buf = new StringBuilder(message);
         buf.append("\n");
@@ -262,7 +283,7 @@ class GitRepoResourceImpl implements GitRepoResource {
             buf.append("\n");
         }
 
-        return new GitRepoResponse(true, buf.toString());
+        return new GitRepoResponse(ok, buf.toString());
     }
 
     /**

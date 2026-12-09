@@ -314,6 +314,11 @@ public class GitRepoSettingsPresenter
      */
     @Override
     public void onCheckForUpdates(final TaskMonitorFactory taskMonitorFactory) {
+        // The server checks the saved settings, so unsaved changes would be ignored
+        if (isDirty()) {
+            AlertEvent.fireWarn(this, "Save the Git settings before checking for updates.", null);
+            return;
+        }
         if (gitRepoDoc != null) {
 
             final GitRepoDoc doc = onWrite(gitRepoDoc);

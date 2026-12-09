@@ -25,7 +25,9 @@ import stroom.gitrepo.shared.GitRepoDoc;
 import stroom.gitrepo.shared.GitRepoPushDto;
 import stroom.gitrepo.shared.GitRepoResponse;
 import stroom.util.shared.EntityServiceException;
+import stroom.util.shared.Message;
 import stroom.util.shared.PermissionException;
+import stroom.util.shared.Severity;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -88,6 +90,39 @@ class TestGitRepoResourceImpl {
         assertThat(response.isOk()).isTrue();
         verify(gitRepoStorageService).importDoc(STORED_DOC, false, true);
         verifyNoInteractions(gitRepoEventLog);
+    }
+
+    /// A pull where a document failed to import is reported to the user as
+    /// failed, as its audit event is.
+    ///
+    /// @throws IOException never, as the pull is mocked.
+    @Test
+    void testPullWithImportErrorIsNotOk() throws IOException {
+        givenStoredDoc();
+        when(gitRepoStorageService.importDoc(STORED_DOC, false, true)).thenReturn(List.of(
+                new Message(Severity.INFO, "Imported 'Good feed'"),
+                new Message(Severity.ERROR, "Failed to import 'Broken feed': Bad XML")));
+
+        final GitRepoResponse response = createResource().pullFromGit(REQUESTED_DOC);
+
+        assertThat(response.isOk()).isFalse();
+        assertThat(response.getMessage())
+                .startsWith("Pull finished with errors:")
+                .contains("Failed to import 'Broken feed': Bad XML");
+    }
+
+    /// Check for updates looks at the stored document, as a pull would use.
+    ///
+    /// @throws IOException never, as the check is mocked.
+    @Test
+    void testCheckForUpdatesUsesStoredDoc() throws IOException {
+        givenStoredDoc();
+        when(gitRepoStorageService.areUpdatesAvailable(any(), eq(STORED_DOC))).thenReturn(false);
+
+        final GitRepoResponse response = createResource().areUpdatesAvailable(REQUESTED_DOC);
+
+        assertThat(response.isOk()).isTrue();
+        verify(gitRepoStorageService).areUpdatesAvailable(any(), eq(STORED_DOC));
     }
 
     /// A push uses the stored document, not the settings the client sent, and

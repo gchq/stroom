@@ -235,7 +235,8 @@ public class GitRepoEventLog {
             }
             return uri.setUser(null).setPass(null).toString();
         } catch (final URISyntaxException e) {
-            LOGGER.debug("Can't parse Git URL for the audit event: {}", e.getMessage());
+            // The parser's message quotes the URL, which may hold a password
+            LOGGER.debug("Can't parse Git URL for the audit event");
             return UNREADABLE_URL;
         }
     }

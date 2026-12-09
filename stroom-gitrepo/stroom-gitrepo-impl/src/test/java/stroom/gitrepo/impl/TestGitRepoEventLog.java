@@ -207,6 +207,8 @@ class TestGitRepoEventLog {
     @ParameterizedTest
     @CsvSource(value = {
             "https://user:pass@host/repo.git|https://host/repo.git",
+            // A / in the password must not make it look like an scp-like URL
+            "https://user:pa/ss@host/repo.git|" + GitRepoEventLog.UNREADABLE_URL,
             "https://user@host/repo.git|https://host/repo.git",
             "https://user:p@ss@host/repo.git|https://host/repo.git",
             "https://user:p%40ss@host/repo.git|https://host/repo.git",

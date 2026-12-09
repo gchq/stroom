@@ -256,7 +256,8 @@ public class GitRepoStorageServiceImpl implements GitRepoStorageService {
                                          final boolean calledFromUi,
                                          final AtomicBoolean pushLogged)
             throws IOException {
-        LOGGER.debug("Exporting document '{}' to Git; UUID is '{}'", gitRepoDoc.getUrl(), gitRepoDoc.getUuid());
+        LOGGER.debug(() -> LogUtil.message("Exporting document '{}' to Git; UUID is '{}'",
+                GitRepoEventLog.removeUserInfo(gitRepoDoc.getUrl()), gitRepoDoc.getUuid()));
         final List<Message> messages = new ArrayList<>();
 
         final DocRef gitRepoDocRef = GitRepoDoc.getDocRef(gitRepoDoc.getUuid());
@@ -376,9 +377,9 @@ public class GitRepoStorageServiceImpl implements GitRepoStorageService {
                     }
                 }
             } catch (final GitAPIException e) {
-                this.throwException("Couldn't commit and push Git", e, messages);
+                this.throwException("Couldn't commit and push Git", e, messages, gitRepoDoc.getUrl());
             } catch (final IOException e) {
-                this.throwException("Error pushing to Git", e, messages);
+                this.throwException("Error pushing to Git", e, messages, gitRepoDoc.getUrl());
             }
         }
     }
@@ -621,19 +622,26 @@ public class GitRepoStorageServiceImpl implements GitRepoStorageService {
      * @param cause        The exception that caused this error. Can be null if no
      *                     triggering exception.
      * @param messages     Any messages from the export. Never null. Can be empty.
+     * @param url          The Git repo URL, whose user name and password are
+     *                     removed from the error.
      * @throws IOException to indicate to the caller that an error has occurred.
      */
     private void throwException(final String errorMessage,
                                 final Exception cause,
-                                final List<Message> messages)
+                                final List<Message> messages,
+                                final String url)
             throws IOException {
 
-        LOGGER.error("{}, {}, {}", errorMessage, cause, messages);
+        // JGit's messages may quote the URL, password included
+        final String causes = cause == null
+                ? null
+                : GitRepoEventLog.removeCredentials(walkExceptions(cause), url);
+        LOGGER.error(() -> LogUtil.message("{}, {}, {}", errorMessage, causes, messages));
         final StringBuilder buf = new StringBuilder(errorMessage);
 
-        if (cause != null) {
+        if (causes != null) {
             buf.append("\n    ");
-            buf.append(walkExceptions(cause));
+            buf.append(causes);
         }
         if (!messages.isEmpty()) {
             buf.append("\n\nAdditional information:");
@@ -861,7 +869,8 @@ public class GitRepoStorageServiceImpl implements GitRepoStorageService {
 
         // Clone the remote repo
         // Note depth is 1 - we only want the latest items not the history
-        LOGGER.debug("Cloning repository '{}' to '{}' for push", gitRepoDoc.getUrl(), gitWorkDir);
+        LOGGER.debug(() -> LogUtil.message("Cloning repository '{}' to '{}' for push",
+                GitRepoEventLog.removeUserInfo(gitRepoDoc.getUrl()), gitWorkDir));
         final CloneCommand cloneCommand = Git.cloneRepository()
                 .setURI(gitRepoDoc.getUrl())
                 .setDirectory(gitWorkDir.toFile())
@@ -909,10 +918,11 @@ public class GitRepoStorageServiceImpl implements GitRepoStorageService {
                 gitRepoDao.storeHash(gitRepoDoc.getUuid(), this.gitGetCurrentRevCommitName(git));
 
             } catch (final GitAPIException e) {
-                LOGGER.error("Git error cloning repository '{}': {}", gitRepoDoc.getUrl(), e.getMessage(), e);
-                throw new IOException("Git error cloning repository "
-                                      + gitRepoDoc.getUrl() + ":\n"
-                                      + walkExceptions(e), e);
+                final String url = GitRepoEventLog.removeUserInfo(gitRepoDoc.getUrl());
+                final String errors = GitRepoEventLog.removeCredentials(walkExceptions(e), gitRepoDoc.getUrl());
+                LOGGER.error(() -> LogUtil.message("Git error cloning repository '{}': {}", url, errors));
+                LOGGER.debug(() -> "Stack trace of the error cloning the Git repository", e);
+                throw new IOException("Git error cloning repository " + url + ":\n" + errors, e);
             }
         } else {
             // We want a particular commit so get everything - all commits
@@ -1107,7 +1117,8 @@ public class GitRepoStorageServiceImpl implements GitRepoStorageService {
      */
     @Override
     public boolean areUpdatesAvailable(final List<String> messages, final GitRepoDoc gitRepoDoc) throws IOException {
-        LOGGER.debug(() -> LogUtil.message("Checking if updates are available for '{}'", gitRepoDoc.getUrl()));
+        LOGGER.debug(() -> LogUtil.message("Checking if updates are available for '{}'",
+                GitRepoEventLog.removeUserInfo(gitRepoDoc.getUrl())));
 
         if (!gitRepoDoc.getUrl().isEmpty()) {
             final Path localDir = pathCreator.toAppPath(config.get().getLocalDir());

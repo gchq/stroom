@@ -218,11 +218,18 @@ class TestImportExportSerializerImplV2 {
         when(securityContext.hasDocumentPermission(DOC_2.getDocRef(), DocumentPermission.VIEW))
                 .thenReturn(false);
 
-        createSerializer().write(null, exportDir, Set.of(FOLDER.getDocRef()), Set.of(), true);
+        final ExportSummary summary = createSerializer().write(
+                null, exportDir, Set.of(FOLDER.getDocRef()), Set.of(), true);
 
         verify(importExportDocumentEventLog).exportDocument(FOLDER.getDocRef(), null);
         verify(importExportDocumentEventLog).exportDocument(DOC_1.getDocRef(), null);
         verify(importExportDocumentEventLog, never()).exportDocument(eq(DOC_2.getDocRef()), any());
+        // Nor is it reported as exported
+        assertThat(summary.getMessages())
+                .extracting(Message::getMessage)
+                .contains("Exported '" + DOC_1.getName() + "'")
+                .doesNotContain("Exported '" + DOC_2.getName() + "'");
+        assertThat(summary.getSuccessTotal()).isEqualTo(2);
     }
 
     /// A document type with no handler gets no event, as in version 1.
