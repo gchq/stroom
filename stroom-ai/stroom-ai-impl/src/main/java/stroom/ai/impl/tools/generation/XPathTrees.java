@@ -42,7 +42,7 @@ public final class XPathTrees {
 
     private static final Pattern WHITE_SPACE = Pattern.compile("\\s+");
     // The steps the generator adds to a condition's field, without slash, brackets and white space: the items step
-    // (XPathText.ITEMS_STEP) and the unescape transforms of the context item.
+    // (XPathText.ITEMS_STEP, written inline before mcp:values) and the unescape transforms of the context item.
     private static final List<String> CONDITION_STEPS = Stream.concat(
                     Stream.of(XPathText.ITEMS_STEP.replaceAll("^/\\(|\\)$", "")),
                     MappingFacts.UNESCAPES.stream().map(unescape -> XPathText.transformExpression(unescape, ".")))
@@ -104,6 +104,12 @@ public final class XPathTrees {
             return children.getFirst();
         }
         if ("(".equals(node.symbol()) && children.size() == 1) {
+            return children.getFirst();
+        }
+        if ("call".equals(node.symbol()) && children.size() == 1
+            && XPathText.VALUES_FUNCTION_NAME.matcher(node.valueText()).matches()) {
+            // A condition's field read one value at a time through the generator's function (mcp:values): the
+            // field, for the reader, as the items step it replaced is.
             return children.getFirst();
         }
         if ("/".equals(node.symbol()) && children.size() == 2 && isConditionStep(children.get(1))) {

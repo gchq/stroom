@@ -15,10 +15,10 @@
     <xsl:call-template name="mcp_unread_fields"/>
     <xsl:variable name="user" select="*[@key='user'][normalize-space(.)]"/>
     <xsl:choose>
-      <xsl:when test="exists($user/(if (self::*:array) then * else .)[normalize-space(.)])">
+      <xsl:when test="exists(mcp:values($user))">
         <xsl:apply-templates select="." mode="event_type_user_access"/>
       </xsl:when>
-      <xsl:when test="not(exists($user/(if (self::*:array) then * else .)[normalize-space(.)]))">
+      <xsl:when test="not(exists(mcp:values($user)))">
         <xsl:apply-templates select="." mode="event_type_device_access"/>
       </xsl:when>
       <xsl:otherwise>
@@ -172,5 +172,10 @@
     <xsl:if test="exists($value[normalize-space(.)])">
       <Data Name="{$name}" Value="{$value[1]}"/>
     </xsl:if>
+  </xsl:function>
+  <xsl:function name="mcp:values" as="node()*">
+    <!-- A field's values: an array's items, or the field itself; blanks left out -->
+    <xsl:param name="field" as="node()*"/>
+    <xsl:sequence select="$field/(if (self::*:array) then * else .)[normalize-space(.)]"/>
   </xsl:function>
 </xsl:stylesheet>

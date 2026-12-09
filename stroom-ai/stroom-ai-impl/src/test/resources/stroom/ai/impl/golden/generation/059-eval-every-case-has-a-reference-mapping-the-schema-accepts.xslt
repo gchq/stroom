@@ -16,22 +16,22 @@
     <xsl:variable name="type" select="*[@key='type'][normalize-space(.)]"/>
     <xsl:variable name="event_type" select="*[@key='eventType'][normalize-space(.)]"/>
     <xsl:choose>
-      <xsl:when test="$event_type/(if (self::*:array) then * else .)[normalize-space(.)] = 'user.session.start'">
+      <xsl:when test="mcp:values($event_type) = 'user.session.start'">
         <xsl:apply-templates select="." mode="event_type_new_session_start"/>
       </xsl:when>
-      <xsl:when test="$event_type/(if (self::*:array) then * else .)[normalize-space(.)] = 'user.session.end'">
+      <xsl:when test="mcp:values($event_type) = 'user.session.end'">
         <xsl:apply-templates select="." mode="event_type_new_session_end"/>
       </xsl:when>
-      <xsl:when test="$event_type/(if (self::*:array) then * else .)[normalize-space(.)] = 'user.account.lock'">
+      <xsl:when test="mcp:values($event_type) = 'user.account.lock'">
         <xsl:apply-templates select="." mode="event_type_new_account_lock"/>
       </xsl:when>
-      <xsl:when test="$type/(if (self::*:array) then * else .)[normalize-space(.)] = 'login'">
+      <xsl:when test="mcp:values($type) = 'login'">
         <xsl:apply-templates select="." mode="event_type_legacy_login"/>
       </xsl:when>
-      <xsl:when test="$type/(if (self::*:array) then * else .)[normalize-space(.)] = 'logout'">
+      <xsl:when test="mcp:values($type) = 'logout'">
         <xsl:apply-templates select="." mode="event_type_legacy_logout"/>
       </xsl:when>
-      <xsl:when test="$type/(if (self::*:array) then * else .)[normalize-space(.)] = 'password_change'">
+      <xsl:when test="mcp:values($type) = 'password_change'">
         <xsl:apply-templates select="." mode="event_type_legacy_password_change"/>
       </xsl:when>
       <xsl:otherwise>
@@ -313,6 +313,11 @@
     <xsl:if test="exists($value[normalize-space(.)])">
       <Data Name="{$name}" Value="{$value[1]}"/>
     </xsl:if>
+  </xsl:function>
+  <xsl:function name="mcp:values" as="node()*">
+    <!-- A field's values: an array's items, or the field itself; blanks left out -->
+    <xsl:param name="field" as="node()*"/>
+    <xsl:sequence select="$field/(if (self::*:array) then * else .)[normalize-space(.)]"/>
   </xsl:function>
   <xsl:function name="mcp:domain" as="xs:string?">
     <xsl:param name="value" as="item()?"/>

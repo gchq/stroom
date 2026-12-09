@@ -202,6 +202,9 @@ public final class XsltGenerator {
     private static final String TRIM = XPathText.trimmedText(".");
     // The XSLT's own function writing a record's time zone as Stroom reads one.
     private static final String ZONE_FUNCTION = "zone";
+    // The name of the function giving a JSON field's values (XPathText.VALUES_FUNCTION), without its prefix and
+    // before a group's mode: no other function of the generator's takes it.
+    private static final String VALUES_NAME = XPathText.VALUES_FUNCTION.substring("mcp:".length());
     private static final Map<String, String> EPOCH_FUNCTIONS = Map.of("epoch_ms", "from-epoch-ms",
             "epoch_s", "from-epoch-s", "epoch_us", "from-epoch-us", "epoch_ns", "from-epoch-ns",
             "windows_filetime", "from-filetime");
@@ -255,6 +258,10 @@ public final class XsltGenerator {
     private final boolean zoneFunctionWanted;
     private final String dataFunction;
     private boolean dataFunctionUsed;
+    // Whether a condition reads a JSON field's values through mcp:values, declared then; and its name, with its
+    // prefix (a group's its mode first).
+    private boolean valuesFunctionUsed;
+    private final String valuesFunction;
     // The functions writing an old/new list's property values as Data (ChangeData), where a Data per property is.
     private final boolean changeFunctionWanted;
     private final String changeFunction;
@@ -356,6 +363,7 @@ public final class XsltGenerator {
         eventTrees.checkFunctions();
         eventTrees.checkXpaths(derived.keySet());
         eventTrees.checkReachable();
+        this.valuesFunction = "mcp:" + own(VALUES_NAME);
         this.ownFunctions = chooseFunctions();
         chooseKeyed();
         // mcp:data writes a Data entry only when its value is present: one line a Data entry instead of an xsl:if
@@ -369,6 +377,7 @@ public final class XsltGenerator {
         final Set<String> taken = new HashSet<>(ownFunctions.values());
         taken.addAll(keyedFunctions.values());
         taken.add("json-to-xml");
+        taken.add(own(VALUES_NAME));
         this.dataFunction = XsltNames.uniqueName(own(XsltNames.styleName("data", naming)), taken, naming);
         taken.add(dataFunction);
         this.changeFunctionWanted = mapping.everyEntry().stream().anyMatch(FieldMapping::dataPerChange);
@@ -556,6 +565,7 @@ public final class XsltGenerator {
                             : conversion.value();
                     final Set<String> taken = new HashSet<>(out.values());
                     taken.add("json-to-xml");
+                    taken.add(own(VALUES_NAME));
                     out.put(conversion, XsltNames.uniqueName(own(XsltNames.styleName(base, naming)), taken, naming));
                 });
         return out;
@@ -597,6 +607,7 @@ public final class XsltGenerator {
         final String naming = style.naming();
         final Set<String> taken = new HashSet<>(ownFunctions.values());
         taken.add("json-to-xml");
+        taken.add(own(VALUES_NAME));
         for (final Map.Entry<Shape, List<Keyed>> entry : shapes.entrySet()) {
             if (entry.getValue().size() < 3) {
                 continue;
@@ -700,6 +711,11 @@ public final class XsltGenerator {
                 : "";
         return XsltComments.comment("Rule '" + rule.name() + "': " + records + ". Writes " + writes + reads + "."
                                     + why);
+    }
+
+    // Whether a rule tests a JSON field: the XSLT then has the function giving its values (mcp:values).
+    private boolean readsValues(final List<EventRule> rules) {
+        return rules.stream().flatMap(rule -> rule.when().stream()).anyMatch(this::isJsonField);
     }
 
     // Whether a pairs entry is read: the XSLT then has the function reading a text's pairs.
@@ -1070,9 +1086,10 @@ public final class XsltGenerator {
                     : source(c.field(), c.xpath(), c.scope());
         } else if (isJsonField(c)) {
             // A JSON field's values one by one, so an array's items are compared each (any item; not: none), each
-            // with text and no nil value, as the field's own values are.
-            src = decoded(c, XPathText.itemsText(ref(c.field(), c.xpath(), "condition", c.scope()))
-                             + "[normalize-space(.)]" + nil());
+            // with text (mcp:values) and no nil value, as the field's own values are.
+            valuesFunctionUsed = true;
+            src = decoded(c, XPathText.valuesText(valuesFunction, ref(c.field(), c.xpath(), "condition", c.scope()))
+                             + nil());
         } else {
             src = decoded(c, ref(c.field(), c.xpath(), "condition", c.scope()));
         }
@@ -2298,6 +2315,12 @@ public final class XsltGenerator {
                     sb.append(values);
                     continue;
                 }
+                if (before.endsWith(valuesFunction + "(") && after.startsWith(")")) {
+                    // The values function leaves blank values out itself (an array of blank items has blank text):
+                    // the field's nil values still left out, as the field's own are.
+                    sb.append(plain).append(nil());
+                    continue;
+                }
                 final boolean asIs = "Value".equals(read.attribute())
                                      || ("select".equals(read.attribute())
                                          && value.startsWith("mcp:" + dataFunction + "("))
@@ -2594,7 +2617,7 @@ public final class XsltGenerator {
                                           entry.transform()));
         final boolean usesJson = !m.jsonFields().isEmpty() || !m.xmlFields().isEmpty() || callsJson
                                  || !ownFunctions.isEmpty() || !keyedFunctions.isEmpty() || zoneFunctionWanted
-                                 || readsPairs()
+                                 || readsPairs() || readsValues(rules)
                                  || dataFunctionWanted || module != null || fillsTemplates || namesMasks
                                  || watchesSourceTypes();     // the mcp prefix: its own functions
         final Map<String, String> bound = new LinkedHashMap<>();
@@ -3682,6 +3705,9 @@ public final class XsltGenerator {
             present.addElement(ns, "Data", "Name", "{$name}", "Value", "{$value[1]}");
             out.add(function);
         }
+        if (valuesFunctionUsed) {
+            out.add(valuesFunction(valuesFunction));
+        }
         if (readsPairs()) {
             out.add(PairMap.function("mcp:" + pairsFunction, m.extract().stream()
                     .filter(Extraction::isPairs)
@@ -3714,6 +3740,19 @@ public final class XsltGenerator {
             out.add(function);
         }
         return out;
+    }
+
+    /// @param name Its name, with its prefix ([XPathText#VALUES_FUNCTION], a group's with its mode).
+    /// @return The function giving a JSON field's values one by one, blank ones left out
+    /// (`mcp:values($field)`): an array's items, or the field itself.
+    static XmlElement valuesFunction(final String name) {
+        final XmlElement function = XmlElement.create(XSL, "function", "name", name, "as",
+                "node()*");
+        function.append(new XmlComment(XsltComments.comment("A field's values: an array's items, or the field "
+                                                            + "itself; blanks left out")));
+        function.addElement(XSL, "param", "name", "field", "as", "node()*");
+        function.addElement(XSL, "sequence", "select", "$field" + XPathText.ITEMS_STEP + "[normalize-space(.)]");
+        return function;
     }
 
     /// @return The function writing a record's time zone as Stroom reads one (`mcp:zone(value, default)`): a whole

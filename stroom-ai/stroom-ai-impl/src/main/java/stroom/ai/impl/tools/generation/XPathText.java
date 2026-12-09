@@ -260,13 +260,23 @@ public final class XPathText {
 
     /// The step reading a JSON field's values one by one: an array's items (Stroom's JSON as XML gives an array's
     /// items run together as its text), any other value itself. Items that are objects or arrays are one item each,
-    /// their own text run together.
+    /// their own text run together. The body of the values function ([#VALUES_FUNCTION]); written inline in a
+    /// condition's test by the generator before 2026-12-09, so XSLTs promoted then still hold it (the reader takes it
+    /// off as it does the call).
     public static final String ITEMS_STEP = "/(if (self::*:array) then * else .)";
+    /// The generator's function giving a JSON field's values one by one ([#ITEMS_STEP]), blanks left out:
+    /// `mcp:values($field)`, declared in the XSLT that calls it; a source type group's named with its mode first
+    /// (`mcp:<mode>_values`, in the mapping's naming), as all its own functions are.
+    public static final String VALUES_FUNCTION = "mcp:values";
+    /// A name of the values function ([#VALUES_FUNCTION]), a group's too, in any naming: its last word `values`.
+    public static final Pattern VALUES_FUNCTION_NAME = Pattern.compile(
+            "mcp:(?:(?:[\\w.-]*[-_])?values|[\\w.-]*Values)", Pattern.UNICODE_CHARACTER_CLASS);
 
-    /// @param source A JSON field's input.
-    /// @return Its values one by one ([#ITEMS_STEP]).
-    public static String itemsText(final String source) {
-        return source + ITEMS_STEP;
+    /// @param function The values function's name, with its prefix ([#VALUES_FUNCTION]).
+    /// @param source   A JSON field's input.
+    /// @return Its values one by one, blank ones left out: a call of the function.
+    public static String valuesText(final String function, final String source) {
+        return function + "(" + source + ")";
     }
 
     /// @param source The input.

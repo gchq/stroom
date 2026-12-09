@@ -16,10 +16,10 @@
     <xsl:variable name="action" select="*[@key='action'][normalize-space(.)]"/>
     <xsl:variable name="event_type" select="*[@key='event_type'][normalize-space(.)]"/>
     <xsl:choose>
-      <xsl:when test="$event_type/(if (self::*:array) then * else .)[normalize-space(.)] = 'TRAFFIC' and $action/(if (self::*:array) then * else .)[normalize-space(.)] = 'ALLOW'">
+      <xsl:when test="mcp:values($event_type) = 'TRAFFIC' and mcp:values($action) = 'ALLOW'">
         <xsl:apply-templates select="." mode="event_type_traffic_permitted"/>
       </xsl:when>
-      <xsl:when test="$event_type/(if (self::*:array) then * else .)[normalize-space(.)] = 'LOGIN'">
+      <xsl:when test="mcp:values($event_type) = 'LOGIN'">
         <xsl:apply-templates select="." mode="event_type_login"/>
       </xsl:when>
       <xsl:otherwise>
@@ -249,5 +249,10 @@
     <xsl:if test="exists($value[normalize-space(.)])">
       <Data Name="{$name}" Value="{$value[1]}"/>
     </xsl:if>
+  </xsl:function>
+  <xsl:function name="mcp:values" as="node()*">
+    <!-- A field's values: an array's items, or the field itself; blanks left out -->
+    <xsl:param name="field" as="node()*"/>
+    <xsl:sequence select="$field/(if (self::*:array) then * else .)[normalize-space(.)]"/>
   </xsl:function>
 </xsl:stylesheet>

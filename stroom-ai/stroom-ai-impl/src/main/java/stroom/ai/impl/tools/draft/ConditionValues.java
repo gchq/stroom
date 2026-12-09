@@ -42,8 +42,8 @@ import java.util.regex.Pattern;
 /// * A field's values are its nodes' string values, as XPath's general comparison reads them: every element a path
 ///   selects (XML's repeated elements), an element's text and its descendants' (unstripped), a JSON object's
 ///   members' text run together, as `*[@key='event']` gives it. A JSON array's values are its items, one by one
-///   (the generated XPath's [XPathText#ITEMS_STEP]); an item that is an object or array is one value, its text run
-///   together. A JSON number is its text as written, and a key (or a Data Splitter name) given more than once has
+///   (the generated XPath's [XPathText#VALUES_FUNCTION]); an item that is an object or array is one value, its text
+///   run together. A JSON number is its text as written, and a key (or a Data Splitter name) given more than once has
 ///   each of its values ([ToolJson.Repeated]), as Stroom's parsers write an element for each.
 /// * A value counts only when it has text and isn't one of the mapping's nil values (the XSLT's
 ///   `[normalize-space(.)]` and nil predicates); a `not` holds when no value that counts passes the test, so when

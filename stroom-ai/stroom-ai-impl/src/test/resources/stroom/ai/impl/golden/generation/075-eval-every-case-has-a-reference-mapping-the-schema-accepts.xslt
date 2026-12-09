@@ -36,13 +36,13 @@
     <xsl:call-template name="mcp_unread_fields"/>
     <xsl:variable name="operation" select="*[@key='operation'][normalize-space(.)]"/>
     <xsl:choose>
-      <xsl:when test="$operation/(if (self::*:array) then * else .)[normalize-space(.)] = 'Login'">
+      <xsl:when test="mcp:values($operation) = 'Login'">
         <xsl:apply-templates select="." mode="event_type_login"/>
       </xsl:when>
-      <xsl:when test="$operation/(if (self::*:array) then * else .)[normalize-space(.)] = 'GetAccount'">
+      <xsl:when test="mcp:values($operation) = 'GetAccount'">
         <xsl:apply-templates select="." mode="event_type_read"/>
       </xsl:when>
-      <xsl:when test="$operation/(if (self::*:array) then * else .)[normalize-space(.)] = 'UpdateAccount'">
+      <xsl:when test="mcp:values($operation) = 'UpdateAccount'">
         <xsl:apply-templates select="." mode="event_type_update"/>
       </xsl:when>
       <xsl:otherwise>
@@ -195,5 +195,10 @@
     <xsl:if test="exists($value[normalize-space(.)])">
       <Data Name="{$name}" Value="{$value[1]}"/>
     </xsl:if>
+  </xsl:function>
+  <xsl:function name="mcp:values" as="node()*">
+    <!-- A field's values: an array's items, or the field itself; blanks left out -->
+    <xsl:param name="field" as="node()*"/>
+    <xsl:sequence select="$field/(if (self::*:array) then * else .)[normalize-space(.)]"/>
   </xsl:function>
 </xsl:stylesheet>

@@ -1174,6 +1174,83 @@ class TestXsltGenerator extends XsltRuns {
     }
 
     @Test
+    void aJsonFieldsValuesAreReadThroughOneValuesFunctionAndReadBackAsTheField() {
+        // Asked for by the user: the array handling written inline in every test was hard to read. Fields read
+        // inline (variable_min_reads), as a field read once is.
+        final String mapping = """
+                {"input": "json", "style": {"variable_min_reads": 10}, "common": [
+                  {"path": "EventTime/TimeCreated", "field": "time"},
+                  {"path": "EventSource/System/Name", "value": "Acme"},
+                  {"path": "EventSource/System/Environment", "value": "Prod"},
+                  {"path": "EventSource/Generator", "value": "Acme"},
+                  {"path": "EventSource/Device/HostName", "field": "host"},
+                  {"path": "EventDetail/TypeId", "field": "kind"}], "events": [
+                  {"name": "logon", "when": [{"field": "kind", "equals": "LOGON"},
+                    {"field": "tags", "one_of": ["a", "b"]}, {"field": "src", "matches": "^qa-"},
+                    {"field": "user", "present": true}], "fields": [
+                    {"path": "EventDetail/Authenticate/Action", "value": "Logon"},
+                    {"path": "EventDetail/Authenticate/User/Id", "field": "user"}]},
+                  {"name": "other", "allow_unknown": "no action element describes them",
+                   "fields": [{"path": "EventDetail/Unknown/Data", "data_name": "msg", "field": "msg"}]}]}""";
+        final TranslationMapping m = TranslationMapping.fromJson(json(mapping));
+        final XsltGenerator.Generated result = XsltGenerator.generate(m, SCHEMA_352, "3.5.2");
+        assertThat(result.ok()).as(String.valueOf(result.problems())).isTrue();
+        final String xslt = result.xslt();
+
+        // Declared once, called in each test of a JSON field; no array handling written inline, and no has-a-value
+        // predicate on a field the function reads.
+        assertThat(xslt.split(Pattern.quote("<xsl:function name=\"mcp:values\""), -1)).hasSize(2);
+        assertThat(xslt).contains("<xsl:sequence select=\"$field/(if (self::*:array) then * else .)"
+                                  + "[normalize-space(.)]\"/>",
+                        "exists(mcp:values(*[@key='src'])[matches(., '^qa-')])")
+                .doesNotContain("[normalize-space(.)]/(if (self::*:array)", ")[normalize-space(.)] =",
+                        "mcp:values(*[@key='src'][normalize-space(.)])");
+        assertThat(xslt.replace("<xsl:sequence select=\"$field/(if (self::*:array) then * else .)", ""))
+                .doesNotContain("self::*:array");
+
+        // Read back, the rule's conditions are the mapping's, fields read inline or through variables.
+        final List<Condition> when = m.events().getFirst().when();
+        assertThat(readBack(xslt)).isEqualTo(when);
+        final XsltGenerator.Generated variables = XsltGenerator.generate(TranslationMapping.fromJson(json(
+                mapping.replace("\"style\": {\"variable_min_reads\": 10}, ", ""))), SCHEMA_352, "3.5.2");
+        assertThat(variables.xslt()).contains("mcp:values($kind) = 'LOGON'");
+        assertThat(readBack(variables.xslt())).isEqualTo(when);
+
+        // An XSLT promoted before the function reads back as it did: its equals, one_of and present tests as the
+        // mapping's (its matches test, the items step between the field and the regex, as an xpath condition).
+        for (final String before : List.of(asWrittenBefore(xslt), asWrittenBefore(variables.xslt()))) {
+            final List<Condition> read = readBack(before);
+            assertThat(read).hasSize(when.size());
+            assertThat(read).filteredOn(c -> c.field() != null)
+                    .isEqualTo(List.of(when.get(0), when.get(1), when.get(3)));
+            assertThat(read.get(2).xpath()).contains("/(if (self::*:array) then * else .)");
+        }
+    }
+
+    private static List<Condition> readBack(final String xslt) {
+        return XsltReader.rebuild(xslt, null, null).mapping().events().getFirst().when();
+    }
+
+    // As the generator wrote it before mcp:values: a variable's values as $name/..., a field read inline with its own
+    // has-a-value predicate first; no function.
+    private static String asWrittenBefore(final String xslt) {
+        final String inline = Pattern.compile("mcp:values\\(([^()]+)\\)").matcher(xslt)
+                .replaceAll(match -> Matcher.quoteReplacement(match.group(1) + (match.group(1).startsWith("$")
+                        ? ""
+                        : "[normalize-space(.)]") + "/(if (self::*:array) then * else .)[normalize-space(.)]"))
+                .replaceAll("(?s)<xsl:function name=\"mcp:values\".*?</xsl:function>", "");
+        assertThat(inline).doesNotContain("mcp:values").contains("/(if (self::*:array) then * else .)");
+        return inline;
+    }
+
+    @Test
+    void aMappingTestingNoJsonFieldDeclaresNoValuesFunction() {
+        final XsltGenerator.Generated result = generate(mapping());
+        assertThat(result.ok()).as(String.valueOf(result.problems())).isTrue();
+        assertThat(result.xslt()).doesNotContain("mcp:values");
+    }
+
+    @Test
     void aCatchAllRulesRecordsAreLoggedOnceAKind() {
         // Asked for by the user: seen in chat 163, two kinds of event no one had seen went through a catch-all rule
         // into Alerts, and nothing said so. A rule taking what earlier rules leave logs each kind it takes.

@@ -254,6 +254,31 @@ class TestXPathTrees {
     }
 
     @Test
+    void normalReadsAFieldsValuesAsTheFieldWhetherByTheFunctionOrTheItemsStepWrittenBeforeIt() {
+        final XPathTreeParser parser = new XPathTreeParser(NS);
+        assertThat(XPathTrees.normal(parser.parse("mcp:values($action)")).text()).isEqualTo("$action");
+        assertThat(XPathTrees.normal(parser.parse("mcp:values(*[@key='h'][not(normalize-space(.) = ('-'))])"
+                                                  + "[not(normalize-space(.) = ('-'))]")).text())
+                .isEqualTo("*[@key='h']");
+        // As promoted XSLTs from before the function still read.
+        assertThat(XPathTrees.normal(parser.parse("$action/(if (self::*:array) then * else .)[normalize-space(.)]"))
+                .text()).isEqualTo("$action");
+        // A test over the values unifies with the generator's shape, the field in its slot.
+        final XPathMatch matches = XPathTrees.unify(ReadShapes.SHAPES.get("matches"),
+                parser.parse("exists(mcp:values(*[@key='h'])[matches(., '^qa-')])")).orElseThrow();
+        assertThat(matches.expr(1).text()).isEqualTo("*[@key='h']");
+        assertThat(matches.string(1)).isEqualTo("^qa-");
+        // A source type group's, its mode first, in any naming.
+        for (final String name : List.of("pega_security_values", "pega-security-values", "pegaSecurityValues",
+                "PegaSecurityValues")) {
+            assertThat(XPathTrees.normal(parser.parse("mcp:" + name + "($action)")).text()).isEqualTo("$action");
+        }
+        // Another function of one argument is no field's values.
+        assertThat(XPathTrees.normal(parser.parse("mcp:other($action)")).text()).isEqualTo("mcp:other($action)");
+        assertThat(XPathTrees.normal(parser.parse("mcp:value($action)")).text()).isEqualTo("mcp:value($action)");
+    }
+
+    @Test
     void termsAndStringsReadOperandsAndSequencesAsWritten() {
         final XPathTreeParser parser = new XPathTreeParser(NS);
         assertThat(XPathTrees.terms(parser.parse("a and (b and c) and d"), "and").stream().map(XPathNode::text))

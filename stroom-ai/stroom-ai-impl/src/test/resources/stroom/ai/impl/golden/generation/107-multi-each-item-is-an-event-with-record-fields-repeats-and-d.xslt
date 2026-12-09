@@ -18,16 +18,16 @@
     <xsl:param name="record" tunnel="yes"/>
     <xsl:variable name="action" select="*[@key='action'][normalize-space(.)]"/>
     <xsl:choose>
-      <xsl:when test="exists($record/*[@key='host'][normalize-space(.)]/(if (self::*:array) then * else .)[normalize-space(.)][matches(., '^qa-')])">
+      <xsl:when test="exists(mcp:values($record/*[@key='host'])[matches(., '^qa-')])">
         <!-- drop: QA traffic: left untranslated on purpose -->
       </xsl:when>
-      <xsl:when test="$action/(if (self::*:array) then * else .)[normalize-space(.)] = 'HEARTBEAT'">
+      <xsl:when test="mcp:values($action) = 'HEARTBEAT'">
         <!-- drop: heartbeats are not events: left untranslated on purpose -->
       </xsl:when>
-      <xsl:when test="$action/(if (self::*:array) then * else .)[normalize-space(.)] = 'LOGIN'">
+      <xsl:when test="mcp:values($action) = 'LOGIN'">
         <xsl:apply-templates select="." mode="event_type_logon"/>
       </xsl:when>
-      <xsl:when test="$action/(if (self::*:array) then * else .)[normalize-space(.)] = 'LOGOUT'">
+      <xsl:when test="mcp:values($action) = 'LOGOUT'">
         <xsl:apply-templates select="." mode="event_type_logoff"/>
       </xsl:when>
     </xsl:choose>
@@ -151,5 +151,10 @@
     <xsl:if test="exists($value[normalize-space(.)])">
       <Data Name="{$name}" Value="{$value[1]}"/>
     </xsl:if>
+  </xsl:function>
+  <xsl:function name="mcp:values" as="node()*">
+    <!-- A field's values: an array's items, or the field itself; blanks left out -->
+    <xsl:param name="field" as="node()*"/>
+    <xsl:sequence select="$field/(if (self::*:array) then * else .)[normalize-space(.)]"/>
   </xsl:function>
 </xsl:stylesheet>

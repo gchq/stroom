@@ -21,19 +21,19 @@
     <xsl:param name="record-no" tunnel="yes"/>
     <xsl:variable name="event_name" select="*[@key='eventName'][normalize-space(.)]"/>
     <xsl:choose>
-      <xsl:when test="$event_name/(if (self::*:array) then * else .)[normalize-space(.)] = 'ConsoleLogin'">
+      <xsl:when test="mcp:values($event_name) = 'ConsoleLogin'">
         <xsl:apply-templates select="." mode="event_type_console_login"/>
       </xsl:when>
-      <xsl:when test="$event_name/(if (self::*:array) then * else .)[normalize-space(.)] = 'GetObject'">
+      <xsl:when test="mcp:values($event_name) = 'GetObject'">
         <xsl:apply-templates select="." mode="event_type_object_read"/>
       </xsl:when>
-      <xsl:when test="$event_name/(if (self::*:array) then * else .)[normalize-space(.)] = 'DeleteObject'">
+      <xsl:when test="mcp:values($event_name) = 'DeleteObject'">
         <xsl:apply-templates select="." mode="event_type_object_delete"/>
       </xsl:when>
-      <xsl:when test="$event_name/(if (self::*:array) then * else .)[normalize-space(.)] = 'CreateUser'">
+      <xsl:when test="mcp:values($event_name) = 'CreateUser'">
         <xsl:apply-templates select="." mode="event_type_user_create"/>
       </xsl:when>
-      <xsl:when test="$event_name/(if (self::*:array) then * else .)[normalize-space(.)] = 'PutBucketPolicy'">
+      <xsl:when test="mcp:values($event_name) = 'PutBucketPolicy'">
         <xsl:apply-templates select="." mode="event_type_policy_change"/>
       </xsl:when>
       <xsl:otherwise>
@@ -246,5 +246,10 @@
     <xsl:if test="exists($value[normalize-space(.)])">
       <Data Name="{$name}" Value="{$value[1]}"/>
     </xsl:if>
+  </xsl:function>
+  <xsl:function name="mcp:values" as="node()*">
+    <!-- A field's values: an array's items, or the field itself; blanks left out -->
+    <xsl:param name="field" as="node()*"/>
+    <xsl:sequence select="$field/(if (self::*:array) then * else .)[normalize-space(.)]"/>
   </xsl:function>
 </xsl:stylesheet>

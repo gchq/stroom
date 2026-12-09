@@ -1,5 +1,5 @@
 <?xml version='1.0' encoding='UTF-8'?>
-<xsl:stylesheet xmlns="event-logging:3" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:stroom="stroom" xmlns:xs="http://www.w3.org/2001/XMLSchema" version="3.0" xpath-default-namespace="http://www.w3.org/2013/XSL/json" exclude-result-prefixes="stroom xs">
+<xsl:stylesheet xmlns="event-logging:3" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:stroom="stroom" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:mcp="stroom-mcp:functions" version="3.0" xpath-default-namespace="http://www.w3.org/2013/XSL/json" exclude-result-prefixes="stroom xs mcp">
   <!-- Fields of the source no rule reads are logged (WARN, once a stream) to the Error stream: false() to stop it
        (the mapping's log_unmapped_fields) -->
   <xsl:variable name="log_unmapped_fields" as="xs:boolean" select="true()"/>
@@ -17,10 +17,10 @@
   <xsl:template match="*" mode="item">
     <xsl:param name="record" tunnel="yes"/>
     <xsl:choose>
-      <xsl:when test="exists($record/*[@key='host'][normalize-space(.)]/(if (self::*:array) then * else .)[normalize-space(.)][matches(., '^qa-')])">
+      <xsl:when test="exists(mcp:values($record/*[@key='host'])[matches(., '^qa-')])">
         <!-- drop: QA traffic: left untranslated on purpose -->
       </xsl:when>
-      <xsl:when test="*[@key='action'][normalize-space(.)]/(if (self::*:array) then * else .)[normalize-space(.)] = 'HEARTBEAT'">
+      <xsl:when test="mcp:values(*[@key='action']) = 'HEARTBEAT'">
         <!-- drop: heartbeats are not events: left untranslated on purpose -->
       </xsl:when>
       <xsl:otherwise>
@@ -97,4 +97,9 @@
       </EventDetail>
     </Event>
   </xsl:template>
+  <xsl:function name="mcp:values" as="node()*">
+    <!-- A field's values: an array's items, or the field itself; blanks left out -->
+    <xsl:param name="field" as="node()*"/>
+    <xsl:sequence select="$field/(if (self::*:array) then * else .)[normalize-space(.)]"/>
+  </xsl:function>
 </xsl:stylesheet>
