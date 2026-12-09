@@ -55,7 +55,7 @@ commons-pool2 = { module = "org.apache.commons:commons-pool2", version = "2.13.1
 commons-text = { module = "org.apache.commons:commons-text" } # version controlled by dropwizard-dependencies
 classgraph = { module = "io.github.classgraph:classgraph", version = "6.0.3" }
 # classgraph-legacy is a dep of swagger-integration
-classgraph-legacy = { module = "io.github.classgraph:classgraph", version = "6.0.3" }
+classgraph-legacy = { module = "io.github.classgraph:classgraph", version = "4.8.201" }
 data-faker = { module = "net.datafaker:datafaker", version = "3.0.0" }
 dropwizard-assets = { module = "io.dropwizard:dropwizard-assets" } # version controlled by dropwizard-dependencies
 dropwizard-bom = { module = "io.dropwizard:dropwizard-bom", version.ref = "dropwizard" }
