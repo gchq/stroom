@@ -35,6 +35,7 @@ import org.apache.hc.client5.http.classic.methods.HttpOptions;
 import org.apache.hc.client5.http.classic.methods.HttpPatch;
 import org.apache.hc.client5.http.classic.methods.HttpPost;
 import org.apache.hc.client5.http.classic.methods.HttpPut;
+import org.apache.hc.core5.concurrent.Cancellable;
 import org.apache.hc.core5.http.ClassicHttpRequest;
 import org.apache.hc.core5.http.ClassicHttpResponse;
 import org.apache.hc.core5.http.ContentType;
@@ -76,13 +77,15 @@ public class ApacheHttpClient implements HttpClient {
 
     @Override
     public SuccessfulHttpResponse execute(final HttpRequest request) {
+        final ClassicHttpRequest apacheRequest = createApacheRequest(request);
+        final ModelCallCancellation cancellation = register(apacheRequest);
         try (final HttpClientProvider httpClientProvider = httpClientProviderCache.get(httpClientConfiguration)) {
-            final ClassicHttpRequest apacheRequest = createApacheRequest(request);
-
             final org.apache.hc.client5.http.classic.HttpClient httpClient = httpClientProvider.get();
             return httpClient.execute(apacheRequest, this::convertResponse);
         } catch (final IOException e) {
             throw new UncheckedIOException(e);
+        } finally {
+            unregister(cancellation, apacheRequest);
         }
     }
 
@@ -91,23 +94,53 @@ public class ApacheHttpClient implements HttpClient {
                         final ServerSentEventParser parser,
                         final ServerSentEventListener listener) {
         final ClassicHttpRequest apacheRequest = createApacheRequest(request);
+        final ModelCallCancellation cancellation = register(apacheRequest);
         try (final HttpClientProvider httpClientProvider = httpClientProviderCache.get(httpClientConfiguration)) {
             // The client is shared via the cache, so it must not be closed here. The provider is
             // released by the try-with-resources and the cache closes the client when it is evicted.
             final org.apache.hc.client5.http.classic.HttpClient httpClient = httpClientProvider.get();
             httpClient.execute(apacheRequest, response -> {
-                handleServerSentEvents(response, parser, listener);
+                handleServerSentEvents(response, parser, listener, cancellation);
                 return null;
             });
         } catch (final IOException e) {
-            LOGGER.debug("execute() SSE - IOException: {}", e.getMessage(), e);
+            if (isCancelled(cancellation)) {
+                LOGGER.debug("execute() SSE - request aborted as the model call was cancelled: {}",
+                        e.getMessage());
+            } else {
+                LOGGER.debug("execute() SSE - IOException: {}", e.getMessage(), e);
+            }
             listener.onError(e);
+        } finally {
+            unregister(cancellation, apacheRequest);
         }
+    }
+
+    // Registers the request with the cancellation of the model call running on this thread, if there is one, so
+    // that cancelling the call aborts the request (discarding its connection) rather than waiting for it.
+    private static ModelCallCancellation register(final ClassicHttpRequest apacheRequest) {
+        final ModelCallCancellation cancellation = ModelCallCancellation.current();
+        if (cancellation != null && apacheRequest instanceof final Cancellable cancellable) {
+            cancellation.register(cancellable);
+        }
+        return cancellation;
+    }
+
+    private static void unregister(final ModelCallCancellation cancellation,
+                                   final ClassicHttpRequest apacheRequest) {
+        if (cancellation != null && apacheRequest instanceof final Cancellable cancellable) {
+            cancellation.unregister(cancellable);
+        }
+    }
+
+    private static boolean isCancelled(final ModelCallCancellation cancellation) {
+        return cancellation != null && cancellation.isCancelled();
     }
 
     private void handleServerSentEvents(final ClassicHttpResponse response,
                                         final ServerSentEventParser parser,
-                                        final ServerSentEventListener listener) throws IOException {
+                                        final ServerSentEventListener listener,
+                                        final ModelCallCancellation cancellation) throws IOException {
         final int statusCode = response.getCode();
         if (statusCode < 200 || statusCode >= 300) {
             String body = null;
@@ -133,6 +166,12 @@ public class ApacheHttpClient implements HttpClient {
                 .headers(headersOf(response))
                 .build());
         parser.parse(response.getEntity().getContent(), listener);
+        if (isCancelled(cancellation)) {
+            // The parser has already told the listener of the error the abort caused. A close now would
+            // complete the answer as though the model had finished it.
+            LOGGER.debug("handleServerSentEvents() - stream aborted as the model call was cancelled");
+            return;
+        }
         listener.onClose();
     }
 

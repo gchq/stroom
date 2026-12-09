@@ -81,7 +81,7 @@ class ModelStreamer {
         final StreamedRow answerRow = new StreamedRow(chatId, AiMessageType.STREAMING_ANSWER);
         final StreamedRow thinkingRow = new StreamedRow(chatId, AiMessageType.STREAMING_THINKING);
         try {
-            final ChatResponse response = await(collector.future, cancelled, collector::cancel, () -> {
+            final ChatResponse response = await(collector.future, chatId, cancelled, collector::cancel, () -> {
                 if (keepReasoning) {
                     thinkingRow.write(collector.thinking());
                 }
@@ -95,8 +95,8 @@ class ModelStreamer {
     }
 
     /// Calls the model for something the chat doesn't show as it is written (e.g. a summary of earlier steps), so
-    /// that a stop is seen while the model is answering rather than only once it has answered. A model that
-    /// streams has its stream cancelled; one that doesn't is given up on, and its answer ignored when it comes.
+    /// that a stop is seen while the model is answering rather than only once it has answered. Either way the
+    /// model's HTTP request is aborted, so the call ends at once.
     ///
     /// @param chatModel      The model, used if it can't stream.
     /// @param streamingModel The model as one that streams, or null.
@@ -116,48 +116,54 @@ class ModelStreamer {
         if (streamingModel != null) {
             final Collector collector = new Collector();
             stream(streamingModel, request, chatId, collector);
-            return await(collector.future, cancelled, collector::cancel, () -> {
+            return await(collector.future, chatId, cancelled, collector::cancel, () -> {
             });
         }
-        // A blocking call can't be interrupted, so it is left to finish on its own thread.
+        // A blocking call is made on its own thread, so it can be given up on, and its request aborted.
         final CompletableFuture<ChatResponse> future = new CompletableFuture<>();
+        final ModelCallCancellation cancellation = new ModelCallCancellation();
         Thread.ofVirtual()
                 .name("ai-model-call-" + chatId)
-                .start(() -> {
+                .start(() -> cancellation.runWithin(() -> {
                     try {
                         future.complete(chatModel.chat(request));
                     } catch (final RuntimeException e) {
                         future.completeExceptionally(e);
                     }
-                });
-        return await(future, cancelled, () -> future.cancel(false), () -> {
+                }));
+        return await(future, chatId, cancelled, () -> {
+            cancellation.cancel();
+            future.cancel(false);
+        }, () -> {
         });
     }
 
     // Some models stream on the calling thread, so the call is made on its own thread to leave the caller free to
-    // look at what has arrived.
+    // look at what has arrived. The call runs within the collector's cancellation, so its request can be aborted.
     private static void stream(final StreamingChatModel model,
                                final ChatRequest request,
                                final int chatId,
                                final Collector collector) {
         Thread.ofVirtual()
                 .name("ai-model-stream-" + chatId)
-                .start(() -> {
+                .start(() -> collector.cancellation.runWithin(() -> {
                     try {
                         model.chat(request, collector);
                     } catch (final RuntimeException e) {
                         collector.onError(e);
                     }
-                });
+                }));
     }
 
     /// Waits for the model's response, looking every [#FLUSH_INTERVAL] to see if the run has been stopped.
     ///
     /// @param future       Completed with the response.
+    /// @param chatId       The chat the call is for.
     /// @param cancelled    Says if the user has stopped the run.
     /// @param cancel       Gives up on the call.
     /// @param eachInterval Run each time the response hasn't come yet, e.g. to show what has arrived.
     private static ChatResponse await(final CompletableFuture<ChatResponse> future,
+                                      final int chatId,
                                       final BooleanSupplier cancelled,
                                       final Runnable cancel,
                                       final Runnable eachInterval) {
@@ -168,10 +174,13 @@ class ModelStreamer {
                     return future.get(FLUSH_INTERVAL.toMillis(), TimeUnit.MILLISECONDS);
                 } catch (final TimeoutException e) {
                     if (cancelled.getAsBoolean()) {
+                        LOGGER.info("Stopping the model call for chatId={} as the run has been stopped", chatId);
                         cancel.run();
                         throw new TaskTerminatedException();
                     }
                     if (System.currentTimeMillis() - startMs > MAX_WAIT.toMillis()) {
+                        LOGGER.warn("Stopping the model call for chatId={} as it has not finished within {}",
+                                chatId, MAX_WAIT);
                         cancel.run();
                         throw new RuntimeException("The model did not finish answering within "
                                                    + MAX_WAIT.toMinutes() + " minutes");
@@ -186,6 +195,7 @@ class ModelStreamer {
             throw new RuntimeException(e.getCause());
         } catch (final InterruptedException e) {
             Thread.currentThread().interrupt();
+            LOGGER.info("Stopping the model call for chatId={} as its thread has been interrupted", chatId);
             cancel.run();
             throw new TaskTerminatedException();
         }
@@ -253,6 +263,7 @@ class ModelStreamer {
     private static final class Collector implements StreamingChatResponseHandler {
 
         private final CompletableFuture<ChatResponse> future = new CompletableFuture<>();
+        private final ModelCallCancellation cancellation = new ModelCallCancellation();
         private final StringBuilder answer = new StringBuilder();
         private final StringBuilder thinking = new StringBuilder();
         private long thinkingStartMs;
@@ -318,7 +329,13 @@ class ModelStreamer {
                     : nowMs) - thinkingStartMs;
         }
 
+        // Aborts the model's request, whether or not anything has arrived yet. Cancelling the stream's handle
+        // instead closes the stream, which reads the rest of it first, so is only done for a model that doesn't
+        // make its requests through ApacheHttpClient (e.g. the stub).
         private void cancel() {
+            if (cancellation.cancel()) {
+                return;
+            }
             final StreamingHandle streamingHandle = handle;
             if (streamingHandle != null && !streamingHandle.isCancelled()) {
                 try {

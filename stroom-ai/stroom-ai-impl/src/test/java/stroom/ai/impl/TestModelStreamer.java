@@ -20,7 +20,12 @@ import stroom.ai.api.AiService;
 import stroom.ai.shared.AiChatMessage;
 import stroom.ai.shared.AiMessageType;
 import stroom.task.api.TaskTerminatedException;
+import stroom.util.http.HttpClientConfiguration;
+import stroom.util.jersey.HttpClientProvider;
+import stroom.util.jersey.HttpClientProviderCache;
 
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
 import dev.langchain4j.data.message.AiMessage;
 import dev.langchain4j.data.message.UserMessage;
 import dev.langchain4j.model.chat.StreamingChatModel;
@@ -28,11 +33,26 @@ import dev.langchain4j.model.chat.request.ChatRequest;
 import dev.langchain4j.model.chat.response.ChatResponse;
 import dev.langchain4j.model.chat.response.PartialThinking;
 import dev.langchain4j.model.chat.response.StreamingChatResponseHandler;
+import dev.langchain4j.model.openai.OpenAiChatModel;
+import dev.langchain4j.model.openai.OpenAiStreamingChatModel;
+import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
+import org.apache.hc.client5.http.impl.classic.HttpClients;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
+import java.io.IOException;
+import java.io.OutputStream;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -134,6 +154,91 @@ class TestModelStreamer {
         assertThat(streamed.response().aiMessage().text()).contains("You asked: hello");
     }
 
+    @Test
+    void stoppingAStreamedAnswerAbortsTheRequestAtOnce() throws Exception {
+        // The model streams a chunk every 50 ms for ever. Closing the stream read the rest of its body, so a stop
+        // waited for the model to finish.
+        try (final EndlessModelServer server = EndlessModelServer.start(Duration.ZERO);
+                final CloseableHttpClient httpClient = HttpClients.createDefault()) {
+            assertStopAbortsTheRequest(server, httpClient, streamingModel(server, httpClient), true);
+        }
+    }
+
+    @Test
+    void stoppingBeforeTheFirstChunkAbortsTheRequest() throws Exception {
+        // The model sends nothing for 1.5 s, so the stop comes before the first chunk, when there was no stream to
+        // cancel and the request carried on on its own.
+        try (final EndlessModelServer server = EndlessModelServer.start(Duration.ofMillis(1500));
+                final CloseableHttpClient httpClient = HttpClients.createDefault()) {
+            assertStopAbortsTheRequest(server, httpClient, streamingModel(server, httpClient), true);
+        }
+    }
+
+    @Test
+    void stoppingAnUnseenBlockingCallAbortsTheRequest() throws Exception {
+        try (final EndlessModelServer server = EndlessModelServer.start(Duration.ofMillis(1500));
+                final CloseableHttpClient httpClient = HttpClients.createDefault()) {
+            assertStopAbortsTheRequest(server, httpClient, null, false);
+        }
+    }
+
+    private void assertStopAbortsTheRequest(final EndlessModelServer server,
+                                            final CloseableHttpClient httpClient,
+                                            final StreamingChatModel streamingModel,
+                                            final boolean seen) throws Exception {
+        final AtomicBoolean cancelled = new AtomicBoolean(false);
+        final CompletableFuture<Throwable> outcome = CompletableFuture.supplyAsync(() -> {
+            try {
+                if (seen) {
+                    modelStreamer.chat(streamingModel, request, 5, true, cancelled::get);
+                } else {
+                    modelStreamer.callUnseen(chatModel(server, httpClient), null, request, 5, cancelled::get);
+                }
+                return null;
+            } catch (final RuntimeException e) {
+                return e;
+            }
+        });
+        assertThat(server.requested.await(5, TimeUnit.SECONDS)).isTrue();
+        sleep(500);
+        final long stopMs = System.currentTimeMillis();
+        cancelled.set(true);
+
+        final Throwable thrown = outcome.get(10, TimeUnit.SECONDS);
+        assertThat(thrown).isInstanceOf(TaskTerminatedException.class);
+        assertThat(System.currentTimeMillis() - stopMs).isLessThan(1000);
+        // The server sees the connection closed, rather than the request carrying on.
+        assertThat(server.closed.await(5, TimeUnit.SECONDS)).isTrue();
+    }
+
+    private static OpenAiStreamingChatModel streamingModel(final EndlessModelServer server,
+                                                           final CloseableHttpClient httpClient) {
+        return OpenAiStreamingChatModel.builder()
+                .baseUrl(server.baseUrl())
+                .apiKey("key")
+                .modelName("fake")
+                .httpClientBuilder(clientBuilder(httpClient))
+                .build();
+    }
+
+    private static OpenAiChatModel chatModel(final EndlessModelServer server, final CloseableHttpClient httpClient) {
+        return OpenAiChatModel.builder()
+                .baseUrl(server.baseUrl())
+                .apiKey("key")
+                .modelName("fake")
+                .maxRetries(0)
+                .httpClientBuilder(clientBuilder(httpClient))
+                .build();
+    }
+
+    private static ApacheHttpClientBuilder clientBuilder(final CloseableHttpClient httpClient) {
+        final HttpClientProvider provider = Mockito.mock(HttpClientProvider.class);
+        Mockito.when(provider.get()).thenReturn(httpClient);
+        final HttpClientProviderCache cache = Mockito.mock(HttpClientProviderCache.class);
+        Mockito.when(cache.get(Mockito.any())).thenReturn(provider);
+        return new ApacheHttpClientBuilder(cache, HttpClientConfiguration.builder().build(), Map.of());
+    }
+
     /// A model that sends its reasoning, then its answer, a character at a time, slowly enough for several
     /// writes to be made while it does.
     private static StreamingChatModel slowModel(final String thinking, final String answer) {
@@ -160,6 +265,64 @@ class TestModelStreamer {
             Thread.sleep(millis);
         } catch (final InterruptedException e) {
             Thread.currentThread().interrupt();
+        }
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// An OpenAI-compatible server whose model, after an optional delay, streams its answer a chunk every
+    /// 50 ms for ever, noting when the request arrives and when it finds the connection closed.
+    private static final class EndlessModelServer implements AutoCloseable {
+
+        private final HttpServer server;
+        private final Duration firstChunkDelay;
+        private final CountDownLatch requested = new CountDownLatch(1);
+        private final CountDownLatch closed = new CountDownLatch(1);
+
+        private EndlessModelServer(final Duration firstChunkDelay) throws IOException {
+            this.firstChunkDelay = firstChunkDelay;
+            server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+            server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
+            server.createContext("/v1/chat/completions", this::handle);
+            server.start();
+        }
+
+        private static EndlessModelServer start(final Duration firstChunkDelay) throws IOException {
+            return new EndlessModelServer(firstChunkDelay);
+        }
+
+        private String baseUrl() {
+            return "http://127.0.0.1:" + server.getAddress().getPort() + "/v1";
+        }
+
+        private void handle(final HttpExchange exchange) throws IOException {
+            try (exchange) {
+                exchange.getRequestBody().readAllBytes();
+                requested.countDown();
+                sleep(firstChunkDelay.toMillis());
+                exchange.getResponseHeaders().add("Content-Type", "text/event-stream");
+                exchange.sendResponseHeaders(200, 0);
+                final OutputStream out = exchange.getResponseBody();
+                final byte[] chunk = ("data: {\"id\":\"c1\",\"object\":\"chat.completion.chunk\",\"model\":"
+                                      + "\"fake\",\"choices\":[{\"index\":0,\"delta\":"
+                                      + "{\"content\":\"hmm \"}}]}\n\n")
+                        .getBytes(StandardCharsets.UTF_8);
+                while (!Thread.currentThread().isInterrupted()) {
+                    out.write(chunk);
+                    out.flush();
+                    sleep(50);
+                }
+            } catch (final IOException e) {
+                // The client has closed the connection.
+                closed.countDown();
+            }
+        }
+
+        @Override
+        public void close() {
+            server.stop(0);
         }
     }
 }
