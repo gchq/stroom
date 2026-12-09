@@ -146,7 +146,7 @@ class TestXsltGeneratorActions extends XsltRuns {
         if (forced != null) {
             chosen.add(forced);
         }
-        for (final Map.Entry<Integer, List<String>> choice : schema.requiredChoices().entrySet()) {
+        for (final Map.Entry<Integer, List<EventSchema.Branch>> choice : schema.requiredChoices().entrySet()) {
             final boolean here = children.stream().anyMatch(child -> choice.getKey().equals(child.choice()));
             final boolean taken = forced != null && choice.getKey().equals(forced.choice());
             if (here && !taken) {

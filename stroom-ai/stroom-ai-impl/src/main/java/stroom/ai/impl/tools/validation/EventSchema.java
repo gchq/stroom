@@ -32,6 +32,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
@@ -52,6 +53,9 @@ public final class EventSchema {
     /// The XML Schema namespace.
     public static final String XS = "http://www.w3.org/2001/XMLSchema";
 
+    // The particles of a content model the schema reads.
+    private static final Set<String> PARTICLES = Set.of("sequence", "choice", "all", "group", "element");
+
     private static final Pattern SENTENCE_END = Pattern.compile("(?<!e\\.g)(?<!i\\.e)\\.\\s+(?=[A-Z])");
     private static final Pattern WILD_STEP = Pattern.compile("[\\w.-]+|\\*|@[\\w.-]+", Pattern.UNICODE_CHARACTER_CLASS);
     private static final Pattern PREDICATE = Pattern.compile("\\[[^\\]]*]");
@@ -64,7 +68,7 @@ public final class EventSchema {
     // Read only under its own lock, for a declaration that isn't one of the schema's own.
     private final Reader reader;
     private final Map<Element, Decl> decls;
-    private final Map<Integer, List<String>> requiredChoices;
+    private final Map<Integer, List<Branch>> requiredChoices;
     private final Map<String, List<String>> paths;
     private final Map<String, List<String>> values;
 
@@ -141,9 +145,41 @@ public final class EventSchema {
         return event;
     }
 
-    /// @return Each required choice's id, with the names of its members: one of them must be given.
-    public Map<Integer, List<String>> requiredChoices() {
+    /// @return Each required choice's id, with its branches in the schema's order: one of them must be taken (see
+    /// [Branch#takenBy(Predicate)]).
+    public Map<Integer, List<Branch>> requiredChoices() {
         return requiredChoices;
+    }
+
+    /// @param branches A choice's branches.
+    /// @return The names of all their members, in order.
+    public static List<String> names(final List<Branch> branches) {
+        return branches.stream()
+                .flatMap(branch -> branch.members().stream())
+                .toList();
+    }
+
+    /// @param branches A choice's branches.
+    /// @return What an element may hold one of: a branch of one member by its name, one of several by the list of
+    /// their names, e.g. `[[Device, Client, Server], Door]`.
+    public static List<Object> oneOf(final List<Branch> branches) {
+        return branches.stream()
+                .map(branch -> branch.members().size() == 1
+                        ? (Object) branch.members().getFirst()
+                        : branch.members())
+                .toList();
+    }
+
+    /// @param allowed An element's children (as [#children(Element)] gives them).
+    /// @param present Whether a child of that name is given.
+    /// @return The children required where their choice's branch is taken (a member of it is given) that are not
+    /// given themselves: in event-logging 3.x, EventSource's Device, where only Client or Server is.
+    public static List<Child> missingInBranch(final List<Child> allowed, final Predicate<String> present) {
+        return allowed.stream()
+                .filter(child -> child.requiredInBranch() && !child.required() && !present.test(child.name()))
+                .filter(child -> allowed.stream()
+                        .anyMatch(other -> other.sameBranch(child) && present.test(other.name())))
+                .toList();
     }
 
     /// @param decl An element's declaration (local, or a reference to a global one).
@@ -487,21 +523,65 @@ public final class EventSchema {
 
     /// An element a content model allows.
     ///
-    /// @param name        Its name.
-    /// @param decl        Its declaration (local, or the global one it refers to).
-    /// @param index       Its position in the parent's content model.
-    /// @param required    True if it must appear (not optional, not one of a choice).
-    /// @param repeatable  True if it may appear more than once in its parent: its own maxOccurs, or that of
-    ///                    anything around it in the parent's content model (a sequence, a choice, a group
-    ///                    reference), allows more than one. Elements above the parent are not counted: an Email
-    ///                    repeats in Send/Payload, its From doesn't (see [EventSchema#canRepeat(String)] for a path).
-    /// @param choice      The id of the choice it belongs to, or null.
-    /// @param alternative True if that choice is one-of (neither it nor anything around it repeats), so an element
-    ///                    holds only one of its members; false for a member of a choice that repeats (its members
-    ///                    may be mixed, each any number of times) or an element in no choice.
+    /// @param name             Its name.
+    /// @param decl             Its declaration (local, or the global one it refers to).
+    /// @param index            Its position in the parent's content model.
+    /// @param required         True if it must appear (not optional, not in a choice).
+    /// @param repeatable       True if it may appear more than once in its parent: its own maxOccurs, or that of
+    ///                         anything around it in the parent's content model (a sequence, a choice, a group
+    ///                         reference), allows more than one. Elements above the parent are not counted: an
+    ///                         Email repeats in Send/Payload, its From doesn't (see [EventSchema#canRepeat(String)]
+    ///                         for a path).
+    /// @param choice           The id of the choice it belongs to, or null.
+    /// @param alternative      True if that choice is one-of (neither it nor anything around it repeats), so an
+    ///                         element holds only one of its branches; false for a member of a choice that repeats
+    ///                         (its members may be mixed, each any number of times) or an element in no choice.
+    /// @param branch           Which of that choice's branches it is in (0 for the first), or null when in no
+    ///                         choice. A branch is one member of the choice, or a sequence of several: in
+    ///                         event-logging 3.x, EventSource's choice of Device, Client and Server, or Door.
+    /// @param requiredInBranch True if it must appear wherever its branch is taken (not optional within it, as
+    ///                         Device in its branch); for an element in no choice, the same as `required`.
     public record Child(String name, Element decl, int index, boolean required, boolean repeatable,
-                        Integer choice, boolean alternative) {
+                        Integer choice, boolean alternative, Integer branch, boolean requiredInBranch) {
 
+        /// @param other Another child of the same parent.
+        /// @return True if both are in the same branch of the same choice (it included): they may be given together.
+        public boolean sameBranch(final Child other) {
+            return choice != null && choice.equals(other.choice()) && Objects.equals(branch, other.branch());
+        }
+
+        /// @param other Another child of the same parent.
+        /// @return True if an element may not hold both: they are in different branches of the same one-of choice.
+        public boolean excludes(final Child other) {
+            return alternative && other.alternative() && choice.equals(other.choice())
+                   && !Objects.equals(branch, other.branch());
+        }
+    }
+
+    /// One branch of a choice: the elements taking it may give, a member of the choice of its own or a sequence of
+    /// them.
+    ///
+    /// @param members  Their names, in order.
+    /// @param required The names of those that must appear when it is taken (Device, in event-logging 3.x's Device,
+    ///                 Client and Server), each a member.
+    public record Branch(List<String> members, List<String> required) {
+
+        /// @param members  Their names, in order.
+        /// @param required The names of those that must appear when it is taken.
+        public Branch {
+            members = List.copyOf(members);
+            required = List.copyOf(required);
+        }
+
+        /// @param present Whether an element of that name is given.
+        /// @return True if what is given takes it: each member it requires, or, when it requires none, any member.
+        /// A branch any of whose members may be left out could be taken empty; it is still only counted when one is
+        /// given, as an element is only written with something in it.
+        public boolean takenBy(final Predicate<String> present) {
+            return required.isEmpty()
+                    ? members.stream().anyMatch(present)
+                    : required.stream().allMatch(present);
+        }
     }
 
     // What the schema gives for one declaration, worked out once.
@@ -520,8 +600,23 @@ public final class EventSchema {
     }
 
     private record Found(String name, Element decl, boolean required, boolean repeatable, Integer choice,
-                         boolean alternative) {
+                         boolean alternative, Integer branch, boolean requiredInBranch) {
 
+    }
+
+    // Where a particle sits in its type's content model: the choice and branch it is in (or nulls), whether
+    // something above it may be left out (optional), whether something above it within its branch may
+    // (branchOptional: the same as optional when in no choice), and whether something above it (a sequence, choice
+    // or group reference) may occur more than once (repeats).
+    private record Place(Integer choice, Integer branch, boolean optional, boolean branchOptional, boolean repeats) {
+
+        private static final Place TOP = new Place(null, null, false, false, false);
+
+        // Within a particle of the given occurrence.
+        private Place within(final boolean mayBeLeftOut, final boolean mayRepeat) {
+            return new Place(choice, branch, optional || mayBeLeftOut, branchOptional || mayBeLeftOut,
+                    repeats || mayRepeat);
+        }
     }
 
     private record Queued(Element decl, String path, int level) {
@@ -538,7 +633,7 @@ public final class EventSchema {
         private final Map<String, Element> elements = new LinkedHashMap<>();
         private final Map<Element, List<Child>> childrenOf = new IdentityHashMap<>();
         private final Map<Element, Integer> choiceIds = new IdentityHashMap<>();
-        private final Map<Integer, List<String>> requiredChoices = new LinkedHashMap<>();
+        private final Map<Integer, List<Branch>> requiredChoices = new LinkedHashMap<>();
         // The objects a collection of them holds: MultiObjectComplexType's members.
         private final Set<Element> objects = Collections.newSetFromMap(new IdentityHashMap<>());
         private final Element event;
@@ -573,7 +668,7 @@ public final class EventSchema {
             final Element multiObject = types.get("MultiObjectComplexType");
             if (multiObject != null) {
                 final List<Found> members = new ArrayList<>();
-                walkType(multiObject, members, null, false, false);
+                walkType(multiObject, members, Place.TOP);
                 members.forEach(member -> objects.add(resolve(member.decl())));
             }
         }
@@ -625,14 +720,15 @@ public final class EventSchema {
             final List<Found> found = new ArrayList<>();
             final Element complexType = complex(resolved);
             if (complexType != null) {
-                walkType(complexType, found, null, false, false);
+                walkType(complexType, found, Place.TOP);
             }
             final Set<String> seen = new HashSet<>();
             final List<Child> out = new ArrayList<>();
             for (final Found entry : found) {
                 if (seen.add(entry.name())) {
                     out.add(new Child(entry.name(), resolve(entry.decl()), out.size(), entry.required(),
-                            entry.repeatable(), entry.choice(), entry.alternative()));
+                            entry.repeatable(), entry.choice(), entry.alternative(), entry.branch(),
+                            entry.requiredInBranch()));
                 }
             }
             final List<Child> children = List.copyOf(out);
@@ -718,26 +814,20 @@ public final class EventSchema {
             return null;
         }
 
-        // A complex type's particles: choice is the choice they are in (or null), optional whether something above
-        // them may be left out, and repeats whether something above them (a sequence, choice or group reference)
-        // may occur more than once.
-        private void walkType(final Element complexType,
-                              final List<Found> out,
-                              final Integer choice,
-                              final boolean optional,
-                              final boolean repeats) {
+        // A complex type's particles, where they sit in it.
+        private void walkType(final Element complexType, final List<Found> out, final Place place) {
             for (final Element node : XmlTrees.children(complexType)) {
                 final String tag = xsName(node);
                 if ("complexContent".equals(tag) || "simpleContent".equals(tag)) {
                     for (final Element derivation : XmlTrees.children(node)) {
                         final Element base = types.get(local(XmlTrees.attribute(derivation, "base")));
                         if ("extension".equals(xsName(derivation)) && base != null) {
-                            walkType(base, out, choice, optional, repeats);
+                            walkType(base, out, place);
                         }
-                        walkType(derivation, out, choice, optional, repeats);
+                        walkType(derivation, out, place);
                     }
-                } else if (List.of("sequence", "choice", "all", "group", "element").contains(tag)) {
-                    particle(node, out, choice, optional, repeats);
+                } else if (PARTICLES.contains(tag)) {
+                    particle(node, out, place);
                 }
             }
         }
@@ -745,40 +835,23 @@ public final class EventSchema {
         // An element may occur more than once when its own maxOccurs allows it or when anything around it does: in
         // event-logging 4.x, View's objects are a choice of elements each maxOccurs 1, inside a reference to
         // MultiObjectGroup with maxOccurs unbounded, so each object may repeat and different ones may be mixed.
-        private void particle(final Element node,
-                              final List<Found> out,
-                              final Integer choice,
-                              final boolean optional,
-                              final boolean repeats) {
-            final boolean isOptional = optional || Integer.valueOf(0).equals(occurs(node, "minOccurs"));
-            final boolean isRepeated = repeats || occursMoreThanOnce(node);
+        private void particle(final Element node, final List<Found> out, final Place place) {
+            final Place here = place.within(Integer.valueOf(0).equals(occurs(node, "minOccurs")),
+                    occursMoreThanOnce(node));
             final String tag = xsName(node);
             if ("element".equals(tag)) {
                 final String name = node.hasAttribute("name")
                         ? node.getAttribute("name")
                         : local(node.getAttribute("ref"));
-                out.add(new Found(name, node, !isOptional && choice == null, isRepeated, choice,
-                        choice != null && !repeats));
+                out.add(new Found(name, node, !here.optional() && place.choice() == null, here.repeats(),
+                        place.choice(), place.choice() != null && !place.repeats(), place.branch(),
+                        !here.branchOptional()));
             } else if ("sequence".equals(tag) || "all".equals(tag)) {
                 for (final Element child : XmlTrees.children(node)) {
-                    particle(child, out, choice, isOptional, isRepeated);
+                    particle(child, out, here);
                 }
             } else if ("choice".equals(tag)) {
-                // One of (a choice that occurs once, in nothing that repeats: its members are alternatives), or,
-                // when the choice or anything around it repeats, any number of its members, mixed (they are passed
-                // repeats); either way a required choice needs at least one member, and no member is required on
-                // its own. A group's choice is one node wherever the group is referred to, so whether its members
-                // are alternatives is worked out for each place, from repeats, not kept by its id.
-                final Integer id = !isRepeated || choice == null
-                        ? choiceIds.computeIfAbsent(node, k -> choiceIds.size())
-                        : choice;
-                final int before = out.size();
-                for (final Element child : XmlTrees.children(node)) {
-                    particle(child, out, id, isOptional, isRepeated);
-                }
-                if (!isOptional && choice == null) {
-                    requiredChoices.put(id, out.subList(before, out.size()).stream().map(Found::name).toList());
-                }
+                choice(node, out, place, here);
             } else if ("group".equals(tag)) {
                 final Element group = node.hasAttribute("ref")
                         ? groups.get(local(node.getAttribute("ref")))
@@ -787,10 +860,47 @@ public final class EventSchema {
                     for (final Element child : XmlTrees.children(group)) {
                         final String childTag = xsName(child);
                         if ("sequence".equals(childTag) || "choice".equals(childTag) || "all".equals(childTag)) {
-                            particle(child, out, choice, isOptional, isRepeated);
+                            particle(child, out, here);
                         }
                     }
                 }
+            }
+        }
+
+        // One of its branches (a choice that occurs once, in nothing that repeats: members of different branches
+        // are alternatives, those of one branch, a sequence's, go together), or, when the choice or anything around
+        // it repeats, any number of its members, mixed (they are passed repeats); either way a required choice needs
+        // one of its branches taken, and no member is required on its own, only within its branch. A group's choice
+        // is one node wherever the group is referred to, so whether its members are alternatives is worked out for
+        // each place, from repeats, not kept by its id. A choice that repeats inside another choice is taken as part
+        // of that one (its id, and its branch there), each member optional within the branch.
+        private void choice(final Element node, final List<Found> out, final Place place, final Place here) {
+            final boolean merged = here.repeats() && place.choice() != null;
+            final Integer id = merged
+                    ? place.choice()
+                    : choiceIds.computeIfAbsent(node, k -> choiceIds.size());
+            final List<Branch> branches = new ArrayList<>();
+            int index = 0;
+            for (final Element child : XmlTrees.children(node)) {
+                if (!PARTICLES.contains(xsName(child))) {
+                    continue;
+                }
+                final int before = out.size();
+                final Place inBranch = merged
+                        ? new Place(id, place.branch(), here.optional(), true, here.repeats())
+                        : new Place(id, index, here.optional(), false, here.repeats());
+                particle(child, out, inBranch);
+                final List<Found> found = out.subList(before, out.size());
+                if (!found.isEmpty()) {
+                    branches.add(new Branch(found.stream().map(Found::name).toList(), found.stream()
+                            .filter(entry -> id.equals(entry.choice()) && entry.requiredInBranch())
+                            .map(Found::name)
+                            .toList()));
+                }
+                index++;
+            }
+            if (!here.optional() && place.choice() == null) {
+                requiredChoices.put(id, List.copyOf(branches));
             }
         }
 

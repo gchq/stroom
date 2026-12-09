@@ -1234,11 +1234,21 @@ final class PlacementCheck {
                         child.decl()) + " from what the records hold" + otherChoices(at, hinted));
             }
         }
-        for (final Map.Entry<Integer, List<String>> choice : schema.requiredChoices().entrySet()) {
+        for (final Child child : EventSchema.missingInBranch(allowed, node.kids::containsKey)) {
+            out.add(label + ": " + at + "/" + child.name() + " is required by the schema beside " + String.join(
+                    ", ", allowed.stream()
+                            .filter(other -> other.sameBranch(child) && node.kids.containsKey(other.name()))
+                            .map(Child::name)
+                            .toList()) + ", and nothing the catalogue gives is written there: "
+                    + placementFor(below(at + "/" + child.name()), child.decl()) + " from what the records hold");
+        }
+        for (final Map.Entry<Integer, List<EventSchema.Branch>> choice : schema.requiredChoices().entrySet()) {
+            // A branch begun but not complete is said above, by what it lacks.
             if (allowed.stream().anyMatch(child -> choice.getKey().equals(child.choice()))
-                && choice.getValue().stream().noneMatch(node.kids::containsKey)) {
-                out.add(label + ": " + at + " needs one of " + String.join(", ", choice.getValue().subList(0,
-                        Math.min(LEAVES_SHOWN * 2, choice.getValue().size()))) + " (what the event is of), and "
+                && EventSchema.names(choice.getValue()).stream().noneMatch(node.kids::containsKey)) {
+                final List<String> branches = choice.getValue().stream().map(PlacementCheck::said).toList();
+                out.add(label + ": " + at + " needs one of " + String.join(", ", branches.subList(0,
+                        Math.min(LEAVES_SHOWN * 2, branches.size()))) + " (what the event is of), and "
                         + "nothing the catalogue gives is written there: give a placement at the one the "
                         + "value is (e.g. {path: '" + below(at + "/<that element>") + "/<its element>', field: "
                         + "<the field that holds it>})" + otherChoices(at, hinted));
@@ -1290,14 +1300,21 @@ final class PlacementCheck {
             final List<Child> members = schema.children(chain.get(i - 1).decl()).stream()
                     .filter(child -> taken.choice().equals(child.choice()))
                     .toList();
+            // The choice's branches: a member of its own, or several a sequence gives together (event-logging 3.x's
+            // EventSource: [Device, Client, Server], Door).
+            final Map<Integer, List<String>> byBranch = new LinkedHashMap<>();
+            members.forEach(child -> byBranch.computeIfAbsent(child.branch(), ignored -> new ArrayList<>())
+                    .add(child.name()));
             final String parent = String.join("/", Arrays.copyOfRange(steps, 0, i - first));
-            if (members.size() < 2 || parent.isEmpty() || !hinted.add(parent)) {
+            if (byBranch.size() < 2 || parent.isEmpty() || !hinted.add(parent)) {
                 return "";
             }
-            final List<String> names = members.stream().map(Child::name).toList();
+            final List<String> names = byBranch.values().stream()
+                    .map(branch -> said(new EventSchema.Branch(branch, List.of())))
+                    .toList();
             // No example member: the first that needs nothing more (Banner, for a folder) only misled.
             final String other = members.stream()
-                    .anyMatch(child -> !child.name().equals(taken.name()) && needsNothingMore(child.decl()))
+                    .anyMatch(child -> !child.sameBranch(taken) && needsNothingMore(child.decl()))
                     ? "; a placement there may go straight to the one the value is (e.g. " + parent
                       + "/<that element>/Id), not through " + taken.name()
                     : "";
@@ -1307,6 +1324,13 @@ final class PlacementCheck {
                     : "") + other;
         }
         return "";
+    }
+
+    // A branch of a choice as a message lists it: its member, or its members in brackets ([Device, Client, Server]).
+    private static String said(final EventSchema.Branch branch) {
+        return branch.members().size() == 1
+                ? branch.members().getFirst()
+                : "[" + String.join(", ", branch.members()) + "]";
     }
 
     // True for an element one leaf below it fills: it is a leaf, or it requires no element and no choice of its own.

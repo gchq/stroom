@@ -20,9 +20,12 @@ import stroom.ai.impl.tools.ToolRefusal;
 
 import org.junit.jupiter.api.Test;
 
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -80,6 +83,39 @@ class TestEventElements {
         final Map<String, Object> actions = ((List<Map<String, Object>>) network.get("choices")).getFirst();
         assertThat((List<String>) actions.get("one_of")).contains("Connect", "Close");
         assertThat(actions).doesNotContainKey("any_of");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void testABranchOfSeveralMembersIsListedAsOne() {
+        final Map<String, Object> location = EventElements.describe(held, "EventSource/Device/Location", null,
+                null);
+        final Map<String, Object> choice = ((List<Map<String, Object>>) location.get("choices")).getFirst();
+        assertThat((List<Object>) choice.get("one_of")).containsExactly("Desk", List.of("Rack", "Position"));
+        assertThat(choice.get("one_required")).isEqualTo(false);
+        // Neither of Rack and Position is required where the branch is taken.
+        assertThat(children(location).get("Rack")).doesNotContainKey("required_in_branch");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void testAMemberRequiredWithinItsBranchIsSaid() throws Exception {
+        final String xsd;
+        try (InputStream in = TestEventElements.class.getResourceAsStream(
+                "/stroom/ai/impl/tools/generation/event-logging-v3.4.2.xsd")) {
+            xsd = new String(Objects.requireNonNull(in).readAllBytes(),
+                    StandardCharsets.UTF_8);
+        }
+        final Map<String, Object> source = EventElements.describe(EventSchema.parse(xsd), "EventSource", "3.4.2");
+        final Map<String, Object> choice = ((List<Map<String, Object>>) source.get("choices")).getFirst();
+        assertThat((List<Object>) choice.get("one_of")).containsExactly(List.of("Device", "Client", "Server"),
+                "Door");
+        assertThat(choice.get("one_required")).isEqualTo(true);
+        final Map<String, Map<String, Object>> children = children(source);
+        assertThat(children.get("Device")).containsEntry("required_in_branch", true).doesNotContainKey("required");
+        assertThat(children.get("Client")).doesNotContainKey("required_in_branch");
+        // Door is a branch of its own: required where chosen goes without saying.
+        assertThat(children.get("Door")).doesNotContainKey("required_in_branch");
     }
 
     @Test

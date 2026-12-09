@@ -739,9 +739,11 @@ final class EventTrees {
         final List<Child> allowed = schema.children(decl);
         final Map<Integer, List<String>> chosen = new LinkedHashMap<>();
         for (final EventNode kid : node.kids.values()) {
-            // Only a one-of choice's members exclude each other: those of a choice that repeats, or sits in a
-            // sequence or group that does (event-logging 4.x's View holding a Folder and an Object), may be mixed.
-            if (kid.child.alternative()) {
+            // Only members of different branches of a one-of choice exclude each other: those of a choice that
+            // repeats, or sits in a sequence or group that does (event-logging 4.x's View holding a Folder and an
+            // Object), may be mixed, and those of one branch go together (event-logging 3.x's EventSource holding a
+            // Device, a Client and a Server; Location's Rack and Position).
+            if (node.kids.values().stream().anyMatch(other -> kid.child.excludes(other.child))) {
                 chosen.computeIfAbsent(kid.child.choice(), ignored -> new ArrayList<>()).add(kid.child.name());
             }
         }
@@ -785,11 +787,22 @@ final class EventTrees {
                 }
             }
         }
-        for (final Map.Entry<Integer, List<String>> choice : schema.requiredChoices().entrySet()) {
+        for (final Child c : EventSchema.missingInBranch(allowed, present::contains)) {
+            final List<String> beside = allowed.stream()
+                    .filter(other -> other.sameBranch(c) && present.contains(other.name()))
+                    .map(Child::name)
+                    .toList();
+            note(problems, "[" + rule + "] " + node.path + "/" + c.name() + " is required by the schema beside "
+                           + ToolText.list(beside) + "; map it");
+        }
+        for (final Map.Entry<Integer, List<EventSchema.Branch>> choice : schema.requiredChoices().entrySet()) {
+            final List<String> members = EventSchema.names(choice.getValue());
+            // A branch begun but not complete is said above, by what it lacks.
             if (allowed.stream().anyMatch(c -> choice.getKey().equals(c.choice()))
-                && choice.getValue().stream().noneMatch(present::contains)) {
-                note(problems, "[" + rule + "] " + node.path + " needs one of " + ToolText.list(choice.getValue())
-                               + mappedElsewhere(node, choice.getValue()));
+                && members.stream().noneMatch(present::contains)) {
+                note(problems, "[" + rule + "] " + node.path + " needs one of "
+                               + ToolText.repr(EventSchema.oneOf(choice.getValue())) + mappedElsewhere(node,
+                        members));
             }
         }
         for (final EventNode kid : List.copyOf(node.kids.values())) {

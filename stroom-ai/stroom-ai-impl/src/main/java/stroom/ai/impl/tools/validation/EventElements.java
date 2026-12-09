@@ -61,9 +61,10 @@ public final class EventElements {
     /// @param path    A path below Event, e.g. `EventDetail/Authenticate` ("" for Event itself).
     /// @param version The schema's version, said in the result.
     /// @return `path` (from Event), `schema_version`, `description`; for a leaf `type` and `values`; otherwise
-    /// `children` (each `name`, and as they apply `required`, `repeatable`, `choice`, `type`, `values` and
-    /// `description`) and `choices` (each `choice`, `one_of` for a choice an element holds one member of, or `any_of`
-    /// for one whose members may be mixed and repeated, and `one_required`).
+    /// `children` (each `name`, and as they apply `required`, `repeatable`, `choice`, `required_in_branch`, `type`,
+    /// `values` and `description`) and `choices` (each `choice`, `one_of` for a choice an element holds one branch
+    /// of, a branch of several members as their list (`[[Device, Client, Server], Door]`), or `any_of` for one whose
+    /// members may be mixed and repeated, and `one_required`).
     /// @throws ToolRefusal if the schema has no such element, saying what is allowed where it stops.
     public static Map<String, Object> describe(final EventSchema schema, final String path, final String version) {
         final List<Child> chain;
@@ -94,9 +95,10 @@ public final class EventElements {
             return result;
         }
         final List<Map<String, Object>> children = new ArrayList<>();
-        final Map<Integer, List<String>> choices = new LinkedHashMap<>();
+        final Map<Integer, Map<Integer, List<String>>> choices = new LinkedHashMap<>();
         final Set<Integer> mixed = new HashSet<>();
-        for (final Child child : schema.children(decl)) {
+        final List<Child> all = schema.children(decl);
+        for (final Child child : all) {
             final Map<String, Object> item = new LinkedHashMap<>();
             item.put("name", child.name());
             if (child.required()) {
@@ -107,7 +109,15 @@ public final class EventElements {
             }
             if (child.choice() != null) {
                 item.put("choice", child.choice());
-                choices.computeIfAbsent(child.choice(), k -> new ArrayList<>()).add(child.name());
+                choices.computeIfAbsent(child.choice(), k -> new LinkedHashMap<>())
+                        .computeIfAbsent(child.branch(), k -> new ArrayList<>())
+                        .add(child.name());
+                // Said only in a branch of several members: one of its own is required where it is chosen anyway.
+                final boolean severalInBranch = all.stream()
+                        .anyMatch(other -> other != child && other.sameBranch(child));
+                if (child.requiredInBranch() && severalInBranch) {
+                    item.put("required_in_branch", true);
+                }
                 if (!child.alternative()) {
                     mixed.add(child.choice());
                 }
@@ -129,12 +139,16 @@ public final class EventElements {
         result.put("children", children);
         if (!choices.isEmpty()) {
             final List<Map<String, Object>> listed = new ArrayList<>();
-            choices.forEach((choice, members) -> {
+            choices.forEach((choice, branches) -> {
                 final Map<String, Object> entry = new LinkedHashMap<>();
                 entry.put("choice", choice);
-                entry.put(mixed.contains(choice)
-                        ? "any_of"
-                        : "one_of", members);
+                if (mixed.contains(choice)) {
+                    entry.put("any_of", branches.values().stream().flatMap(List::stream).toList());
+                } else {
+                    entry.put("one_of", EventSchema.oneOf(branches.values().stream()
+                            .map(members -> new EventSchema.Branch(members, List.of()))
+                            .toList()));
+                }
                 entry.put("one_required", schema.requiredChoices().containsKey(choice));
                 listed.add(entry);
             });

@@ -417,6 +417,51 @@ class TestPlacementCheck {
     }
 
     @Test
+    void aChoiceBranchOfSeveralMembersIsNeededWholeAndListedAsOne() {
+        // A schema (4.1.0, changed) whose Authenticate holds one of [User, Device] (User required within the branch,
+        // Device not) or Group, as event-logging 3.x's EventSource holds one of [Device, Client, Server] or Door.
+        final String authenticate = "name=\"AuthenticateComplexType\"";
+        final String xsd = wrapped(HeldSchemasWorld.XSD_4_1_0, authenticate, "User", "Device");
+        final int deviceAt = xsd.indexOf("<xs:element name=\"Device\"", xsd.indexOf(authenticate));
+        final EventSchema branched = EventSchema.parse(xsd.substring(0, deviceAt) + xsd.substring(deviceAt)
+                .replaceFirst("minOccurs=\"1\"", "minOccurs=\"0\""));
+
+        final EventType nothing = logonType(List.of());
+        assertThat(said(CatalogueCheck.check(catalogue(nothing), sample(), branched).unplaced()))
+                .singleElement().asString()
+                .contains("EventDetail/Authenticate needs one of [User, Device], Group");
+
+        // Device given: its branch is taken, and User, required within it, is said by itself.
+        final EventType device = logonType(List.of(placement("Device/Id", "event.UserId")));
+        assertThat(said(CatalogueCheck.check(catalogue(device), sample(), branched).unplaced()))
+                .singleElement().asString()
+                .contains("EventDetail/Authenticate/User is required by the schema beside Device")
+                .doesNotContain("needs one of");
+
+        // Both members of the branch go together.
+        final EventType both = logonType(List.of(placement("User/Id", "event.UserId"),
+                placement("Device/Id", "event.UserId")));
+        assertThat(CatalogueCheck.check(catalogue(both), sample(), branched).unplaced()).isEmpty();
+    }
+
+    @Test
+    void theOtherChoicesNamedBelowATakenMemberListABranchOfSeveralAsOne() {
+        // 4.1.0 changed: MultiObjectGroup's Association and Banner in one branch of its choice.
+        final EventSchema branched = EventSchema.parse(wrapped(HeldSchemasWorld.XSD_4_1_0,
+                "<xs:group name=\"MultiObjectGroup\">", "Association", "Banner"));
+        final EventType move = type("Move-Folder", "Move", "FolderBind", List.of(
+                placement("Source/Association/Objects/Association/Name", "event.Subject"),
+                placement("Destination/Folder/Path", "event.Subject")));
+
+        // Banner is required within the branch too (minOccurs 1), and said so; the hint is on the empty Objects.
+        assertThat(said(CatalogueCheck.check(catalogue(move), sample(), branched).unplaced()))
+                .filteredOn(problem -> problem.contains("Association/Objects is required"))
+                .singleElement().asString()
+                .contains("Source takes one of: [Association, Banner], Chat, Configuration,")
+                .contains("not through Association");
+    }
+
+    @Test
     void aNestedElementsLeavesAreAllListedNotOnlyItsFirst() {
         // Eval case 133 (Haiku, 2026-12-01): `Source/Device/Id` alone in the schema's elements hid Device's
         // IPAddress, and the addresses were placed in Device/Id.
@@ -1435,6 +1480,33 @@ class TestPlacementCheck {
         out.put("Name", name);
         out.put("Value", value);
         return out;
+    }
+
+    // An Authenticate whose action is given and actor is not, with the given placements.
+    private static EventType logonType(final List<Map<String, Object>> placements) {
+        return EventType.builder()
+                .typeId("Authenticate-Logon")
+                .title("Logon")
+                .eventDetail("Authenticate")
+                .action("Logon")
+                .recognisedBy(List.of(way("UserLoggedIn")))
+                .basis(EventType.AGENT_KNOWLEDGE)
+                .confidence("high")
+                .status(EventType.PROPOSED)
+                .placements(placements.stream().map(TestPlacementCheck::placement).toList())
+                .build();
+    }
+
+    // The XSD with the elements from the first named to the last (inclusive), after `after`, wrapped in a sequence:
+    // a branch of several members where they are in a choice.
+    private static String wrapped(final String xsd, final String after, final String first, final String last) {
+        final int from = xsd.indexOf("<xs:element name=\"" + first + "\"", xsd.indexOf(after));
+        final int lastAt = xsd.indexOf("<xs:element name=\"" + last + "\"", from);
+        final int to = xsd.indexOf("</xs:element>", lastAt) + "</xs:element>".length();
+        assertThat(from).isPositive();
+        assertThat(lastAt).isGreaterThanOrEqualTo(from);
+        return xsd.substring(0, from) + "<xs:sequence>" + xsd.substring(from, to) + "</xs:sequence>"
+               + xsd.substring(to);
     }
 
     private static String resource(final String name) {

@@ -33,6 +33,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -127,7 +128,7 @@ class TestEventSchema {
         assertThat(folder.alternative()).isFalse();
         assertThat(object.required()).isFalse();
         // One of them is still needed.
-        assertThat(SCHEMA.requiredChoices().get(folder.choice())).contains("Object", "Folder");
+        assertThat(EventSchema.names(SCHEMA.requiredChoices().get(folder.choice()))).contains("Object", "Folder");
     }
 
     @Test
@@ -245,6 +246,100 @@ class TestEventSchema {
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
+    @Test
+    void testMembersOfOneBranchOfAChoiceAreNotAlternativesIn342() {
+        // event-logging 3.0.0-3.4.2: EventSource holds a choice of [Device, Client, Server] or [Door].
+        final EventSchema schema342 = EventSchema.parse(generationResource("event-logging-v3.4.2.xsd"));
+        final Child device = child(schema342, "EventSource", "Device");
+        final Child client = child(schema342, "EventSource", "Client");
+        final Child server = child(schema342, "EventSource", "Server");
+        final Child door = child(schema342, "EventSource", "Door");
+        assertThat(device.choice()).isNotNull().isEqualTo(door.choice());
+        assertThat(device.alternative()).isTrue();
+        assertThat(device.branch()).isEqualTo(client.branch()).isEqualTo(server.branch()).isEqualTo(0);
+        assertThat(door.branch()).isEqualTo(1);
+        assertThat(device.sameBranch(client)).isTrue();
+        assertThat(device.excludes(client)).isFalse();
+        assertThat(client.excludes(server)).isFalse();
+        assertThat(device.excludes(door)).isTrue();
+        assertThat(door.excludes(server)).isTrue();
+    }
+
+    @Test
+    void testAMemberKeepsItsRequiredNessWithinItsBranch() {
+        final EventSchema schema342 = EventSchema.parse(generationResource("event-logging-v3.4.2.xsd"));
+        final Child device = child(schema342, "EventSource", "Device");
+        // Not required on its own (Door may be given instead), but where its branch is taken.
+        assertThat(device.required()).isFalse();
+        assertThat(device.requiredInBranch()).isTrue();
+        assertThat(child(schema342, "EventSource", "Client").requiredInBranch()).isFalse();
+        assertThat(child(schema342, "EventSource", "Door").requiredInBranch()).isTrue();
+        // An element in no choice: the same as required.
+        assertThat(child(schema342, "EventSource", "Generator").required()).isTrue();
+        assertThat(child(schema342, "EventSource", "Generator").requiredInBranch()).isTrue();
+        assertThat(child(schema342, "EventSource", "Generator").branch()).isNull();
+    }
+
+    @Test
+    void testARequiredChoiceListsItsBranches() {
+        final EventSchema schema342 = EventSchema.parse(generationResource("event-logging-v3.4.2.xsd"));
+        final List<EventSchema.Branch> branches = schema342.requiredChoices()
+                .get(child(schema342, "EventSource", "Device").choice());
+        assertThat(branches).containsExactly(
+                new EventSchema.Branch(List.of("Device", "Client", "Server"), List.of("Device")),
+                new EventSchema.Branch(List.of("Door"), List.of("Door")));
+        assertThat(EventSchema.oneOf(branches)).containsExactly(List.of("Device", "Client", "Server"), "Door");
+        assertThat(EventSchema.names(branches)).containsExactly("Device", "Client", "Server", "Door");
+
+        // A branch is taken with each member it requires; Client alone does not take Device's.
+        assertThat(branches.getFirst().takenBy(Set.of("Device")::contains)).isTrue();
+        assertThat(branches.getFirst().takenBy(Set.of("Client", "Server")::contains)).isFalse();
+        assertThat(branches.getLast().takenBy(Set.of("Door")::contains)).isTrue();
+        // One requiring nothing is taken by any member.
+        final EventSchema.Branch optional = new EventSchema.Branch(List.of("Rack", "Position"), List.of());
+        assertThat(optional.takenBy(Set.of("Position")::contains)).isTrue();
+        assertThat(optional.takenBy(Set.of()::contains)).isFalse();
+    }
+
+    @Test
+    void testWhatABegunBranchLacks() {
+        final EventSchema schema342 = EventSchema.parse(generationResource("event-logging-v3.4.2.xsd"));
+        final List<Child> allowed = schema342.children(schema342.resolve("EventSource").getLast().decl());
+        assertThat(EventSchema.missingInBranch(allowed, Set.of("Client")::contains))
+                .extracting(Child::name)
+                .containsExactly("Device");
+        assertThat(EventSchema.missingInBranch(allowed, Set.of("Device", "Client")::contains)).isEmpty();
+        // No branch begun: nothing said here (the required choice says it).
+        assertThat(EventSchema.missingInBranch(allowed, Set.of("System")::contains)).isEmpty();
+        assertThat(EventSchema.missingInBranch(allowed, Set.of("Door")::contains)).isEmpty();
+    }
+
+    @Test
+    void testLocationsRackAndPositionAreOneBranchIn410() {
+        final Child desk = child("EventSource/Device/Location", "Desk");
+        final Child rack = child("EventSource/Device/Location", "Rack");
+        final Child position = child("EventSource/Device/Location", "Position");
+        assertThat(rack.sameBranch(position)).isTrue();
+        assertThat(rack.excludes(position)).isFalse();
+        assertThat(rack.excludes(desk)).isTrue();
+        // The choice sits in an optional sequence, so it is not required, and neither member is within its branch.
+        assertThat(SCHEMA.requiredChoices()).doesNotContainKey(rack.choice());
+        assertThat(rack.requiredInBranch()).isFalse();
+    }
+
+    @Test
+    void testAOneMemberBranchesChoiceIsUnchanged() {
+        // EventDetail's actions: a branch each, each member excluding every other.
+        final Child view = child("EventDetail", "View");
+        final Child send = child("EventDetail", "Send");
+        assertThat(view.branch()).isNotEqualTo(send.branch());
+        assertThat(view.excludes(send)).isTrue();
+        assertThat(SCHEMA.requiredChoices().get(view.choice()))
+                .allSatisfy(branch -> assertThat(branch.members()).hasSize(1));
+        // The members of a repeating choice (View's objects) are mixed: none excludes another.
+        assertThat(child("EventDetail/View", "Object").excludes(child("EventDetail/View", "Folder"))).isFalse();
+    }
+
     private static Child child(final String parent, final String name) {
         return child(SCHEMA, parent, name);
     }
@@ -257,8 +352,12 @@ class TestEventSchema {
     }
 
     private static String resource352() {
+        return generationResource("event-logging-v3.5.2.xsd");
+    }
+
+    private static String generationResource(final String name) {
         try (InputStream in = TestEventSchema.class.getResourceAsStream(
-                "/stroom/ai/impl/tools/generation/event-logging-v3.5.2.xsd")) {
+                "/stroom/ai/impl/tools/generation/" + name)) {
             return new String(Objects.requireNonNull(in).readAllBytes(), StandardCharsets.UTF_8);
         } catch (final IOException e) {
             throw new UncheckedIOException(e);
