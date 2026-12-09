@@ -146,6 +146,11 @@ public final class XsltGenerator {
     static final AtomicLong DATA_RUN_COMPARISONS = new AtomicLong();
     // The rule the common module's parts are written from: the wrapper's entries alone.
     private static final String COMMON_RULE = "common";
+    // The attributes a variable is read in, and a read of one: $ and the name characters after it (as a variable's
+    // pattern in tidyVariables reads them).
+    private static final List<String> READ_ATTRIBUTES = List.of("test", "select", "Value");
+    private static final Pattern NAME_READ = Pattern.compile("\\$([\\w.-]+)", Pattern.UNICODE_CHARACTER_CLASS);
+    private static final Pattern NAME_CHARACTERS = Pattern.compile("[\\w.-]+", Pattern.UNICODE_CHARACTER_CLASS);
     // The field names a template's xpaths read, Data Splitter's and JSON's: data[@name='x'], *[@key='x'].
     // The transform giving a user's domain.
     private static final String DOMAIN = "domain";
@@ -2187,6 +2192,16 @@ public final class XsltGenerator {
         }
         final Map<String, String> raw = new HashMap<>();
         names.forEach((selector, name) -> raw.put(name, selector));
+        // Where each name is read, found once and kept as reads are inlined (each variable used to scan every
+        // element, and each inlining every selector: quadratic in the fields a template reads).
+        final Map<String, Set<Read>> readers = new HashMap<>();
+        for (final XmlElement el : template.iterElements()) {
+            for (final String attribute : READ_ATTRIBUTES) {
+                indexRead(readers, new Read(el, attribute));
+            }
+        }
+        final Map<String, Set<String>> rawReaders = new HashMap<>();
+        raw.forEach((other, selector) -> indexRawRead(rawReaders, other, selector));
         final Map<XmlElement, Integer> placed = new IdentityHashMap<>();
         for (final XmlElement variable : template.childElements(XSL, "variable")) {
             final String name = variable.get("name");
@@ -2200,16 +2215,19 @@ public final class XsltGenerator {
                     Pattern.UNICODE_CHARACTER_CLASS);
             // A Data element's Value="{...}" (style data_values interpolated) reads it too.
             final List<Read> reads = new ArrayList<>();
-            for (final XmlElement el : template.iterElements()) {
-                if (el == variable) {
-                    continue;
-                }
-                for (final String attribute : List.of("test", "select", "Value")) {
-                    final String value = el.get(attribute);
-                    if (value != null && pattern.matcher(value).find()
-                        && (!"Value".equals(attribute) || el.is(ns, "Data"))) {
-                        reads.add(new Read(el, attribute));
-                    }
+            // Every read of a name of name characters alone is indexed: a match of the pattern is a $ followed by
+            // the name, then no name character, so the name is the whole run of name characters after the $.
+            final List<Read> candidates = NAME_CHARACTERS.matcher(name).matches()
+                    ? List.copyOf(readers.getOrDefault(name, Set.of()))
+                    : template.iterElements().stream()
+                            .flatMap(el -> READ_ATTRIBUTES.stream().map(attribute -> new Read(el, attribute)))
+                            .toList();
+            for (final Read read : candidates) {
+                final XmlElement el = read.element();
+                final String value = el.get(read.attribute());
+                if (el != variable && within(el, template) && value != null && pattern.matcher(value).find()
+                    && (!"Value".equals(read.attribute()) || el.is(ns, "Data"))) {
+                    reads.add(read);
                 }
             }
             // Text two extractions read stays a variable, whatever the style's threshold: each is a regex over it.
@@ -2229,7 +2247,8 @@ public final class XsltGenerator {
                     .sum();
             if (parsed < 2 && !braced && readCount < style.variableMinReads()) {
                 template.remove(variable);
-                inline(name, select, pattern, reads, raw);
+                inline(name, select, pattern, reads, raw, rawReaders);
+                reads.forEach(read -> indexRead(readers, read));
                 continue;
             }
             final Set<XmlElement> rules = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -2257,7 +2276,8 @@ public final class XsltGenerator {
                         final String select,
                         final Pattern pattern,
                         final List<Read> reads,
-                        final Map<String, String> raw) {
+                        final Map<String, String> raw,
+                        final Map<String, Set<String>> rawReaders) {
         final String selector = raw.get(name);
         final String plain = !xpathNames.contains(name) || MappingFacts.isCall(selector)
                 ? selector
@@ -2308,8 +2328,35 @@ public final class XsltGenerator {
         // A variable still to be inlined may read this one: its selector reads the input itself from now on, or
         // inlining it would bring back a variable no longer declared (seen: $msg, the text a key=value function
         // parses, read by $srcip and inlined first).
-        for (final String other : List.copyOf(raw.keySet())) {
-            raw.put(other, pattern.matcher(raw.get(other)).replaceAll(Matcher.quoteReplacement(plain)));
+        // Only the selectors reading it change (all are checked if its name isn't indexed).
+        final List<String> readers = NAME_CHARACTERS.matcher(name).matches()
+                ? List.copyOf(rawReaders.getOrDefault(name, Set.of()))
+                : List.copyOf(raw.keySet());
+        for (final String other : readers) {
+            final String inlined = pattern.matcher(raw.get(other)).replaceAll(Matcher.quoteReplacement(plain));
+            raw.put(other, inlined);
+            indexRawRead(rawReaders, other, inlined);
+        }
+    }
+
+    // Notes the names an attribute reads ($name): a superset of those it reads, checked when used.
+    private static void indexRead(final Map<String, Set<Read>> readers, final Read read) {
+        final String value = read.element().get(read.attribute());
+        if (value != null) {
+            final Matcher matcher = NAME_READ.matcher(value);
+            while (matcher.find()) {
+                readers.computeIfAbsent(matcher.group(1), ignored -> new LinkedHashSet<>()).add(read);
+            }
+        }
+    }
+
+    // Notes the names a variable's selector reads.
+    private static void indexRawRead(final Map<String, Set<String>> rawReaders,
+                                     final String variable,
+                                     final String selector) {
+        final Matcher matcher = NAME_READ.matcher(selector);
+        while (matcher.find()) {
+            rawReaders.computeIfAbsent(matcher.group(1), ignored -> new LinkedHashSet<>()).add(variable);
         }
     }
 
