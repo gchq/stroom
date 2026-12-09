@@ -510,45 +510,48 @@ public class MetaDaoImpl implements MetaDao {
                             final Status newStatus,
                             final long statusTime,
                             final boolean usesUniqueIds) {
-
-        Objects.requireNonNull(newStatus, "New status is null");
-        if (Objects.equals(newStatus, currentStatus)) {
-            // The status is not being updated.
-            throw new RuntimeException("New and current status are equal");
-        }
-
+        checkStatusChange(currentStatus, newStatus);
         Objects.requireNonNull(criteria);
         final ExpressionOperator expression = criteria.getExpression();
 
         if (usesUniqueIds) {
-            return updateStatusWithId(expression, currentStatus, newStatus, statusTime, Map.of());
+            return updateStatusWithId(expression, DSL.noCondition(), currentStatus, newStatus, statusTime, Map.of());
         } else {
             return updateStatusWithTempTable(expression, currentStatus, newStatus, statusTime);
         }
     }
 
     @Override
-    public int updateStatus(final FindMetaCriteria criteria,
+    public int updateStatus(final long metaId,
+                            final ExpressionOperator filter,
                             final Status currentStatus,
                             final Status newStatus,
                             final long statusTime,
                             final AttributeMap attributes) {
-        Objects.requireNonNull(newStatus, "New status is null");
-        if (Objects.equals(newStatus, currentStatus)) {
-            // The status is not being updated.
-            throw new RuntimeException("New and current status are equal");
-        }
-        Objects.requireNonNull(criteria);
+        checkStatusChange(currentStatus, newStatus);
+        Objects.requireNonNull(filter);
 
+        // The id condition is added here, so that only one record can ever be updated whatever the filter.
         return updateStatusWithId(
-                criteria.getExpression(),
+                filter,
+                META_M.ID.eq(metaId),
                 currentStatus,
                 newStatus,
                 statusTime,
                 attributeValues(attributes));
     }
 
+    // Checks that a status change names a new status that differs from the current one.
+    private static void checkStatusChange(final Status currentStatus, final Status newStatus) {
+        Objects.requireNonNull(newStatus, "New status is null");
+        if (Objects.equals(newStatus, currentStatus)) {
+            // The status is not being updated.
+            throw new RuntimeException("New and current status are equal");
+        }
+    }
+
     private int updateStatusWithId(final ExpressionOperator expression,
+                                   final Condition extraCondition,
                                    final Status currentStatus,
                                    final Status newStatus,
                                    final long statusTime,
@@ -561,7 +564,9 @@ public class MetaDaoImpl implements MetaDao {
         final byte newStatusId = getStatusId(newStatus);
         final Table<?> metaWithJoins = buildMeteWithOptionalJoins(expression);
 
-        final Condition conditions = createUpdateStatusCondition(expression, currentStatus, newStatus);
+        final Condition conditions = JooqUtil.andConditions(
+                createUpdateStatusCondition(expression, currentStatus, newStatus),
+                extraCondition);
 
         final DurationTimer durationTimer = DurationTimer.start();
         final Integer updateCount = JooqUtil.contextResult(metaDbConnProvider, context -> {
@@ -724,13 +729,6 @@ public class MetaDaoImpl implements MetaDao {
     private Condition createUpdateStatusCondition(final ExpressionOperator expression,
                                                   final Status currentStatus,
                                                   final Status newStatus) {
-
-        Objects.requireNonNull(newStatus, "New status is null");
-        if (Objects.equals(newStatus, currentStatus)) {
-            // The status is not being updated.
-            throw new RuntimeException("New and current status are equal");
-        }
-
         final Condition criteriaCondition = expressionMapper.apply(expression);
         final Condition statusCondition = getStatusCondition(currentStatus, newStatus);
         return JooqUtil.andConditions(criteriaCondition, statusCondition);

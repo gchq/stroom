@@ -220,11 +220,18 @@ class TestMetaDaoImpl {
                              final long statusTime,
                              final AttributeMap attributes) {
         return metaDao.updateStatus(
-                new FindMetaCriteria(MetaExpressionUtil.createDataIdExpression(meta.getId())),
+                meta.getId(),
+                MetaExpressionUtil.createDataIdExpression(meta.getId()),
                 currentStatus,
                 newStatus,
                 statusTime,
                 attributes);
+    }
+
+    private ExpressionOperator feedExpression(final String feedName) {
+        return ExpressionOperator.builder()
+                .addTextTerm(MetaFields.FEED, Condition.EQUALS, feedName)
+                .build();
     }
 
     private void unlockWithAttributes(final Meta meta, final AttributeMap attributes) {
@@ -1220,6 +1227,54 @@ class TestMetaDaoImpl {
                 .isZero();
         assertThat(getMeta(meta).getStatus())
                 .isEqualTo(Status.UNLOCKED);
+        assertThat(metaDao.getAttributes(List.of(meta.getId())))
+                .isEmpty();
+    }
+
+    @Test
+    void testUpdateStatus_onlyUpdatesTheGivenId() {
+        final Meta meta1 = metaDao.create(createRawProperties(TEST1_FEED_NAME));
+        final Meta meta2 = metaDao.create(createRawProperties(TEST1_FEED_NAME));
+        final AttributeMap attributeMap = new AttributeMap();
+        attributeMap.put(MetaFields.REC_READ.getFldName(), "1");
+
+        // The filter matches both records, but only the one with the given id is updated.
+        final int count = metaDao.updateStatus(
+                meta1.getId(),
+                feedExpression(TEST1_FEED_NAME),
+                Status.LOCKED,
+                Status.UNLOCKED,
+                Instant.now().toEpochMilli(),
+                attributeMap);
+
+        assertThat(count)
+                .isOne();
+        assertThat(getMeta(meta1).getStatus())
+                .isEqualTo(Status.UNLOCKED);
+        assertThat(getMeta(meta2).getStatus())
+                .isEqualTo(Status.LOCKED);
+        assertThat(metaDao.getAttributes(List.of(meta1.getId(), meta2.getId())))
+                .containsOnlyKeys(meta1.getId());
+    }
+
+    @Test
+    void testUpdateStatus_filterNotMatched() {
+        final Meta meta = metaDao.create(createRawProperties(TEST1_FEED_NAME));
+        final AttributeMap attributeMap = new AttributeMap();
+        attributeMap.put(MetaFields.REC_READ.getFldName(), "1");
+
+        final int count = metaDao.updateStatus(
+                meta.getId(),
+                feedExpression(TEST2_FEED_NAME),
+                Status.LOCKED,
+                Status.UNLOCKED,
+                Instant.now().toEpochMilli(),
+                attributeMap);
+
+        assertThat(count)
+                .isZero();
+        assertThat(getMeta(meta).getStatus())
+                .isEqualTo(Status.LOCKED);
         assertThat(metaDao.getAttributes(List.of(meta.getId())))
                 .isEmpty();
     }

@@ -238,9 +238,8 @@ public class MetaServiceImpl implements MetaService, StreamFeedProvider, Searcha
                              final AttributeMap attributes) {
         final ExpressionOperator expression = getIdExpression(id, true);
         final ExpressionOperator secureExpression = addPermissionConstraints(expression, permission, FEED_FIELDS);
-        final FindMetaCriteria criteria = new FindMetaCriteria(secureExpression);
 
-        return metaDao.updateStatus(criteria, currentStatus, newStatus, statusTime, attributes);
+        return metaDao.updateStatus(id, secureExpression, currentStatus, newStatus, statusTime, attributes);
     }
 
     @Override

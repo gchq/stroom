@@ -30,6 +30,7 @@ import stroom.meta.shared.Meta;
 import stroom.meta.shared.SelectionSummary;
 import stroom.meta.shared.SimpleMeta;
 import stroom.meta.shared.Status;
+import stroom.query.api.ExpressionOperator;
 import stroom.query.language.functions.FieldIndex;
 import stroom.query.language.functions.ValuesConsumer;
 import stroom.util.shared.ResultPage;
@@ -119,20 +120,22 @@ public interface MetaDao {
                      long statusTime,
                      boolean usesUniqueIds);
 
-    /// Changes the status of the meta records with the ids in the criteria and, in the same statement, sets their
-    /// stream attribute columns from the supplied attributes.
+    /// Changes the status of one meta record and, in the same statement, sets its stream attribute columns from
+    /// the supplied attributes.
     ///
     /// Only the numeric attributes in `MetaFields.getExtendedFields()` are stored, each in its own column. An
     /// attribute with any other name, or with a value that is not a whole number, is ignored. Columns with no
-    /// matching attribute are left as they are. A record whose status does not change gets no attribute values.
+    /// matching attribute are left as they are. If the status does not change, no attribute values are stored.
     ///
-    /// @param criteria      The criteria selecting the records by id.
-    /// @param currentStatus The status the records must have, or null for any status.
+    /// @param metaId        The id of the meta record to update. Only this record can be updated.
+    /// @param filter        Further conditions the record must meet, such as permission constraints.
+    /// @param currentStatus The status the record must have, or null for any status.
     /// @param newStatus     The new status.
     /// @param statusTime    The time of the status change, in epoch milliseconds.
     /// @param attributes    The attributes to take the column values from. May be null or empty.
-    /// @return The number of records updated.
-    int updateStatus(FindMetaCriteria criteria,
+    /// @return The number of records updated: 1, or 0 if the record did not match.
+    int updateStatus(long metaId,
+                     ExpressionOperator filter,
                      Status currentStatus,
                      Status newStatus,
                      long statusTime,
