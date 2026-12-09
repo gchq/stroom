@@ -564,6 +564,12 @@ class TestDataNames {
         assertThat(DataNames.plainName("i)j")).isEqualTo("i_j");
         // A run is one underscore.
         assertThat(DataNames.plainName("k/@[*l")).isEqualTo("k_l");
+        // A bracketed key's quotes go with its brackets; an apostrophe in a word stays.
+        assertThat(DataNames.plainName("headers['host']")).isEqualTo("headers_host");
+        assertThat(DataNames.plainName("headers[\"host\"]")).isEqualTo("headers_host");
+        assertThat(DataNames.plainName("a['it''s']")).isEqualTo("a_it''s");
+        assertThat(DataNames.plainName("Author's ID")).isEqualTo("Author's ID");
+        assertThat(DataNames.plainName("Author's ID/x")).isEqualTo("Author's ID_x");
         // Nothing else: kept as spelt, its own underscores and dots included.
         assertThat(DataNames.plainName("_id_")).isEqualTo("_id_");
         assertThat(DataNames.plainName("log.level")).isEqualTo("log.level");

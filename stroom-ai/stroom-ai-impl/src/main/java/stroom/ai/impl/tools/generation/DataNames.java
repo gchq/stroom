@@ -59,6 +59,9 @@ public final class DataNames {
     // A run of the characters a Data's Name the tools write never holds: a selector's, and the closing bracket and
     // parenthesis paired with its opening ones.
     private static final Pattern NOT_NAME = Pattern.compile("[/@\\[\\]()*]+");
+    // A run of them with the quotes beside it: a bracketed key's (`['`, `']`, `["`, `"]`) go with its brackets; an
+    // apostrophe inside a word (`Author's ID`) stays.
+    private static final Pattern NOT_NAME_RUN = Pattern.compile("['\"]*[/@\\[\\]()*]+['\"]*");
     private static final Pattern LEADING_UNDERSCORES = Pattern.compile("^_+");
     // The most renamed Data Names a note shows, and how deep a mapping's JSON is searched for them.
     private static final int MAX_RENAMED_SHOWN = 10;
@@ -85,9 +88,10 @@ public final class DataNames {
     /// The one route a source's spelling of an item (a key of JSON, a path's step) takes into a Data's Name the tools
     /// write (decided by the user 2026-12-09, seen in an Azure Log Analytics feed's OData keys, `@odata.id`, drafted as
     /// Names the mapping's own validation refused): each run of the characters a selector holds (`/ @ [ ] ( ) *`) an
-    /// underscore, underscores then trimmed from the ends (`@odata.id` is `odata.id`, `Target@odata.type`
-    /// `Target_odata.type`, `c[0]` `c_0`). A spelling holding none of them is kept as it is, its own underscores
-    /// included. Its result never reads like a selector ([#selectorLike(String)]).
+    /// underscore, with any quote beside it (a bracketed key's: `headers['host']` is `headers_host`), underscores then
+    /// trimmed from the ends (`@odata.id` is `odata.id`, `Target@odata.type` `Target_odata.type`, `c[0]` `c_0`); an
+    /// apostrophe inside a word stays (`Author's ID`). A spelling holding none of them is kept as it is, its own
+    /// underscores included. Its result never reads like a selector ([#selectorLike(String)]).
     ///
     /// @param spelling A key or step as its source spells it, or null.
     /// @return It as a Name holds it; null for null; empty where it holds nothing else.
@@ -95,7 +99,7 @@ public final class DataNames {
         if (spelling == null || !NOT_NAME.matcher(spelling).find()) {
             return spelling;
         }
-        return ToolText.strip(NOT_NAME.matcher(spelling).replaceAll("_"), "_");
+        return ToolText.strip(NOT_NAME_RUN.matcher(spelling).replaceAll("_"), "_");
     }
 
     /// The Names of the Data of one JSON object's keys (an item of a list, its keys spelt from the item as
