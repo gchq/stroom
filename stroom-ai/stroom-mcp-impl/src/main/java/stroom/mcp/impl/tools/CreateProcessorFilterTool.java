@@ -416,15 +416,8 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
         }
         final Map<String, Object> details = new LinkedHashMap<>();
         details.put("pipeline", pipeline.getName());
-        details.put("scope", said);
-        sample.ifPresent(found -> details.put("sample", found.said()));
-        if (scope.maxMs() != null) {
-            details.put("window", FEED_WINDOW);
-        }
-        details.put("priority", priority);
-        details.put("max tasks", scope.maxTasks() != 0
-                ? scope.maxTasks()
-                : "unlimited");
+        // Where the output goes first, after the pipeline: a form too long is cut from its last details (seen: the
+        // destination cut from a create_processor_filter form, the user asked to agree without it).
         // Plain words for the user (seen in chat 163: the form told them to "have the agent create_feed
         // test_feed=true"): what declining is for, not how the agent does it.
         output.ifPresent(feedOut -> details.put("events go to", "test feed " + feedOut.name() + " in the build (to "
@@ -435,6 +428,20 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
             // Stepping sends nothing; processing does: the destination (ArcSight, say) receives these records.
             details.put("sends", "each processed Event as a Kafka record, through the pipeline's KafkaConfig: the "
                                  + "destination (ArcSight, say) receives them");
+        }
+        details.put("scope", said);
+        sample.ifPresent(found -> details.put("sample", found.said()));
+        if (scope.maxMs() != null) {
+            details.put("window", FEED_WINDOW);
+        }
+        // Only when not what a filter the tools make has: the defaults say nothing the user decides.
+        if (priority != ProcessorFilterWrites.DEFAULT_PRIORITY) {
+            details.put("priority", priority);
+        }
+        if (scope.maxTasks() != filterWrites.buildMaxTasks()) {
+            details.put("max tasks", scope.maxTasks() != 0
+                    ? scope.maxTasks()
+                    : "unlimited");
         }
         String existingNote = null;
         // The sample's first run into an Elasticsearch index: one already holding documents stops it here, before

@@ -337,6 +337,25 @@ class TestCreateProcessorFilterTool {
     }
 
     @Test
+    void theSampleRunsFormSaysWhereTheEventsGoBeforeItsScopeAndLeavesOutTheDefaults() {
+        // Seen: a form too long for its client cut from its last details, which said where the Events went.
+        translationInBuild(true);
+        w.feeds.facts.sources = List.of("PROD-FEED");
+        w.feedAt("System/Feeds", "PROD-FEED", "pf", "Raw Events");
+        w.stream(6, "PROD-FEED", "Raw Events", null, null);
+        w.stream(7, "PROD-FEED", "Raw Events", null, null);
+
+        final Map<String, Object> details = details(gatedThrough(Map.of("stream_ids", List.of(6))).gates()
+                .getFirst());
+        final Map<String, Object> raised = details(gatedThrough(Map.of("stream_ids", List.of(7), "priority", 20))
+                .gates().getFirst());
+
+        assertThat(List.copyOf(details.keySet())).startsWith("pipeline", "events go to", "scope")
+                .doesNotContain("priority", "max tasks");
+        assertThat(raised).containsEntry("priority", "20");
+    }
+
+    @Test
     void anAdministratorSetsHowManyTasksProcessABuildsStreams() {
         w.builds = new AiBuildsConfig(null, 2);
         translationInBuild(true);
