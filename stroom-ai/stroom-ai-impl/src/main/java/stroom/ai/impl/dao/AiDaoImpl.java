@@ -429,6 +429,104 @@ public class AiDaoImpl implements AiDao {
     }
 
     @Override
+    public List<AiChatMessage> getMessageHeads(final int chatId) {
+        // The length of a text is read only where its tokens weren't counted when it was stored.
+        final Field<Integer> textLength = DSL.when(AI_CHAT_MESSAGE.TOKEN_COUNT.isNull(),
+                        DSL.charLength(AI_CHAT_MESSAGE.MESSAGE))
+                .as("text_length");
+        return JooqUtil.contextResult(aiDbConnProvider, context -> context
+                        .select(AI_CHAT_MESSAGE.ID,
+                                AI_CHAT_MESSAGE.FK_AI_CHAT_ID,
+                                AI_CHAT_MESSAGE.CREATE_TIME_MS,
+                                AI_CHAT_MESSAGE.MESSAGE_TYPE,
+                                AI_CHAT_MESSAGE.FK_ATTACHMENT_ID,
+                                AI_CHAT_MESSAGE.TURN_ID,
+                                AI_CHAT_MESSAGE.TOKEN_COUNT,
+                                textLength)
+                        .from(AI_CHAT_MESSAGE)
+                        .where(AI_CHAT_MESSAGE.FK_AI_CHAT_ID.eq(chatId))
+                        .orderBy(AI_CHAT_MESSAGE.ID.asc())
+                        .fetch())
+                .map(record -> {
+                    final Integer stored = record.get(AI_CHAT_MESSAGE.TOKEN_COUNT);
+                    // As SimpleTokenCountEstimator counts a text.
+                    final Integer tokenCount = stored != null
+                            ? stored
+                            : Integer.valueOf(Objects.requireNonNullElse(record.get(textLength), 0) / 4);
+                    return new AiChatMessage(
+                            record.get(AI_CHAT_MESSAGE.ID),
+                            record.get(AI_CHAT_MESSAGE.FK_AI_CHAT_ID),
+                            record.get(AI_CHAT_MESSAGE.CREATE_TIME_MS),
+                            AiMessageType.PRIMITIVE_VALUE_CONVERTER.fromPrimitiveValue(
+                                    record.get(AI_CHAT_MESSAGE.MESSAGE_TYPE).byteValue()),
+                            record.get(AI_CHAT_MESSAGE.FK_ATTACHMENT_ID),
+                            null,
+                            record.get(AI_CHAT_MESSAGE.TURN_ID),
+                            tokenCount);
+                });
+    }
+
+    @Override
+    public List<AiChatMessage> getMessagesById(final int chatId, final Collection<Integer> messageIds) {
+        if (NullSafe.isEmptyCollection(messageIds)) {
+            return List.of();
+        }
+        return JooqUtil.contextResult(aiDbConnProvider, context -> context
+                        .select()
+                        .from(AI_CHAT_MESSAGE)
+                        .where(AI_CHAT_MESSAGE.FK_AI_CHAT_ID.eq(chatId))
+                        .and(AI_CHAT_MESSAGE.ID.in(messageIds))
+                        .orderBy(AI_CHAT_MESSAGE.ID.asc())
+                        .fetch())
+                .map(RECORD_TO_AI_CHAT_MESSAGE::apply);
+    }
+
+    @Override
+    public List<AiChatMessage> getMessagesOfTypes(final int chatId, final Set<AiMessageType> types) {
+        if (NullSafe.isEmptyCollection(types)) {
+            return List.of();
+        }
+        return JooqUtil.contextResult(aiDbConnProvider, context -> context
+                        .select()
+                        .from(AI_CHAT_MESSAGE)
+                        .where(AI_CHAT_MESSAGE.FK_AI_CHAT_ID.eq(chatId))
+                        .and(AI_CHAT_MESSAGE.MESSAGE_TYPE.in(primitiveValues(types)))
+                        .orderBy(AI_CHAT_MESSAGE.ID.asc())
+                        .fetch())
+                .map(RECORD_TO_AI_CHAT_MESSAGE::apply);
+    }
+
+    @Override
+    public int getLatestMessageId(final int chatId) {
+        final Integer latest = JooqUtil.contextResult(aiDbConnProvider, context -> context
+                .select(DSL.max(AI_CHAT_MESSAGE.ID))
+                .from(AI_CHAT_MESSAGE)
+                .where(AI_CHAT_MESSAGE.FK_AI_CHAT_ID.eq(chatId))
+                .fetchOne(0, Integer.class));
+        return Objects.requireNonNullElse(latest, 0);
+    }
+
+    @Override
+    public int getLatestQuestionId(final int chatId) {
+        return JooqUtil.contextResult(aiDbConnProvider, context -> getLatestTurnId(context, chatId));
+    }
+
+    @Override
+    public List<AiChatMessage> getLatestQuestionOnwards(final int chatId) {
+        return JooqUtil.contextResult(aiDbConnProvider, context -> {
+                    final int questionId = getLatestTurnId(context, chatId);
+                    return context
+                            .select()
+                            .from(AI_CHAT_MESSAGE)
+                            .where(AI_CHAT_MESSAGE.FK_AI_CHAT_ID.eq(chatId))
+                            .and(AI_CHAT_MESSAGE.ID.ge(questionId))
+                            .orderBy(AI_CHAT_MESSAGE.ID.asc())
+                            .fetch();
+                })
+                .map(RECORD_TO_AI_CHAT_MESSAGE::apply);
+    }
+
+    @Override
     public Optional<AiChatMessage> getWorkingMessage(final int chatId) {
         return JooqUtil.contextResult(aiDbConnProvider, context -> context
                         .select()

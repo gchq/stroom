@@ -37,6 +37,7 @@ import stroom.ai.shared.GeneralTableContext;
 import stroom.collection.api.CollectionService;
 import stroom.dictionary.api.WordListProvider;
 import stroom.docref.DocRef;
+import stroom.db.util.JooqUtil;
 import stroom.docstore.api.DocFinder;
 import stroom.test.common.util.db.DbTestModule;
 import stroom.test.common.util.db.DbTestUtil;
@@ -60,6 +61,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static stroom.ai.impl.db.jooq.tables.AiChatMessage.AI_CHAT_MESSAGE;
 
 class TestAiDaoImpl {
 
@@ -208,6 +210,76 @@ class TestAiDaoImpl {
     private Map<Integer, AiChatMessage> storedById(final int chatId) {
         return aiDao.getMessages(chatId).stream()
                 .collect(Collectors.toMap(AiChatMessage::getId, message -> message));
+    }
+
+    @Test
+    void testMessageHeadsHoldNoText() {
+        final AiChat chat = aiDao.createChat(UserRef.builder().uuid("user1").build());
+        final AiChat other = aiDao.createChat(UserRef.builder().uuid("user1").build());
+        final int attachmentId = aiDao.createAttachment(chat.getId(), AiAttachmentType.GENERAL, "{}").getId();
+        final AiChatMessage attachment = aiDao.storeMessage(chat.getId(), AiMessageType.ATTACHMENT, attachmentId,
+                "table");
+        final AiChatMessage question = aiDao.storeMessage(chat.getId(), AiMessageType.USER_MESSAGE, "q".repeat(40));
+        final AiChatMessage legacy = aiDao.storeMessage(chat.getId(), AiMessageType.TOOL_RESULT, "r".repeat(81));
+        aiDao.storeMessage(other.getId(), AiMessageType.USER_MESSAGE, "elsewhere");
+        // Stored before token counts were.
+        JooqUtil.context(aiDbConnProvider, context -> context
+                .update(AI_CHAT_MESSAGE)
+                .setNull(AI_CHAT_MESSAGE.TOKEN_COUNT)
+                .where(AI_CHAT_MESSAGE.ID.eq(legacy.getId()))
+                .execute());
+
+        final List<AiChatMessage> heads = aiDao.getMessageHeads(chat.getId());
+
+        assertThat(heads)
+                .extracting(AiChatMessage::getId, AiChatMessage::getMessageType, AiChatMessage::getAttachmentId,
+                        AiChatMessage::getTurnId, AiChatMessage::getTokenCount, AiChatMessage::getMessage)
+                .containsExactly(
+                        Tuple.tuple(attachment.getId(), AiMessageType.ATTACHMENT, attachmentId, 0, 1, null),
+                        Tuple.tuple(question.getId(), AiMessageType.USER_MESSAGE, null, question.getId(), 10, null),
+                        // Counted from its length, as a stored one is.
+                        Tuple.tuple(legacy.getId(), AiMessageType.TOOL_RESULT, null, question.getId(), 20, null));
+        assertThat(heads.get(1).getCreateTimeMs()).isEqualTo(question.getCreateTimeMs());
+        assertThat(aiDao.getMessageHeads(-1)).isEmpty();
+    }
+
+    @Test
+    void testReadingChosenMessagesOfAChat() {
+        final AiChat chat = aiDao.createChat(UserRef.builder().uuid("user1").build());
+        final AiChat other = aiDao.createChat(UserRef.builder().uuid("user1").build());
+        // No question yet: every message is of the latest question onwards.
+        assertThat(aiDao.getLatestQuestionOnwards(chat.getId())).isEmpty();
+        assertThat(aiDao.getLatestMessageId(chat.getId())).isZero();
+        assertThat(aiDao.getLatestQuestionId(chat.getId())).isZero();
+        final AiChatMessage attachment = aiDao.storeMessage(chat.getId(), AiMessageType.ATTACHMENT, "table");
+        assertThat(aiDao.getLatestQuestionOnwards(chat.getId()))
+                .extracting(AiChatMessage::getId)
+                .containsExactly(attachment.getId());
+        final AiChatMessage question1 = aiDao.storeMessage(chat.getId(), AiMessageType.USER_MESSAGE, "q1");
+        final AiChatMessage call = aiDao.storeMessage(chat.getId(), AiMessageType.TOOL_CALL, "call");
+        final AiChatMessage answer1 = aiDao.storeMessage(chat.getId(), AiMessageType.AI_RESPONSE, "a1");
+        final AiChatMessage question2 = aiDao.storeMessage(chat.getId(), AiMessageType.USER_MESSAGE, "q2");
+        final AiChatMessage result = aiDao.storeMessage(chat.getId(), AiMessageType.TOOL_RESULT, "result");
+        final AiChatMessage elsewhere = aiDao.storeMessage(other.getId(), AiMessageType.USER_MESSAGE, "q3");
+
+        assertThat(aiDao.getMessagesById(chat.getId(), List.of(result.getId(), question1.getId(),
+                elsewhere.getId(), -1)))
+                .extracting(AiChatMessage::getId, AiChatMessage::getMessage)
+                .containsExactly(Tuple.tuple(question1.getId(), "q1"), Tuple.tuple(result.getId(), "result"));
+        assertThat(aiDao.getMessagesById(chat.getId(), List.of())).isEmpty();
+
+        assertThat(aiDao.getMessagesOfTypes(chat.getId(), Set.of(AiMessageType.TOOL_CALL,
+                AiMessageType.TOOL_RESULT)))
+                .extracting(AiChatMessage::getId, AiChatMessage::getMessage)
+                .containsExactly(Tuple.tuple(call.getId(), "call"), Tuple.tuple(result.getId(), "result"));
+        assertThat(aiDao.getMessagesOfTypes(chat.getId(), Set.of())).isEmpty();
+
+        assertThat(aiDao.getLatestMessageId(chat.getId())).isEqualTo(result.getId());
+        assertThat(aiDao.getLatestQuestionId(chat.getId())).isEqualTo(question2.getId());
+        assertThat(aiDao.getLatestQuestionOnwards(chat.getId()))
+                .extracting(AiChatMessage::getId, AiChatMessage::getMessage)
+                .containsExactly(Tuple.tuple(question2.getId(), "q2"), Tuple.tuple(result.getId(), "result"));
+        assertThat(answer1.getId()).isLessThan(question2.getId());
     }
 
     @Test

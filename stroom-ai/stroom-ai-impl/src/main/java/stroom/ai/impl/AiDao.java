@@ -101,6 +101,41 @@ public interface AiDao {
 
     List<AiChatMessage> getMessagesSince(int chatId, int lastSeenMessageId);
 
+    /// Reads a chat's messages without their text, for work that needs only what each message is, e.g. the usage
+    /// estimate made on every poll of a chat: reading every message's text, a chat's tool results among them, ran
+    /// a node out of memory (2026-12-09).
+    ///
+    /// @param chatId The chat.
+    /// @return Every message of the chat, in order, each with a null text. The token count is as stored, or, for
+    /// a message stored before token counts were, estimated from the text's length as a stored one is (in
+    /// characters).
+    List<AiChatMessage> getMessageHeads(int chatId);
+
+    /// @param chatId     The chat.
+    /// @param messageIds The ids of messages to read, e.g. from [#getMessageHeads(int)].
+    /// @return The chat's messages of those ids, with their text, in order. An id of no message of the chat is
+    /// left out.
+    List<AiChatMessage> getMessagesById(int chatId, Collection<Integer> messageIds);
+
+    /// @param chatId The chat.
+    /// @param types  The types of message to read.
+    /// @return The chat's messages of those types, with their text, in order.
+    List<AiChatMessage> getMessagesOfTypes(int chatId, Set<AiMessageType> types);
+
+    /// @param chatId The chat.
+    /// @return The id of the chat's latest message, or 0 if it has none.
+    int getLatestMessageId(int chatId);
+
+    /// @param chatId The chat.
+    /// @return The id of the chat's latest question (USER_MESSAGE), which is also its turn's id, or 0 if it has
+    /// none.
+    int getLatestQuestionId(int chatId);
+
+    /// @param chatId The chat.
+    /// @return The chat's latest question (USER_MESSAGE) and every message stored after it, in order: the turn
+    /// being answered. Every message of the chat if it has no question.
+    List<AiChatMessage> getLatestQuestionOnwards(int chatId);
+
     /**
      * @return The chat's WORKING message if one is in place, i.e. if a question is being processed.
      */

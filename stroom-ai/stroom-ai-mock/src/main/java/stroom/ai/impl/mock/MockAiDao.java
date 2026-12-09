@@ -105,6 +105,36 @@ public class MockAiDao implements AiDao {
     }
 
     @Override
+    public List<AiChatMessage> getMessageHeads(final int chatId) {
+        return List.of();
+    }
+
+    @Override
+    public List<AiChatMessage> getMessagesById(final int chatId, final Collection<Integer> messageIds) {
+        return List.of();
+    }
+
+    @Override
+    public List<AiChatMessage> getMessagesOfTypes(final int chatId, final Set<AiMessageType> types) {
+        return List.of();
+    }
+
+    @Override
+    public int getLatestMessageId(final int chatId) {
+        return 0;
+    }
+
+    @Override
+    public int getLatestQuestionId(final int chatId) {
+        return 0;
+    }
+
+    @Override
+    public List<AiChatMessage> getLatestQuestionOnwards(final int chatId) {
+        return List.of();
+    }
+
+    @Override
     public Optional<AiChatMessage> getWorkingMessage(final int chatId) {
         return Optional.empty();
     }
