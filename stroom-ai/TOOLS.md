@@ -125,7 +125,8 @@ Where a tool is offered:
   ones. A call that changes something needs a client that can show forms (MCP elicitation) and is refused
   otherwise (`FormsRequired`); it is approved by the user first (`McpApprovals`) unless the tool confirms itself
   or changes only its build. A call runs within the longer of the session's tool and query time limits
-  (`ToolDeadline`), less any time it waits for the user. Every call is audited. An MCP session has a workspace of
+  (`ToolDeadline`), or longer where the tool says so (`StroomTool.callTimeLimit`: `wait_for_processing`, 5 minutes),
+  less any time it waits for the user. Every call is audited. An MCP session has a workspace of
   its own (`McpWorkspaces`), as a chat does, so the workspace tools work there.
 
 Adding a tool: implement `StroomTool` (extend `AbstractWorkspaceTool` if it saves large results or `out` files),
@@ -6886,12 +6887,15 @@ Whether output is expected comes from the pipeline (`PipelineOutputs.writesOutpu
 with no StreamAppender (sending to Kafka), writes only Error streams, whatever `expect_events` says (seen: such
 pipelines each waited out two timeouts with every task complete).
 
-* **Arguments**: `pipeline_uuid`, `stream_ids` (required), `timeout_seconds` (5 to 900, default 180; outside is
-  brought within), `expect_events`, `filter_id` (only count this filter's outputs, e.g. after `reprocess_streams`),
-  `output_type`.
+* **Arguments**: `pipeline_uuid`, `stream_ids` (required), `timeout_seconds` (5 to 900, default 290, the call's
+  limit less 10 s; outside is brought within), `expect_events`, `filter_id` (only count this filter's outputs, e.g.
+  after `reprocess_streams`), `output_type`.
 * **Returns**: `pipeline`, `finished`, `streams` (each `input`, `events`, `errors`, `output_type`), `output` (when none
   is expected), `gate` (`pass`, `fail` or `waiting`), `problems`, `look_into` with `look_into_hint`, `hint`,
-  `next`.
+  `next`. Until every stream is done (2026-12-09; seen: a feed's streams listed again on every call while they were
+  processed), `counts` (`streams`, `done`, `pending`, `with_output` when output is expected, `error_streams`) and
+  `pending` (the stream ids) in place of `streams`, no `look_into` (Error streams aren't read yet), and `problems`
+  only for done streams' outputs (none, or more than one) and the stepped-clean check.
 * **Problems** that fail the gate: an input still pending; no output and its task ended (`a failed task, a fatal error,
   or every record filtered out`); more than one output (processed more than once: pass `filter_id`); Error streams
   where no output is expected; blocking error groups beside an output; and, for a pipeline in a build, current code
@@ -6901,8 +6905,11 @@ pipelines each waited out two timeouts with every task complete).
   out; the agent must fix each or tell the user why it stays (asked for by the user: a warning that invalid XML
   characters were removed went unread).
 * **Refuses**: no `pipeline_uuid`; no `stream_ids`; Stroom refusing to list the filters.
-* **Notes**: stops before the session's time limit for a call (less 10 s for its last reads), the hint saying to call
-  again, with nothing for the user to do. When nothing was processed by the timeout it hands over to
+* **Notes**: a call may take 5 minutes over MCP whatever shorter limit the session sets
+  (`StroomTool.callTimeLimit`, 2026-12-09; seen: a two-minute limit had the agent call again and again while a feed
+  was processed); it stops before that limit (less 10 s for its last reads), the hint saying to call again, with
+  nothing for the user to do. It looks at processing every 3 s, checking the client's cancel and the chat's Stop
+  between looks. When nothing was processed by the timeout it hands over to
   `explain_processing` (asked for by the user); when every filter's tasks ended with none for the streams, it says
   waiting again won't help. It says where processing is now and then (`CallProgress`; seen: three minutes of silence
   until the timeout) and stops at once when its thread is interrupted or the chat's run stopped.

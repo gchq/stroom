@@ -18,6 +18,8 @@ package stroom.ai.impl.tools;
 
 import stroom.ai.shared.AiToolCategory;
 
+import java.time.Duration;
+
 /// One of Stroom's own tools, as any agent may call it: the "Ask Stroom AI" chat, and clients over MCP.
 /// It is Stroom's own contract, with nothing of langchain4j or of the chat in it: [LangChain4jTools] adapts it for
 /// the chat's model, and each call is given a [ToolCallContext] with the session it is made in.
@@ -99,6 +101,16 @@ public interface StroomTool {
     /// @return True if a call takes a run slot. Defaults to false.
     default boolean usesRunSlot() {
         return false;
+    }
+
+    /// How long one call of the tool may take over MCP, given the session's limit for a call (the longer of its tool
+    /// and query time limits). A limit of zero is none, and stays none.
+    ///
+    /// @param sessionLimit The session's limit for a call.
+    /// @return The tool's limit for a call. Defaults to the session's; override for a tool that needs longer (e.g.
+    /// one that waits on processing).
+    default Duration callTimeLimit(final Duration sessionLimit) {
+        return sessionLimit;
     }
 
     /// Whether the tool only makes sense in the "Ask Stroom AI" chat, e.g. as it works on the tab the user

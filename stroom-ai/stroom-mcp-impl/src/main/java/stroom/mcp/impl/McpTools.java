@@ -206,7 +206,7 @@ class McpTools {
             final ChatWorkspace chatWorkspace = chatWorkspaceProvider.get();
             final ToolCallContext context = context(session, exchange, request, held, chatWorkspace);
             // As in the chat: arguments read leniently, and calls that keep failing stopped (see ToolCallGuard).
-            final Duration limit = callTimeLimit(chatWorkspace.limits());
+            final Duration limit = tool.callTimeLimit(callTimeLimit(chatWorkspace.limits()));
             final Supplier<ToolResult> work = () -> guard.run(tool, toolCall, context, tool::execute);
             // A limit of zero is taken as none.
             final ToolResult result = limit.isPositive()
@@ -280,7 +280,8 @@ class McpTools {
 
     /// @param limits The session's limits.
     /// @return How long a call may take in all: the longer of the tool and query time limits, as tools that run
-    /// queries have the query time limit (and keep to it themselves).
+    /// queries have the query time limit (and keep to it themselves). A tool may take longer still
+    /// ([StroomTool#callTimeLimit(Duration)]).
     static Duration callTimeLimit(final AiWorkspaceConfig limits) {
         final AiWorkspaceConfig config = Objects.requireNonNullElseGet(limits, AiWorkspaceConfig::new);
         final Duration tool = NullSafe.getOrElse(config.getToolTimeLimit(), StroomDuration::getDuration,

@@ -63,8 +63,9 @@ import java.util.stream.Collectors;
 /// per input stream the output (Events, or Reference) and Error streams it produced: the gate before the next stage.
 ///
 /// It stops waiting at once when nothing will process the streams (no filter, none selecting them, or only disabled
-/// ones, for the user to enable), and before the session's time limit for a long call (its query time limit) runs
-/// out, saying to call again. It says where processing is now and then while it waits, and stops when its thread is
+/// ones, for the user to enable), and before the call's time limit runs out (the session's for a long call, but at
+/// least [#CALL_TIME_LIMIT]), saying to call again; until every stream is done it gives only counts and the pending
+/// stream ids. It says where processing is now and then while it waits, and stops when its thread is
 /// interrupted (the client gave up on the call) or the chat's run is stopped.
 ///
 /// An input stream is only done once none of its outputs is still locked (being written) and no task for it is still to
@@ -85,7 +86,13 @@ class WaitForProcessingTool extends AbstractBuiltInTool {
     static final String FILTER_ID_ARG = "filter_id";
     static final String OUTPUT_TYPE_ARG = "output_type";
 
-    static final int DEFAULT_TIMEOUT_SECONDS = 180;
+    /// How long one call may take over MCP at least, whatever shorter limit the session sets: long enough to wait
+    /// out most processing in one call (seen: a two-minute limit had the agent call again and again while a feed's
+    /// streams were processed).
+    static final Duration CALL_TIME_LIMIT = Duration.ofMinutes(5);
+    /// What is kept of the call's time limit for its last reads, after the wait.
+    static final Duration MARGIN = Duration.ofSeconds(10);
+    static final int DEFAULT_TIMEOUT_SECONDS = (int) CALL_TIME_LIMIT.minus(MARGIN).toSeconds();
     static final int MIN_TIMEOUT_SECONDS = 5;
     static final int MAX_TIMEOUT_SECONDS = 900;
     /// What to do with the warnings and errors processing wrote beside the output.
@@ -93,10 +100,11 @@ class WaitForProcessingTool extends AbstractBuiltInTool {
                                          + "each (summarise_streams kind=errors gives them in full), then fix its "
                                          + "cause, or tell the user what it is and why it stays. Never pass over "
                                          + "one.";
+    /// What a wait that stops before every stream is done leaves out.
+    static final String UNTIL_DONE = "Each stream's outputs, and the warnings and errors to look into, are given "
+                                     + "once every stream is done.";
     /// The time between looks at processing.
     static final Duration POLL_INTERVAL = Duration.ofSeconds(3);
-    /// What is kept of the session's time limit for the call's last reads, after the wait.
-    static final Duration MARGIN = Duration.ofSeconds(10);
 
     private final DocumentAccess documentAccess;
     private final ProcessorFilterAccess processorFilterAccess;
@@ -159,7 +167,8 @@ class WaitForProcessingTool extends AbstractBuiltInTool {
                              + "report per input stream the output (Events, or Reference) and Error streams it "
                              + "produced. The gate before the next stage: exactly one output stream per input "
                              + "stream, or none for a pipeline that writes none (indexing). A missing or duplicate "
-                             + "one is flagged with the likely cause.")
+                             + "one is flagged with the likely cause. Until every stream is done: counts and the "
+                             + "pending ids only.")
                 .parameters(ObjectSchema.builder()
                         .addStringProperty(PIPELINE_UUID_ARG, "The pipeline that is processing.")
                         .addProperty(STREAM_IDS_ARG, stringArraySchema("Input streams to wait for."))
@@ -196,6 +205,18 @@ class WaitForProcessingTool extends AbstractBuiltInTool {
     public boolean usesRunSlot() {
         // It waits for minutes at a time.
         return true;
+    }
+
+    /// @param sessionLimit The session's limit for a call.
+    /// @return The longer of the session's limit and [#CALL_TIME_LIMIT], or the session's when it sets none (zero).
+    @Override
+    public Duration callTimeLimit(final Duration sessionLimit) {
+        if (sessionLimit == null || !sessionLimit.isPositive()) {
+            return sessionLimit;
+        }
+        return sessionLimit.compareTo(CALL_TIME_LIMIT) >= 0
+                ? sessionLimit
+                : CALL_TIME_LIMIT;
     }
 
     @Override
@@ -307,7 +328,8 @@ class WaitForProcessingTool extends AbstractBuiltInTool {
         return plan.nextFor(context, ref, result);
     }
 
-    // What the wait found, per input stream, with the gate.
+    // What the wait found, with the gate: per input stream once every one is done; until then, only how far it got
+    // (seen: a feed's hundreds of streams listed again on every call while they were processed).
     private Map<String, Object> report(final Request request,
                                        final Map<String, Object> status,
                                        final Map<Long, List<Meta>> outputs,
@@ -320,13 +342,29 @@ class WaitForProcessingTool extends AbstractBuiltInTool {
         final List<Map<String, Object>> perStream = new ArrayList<>();
         final List<String> problems = new ArrayList<>();
         final List<Map<String, Object>> lookInto = new ArrayList<>();
-        outputs.forEach((raw, metas) -> {
+        int withOutput = 0;
+        int errorStreams = 0;
+        for (final Map.Entry<Long, List<Meta>> output : outputs.entrySet()) {
+            final long raw = output.getKey();
+            final List<Meta> metas = output.getValue();
             final List<Long> events = expected
                     ? metas.stream().filter(meta -> Objects.equals(meta.getTypeName(), outputType))
                             .map(Meta::getId).toList()
                     : List.of();
             final List<Long> errors = metas.stream().filter(meta -> "Error".equals(meta.getTypeName()))
                     .map(Meta::getId).toList();
+            withOutput += events.isEmpty()
+                    ? 0
+                    : 1;
+            errorStreams += errors.size();
+            if (!finished) {
+                // Only what is wrong with a done stream's output; its Error streams are counted, and read once
+                // every stream is done.
+                if (expected && !pending.contains(raw)) {
+                    problems.addAll(problems(raw, events, List.of(), false, outputType));
+                }
+                continue;
+            }
             final Map<String, Object> entry = new LinkedHashMap<>();
             entry.put("input", raw);
             entry.put("events", events);
@@ -335,12 +373,11 @@ class WaitForProcessingTool extends AbstractBuiltInTool {
                 entry.put("output_type", outputType);
             }
             perStream.add(entry);
-            final boolean errorsOnly = !expected || pending.contains(raw);
-            problems.addAll(problems(raw, events, errors, errorsOnly, outputType));
-            if (!errorsOnly && !events.isEmpty() && !errors.isEmpty()) {
+            problems.addAll(problems(raw, events, errors, !expected, outputType));
+            if (expected && !events.isEmpty() && !errors.isEmpty()) {
                 lookInto(raw, errors, lookInto, problems);
             }
-        });
+        }
         // Only while the pipeline is in a build, where its code changes: a promoted one keeps no record of its steps.
         if (guard.tags(ref).contains(WriteGuard.MANAGED) && !steppedClean(ref)) {
             // Seen: a filter made after a clean step kept processing once the XSLT was replaced by one that never
@@ -355,7 +392,20 @@ class WaitForProcessingTool extends AbstractBuiltInTool {
         final Map<String, Object> result = new LinkedHashMap<>();
         result.put("pipeline", request.pipelineUuid());
         result.put("finished", finished);
-        result.put("streams", perStream);
+        if (finished) {
+            result.put("streams", perStream);
+        } else {
+            final Map<String, Object> counts = new LinkedHashMap<>();
+            counts.put("streams", outputs.size());
+            counts.put("done", outputs.size() - pending.size());
+            counts.put("pending", pending.size());
+            if (expected) {
+                counts.put("with_output", withOutput);
+            }
+            counts.put("error_streams", errorStreams);
+            result.put("counts", counts);
+            result.put("pending", pending);
+        }
         if (!expected) {
             result.put("output", "none expected: the pipeline writes no output stream (indexing, or no "
                                  + "StreamAppender), so only Error streams are reported");
@@ -369,8 +419,10 @@ class WaitForProcessingTool extends AbstractBuiltInTool {
             result.put("look_into_hint", LOOK_INTO_HINT);
         }
         // Nothing done for any stream asked about: the reason is more use than another wait.
-        final boolean nothingDone = !pending.isEmpty() && pending.size() == perStream.size();
-        result.put("hint", hint(finished, idle, nothingDone, pending, deadline));
+        final boolean nothingDone = !pending.isEmpty() && pending.size() == outputs.size();
+        result.put("hint", finished
+                ? null
+                : hint(idle, nothingDone, pending, deadline) + " " + UNTIL_DONE);
         return result;
     }
 
@@ -459,14 +511,10 @@ class WaitForProcessingTool extends AbstractBuiltInTool {
         return List.of();
     }
 
-    private static String hint(final boolean finished,
-                               final boolean idle,
+    private static String hint(final boolean idle,
                                final boolean nothingDone,
                                final List<Long> pending,
                                final Deadline deadline) {
-        if (finished) {
-            return null;
-        }
         if (idle) {
             return "Every task of the pipeline's filters has ended, but none for stream(s) "
                    + ToolText.repr(pending) + ": waiting again won't change that. explain_processing with "
@@ -585,14 +633,20 @@ class WaitForProcessingTool extends AbstractBuiltInTool {
         }
     }
 
-    // Until when to wait: the timeout asked for, or sooner, before the session's time limit for a long call (its
-    // query time limit) runs out.
+    // Until when to wait: the timeout asked for, or sooner, before the call's time limit runs out (the session's for
+    // a long call, its tool or query time limit, but at least CALL_TIME_LIMIT).
     private Deadline deadline(final ToolCallContext context, final int timeoutSeconds) {
         final long now = clockMs.getAsLong();
         final Duration timeout = Duration.ofSeconds(timeoutSeconds);
-        final Duration limit = NullSafe.get(context.limits().workspace(), AiWorkspaceConfig::getQueryTimeLimit,
+        final AiWorkspaceConfig config = context.limits().workspace();
+        final Duration tool = NullSafe.get(config, AiWorkspaceConfig::getToolTimeLimit, StroomDuration::getDuration);
+        final Duration query = NullSafe.get(config, AiWorkspaceConfig::getQueryTimeLimit,
                 StroomDuration::getDuration);
-        if (limit != null && limit.minus(MARGIN).compareTo(timeout) < 0) {
+        final Duration session = tool == null || (query != null && query.compareTo(tool) > 0)
+                ? query
+                : tool;
+        final Duration limit = callTimeLimit(session);
+        if (limit != null && limit.isPositive() && limit.minus(MARGIN).compareTo(timeout) < 0) {
             final Duration waited = limit.minus(MARGIN).compareTo(Duration.ofSeconds(MIN_TIMEOUT_SECONDS)) < 0
                     ? Duration.ofSeconds(MIN_TIMEOUT_SECONDS)
                     : limit.minus(MARGIN);

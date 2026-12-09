@@ -441,19 +441,68 @@ class TestWaitForProcessingTool {
         // token ran out. It stops in time and says to call again.
         inBuildSteppedClean();
         waitingOn(feedFilter(true, "acme", FEED_MADE));
-        final AiWorkspaceConfig limits = Mockito.mock(AiWorkspaceConfig.class);
-        Mockito.when(limits.getQueryTimeLimit()).thenReturn(StroomDuration.ofSeconds(15));
         final long started = clock.get();
 
         final Map<String, Object> result = BuildToolCalls.json(tool().execute(BuildToolCalls.call(
                         WaitForProcessingTool.NAME, "{\"pipeline_uuid\": \"p1\", \"stream_ids\": [6], "
-                                                    + "\"timeout_seconds\": 180}"),
-                contextBuilder().limits(SessionLimits.of(limits)).build()).text());
+                                                    + "\"timeout_seconds\": 900}"),
+                contextBuilder().limits(SessionLimits.of(queryTimeLimit(Duration.ofMinutes(10)))).build()).text());
 
-        assertThat(clock.get() - started).isLessThan(Duration.ofSeconds(20).toMillis());
+        assertThat(clock.get() - started).isBetween(Duration.ofSeconds(589).toMillis(),
+                Duration.ofSeconds(600).toMillis());
         assertThat(String.valueOf(result.get("hint"))).startsWith("Stopped waiting, with tasks still running, "
                                                                   + "before this session's time limit for a call "
-                                                                  + "(15 s) ran out. Call again");
+                                                                  + "(600 s) ran out. Call again");
+    }
+
+    @Test
+    void aCallMayWaitFiveMinutesWhateverShorterLimitTheSessionSets() {
+        // Seen: with a two-minute limit for a call, the agent called again and again while a feed's streams were
+        // processed.
+        inBuildSteppedClean();
+        waitingOn(feedFilter(true, "acme", FEED_MADE));
+        final long started = clock.get();
+
+        final Map<String, Object> result = BuildToolCalls.json(tool().execute(BuildToolCalls.call(
+                        WaitForProcessingTool.NAME, "{\"pipeline_uuid\": \"p1\", \"stream_ids\": [6], "
+                                                    + "\"timeout_seconds\": 900}"),
+                contextBuilder().limits(SessionLimits.of(queryTimeLimit(Duration.ofMinutes(2)))).build()).text());
+
+        assertThat(clock.get() - started).isBetween(Duration.ofSeconds(289).toMillis(),
+                Duration.ofSeconds(300).toMillis());
+        assertThat(String.valueOf(result.get("hint"))).startsWith("Stopped waiting, with tasks still running, "
+                                                                  + "before this session's time limit for a call "
+                                                                  + "(300 s) ran out. Call again");
+        assertThat(tool().callTimeLimit(Duration.ofMinutes(2))).isEqualTo(Duration.ofMinutes(5));
+        assertThat(tool().callTimeLimit(Duration.ofMinutes(10))).isEqualTo(Duration.ofMinutes(10));
+        // None stays none.
+        assertThat(tool().callTimeLimit(Duration.ZERO)).isEqualTo(Duration.ZERO);
+    }
+
+    @Test
+    void aWaitThatStopsBeforeEveryStreamIsDoneGivesCountsOnly() {
+        // Seen: a feed's streams, each with its outputs and warnings, listed again on every call while they were
+        // processed.
+        inBuildSteppedClean();
+        filters = List.of(filter(9, true));
+        filterTasks = List.of(task(TaskStatus.COMPLETE, 5L), task(TaskStatus.PROCESSING, 6L));
+        streamTasks = read -> List.of(task(TaskStatus.COMPLETE, 5L), task(TaskStatus.PROCESSING, 6L));
+        selectable(5);
+        selectable(6);
+        children.put(5L, List.of(output(20, "Events", 9), output(21, "Error", 9)));
+
+        final Map<String, Object> result = call("{\"pipeline_uuid\": \"p1\", \"stream_ids\": [5, 6], "
+                                                + "\"timeout_seconds\": 5}");
+
+        assertThat(result.get("finished")).isEqualTo(false);
+        assertThat(result.get("gate")).isEqualTo("fail");
+        assertThat(result.get("counts")).isEqualTo(Map.of("streams", 2, "done", 1, "pending", 1, "with_output", 1,
+                "error_streams", 1));
+        assertThat(result.get("pending")).isEqualTo(List.of(6));
+        assertThat(result).doesNotContainKeys("streams", "look_into", "look_into_hint");
+        assertThat(result.get("problems")).isEqualTo(List.of());
+        assertThat(String.valueOf(result.get("hint"))).endsWith(WaitForProcessingTool.UNTIL_DONE);
+        Mockito.verifyNoInteractions(streamSummaries);
     }
 
     @Test
@@ -526,6 +575,12 @@ class TestWaitForProcessingTool {
         assertThat(result.isError()).isTrue();
         assertThat(result.text()).isEqualTo("Stroom refused to list this pipeline's processor filters: You need the "
                                             + "Manage Processors permission to list them.");
+    }
+
+    private static AiWorkspaceConfig queryTimeLimit(final Duration limit) {
+        final AiWorkspaceConfig limits = Mockito.mock(AiWorkspaceConfig.class);
+        Mockito.when(limits.getQueryTimeLimit()).thenReturn(StroomDuration.ofMillis(limit.toMillis()));
+        return limits;
     }
 
     private Map<String, Object> call(final String arguments) {
