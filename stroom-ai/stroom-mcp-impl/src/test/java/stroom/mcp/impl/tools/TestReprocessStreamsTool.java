@@ -75,6 +75,8 @@ class TestReprocessStreamsTool {
         assertThat(gated.statuses()).containsExactly("needs_approval");
         assertThat(String.valueOf(TestCreateProcessorFilterTool.details(gated.gates().getFirst())
                 .get("earlier outputs"))).contains("superseded");
+        assertThat(List.copyOf(TestCreateProcessorFilterTool.details(gated.gates().getFirst()).keySet()))
+                .startsWith("pipeline", "streams").doesNotContain("max tasks");
         assertThat(w.created.getLast().getMaxProcessingTasks()).isEqualTo(4);
         assertThat(w.created.getLast().isEnabled()).isTrue();
         assertThat(gated.result().get("filter_id")).isEqualTo(9);

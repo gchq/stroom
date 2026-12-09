@@ -253,14 +253,15 @@ class ReprocessStreamsTool extends AbstractBuiltInTool {
         final int maxTasks = filterWrites.buildMaxTasks();
         final Map<String, Object> details = new LinkedHashMap<>();
         details.put("pipeline", pipeline.getName());
+        // Where the output goes first, as create_processor_filter's form: a form too long is cut from its last
+        // details. The task limit is a build's own, never the user's to decide, so it isn't said.
+        testIndexes.forEach(test -> details.put("indexes into", "test index " + test.name() + " in the build, not "
+                                                                + "the production index " + test.productionName()));
         details.put("streams", streamIds);
-        details.put("max tasks", maxTasks);
         if (source.pipeline() != null) {
             details.put("only Events from pipeline", source.pipeline().getName());
         }
         details.put("earlier outputs", "superseded: Stroom marks them deleted once the new ones are written");
-        testIndexes.forEach(test -> details.put("indexes into", "test index " + test.name() + " in the build, not "
-                                                                + "the production index " + test.productionName()));
         ExpressionOperator expression = ProcessorFilterWrites.anyOf(streamIds);
         if (source.pipeline() != null) {
             expression = ProcessorFilterWrites.allOf(List.of(expression,
