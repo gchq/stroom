@@ -69,16 +69,6 @@ public interface MetaDao {
 
     void search(ExpressionCriteria criteria, FieldIndex fieldIndex, ValuesConsumer consumer);
 
-    /// Sets the stream attribute columns of one meta record from the supplied attributes.
-    ///
-    /// Only the numeric attributes in `MetaFields.getExtendedFields()` are stored, each in its own column. An
-    /// attribute with any other name, or with a value that is not a whole number, is ignored. Columns with no
-    /// matching attribute are left as they are.
-    ///
-    /// @param metaId     The id of the meta record to update.
-    /// @param attributes The attributes to take the values from.
-    void updateAttributes(long metaId, AttributeMap attributes);
-
     /// Gets the stream attributes held for each of the supplied meta records.
     ///
     /// @param metaIds The ids of the meta records to get attributes for.
@@ -128,6 +118,25 @@ public interface MetaDao {
                      Status newStatus,
                      long statusTime,
                      boolean usesUniqueIds);
+
+    /// Changes the status of the meta records with the ids in the criteria and, in the same statement, sets their
+    /// stream attribute columns from the supplied attributes.
+    ///
+    /// Only the numeric attributes in `MetaFields.getExtendedFields()` are stored, each in its own column. An
+    /// attribute with any other name, or with a value that is not a whole number, is ignored. Columns with no
+    /// matching attribute are left as they are. A record whose status does not change gets no attribute values.
+    ///
+    /// @param criteria      The criteria selecting the records by id.
+    /// @param currentStatus The status the records must have, or null for any status.
+    /// @param newStatus     The new status.
+    /// @param statusTime    The time of the status change, in epoch milliseconds.
+    /// @param attributes    The attributes to take the column values from. May be null or empty.
+    /// @return The number of records updated.
+    int updateStatus(FindMetaCriteria criteria,
+                     Status currentStatus,
+                     Status newStatus,
+                     long statusTime,
+                     AttributeMap attributes);
 
     /**
      * Physically delete the records from the database.

@@ -188,6 +188,14 @@ public class MetaServiceImpl implements MetaService, StreamFeedProvider, Searcha
 
     @Override
     public Meta updateStatus(final Meta meta, final Status currentStatus, final Status newStatus) {
+        return updateStatus(meta, currentStatus, newStatus, new AttributeMap());
+    }
+
+    @Override
+    public Meta updateStatus(final Meta meta,
+                             final Status currentStatus,
+                             final Status newStatus,
+                             final AttributeMap attributes) {
         Objects.requireNonNull(meta, "Null data");
 
         final long now = System.currentTimeMillis();
@@ -196,7 +204,8 @@ public class MetaServiceImpl implements MetaService, StreamFeedProvider, Searcha
                 currentStatus,
                 newStatus,
                 now,
-                DocumentPermission.EDIT);
+                DocumentPermission.EDIT,
+                attributes);
         if (result > 0) {
             return meta
                     .copy()
@@ -225,12 +234,13 @@ public class MetaServiceImpl implements MetaService, StreamFeedProvider, Searcha
                              final Status currentStatus,
                              final Status newStatus,
                              final long statusTime,
-                             final DocumentPermission permission) {
+                             final DocumentPermission permission,
+                             final AttributeMap attributes) {
         final ExpressionOperator expression = getIdExpression(id, true);
         final ExpressionOperator secureExpression = addPermissionConstraints(expression, permission, FEED_FIELDS);
         final FindMetaCriteria criteria = new FindMetaCriteria(secureExpression);
 
-        return metaDao.updateStatus(criteria, currentStatus, newStatus, statusTime, true);
+        return metaDao.updateStatus(criteria, currentStatus, newStatus, statusTime, attributes);
     }
 
     @Override
@@ -281,11 +291,6 @@ public class MetaServiceImpl implements MetaService, StreamFeedProvider, Searcha
     }
 
     @Override
-    public void addAttributes(final Meta meta, final AttributeMap attributes) {
-        metaDao.updateAttributes(meta.getId(), attributes);
-    }
-
-    @Override
     public int delete(final long id) {
         return securityContext.secureResult(AppPermission.DELETE_DATA_PERMISSION, () ->
                 doLogicalDelete(id, true));
@@ -332,7 +337,8 @@ public class MetaServiceImpl implements MetaService, StreamFeedProvider, Searcha
                 null,
                 Status.DELETED,
                 now,
-                DocumentPermission.DELETE);
+                DocumentPermission.DELETE,
+                new AttributeMap());
     }
 
     @Override

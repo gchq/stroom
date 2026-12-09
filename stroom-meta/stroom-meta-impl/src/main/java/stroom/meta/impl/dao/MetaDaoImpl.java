@@ -521,16 +521,38 @@ public class MetaDaoImpl implements MetaDao {
         final ExpressionOperator expression = criteria.getExpression();
 
         if (usesUniqueIds) {
-            return updateStatusWithId(expression, currentStatus, newStatus, statusTime);
+            return updateStatusWithId(expression, currentStatus, newStatus, statusTime, Map.of());
         } else {
             return updateStatusWithTempTable(expression, currentStatus, newStatus, statusTime);
         }
     }
 
+    @Override
+    public int updateStatus(final FindMetaCriteria criteria,
+                            final Status currentStatus,
+                            final Status newStatus,
+                            final long statusTime,
+                            final AttributeMap attributes) {
+        Objects.requireNonNull(newStatus, "New status is null");
+        if (Objects.equals(newStatus, currentStatus)) {
+            // The status is not being updated.
+            throw new RuntimeException("New and current status are equal");
+        }
+        Objects.requireNonNull(criteria);
+
+        return updateStatusWithId(
+                criteria.getExpression(),
+                currentStatus,
+                newStatus,
+                statusTime,
+                attributeValues(attributes));
+    }
+
     private int updateStatusWithId(final ExpressionOperator expression,
                                    final Status currentStatus,
                                    final Status newStatus,
-                                   final long statusTime) {
+                                   final long statusTime,
+                                   final Map<Field<Long>, Long> attributeValues) {
         LOGGER.debug(() ->
                 LogUtil.message("updateStatusWithId, expression: {}, currentStatus: {}, " +
                                 "newStatus: {}, statusTime: {}",
@@ -548,6 +570,7 @@ public class MetaDaoImpl implements MetaDao {
             final UpdateConditionStep<?> update = context.update(metaWithJoins)
                     .set(META_M.STATUS, newStatusId)
                     .set(META_M.STATUS_TIME, statusTime)
+                    .set(attributeValues)
                     .where(conditions);
 
             LOGGER.trace("Update SQL:\n{}", update);
@@ -1283,31 +1306,24 @@ public class MetaDaoImpl implements MetaDao {
         });
     }
 
-    @Override
-    public void updateAttributes(final long metaId, final AttributeMap attributes) {
+    // Gets the column values for the numeric stream attributes in the supplied map.
+    private static Map<Field<Long>, Long> attributeValues(final AttributeMap attributes) {
         final Map<Field<Long>, Long> values = new HashMap<>();
-        ATTRIBUTE_COLUMNS.forEach((field, column) -> {
-            final String value = attributes.get(field.getFldName());
-            if (value != null) {
-                try {
-                    values.put(column, Long.valueOf(value));
-                } catch (final NumberFormatException e) {
-                    LOGGER.debug(() -> LogUtil.message(
-                            "Ignoring meta attribute value with key: {}, value: {} as it is not a number",
-                            field.getFldName(), value));
+        if (attributes != null) {
+            ATTRIBUTE_COLUMNS.forEach((field, column) -> {
+                final String value = attributes.get(field.getFldName());
+                if (value != null) {
+                    try {
+                        values.put(column, Long.valueOf(value));
+                    } catch (final NumberFormatException e) {
+                        LOGGER.debug(() -> LogUtil.message(
+                                "Ignoring meta attribute value with key: {}, value: {} as it is not a number",
+                                field.getFldName(), value));
+                    }
                 }
-            }
-        });
-
-        if (values.isEmpty()) {
-            LOGGER.debug("No stream attribute values to store for meta {}", metaId);
-        } else {
-            JooqUtil.context(metaDbConnProvider, context -> context
-                    .update(META_M)
-                    .set(values)
-                    .where(META_M.ID.eq(metaId))
-                    .execute());
+            });
         }
+        return values;
     }
 
     @Override

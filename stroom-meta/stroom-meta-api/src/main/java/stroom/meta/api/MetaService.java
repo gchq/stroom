@@ -104,6 +104,19 @@ public interface MetaService {
      */
     Meta updateStatus(Meta meta, Status currentStatus, Status newStatus);
 
+    /// Changes the status of the specified meta data if the current status is as specified and, in the same
+    /// update, stores its stream attributes.
+    ///
+    /// Only the numeric attributes in `MetaFields.getExtendedFields()` are stored. Attributes with any other name,
+    /// or with a value that is not a whole number, are ignored. Nothing is stored if the status does not change.
+    ///
+    /// @param meta          The meta data to change the status for.
+    /// @param currentStatus The current status.
+    /// @param newStatus     The new status.
+    /// @param attributes    The attributes to store. May be empty.
+    /// @return The updated meta data.
+    Meta updateStatus(Meta meta, Status currentStatus, Status newStatus, AttributeMap attributes);
+
     /**
      * Change the status of meta data records that match the supplied criteria.
      *
@@ -121,14 +134,6 @@ public interface MetaService {
      * @return An {@link AttributeMap} containing the attributes, or an empty {@link AttributeMap}
      */
     AttributeMap getAttributes(Meta meta);
-
-    /**
-     * Add some additional attributes to meta data.
-     *
-     * @param meta       The meta data to add attributes to.
-     * @param attributes A map of key/value attributes.
-     */
-    void addAttributes(Meta meta, AttributeMap attributes);
 
     /**
      * Delete meta data by id. Note that this method will only delete unlocked meta data records.
