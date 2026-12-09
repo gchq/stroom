@@ -8305,10 +8305,12 @@ A key of JSON's Data is named by its path below the field holding the JSON, its 
 2026-12-06; `DataNames.itemName(field, DataNaming)`): `event.elapsedMs`, `event` holding JSON (`json_fields`),
 is `elapsedMs`, `event.user.name` is `user_name`, `event._timestamp` is `timestamp`; a key of JSON held in a key of
 held JSON is named below the innermost holder (`event.original.details.scope` is `scope`); a JSON record's own key by
-its whole path (`user.name` is `user_name`). A bracketed key alone keeps its spelling (`['log.level']` is
-`log.level`); joined to other keys its `/ @ [ ] ( ) *` are underscores (`labels['app.kubernetes.io/name']` is
-`labels_app.kubernetes.io_name`). One rule for every route writing a field as Data: a rule's `data` list, the
-catalogue's Data left over and `kept_as_data`, the catch-all, the vendor's code, a placement at a Data of
+its whole path (`user.name` is `user_name`). Each key keeps its spelling but for its `/ @ [ ] ( ) *`,
+each run an underscore, trimmed at the ends (`DataNames.plainName`, decided by the user 2026-12-09: `['log.level']` is
+`log.level`, `['@odata.id']` `odata.id`, `labels['app.kubernetes.io/name']` `labels_app.kubernetes.io_name`), alone
+or joined, a list item's keys too (below the item: `['Target@odata.type']` is `Target_odata.type`). One rule for
+every route writing a field as Data: a rule's `data` list, the catalogue's Data left over and `kept_as_data`, the
+catch-all, the vendor's code, a placement at a Data of
 EventSource, a list's Data group and a code a map loses (`MappedCodes`). Where two Data of one element of an event
 would be named alike, each key of JSON among them takes its whole path, joined the same way (`event_user_name`;
 `DataNames.apartInEvents` over the draft's rules with the common entries). A path into XML and a Data Splitter's field
