@@ -3342,11 +3342,18 @@ public final class XsltGenerator {
         final XmlElement each = holder.addElement(XSL, "for-each", "select", "*[@key = (" + partly.stream()
                 .map(XPathText::literal).collect(Collectors.joining(", ")) + ")]//*[not(*)][normalize-space(.)]"
                                                                              + nils);
-        each.addElement(XSL, "variable", "name", "mcp_path", "select", "string-join(ancestor-or-self::*[@key]"
-                                                                      + "[. >> $mcp_record]/@key, '.')");
+        // The leaf's path spelt as the mapping spells a field (JsonFieldNames): its keys dotted, a key that is empty,
+        // holds a dot, a slash or `['`, or starts with `[` in brackets and quotes, a quote in it doubled; so a read
+        // path matches it (before, keys joined by dots matched no bracketed spelling: every `value['@odata.id']` read
+        // was reported unread).
+        each.addElement(XSL, "variable", "name", "mcp_path", "select", "replace(string-join(for $k in "
+                + "ancestor-or-self::*[@key][. >> $mcp_record]/@key return if ($k = '' or contains($k, '.') or "
+                + "contains($k, '/') or starts-with($k, '[') or contains($k, \"['\")) then concat(\"['\", "
+                + "replace($k, \"'\", \"''\"), \"']\") else concat('.', $k), ''), '^\\.', '')");
         final XmlElement unread = each.addElement(XSL, "if", "test", "not(some $read in $mcp_read satisfies "
                                                                      + "($mcp_path = $read or starts-with($mcp_path, "
-                                                                     + "concat($read, '.'))))");
+                                                                     + "concat($read, '.')) or starts-with($mcp_path, "
+                                                                     + "concat($read, \"['\"))))");
         unread.addElement(XSL, "variable", "name", "mcp_unread", "select", "concat(" + onceKey("unread")
                                                                            + ", $mcp_path)");
         final XmlElement first = unread.addElement(XSL, "if", "test", "not(string(stroom:get($mcp_unread)))");

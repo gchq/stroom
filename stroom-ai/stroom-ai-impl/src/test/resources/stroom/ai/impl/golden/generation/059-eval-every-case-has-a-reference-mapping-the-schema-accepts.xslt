@@ -53,8 +53,8 @@
       <xsl:variable name="mcp_record" select="."/>
       <xsl:variable name="mcp_read" as="xs:string*" select="('actor.alternateId', 'client.ipAddress', 'eventType', 'ip', 'ok', 'outcome.reason', 'outcome.result', 'published', 'ts', 'type', 'user')"/>
       <xsl:for-each select="*[@key = ('actor', 'client', 'outcome')]//*[not(*)][normalize-space(.)]">
-        <xsl:variable name="mcp_path" select="string-join(ancestor-or-self::*[@key][. &gt;&gt; $mcp_record]/@key, '.')"/>
-        <xsl:if test="not(some $read in $mcp_read satisfies ($mcp_path = $read or starts-with($mcp_path, concat($read, '.'))))">
+        <xsl:variable name="mcp_path" select="replace(string-join(for $k in ancestor-or-self::*[@key][. &gt;&gt; $mcp_record]/@key return if ($k = '' or contains($k, '.') or contains($k, '/') or starts-with($k, '[') or contains($k, &quot;['&quot;)) then concat(&quot;['&quot;, replace($k, &quot;'&quot;, &quot;''&quot;), &quot;']&quot;) else concat('.', $k), ''), '^\.', '')"/>
+        <xsl:if test="not(some $read in $mcp_read satisfies ($mcp_path = $read or starts-with($mcp_path, concat($read, '.')) or starts-with($mcp_path, concat($read, &quot;['&quot;))))">
           <xsl:variable name="mcp_unread" select="concat('mcp-unread:', $mcp_path)"/>
           <xsl:if test="not(string(stroom:get($mcp_unread)))">
             <xsl:value-of select="stroom:put($mcp_unread, 'y')"/>

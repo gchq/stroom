@@ -8306,7 +8306,7 @@ A key of JSON's Data is named by its path below the field holding the JSON, its 
 is `elapsedMs`, `event.user.name` is `user_name`, `event._timestamp` is `timestamp`; a key of JSON held in a key of
 held JSON is named below the innermost holder (`event.original.details.scope` is `scope`); a JSON record's own key by
 its whole path (`user.name` is `user_name`). Each key keeps its spelling but for its `/ @ [ ] ( ) *`,
-each run an underscore, trimmed at the ends (`DataNames.plainName`, decided by the user 2026-12-09: `['log.level']` is
+each run an underscore with the quotes beside it (`headers['host']` is `headers_host`), trimmed at the ends (`DataNames.plainName`, decided by the user 2026-12-09: `['log.level']` is
 `log.level`, `['@odata.id']` `odata.id`, `labels['app.kubernetes.io/name']` `labels_app.kubernetes.io_name`), alone
 or joined, a list item's keys too (below the item: `['Target@odata.type']` is `Target_odata.type`). One rule for
 every route writing a field as Data: a rule's `data` list, the catalogue's Data left over and `kept_as_data`, the

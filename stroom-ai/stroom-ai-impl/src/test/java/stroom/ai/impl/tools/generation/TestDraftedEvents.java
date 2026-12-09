@@ -93,13 +93,75 @@ class TestDraftedEvents extends XsltRuns {
         assertThat(result.ok()).as("%s", result.problems()).isTrue();
         assertThat(result.xslt()).contains("*[@key='@odata.id']", "*[@key='Target@odata.type']");
 
-        final XmlElement events = transform(result.xslt(), ODATA_RECORD, Map.of(), new ArrayList<>());
+        final List<String> logged = new ArrayList<>();
+        final XmlElement events = transform(result.xslt(), ODATA_RECORD, Map.of(), logged);
 
         assertThat(invalid(events, XSD)).isEmpty();
+        // Every key read, none reported read by no rule.
+        assertThat(logged).noneSatisfy(line -> assertThat(line).contains(XsltGenerator.UNREAD_FIELD));
         final List<String> data = new ArrayList<>();
         children(events, "Event").forEach(event -> collectData(event, data));
         assertThat(data).contains("odata.id=r1", "a_b=s1",
                 "value{odata.id=rows(1), odata.type=#Row, Target_odata.type=#User, Target=alice, d_e=z1}");
+    }
+
+    // A record whose list items' keys and a dotted key's object's keys are each read but one.
+    private static final String UNREAD_JSON = """
+            {"TimeGenerated":"2026-10-01T09:00:12Z","OperationName":"Add","x.y":{"c":"1","d":"2"},\
+            "value":[{"@odata.id":"rows(1)","@odata.type":"#Row","Target":"alice"}]}
+            {"TimeGenerated":"2026-10-01T09:01:12Z","OperationName":"Del","x.y":{"c":"3","d":"4"},\
+            "value":[{"@odata.id":"rows(2)","@odata.type":"#Row","Target":"bob"}]}
+            """;
+
+    private static final String UNREAD_RECORD = """
+            <map xmlns="http://www.w3.org/2013/XSL/json"><map>
+            <string key="TimeGenerated">2026-10-01T09:00:12Z</string><string key="OperationName">Add</string>
+            <map key="x.y"><string key="c">1</string><string key="d">2</string></map>
+            <array key="value"><map><string key="@odata.id">rows(1)</string><string key="@odata.type">#Row</string>
+            <string key="Target">alice</string></map></array>
+            </map></map>""";
+
+    @Test
+    void aNestedFieldNoRuleReadsIsReportedAsTheMappingSpellsIt() {
+        // Before: the check compared the mapping's spellings (value.['@odata.id']) with the record's keys joined by
+        // dots (value.@odata.id), so every bracketed nested key read was reported unread, and a dotted record key
+        // holding an object was cut at its dot ('[''x').
+        final Map<String, Object> mapping = decided(DraftMapping.draft(Map.of("law.jsonl", UNREAD_JSON),
+                "Log Analytics", "LAW", "Prod", null, null, null));
+        final List<Map<String, Object>> common = new ArrayList<>(JsonValues.maps(mapping.get("common")));
+        common.add(Map.of("path", "EventSource/Device/HostName", "value", "law"));
+        mapping.put("common", common);
+        leaveOut(mapping, List.of("['@odata.type']", "['x.y'].d"));
+        final XsltGenerator.Generated result = XsltGenerator.generate(TranslationMapping.fromJson(mapping), SCHEMA,
+                "4.1.0");
+        assertThat(result.ok()).as("%s", result.problems()).isTrue();
+        assertThat(result.xslt()).doesNotContain("'[''x'");
+
+        final List<String> logged = new ArrayList<>();
+        transform(result.xslt(), UNREAD_RECORD, Map.of(), logged);
+
+        assertThat(logged).filteredOn(line -> line.contains(XsltGenerator.UNREAD_FIELD))
+                .extracting(line -> line.substring(line.indexOf(XsltGenerator.UNREAD_FIELD)
+                                                   + XsltGenerator.UNREAD_FIELD.length(),
+                        line.indexOf(XsltGenerator.UNREAD_FIELD_END)))
+                .containsExactlyInAnyOrder("value['@odata.type']", "['x.y'].d");
+    }
+
+    // Every Data entry (at any depth) reading one of the fields taken out.
+    private static void leaveOut(final Object json, final List<String> fields) {
+        if (json instanceof final Map<?, ?> map) {
+            map.values().forEach(value -> leaveOut(value, fields));
+            if (map.get("fields") instanceof final List<?> list) {
+                final List<Object> kept = new ArrayList<>(list);
+                kept.removeIf(entry -> entry instanceof final Map<?, ?> data
+                                       && data.get("field") instanceof final String field && fields.contains(field));
+                @SuppressWarnings("unchecked")
+                final Map<String, Object> writable = (Map<String, Object>) map;
+                writable.put("fields", kept);
+            }
+        } else if (json instanceof final List<?> list) {
+            list.forEach(value -> leaveOut(value, fields));
+        }
     }
 
     // Every Data tree below an element, as TestListChange writes them.

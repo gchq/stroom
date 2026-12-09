@@ -16,6 +16,8 @@
 
 package stroom.ai.impl.tools.generation;
 
+import stroom.ai.impl.tools.sample.JsonFieldNames;
+
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
@@ -25,7 +27,8 @@ import java.util.TreeSet;
 
 /// The fields of a JSON record a translation mapping reads, each as the dotted path of its keys from the record
 /// (`event.Item.Subject`), a group's item keys under its array (`event.Folders.Id` for a group over `event.Folders`
-/// reading each item's `Id`): what the translation's check of fields no rule reads compares a nested field with
+/// reading each item's `Id`), spelt as [JsonFieldNames] spells a field (`value['@odata.id']`), as the check spells
+/// the record's: what the translation's check of fields no rule reads compares a nested field with
 /// (chat 211: only the record's own keys were checked, against every key name any template read, so a folder's items
 /// and a member's role, in no Event, were never reported). A path reads everything below it (a list read whole, an
 /// item read whole).
@@ -50,21 +53,22 @@ public final class ReadPaths {
         return out;
     }
 
-    /// @param paths The paths read.
-    /// @return The record's keys some path reads below but none reads whole: those whose nested fields are checked
-    /// one by one.
+    /// @param paths The paths read, spelt as [JsonFieldNames] spells them.
+    /// @return The record's keys (as the record holds them, not spelt: `x.y` of `['x.y'].c`) some path reads below
+    /// but none reads whole: those whose nested fields are checked one by one.
     public static Set<String> partlyRead(final Collection<String> paths) {
         final Set<String> out = new TreeSet<>();
-        paths.stream()
-                .filter(path -> path.indexOf('.') > 0)
-                .map(path -> path.substring(0, path.indexOf('.')))
-                .filter(top -> !paths.contains(top))
-                .forEach(out::add);
+        for (final String path : paths) {
+            final List<String> keys = JsonFieldNames.keys(path);
+            if (keys.size() > 1 && !paths.contains(JsonFieldNames.of(keys.subList(0, 1)))) {
+                out.add(keys.getFirst());
+            }
+        }
         return out;
     }
 
-    // An entry's reads under the prefix (its group's item's path and a dot; empty for the record), the items of
-    // outer groups by their names.
+    // An entry's reads under the prefix (its group's item's path; empty for the record), the items of outer groups
+    // by their names.
     private static void entry(final FieldMapping entry,
                               final String prefix,
                               final Map<String, String> frames,
@@ -84,7 +88,7 @@ public final class ReadPaths {
             }
             // An array's items are read by the group's fields (each item whole only by a field reading it so): the
             // array itself is no read of what its items hold.
-            final String itemPrefix = base + source.array() + ".";
+            final String itemPrefix = JsonFieldNames.join(base, source.array());
             final Map<String, String> inner = new HashMap<>(frames);
             inner.put(entry.group().itemName(), itemPrefix);
             entry.group().fields().forEach(field -> entry(field, itemPrefix, inner, heldJson, out));
@@ -100,7 +104,7 @@ public final class ReadPaths {
         }
         if (entry.item() != null && entry.field() == null && !own.isEmpty()) {
             // The item itself.
-            out.add(own.substring(0, own.length() - 1));
+            out.add(own);
         }
         add(out, own, entry.field());
         if (entry.anyOf() != null) {
@@ -136,7 +140,7 @@ public final class ReadPaths {
 
     private static void add(final Set<String> out, final String prefix, final String field) {
         if (field != null && !field.isBlank()) {
-            out.add(prefix + field);
+            out.add(JsonFieldNames.join(prefix, field));
         }
     }
 }
