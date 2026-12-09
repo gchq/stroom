@@ -37,6 +37,12 @@
             <g:TextBox ui:field="reasoningEffort" width="400px"
                        title="Reasoning effort level: low, medium, or high.&#10;Leave blank if the model does not support reasoning."/>
         </form:FormGroup>
+        <form:FormGroup identity="openAIMaxOutputTokens"
+                        label="Maximum output tokens"
+                        helpText="The most tokens the model may write in one reply, its reasoning included, sent as max_tokens. Stops a model whose reasoning goes round in circles from writing until the context window fills. A reply cut off by the limit is carried on from. Set to zero for no limit (the server's own).">
+            <v:ValueSpinner ui:field="maxOutputTokens" width="80px"
+                            title="The most tokens the model may write in one reply.&#10;Zero for no limit."/>
+        </form:FormGroup>
         <form:FormGroup identity="embeddingModelDimensions"
                         label="Embedding model dimensions"
                         helpText="Specify the number of dimensions to use for embedding models. Lucene has a max of 1024 but Elastic can handle 4096. Set to zero to disable and allow models to use their default.">

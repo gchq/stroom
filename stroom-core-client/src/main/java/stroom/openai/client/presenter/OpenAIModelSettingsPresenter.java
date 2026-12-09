@@ -159,6 +159,7 @@ public class OpenAIModelSettingsPresenter extends DocPresenter<OpenAIModelSettin
         getView().setModelId(model.getModelId());
         getView().setMaxContextWindowTokens(model.getMaxContextWindowTokens());
         getView().setReasoningEffort(model.getReasoningEffort());
+        getView().setMaxOutputTokens(model.getMaxOutputTokens());
         getView().setEmbeddingModelDimensions(model.getEmbeddingModelDimensions());
         getView().setToolsEnabled(model.isToolsEnabled());
         getView().setKeepReasoning(model.isShowReasoning());
@@ -188,6 +189,7 @@ public class OpenAIModelSettingsPresenter extends DocPresenter<OpenAIModelSettin
                 .modelId(getView().getModelId())
                 .maxContextWindowTokens(getView().getMaxContextWindowTokens())
                 .reasoningEffort(getView().getReasoningEffort())
+                .maxOutputTokens(getView().getMaxOutputTokens())
                 .embeddingModelDimensions(getView().getEmbeddingModelDimensions())
                 .toolsEnabled(getView().isToolsEnabled())
                 .showReasoning(getView().isKeepReasoning())
@@ -232,6 +234,12 @@ public class OpenAIModelSettingsPresenter extends DocPresenter<OpenAIModelSettin
         String getReasoningEffort();
 
         void setReasoningEffort(String reasoningEffort);
+
+        /// @return The most tokens the model may write in one reply, or 0 for no limit.
+        int getMaxOutputTokens();
+
+        /// @param maxOutputTokens The most tokens the model may write in one reply, or 0 for no limit.
+        void setMaxOutputTokens(int maxOutputTokens);
 
         int getEmbeddingModelDimensions();
 

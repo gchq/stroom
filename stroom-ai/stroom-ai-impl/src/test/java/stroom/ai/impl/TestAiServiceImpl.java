@@ -17,12 +17,17 @@
 package stroom.ai.impl;
 
 import stroom.cache.api.CacheManager;
+import stroom.credentials.api.HttpConfigResolver;
 import stroom.openai.shared.OpenAIModelDoc;
+import stroom.util.http.HttpClientConfiguration;
+import stroom.util.jersey.HttpClientProviderCache;
 import stroom.util.json.JsonUtil;
 import stroom.util.shared.http.HttpClientConfig;
 import stroom.util.shared.time.SimpleDuration;
 import stroom.util.time.SimpleDurationUtil;
 
+import dev.langchain4j.model.chat.ChatModel;
+import dev.langchain4j.model.chat.StreamingChatModel;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import tools.jackson.databind.JsonNode;
@@ -113,6 +118,46 @@ class TestAiServiceImpl {
 
         assertThat(aiService.getDefaultHttpClientConfig())
                 .isSameAs(aiService.getDefaultHttpClientConfig());
+    }
+
+    @Test
+    void theOutputLimitIsSentByBothModelsWhenSet() {
+        final AiServiceImpl aiService = aiServiceForModels();
+        final OpenAIModelDoc limited = OpenAIModelDoc.builder()
+                .uuid("u")
+                .modelId("qwen")
+                .baseUrl("http://localhost:1/v1")
+                .maxOutputTokens(8192)
+                .build();
+
+        final ChatModel chatModel = aiService.getChatModel(limited);
+        final StreamingChatModel streamingModel = aiService.getStreamingChatModel(limited);
+
+        assertThat(chatModel.defaultRequestParameters().maxOutputTokens()).isEqualTo(8192);
+        assertThat(streamingModel.defaultRequestParameters().maxOutputTokens()).isEqualTo(8192);
+    }
+
+    @Test
+    void noOutputLimitIsSentWhenNoneIsSet() {
+        final AiServiceImpl aiService = aiServiceForModels();
+        final OpenAIModelDoc unlimited = OpenAIModelDoc.builder()
+                .uuid("u")
+                .modelId("qwen")
+                .baseUrl("http://localhost:1/v1")
+                .build();
+
+        assertThat(aiService.getChatModel(unlimited).defaultRequestParameters().maxOutputTokens()).isNull();
+        assertThat(aiService.getStreamingChatModel(unlimited).defaultRequestParameters().maxOutputTokens())
+                .isNull();
+    }
+
+    private static AiServiceImpl aiServiceForModels() {
+        final HttpConfigResolver httpConfigResolver = Mockito.mock(HttpConfigResolver.class);
+        Mockito.when(httpConfigResolver.resolve(Mockito.any(HttpClientConfig.class)))
+                .thenReturn(HttpClientConfiguration.builder().build());
+        final HttpClientProviderCache cache = Mockito.mock(HttpClientProviderCache.class);
+        return new AiServiceImpl(null, null, null, httpConfigResolver, () -> cache, null, null,
+                Mockito.mock(CacheManager.class), null);
     }
 
     private static Duration toDuration(final SimpleDuration simpleDuration) {

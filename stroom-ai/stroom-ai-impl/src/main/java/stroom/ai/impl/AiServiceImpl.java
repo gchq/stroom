@@ -570,6 +570,9 @@ public class AiServiceImpl implements AiService {
         }
         // Only ask for the model's reasoning if it is to be kept.
         modelBuilder.returnThinking(modelDoc.isShowReasoning());
+        if (modelDoc.getMaxOutputTokens() > 0) {
+            modelBuilder.maxTokens(modelDoc.getMaxOutputTokens());
+        }
 
         return LOGGER.logDurationIfDebugEnabled(
                 modelBuilder::build,
@@ -597,6 +600,11 @@ public class AiServiceImpl implements AiService {
             modelBuilder.reasoningEffort(modelDoc.getReasoningEffort());
         }
         modelBuilder.returnThinking(modelDoc.isShowReasoning());
+        // Sent as max_tokens, which OpenAI-compatible servers (llama.cpp, vLLM, Ollama) all accept, rather than
+        // max_completion_tokens, which some don't. A side call's own limit, also max_tokens, then replaces it.
+        if (modelDoc.getMaxOutputTokens() > 0) {
+            modelBuilder.maxTokens(modelDoc.getMaxOutputTokens());
+        }
         return modelBuilder.build();
     }
 

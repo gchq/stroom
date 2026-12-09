@@ -69,6 +69,7 @@ import dev.langchain4j.model.chat.ChatModel;
 import dev.langchain4j.model.chat.request.ChatRequest;
 import dev.langchain4j.model.chat.response.ChatResponse;
 import dev.langchain4j.model.output.FinishReason;
+import dev.langchain4j.model.output.TokenUsage;
 import dev.langchain4j.service.tool.ToolExecutor;
 import io.modelcontextprotocol.client.McpSyncClient;
 import io.modelcontextprotocol.spec.McpSchema.CallToolRequest;
@@ -2243,6 +2244,63 @@ class TestMcpAgentChat {
         assertThat(response.aiMessage().text()).isEqualTo("The feed is set up.");
         assertThat(requests).hasSize(2);
         assertThat(requests.get(1).messages().getLast()).isEqualTo(UserMessage.from(McpAgentChat.CUT_OFF_NOTE));
+    }
+
+    @Test
+    void aReplyCutOffAtTheOutputLimitIsCarriedOnFromWithoutShorteningTheConversation() {
+        // Seen with a local Qwen model: its reasoning went round in circles until the context filled. With an
+        // output limit the reply is cut off sooner, and the model told so, not that the context filled up.
+        Mockito.when(builtInTools.toolMap()).thenReturn(Map.of(
+                ToolSpecification.builder().name("noop").build(), (request, memoryId) -> "ok"));
+        final OpenAIModelDoc modelDoc = OpenAIModelDoc.builder().uuid("u").name("m").maxOutputTokens(4096).build();
+        final List<ChatRequest> requests = new ArrayList<>();
+        final ChatModel model = new ChatModel() {
+            @Override
+            public ChatResponse doChat(final ChatRequest chatRequest) {
+                requests.add(chatRequest);
+                return requests.size() == 1
+                        ? ChatResponse.builder().aiMessage(AiMessage.from(""))
+                                .tokenUsage(new TokenUsage(1000, 4096))
+                                .finishReason(FinishReason.LENGTH).build()
+                        : ChatResponse.builder().aiMessage(AiMessage.from("The feed is set up.")).build();
+            }
+        };
+
+        final ChatResponse response = agentChat.chat(model, modelDoc, 7, messages, McpToolset.EMPTY, 99,
+                new AtomicBoolean(false), taskContext, 1, new StringBuilder(), 100, ContextBudget.UNKNOWN);
+
+        assertThat(response.aiMessage().text()).isEqualTo("The feed is set up.");
+        assertThat(requests).hasSize(2);
+        assertThat(requests.get(1).messages().getLast())
+                .isEqualTo(UserMessage.from(McpAgentChat.outputLimitNote(4096)));
+        assertThat(((UserMessage) requests.get(1).messages().getLast()).singleText())
+                .contains("output limit of 4096 tokens")
+                .doesNotContain("context window");
+        assertThat(requests.get(1).messages()).doesNotContain(UserMessage.from(McpAgentChat.CUT_OFF_NOTE));
+        Mockito.verify(usageTracker, Mockito.never()).recordShortened(Mockito.anyInt(), Mockito.intThat(n -> n > 0));
+    }
+
+    @Test
+    void aCutOffIsTakenAsTheOutputLimitOnlyWhenTheReplyReachedIt() {
+        final OpenAIModelDoc limited = OpenAIModelDoc.builder().uuid("u").maxOutputTokens(4096).build();
+        final OpenAIModelDoc unlimited = OpenAIModelDoc.builder().uuid("u").build();
+
+        assertThat(McpAgentChat.reachedOutputLimit(limited, cutOffWith(4096))).isEqualTo(4096);
+        assertThat(McpAgentChat.reachedOutputLimit(limited, cutOffWith(4100))).isEqualTo(4096);
+        // Fewer tokens than the limit: the context window filled up.
+        assertThat(McpAgentChat.reachedOutputLimit(limited, cutOffWith(900))).isZero();
+        // How many isn't known, so it can't be told apart: taken as the context, as before.
+        assertThat(McpAgentChat.reachedOutputLimit(limited, cutOff("x"))).isZero();
+        assertThat(McpAgentChat.reachedOutputLimit(unlimited, cutOffWith(4096))).isZero();
+        assertThat(McpAgentChat.reachedOutputLimit(null, cutOffWith(4096))).isZero();
+    }
+
+    private static ChatResponse cutOffWith(final int outputTokens) {
+        return ChatResponse.builder()
+                .aiMessage(AiMessage.from("x"))
+                .tokenUsage(new TokenUsage(10, outputTokens))
+                .finishReason(FinishReason.LENGTH)
+                .build();
     }
 
     @Test

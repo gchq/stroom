@@ -53,6 +53,7 @@ import java.util.Objects;
         "modelId",
         "maxContextWindowTokens",
         "reasoningEffort",
+        "maxOutputTokens",
         "embeddingModelDimensions",
         "httpClientConfiguration",
         "mcpToolServers",
@@ -82,6 +83,10 @@ public class OpenAIModelDoc extends AbstractDoc {
     private final int maxContextWindowTokens;
     @JsonProperty
     private final String reasoningEffort;
+    // Left out when there is no limit, so a document without one is written as it was.
+    @JsonProperty
+    @JsonInclude(Include.NON_DEFAULT)
+    private final Integer maxOutputTokens;
     @JsonProperty
     private final int embeddingModelDimensions;
     @JsonProperty
@@ -110,6 +115,7 @@ public class OpenAIModelDoc extends AbstractDoc {
             @JsonProperty("modelId") final String modelId,
             @JsonProperty("maxContextWindowTokens") final Integer maxContextWindowTokens,
             @JsonProperty("reasoningEffort") final String reasoningEffort,
+            @JsonProperty("maxOutputTokens") final Integer maxOutputTokens,
             @JsonProperty("embeddingModelDimensions") final Integer embeddingModelDimensions,
             @JsonProperty("httpClientConfiguration") final HttpClientConfig httpClientConfiguration,
             @JsonProperty("mcpToolServers") final List<McpToolServerConfig> mcpToolServers,
@@ -124,6 +130,9 @@ public class OpenAIModelDoc extends AbstractDoc {
         this.maxContextWindowTokens =
                 Objects.requireNonNullElse(maxContextWindowTokens, DEFAULT_MAX_CONTEXT_WINDOW_TOKENS);
         this.reasoningEffort = reasoningEffort;
+        this.maxOutputTokens = maxOutputTokens != null && maxOutputTokens > 0
+                ? maxOutputTokens
+                : null;
         this.embeddingModelDimensions =
                 Objects.requireNonNullElse(embeddingModelDimensions, DEFAULT_EMBEDDING_MODEL_DIMENSIONS);
         this.httpClientConfiguration = httpClientConfiguration;
@@ -162,6 +171,14 @@ public class OpenAIModelDoc extends AbstractDoc {
 
     public String getReasoningEffort() {
         return reasoningEffort;
+    }
+
+    /// @return The most tokens the model may write in one reply, its reasoning included, or 0 for no limit (the
+    ///         server's own). Sent as `max_tokens`. A reply cut off by the limit is carried on from.
+    public int getMaxOutputTokens() {
+        return maxOutputTokens == null
+                ? 0
+                : maxOutputTokens;
     }
 
     public int getEmbeddingModelDimensions() {
@@ -219,6 +236,7 @@ public class OpenAIModelDoc extends AbstractDoc {
                Objects.equals(apiKeyName, that.apiKeyName) &&
                Objects.equals(modelId, that.modelId) &&
                Objects.equals(reasoningEffort, that.reasoningEffort) &&
+               Objects.equals(maxOutputTokens, that.maxOutputTokens) &&
                Objects.equals(embeddingModelDimensions, that.embeddingModelDimensions) &&
                Objects.equals(httpClientConfiguration, that.httpClientConfiguration) &&
                Objects.equals(getMcpToolServers(), that.getMcpToolServers()) &&
@@ -236,6 +254,7 @@ public class OpenAIModelDoc extends AbstractDoc {
                 modelId,
                 maxContextWindowTokens,
                 reasoningEffort,
+                maxOutputTokens,
                 embeddingModelDimensions,
                 httpClientConfiguration,
                 getMcpToolServers(),
@@ -252,6 +271,7 @@ public class OpenAIModelDoc extends AbstractDoc {
                ", modelId='" + apiKeyName + '\'' +
                ", maxContextWindowTokens=" + maxContextWindowTokens +
                ", reasoningEffort='" + reasoningEffort + '\'' +
+               ", maxOutputTokens=" + maxOutputTokens +
                ", embeddingModelDimensions=" + embeddingModelDimensions +
                ", httpClientConfiguration=" + httpClientConfiguration +
                ", mcpToolServers=" + mcpToolServers +
@@ -277,6 +297,7 @@ public class OpenAIModelDoc extends AbstractDoc {
         private String modelId;
         private int maxContextWindowTokens;
         private String reasoningEffort;
+        private Integer maxOutputTokens;
         private int embeddingModelDimensions = DEFAULT_EMBEDDING_MODEL_DIMENSIONS;
         private HttpClientConfig httpClientConfiguration;
         private List<McpToolServerConfig> mcpToolServers;
@@ -295,6 +316,7 @@ public class OpenAIModelDoc extends AbstractDoc {
             this.modelId = openAIModelDoc.modelId;
             this.maxContextWindowTokens = openAIModelDoc.maxContextWindowTokens;
             this.reasoningEffort = openAIModelDoc.reasoningEffort;
+            this.maxOutputTokens = openAIModelDoc.maxOutputTokens;
             this.embeddingModelDimensions = openAIModelDoc.embeddingModelDimensions;
             this.httpClientConfiguration = openAIModelDoc.httpClientConfiguration;
             this.mcpToolServers = openAIModelDoc.mcpToolServers;
@@ -330,6 +352,13 @@ public class OpenAIModelDoc extends AbstractDoc {
 
         public Builder reasoningEffort(final String reasoningEffort) {
             this.reasoningEffort = reasoningEffort;
+            return self();
+        }
+
+        /// @param maxOutputTokens The most tokens the model may write in one reply, or 0 (or null) for no limit.
+        /// @return This builder.
+        public Builder maxOutputTokens(final Integer maxOutputTokens) {
+            this.maxOutputTokens = maxOutputTokens;
             return self();
         }
 
@@ -383,6 +412,7 @@ public class OpenAIModelDoc extends AbstractDoc {
                     modelId,
                     maxContextWindowTokens,
                     reasoningEffort,
+                    maxOutputTokens,
                     embeddingModelDimensions,
                     httpClientConfiguration,
                     mcpToolServers,

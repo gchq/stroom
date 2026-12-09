@@ -79,4 +79,40 @@ class TestOpenAIModelDoc {
         assertThat(read.getMcpToolServers().get(1).getApiKeyHeaderName()).isEqualTo("X-Api-Key");
         assertThat(read.getMcpToolServers().get(2).getAuthMode()).isEqualTo(McpAuthMode.STROOM_SESSION_TOKEN);
     }
+
+    @Test
+    void aDocWithoutAnOutputLimitHasNoneAndIsWrittenWithout() {
+        final OpenAIModelDoc doc = JsonUtil.readValue(LEGACY_JSON, OpenAIModelDoc.class);
+
+        assertThat(doc.getMaxOutputTokens()).isZero();
+        assertThat(JsonUtil.writeValueAsString(doc)).doesNotContain("maxOutputTokens");
+    }
+
+    @Test
+    void roundTripsTheOutputLimit() {
+        final OpenAIModelDoc doc = OpenAIModelDoc.builder()
+                .uuid("abc")
+                .name("model")
+                .modelId("qwen")
+                .maxOutputTokens(8192)
+                .build();
+
+        final String json = JsonUtil.writeValueAsString(doc);
+        final OpenAIModelDoc read = JsonUtil.readValue(json, OpenAIModelDoc.class);
+
+        assertThat(json).contains("\"maxOutputTokens\"");
+        assertThat(read).isEqualTo(doc);
+        assertThat(read.getMaxOutputTokens()).isEqualTo(8192);
+    }
+
+    @Test
+    void anOutputLimitOfZeroOrLessIsNoLimit() {
+        final OpenAIModelDoc zero = OpenAIModelDoc.builder().uuid("abc").maxOutputTokens(0).build();
+        final OpenAIModelDoc negative = OpenAIModelDoc.builder().uuid("abc").maxOutputTokens(-5).build();
+
+        assertThat(zero.getMaxOutputTokens()).isZero();
+        assertThat(negative.getMaxOutputTokens()).isZero();
+        assertThat(zero).isEqualTo(negative);
+        assertThat(JsonUtil.writeValueAsString(zero)).doesNotContain("maxOutputTokens");
+    }
 }

@@ -62,6 +62,8 @@ public class OpenAIModelSettingsViewImpl
     @UiField
     TextBox reasoningEffort;
     @UiField
+    ValueSpinner maxOutputTokens;
+    @UiField
     Button testModel;
     @UiField
     ValueSpinner embeddingModelDimensions;
@@ -94,6 +96,8 @@ public class OpenAIModelSettingsViewImpl
 
         maxContextWindowTokens.setMin(0L);
         maxContextWindowTokens.setMax(Integer.MAX_VALUE);
+        maxOutputTokens.setMin(0L);
+        maxOutputTokens.setMax(Integer.MAX_VALUE);
         embeddingModelDimensions.setMin(0L);
         embeddingModelDimensions.setMax(Integer.MAX_VALUE);
         maxToolDefinitions.setMin(0L);
@@ -203,12 +207,23 @@ public class OpenAIModelSettingsViewImpl
     }
 
     @Override
+    public int getMaxOutputTokens() {
+        return maxOutputTokens.getIntValue();
+    }
+
+    @Override
+    public void setMaxOutputTokens(final int maxOutputTokens) {
+        this.maxOutputTokens.setValue(maxOutputTokens);
+    }
+
+    @Override
     public void onReadOnly(final boolean readOnly) {
         baseUrl.setEnabled(!readOnly);
         apiKey.setEnabled(!readOnly);
         modelId.setEnabled(!readOnly);
         maxContextWindowTokens.setEnabled(!readOnly);
         reasoningEffort.setEnabled(!readOnly);
+        maxOutputTokens.setEnabled(!readOnly);
         embeddingModelDimensions.setEnabled(!readOnly);
         toolsEnabled.setEnabled(!readOnly);
         keepReasoning.setEnabled(!readOnly);
@@ -270,6 +285,11 @@ public class OpenAIModelSettingsViewImpl
 
     @UiHandler("keepReasoning")
     public void onKeepReasoningValueChange(final ValueChangeEvent<Boolean> event) {
+        fireChange();
+    }
+
+    @UiHandler("maxOutputTokens")
+    public void onMaxOutputTokensValueChange(final ValueChangeEvent<Long> event) {
         fireChange();
     }
 
