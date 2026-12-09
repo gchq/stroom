@@ -31,6 +31,7 @@ import stroom.task.api.TaskContextFactory;
 import stroom.task.api.TaskTerminatedException;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
+import stroom.util.logging.LogUtil;
 import stroom.util.servlet.HttpServletRequestHolder;
 import stroom.util.shared.NullSafe;
 import stroom.util.shared.UserRef;
@@ -38,6 +39,7 @@ import stroom.util.shared.UserRef;
 import jakarta.inject.Inject;
 import jakarta.inject.Provider;
 import jakarta.inject.Singleton;
+import org.jooq.exception.DataAccessException;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -562,9 +564,17 @@ public class AiChatRunManager {
 
     /// Records that a browser is checking on a chat, i.e. its user is still there.
     ///
+    /// The record is a hint for whether runs are attended, made again on the next poll, so failing to make it (e.g.
+    /// rolled back in a deadlock) is logged and doesn't fail the poll.
+    ///
     /// @param chatId The chat.
     public void recordPresence(final int chatId) {
-        aiDao.recordPoll(chatId, PRESENCE_RECORD_INTERVAL.toMillis());
+        try {
+            aiDao.recordPoll(chatId, PRESENCE_RECORD_INTERVAL.toMillis());
+        } catch (final DataAccessException e) {
+            LOGGER.debug(() -> LogUtil.message(
+                    "Couldn't record the presence of the user of chatId={}: {}", chatId, e.getMessage()), e);
+        }
     }
 
     /// @param sessionId An HTTP session id, or null.

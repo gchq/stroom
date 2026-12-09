@@ -34,6 +34,7 @@ import stroom.util.shared.UserRef;
 import stroom.util.time.StroomDuration;
 
 import jakarta.servlet.http.HttpServletRequest;
+import org.jooq.exception.DataAccessException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -46,10 +47,12 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 
@@ -114,6 +117,24 @@ class TestAiChatRunManager {
         runManager.start(1, r -> seen.set(requestHolder.get()));
 
         assertThat(seen).hasNullValue();
+    }
+
+    @Test
+    void testRecordPresence_aFailureToRecordItDoesNotFailThePoll() {
+        // Seen: a poll's record of the user's presence rolled back in a deadlock, and the poll failed. It is only a
+        // hint, made again on the next poll.
+        Mockito.doThrow(new DataAccessException("Deadlock found when trying to get lock"))
+                .when(aiDao).recordPoll(eq(1), anyLong());
+
+        assertThatCode(() -> runManager.recordPresence(1)).doesNotThrowAnyException();
+        Mockito.verify(aiDao).recordPoll(eq(1), anyLong());
+    }
+
+    @Test
+    void testRecordPresence_anErrorOtherThanTheDatabasesIsNotHidden() {
+        Mockito.doThrow(new IllegalStateException("A bug")).when(aiDao).recordPoll(eq(1), anyLong());
+
+        assertThatThrownBy(() -> runManager.recordPresence(1)).isInstanceOf(IllegalStateException.class);
     }
 
     @Test

@@ -102,6 +102,7 @@ import stroom.util.concurrent.ThreadUtil;
 import stroom.util.json.JsonUtil;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
+import stroom.util.logging.LogUtil;
 import stroom.util.servlet.HttpServletRequestHolder;
 import stroom.util.shared.NullSafe;
 import stroom.util.shared.PageRequest;
@@ -120,6 +121,7 @@ import dev.langchain4j.model.chat.response.ChatResponse;
 import jakarta.inject.Inject;
 import jakarta.inject.Provider;
 import jakarta.inject.Singleton;
+import org.jooq.exception.DataAccessException;
 
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
@@ -2513,7 +2515,13 @@ public class AskStroomAIService {
                     .mapToInt(AiChatMessage::getId)
                     .max()
                     .orElse(request.getLastSeenMessageId());
-            aiDao.markRead(chatId, lastSeen);
+            try {
+                aiDao.markRead(chatId, lastSeen);
+            } catch (final DataAccessException e) {
+                // Marked again on the next poll, so not worth failing this one for (e.g. rolled back in a deadlock).
+                LOGGER.debug(() -> LogUtil.message(
+                        "Couldn't mark chatId={} read up to messageId={}: {}", chatId, lastSeen, e.getMessage()), e);
+            }
         }
         final List<AiChatMessage> streamingMessages = runActive
                 ? aiService.getStreamingMessages(chatId)

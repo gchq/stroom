@@ -67,6 +67,7 @@ import stroom.util.shared.UserRef;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.jooq.exception.DataAccessException;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.Mockito;
@@ -1458,6 +1459,36 @@ class TestAskStroomAIService {
 
         assertThat(response.getStreamingMessages()).isEmpty();
         Mockito.verify(aiService, Mockito.never()).getStreamingMessages(1);
+    }
+
+    @Test
+    void testPollMessages_aFailureToMarkTheChatReadDoesNotFailThePoll() {
+        // Seen: a poll's update of the chat rolled back in a deadlock, and the poll failed. The chat is marked read
+        // again on the next poll.
+        Mockito.when(runDao.getLatestShown(1)).thenReturn(Optional.empty());
+        Mockito.when(aiService.getAttachmentsByChatId(1)).thenReturn(List.of());
+        Mockito.when(aiService.getWorkingMessage(1)).thenReturn(Optional.empty());
+        final AiChatMessage answer = message(3, AiMessageType.AI_RESPONSE, "An answer");
+        Mockito.when(aiService.getMessagesSince(1, 2)).thenReturn(List.of(answer));
+        Mockito.doThrow(new DataAccessException("Deadlock found when trying to get lock"))
+                .when(aiDao).markRead(1, 3);
+
+        final AiChatPollResponse response = service().pollMessages(1, new AiChatPollRequest(2, true, null));
+
+        assertThat(response.getNewMessages()).containsExactly(answer);
+        Mockito.verify(aiDao).markRead(1, 3);
+    }
+
+    @Test
+    void testPollMessages_anErrorMarkingTheChatReadOtherThanTheDatabasesFailsThePoll() {
+        Mockito.when(runDao.getLatestShown(1)).thenReturn(Optional.empty());
+        Mockito.when(aiService.getAttachmentsByChatId(1)).thenReturn(List.of());
+        Mockito.when(aiService.getWorkingMessage(1)).thenReturn(Optional.empty());
+        Mockito.when(aiService.getMessagesSince(1, 2)).thenReturn(List.of());
+        Mockito.doThrow(new IllegalStateException("A bug")).when(aiDao).markRead(1, 2);
+
+        assertThatThrownBy(() -> service().pollMessages(1, new AiChatPollRequest(2, true, null)))
+                .isInstanceOf(IllegalStateException.class);
     }
 
     @Test
