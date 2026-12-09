@@ -474,9 +474,11 @@ Some types are read differently:
   at most 300) and told to use `find`, because a vendor manual is too long to read whole.
 * **Event-logging XMLSchema with `element`**: what the element takes (`EventElements.describe` over
   `HeldSchemas`), as JSON: `path`, `schema_version`, `description`, and for a leaf `type` and `values`, otherwise
-  `children` (each with `required`, `repeatable`, `choice`, `type`, `values`, `description` as they apply) and
-  `choices` (each `one_of` for a choice an element holds one member of, or `any_of` for one whose members may be
-  mixed and repeated, such as View's objects, and `one_required`). The XSD itself is over 100 KB: an agent once spent twelve minutes reading it with PowerShell. With
+  `children` (each with `required`, `repeatable`, `choice`, `required_in_branch`, `type`, `values`, `description` as
+  they apply) and `choices` (each `one_of` for a choice an element holds one branch of, a branch of several members
+  as their list, e.g. 3.x EventSource's `[["Device", "Client", "Server"], "Door"]`, or `any_of` for one whose members
+  may be mixed and repeated, such as View's objects, and `one_required`). `required_in_branch` marks a member of a
+  branch of several that must appear where that branch is taken (Device, not Client or Server). The XSD itself is over 100 KB: an agent once spent twelve minutes reading it with PowerShell. With
   `type='XMLSchema'` (or no `type`) and no `uuid`, the newest event-logging version this Stroom holds is used (seen
   in chats 182 and 183: `element` alone refused for want of a uuid); `elements` is read as `element`. Without `element`,
   an XMLSchema is read as any document (its XSD, saved to the workspace when large).
@@ -6193,7 +6195,10 @@ records over untranslated, and `build_translation_xslt` refuses a group's save o
   members, at the shallowest such choice below the action element and once a check, at most 20 (`… and N more`):
   `Source takes one of: Association, Banner, ...; a placement there may go straight to the one the value is (e.g.
   Source/<that element>/Id), not through Association` (no member is given as the example: the first needing nothing
-  more, Banner, would suggest a banner for a folder). The schema's model gives the members (`EventSchema.Child.choice`), nothing is listed by hand.
+  more, Banner, would suggest a banner for a folder). The schema's model gives the members (`EventSchema.Child.choice`), nothing is listed by hand;
+  a branch of several members is listed as one, in brackets (`[Device, Client, Server], Door`), and a required
+  choice's are listed so in its `needs one of`. A member a begun branch requires (2026-12-10) is said by itself:
+  `.../Device is required by the schema beside Client`.
   A required element holding others is said by what it takes, every leaf of it and of an element nested in it, with
   no leaf as the example (2026-12-02, eval cases 133 and 136 on Haiku copied `{path: 'Source/Device/Id'}` and put
   the addresses there): `give a placement at the element below it that means the value (Source: Application, ...,
@@ -11228,6 +11233,14 @@ The checks `check_xslt`, `check_events`, the translation build and the stepping 
   choice's members are alternatives only when neither it nor anything around it repeats: in 4.x, View's, Move's
   Source's and Authorise's objects are a choice of elements each maxOccurs 1 inside `MultiObjectGroup` with maxOccurs
   unbounded, so several Folders, or an Object and a Folder, go in one View (3.x has the choice itself unbounded).
+  A choice's branch is one member or a sequence of several (`Child.branch`, 2026-12-10): only members of different
+  branches are alternatives (`Child.excludes`), so 3.0.0-3.4.2 EventSource's Device, Client and Server go together
+  and none goes with Door, and Location's Rack and Position go together and neither goes with Desk (every version). A
+  member keeps its required-ness within its branch (`Child.requiredInBranch`: Device, minOccurs 1, where its branch
+  is taken), and a required choice lists its branches (`requiredChoices`, `Branch`): a branch is taken by each member
+  it requires, or by any member when it requires none (one that could be taken empty is still only counted when a
+  member is given). A choice that repeats inside another choice is taken as part of that one, its members optional
+  within the branch.
   That is repetition in the element's own parent: an Email of Send/Payload repeats, its From doesn't. A group
   (`for_each`) and a typed placement's group go only on an element that repeats in its parent, and `repeat: true`
   only on a leaf that does or whose element does (Destination/User/EmailAddress, not Payload/Email/From/EmailAddress:
@@ -11545,7 +11558,10 @@ conversion's key (`Conversion.repr`). A change to any of these shows in every go
 XSLT is held to the same by its fixtures.
 
 What the generator checks (problems, per mapping entry, before any XSLT is returned): unknown paths with
-suggestions, disallowed constants, alternatives of a one-of choice used together, missing required elements, unquoted
+suggestions, disallowed constants, alternatives of a one-of choice used together (members of different branches;
+those of one branch, as 3.x EventSource's Device, Client and Server, go together), missing required elements (a
+member a begun branch requires, said by itself: `EventSource/Device is required by the schema beside ['Client']`;
+a required choice none of whose members is given: `needs one of [['Device', 'Client', 'Server'], 'Door']`), unquoted
 pattern letters, an xpath reading `$name` for an extract's name (it wouldn't compile), a path from the document root
 (`//x`: steps clean one record at a time but fails processing a whole stream), a refused function (`XsltSafety`: "the
 tools don't run or save it"), and an xpath Stroom's Saxon can't run (`StroomXPath`). Stroom runs Saxon-HE 9.9: XPath
