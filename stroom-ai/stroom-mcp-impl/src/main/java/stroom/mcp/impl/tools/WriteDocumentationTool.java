@@ -357,7 +357,7 @@ class WriteDocumentationTool extends AbstractBuiltInTool {
         if (build == null) {
             throw new ToolRefusal("Give build: the build's name, as start_onboarding or start_build named it.");
         }
-        final List<Accepted> accepting = acceptedErrors(call);
+        final List<Accepted> accepting = acceptedErrors(call, ACCEPT_ERRORS_ARG);
         if (accepting.stream().anyMatch(a -> (a.example() + " " + NullSafe.string(a.matches()))
                 .contains("EventDetail/Unknown"))) {
             // Seen: the user asked to accept "3 of 50 records come out as EventDetail/Unknown" as benign, with
@@ -651,6 +651,11 @@ class WriteDocumentationTool extends AbstractBuiltInTool {
         docs.longValuesAccepted(request.build())
                 .filter(entry -> !AcceptedErrors.recorded(recordedBefore, entry))
                 .ifPresent(newEntries::add);
+        // The warnings the user accepted as expected while the build processed: kept with the documentation too.
+        docs.warningsAccepted(request.build()).stream()
+                .filter(entry -> !AcceptedErrors.recorded(recordedBefore, entry)
+                                 && !AcceptedErrors.recorded(newEntries, entry))
+                .forEach(newEntries::add);
         docs.longValuesSaid(request.build()).ifPresent(noted::add);
         final List<Map<String, Object>> errors = docs.errorGroups(pipelineUuid, streamIds);
         final DocRef existing = placed.existing();
@@ -861,9 +866,12 @@ class WriteDocumentationTool extends AbstractBuiltInTool {
         return String.join("\n", out) + "\n";
     }
 
-    // The errors the user accepts, as given: a list of objects (or one), or either as JSON text.
-    private static List<Accepted> acceptedErrors(final ToolCall call) {
-        Object value = argsMap(call).get(ACCEPT_ERRORS_ARG);
+    /// @param call The call.
+    /// @param name The argument's name.
+    /// @return The errors the user accepts, as given: a list of objects (or one), or either as JSON text.
+    /// @throws ToolRefusal if they are not given so.
+    static List<Accepted> acceptedErrors(final ToolCall call, final String name) {
+        Object value = argsMap(call).get(name);
         if (value instanceof final String text) {
             if (text.isBlank()) {
                 return List.of();
@@ -871,7 +879,7 @@ class WriteDocumentationTool extends AbstractBuiltInTool {
             try {
                 value = ToolJson.loads(text.strip());
             } catch (final RuntimeException e) {
-                throw new ToolRefusal("accept_errors is a list of objects, {element, example, reason, matches}");
+                throw new ToolRefusal(name + " is a list of objects, {element, example, reason, matches}");
             }
         }
         final List<Object> items = new ArrayList<>();
@@ -883,12 +891,12 @@ class WriteDocumentationTool extends AbstractBuiltInTool {
         final List<Accepted> accepted = new ArrayList<>();
         for (int i = 0; i < items.size(); i++) {
             if (!(items.get(i) instanceof final Map<?, ?> map)) {
-                throw new ToolRefusal("accept_errors[" + i + "] must be an object, {element, example, reason, "
+                throw new ToolRefusal(name + "[" + i + "] must be an object, {element, example, reason, "
                                       + "matches}");
             }
             for (final String key : List.of("example", "reason")) {
                 if (map.get(key) == null) {
-                    throw new ToolRefusal("accept_errors[" + i + "]." + key + " is required");
+                    throw new ToolRefusal(name + "[" + i + "]." + key + " is required");
                 }
             }
             accepted.add(new Accepted(text(map.get("element")), String.valueOf(map.get("example")),
@@ -993,20 +1001,25 @@ class WriteDocumentationTool extends AbstractBuiltInTool {
     }
 
     // An accepted error as the doc keeps it.
-    private static AcceptedErrors.Entry entryOf(final Accepted accepted, final String stamp) {
+    /// @param accepted An error the user accepts.
+    /// @param stamp    The date it is accepted.
+    /// @return It as kept.
+    static AcceptedErrors.Entry entryOf(final Accepted accepted, final String stamp) {
         return AcceptedErrors.entry(accepted.element(), accepted.example(), accepted.reason(), stamp,
                 accepted.matches());
     }
 
-    // An accepted error as the user is shown it: its element, the kind of message, and why it is benign.
-    private static String acceptedSaid(final Accepted accepted) {
+    /// @param accepted An error the user accepts.
+    /// @return It as the user is shown it: its element, the kind of message, and why it is benign.
+    static String acceptedSaid(final Accepted accepted) {
         return NullSafe.nonBlankStringElse(accepted.element(), "any element") + ": "
                + (NullSafe.isNonEmptyString(accepted.matches())
                 ? accepted.matches()
                 : first(accepted.example(), 200)) + " -- " + accepted.reason();
     }
 
-    private static ObjectSchema acceptedError() {
+    /// @return The schema of an error the user accepts.
+    static ObjectSchema acceptedError() {
         return ObjectSchema.builder()
                 .description("An error the user says is benign, as triage showed it.")
                 .addStringProperty("element", "The element it comes from, e.g. 'decorationFilter'.")
@@ -1029,7 +1042,7 @@ class WriteDocumentationTool extends AbstractBuiltInTool {
     /// @param example An example message.
     /// @param reason  Why it is benign, in the user's words.
     /// @param matches The kind of message it covers, or null for the example's.
-    private record Accepted(String element, String example, String reason, String matches) {
+    record Accepted(String element, String example, String reason, String matches) {
 
     }
 

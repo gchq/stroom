@@ -291,7 +291,7 @@ document in a build folder also needs Create there.
 | `update_pipeline` | Changes a pipeline the build created | content | no | build | | | View, Edit | build |
 | `upload_sample` | Sends sample data to a feed, as Stroom's Upload does | processing | no | build | Import Data | | View, Edit | build |
 | `verify_index` | Verifies indexed events through Stroom, and makes a verification dashboard | indexing | no | indexing | | Stepping | View, Use, Edit | slot, confirms |
-| `wait_for_processing` | Waits for a build's processing to finish, and reports the output | processing | yes | processing | Manage Processors | | View | slot |
+| `wait_for_processing` | Waits for a build's processing to finish, and reports the output; records warnings the user accepts | processing | no | processing | Manage Processors | | View | slot, ro calls |
 | `write_documentation` | Writes a pipeline's or index's Documentation, with its field mapping | content | no | build | | Stepping | View, Edit | slot, build |
 
 Read-only calls: `build_data_splitter` without `save_as`; `build_translation_xslt` without `build` and `uuid`;
@@ -6864,7 +6864,7 @@ with, so `create_processor_filter`'s further runs of new Events add to it while 
 
 ### `wait_for_processing`
 
-Processing · read-only (see Notes) · requires Manage Processors; checks View; streams are seen only where the user may
+Processing · read-only but for `accept_warnings` (see Notes) · requires Manage Processors; checks View; streams are seen only where the user may
 view their feeds · takes a run slot · chat group processing · Classes: `WaitForProcessingTool`, `ProcessingStatusTool`,
 `StreamProcessing`, `PipelineOutputs`, `StreamSummaries`, `ErrorTriage`, `IndexingRuns`, `BuildRecords`,
 `UserActionEntries`
@@ -6889,7 +6889,8 @@ pipelines each waited out two timeouts with every task complete).
 
 * **Arguments**: `pipeline_uuid`, `stream_ids` (required), `timeout_seconds` (5 to 900, default 290, the call's
   limit less 10 s; outside is brought within), `expect_events`, `filter_id` (only count this filter's outputs, e.g.
-  after `reprocess_streams`), `output_type`.
+  after `reprocess_streams`), `output_type`, `accept_warnings` (only what the user said: `look_into` kinds they say
+  are expected, each `{element, example, reason, matches}` as `write_documentation accept_errors` takes them).
 * **Returns**: `pipeline`, `finished`, `streams` (each `input`, `events`, `errors`, `output_type`), `output` (when none
   is expected), `gate` (`pass`, `fail` or `waiting`), `problems`, `look_into` with `look_into_hint`, `hint`,
   `next`. Until every stream is done (2026-12-09; seen: a feed's streams listed again on every call while they were
@@ -6903,7 +6904,22 @@ pipelines each waited out two timeouts with every task complete).
   indexed its output).
 * **`look_into`**: the warnings and errors written beside an output, triaged with the build's accepted errors left
   out; the agent must fix each or tell the user why it stays (asked for by the user: a warning that invalid XML
-  characters were removed went unread).
+  characters were removed went unread). One entry per severity, element and kind of message (`ErrorTriage.normalise`)
+  across the inputs (2026-12-09; seen: one lookup miss listed for each of a feed's streams): `severity`, `element`,
+  `class`, `count` (in all), `inputs`, `message` (the first), and `element_code` where the element runs an XSLT or
+  text converter the build didn't write (its doc in no build folder or another's, e.g. a site's shared decoration
+  XSLT from the pipeline's template: `PipelineOutputs.merged(...).translationDocs`). An Error stream that couldn't
+  be read is its own entry (`input`, `error_stream`, `unread`). `accepted` says in one line how many kinds the user
+  accepted were left out, and how many in all.
+* **`accept_warnings`** (decided by the user, 2026-12-09: the user accepts during the build, not only at
+  documentation): kinds already in the build's record aren't asked again; the rest are put to the user in one
+  confirmation form (`Consent`), then kept in the build record (`BuildRecords.ACCEPTED_WARNINGS`), which
+  `BuildProgressImpl.acceptedErrors` gives triage (so later reports, stepping and summaries class them benign,
+  saying why) and `write_documentation` copies into the documentation's accepted errors, so they hold after
+  promotion. The result says `accepted_now`. A pipeline in no build is refused (`write_documentation accept_errors`
+  is the way there). Such a call is not read-only (`isReadOnly(ToolCall)`), so over MCP it needs a client that shows
+  forms; the tool confirms itself. A benign kind met for every record is still raised to review: acceptance is the
+  way out.
 * **Refuses**: no `pipeline_uuid`; no `stream_ids`; Stroom refusing to list the filters.
 * **Notes**: a call may take 5 minutes over MCP whatever shorter limit the session sets
   (`StroomTool.callTimeLimit`, 2026-12-09; seen: a two-minute limit had the agent call again and again while a feed

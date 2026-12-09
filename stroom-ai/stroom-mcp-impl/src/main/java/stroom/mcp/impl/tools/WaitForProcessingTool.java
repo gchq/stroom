@@ -26,9 +26,12 @@ import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolRunContext;
+import stroom.ai.impl.tools.ToolSchema.ArraySchema;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
 import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.documents.DocumentAccess;
+import stroom.ai.impl.tools.processing.AcceptedErrors;
+import stroom.ai.impl.tools.processing.ErrorTriage;
 import stroom.ai.impl.tools.processing.ProcessorFilterAccess;
 import stroom.ai.impl.tools.streams.StreamSummaries;
 import stroom.ai.impl.tools.time.UserTimeZones;
@@ -47,12 +50,15 @@ import stroom.util.time.StroomDuration;
 import jakarta.inject.Inject;
 
 import java.time.Duration;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.BooleanSupplier;
@@ -85,6 +91,7 @@ class WaitForProcessingTool extends AbstractBuiltInTool {
     static final String EXPECT_EVENTS_ARG = "expect_events";
     static final String FILTER_ID_ARG = "filter_id";
     static final String OUTPUT_TYPE_ARG = "output_type";
+    static final String ACCEPT_WARNINGS_ARG = "accept_warnings";
 
     /// How long one call may take over MCP at least, whatever shorter limit the session sets: long enough to wait
     /// out most processing in one call (seen: a two-minute limit had the agent call again and again while a feed's
@@ -99,7 +106,8 @@ class WaitForProcessingTool extends AbstractBuiltInTool {
     static final String LOOK_INTO_HINT = "Processing wrote these warnings or errors beside the output: look into "
                                          + "each (summarise_streams kind=errors gives them in full), then fix its "
                                          + "cause, or tell the user what it is and why it stays. Never pass over "
-                                         + "one.";
+                                         + "one. One the user says is expected: accept_warnings, which they "
+                                         + "confirm.";
     /// What a wait that stops before every stream is done leaves out.
     static final String UNTIL_DONE = "Each stream's outputs, and the warnings and errors to look into, are given "
                                      + "once every stream is done.";
@@ -115,6 +123,7 @@ class WaitForProcessingTool extends AbstractBuiltInTool {
     private final BuildRecords buildRecords;
     private final BuildPlan plan;
     private final StreamSummaries streamSummaries;
+    private final Consent consent;
     private final LongSupplier clockMs;
     private final Pause pause;
 
@@ -127,9 +136,10 @@ class WaitForProcessingTool extends AbstractBuiltInTool {
                           final WriteGuard guard,
                           final BuildRecords buildRecords,
                           final BuildPlan plan,
-                          final StreamSummaries streamSummaries) {
+                          final StreamSummaries streamSummaries,
+                          final Consent consent) {
         this(documentAccess, processorFilterAccess, processingStatus, streamProcessing, pipelineOutputs, guard,
-                buildRecords, plan, streamSummaries, System::currentTimeMillis,
+                buildRecords, plan, streamSummaries, consent, System::currentTimeMillis,
                 duration -> Thread.sleep(duration.toMillis()));
     }
 
@@ -143,6 +153,7 @@ class WaitForProcessingTool extends AbstractBuiltInTool {
                           final BuildRecords buildRecords,
                           final BuildPlan plan,
                           final StreamSummaries streamSummaries,
+                          final Consent consent,
                           final LongSupplier clockMs,
                           final Pause pause) {
         this.documentAccess = documentAccess;
@@ -154,6 +165,7 @@ class WaitForProcessingTool extends AbstractBuiltInTool {
         this.buildRecords = buildRecords;
         this.plan = plan;
         this.streamSummaries = streamSummaries;
+        this.consent = consent;
         this.clockMs = clockMs;
         this.pause = pause;
     }
@@ -186,6 +198,12 @@ class WaitForProcessingTool extends AbstractBuiltInTool {
                         .addStringProperty(OUTPUT_TYPE_ARG, "The stream type expected per input (Events, Reference, "
                                                             + "Records, ...). Left out: what the pipeline writes, "
                                                             + "from its stream appender.")
+                        .addProperty(ACCEPT_WARNINGS_ARG, ArraySchema.builder()
+                                .description("Only what the user said: look_into warnings or errors they say are "
+                                             + "expected, each with their reason. They confirm in a form; later "
+                                             + "reports leave them out, counted.")
+                                .items(WriteDocumentationTool.acceptedError())
+                                .build())
                         .required(PIPELINE_UUID_ARG, STREAM_IDS_ARG)
                         .build())
                 .build();
@@ -198,6 +216,29 @@ class WaitForProcessingTool extends AbstractBuiltInTool {
 
     @Override
     public boolean isReadOnly() {
+        // Accepting warnings records the user's word in the build.
+        return false;
+    }
+
+    @Override
+    public boolean isReadOnly(final ToolCall call) {
+        return argsMap(call).get(ACCEPT_WARNINGS_ARG) == null;
+    }
+
+    @Override
+    public boolean hasReadOnlyCalls() {
+        return true;
+    }
+
+    @Override
+    public boolean isDestructive() {
+        // It only adds accepted warnings to the build's record.
+        return false;
+    }
+
+    @Override
+    public boolean confirmsItself() {
+        // The user confirms the warnings accepted in a form (Consent).
         return true;
     }
 
@@ -245,7 +286,11 @@ class WaitForProcessingTool extends AbstractBuiltInTool {
                             MAX_TIMEOUT_SECONDS),
                     booleanArg(call, EXPECT_EVENTS_ARG), intArg(call, FILTER_ID_ARG),
                     stringArg(call, OUTPUT_TYPE_ARG));
+            final int acceptedNow = accept(call, context, pipelineUuid);
             final Map<String, Object> result = waitFor(context, request);
+            if (acceptedNow > 0) {
+                result.put("accepted_now", acceptedNow + " kind(s), recorded for the build");
+            }
             return UserActionEntries.withActions(JsonResults.of(result), result);
         } catch (final ToolRefusal e) {
             return JsonResults.refused(e);
@@ -254,6 +299,42 @@ class WaitForProcessingTool extends AbstractBuiltInTool {
             return JsonResults.refused("Stopped waiting: the call was cancelled. Call wait_for_processing again to "
                                        + "go on waiting.");
         }
+    }
+
+    // Records the warnings the user accepts as expected for the pipeline's build, once they confirm them in a form
+    // (decided by the user, 2026-12-09: accepted while the build processes, not only at its documentation). Those
+    // recorded already aren't asked again.
+    private int accept(final ToolCall call, final ToolCallContext context, final String pipelineUuid) {
+        final List<WriteDocumentationTool.Accepted> given = WriteDocumentationTool.acceptedErrors(call,
+                ACCEPT_WARNINGS_ARG);
+        if (given.isEmpty()) {
+            return 0;
+        }
+        final DocRef pipeline = new DocRef(PipelineDoc.TYPE, pipelineUuid);
+        final String build = plan.buildOf(pipeline).orElseThrow(() -> new ToolRefusal("Nothing accepted: "
+                + ACCEPT_WARNINGS_ARG + " are recorded for a pipeline in a build, and this one is in none. "
+                + "write_documentation accept_errors records them with a pipeline's documentation."));
+        final String today = LocalDate.now(ZoneOffset.UTC).toString();
+        final List<AcceptedErrors.Entry> recorded = buildRecords.acceptedWarnings(build);
+        final List<AcceptedErrors.Entry> entries = new ArrayList<>();
+        final List<String> said = new ArrayList<>();
+        for (final WriteDocumentationTool.Accepted accepted : given) {
+            final AcceptedErrors.Entry entry = WriteDocumentationTool.entryOf(accepted, today);
+            if (!AcceptedErrors.recorded(recorded, entry) && !AcceptedErrors.recorded(entries, entry)) {
+                entries.add(entry);
+                said.add(WriteDocumentationTool.acceptedSaid(accepted));
+            }
+        }
+        if (entries.isEmpty()) {
+            return 0;
+        }
+        final Map<String, Object> details = new LinkedHashMap<>();
+        details.put("warnings", said);
+        consent.require(call, context, Consent.Request.confirmation(NAME, "Accept " + entries.size() + " kind(s) "
+                + "of warning or error as expected for build '" + build + "', so later reports leave them out",
+                details));
+        buildRecords.rememberAcceptedWarnings(build, entries);
+        return entries.size();
     }
 
     // Waits, then reports.
@@ -341,7 +422,9 @@ class WaitForProcessingTool extends AbstractBuiltInTool {
         final boolean finished = pending.isEmpty();
         final List<Map<String, Object>> perStream = new ArrayList<>();
         final List<String> problems = new ArrayList<>();
-        final List<Map<String, Object>> lookInto = new ArrayList<>();
+        final LookInto lookInto = new LookInto(finished
+                ? notTheBuilds(ref)
+                : Map.of());
         int withOutput = 0;
         int errorStreams = 0;
         for (final Map.Entry<Long, List<Meta>> output : outputs.entrySet()) {
@@ -375,9 +458,10 @@ class WaitForProcessingTool extends AbstractBuiltInTool {
             perStream.add(entry);
             problems.addAll(problems(raw, events, errors, !expected, outputType));
             if (expected && !events.isEmpty() && !errors.isEmpty()) {
-                lookInto(raw, errors, lookInto, problems);
+                lookInto(raw, errors, lookInto);
             }
         }
+        problems.addAll(lookInto.blocking());
         // Only while the pipeline is in a build, where its code changes: a promoted one keeps no record of its steps.
         if (guard.tags(ref).contains(WriteGuard.MANAGED) && !steppedClean(ref)) {
             // Seen: a filter made after a clean step kept processing once the XSLT was replaced by one that never
@@ -414,9 +498,13 @@ class WaitForProcessingTool extends AbstractBuiltInTool {
                 ? "pass"
                 : "fail");
         result.put("problems", problems);
-        if (!lookInto.isEmpty()) {
-            result.put("look_into", lookInto);
+        if (!lookInto.entries().isEmpty()) {
+            result.put("look_into", lookInto.entries());
             result.put("look_into_hint", LOOK_INTO_HINT);
+        }
+        if (lookInto.acceptedKinds() > 0) {
+            result.put("accepted", lookInto.acceptedKinds() + " kind(s) the user accepted, "
+                                   + lookInto.acceptedCount() + " in all, left out");
         }
         // Nothing done for any stream asked about: the reason is more use than another wait.
         final boolean nothingDone = !pending.isEmpty() && pending.size() == outputs.size();
@@ -439,43 +527,47 @@ class WaitForProcessingTool extends AbstractBuiltInTool {
     }
 
     // What processing wrote to the Error streams beside an input's output (warnings, errors), triaged: each group
-    // the build hasn't accepted, to look into. Errors that must be fixed are a problem too.
+    // the build hasn't accepted, to look into, merged with the same group of the other inputs (seen: one lookup miss
+    // listed once for each of a feed's streams). Errors that must be fixed are a problem too.
     @SuppressWarnings("unchecked")
-    private void lookInto(final long raw,
-                          final List<Long> errors,
-                          final List<Map<String, Object>> lookInto,
-                          final List<String> problems) {
+    private void lookInto(final long raw, final List<Long> errors, final LookInto lookInto) {
         for (final long errorStream : errors) {
             final Map<String, Object> summary;
             try {
                 summary = streamSummaries.summariseErrors(errorStream);
             } catch (final RuntimeException e) {
-                final Map<String, Object> unread = new LinkedHashMap<>();
-                unread.put("input", raw);
-                unread.put("error_stream", errorStream);
-                unread.put("unread", StreamSummaries.reason(e));
-                lookInto.add(unread);
+                lookInto.unread(raw, errorStream, StreamSummaries.reason(e));
                 continue;
             }
             for (final Map<?, ?> group : NullSafe.list((List<Map<?, ?>>) summary.get("groups"))) {
-                if (Boolean.TRUE.equals(group.get("accepted"))) {
-                    continue;
-                }
-                final Map<String, Object> entry = new LinkedHashMap<>();
-                entry.put("input", raw);
-                entry.put("error_stream", errorStream);
-                entry.put("severity", group.get("severity"));
-                entry.put("element", group.get("element"));
-                entry.put("count", group.get("count"));
-                entry.put("class", group.get("class"));
-                entry.put("message", firstMessage(group));
-                lookInto.add(entry);
-                if ("blocking".equals(group.get("class"))) {
-                    problems.add("Stream " + raw + "'s processing wrote " + group.get("severity") + "s that must be "
-                                 + "fixed (Error stream " + errorStream + ", " + group.get("element") + "): "
-                                 + firstMessage(group) + ". summarise_streams (kind=errors) " + raw);
-                }
+                lookInto.add(raw, group);
             }
+        }
+    }
+
+    // The elements of a pipeline in a build that run code (an XSLT, a text converter) the build didn't write, each
+    // said: its warnings come from code that isn't the build's (seen: a lookup miss from a site's shared decoration
+    // XSLT, inherited from the pipeline's template, taken for the translation's). None outside a build.
+    private Map<String, String> notTheBuilds(final DocRef pipeline) {
+        try {
+            final Optional<String> build = plan.buildOf(pipeline);
+            if (build.isEmpty()) {
+                return Map.of();
+            }
+            final Map<String, String> said = new LinkedHashMap<>();
+            pipelineOutputs.merged(pipeline.getUuid()).translationDocs(pipeline.getUuid()).forEach(code -> {
+                if (!build.equals(guard.buildOf(code.doc()))) {
+                    said.put(code.element(), "runs " + code.doc().getType() + " '"
+                                             + NullSafe.nonBlankStringElse(code.doc().getName(), code.doc().getUuid())
+                                             + "', which this build didn't write" + (code.inheritedFromTemplate()
+                            ? " (set by template '" + code.setBy() + "')"
+                            : ""));
+                }
+            });
+            return said;
+        } catch (final RuntimeException e) {
+            // A courtesy: a pipeline that can't be read says nothing of its elements.
+            return Map.of();
         }
     }
 
@@ -703,6 +795,90 @@ class WaitForProcessingTool extends AbstractBuiltInTool {
         /// @param duration How long to pause.
         /// @throws InterruptedException if the thread is interrupted while it pauses.
         void pause(Duration duration) throws InterruptedException;
+    }
+
+    // The warnings and errors to look into, one entry per element and kind of message across the inputs, with the
+    // inputs it was written for and its count in all; and those the user accepted, counted.
+    private static final class LookInto {
+
+        private final Map<String, String> notTheBuilds;
+        private final Map<String, Map<String, Object>> merged = new LinkedHashMap<>();
+        private final List<Map<String, Object>> unread = new ArrayList<>();
+        private final Map<String, Long> acceptedCounts = new LinkedHashMap<>();
+
+        private LookInto(final Map<String, String> notTheBuilds) {
+            this.notTheBuilds = notTheBuilds;
+        }
+
+        private void unread(final long raw, final long errorStream, final String reason) {
+            final Map<String, Object> entry = new LinkedHashMap<>();
+            entry.put("input", raw);
+            entry.put("error_stream", errorStream);
+            entry.put("unread", reason);
+            unread.add(entry);
+        }
+
+        @SuppressWarnings("unchecked")
+        private void add(final long raw, final Map<?, ?> group) {
+            final String message = firstMessage(group);
+            final String key = group.get("severity") + "\n" + group.get("element") + "\n"
+                               + ErrorTriage.normalise(message);
+            final long count = group.get("count") instanceof final Number number
+                    ? number.longValue()
+                    : 0;
+            if (Boolean.TRUE.equals(group.get("accepted"))) {
+                acceptedCounts.merge(key, count, Long::sum);
+                return;
+            }
+            final Map<String, Object> entry = merged.computeIfAbsent(key, k -> {
+                final Map<String, Object> made = new LinkedHashMap<>();
+                made.put("severity", group.get("severity"));
+                made.put("element", group.get("element"));
+                made.put("class", group.get("class"));
+                made.put("count", 0L);
+                made.put("inputs", new ArrayList<Long>());
+                made.put("message", message);
+                final String code = notTheBuilds.get(String.valueOf(group.get("element")));
+                if (code != null) {
+                    made.put("element_code", code);
+                }
+                return made;
+            });
+            entry.put("count", (Long) entry.get("count") + count);
+            final List<Long> inputs = (List<Long>) entry.get("inputs");
+            if (!inputs.contains(raw)) {
+                inputs.add(raw);
+            }
+        }
+
+        private List<Map<String, Object>> entries() {
+            final List<Map<String, Object>> entries = new ArrayList<>(merged.values());
+            entries.addAll(unread);
+            return entries;
+        }
+
+        // The errors that must be fixed, one problem per kind.
+        @SuppressWarnings("unchecked")
+        private List<String> blocking() {
+            return merged.values().stream()
+                    .filter(entry -> ErrorTriage.BLOCKING.equals(entry.get("class")))
+                    .map(entry -> {
+                        final List<Long> inputs = (List<Long>) entry.get("inputs");
+                        return "Processing of stream(s) " + ToolText.repr(inputs) + " wrote " + entry.get("severity")
+                               + "s that must be fixed (" + entry.get("element") + ", " + entry.get("count")
+                               + " in all): " + entry.get("message") + ". summarise_streams (kind=errors) "
+                               + inputs.getFirst();
+                    })
+                    .toList();
+        }
+
+        private int acceptedKinds() {
+            return acceptedCounts.size();
+        }
+
+        private long acceptedCount() {
+            return acceptedCounts.values().stream().mapToLong(Long::longValue).sum();
+        }
     }
 
     // What was asked for.

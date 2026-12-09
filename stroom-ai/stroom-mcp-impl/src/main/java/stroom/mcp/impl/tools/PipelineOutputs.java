@@ -47,6 +47,13 @@ class PipelineOutputs {
     }
 
     /// @param pipelineUuid A pipeline.
+    /// @return It as Stroom runs it.
+    /// @throws PipelineUnreadableException if Stroom can't load it, or the user may not read it.
+    MergedPipeline merged(final String pipelineUuid) {
+        return pipelineShapes.merged(pipelineUuid);
+    }
+
+    /// @param pipelineUuid A pipeline.
     /// @return The stream type it writes, from its stream appender (Events, Reference, Records, ...); Events when
     /// it doesn't say, or the pipeline can't be read.
     String outputStreamType(final String pipelineUuid) {

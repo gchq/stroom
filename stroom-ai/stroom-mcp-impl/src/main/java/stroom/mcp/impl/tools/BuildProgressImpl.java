@@ -26,6 +26,7 @@ import stroom.pipeline.shared.PipelineDoc;
 import jakarta.inject.Inject;
 import jakarta.inject.Provider;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
@@ -52,11 +53,16 @@ class BuildProgressImpl implements BuildProgress {
 
     @Override
     public List<AcceptedErrors.Entry> acceptedErrors(final String pipelineUuid) {
-        // The user chose to cut long values for the build: the JSON parser's Warning that it cut one.
-        return planProvider.get().buildOf(new DocRef(PipelineDoc.TYPE, pipelineUuid))
-                .flatMap(build -> LongValues.accepted(recordsProvider.get(), build))
-                .map(List::of)
-                .orElse(List.of());
+        final Optional<String> build = planProvider.get().buildOf(new DocRef(PipelineDoc.TYPE, pipelineUuid));
+        if (build.isEmpty()) {
+            return List.of();
+        }
+        final BuildRecords records = recordsProvider.get();
+        // The warnings the user accepted as expected while the build processed (wait_for_processing), then, as the
+        // user chose to cut long values for the build, the JSON parser's Warning that it cut one.
+        final List<AcceptedErrors.Entry> entries = new ArrayList<>(records.acceptedWarnings(build.get()));
+        LongValues.accepted(records, build.get()).ifPresent(entries::add);
+        return entries;
     }
 
     @Override

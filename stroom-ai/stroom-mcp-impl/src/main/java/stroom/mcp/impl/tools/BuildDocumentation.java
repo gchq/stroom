@@ -322,6 +322,21 @@ class BuildDocumentation {
         return LongValues.accepted(buildRecords, build);
     }
 
+    /// The warnings and errors the user accepted as expected while the build processed (wait_for_processing
+    /// accept_warnings): kept with the documentation's accepted errors, they hold after promotion too.
+    ///
+    /// @param build The build.
+    /// @return The entries; none when none were accepted or the record can't be read.
+    List<AcceptedErrors.Entry> warningsAccepted(final String build) {
+        try {
+            return buildRecords.acceptedWarnings(build);
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("Couldn't read build {}'s accepted warnings: {}", build,
+                    e.getMessage()));
+            return List.of();
+        }
+    }
+
     /// @param build The build.
     /// @return What the documentation is to say of the build's long values, by the user's choice; empty when none
     /// is recorded.

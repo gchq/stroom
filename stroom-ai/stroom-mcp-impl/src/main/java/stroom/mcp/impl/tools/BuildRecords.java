@@ -19,6 +19,7 @@ package stroom.mcp.impl.tools;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.documents.DocumentAccess;
+import stroom.ai.impl.tools.processing.AcceptedErrors;
 import stroom.ai.impl.tools.processing.MergedPipeline.TranslationDoc;
 import stroom.ai.impl.tools.sample.ToolJson;
 import stroom.docref.DocRef;
@@ -165,6 +166,9 @@ public class BuildRecords {
     private static final String SYSTEM = "system";
     /// The record's key for the user's choice for JSON string values longer than Stroom's JSON parser keeps.
     public static final String LONG_VALUES = "long_values";
+    /// The record's key for the warnings and errors the user accepted as expected while the build processed its
+    /// sample (wait_for_processing accept_warnings), each as [AcceptedErrors.Entry#toMap()] keeps it.
+    public static final String ACCEPTED_WARNINGS = "accepted_warnings";
     /// The record's key for the user's answer to how far the documentation's stepped sample goes past its limits
     /// ([DocumentationSampling]).
     public static final String DOCUMENTATION_SAMPLING = "documentation_sampling";
@@ -689,6 +693,48 @@ public class BuildRecords {
             }
             state.put(SYSTEM, given);
         });
+    }
+
+    /// @param build A build's name, or null.
+    /// @return The warnings and errors the user accepted as expected for the build, as [#rememberAcceptedWarnings]
+    /// kept them; none when none were (or `build` is null).
+    public List<AcceptedErrors.Entry> acceptedWarnings(final String build) {
+        if (NullSafe.isBlankString(build)) {
+            return List.of();
+        }
+        final List<AcceptedErrors.Entry> entries = new ArrayList<>();
+        if (load(build).get(ACCEPTED_WARNINGS) instanceof final List<?> kept) {
+            for (final Object item : kept) {
+                if (item instanceof final Map<?, ?> map && map.get("pattern") != null) {
+                    entries.add(new AcceptedErrors.Entry(text(map.get("element")), String.valueOf(map.get("pattern")),
+                            text(map.get("example")), text(map.get("reason")), text(map.get("accepted"))));
+                }
+            }
+        }
+        return entries;
+    }
+
+    /// Records warnings and errors the user accepted as expected for the build, so later triage of its pipelines'
+    /// output classes them benign, saying why, and the documentation records them (decided by the user,
+    /// 2026-12-09: accepted while the build processes, not only when it is documented). An entry for the same
+    /// element and kind of message replaces the one kept.
+    ///
+    /// @param build   A build's name.
+    /// @param entries The entries.
+    /// @return The record as saved.
+    public Map<String, Object> rememberAcceptedWarnings(final String build, final List<AcceptedErrors.Entry> entries) {
+        final List<AcceptedErrors.Entry> all = AcceptedErrors.merge(acceptedWarnings(build), entries);
+        final Optional<WriteGuard.BuildDoc> found = recordDoc(guardProvider.get().folderContents(build, true));
+        return save(build, found.orElse(null), state -> state.put(ACCEPTED_WARNINGS, all.stream()
+                .map(AcceptedErrors.Entry::toMap)
+                .toList()));
+    }
+
+    // A kept value as text, or null.
+    private static String text(final Object value) {
+        return value == null
+                ? null
+                : String.valueOf(value);
     }
 
     /// @param build A build's name, or null.

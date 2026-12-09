@@ -429,6 +429,25 @@ class TestWriteDocumentationTool {
     }
 
     @Test
+    void warningsTheUserAcceptedWhileTheBuildProcessedAreRecordedWithItsDocumentation() {
+        // Accepted while processing (wait_for_processing accept_warnings): they hold after promotion too.
+        world.pipeline(BUILD, "Acme", "p");
+        world.facts.stages.put("p", "other");
+        world.world.records().rememberAcceptedWarnings(BUILD, List.of(AcceptedErrors.entry("decorationFilter",
+                "Lookup - Key not found (map 'Logins', key 'system')", "service accounts have no HR record",
+                "2026-12-09", null)));
+
+        final Map<String, Object> made = world.call(tool, context, "{\"build\": \"bb\", \"pipeline_uuid\": \"p\", "
+                                                                   + "\"markdown\": \"## Purpose and data\\n\\nx\\n"
+                                                                   + "\\n## Field mapping\\n\\nHand written.\\n\"}");
+
+        final String text = world.world.body(String.valueOf(made.get("uuid")));
+        assertThat(AcceptedErrors.match(AcceptedErrors.readAccepted(text), "decorationFilter",
+                "Lookup - Key not found (map 'Logins', key 'svc-backup')")).isNotNull()
+                .extracting(AcceptedErrors.Entry::reason).isEqualTo("service accounts have no HR record");
+    }
+
+    @Test
     void anErrorAlreadyRecordedAsBenignIsNotPutToTheUserAgain() {
         // Seen in eval case 61: the agent gave the same accept_errors in a later call that only widened field
         // descriptions, and the user was asked to record the same error as benign a second time.

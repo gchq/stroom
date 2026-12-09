@@ -25,6 +25,7 @@ import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolRunContext;
 import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.UserQuestions;
+import stroom.ai.impl.tools.processing.ErrorTriage;
 import stroom.ai.impl.tools.processing.ProcessorFilterAccess;
 import stroom.ai.impl.tools.streams.FeedAccess;
 import stroom.ai.impl.tools.streams.StreamReader;
@@ -35,6 +36,7 @@ import stroom.meta.shared.Meta;
 import stroom.meta.shared.MetaRow;
 import stroom.meta.shared.Status;
 import stroom.pipeline.shared.PipelineDoc;
+import stroom.pipeline.shared.XsltDoc;
 import stroom.processor.api.ProcessorTaskService;
 import stroom.processor.shared.Processor;
 import stroom.processor.shared.ProcessorFilter;
@@ -44,6 +46,7 @@ import stroom.query.api.ExpressionTerm.Condition;
 import stroom.util.shared.ResultPage;
 import stroom.util.time.StroomDuration;
 
+import io.modelcontextprotocol.spec.McpSchema.ElicitResult;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -242,10 +245,101 @@ class TestWaitForProcessingTool {
                                                 + "\"timeout_seconds\": 60}");
 
         assertThat(result.get("gate")).isEqualTo("pass");
-        assertThat(result.get("look_into")).isEqualTo(List.of(Map.of("input", 5, "error_stream", 21,
-                "severity", "WARN", "element", "invalidCharFilterReader", "count", 1, "class", "review",
+        assertThat(result.get("look_into")).isEqualTo(List.of(Map.of("severity", "WARN",
+                "element", "invalidCharFilterReader", "class", "review", "count", 1, "inputs", List.of(5),
                 "message", removed)));
         assertThat(result.get("look_into_hint")).isEqualTo(WaitForProcessingTool.LOOK_INTO_HINT);
+        assertThat(result.get("accepted")).isEqualTo("1 kind(s) the user accepted, 1 in all, left out");
+    }
+
+    @Test
+    void aKindOfWarningIsGivenOnceForEveryStreamItWasWrittenFor() {
+        // Seen: a lookup miss of a site's decoration XSLT, about a thousand a stream, listed once for each stream; the
+        // XSLT inherited from the pipeline's template, not the build's, yet taken for the translation's.
+        world.inBuild(BUILD, PipelineDoc.TYPE, P1.getName(), P1.getUuid());
+        world.inBuild(BUILD, XsltDoc.TYPE, "Acme-Translation", "x1");
+        world.add(XsltDoc.TYPE, "Site-Decoration", world.folder("System/Shared").uuid, "x9");
+        PipelineLayers.given(world.pipelineService, P1.getUuid(), PipelineLayers.of(PipelineLayers.layer(
+                        P1.getUuid())
+                .chain("xsltFilter", "XSLTFilter", "decorationFilter", "XSLTFilter", "streamAppender",
+                        "StreamAppender")
+                .property("xsltFilter", "xslt", new DocRef(XsltDoc.TYPE, "x1", "Acme-Translation"))
+                .property("decorationFilter", "xslt", new DocRef(XsltDoc.TYPE, "x9", "Site-Decoration"))));
+        assertThat(world.records().recordPassed(P1, BuildRecords.STEPPED, null, null)).contains("recorded");
+        filters = List.of(filter(9, true));
+        filterTasks = List.of(task(TaskStatus.COMPLETE, 5L), task(TaskStatus.COMPLETE, 7L));
+        streamTasks = read -> List.of(task(TaskStatus.COMPLETE, 5L), task(TaskStatus.COMPLETE, 7L));
+        selectable(5);
+        selectable(7);
+        children.put(5L, List.of(output(20, "Events", 9), output(21, "Error", 9)));
+        children.put(7L, List.of(output(30, "Events", 9), output(31, "Error", 9)));
+        final Map<String, Object> missed = errorGroup("WARN", "decorationFilter", "review",
+                "Lookup - Key not found (map 'Logins', key 'system')", false);
+        missed.put("count", 888);
+        final Map<String, Object> other = errorGroup("WARN", "decorationFilter", "review",
+                "Lookup - Key not found (map 'Logins', key 'svc-backup')", false);
+        other.put("count", 1000);
+        Mockito.when(streamSummaries.summariseErrors(21L)).thenReturn(Map.of("groups", List.of(missed)));
+        Mockito.when(streamSummaries.summariseErrors(31L)).thenReturn(Map.of("groups", List.of(other)));
+
+        final Map<String, Object> result = call("{\"pipeline_uuid\": \"p1\", \"stream_ids\": [5, 7], "
+                                                + "\"timeout_seconds\": 60}");
+
+        assertThat(result.get("look_into")).isEqualTo(List.of(Map.of("severity", "WARN",
+                "element", "decorationFilter", "class", "review", "count", 1888, "inputs", List.of(5, 7),
+                "message", "Lookup - Key not found (map 'Logins', key 'system')",
+                "element_code", "runs XSLT 'Site-Decoration', which this build didn't write")));
+    }
+
+    @Test
+    void theUserAcceptsAKindOfWarningForTheBuildInAForm() {
+        inBuildSteppedClean();
+        endedTask();
+        children.put(5L, List.of(output(20, "Events", 9)));
+        final List<String> asked = new ArrayList<>();
+        final String accept = "{\"pipeline_uuid\": \"p1\", \"stream_ids\": [5], \"timeout_seconds\": 5, "
+                              + "\"accept_warnings\": [{\"element\": \"decorationFilter\", "
+                              + "\"example\": \"Lookup - Key not found (map 'Logins', key 'system')\", "
+                              + "\"reason\": \"service accounts have no HR record\"}]}";
+
+        final Map<String, Object> result = BuildToolCalls.json(tool().execute(BuildToolCalls.call(
+                WaitForProcessingTool.NAME, accept), agreeing(asked)).text());
+        // Recorded already: not asked again.
+        final Map<String, Object> again = BuildToolCalls.json(tool().execute(BuildToolCalls.call(
+                WaitForProcessingTool.NAME, accept), agreeing(asked)).text());
+
+        assertThat(asked).hasSize(1);
+        assertThat(asked.getFirst()).startsWith("Accept 1 kind(s) of warning or error as expected for build "
+                                                + "'acme-v1', so later reports leave them out")
+                .contains("decorationFilter: Lookup - Key not found (map 'Logins', key 'system') -- service "
+                          + "accounts have no HR record");
+        assertThat(result.get("accepted_now")).isEqualTo("1 kind(s), recorded for the build");
+        assertThat(again).doesNotContainKey("accepted_now");
+        assertThat(world.records().acceptedWarnings(BUILD)).singleElement().satisfies(entry -> {
+            assertThat(entry.element()).isEqualTo("decorationFilter");
+            assertThat(entry.pattern()).isEqualTo(ErrorTriage.normalise("Lookup - Key not found (map 'Logins', "
+                                                                        + "key 'system')"));
+            assertThat(entry.reason()).isEqualTo("service accounts have no HR record");
+        });
+    }
+
+    @Test
+    void acceptingNeedsAFormAndAPipelineInABuild() {
+        endedTask();
+        children.put(5L, List.of(output(20, "Events", 9)));
+        world.add(PipelineDoc.TYPE, P1.getName(), world.folder("System/Feeds").uuid, P1.getUuid());
+        final String accept = "{\"pipeline_uuid\": \"p1\", \"stream_ids\": [5], \"accept_warnings\": "
+                              + "[{\"example\": \"Lookup - Key not found\", \"reason\": \"expected\"}]}";
+
+        final ToolResult outside = tool().execute(BuildToolCalls.call(WaitForProcessingTool.NAME, accept),
+                agreeing(new ArrayList<>()));
+
+        assertThat(outside.text()).startsWith("Nothing accepted: accept_warnings are recorded for a pipeline in a "
+                                              + "build");
+        assertThat(tool().isReadOnly(BuildToolCalls.call(WaitForProcessingTool.NAME, accept))).isFalse();
+        assertThat(tool().isReadOnly(BuildToolCalls.call(WaitForProcessingTool.NAME,
+                "{\"pipeline_uuid\": \"p1\", \"stream_ids\": [5]}"))).isTrue();
+        assertThat(tool().confirmsItself()).isTrue();
     }
 
     @Test
@@ -260,8 +354,8 @@ class TestWaitForProcessingTool {
                                                 + "\"timeout_seconds\": 60}");
 
         assertThat(result.get("gate")).isEqualTo("fail");
-        assertThat(result.get("problems")).isEqualTo(List.of("Stream 5's processing wrote ERRORs that must be fixed "
-                                                             + "(Error stream 21, xsltFilter): Undefined variable. "
+        assertThat(result.get("problems")).isEqualTo(List.of("Processing of stream(s) [5] wrote ERRORs that must be "
+                                                             + "fixed (xsltFilter, 1 in all): Undefined variable. "
                                                              + "summarise_streams (kind=errors) 5"));
     }
 
@@ -577,6 +671,25 @@ class TestWaitForProcessingTool {
                                             + "Manage Processors permission to list them.");
     }
 
+    // A client that shows forms, its user agreeing to each; the forms' messages kept in `asked`.
+    private ToolCallContext agreeing(final List<String> asked) {
+        return contextBuilder().userQuestions(new UserQuestions() {
+            @Override
+            public boolean canAsk() {
+                return true;
+            }
+
+            @Override
+            public ElicitResult ask(final String toolName,
+                                    final String callId,
+                                    final String intro,
+                                    final Map<String, Object> form) {
+                asked.add(intro);
+                return new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("value", true));
+            }
+        }).build();
+    }
+
     private static AiWorkspaceConfig queryTimeLimit(final Duration limit) {
         final AiWorkspaceConfig limits = Mockito.mock(AiWorkspaceConfig.class);
         Mockito.when(limits.getQueryTimeLimit()).thenReturn(StroomDuration.ofMillis(limit.toMillis()));
@@ -593,13 +706,12 @@ class TestWaitForProcessingTool {
                 streamReader);
         final ProcessingStatusTool status = new ProcessingStatusTool(processorFilterAccess, world.documentAccess,
                 feedAccess, () -> taskService, pipelineFeeds);
-        final BuildPlan plan = new BuildPlan(new FakeBuildFacts(), world.guard(),
-                new Consent(() -> Mockito.mock(AiAuditLog.class)),
-                new BuildMemory());
+        final Consent consent = new Consent(() -> Mockito.mock(AiAuditLog.class));
+        final BuildPlan plan = new BuildPlan(new FakeBuildFacts(), world.guard(), consent, new BuildMemory());
         final StreamProcessing streamProcessing = new StreamProcessing(streamReader, feedAccess, () -> taskService);
         return new WaitForProcessingTool(world.documentAccess, processorFilterAccess, status, streamProcessing,
                 new PipelineOutputs(world.pipelineShapes), world.guard(), world.records(), plan,
-                streamSummaries, clock::get, duration -> pause.pause(duration));
+                streamSummaries, consent, clock::get, duration -> pause.pause(duration));
     }
 
     private ToolCallContext context() {
