@@ -28,9 +28,11 @@ import stroom.ai.shared.AiMessageType;
 import org.mockito.Mockito;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 /// A Stroom AI chat's own forms, for the tests of Stroom's tools: the real [McpElicitations] (as
 /// [ChatUserQuestions] asks through it in a chat) over a chat whose messages are kept in memory, so a tool call can
@@ -55,6 +57,31 @@ public final class ChatForms {
                 messages().stream()
                         .filter(message -> message.getId() > (int) invocation.getArgument(1))
                         .toList());
+        // The narrower reads a form's helpers make (2026-12-09: a poll, a form or an approval reads only the
+        // messages it needs), over the same messages.
+        Mockito.when(aiDao.getMessagesOfTypes(Mockito.eq(chatId), Mockito.any())).thenAnswer(invocation -> {
+            final Set<AiMessageType> types = invocation.getArgument(1);
+            return messages().stream()
+                    .filter(message -> types.contains(message.getMessageType()))
+                    .toList();
+        });
+        Mockito.when(aiDao.getMessagesById(Mockito.eq(chatId), Mockito.any())).thenAnswer(invocation -> {
+            final Collection<Integer> ids = invocation.getArgument(1);
+            return messages().stream()
+                    .filter(message -> ids.contains(message.getId()))
+                    .toList();
+        });
+        Mockito.when(aiDao.getLatestMessageId(chatId)).thenAnswer(invocation -> messages().stream()
+                .mapToInt(AiChatMessage::getId)
+                .max()
+                .orElse(0));
+        Mockito.when(aiDao.getLatestQuestionId(chatId)).thenAnswer(invocation -> latestQuestionId());
+        Mockito.when(aiDao.getLatestQuestionOnwards(chatId)).thenAnswer(invocation -> {
+            final int latest = latestQuestionId();
+            return messages().stream()
+                    .filter(message -> message.getId() >= latest)
+                    .toList();
+        });
         Mockito.when(aiDao.compareAndSetMessageText(Mockito.anyInt(), Mockito.anyString(), Mockito.anyString()))
                 .thenAnswer(invocation -> changeText(invocation.getArgument(0), invocation.getArgument(1),
                         invocation.getArgument(2)));
@@ -103,6 +130,15 @@ public final class ChatForms {
         synchronized (messages) {
             return List.copyOf(messages);
         }
+    }
+
+    // The id of the latest question (USER_MESSAGE), or 0 if there is none.
+    private int latestQuestionId() {
+        return messages().stream()
+                .filter(message -> message.getMessageType() == AiMessageType.USER_MESSAGE)
+                .mapToInt(AiChatMessage::getId)
+                .max()
+                .orElse(0);
     }
 
     private AiChatMessage store(final AiMessageType type, final String text) {
