@@ -92,6 +92,8 @@ public final class Shapes {
     // The most of a held text's keys of pairs its signature lists, the rest counted (`,+3`): a JSON object's keys are
     // listed whole, but a text of pairs may hold a long tail of keys, one or two a record.
     private static final int MAX_HELD_KEYS = 24;
+    // The most characters of a kind value, not a qualified name, a record is signed by: longer, it reads as a message.
+    private static final int SHORT_VALUE = 60;
     // A key of pairs a reading can name (HeldText#KEY).
     private static final Pattern KEY = Pattern.compile(HeldText.KEY);
     private static final List<Map.Entry<Pattern, String>> MASKS = List.of(
@@ -447,7 +449,7 @@ public final class Shapes {
             // string): read there (decided 2026-12-04, KindFields considering held names).
             for (final String kind : kinds) {
                 if (!parsed.containsKey(kind) && kindValue(parsed, kind) instanceof final String value
-                    && ToolText.len(value) <= 60) {
+                    && signsBy(value)) {
                     naming.add(kind + "=" + value);
                 }
             }
@@ -486,11 +488,19 @@ public final class Shapes {
         return signature;
     }
 
-    // A value a record is signed by, as a kind field's: a scalar of at most 60 characters.
+    // A value a record is signed by, as a kind field's: a scalar [#signsBy].
     private static boolean namingValue(final Object value) {
         return (value instanceof String || value instanceof Long || value instanceof Integer
                 || value instanceof BigInteger || value instanceof Boolean)
-               && ToolText.len(ToolText.str(value)) <= 60;
+               && signsBy(ToolText.str(value));
+    }
+
+    // A kind value short enough to sign a record by: at most SHORT_VALUE characters, or a qualified name up to
+    // KindFields' limit (KindFields#qualifiedName), as KindFields takes it for a kind (seen in external
+    // testing, 2026-12-09: a logger's Java class past 60 characters left out of the signature, two loggers writing
+    // alike messages one shape).
+    private static boolean signsBy(final String value) {
+        return ToolText.len(value) <= SHORT_VALUE || KindFields.qualifiedName(value);
     }
 
     // A value that reads as a sentence or message rather than a code or name.
@@ -533,7 +543,7 @@ public final class Shapes {
                 keys.add(pair.key());
             }
             if (ToolText.search(NAMING, pair.key()) && !ToolText.isBlank(pair.value())
-                && ToolText.len(pair.value()) <= 60) {
+                && signsBy(pair.value())) {
                 pairs.add(pair.key() + "=" + ToolText.strip(pair.value()));
             }
         }
