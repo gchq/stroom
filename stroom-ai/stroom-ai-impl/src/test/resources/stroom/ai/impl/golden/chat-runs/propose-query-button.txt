@@ -16,7 +16,8 @@ Run 1: answered: Click Create query… to save it.
       "callId" : "call-1",
       "tool" : "propose_query",
       "arguments" : "{\"name\":\"Windows users\",\"query\":\"from \\\"Windows events\\\" select User\",\"description\":\"Who logged on\"}",
-      "rationale" : "I'll offer it as a query you can create."
+      "rationale" : "I'll offer it as a query you can create.",
+      "responseId" : "response-1"
     }
 #4 TOOL_RESULT (turn 1)
     {

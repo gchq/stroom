@@ -13,7 +13,8 @@ Run 1: answered: 3 firewall errors today.
     {
       "callId" : "call-1",
       "tool" : "search",
-      "arguments" : "{\"query\":\"errors today\"}"
+      "arguments" : "{\"query\":\"errors today\"}",
+      "responseId" : "response-1"
     }
 #3 STEER_MESSAGE (turn 1)
     Only count firewall errors.

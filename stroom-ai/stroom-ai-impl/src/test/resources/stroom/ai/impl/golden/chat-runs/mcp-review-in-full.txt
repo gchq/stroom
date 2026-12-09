@@ -13,7 +13,8 @@ Run 1: answered: Here is the template to review.
     {
       "callId" : "call-1",
       "tool" : "propose_index_template",
-      "arguments" : "{\"name\":\"acme\"}"
+      "arguments" : "{\"name\":\"acme\"}",
+      "responseId" : "response-1"
     }
 #3 TOOL_RESULT (turn 1)
     {

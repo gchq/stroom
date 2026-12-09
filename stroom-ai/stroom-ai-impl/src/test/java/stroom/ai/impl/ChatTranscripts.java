@@ -39,6 +39,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.Iterator;
 import java.util.List;
@@ -49,9 +50,10 @@ import java.util.regex.Pattern;
 
 /// Writes what a chat stored, and what the model was sent, as plain text for reference files, the same every
 /// time: anything that changes from run to run (times, durations, expiry times, the sequence number in a
-/// proposed query's button id) is replaced with a fixed placeholder, JSON is laid out a field a line, and very
-/// long text is shortened to its start, its end, its length and a hash of the whole, so a change to any of it
-/// still shows.
+/// proposed query's button id) is replaced with a fixed placeholder, the random id of the model response a tool
+/// call came from with its number in the transcript (`response-1`, `response-2`...), JSON is laid out a field a
+/// line, and very long text is shortened to its start, its end, its length and a hash of the whole, so a change to
+/// any of it still shows.
 final class ChatTranscripts {
 
     /// Texts longer than this are shortened.
@@ -64,6 +66,8 @@ final class ChatTranscripts {
     private static final String TIME_PLACEHOLDER = "<time>";
     // propose_query numbers its buttons from a sequence shared by every chat on the node.
     private static final Pattern BUTTON_ID = Pattern.compile("create-query-\\d+");
+    // A tool call's response id is random (see ToolCallRecord#responseId).
+    private static final String RESPONSE_ID_FIELD = "responseId";
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     private ChatTranscripts() {
@@ -84,18 +88,20 @@ final class ChatTranscripts {
     static String storedMessages(final List<AiChatMessage> messages,
                                  final Map<Integer, AiChatMessage> firstStored) {
         final StringBuilder sb = new StringBuilder();
+        // The responses' random ids, numbered in the order they are first seen.
+        final Map<String, String> responseIds = new HashMap<>();
         for (final AiChatMessage message : messages) {
             sb.append("#").append(message.getId()).append(' ').append(message.getMessageType())
                     .append(" (turn ").append(message.getTurnId());
             if (message.getAttachmentId() != null) {
                 sb.append(", attachment ").append(message.getAttachmentId());
             }
-            sb.append(")\n").append(indent(storedText(message.getMessage()))).append("\n");
+            sb.append(")\n").append(indent(storedText(message.getMessage(), responseIds))).append("\n");
             final AiChatMessage first = firstStored.get(message.getId());
             if (first != null && (first.getMessageType() != message.getMessageType()
                                   || !Objects.equals(first.getMessage(), message.getMessage()))) {
                 sb.append("  First stored as ").append(first.getMessageType()).append(":\n")
-                        .append(indent(storedText(first.getMessage()))).append("\n");
+                        .append(indent(storedText(first.getMessage(), responseIds))).append("\n");
             }
         }
         return sb.toString();
@@ -104,6 +110,11 @@ final class ChatTranscripts {
     /// @param text A stored message's text.
     /// @return The text, normalised, laid out a field a line if it is JSON.
     static String storedText(final String text) {
+        return storedText(text, new HashMap<>());
+    }
+
+    // As storedText(String), numbering the response ids in responseIds, which it adds to.
+    private static String storedText(final String text, final Map<String, String> responseIds) {
         if (text == null) {
             return "(null)";
         }
@@ -112,7 +123,7 @@ final class ChatTranscripts {
             try {
                 final JsonNode json = MAPPER.readTree(trimmed);
                 if (json != null && json.isContainerNode()) {
-                    return MAPPER.writerWithDefaultPrettyPrinter().writeValueAsString(normalise(json));
+                    return MAPPER.writerWithDefaultPrettyPrinter().writeValueAsString(normalise(json, responseIds));
                 }
             } catch (final JsonProcessingException e) {
                 // Not JSON after all, so shown as text.
@@ -213,7 +224,7 @@ final class ChatTranscripts {
         return sb.toString();
     }
 
-    private static JsonNode normalise(final JsonNode json) {
+    private static JsonNode normalise(final JsonNode json, final Map<String, String> responseIds) {
         if (json instanceof final ObjectNode object) {
             final Iterator<Map.Entry<String, JsonNode>> fields = object.fields();
             final List<String> times = new ArrayList<>();
@@ -221,8 +232,11 @@ final class ChatTranscripts {
                 final Map.Entry<String, JsonNode> field = fields.next();
                 if (TIME_FIELDS.contains(field.getKey()) && field.getValue().isNumber()) {
                     times.add(field.getKey());
+                } else if (RESPONSE_ID_FIELD.equals(field.getKey()) && field.getValue().isTextual()) {
+                    field.setValue(TextNode.valueOf(responseIds.computeIfAbsent(field.getValue().asText(),
+                            id -> "response-" + (responseIds.size() + 1))));
                 } else {
-                    field.setValue(normalise(field.getValue()));
+                    field.setValue(normalise(field.getValue(), responseIds));
                 }
             }
             times.forEach(name -> object.put(name, TIME_PLACEHOLDER));
@@ -230,7 +244,7 @@ final class ChatTranscripts {
         }
         if (json instanceof final ArrayNode array) {
             for (int i = 0; i < array.size(); i++) {
-                array.set(i, normalise(array.get(i)));
+                array.set(i, normalise(array.get(i), responseIds));
             }
             return array;
         }

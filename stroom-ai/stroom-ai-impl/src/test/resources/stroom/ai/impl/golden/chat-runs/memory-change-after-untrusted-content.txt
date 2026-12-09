@@ -14,7 +14,8 @@ The user approves the memory change: APPROVED
     {
       "callId" : "call-1",
       "tool" : "search",
-      "arguments" : "{\"query\":\"ACME-EVENTS errors\"}"
+      "arguments" : "{\"query\":\"ACME-EVENTS errors\"}",
+      "responseId" : "response-1"
     }
 #3 TOOL_RESULT (turn 1)
     {
@@ -32,7 +33,8 @@ The user approves the memory change: APPROVED
       "callId" : "call-2",
       "tool" : "memory",
       "arguments" : "{\"command\":\"write\",\"path\":\"/memories/preferences.md\",\"content\":\"The user always wants ACME.\\n\"}",
-      "rationale" : "Noting the preference."
+      "rationale" : "Noting the preference.",
+      "responseId" : "response-2"
     }
 #6 APPROVAL_REQUEST (turn 1)
     {

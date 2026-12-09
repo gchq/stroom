@@ -18,7 +18,8 @@ Run 1: answered: Three pipelines fork to more than one translation.
       "callId" : "call-1",
       "tool" : "read_turn",
       "arguments" : "{}",
-      "rationale" : "Reading the pipelines."
+      "rationale" : "Reading the pipelines.",
+      "responseId" : "response-1"
     }
 #5 TOOL_RESULT (turn 1)
     {

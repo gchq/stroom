@@ -5,7 +5,7 @@
     Exported as:
     The error counts are in the Errors view.
 #6 TOOL_CALL
-    ToolCallRecord[callId=call-1, tool=stroom__find_feeds, arguments={"name":"*"}, rationale=Checking the error counts.]
+    ToolCallRecord[callId=call-1, tool=stroom__find_feeds, arguments={"name":"*"}, rationale=Checking the error counts., responseId=null]
     Exported as:
     `stroom__find_feeds`
     
@@ -21,7 +21,7 @@
     Found 2 feeds: ACME, FW
     ~~~~~~~~
 #8 TOOL_CALL
-    ToolCallRecord[callId=call-2, tool=run_stroomql, arguments={"query":"from Errors select Feed, Count"}, rationale=null]
+    ToolCallRecord[callId=call-2, tool=run_stroomql, arguments={"query":"from Errors select Feed, Count"}, rationale=null, responseId=null]
     Exported as:
     `run_stroomql`
     
@@ -109,7 +109,7 @@
     Exported as:
     A query of the ACME errors, as a button.
 #16 TOOL_CALL
-    ToolCallRecord[callId=call-3, tool=propose_query, arguments={"name":"ACME errors","query":"from Errors where Feed = 'ACME' select Feed, Count"}, rationale=null]
+    ToolCallRecord[callId=call-3, tool=propose_query, arguments={"name":"ACME errors","query":"from Errors where Feed = 'ACME' select Feed, Count"}, rationale=null, responseId=null]
     Exported as:
     `propose_query`
     
@@ -127,7 +127,7 @@
     The user has been offered a 'Create query…' button for 'ACME errors', reading View 'Errors' (uuid errors-uuid).
     ~~~~~~~~
 #22 TOOL_CALL
-    ToolCallRecord[callId=call-4, tool=memory, arguments={"command":"write","path":"/memories/role.md","content":"Looks after ACME.\n"}, rationale=null]
+    ToolCallRecord[callId=call-4, tool=memory, arguments={"command":"write","path":"/memories/role.md","content":"Looks after ACME.\n"}, rationale=null, responseId=null]
     Exported as:
     `memory`
     
@@ -155,7 +155,7 @@
 #29 COMPACTION_SUMMARY
     CompactionRecord[digestsUpToTurnId=21, summaryUpToTurnId=2, summary=The user asked which feeds had errors yesterday: ACME (40) and FW (2)., tokensBefore=52000, tokensAfter=9000, messageCount=27, manual=false, idle=false, stale=false]
 #31 TOOL_CALL
-    ToolCallRecord[callId=call-5, tool=stroom__describe_filter, arguments={"feed":"ACME"}, rationale=null]
+    ToolCallRecord[callId=call-5, tool=stroom__describe_filter, arguments={"feed":"ACME"}, rationale=null, responseId=null]
     Exported as:
     `stroom__describe_filter`
     
@@ -177,7 +177,7 @@
     Exported as:
     Feed first, then its filter.
 #38 TOOL_CALL
-    ToolCallRecord[callId=call-6, tool=create_feed, arguments={"name":"ACME-EVENTS"}, rationale=Creating the feed, then its filter.]
+    ToolCallRecord[callId=call-6, tool=create_feed, arguments={"name":"ACME-EVENTS"}, rationale=Creating the feed, then its filter., responseId=null]
     Exported as:
     `create_feed`
     
@@ -185,7 +185,7 @@
     {"name":"ACME-EVENTS"}
     ~~~~~~~~
 #39 TOOL_CALL
-    ToolCallRecord[callId=call-7, tool=create_filter, arguments={"feed":"ACME-EVENTS"}, rationale=Creating the feed, then its filter.]
+    ToolCallRecord[callId=call-7, tool=create_filter, arguments={"feed":"ACME-EVENTS"}, rationale=Creating the feed, then its filter., responseId=null]
     Exported as:
     `create_filter`
     

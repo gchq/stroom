@@ -18,7 +18,8 @@ Run 2: answered: The ACME feed is created.
       "callId" : "call-1",
       "tool" : "create_feed",
       "arguments" : "{\"name\":\"ACME\"}",
-      "rationale" : "Creating the feed."
+      "rationale" : "Creating the feed.",
+      "responseId" : "response-1"
     }
 #4 APPROVAL_REQUEST (turn 1)
     {

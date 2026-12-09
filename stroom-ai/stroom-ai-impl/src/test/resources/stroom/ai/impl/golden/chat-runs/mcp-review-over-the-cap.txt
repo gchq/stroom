@@ -13,7 +13,8 @@ Run 1: answered: The records are in the workspace file for you to review.
     {
       "callId" : "call-1",
       "tool" : "review_records",
-      "arguments" : "{}"
+      "arguments" : "{}",
+      "responseId" : "response-1"
     }
 #3 TOOL_RESULT (turn 1)
     {

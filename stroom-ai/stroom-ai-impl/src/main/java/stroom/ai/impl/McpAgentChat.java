@@ -75,6 +75,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
@@ -603,9 +604,12 @@ class McpAgentChat {
         final List<ToolExecutionRequest> toolRequests = aiMessage.toolExecutionRequests();
         final List<PendingCall> pending = new ArrayList<>();
         final List<ToolConsent.Verdict> askVerdicts = new ArrayList<>();
+        // Stored with each of the step's calls, so a run carrying on from them gives the step as the model made it
+        // (see TurnSteps).
+        final String responseId = UUID.randomUUID().toString();
         for (int t = 0; t < toolRequests.size(); t++) {
             checkNotStopped(run);
-            runToolCall(run, aiMessage, toolRequests.get(t), t + 1, rationale, pending, askVerdicts);
+            runToolCall(run, aiMessage, responseId, toolRequests.get(t), t + 1, rationale, pending, askVerdicts);
         }
         if (taskListReminder.afterStep(toolRequests)) {
             remindAboutTaskList(run.conversation);
@@ -618,6 +622,7 @@ class McpAgentChat {
     // Runs one of a step's tool calls, or records why it wasn't run, or adds it to those waiting for approval.
     private void runToolCall(final Run run,
                              final AiMessage aiMessage,
+                             final String responseId,
                              final ToolExecutionRequest toolRequest,
                              final int callNo,
                              final String rationale,
@@ -630,7 +635,7 @@ class McpAgentChat {
 
         final AiChatMessage callMessage = aiService.storeMessage(chatId, AiMessageType.TOOL_CALL,
                 JsonUtil.writeValueAsString(new ToolCallRecord(toolRequest.id(), toolRequest.name(),
-                        toolRequest.arguments(), aiMessage.text()), false));
+                        toolRequest.arguments(), aiMessage.text(), responseId), false));
         final boolean unattended = consentGate.isUserAway(ToolSession.chat(chatId));
         final String notRun = notRunBeforeConsent(run, toolRequest, unattended);
         if (notRun != null) {

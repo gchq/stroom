@@ -13,7 +13,8 @@ Run 1: answered: The server's confirmation form couldn't be shown, so no filter 
     {
       "callId" : "call-1",
       "tool" : "create_filter",
-      "arguments" : "{\"feed\":\"ACME\"}"
+      "arguments" : "{\"feed\":\"ACME\"}",
+      "responseId" : "response-1"
     }
 #3 WARNING (turn 1)
     MCP tool server 'stroom' sent a form that Stroom can't show, as its message is too long. This is a problem with the MCP server, not something you did. Stroom has told the server so, rather than that you declined. Ask an administrator to report it to whoever looks after the server.

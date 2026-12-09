@@ -13,7 +13,8 @@ Run 1: answered: You don't have permission to use 'Secret events', so I can't of
     {
       "callId" : "call-1",
       "tool" : "propose_query",
-      "arguments" : "{\"name\":\"Secrets\",\"query\":\"from \\\"Secret events\\\" select User\"}"
+      "arguments" : "{\"name\":\"Secrets\",\"query\":\"from \\\"Secret events\\\" select User\"}",
+      "responseId" : "response-1"
     }
 #3 TOOL_RESULT (turn 1)
     {

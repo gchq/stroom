@@ -87,7 +87,8 @@ Run 1: answered: FEED-007 and FEED-042 had errors.
       "callId" : "call-1",
       "tool" : "read_turn",
       "arguments" : "{\"turnId\":1}",
-      "rationale" : "Reading the earlier answer again."
+      "rationale" : "Reading the earlier answer again.",
+      "responseId" : "response-1"
     }
 #7 TOOL_RESULT (turn 3)
     {

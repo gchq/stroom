@@ -18,7 +18,8 @@ Run 2: answered: Searching Production for the last 3 days.
       "callId" : "call-1",
       "tool" : "ask_user",
       "arguments" : "{\"intro\":\"Before I search\",\"questions\":[{\"question\":\"Which environment?\",\"options\":[\"Production\",\"Test\"],\"recommended\":\"Production\"},{\"question\":\"How far back?\",\"options\":[\"24 hours\",\"7 days\"]}]}",
-      "rationale" : "A couple of questions first."
+      "rationale" : "A couple of questions first.",
+      "responseId" : "response-1"
     }
 #4 ELICITATION (turn 1)
     {
