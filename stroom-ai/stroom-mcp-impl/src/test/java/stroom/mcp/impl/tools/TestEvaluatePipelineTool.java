@@ -285,7 +285,7 @@ class TestEvaluatePipelineTool {
         assertThat(refused("{\"pipeline_uuid\": \"p-1\", \"max_records\": 0}"))
                 .isEqualTo("max_records must be a whole number of at least 1, not '0'");
         assertThat(refused("{\"pipeline_uuid\": \"p-1\", \"stream_ids\": [\"x\"]}"))
-                .isEqualTo("stream_ids are stream ids (numbers): 'x' is not one");
+                .isEqualTo("stream_ids are stream ids (whole numbers): 'x' is not one");
         assertThat(refused("{\"pipeline_uuid\": \"nope\"}"))
                 .startsWith("Pipeline nope can't be read: it doesn't exist");
     }

@@ -655,7 +655,7 @@ class TestWaitForProcessingTool {
                 context()).text()).startsWith("Give stream_ids");
         assertThat(tool().execute(BuildToolCalls.call(WaitForProcessingTool.NAME,
                 "{\"pipeline_uuid\": \"p1\", \"stream_ids\": [\"x\"]}"), context()).text())
-                .isEqualTo("stream_ids are stream ids (numbers): 'x' is not one");
+                .isEqualTo("stream_ids are stream ids (whole numbers): 'x' is not one");
     }
 
     @Test
