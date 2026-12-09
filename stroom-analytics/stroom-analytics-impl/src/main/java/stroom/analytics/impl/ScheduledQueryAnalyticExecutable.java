@@ -39,6 +39,7 @@ import stroom.query.api.TableSettings;
 import stroom.query.api.TimeFilter;
 import stroom.query.api.TimeRange;
 import stroom.query.common.v2.CompiledColumns;
+import stroom.query.common.v2.ConditionErrors;
 import stroom.query.common.v2.ConditionalFormattingMapper;
 import stroom.query.common.v2.DataStore;
 import stroom.query.common.v2.DateExpressionParser;
@@ -65,6 +66,7 @@ import stroom.query.language.functions.FieldIndex;
 import stroom.query.language.functions.Millis;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ref.ErrorConsumer;
+import stroom.query.language.functions.ref.LeftOut;
 import stroom.security.api.SecurityContext;
 import stroom.ui.config.shared.AnalyticUiDefaultConfig;
 import stroom.util.concurrent.UncheckedInterruptedException;
@@ -75,6 +77,7 @@ import stroom.util.logging.LogUtil;
 import stroom.util.scheduler.Trigger;
 import stroom.util.shared.ErrorMessage;
 import stroom.util.shared.NullSafe;
+import stroom.util.shared.Severity;
 
 import jakarta.inject.Inject;
 import jakarta.inject.Provider;
@@ -301,6 +304,8 @@ public class ScheduledQueryAnalyticExecutable extends AbstractScheduledQueryExec
                         };
 
                         if (RowValueFilter.matches(columns)) {
+                            // The rows that having leaves out because it was an error for them.
+                            final LeftOut leftOut = new LeftOut();
                             ItemMapper mapper;
                             mapper = SimpleMapper.create(dataStore.getColumns(), columns);
                             mapper = FilteredMapper.create(
@@ -309,7 +314,8 @@ public class ScheduledQueryAnalyticExecutable extends AbstractScheduledQueryExec
                                     expressionContext.getDateTimeSettings(),
                                     errorConsumer,
                                     expressionPredicateFactory,
-                                    mapper);
+                                    mapper,
+                                    ConditionErrors.counted(leftOut, ConditionErrors.HAVING));
 
                             mapper = ConditionalFormattingMapper.create(resultRequest.getSourceComponentId(),
                                     resultRequest.getSourceComponentName(),
@@ -328,13 +334,14 @@ public class ScheduledQueryAnalyticExecutable extends AbstractScheduledQueryExec
                                     mapper,
                                     itemConsumer,
                                     countConsumer);
+                            leftOut.report(errorConsumer);
                         }
 
                     } finally {
                         final List<ErrorMessage> errorMessages = errorConsumer.getErrorMessages();
                         if (errorMessages != null) {
                             for (final ErrorMessage errorMessage : errorMessages) {
-                                if (executionResult.status() == null) {
+                                if (executionResult.status() == null && failsTheRun(errorMessage)) {
                                     executionResult = ExecutionResult.error(errorMessage.getMessage());
                                 }
 
@@ -360,6 +367,15 @@ public class ScheduledQueryAnalyticExecutable extends AbstractScheduledQueryExec
         }
 
         return executionResult;
+    }
+
+    /// Tells whether a message of a run makes the run fail, as an error does, where a warning, as of the rows that
+    /// `having` left out as errors, is logged without failing it.
+    ///
+    /// @param errorMessage The message.
+    /// @return True if it is an error or worse, as a message with no severity is.
+    static boolean failsTheRun(final ErrorMessage errorMessage) {
+        return errorMessage.getSeverity().greaterThanOrEqual(Severity.ERROR);
     }
 
     @Override

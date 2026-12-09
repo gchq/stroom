@@ -54,10 +54,21 @@ class StDev extends AbstractManyChildFunction implements AggregateFunction {
 
     static final String NAME = "stDev";
 
+    private final ExpressionContext expressionContext;
     private DoubleListReference doubleListReference;
 
     public StDev(final String name) {
+        this(null, name);
+    }
+
+    /// Creates the function.
+    ///
+    /// @param expressionContext The context of the expression, whose counts of what the search leaves out the
+    ///                          errors this leaves out are added to, or null.
+    /// @param name              The name the function was called by.
+    public StDev(final ExpressionContext expressionContext, final String name) {
         super(name, 1, Integer.MAX_VALUE);
+        this.expressionContext = expressionContext;
     }
 
     @Override
@@ -83,7 +94,7 @@ class StDev extends AbstractManyChildFunction implements AggregateFunction {
         // mode.
         if (isAggregate()) {
             final Generator childGenerator = functions[0].createGenerator();
-            return new AggregateGen(childGenerator, doubleListReference);
+            return new AggregateGen(childGenerator, doubleListReference, ErrorsLeftOut.of(expressionContext, this));
         }
 
         return super.createGenerator();
@@ -102,10 +113,13 @@ class StDev extends AbstractManyChildFunction implements AggregateFunction {
     private static final class AggregateGen extends AbstractSingleChildGenerator {
 
         private final DoubleListReference doubleListReference;
+        private final ErrorsLeftOut errors;
 
         AggregateGen(final Generator childGenerator,
-                     final DoubleListReference doubleListReference) {
+                     final DoubleListReference doubleListReference,
+                     final ErrorsLeftOut errors) {
             super(childGenerator);
+            this.errors = errors;
             this.doubleListReference = doubleListReference;
         }
 
@@ -115,6 +129,7 @@ class StDev extends AbstractManyChildFunction implements AggregateFunction {
 
             final List<Double> list = doubleListReference.get(storedValues);
             final Val val = childGenerator.eval(storedValues, null);
+            errors.leaveOut(values, val);
             final Double d = DateArithmetic.toStatistic(val);
             if (d != null) {
                 list.add(d);

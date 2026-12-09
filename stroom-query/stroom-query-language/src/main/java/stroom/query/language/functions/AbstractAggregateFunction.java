@@ -24,11 +24,15 @@ import java.util.function.Supplier;
 
 abstract class AbstractAggregateFunction extends AbstractManyChildFunction implements AggregateFunction {
 
+    private final ExpressionContext expressionContext;
     private final Calculator calculator;
     private ValReference valReference;
 
-    AbstractAggregateFunction(final String name, final Calculator calculator) {
+    AbstractAggregateFunction(final ExpressionContext expressionContext,
+                              final String name,
+                              final Calculator calculator) {
         super(name, 1, Integer.MAX_VALUE);
+        this.expressionContext = expressionContext;
         this.calculator = calculator;
     }
 
@@ -44,7 +48,8 @@ abstract class AbstractAggregateFunction extends AbstractManyChildFunction imple
         // mode.
         if (isAggregate()) {
             final Generator childGenerator = functions[0].createGenerator();
-            return new AggregateGen(childGenerator, calculator, valReference);
+            return new AggregateGen(childGenerator, calculator, valReference,
+                    ErrorsLeftOut.of(expressionContext, this));
         }
 
         return super.createGenerator();
@@ -73,11 +78,14 @@ abstract class AbstractAggregateFunction extends AbstractManyChildFunction imple
 
         private final Calculator calculator;
         private final ValReference valReference;
+        private final ErrorsLeftOut errors;
 
         AggregateGen(final Generator childGenerator,
                      final Calculator calculator,
-                     final ValReference valReference) {
+                     final ValReference valReference,
+                     final ErrorsLeftOut errors) {
             super(childGenerator);
+            this.errors = errors;
             this.calculator = calculator;
             this.valReference = valReference;
         }
@@ -86,7 +94,7 @@ abstract class AbstractAggregateFunction extends AbstractManyChildFunction imple
         public void set(final Val[] values, final StoredValues storedValues) {
             childGenerator.set(values, storedValues);
             final Val value = childGenerator.eval(storedValues, null);
-            if (value.type().isError()) {
+            if (errors.leaveOut(values, value)) {
                 // An error in a row's value is left out, so that one bad row doesn't spoil the total. An error of
                 // the total itself, as a sum that is out of range, is kept.
                 return;

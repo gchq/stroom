@@ -28,11 +28,13 @@ import stroom.query.common.v2.CompiledColumns;
 import stroom.query.common.v2.DataSourceFieldTypes;
 import stroom.query.common.v2.ExpressionContextFactory;
 import stroom.query.common.v2.ExpressionPredicateFactory;
+import stroom.query.common.v2.LeftOutLog;
 import stroom.query.common.v2.StringFieldValue;
 import stroom.query.common.v2.ValFilter;
 import stroom.query.language.functions.ExpressionContext;
 import stroom.query.language.functions.FieldIndex;
 import stroom.query.language.functions.Val;
+import stroom.query.language.functions.ref.LeftOut;
 import stroom.search.extraction.AnalyticFieldListConsumer;
 import stroom.search.extraction.FieldListConsumerHolder;
 import stroom.search.extraction.FieldValue;
@@ -124,8 +126,12 @@ public class StreamingAnalyticProcessorTaskDecorator implements ProcessorTaskDec
     private Optional<AnalyticFieldListConsumer> createEventConsumer(final StreamingAnalytic analytic) {
         // Create field index.
         final SearchRequest searchRequest = analytic.searchRequest();
+        // A streaming rule never finishes to report what is left out as errors, so they are logged as they happen.
         final ExpressionContext expressionContext = expressionContextFactory
-                .createContext(searchRequest);
+                .createContext(searchRequest)
+                .copy()
+                .leftOut(new LeftOut(LeftOutLog::add))
+                .build();
         final TableSettings tableSettings = searchRequest.getResultRequests().getFirst().getMappings().getFirst();
         final Map<String, String> paramMap = ParamUtil.createParamMap(searchRequest.getQuery().getParams());
         // The rule's expressions are compiled with the types that its view declares, as a search of the view compiles

@@ -38,6 +38,7 @@ import stroom.query.language.functions.ValDateTime;
 import stroom.query.language.functions.ValDouble;
 import stroom.query.language.functions.ValDuration;
 import stroom.query.language.functions.ValDurationUtil;
+import stroom.query.language.functions.ValErr;
 import stroom.query.language.functions.ValLong;
 import stroom.query.language.functions.ValNull;
 import stroom.query.language.functions.ValString;
@@ -79,6 +80,8 @@ public class ExpressionPredicateFactory {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(ExpressionPredicateFactory.class);
     private static final String DELIMITER = ",";
+    private static final Val TRUE = ValBoolean.create(true);
+    private static final Val FALSE = ValBoolean.create(false);
     private static final int NANOS_PER_MILLI = 1_000_000;
     private static final Pattern IN_DELIMITERS = Pattern.compile("[,\\s]+");
     private static final Comparator<Score> SCORE_COMPARATOR = Comparator
@@ -315,9 +318,31 @@ public class ExpressionPredicateFactory {
         if (operator == null) {
             return Optional.empty();
         }
+        return createOptional(operator, valueFunctionFactories, dateTimeSettings,
+                ConditionErrors.logged(operator.toString()));
+    }
+
+    /// Makes what tests each row against an expression tree. A row is kept only if the tree is true for it, so
+    /// not if it is false, null or an error, as a `where` of SQL keeps rows. A term with a literal is worked out as
+    /// the condition that StroomQL wrote it from, by the rules of expressions, and one without keeps its own
+    /// meaning.
+    ///
+    /// @param operator               The tree, or null for none.
+    /// @param valueFunctionFactories What gives the value of each field of a row.
+    /// @param dateTimeSettings       The time zone of the query, and the time that `now()` is.
+    /// @param errors                 Is told of each row that is left out because the tree was an error for it.
+    /// @param <T>                    The type of a row.
+    /// @return What tests each row, or empty if the tree has nothing enabled in it, when every row is kept.
+    public <T> Optional<Predicate<T>> createOptional(final ExpressionOperator operator,
+                                                     final ValueFunctionFactories<T> valueFunctionFactories,
+                                                     final DateTimeSettings dateTimeSettings,
+                                                     final ConditionErrors errors) {
+        if (operator == null) {
+            return Optional.empty();
+        }
 
         return createScoringPredicate(operator, valueFunctionFactories, dateTimeSettings, wordListProvider)
-                .map(p -> (Predicate<T>) p);
+                .map(predicate -> new ReportingPredicate<>(predicate, errors));
     }
 
     @SuppressWarnings("checkstyle:linelength")
@@ -417,6 +442,17 @@ public class ExpressionPredicateFactory {
 
         if (!term.enabled()) {
             return Optional.empty();
+        }
+
+        // A term with a literal is worked out as the condition StroomQL wrote it from, by the rules of expressions.
+        final Optional<ExpressionCondition> typed;
+        try {
+            typed = TypedTerms.condition(term);
+        } catch (final IllegalArgumentException e) {
+            throw new MatchException(e.getMessage());
+        }
+        if (typed.isPresent()) {
+            return ConditionPredicate.create(typed.get(), valueFunctionFactories, dateTimeSettings);
         }
 
         // The term field is the column name, NOT the index field name
@@ -907,6 +943,19 @@ public class ExpressionPredicateFactory {
         }
     }
 
+    // A value of a condition as true, false, null or an error: anything else is an error, as a condition is a
+    // boolean.
+    private static Val truth(final Val value) {
+        if (value instanceof ValBoolean || value.type().isNull() || value.type().isError()) {
+            return value;
+        }
+        return ValErr.create("A condition must be true or false, not " + value.type());
+    }
+
+    private static boolean isTrue(final Val value) {
+        return value instanceof ValBoolean && Boolean.TRUE.equals(value.toBoolean());
+    }
+
     private static <T> ScoringPredicate<T> matchAll() {
         return ScoringPredicate.matchAll();
     }
@@ -1039,12 +1088,44 @@ public class ExpressionPredicateFactory {
 
         @Override
         public boolean test(final T values) {
-            for (final Predicate<T> valuesPredicate : subPredicates) {
-                if (!valuesPredicate.test(values)) {
-                    return false;
+            return isTrue(evaluate(values));
+        }
+
+        // Once a part is false the result is decided, but a later part that can be an error is still worked out,
+        // so that the error is reported. An error comes first, then false, then null.
+        @Override
+        public Val evaluate(final T t) {
+            Val error = null;
+            boolean anyFalse = false;
+            boolean anyNull = false;
+            for (final ScoringPredicate<T> predicate : subPredicates) {
+                if (anyFalse && !predicate.canBeNullOrError()) {
+                    continue;
+                }
+                final Val value = truth(predicate.evaluate(t));
+                if (value.type().isError()) {
+                    if (error == null) {
+                        error = value;
+                    }
+                } else if (value.type().isNull()) {
+                    anyNull = true;
+                } else if (!isTrue(value)) {
+                    anyFalse = true;
                 }
             }
-            return true;
+            if (error != null) {
+                return error;
+            } else if (anyFalse) {
+                return FALSE;
+            }
+            return anyNull
+                    ? ValNull.INSTANCE
+                    : TRUE;
+        }
+
+        @Override
+        public boolean canBeNullOrError() {
+            return subPredicates.stream().anyMatch(ScoringPredicate::canBeNullOrError);
         }
 
         @Override
@@ -1087,12 +1168,44 @@ public class ExpressionPredicateFactory {
 
         @Override
         public boolean test(final T t) {
-            for (final ScoringPredicate<T> valuesPredicate : subPredicates) {
-                if (valuesPredicate.test(t)) {
-                    return true;
+            return isTrue(evaluate(t));
+        }
+
+        // Once a part is true the result is decided, but a later part that can be an error is still worked out,
+        // so that the error is reported. An error comes first, then true, then null.
+        @Override
+        public Val evaluate(final T t) {
+            Val error = null;
+            boolean anyTrue = false;
+            boolean anyNull = false;
+            for (final ScoringPredicate<T> predicate : subPredicates) {
+                if (anyTrue && !predicate.canBeNullOrError()) {
+                    continue;
+                }
+                final Val value = truth(predicate.evaluate(t));
+                if (value.type().isError()) {
+                    if (error == null) {
+                        error = value;
+                    }
+                } else if (value.type().isNull()) {
+                    anyNull = true;
+                } else if (isTrue(value)) {
+                    anyTrue = true;
                 }
             }
-            return false;
+            if (error != null) {
+                return error;
+            } else if (anyTrue) {
+                return TRUE;
+            }
+            return anyNull
+                    ? ValNull.INSTANCE
+                    : FALSE;
+        }
+
+        @Override
+        public boolean canBeNullOrError() {
+            return subPredicates.stream().anyMatch(ScoringPredicate::canBeNullOrError);
         }
 
         @Override
@@ -1139,7 +1252,24 @@ public class ExpressionPredicateFactory {
 
         @Override
         public boolean test(final T values) {
-            return !subPredicate.test(values);
+            return isTrue(evaluate(values));
+        }
+
+        // Not of null is null, and of an error the error, so neither keeps a row.
+        @Override
+        public Val evaluate(final T t) {
+            final Val value = truth(subPredicate.evaluate(t));
+            if (!(value instanceof ValBoolean)) {
+                return value;
+            }
+            return isTrue(value)
+                    ? FALSE
+                    : TRUE;
+        }
+
+        @Override
+        public boolean canBeNullOrError() {
+            return subPredicate.canBeNullOrError();
         }
 
         @Override
@@ -1191,11 +1321,21 @@ public class ExpressionPredicateFactory {
 
         @Override
         public boolean test(final T t) {
+            return isTrue(evaluate(t));
+        }
+
+        @Override
+        public boolean canBeNullOrError() {
+            return true;
+        }
+
+        @Override
+        public Val evaluate(final T t) {
             final Val[] values = new Val[extractors.size()];
             for (int i = 0; i < values.length; i++) {
                 values[i] = extractors.get(i).apply(t);
             }
-            return evaluator.test(values);
+            return evaluator.evaluate(values);
         }
 
         @Override
@@ -1208,6 +1348,37 @@ public class ExpressionPredicateFactory {
         @Override
         public String toString() {
             return evaluator.toString();
+        }
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// The whole tree, which tells of each row that it leaves out because the tree was an error for it.
+    private static class ReportingPredicate<T> implements Predicate<T> {
+
+        private final ScoringPredicate<T> predicate;
+        private final ConditionErrors errors;
+
+        private ReportingPredicate(final ScoringPredicate<T> predicate, final ConditionErrors errors) {
+            this.predicate = predicate;
+            this.errors = errors;
+        }
+
+        @Override
+        public boolean test(final T t) {
+            final Val value = truth(predicate.evaluate(t));
+            if (value instanceof final ValErr error) {
+                errors.add(error.getMessage());
+                return false;
+            }
+            return isTrue(value);
+        }
+
+        @Override
+        public String toString() {
+            return predicate.toString();
         }
     }
 
@@ -2536,6 +2707,23 @@ public class ExpressionPredicateFactory {
         };
 
         Score score(T t);
+
+        /// Works out the predicate for a row as true, false, null or an error. Only a typed term or a condition
+        /// item can be null or an error; any other part is true or false.
+        ///
+        /// @param t The row.
+        /// @return What the predicate is for the row.
+        default Val evaluate(final T t) {
+            return ValBoolean.create(test(t));
+        }
+
+        /// Tells whether the predicate can be null or an error for a row, as only a typed term or a condition item,
+        /// or logic over one, can. One that can't needn't be worked out once the result is decided.
+        ///
+        /// @return True if it can.
+        default boolean canBeNullOrError() {
+            return false;
+        }
 
         static <T> ScoringPredicate<T> matchAll() {
             return ScoringPredicate.MATCH_ALL;

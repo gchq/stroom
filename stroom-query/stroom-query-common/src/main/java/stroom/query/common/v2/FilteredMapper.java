@@ -52,12 +52,35 @@ public class FilteredMapper implements ItemMapper {
                                     final ErrorConsumer errorConsumer,
                                     final ExpressionPredicateFactory expressionPredicateFactory,
                                     final ItemMapper parentMapper) {
+        return create(newColumns, rowFilterExpression, dateTimeSettings, errorConsumer, expressionPredicateFactory,
+                parentMapper, ConditionErrors.logged(String.valueOf(rowFilterExpression)));
+    }
+
+    /// Makes what keeps the rows of a `having`, and of the filters of the columns.
+    ///
+    /// @param newColumns                 The columns.
+    /// @param rowFilterExpression        The condition of `having`, or null for none.
+    /// @param dateTimeSettings           The time zone of the query, and the time that `now()` is.
+    /// @param errorConsumer              Is given an error that stops a row being tested.
+    /// @param expressionPredicateFactory Makes what tests a row against the condition.
+    /// @param parentMapper               What gives the rows.
+    /// @param errors                     Is told of each row that is left out because the condition was an
+    ///                                   error for it.
+    /// @return What gives the rows that are kept.
+    public static ItemMapper create(final List<Column> newColumns,
+                                    final ExpressionOperator rowFilterExpression,
+                                    final DateTimeSettings dateTimeSettings,
+                                    final ErrorConsumer errorConsumer,
+                                    final ExpressionPredicateFactory expressionPredicateFactory,
+                                    final ItemMapper parentMapper,
+                                    final ConditionErrors errors) {
         // Combine filters.
         final Optional<Predicate<Values>> optionalCombinedPredicate = createValuesPredicate(
                 newColumns,
                 rowFilterExpression,
                 dateTimeSettings,
-                expressionPredicateFactory);
+                expressionPredicateFactory,
+                errors);
 
         // If we have no predicate then return a simple row creator.
         if (optionalCombinedPredicate.isEmpty()) {
@@ -75,6 +98,25 @@ public class FilteredMapper implements ItemMapper {
                                                                     final DateTimeSettings dateTimeSettings,
                                                                     final ExpressionPredicateFactory
                                                                             expressionPredicateFactory) {
+        return createValuesPredicate(newColumns, rowFilterExpression, dateTimeSettings, expressionPredicateFactory,
+                ConditionErrors.logged(String.valueOf(rowFilterExpression)));
+    }
+
+    /// Makes what keeps the rows of a `having`, and of the filters of the columns.
+    ///
+    /// @param newColumns                 The columns.
+    /// @param rowFilterExpression        The condition of `having`, or null for none.
+    /// @param dateTimeSettings           The time zone of the query, and the time that `now()` is.
+    /// @param expressionPredicateFactory Makes what tests a row against the condition.
+    /// @param errors                     Is told of each row that is left out because the condition was an
+    ///                                   error for it.
+    /// @return What keeps a row, or empty if every row is kept.
+    public static Optional<Predicate<Values>> createValuesPredicate(final List<Column> newColumns,
+                                                                    final ExpressionOperator rowFilterExpression,
+                                                                    final DateTimeSettings dateTimeSettings,
+                                                                    final ExpressionPredicateFactory
+                                                                            expressionPredicateFactory,
+                                                                    final ConditionErrors errors) {
         // Create column value filter expression.
         final Optional<Predicate<Values>> valuesPredicate = RowValueFilter.create(
                 newColumns,
@@ -86,7 +128,8 @@ public class FilteredMapper implements ItemMapper {
         final Optional<Predicate<Values>> optionalRowFilterPredicate = expressionPredicateFactory.createOptional(
                 rowFilterExpression,
                 queryFieldIndex,
-                dateTimeSettings);
+                dateTimeSettings,
+                errors);
 
         // Combine filters.
         return valuesPredicate

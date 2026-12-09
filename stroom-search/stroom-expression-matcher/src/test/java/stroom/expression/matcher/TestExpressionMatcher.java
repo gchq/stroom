@@ -95,6 +95,133 @@ class TestExpressionMatcher {
                 .build();
     }
 
+    // A term with a literal is worked out by the rules of expressions, so = is exact, and a term without one keeps
+    // its old meaning.
+    @Test
+    void aTypedTermIsExact() {
+        final Map<String, Object> attributeMap = Map.of(TYPE.getFldName(), "Raw Events");
+
+        test(attributeMap, typedType(Condition.EQUALS, "'Raw Events'"), true);
+        test(attributeMap, typedType(Condition.EQUALS, "'raw events'"), false);
+        test(attributeMap, typedType(Condition.IN, "('a, b', 'Raw Events')"), true);
+    }
+
+    // An item without the field has no value, which is null for a typed term, so neither it nor not of it matches,
+    // where an untyped term refuses it.
+    @Test
+    void aTypedTermOfAMissingValueIsNull() {
+        final Map<String, Object> attributeMap = Map.of();
+
+        test(attributeMap, typedType(Condition.NOT_EQUALS, "'x'"), false);
+        test(attributeMap, ExpressionOperator.builder()
+                .op(Op.NOT)
+                .addTerm(typedTerm(Condition.EQUALS, "'x'"))
+                .build(), false);
+    }
+
+    // Null or true is true, and null and false is false, as in SQL.
+    @Test
+    void nullsInAndAndOr() {
+        final Map<String, Object> attributeMap = Map.of(FRUIT.getFldName(), "apple");
+        final Map<String, QueryField> fields = Map.of(TYPE.getFldName(), TYPE, FRUIT.getFldName(), FRUIT);
+        final ExpressionMatcher matcher = new ExpressionMatcher(fields, null, null, DateTimeSettings.builder().build());
+        final ExpressionTerm isNull = typedTerm(Condition.EQUALS, "'x'");
+        final ExpressionTerm isTrue = ExpressionTerm.builder()
+                .field(FRUIT.getFldName())
+                .condition(Condition.EQUALS)
+                .literal("'apple'")
+                .build();
+
+        assertThat(matcher.match(attributeMap, ExpressionOperator.builder()
+                .op(Op.OR)
+                .addTerm(isNull)
+                .addTerm(isTrue)
+                .build())).isTrue();
+        assertThat(matcher.match(attributeMap, ExpressionOperator.builder()
+                .op(Op.NOT)
+                .addOperator(ExpressionOperator.builder().op(Op.AND).addTerm(isNull).addTerm(isTrue).build())
+                .build())).isFalse();
+    }
+
+    // A value of another kind than the literal's is an error, which has nowhere to be reported, so the item doesn't
+    // match, under not too, and the error is logged.
+    @Test
+    void anErrorDoesNotMatch() {
+        final QueryField count = QueryField.createText("Count");
+        final ExpressionMatcher matcher = new ExpressionMatcher(Map.of("Count", count), null, null,
+                DateTimeSettings.builder().build());
+        final ExpressionTerm compare = ExpressionTerm.builder()
+                .field("Count")
+                .condition(Condition.EQUALS)
+                .literal("5")
+                .build();
+
+        assertThat(matcher.match(Map.of("Count", "5"), ExpressionOperator.builder().addTerm(compare).build()))
+                .isFalse();
+        assertThat(matcher.match(Map.of("Count", "5"), ExpressionOperator.builder()
+                .op(Op.NOT)
+                .addTerm(compare)
+                .build())).isFalse();
+    }
+
+    // Once an and or an or is decided, an untyped part isn't worked out, as before, so one whose attribute is
+    // missing doesn't throw; a typed part still is, so that its error is reported.
+    @Test
+    void aDecidedTreeWorksOutOnlyWhatCanBeAnError() {
+        final ExpressionMatcher matcher = new ExpressionMatcher(Map.of(
+                "Feed", QueryField.createText("Feed"),
+                "Component", QueryField.createText("Component"),
+                "Count", QueryField.createText("Count")), null, null, DateTimeSettings.builder().build());
+        final ExpressionTerm feedIsA = ExpressionTerm.builder()
+                .field("Feed")
+                .condition(Condition.EQUALS)
+                .value("A")
+                .build();
+        final ExpressionTerm feedIsX = ExpressionTerm.builder()
+                .field("Feed")
+                .condition(Condition.EQUALS)
+                .value("X")
+                .build();
+        final ExpressionTerm componentIsB = ExpressionTerm.builder()
+                .field("Component")
+                .condition(Condition.EQUALS)
+                .value("B")
+                .build();
+        final ExpressionTerm countIsFive = ExpressionTerm.builder()
+                .field("Count")
+                .condition(Condition.EQUALS)
+                .literal("5")
+                .build();
+        final Map<String, Object> noComponent = Map.of("Feed", "A", "Count", "5");
+
+        assertThat(matcher.match(noComponent, ExpressionOperator.builder()
+                .op(Op.OR)
+                .addTerm(feedIsA)
+                .addTerm(componentIsB)
+                .build())).isTrue();
+        assertThat(matcher.match(noComponent, ExpressionOperator.builder()
+                .addTerm(feedIsX)
+                .addTerm(componentIsB)
+                .build())).isFalse();
+        assertThat(matcher.match(noComponent, ExpressionOperator.builder()
+                .op(Op.OR)
+                .addTerm(feedIsA)
+                .addTerm(countIsFive)
+                .build())).isFalse();
+    }
+
+    private static ExpressionTerm typedTerm(final Condition condition, final String literal) {
+        return ExpressionTerm.builder()
+                .field(TYPE.getFldName())
+                .condition(condition)
+                .literal(literal)
+                .build();
+    }
+
+    private static ExpressionOperator typedType(final Condition condition, final String literal) {
+        return ExpressionOperator.builder().addTerm(typedTerm(condition, literal)).build();
+    }
+
     @Test
     void testSimpleMatch_match() {
         test(createAttributeMap(), createExpression(Op.AND, "TEST_FEED"), true);

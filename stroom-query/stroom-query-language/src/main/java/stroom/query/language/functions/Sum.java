@@ -52,11 +52,11 @@ class Sum extends AbstractAggregateFunction {
     private final Calc calc;
 
     public Sum(final ExpressionContext expressionContext, final String name) {
-        this(name, new Calc(expressionContext));
+        this(expressionContext, name, new Calc(expressionContext));
     }
 
-    private Sum(final String name, final Calc calc) {
-        super(name, calc);
+    private Sum(final ExpressionContext expressionContext, final String name, final Calc calc) {
+        super(expressionContext, name, calc);
         this.calc = calc;
     }
 

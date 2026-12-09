@@ -51,6 +51,7 @@ class Average extends AbstractManyChildFunction implements AggregateFunction {
 
     static final String NAME = "average";
     static final String ALIAS = "mean";
+    private final ExpressionContext expressionContext;
     private final Add.Calc calculator;
 
     private ValReference valReference;
@@ -59,6 +60,7 @@ class Average extends AbstractManyChildFunction implements AggregateFunction {
 
     public Average(final ExpressionContext expressionContext, final String name) {
         super(name, 1, Integer.MAX_VALUE);
+        this.expressionContext = expressionContext;
         calculator = Add.Calc.createForSum(expressionContext);
     }
 
@@ -85,7 +87,8 @@ class Average extends AbstractManyChildFunction implements AggregateFunction {
         // mode.
         if (isAggregate()) {
             final Generator childGenerator = functions[0].createGenerator();
-            return new AverageGen(childGenerator, calculator, valReference, countReference, decimalCountReference);
+            return new AverageGen(childGenerator, calculator, valReference, countReference, decimalCountReference,
+                    ErrorsLeftOut.of(expressionContext, this));
         }
 
         return super.createGenerator();
@@ -108,13 +111,16 @@ class Average extends AbstractManyChildFunction implements AggregateFunction {
         private final ValReference valReference;
         private final CountReference countReference;
         private final CountReference decimalCountReference;
+        private final ErrorsLeftOut errors;
 
         AverageGen(final Generator childGenerator,
                    final Calculator calculator,
                    final ValReference valReference,
                    final CountReference countReference,
-                   final CountReference decimalCountReference) {
+                   final CountReference decimalCountReference,
+                   final ErrorsLeftOut errors) {
             super(childGenerator);
+            this.errors = errors;
             this.calculator = calculator;
             this.valReference = valReference;
             this.countReference = countReference;
@@ -128,7 +134,7 @@ class Average extends AbstractManyChildFunction implements AggregateFunction {
             childGenerator.set(values, storedValues);
             final Val current = valReference.get(storedValues);
             final Val value = childGenerator.eval(storedValues, null);
-            if (value.type().isError()) {
+            if (errors.leaveOut(values, value)) {
                 // An error in a row's value is left out, so that one bad row doesn't spoil the average.
                 return;
             }

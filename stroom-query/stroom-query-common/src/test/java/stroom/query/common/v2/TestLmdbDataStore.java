@@ -24,6 +24,7 @@ import stroom.lmdb2.LmdbEnv;
 import stroom.lmdb2.LmdbEnvDir;
 import stroom.lmdb2.LmdbEnvDirFactory;
 import stroom.query.api.Column;
+import stroom.query.api.DateTimeSettings;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionTerm;
 import stroom.query.api.ExpressionTerm.Condition;
@@ -46,6 +47,7 @@ import stroom.query.language.functions.ValDateTime;
 import stroom.query.language.functions.ValLong;
 import stroom.query.language.functions.ValNull;
 import stroom.query.language.functions.ValString;
+import stroom.query.language.functions.ref.LeftOut;
 import stroom.util.io.ByteSize;
 import stroom.util.io.PathCreator;
 import stroom.util.io.SimplePathCreator;
@@ -53,6 +55,7 @@ import stroom.util.io.TempDirProvider;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.SimpleMetrics;
+import stroom.util.shared.Severity;
 
 import com.esotericsoftware.kryo.io.Input;
 import com.esotericsoftware.kryo.io.Output;
@@ -510,6 +513,89 @@ class TestLmdbDataStore extends AbstractDataStoreTest {
 
     // A table of events per user per window, as `window EventTime by <size> advance <advance>` with
     // `group by UserId` and `select UserId, windowStart(), windowEnd(), count()` is parsed into.
+    // A filter that is an error for a row keeps no row, and the row is counted for the search to report once, when
+    // the node's coprocessors complete.
+    @Test
+    void aFilterThatIsAnErrorForARowIsCounted() {
+        final LeftOut leftOut = new LeftOut();
+        expressionContext = ExpressionContext.builder()
+                .maxStringLength(100)
+                .dateTimeSettings(DateTimeSettings.builder().build())
+                .leftOut(leftOut)
+                .build();
+        final TableSettings tableSettings = countTable()
+                .valueFilter(countIsFive())
+                .build();
+        final DataStore dataStore = create(tableSettings);
+
+        dataStore.accept(Val.of(ValString.create("five")));
+        dataStore.accept(Val.of(ValLong.create(5)));
+        dataStore.accept(Val.of(ValLong.create(6)));
+
+        assertThat(countRows(dataStore, tableSettings).getRows()).hasSize(1);
+        assertThat(leftOut.drain()).singleElement().asString()
+                .startsWith("Rows left out as the filter condition was an error: 1, the first: ");
+    }
+
+    // A having that is an error for a row keeps no row, and the rows are reported with the result.
+    @Test
+    void aHavingThatIsAnErrorForARowIsReportedWithTheResult() {
+        final TableSettings tableSettings = countTable()
+                .aggregateFilter(countIsFive())
+                .build();
+        final DataStore dataStore = create(tableSettings);
+
+        dataStore.accept(Val.of(ValString.create("five")));
+        dataStore.accept(Val.of(ValString.create("six")));
+        dataStore.accept(Val.of(ValLong.create(5)));
+
+        final TableResult result = countRows(dataStore, tableSettings);
+
+        assertThat(result.getRows()).hasSize(1);
+        assertThat(result.getErrorMessages()).singleElement().satisfies(message -> {
+            assertThat(message.getSeverity()).isEqualTo(Severity.WARNING);
+            assertThat(message.getMessage())
+                    .startsWith("Rows read for this page and left out as the having condition was an error: 2, " +
+                                "the first: ");
+        });
+    }
+
+    // A table of one column of counts, with no grouping, so that each row is kept.
+    private static TableSettings.Builder countTable() {
+        return TableSettings.builder()
+                .addColumns(Column.builder()
+                        .id("Count")
+                        .name("Count")
+                        .expression(ParamUtil.create("Count"))
+                        .build());
+    }
+
+    // Count = 5, as StroomQL writes it, with a literal, so that text is an error.
+    private static ExpressionOperator countIsFive() {
+        return ExpressionOperator.builder()
+                .addTerm(ExpressionTerm.builder()
+                        .field("Count")
+                        .condition(Condition.EQUALS)
+                        .literal("5")
+                        .build())
+                .build();
+    }
+
+    private static TableResult countRows(final DataStore dataStore, final TableSettings tableSettings) {
+        try {
+            dataStore.getCompletionState().signalComplete();
+            dataStore.getCompletionState().awaitCompletion();
+        } catch (final InterruptedException e) {
+            throw new RuntimeException(e.getMessage(), e);
+        }
+        final ResultRequest resultRequest = ResultRequest.builder()
+                .componentId("componentX")
+                .addMappings(tableSettings)
+                .requestedRange(new OffsetRange(0, 100))
+                .build();
+        return (TableResult) new TableResultCreator().create(dataStore, resultRequest);
+    }
+
     private TableSettings windowTable(final String size, final String advance) {
         final HoppingWindow window = new HoppingWindow("EventTime", size, advance, null, "Z");
         final String windows = "'window:" + size + "|" + (advance == null

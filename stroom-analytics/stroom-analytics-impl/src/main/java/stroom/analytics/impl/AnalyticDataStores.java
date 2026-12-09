@@ -53,12 +53,14 @@ import stroom.query.common.v2.ErrorConsumerImpl;
 import stroom.query.common.v2.ExpressionContextFactory;
 import stroom.query.common.v2.ExpressionPredicateFactory;
 import stroom.query.common.v2.HasResultStoreInfo;
+import stroom.query.common.v2.LeftOutLog;
 import stroom.query.common.v2.LmdbDataStore;
 import stroom.query.common.v2.TableResultCreator;
 import stroom.query.common.v2.format.FormatterFactory;
 import stroom.query.language.functions.ExpressionContext;
 import stroom.query.language.functions.FieldIndex;
 import stroom.query.language.functions.ref.ErrorConsumer;
+import stroom.query.language.functions.ref.LeftOut;
 import stroom.security.api.SecurityContext;
 import stroom.security.shared.DocumentPermission;
 import stroom.util.concurrent.StripedLock;
@@ -430,8 +432,13 @@ public class AnalyticDataStores implements HasResultStoreInfo {
         final String componentId = getComponentId(searchRequest);
         final TableSettings tableSettings = getTableSettings(searchRequest);
         final DataStoreSettings dataStoreSettings = DataStoreSettings.createAnalyticStoreSettings();
+        // The store is fed for as long as the rule runs, so never finishes to report what its filter and aggregates
+        // leave out as errors: they are logged as they happen.
         final ExpressionContext expressionContext = expressionContextFactory
-                .createContext(searchRequest);
+                .createContext(searchRequest)
+                .copy()
+                .leftOut(new LeftOut(LeftOutLog::add))
+                .build();
         return createAnalyticLmdbDataStore(
                 searchRequest.getKey(),
                 componentId,

@@ -108,11 +108,19 @@ public final class ConditionEvaluator {
     /// @param values The value of each field of [#getFields], in that order.
     /// @return True only if the condition is true.
     public boolean test(final Val[] values) {
+        final Val result = evaluate(values);
+        return result instanceof ValBoolean && Boolean.TRUE.equals(result.toBoolean());
+    }
+
+    /// Works out the condition for a row, as true, false, null or an error.
+    ///
+    /// @param values The value of each field of [#getFields], in that order.
+    /// @return What the condition is for the row.
+    public Val evaluate(final Val[] values) {
         final Generator generator = expression.createGenerator();
         final StoredValues storedValues = valueReferenceIndex.createStoredValues();
         generator.set(values, storedValues);
-        final Val result = generator.eval(storedValues, null);
-        return result instanceof ValBoolean && Boolean.TRUE.equals(result.toBoolean());
+        return generator.eval(storedValues, null);
     }
 
     @Override

@@ -47,6 +47,7 @@ import stroom.query.language.functions.ref.DataReader;
 import stroom.query.language.functions.ref.DataWriter;
 import stroom.query.language.functions.ref.ErrorConsumer;
 import stroom.query.language.functions.ref.KryoDataReader;
+import stroom.query.language.functions.ref.LeftOut;
 import stroom.query.language.functions.ref.StoredValues;
 import stroom.query.language.functions.ref.ValueReferenceIndex;
 import stroom.util.concurrent.CompleteException;
@@ -271,7 +272,10 @@ public class LmdbDataStore implements DataStore {
                 compiledColumns,
                 dateTimeSettings,
                 expressionPredicateFactory,
-                paramMap, wordListProvider);
+                paramMap, wordListProvider,
+                ConditionErrors.counted(expressionContext == null
+                        ? new LeftOut()
+                        : expressionContext.getLeftOut(), ConditionErrors.FILTER));
 
         // Filter puts to the store if we need to. This filter has the effect of preventing addition of items if we have
         // reached the max result size if specified and aren't grouping or sorting.

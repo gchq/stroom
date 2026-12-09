@@ -46,10 +46,32 @@ public class ValFilter {
                                           final ExpressionPredicateFactory expressionPredicateFactory,
                                           final Map<String, String> paramMap,
                                           final WordListProvider wordListProvider) {
+        return create(rowExpression, compiledColumns, dateTimeSettings, expressionPredicateFactory, paramMap,
+                wordListProvider, ConditionErrors.logged(String.valueOf(rowExpression)));
+    }
+
+    /// Makes what keeps the rows of a `filter`, from the values of the columns that it uses.
+    ///
+    /// @param rowExpression              The condition, or null for none.
+    /// @param compiledColumns            The columns.
+    /// @param dateTimeSettings           The time zone of the query, and the time that `now()` is.
+    /// @param expressionPredicateFactory Makes what tests a row against the condition.
+    /// @param paramMap                   The parameters of the query, by name.
+    /// @param wordListProvider           Gives the words of a dictionary.
+    /// @param errors                     Is told of each row that is left out because the condition was an
+    ///                                   error for it.
+    /// @return What keeps a row.
+    public static Predicate<Val[]> create(final ExpressionOperator rowExpression,
+                                          final CompiledColumns compiledColumns,
+                                          final DateTimeSettings dateTimeSettings,
+                                          final ExpressionPredicateFactory expressionPredicateFactory,
+                                          final Map<String, String> paramMap,
+                                          final WordListProvider wordListProvider,
+                                          final ConditionErrors errors) {
         final ValueFunctionFactories<Values> queryFieldIndex = RowUtil
                 .createColumnNameValExtractor(compiledColumns.getColumns());
         final Optional<Predicate<Values>> optionalRowExpressionMatcher =
-                expressionPredicateFactory.createOptional(rowExpression, queryFieldIndex, dateTimeSettings);
+                expressionPredicateFactory.createOptional(rowExpression, queryFieldIndex, dateTimeSettings, errors);
 
         final Set<String> fieldsUsed = new HashSet<>(ExpressionUtil.fields(rowExpression));
         final List<UsedColumn> usedColumns = new ArrayList<>();

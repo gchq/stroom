@@ -23,20 +23,24 @@ import stroom.query.api.DateTimeSettings;
 import stroom.query.api.ExpressionCondition;
 import stroom.query.api.ExpressionItem;
 import stroom.query.api.ExpressionOperator;
+import stroom.query.api.ExpressionOperator.Op;
 import stroom.query.api.ExpressionTerm;
 import stroom.query.api.ExpressionTerm.Condition;
 import stroom.query.api.datasource.FieldType;
 import stroom.query.api.datasource.QueryField;
+import stroom.query.common.v2.ConditionErrors;
 import stroom.query.common.v2.ConditionEvaluator;
 import stroom.query.common.v2.DateExpressionParser;
 import stroom.query.common.v2.TypedFieldKeys;
 import stroom.query.common.v2.TypedFieldKeys.TermKeys;
+import stroom.query.common.v2.TypedTerms;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValBoolean;
 import stroom.query.language.functions.ValDateTime;
 import stroom.query.language.functions.ValDecimal;
 import stroom.query.language.functions.ValDouble;
 import stroom.query.language.functions.ValDuration;
+import stroom.query.language.functions.ValErr;
 import stroom.query.language.functions.ValFloat;
 import stroom.query.language.functions.ValInteger;
 import stroom.query.language.functions.ValLong;
@@ -61,11 +65,15 @@ import java.util.regex.Pattern;
 public class ExpressionMatcher {
 
     private static final String DELIMITER = ",";
+    private static final Val TRUE = ValBoolean.create(true);
+    private static final Val FALSE = ValBoolean.create(false);
     // How long the datetime of a date term, or a condition item, is kept, so that `now()` in it is never more than
     // this old, if the matcher follows the clock.
     private static final long TERM_DATE_LIFE_MS = 1000;
     // The most date terms kept, so that the datetimes of terms that are no longer matched are let go.
     private static final int MAX_TERM_DATES = 1000;
+    // The most typed terms whose conditions are kept, past which they are written again.
+    private static final int MAX_TYPED_TERMS = 1000;
 
     private final Map<String, QueryField> fieldMap;
     private final WordListProvider wordListProvider;
@@ -77,6 +85,8 @@ public class ExpressionMatcher {
     private final DateTimeSettings dateTimeSettings;
     // The datetimes of date terms, such as `now() - 30d`, so that one is not worked out again for every row.
     private final Map<String, TermDate> termDates = new ConcurrentHashMap<>();
+    // The condition of each typed term, written once.
+    private final Map<ExpressionTerm, ExpressionCondition> typedConditions = new ConcurrentHashMap<>();
     // Each condition item, read once, by its text, and again each second if the matcher follows the clock.
     private final Map<String, Evaluator> conditionEvaluators = new ConcurrentHashMap<>();
 
@@ -98,24 +108,43 @@ public class ExpressionMatcher {
                 () -> DateTimeSettings.builder().build().withoutReferenceTime());
     }
 
+    /// Tells whether the attributes of an item, as of a stream, match an expression. They match only if the
+    /// expression is true for them, so not if it is false, null or an error. An error has nowhere to be reported,
+    /// so the first of each expression is logged as a warning, and then a count once every ten minutes.
+    ///
+    /// @param attributeMap The attributes, by the names of their fields.
+    /// @param item         The expression, or null for none, which every item matches.
+    /// @return True if they match.
     public boolean match(final Map<String, Object> attributeMap, final ExpressionItem item) {
         // If the initial item is null or not enabled then don't match.
         if (item == null || !item.enabled()) {
             return true;
         }
-        return matchItem(attributeMap, item);
+        final Val value = matchItem(attributeMap, item);
+        if (value instanceof final ValErr error) {
+            ConditionErrors.logged(item.toString()).add(error.getMessage());
+            return false;
+        }
+        return isTrue(value);
     }
 
-    private boolean matchItem(final Map<String, Object> attributeMap, final ExpressionItem item) {
+    // Works out an item as true, false, null or an error. Only a typed term or a condition item can be null or an
+    // error; any other term is true or false.
+    private Val matchItem(final Map<String, Object> attributeMap, final ExpressionItem item) {
         if (!item.enabled()) {
             // If the child item is not enabled then return and keep trying to match with other parts of the expression.
-            return true;
+            return TRUE;
         }
 
         if (item instanceof ExpressionOperator) {
             return matchOperator(attributeMap, (ExpressionOperator) item);
-        } else if (item instanceof ExpressionTerm) {
-            return matchTerm(attributeMap, (ExpressionTerm) item);
+        } else if (item instanceof final ExpressionTerm term) {
+            // A term with a literal is worked out as the condition StroomQL wrote it from, by the rules of
+            // expressions, and one without keeps its own meaning.
+            if (TypedTerms.isTyped(term)) {
+                return matchCondition(attributeMap, typedCondition(term));
+            }
+            return ValBoolean.create(matchTerm(attributeMap, term));
         } else if (item instanceof final ExpressionCondition condition) {
             return matchCondition(attributeMap, condition);
         } else {
@@ -123,37 +152,96 @@ public class ExpressionMatcher {
         }
     }
 
-    private boolean matchOperator(final Map<String, Object> attributeMap,
-                                  final ExpressionOperator operator) {
+    // Every part of and and or is worked out, so that an error is reported even where another part decides the
+    // result. An error comes first, then what decides the result, then null.
+    private Val matchOperator(final Map<String, Object> attributeMap,
+                              final ExpressionOperator operator) {
         if (!operator.hasEnabledChildren()) {
-            return true;
-        } else {
-            final List<ExpressionItem> enabledChildren = operator.getEnabledChildren();
-            return switch (operator.op()) {
-                case AND -> {
-                    for (final ExpressionItem child : enabledChildren) {
-                        if (!matchItem(attributeMap, child)) {
-                            yield false;
-                        }
-                    }
-                    yield true;
+            return TRUE;
+        }
+        final List<ExpressionItem> enabledChildren = operator.getEnabledChildren();
+        if (Op.NOT.equals(operator.op())) {
+            if (enabledChildren.size() != 1) {
+                return FALSE;
+            }
+            final Val value = truth(matchItem(attributeMap, enabledChildren.getFirst()));
+            if (!(value instanceof ValBoolean)) {
+                return value;
+            }
+            return isTrue(value)
+                    ? FALSE
+                    : TRUE;
+        }
+        // And is decided by a false part, and or by a true one. Once it is decided, only a later part that can be an
+        // error is worked out, so that the error is reported, and the rest aren't, as before.
+        final boolean decider = Op.OR.equals(operator.op());
+        Val error = null;
+        boolean decided = false;
+        boolean anyNull = false;
+        for (final ExpressionItem child : enabledChildren) {
+            if (decided && !canBeNullOrError(child)) {
+                continue;
+            }
+            final Val value = truth(matchItem(attributeMap, child));
+            if (value.type().isError()) {
+                if (error == null) {
+                    error = value;
                 }
-                case OR -> {
-                    for (final ExpressionItem child : enabledChildren) {
-                        if (matchItem(attributeMap, child)) {
-                            yield true;
-                        }
-                    }
-                    yield false;
-                }
-                case NOT -> enabledChildren.size() == 1
-                            && !matchItem(attributeMap, enabledChildren.get(0));
-            };
+            } else if (value.type().isNull()) {
+                anyNull = true;
+            } else if (isTrue(value) == decider) {
+                decided = true;
+            }
+        }
+        if (error != null) {
+            return error;
+        } else if (decided) {
+            return ValBoolean.create(decider);
+        }
+        return anyNull
+                ? ValNull.INSTANCE
+                : ValBoolean.create(!decider);
+    }
+
+    // The condition that a typed term is worked out as, which is written once for each term.
+    private ExpressionCondition typedCondition(final ExpressionTerm term) {
+        if (typedConditions.size() >= MAX_TYPED_TERMS) {
+            typedConditions.clear();
+        }
+        try {
+            return typedConditions.computeIfAbsent(term, k -> TypedTerms.condition(k).orElseThrow());
+        } catch (final IllegalArgumentException e) {
+            throw new MatchException(e.getMessage());
         }
     }
 
+    // Whether an item can be null or an error, as only a typed term or a condition item, or logic over one, can.
+    private static boolean canBeNullOrError(final ExpressionItem item) {
+        if (item instanceof final ExpressionTerm term) {
+            return TypedTerms.isTyped(term);
+        } else if (item instanceof final ExpressionOperator operator) {
+            return operator.getEnabledChildren()
+                    .stream()
+                    .anyMatch(ExpressionMatcher::canBeNullOrError);
+        }
+        return item instanceof ExpressionCondition;
+    }
+
+    // A value of a condition as true, false, null or an error: anything else is an error, as a condition is a
+    // boolean.
+    private static Val truth(final Val value) {
+        if (value instanceof ValBoolean || value.type().isNull() || value.type().isError()) {
+            return value;
+        }
+        return ValErr.create("A condition must be true or false, not " + value.type());
+    }
+
+    private static boolean isTrue(final Val value) {
+        return value instanceof ValBoolean && Boolean.TRUE.equals(value.toBoolean());
+    }
+
     // Works out a condition from the values of the fields that it uses.
-    private boolean matchCondition(final Map<String, Object> attributeMap, final ExpressionCondition condition) {
+    private Val matchCondition(final Map<String, Object> attributeMap, final ExpressionCondition condition) {
         // The evaluators are kept by their text, which a map of them can't have as null.
         if (condition.getExpression() == null) {
             throw new MatchException("A condition has nothing written in it");
@@ -180,7 +268,7 @@ public class ExpressionMatcher {
             }
             values[i] = toVal(field, attributeMap.get(fieldName));
         }
-        return evaluator.test(values);
+        return evaluator.evaluate(values);
     }
 
     // The value of an attribute as the expressions of StroomQL have it, by the type of its field.

@@ -18,6 +18,7 @@ package stroom.query.language.functions;
 
 import stroom.query.api.DateTimeSettings;
 import stroom.query.api.HoppingWindow;
+import stroom.query.language.functions.ref.LeftOut;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
 
@@ -34,6 +35,7 @@ public class ExpressionContext {
     private final AiProvider aiProvider;
     private final HoppingWindow window;
     private final int maxCountDistinctValues;
+    private final LeftOut leftOut;
 
     public ExpressionContext() {
         this.maxStringLength = 100;
@@ -42,6 +44,7 @@ public class ExpressionContext {
         this.aiProvider = (modelNameOrUuid, systemPrompt, message) -> ValNull.INSTANCE;
         this.window = null;
         this.maxCountDistinctValues = DEFAULT_MAX_COUNT_DISTINCT_VALUES;
+        this.leftOut = new LeftOut();
     }
 
     @JsonCreator
@@ -54,7 +57,8 @@ public class ExpressionContext {
                 stateProvider,
                 aiProvider,
                 null,
-                DEFAULT_MAX_COUNT_DISTINCT_VALUES);
+                DEFAULT_MAX_COUNT_DISTINCT_VALUES,
+                null);
     }
 
     private ExpressionContext(final Integer maxStringLength,
@@ -62,13 +66,17 @@ public class ExpressionContext {
                               final StateProvider stateProvider,
                               final AiProvider aiProvider,
                               final HoppingWindow window,
-                              final int maxCountDistinctValues) {
+                              final int maxCountDistinctValues,
+                              final LeftOut leftOut) {
         this.maxStringLength = Objects.requireNonNullElse(maxStringLength, 0);
         this.dateTimeSettings = dateTimeSettings;
         this.stateProvider = stateProvider;
         this.aiProvider = aiProvider;
         this.window = window;
         this.maxCountDistinctValues = maxCountDistinctValues;
+        this.leftOut = leftOut == null
+                ? new LeftOut()
+                : leftOut;
     }
 
     public int getMaxStringLength() {
@@ -101,6 +109,14 @@ public class ExpressionContext {
     /// @return The most unique values.
     public int getMaxCountDistinctValues() {
         return maxCountDistinctValues;
+    }
+
+    /// Gets what counts the rows and values that the search leaves out because they were an error, which the
+    /// search reports when it finishes. It isn't part of what makes two contexts equal.
+    ///
+    /// @return The counts.
+    public LeftOut getLeftOut() {
+        return leftOut;
     }
 
     @Override
@@ -153,6 +169,7 @@ public class ExpressionContext {
         private AiProvider aiProvider;
         private HoppingWindow window;
         private int maxCountDistinctValues = DEFAULT_MAX_COUNT_DISTINCT_VALUES;
+        private LeftOut leftOut;
 
         private Builder() {
         }
@@ -164,6 +181,7 @@ public class ExpressionContext {
             this.aiProvider = expressionContext.aiProvider;
             this.window = expressionContext.window;
             this.maxCountDistinctValues = expressionContext.maxCountDistinctValues;
+            this.leftOut = expressionContext.leftOut;
         }
 
         public Builder maxStringLength(final int maxStringLength) {
@@ -204,6 +222,15 @@ public class ExpressionContext {
             return this;
         }
 
+        /// Sets what counts the rows and values that the search leaves out because they were an error.
+        ///
+        /// @param leftOut The counts, or `null` for new ones.
+        /// @return This builder.
+        public Builder leftOut(final LeftOut leftOut) {
+            this.leftOut = leftOut;
+            return this;
+        }
+
         public ExpressionContext build() {
             return new ExpressionContext(
                     maxStringLength,
@@ -211,7 +238,8 @@ public class ExpressionContext {
                     stateProvider,
                     aiProvider,
                     window,
-                    maxCountDistinctValues);
+                    maxCountDistinctValues,
+                    leftOut);
         }
     }
 }

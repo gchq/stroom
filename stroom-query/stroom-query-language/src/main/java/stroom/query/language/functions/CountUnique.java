@@ -49,9 +49,20 @@ class CountUnique extends AbstractFunction implements AggregateFunction {
     private Generator gen;
     private Function function;
     private ValListReference valListReference;
+    private final ExpressionContext expressionContext;
 
     public CountUnique(final String name) {
+        this(null, name);
+    }
+
+    /// Creates the function.
+    ///
+    /// @param expressionContext The context of the expression, whose counts of what the search leaves out the
+    ///                          errors this leaves out are added to, or null.
+    /// @param name              The name the function was called by.
+    public CountUnique(final ExpressionContext expressionContext, final String name) {
         super(name, 1, 1);
+        this.expressionContext = expressionContext;
     }
 
     @Override
@@ -88,7 +99,7 @@ class CountUnique extends AbstractFunction implements AggregateFunction {
         }
 
         final Generator childGenerator = function.createGenerator();
-        return new Gen(childGenerator, valListReference);
+        return new Gen(childGenerator, valListReference, ErrorsLeftOut.of(expressionContext, this));
     }
 
     @Override
@@ -112,10 +123,13 @@ class CountUnique extends AbstractFunction implements AggregateFunction {
     private static final class Gen extends AbstractSingleChildGenerator {
 
         private final ValListReference valListReference;
+        private final ErrorsLeftOut errors;
 
         Gen(final Generator childGenerator,
-            final ValListReference valListReference) {
+            final ValListReference valListReference,
+            final ErrorsLeftOut errors) {
             super(childGenerator);
+            this.errors = errors;
             this.valListReference = valListReference;
         }
 
@@ -123,6 +137,7 @@ class CountUnique extends AbstractFunction implements AggregateFunction {
         public void set(final Val[] values, final StoredValues storedValues) {
             childGenerator.set(values, storedValues);
             final Val val = childGenerator.eval(storedValues, null);
+            errors.leaveOut(values, val);
             if (val.type().isValue()) {
                 final List<Val> list = valListReference.get(storedValues);
                 if (!list.contains(val)) {

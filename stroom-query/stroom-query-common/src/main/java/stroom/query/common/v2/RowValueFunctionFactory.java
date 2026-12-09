@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-package stroom.dataconnection.impl;
+package stroom.query.common.v2;
 
 import stroom.query.api.datasource.FieldType;
 import stroom.query.common.v2.ExpressionPredicateFactory.ValueFunctionFactory;
@@ -27,20 +27,23 @@ import stroom.util.date.DateUtil;
 
 import java.util.function.Function;
 
-/// Reads one field from a row of values, so the `where` expression can be tested against the row.
+/// Reads one field from a row of values, so that a `where` can be tested against the row, by a source that tests
+/// each row itself or by Stroom's check of the rows that a source could only narrow.
 ///
 /// The field type is the type of the column the field comes from, so dates and numbers are compared
 /// as dates and numbers rather than as text.
-class RowValueFunctionFactory implements ValueFunctionFactory<Val[]> {
+public class RowValueFunctionFactory implements ValueFunctionFactory<Val[]> {
 
     private static final long MILLIS_PER_DAY = 86_400_000L;
 
     private final int index;
     private final FieldType fieldType;
 
+    /// Makes what reads one field from a row.
+    ///
     /// @param index     The field's position in each row.
     /// @param fieldType The type of the column the field comes from.
-    RowValueFunctionFactory(final int index, final FieldType fieldType) {
+    public RowValueFunctionFactory(final int index, final FieldType fieldType) {
         this.index = index;
         this.fieldType = fieldType;
     }

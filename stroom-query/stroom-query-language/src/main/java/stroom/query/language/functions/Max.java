@@ -55,7 +55,7 @@ class Max extends AbstractAggregateFunction {
     /// @param expressionContext The context of the expression, whose time zone a date widens to a datetime in.
     /// @param name              The name the function was called by.
     public Max(final ExpressionContext expressionContext, final String name) {
-        super(name, new Calc());
+        super(expressionContext, name, new Calc());
         zone = new QueryZone(expressionContext);
     }
 

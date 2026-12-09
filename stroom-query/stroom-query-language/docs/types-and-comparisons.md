@@ -1269,6 +1269,47 @@ content can change its meaning, so the branch isn't run against real content unt
      tested with a null, and then an error, in each of its arguments, and gives null or that error, but for the
      record's exceptions; aggregates leave errors out now, and report them in 4e, which reports the errors of
      conditions the same way; text is compared by its code points in expressions now, and in sorting in stage 8.
+   - **Expression trees in memory and Stroom's check, 4e**, decided 2026-12-09: a term with a literal is worked out
+     in memory as the condition that StroomQL writes, by the expressions of 4d, in `ExpressionPredicateFactory` and
+     `ExpressionMatcher` alike, so there is one set of rules; a term without one keeps its meaning. A tree is worked
+     out with nulls and errors, as the table of nulls says, and keeps a row only if it is true. Where a source could
+     only narrow a term, Stroom checks each part of the `where` at its top-level `and` that has such a term, whole,
+     so the fields of that part are fetched, and not the parts that the source worked out exactly. A search reports
+     what it left out when each node finishes, one warning for each reason, with the count and the first example,
+     for rows whose `where` or `filter` was an error and values that an aggregate left out, and `having` reports
+     its own with each result. A matcher that isn't a search, as of retention, receipt or processor filters, has
+     nowhere to report one, so the row doesn't match and the first error of each condition is logged as a warning,
+     then once every ten minutes with a count.
+   - **How 4e was built**, 2026-12-09:
+     - **Typed terms in memory.** `TypedTerms` writes a term with a literal as the condition that StroomQL wrote it
+       from, as `Name = 'apple'`, `Count between 1 and 5` or `Feed in ('a, b', 'c')`, and `ExpressionPredicateFactory`
+       and `ExpressionMatcher` work it out as they work out a condition item, so by the comparisons of 4d. `and`,
+       `or` and `not` are worked out with nulls and errors, every part of them, so an error is reported even where
+       another part decides the result, and a tree keeps a row only if it is true. A typed term of a value that a
+       row hasn't got is null, where `ExpressionMatcher` refused an untyped one. Every case of the sources table
+       now passes in both.
+     - **What is reported.** The context of a search's expressions has a `LeftOut`, which counts each reason with
+       its first error, and the coprocessors of each node report it as warnings once no more rows will come, as
+       `Rows left out as the where condition was an error: 12, the first: …` and `Values left out of sum(${Size})
+       as errors: 3, the first: …`. `sum()`, `min()`, `max()`, `average()`, `stDev()`, `variance()`, `joining()`,
+       `distinct()`, `countUnique()`, `countDistinct()` and `dcount()` count the errors they leave out. `filter`
+       counts into it, `having` reports with each result it makes, of a table, a flat result or a scheduled rule,
+       and Data Connections and Plan B count what their `where` leaves out, as a source is given the search's
+       counts by what it gives rows to. A tree that isn't part of a search, as of retention, receipt, processor
+       filters, the task list or a streaming rule's `filter`, logs by `LeftOutLog`: the first error of a condition
+       as a warning, and then a count once every ten minutes.
+     - **Stroom's check.** `WhereCheck` is given a `where` and which of its items the source could only narrow, and
+       checks each part at its top-level `and` with one, whole, saying which fields must be fetched and counting
+       the rows it leaves out as errors. The sources use it from 4f. `RowValueFunctionFactory`, which reads a field
+       from a row, moved from Data Connections to `stroom-query-common`, to be shared.
+     - **After review.** Once an `and` or an `or` is decided, only a later part that can be null or an error, a
+       typed term or a condition item, is worked out, so an untyped tree stops early as before, and an untyped term
+       of a missing attribute after the decision doesn't throw. `ExpressionMatcher` writes each typed term's
+       condition once. An aggregate counts a row once, however many depths of groups a store gives it to, by the
+       row's array, so a source that reused one array for its rows would count fewer. The store of a streaming rule
+       never finishes, so logs what is left out as it happens. A table's `having` count is of the rows read for
+       the page shown, and says so. A warning doesn't make a scheduled rule's run fail. A typed term with no field
+       is refused with `Field not set`.
    - **The test of the sources, 4a**, built 2026-12-08: the table `sources.md` has nine rows of a text, a long, a
      double and a datetime field, with case, accents, a blank, a `*`, words in another order and nulls, and 43
      conditions as StroomQL writes them, each with the rows it finds. `SourceCases`, in the test fixtures of

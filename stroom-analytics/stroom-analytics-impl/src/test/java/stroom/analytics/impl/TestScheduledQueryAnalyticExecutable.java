@@ -20,6 +20,8 @@ import stroom.query.api.ResultRequest;
 import stroom.query.api.SearchRequest;
 import stroom.query.api.TableSettings;
 import stroom.query.common.v2.Sizes;
+import stroom.util.shared.ErrorMessage;
+import stroom.util.shared.Severity;
 
 import org.junit.jupiter.api.Test;
 
@@ -62,5 +64,18 @@ class TestScheduledQueryAnalyticExecutable {
                 .getMappings()
                 .getFirst()
                 .getMaxResults();
+    }
+
+    // Rows that having left out are reported as a warning, which doesn't make the run fail.
+    @Test
+    void onlyAnErrorFailsTheRun() {
+        assertThat(ScheduledQueryAnalyticExecutable.failsTheRun(
+                new ErrorMessage(Severity.WARNING, "Rows left out as the having condition was an error: 1")))
+                .isFalse();
+        assertThat(ScheduledQueryAnalyticExecutable.failsTheRun(new ErrorMessage(Severity.INFO, "info"))).isFalse();
+        assertThat(ScheduledQueryAnalyticExecutable.failsTheRun(new ErrorMessage(null, "none"))).isTrue();
+        assertThat(ScheduledQueryAnalyticExecutable.failsTheRun(new ErrorMessage(Severity.ERROR, "error"))).isTrue();
+        assertThat(ScheduledQueryAnalyticExecutable.failsTheRun(new ErrorMessage(Severity.FATAL_ERROR, "fatal")))
+                .isTrue();
     }
 }

@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-package stroom.dataconnection.impl;
+package stroom.query.common.v2;
 
 import stroom.query.api.datasource.FieldType;
 import stroom.query.language.functions.Val;

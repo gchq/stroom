@@ -21,6 +21,7 @@ import stroom.docref.DocRef;
 import stroom.query.api.Column;
 import stroom.query.api.DateTimeSettings;
 import stroom.query.api.ExpressionCondition;
+import stroom.query.api.ExpressionItem;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionOperator.Op;
 import stroom.query.api.ExpressionTerm;
@@ -78,6 +79,9 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class TestExpressionPredicateFactory {
+
+    private static final String NAME = "Name";
+    private static final String COUNT_FIELD = "Count";
 
     private static final Logger LOGGER = LoggerFactory.getLogger(TestExpressionPredicateFactory.class);
 
@@ -1407,6 +1411,223 @@ class TestExpressionPredicateFactory {
     /// Each case finds just its rows.
     ///
     /// @return A test for each case.
+    // A term with a literal is worked out by the rules of expressions, so = is exact, and a term without one keeps
+    // its old meaning, so ignores case.
+    @Test
+    void aTypedTermIsExactAndAnUntypedOneKeepsItsMeaning() {
+        final List<Values> rows = List.of(row("apple", 1L), row("Apple", 2L));
+
+        assertThat(typedRows(typed(NAME, Condition.EQUALS, "'apple'"), rows)).containsExactly(1L);
+        assertThat(typedRows(ExpressionTerm.builder().field(NAME).condition(Condition.EQUALS).value("apple").build(),
+                rows)).containsExactly(1L, 2L);
+    }
+
+    // A comparison with no value is null, and so is not of it, so neither keeps the row.
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "!=   | 5      | 2",
+            ">    | 5      | ''",
+            "<=   | 5      | 2",
+            "in   | (5, 7) | ''"})
+    void aNullKeepsNoRowEvenUnderNot(final String operator, final String literal, final String expected) {
+        final Condition condition = switch (operator) {
+            case "!=" -> Condition.NOT_EQUALS;
+            case ">" -> Condition.GREATER_THAN;
+            case "<=" -> Condition.LESS_THAN_OR_EQUAL_TO;
+            default -> Condition.IN;
+        };
+        final List<Values> rows = List.of(row("a", null), row("b", 2L));
+        final ExpressionTerm term = typed(COUNT_FIELD, condition, literal);
+
+        final List<Long> found = typedRows(term, rows);
+        final List<Long> foundUnderNot = typedRows(not(term), rows);
+
+        assertThat(found).containsExactlyElementsOf(expected.isEmpty()
+                ? List.of()
+                : List.of(Long.valueOf(expected)));
+        // The row with no count is found by neither.
+        assertThat(found).doesNotContainNull();
+        assertThat(foundUnderNot).doesNotContainNull();
+    }
+
+    // Null and false is false, and null or true is true, as in SQL.
+    @Test
+    void nullsInAndAndOr() {
+        final List<Values> rows = List.of(row("a", null));
+        final ExpressionTerm isNull = typed(COUNT_FIELD, Condition.EQUALS, "5");
+        final ExpressionTerm isTrue = typed(NAME, Condition.EQUALS, "'a'");
+        final ExpressionTerm isFalse = typed(NAME, Condition.EQUALS, "'b'");
+
+        assertThat(typedRows(or(isNull, isTrue), rows)).hasSize(1);
+        assertThat(typedRows(not(and(isNull, isFalse)), rows)).hasSize(1);
+        assertThat(typedRows(not(or(isNull, isFalse)), rows)).isEmpty();
+    }
+
+    // A value of another kind than the literal's, as text that came where a count was declared, is an error for the
+    // row: it keeps no row, under not too, even where another part decides the result, and is reported.
+    @Test
+    void anErrorKeepsNoRowAndIsReported() {
+        final Values bad = Values.of(ValString.create("x"), ValString.create("five"));
+        final List<String> errors = new ArrayList<>();
+        final ExpressionTerm compare = typed(COUNT_FIELD, Condition.EQUALS, "5");
+        final ExpressionTerm isTrue = typed(NAME, Condition.EQUALS, "'x'");
+        final ExpressionTerm isFalse = typed(NAME, Condition.EQUALS, "'y'");
+
+        for (final ExpressionItem item : List.of(compare, not(compare), or(isTrue, compare), and(isFalse, compare))) {
+            final Predicate<Values> predicate = new ExpressionPredicateFactory()
+                    .createOptional(operator(item), typedFactories(), DateTimeSettings.builder().build(),
+                            errors::add)
+                    .orElseThrow();
+            assertThat(predicate.test(bad)).as("%s", item).isFalse();
+        }
+        assertThat(errors).hasSize(4);
+        assertThat(errors.getFirst()).contains("text");
+    }
+
+    // An untyped term can't be null or an error, so the tree is as it was.
+    @Test
+    void anUntypedTreeReportsNoError() {
+        final List<String> errors = new ArrayList<>();
+        final Predicate<Values> predicate = new ExpressionPredicateFactory()
+                .createOptional(operator(ExpressionTerm.builder()
+                                .field(COUNT_FIELD)
+                                .condition(Condition.NOT_EQUALS)
+                                .value("5")
+                                .build()),
+                        typedFactories(), DateTimeSettings.builder().build(), errors::add)
+                .orElseThrow();
+
+        assertThat(predicate.test(row("a", null))).isTrue();
+        assertThat(errors).isEmpty();
+    }
+
+    // Once an or is decided, an untyped part, which can't be an error, isn't worked out, as before; a typed part
+    // still is, so that its error is reported.
+    @Test
+    void aDecidedTreeWorksOutOnlyWhatCanBeAnError() {
+        final List<String> errors = new ArrayList<>();
+        final ExpressionTerm nameIsA = ExpressionTerm.builder()
+                .field(NAME)
+                .condition(Condition.EQUALS)
+                .value("a")
+                .build();
+        final ExpressionTerm countIsFive = ExpressionTerm.builder()
+                .field(COUNT_FIELD)
+                .condition(Condition.EQUALS)
+                .value("5")
+                .build();
+        final Predicate<Values> untyped = new ExpressionPredicateFactory()
+                .createOptional(ExpressionOperator.builder().op(Op.OR).addTerm(nameIsA).addTerm(countIsFive).build(),
+                        typedFactories(), DateTimeSettings.builder().build(), errors::add)
+                .orElseThrow();
+        final Predicate<Values> withTyped = new ExpressionPredicateFactory()
+                .createOptional(ExpressionOperator.builder()
+                                .op(Op.OR)
+                                .addTerm(nameIsA)
+                                .addTerm(typed(COUNT_FIELD, Condition.EQUALS, "'5'"))
+                                .build(),
+                        typedFactories(), DateTimeSettings.builder().build(), errors::add)
+                .orElseThrow();
+        final List<Integer> read = new ArrayList<>();
+        final Values row = new Values() {
+            @Override
+            public Val getValue(final int index) {
+                read.add(index);
+                return index == 0
+                        ? ValString.create("a")
+                        : ValLong.create(5);
+            }
+
+            @Override
+            public int size() {
+                return 2;
+            }
+
+            @Override
+            public Val[] toArray() {
+                return new Val[]{getValue(0), getValue(1)};
+            }
+        };
+
+        assertThat(untyped.test(row)).isTrue();
+        assertThat(read).containsOnly(0);
+        assertThat(errors).isEmpty();
+
+        assertThat(withTyped.test(row)).isFalse();
+        assertThat(read).contains(1);
+        assertThat(errors).hasSize(1);
+    }
+
+    // A typed term is written as StroomQL, so its field must have a name that StroomQL can write.
+    @Test
+    void aTypedTermOfANameThatCantBeWrittenIsRefused() {
+        final ExpressionTerm term = typed("a}b", Condition.EQUALS, "1");
+
+        assertThatThrownBy(() -> new ExpressionPredicateFactory()
+                .createOptional(operator(term), name -> typedFactories().get(COUNT_FIELD),
+                        DateTimeSettings.builder().build()))
+                .hasMessageContaining("can't be written");
+    }
+
+    private static Values row(final String name, final Long count) {
+        return Values.of(ValString.create(name), count == null
+                ? ValNull.INSTANCE
+                : ValLong.create(count));
+    }
+
+    private static ExpressionTerm typed(final String field, final Condition condition, final String literal) {
+        return ExpressionTerm.builder().field(field).condition(condition).literal(literal).build();
+    }
+
+    private static ExpressionOperator not(final ExpressionItem item) {
+        return ExpressionOperator.builder().op(Op.NOT).addItem(item).build();
+    }
+
+    private static ExpressionOperator and(final ExpressionItem... items) {
+        return ExpressionOperator.builder().op(Op.AND).add(List.of(items)).build();
+    }
+
+    private static ExpressionOperator or(final ExpressionItem... items) {
+        return ExpressionOperator.builder().op(Op.OR).add(List.of(items)).build();
+    }
+
+    private static ExpressionOperator operator(final ExpressionItem item) {
+        return item instanceof final ExpressionOperator operator
+                ? operator
+                : ExpressionOperator.builder().addItem(item).build();
+    }
+
+    // The counts of the rows that a tree keeps, with a row of no count as null.
+    private static List<Long> typedRows(final ExpressionItem item, final List<Values> rows) {
+        final Predicate<Values> predicate = new ExpressionPredicateFactory()
+                .createOptional(operator(item), typedFactories(), DateTimeSettings.builder().build(),
+                        message -> {
+                        })
+                .orElseThrow();
+        final List<Long> found = new ArrayList<>();
+        for (final Values row : rows) {
+            if (predicate.test(row)) {
+                final Val count = row.getValue(1);
+                found.add(count.type().isValue()
+                        ? count.toLong()
+                        : null);
+            }
+        }
+        return found;
+    }
+
+    private static Column numberColumn(final String name) {
+        return Column.builder().name(name).format(Format.NUMBER).build();
+    }
+
+    private static ValueFunctionFactories<Values> typedFactories() {
+        return fieldName -> switch (fieldName) {
+            case NAME -> new ValuesFunctionFactory(Column.builder().name(NAME).format(Format.TEXT).build(), 0);
+            case COUNT_FIELD -> new ValuesFunctionFactory(numberColumn(COUNT_FIELD), 1);
+            default -> null;
+        };
+    }
+
     @TestFactory
     Stream<DynamicTest> sourceCases() {
         final List<SourceRow> rows = SourceCases.rows();

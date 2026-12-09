@@ -45,6 +45,7 @@ import stroom.query.language.functions.ValNull;
 import stroom.query.language.functions.ValNumber;
 import stroom.query.language.functions.Values;
 import stroom.query.language.functions.ref.ErrorConsumer;
+import stroom.query.language.functions.ref.LeftOut;
 import stroom.util.concurrent.UncheckedInterruptedException;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
@@ -509,11 +510,13 @@ public class FlatResultCreator implements ResultCreator {
                     executorProvider);
 
             // Apply filter to parent.
+            final LeftOut leftOut = new LeftOut();
             final Optional<Predicate<Values>> filter = FilteredMapper.createValuesPredicate(
                     parent.getColumns(),
                     parent.getAggregateFilter(),
                     dataStore.getDateTimeSettings(),
-                    expressionPredicateFactory);
+                    expressionPredicateFactory,
+                    ConditionErrors.counted(leftOut, ConditionErrors.HAVING));
             final Consumer<Item> consumer = filter.map(predicate -> (Consumer<Item>) item -> {
                 final List<Column> parentColumns = parent.getColumns();
                 final Val[] parentValues = new Val[parentColumns.size()];
@@ -561,6 +564,8 @@ public class FlatResultCreator implements ResultCreator {
                     IdentityItemMapper.INSTANCE,
                     consumer,
                     null);
+            // The rows that having left out.
+            leftOut.report(errorConsumer);
 
             return childDataStore;
         }

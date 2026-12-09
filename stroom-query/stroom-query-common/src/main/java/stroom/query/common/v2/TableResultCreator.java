@@ -26,6 +26,7 @@ import stroom.query.api.TableResultBuilder;
 import stroom.query.api.TableSettings;
 import stroom.query.common.v2.format.FormatterFactory;
 import stroom.query.language.functions.ref.ErrorConsumer;
+import stroom.query.language.functions.ref.LeftOut;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.shared.NullSafe;
@@ -42,6 +43,7 @@ public class TableResultCreator implements ResultCreator {
     private final ExpressionPredicateFactory expressionPredicateFactory;
 
     private final ErrorConsumer errorConsumer = new ErrorConsumerImpl();
+    private final LeftOut leftOut = new LeftOut();
     private final boolean cacheLastResult;
     private TableResult lastResult;
 
@@ -71,6 +73,7 @@ public class TableResultCreator implements ResultCreator {
     @Override
     public Result create(final DataStore dataStore, final ResultRequest resultRequest) {
         errorConsumer.clear();
+        leftOut.drain();
 
         final Fetch fetch = resultRequest.getFetch();
         if (Fetch.NONE.equals(fetch)) {
@@ -100,7 +103,8 @@ public class TableResultCreator implements ResultCreator {
                         dataStore.getDateTimeSettings(),
                         errorConsumer,
                         expressionPredicateFactory,
-                        mapper);
+                        mapper,
+                        ConditionErrors.countedForPage(leftOut));
 
                 mapper = ConditionalFormattingMapper.create(resultRequest.getSourceComponentId(),
                         resultRequest.getSourceComponentName(),
@@ -139,6 +143,8 @@ public class TableResultCreator implements ResultCreator {
         }
 
         resultBuilder.componentId(resultRequest.getComponentId());
+        // The rows that having left out of those read for this page.
+        leftOut.report(errorConsumer);
         resultBuilder.errorMessages(errorConsumer.getErrorMessages());
         resultBuilder.resultRange(new OffsetRange(offset, pageLength.get()));
         TableResult result = resultBuilder.build();
