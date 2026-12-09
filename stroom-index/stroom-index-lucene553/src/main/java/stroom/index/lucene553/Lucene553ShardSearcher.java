@@ -216,7 +216,9 @@ class Lucene553ShardSearcher implements LuceneShardSearcher {
                                             // Expected error on early completion.
                                             LOGGER.trace(e::getMessage, e);
                                             docIdQueue.terminate();
-                                        } catch (final IOException e) {
+                                        } catch (final IOException | RuntimeException e) {
+                                            // Report the error, as nothing reads the outcome of this
+                                            // async task.
                                             error(errorConsumer, e);
                                         }
                                     }, () -> "searcher.search()");
@@ -264,6 +266,9 @@ class Lucene553ShardSearcher implements LuceneShardSearcher {
                     }
 
                 } finally {
+                    // If we leave early, e.g. on interrupt, make sure the async search is not left
+                    // waiting to put into a full queue.
+                    docIdQueue.terminate();
                     searcherManager.release(searcher);
                 }
             } catch (final RuntimeException | IOException e) {

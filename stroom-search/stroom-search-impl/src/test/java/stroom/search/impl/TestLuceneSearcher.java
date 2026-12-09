@@ -1,0 +1,212 @@
+/*
+ * Copyright 2026 Crown Copyright
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package stroom.search.impl;
+
+import stroom.docref.DocRef;
+import stroom.index.impl.IndexShardDao;
+import stroom.index.impl.IndexShardSearchConfig;
+import stroom.index.impl.IndexStore;
+import stroom.index.impl.LuceneProvider;
+import stroom.index.impl.LuceneProviderFactory;
+import stroom.index.impl.LuceneShardSearcher;
+import stroom.index.shared.IndexShard;
+import stroom.index.shared.LuceneIndexDoc;
+import stroom.index.shared.LuceneIndexField;
+import stroom.index.shared.LuceneVersionUtil;
+import stroom.query.api.DateTimeSettings;
+import stroom.query.api.ExpressionOperator;
+import stroom.query.api.Query;
+import stroom.query.api.QueryKey;
+import stroom.query.common.v2.ErrorConsumerImpl;
+import stroom.query.common.v2.MockIndexFieldCache;
+import stroom.query.language.functions.FieldIndex;
+import stroom.search.extraction.StoredDataQueue;
+import stroom.task.api.ExecutorProvider;
+import stroom.task.api.SimpleTaskContext;
+import stroom.task.api.SimpleTaskContextFactory;
+import stroom.util.shared.ErrorMessage;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
+import org.mockito.invocation.InvocationOnMock;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.LongAdder;
+import java.util.stream.LongStream;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+class TestLuceneSearcher {
+
+    private static final DocRef INDEX_DOC_REF = new DocRef(LuceneIndexDoc.TYPE, "index", "index");
+    private static final String FIELD = "id";
+    private static final List<Long> SHARDS = List.of(1L, 2L, 3L);
+
+    private ExecutorService executorService;
+
+    @BeforeEach
+    void beforeEach() {
+        executorService = Executors.newCachedThreadPool();
+    }
+
+    @AfterEach
+    void afterEach() {
+        executorService.shutdownNow();
+    }
+
+    @Test
+    void testQueryBuildErrorIsReportedOnce() throws Exception {
+        final LuceneProvider luceneProvider = Mockito.mock(LuceneProvider.class);
+        when(luceneProvider.createLuceneShardSearcher(any(), any(), any(), any(), any()))
+                .thenThrow(new SearchException("Failed to build query"));
+
+        final ErrorConsumerImpl errorConsumer = new ErrorConsumerImpl();
+        final StoredDataQueue storedDataQueue = Mockito.mock(StoredDataQueue.class);
+
+        search(luceneProvider, mockIndexShardDao(), SHARDS, storedDataQueue, errorConsumer);
+
+        assertThat(errorConsumer.getErrorMessages())
+                .extracting(ErrorMessage::getMessage)
+                .singleElement()
+                .asString()
+                .contains("Failed to build query");
+        // Built once, not once for each shard.
+        verify(luceneProvider, times(1))
+                .createLuceneShardSearcher(any(), any(), any(), any(), any());
+        verify(storedDataQueue).complete();
+    }
+
+    @Test
+    void testShardSearchErrorIsReportedAndOtherShardsSearched() throws Exception {
+        final LuceneShardSearcher luceneShardSearcher = Mockito.mock(LuceneShardSearcher.class);
+        Mockito.doThrow(new RuntimeException("Shard search failed"))
+                .when(luceneShardSearcher)
+                .searchShard(any(), Mockito.argThat((final IndexShard shard) -> shard.getId() == 1L),
+                        any(), any(), any(), Mockito.anyInt(), Mockito.anyInt(), any(), any());
+
+        final LuceneProvider luceneProvider = Mockito.mock(LuceneProvider.class);
+        when(luceneProvider.createLuceneShardSearcher(any(), any(), any(), any(), any()))
+                .thenReturn(luceneShardSearcher);
+
+        final ErrorConsumerImpl errorConsumer = new ErrorConsumerImpl();
+        final StoredDataQueue storedDataQueue = Mockito.mock(StoredDataQueue.class);
+
+        search(luceneProvider, mockIndexShardDao(), SHARDS, storedDataQueue, errorConsumer);
+
+        assertThat(errorConsumer.getErrorMessages())
+                .extracting(ErrorMessage::getMessage)
+                .singleElement()
+                .asString()
+                .contains("Shard search failed");
+        // Every shard is still searched.
+        verify(luceneShardSearcher, times(SHARDS.size()))
+                .searchShard(any(), any(), any(), any(), any(), Mockito.anyInt(), Mockito.anyInt(), any(), any());
+        verify(storedDataQueue).complete();
+    }
+
+    @Test
+    void testInterruptedShardSearchStops() throws Exception {
+        // An interrupt wrapped in another exception, e.g. by the database code.
+        final IndexShardDao indexShardDao = Mockito.mock(IndexShardDao.class);
+        when(indexShardDao.fetch(anyLong())).thenAnswer((final InvocationOnMock invocation) -> {
+            Thread.currentThread().interrupt();
+            throw new RuntimeException("Interrupted");
+        });
+        final List<Long> shards = LongStream.rangeClosed(1, 50).boxed().toList();
+
+        final ErrorConsumerImpl errorConsumer = new ErrorConsumerImpl();
+        final StoredDataQueue storedDataQueue = Mockito.mock(StoredDataQueue.class);
+
+        search(Mockito.mock(LuceneProvider.class), indexShardDao, shards, storedDataQueue, errorConsumer);
+
+        // Each search thread stops after its first error rather than trying every shard.
+        final int threadCount = new IndexShardSearchConfig().getMaxThreadsPerTask();
+        verify(indexShardDao, times(threadCount))
+                .fetch(anyLong());
+        verify(storedDataQueue).complete();
+    }
+
+    private IndexShardDao mockIndexShardDao() {
+        final IndexShardDao indexShardDao = Mockito.mock(IndexShardDao.class);
+        when(indexShardDao.fetch(anyLong())).thenAnswer((final InvocationOnMock invocation) ->
+                Optional.of(IndexShard.builder()
+                        .id(invocation.getArgument(0))
+                        .indexVersion(LuceneVersionUtil.getCurrentVersion())
+                        .build()));
+        return indexShardDao;
+    }
+
+    private void search(final LuceneProvider luceneProvider,
+                        final IndexShardDao indexShardDao,
+                        final List<Long> shards,
+                        final StoredDataQueue storedDataQueue,
+                        final ErrorConsumerImpl errorConsumer) throws Exception {
+        final IndexStore indexStore = Mockito.mock(IndexStore.class);
+        when(indexStore.readDocument(INDEX_DOC_REF)).thenReturn(Mockito.mock(LuceneIndexDoc.class));
+
+        final ExecutorProvider executorProvider = Mockito.mock(ExecutorProvider.class);
+        when(executorProvider.get(any())).thenReturn(executorService);
+
+        final LuceneProviderFactory luceneProviderFactory = Mockito.mock(LuceneProviderFactory.class);
+        when(luceneProviderFactory.get(any())).thenReturn(luceneProvider);
+
+        final MockIndexFieldCache indexFieldCache = new MockIndexFieldCache();
+        indexFieldCache.put(FIELD, LuceneIndexField.builder()
+                .fldName(FIELD)
+                .stored(true)
+                .build());
+
+        final NodeSearchTask task = Mockito.mock(NodeSearchTask.class);
+        when(task.getQuery()).thenReturn(Query.builder().dataSource(INDEX_DOC_REF).build());
+        when(task.getKey()).thenReturn(new QueryKey("test"));
+        when(task.getDateTimeSettings()).thenReturn(DateTimeSettings.builder().build());
+        when(task.getShards()).thenReturn(shards);
+
+        final FieldIndex fieldIndex = new FieldIndex();
+        fieldIndex.create(FIELD);
+
+        final LuceneSearcher luceneSearcher = new LuceneSearcher(
+                indexStore,
+                executorProvider,
+                new IndexShardSearchConfig(),
+                indexShardDao,
+                luceneProviderFactory,
+                indexFieldCache,
+                new SimpleTaskContextFactory());
+
+        luceneSearcher.search(
+                        task,
+                        ExpressionOperator.builder().build(),
+                        fieldIndex,
+                        new SimpleTaskContext(),
+                        new LongAdder(),
+                        storedDataQueue,
+                        errorConsumer)
+                .get(10, TimeUnit.SECONDS);
+    }
+}

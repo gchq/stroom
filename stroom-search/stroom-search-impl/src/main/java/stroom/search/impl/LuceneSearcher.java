@@ -36,9 +36,11 @@ import stroom.search.extraction.StoredDataQueue;
 import stroom.task.api.ExecutorProvider;
 import stroom.task.api.TaskContext;
 import stroom.task.api.TaskContextFactory;
+import stroom.task.api.TaskTerminatedException;
 import stroom.task.api.TerminateHandlerFactory;
 import stroom.task.api.ThreadPoolImpl;
 import stroom.task.shared.ThreadPool;
+import stroom.util.concurrent.UncheckedInterruptedException;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 
@@ -69,7 +71,9 @@ public class LuceneSearcher {
     private final TaskContextFactory taskContextFactory;
 
 
-    private final Map<LuceneVersion, LuceneShardSearcher> searcherMap = new ConcurrentHashMap<>();
+    // One searcher per Lucene version, or empty if the query failed to build, so a query that fails
+    // to build is only built and reported once.
+    private final Map<LuceneVersion, Optional<LuceneShardSearcher>> searcherMap = new ConcurrentHashMap<>();
 
     @Inject
     LuceneSearcher(final IndexStore indexStore,
@@ -158,17 +162,21 @@ public class LuceneSearcher {
                                                 final IndexShard indexShard = optionalIndexShard.get();
                                                 final LuceneVersion luceneVersion = LuceneVersionUtil
                                                         .getLuceneVersion(indexShard.getIndexVersion());
-                                                final LuceneShardSearcher luceneShardSearcher = searcherMap
+                                                final Optional<LuceneShardSearcher> optionalSearcher = searcherMap
                                                         .computeIfAbsent(luceneVersion, k ->
-                                                                luceneProviderFactory.get(k)
-                                                                        .createLuceneShardSearcher(
-                                                                                task.getQuery().getDataSource(),
-                                                                                indexFieldCache,
-                                                                                expression,
-                                                                                task.getDateTimeSettings(),
-                                                                                task.getKey()));
+                                                                createShardSearcher(
+                                                                        k,
+                                                                        task,
+                                                                        expression,
+                                                                        errorConsumer));
 
-                                                luceneShardSearcher.searchShard(
+                                                // If the query failed to build then the error has
+                                                // already been reported, so skip the shard.
+                                                if (optionalSearcher.isEmpty()) {
+                                                    continue;
+                                                }
+
+                                                optionalSearcher.get().searchShard(
                                                         taskContext,
                                                         indexShard,
                                                         storedFields,
@@ -181,9 +189,20 @@ public class LuceneSearcher {
                                             } else {
                                                 complete = true;
                                             }
-                                        } catch (final Exception e) {
+                                        } catch (final TaskTerminatedException
+                                                       | UncheckedInterruptedException e) {
+                                            throw e;
+                                        } catch (final RuntimeException e) {
+                                            // Report the error, as nothing reads the outcome of this
+                                            // async task.
                                             LOGGER.error(e::getMessage, e);
-                                            throw new RuntimeException(e);
+                                            errorConsumer.add(e);
+                                            // Go on to the next shard, unless the thread was
+                                            // interrupted, as then every other shard would fail
+                                            // the same way.
+                                            if (Thread.currentThread().isInterrupted()) {
+                                                complete = true;
+                                            }
                                         }
                                     }
                                 }).run(), executor);
@@ -200,5 +219,28 @@ public class LuceneSearcher {
                             LOGGER.debug("Complete stored data queue");
                             storedDataQueue.complete();
                         }).run(), executor);
+    }
+
+    private Optional<LuceneShardSearcher> createShardSearcher(final LuceneVersion luceneVersion,
+                                                              final NodeSearchTask task,
+                                                              final ExpressionOperator expression,
+                                                              final ErrorConsumer errorConsumer) {
+        try {
+            final LuceneShardSearcher luceneShardSearcher = luceneProviderFactory.get(luceneVersion)
+                    .createLuceneShardSearcher(
+                            task.getQuery().getDataSource(),
+                            indexFieldCache,
+                            expression,
+                            task.getDateTimeSettings(),
+                            task.getKey());
+            return Optional.of(luceneShardSearcher);
+        } catch (final TaskTerminatedException | UncheckedInterruptedException e) {
+            // The search was stopped, which is not an error.
+            throw e;
+        } catch (final RuntimeException e) {
+            LOGGER.error(e::getMessage, e);
+            errorConsumer.add(e);
+            return Optional.empty();
+        }
     }
 }

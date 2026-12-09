@@ -62,7 +62,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
-import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.LongAdder;
 
 class LuceneShardSearcher implements stroom.index.impl.LuceneShardSearcher {
@@ -80,6 +80,7 @@ class LuceneShardSearcher implements stroom.index.impl.LuceneShardSearcher {
 
     private final QueryKey queryKey;
     private final Query query;
+    private final ScoreMode scoreMode;
 
     LuceneShardSearcher(final IndexShardWriterCache indexShardWriterCache,
                         final IndexShardSearchConfig shardConfig,
@@ -117,6 +118,11 @@ class LuceneShardSearcher implements stroom.index.impl.LuceneShardSearcher {
         } else {
             LOGGER.debug(() -> "Lucene Query is " + query);
         }
+
+        // A vector search must score its hits so the nearest neighbours can be found.
+        scoreMode = hasKnnQuery(query)
+                ? ScoreMode.TOP_SCORES
+                : ScoreMode.COMPLETE_NO_SCORES;
     }
 
     @Override
@@ -142,12 +148,13 @@ class LuceneShardSearcher implements stroom.index.impl.LuceneShardSearcher {
                 indexShardSearcher = new IndexShardSearcher(indexShard, indexWriter, pathCreator);
 
                 // Start searching.
-                searchShard(
+                searchIndex(
                         taskContext,
+                        indexShardSearcher.getIndexShard(),
+                        indexShardSearcher.getSearcherManager(),
                         storedFields,
                         fieldsToLoad,
                         hitCount,
-                        indexShardSearcher,
                         valuesConsumer,
                         errorConsumer);
             }
@@ -175,17 +182,28 @@ class LuceneShardSearcher implements stroom.index.impl.LuceneShardSearcher {
         return indexWriter;
     }
 
-    private void searchShard(final TaskContext parentContext,
-                             final IndexField[] storedFields,
-                             final Set<String> fieldsToLoad,
-                             final LongAdder hitCount,
-                             final IndexShardSearcher indexShardSearcher,
-                             final ValuesConsumer valuesConsumer,
-                             final ErrorConsumer errorConsumer) {
+    /// Searches one index with the query and passes the stored values of each matching document to
+    /// `valuesConsumer`. Any error, including one thrown while Lucene runs the query, is given to
+    /// `errorConsumer` rather than being thrown.
+    ///
+    /// @param parentContext   The task context of the shard search.
+    /// @param indexShard      The shard being searched, used for logging and progress.
+    /// @param searcherManager Supplies the searcher for the index.
+    /// @param storedFields    The fields to return, in the order the values are returned.
+    ///                        An entry is `null` if that field is not stored.
+    /// @param fieldsToLoad    The names of the stored fields to load.
+    /// @param hitCount        Counts the hits across all shards.
+    /// @param valuesConsumer  Receives the values of each matching document.
+    /// @param errorConsumer   Receives any error.
+    void searchIndex(final TaskContext parentContext,
+                     final IndexShard indexShard,
+                     final SearcherManager searcherManager,
+                     final IndexField[] storedFields,
+                     final Set<String> fieldsToLoad,
+                     final LongAdder hitCount,
+                     final ValuesConsumer valuesConsumer,
+                     final ErrorConsumer errorConsumer) {
         SearchProgressLog.increment(queryKey, SearchPhase.INDEX_SHARD_SEARCH_TASK_HANDLER_SEARCH_SHARD);
-
-        // Get the index shard that this searcher uses.
-        final IndexShard indexShard = indexShardSearcher.getIndexShard();
 
         // If there is an error building the query then it will be null here.
         if (query != null) {
@@ -193,7 +211,6 @@ class LuceneShardSearcher implements stroom.index.impl.LuceneShardSearcher {
             LOGGER.debug(() -> "Creating docIdStore with size " + maxDocIdQueueSize);
             final DocIdQueue docIdQueue = new DocIdQueue(maxDocIdQueueSize);
             try {
-                final SearcherManager searcherManager = indexShardSearcher.getSearcherManager();
                 final IndexSearcher searcher = searcherManager.acquire();
                 try {
                     final Runnable runnable = taskContextFactory.childContext(
@@ -204,11 +221,6 @@ class LuceneShardSearcher implements stroom.index.impl.LuceneShardSearcher {
                                 try {
                                     LOGGER.logDurationIfDebugEnabled(() -> {
                                         try {
-                                            // Determine the scoring mode.
-                                            final ScoreMode scoreMode = isKNN(query)
-                                                    ? ScoreMode.TOP_SCORES
-                                                    : ScoreMode.COMPLETE_NO_SCORES;
-
                                             // Create a collector manager.
                                             final IndexShardHitCollectorManager manager =
                                                     new IndexShardHitCollectorManager(
@@ -231,7 +243,9 @@ class LuceneShardSearcher implements stroom.index.impl.LuceneShardSearcher {
                                             // Expected error on early completion.
                                             LOGGER.trace(e::getMessage, e);
                                             docIdQueue.terminate();
-                                        } catch (final IOException e) {
+                                        } catch (final IOException | RuntimeException e) {
+                                            // Report the error, as nothing reads the outcome of this
+                                            // async task.
                                             error(errorConsumer, e);
                                         }
                                     }, () -> "searcher.search()");
@@ -278,6 +292,9 @@ class LuceneShardSearcher implements stroom.index.impl.LuceneShardSearcher {
                     }
 
                 } finally {
+                    // If we leave early, e.g. on interrupt, make sure the async search is not left
+                    // waiting to put into a full queue.
+                    docIdQueue.terminate();
                     searcherManager.release(searcher);
                 }
             } catch (final RuntimeException | IOException e) {
@@ -286,27 +303,23 @@ class LuceneShardSearcher implements stroom.index.impl.LuceneShardSearcher {
         }
     }
 
-    private boolean isKNN(final Query query) {
-        // Determine if we are going to use a KNN vector search.
-        return getKnnFloatVectorQuery(query) != null;
-    }
-
-    private KnnFloatVectorQuery getKnnFloatVectorQuery(final Query query) {
-        // Find the KnnFlatVectorQuery that is being used.
-        final AtomicReference<KnnFloatVectorQuery> queryRef = new AtomicReference<>();
+    /// Tells whether the query holds a kNN vector query anywhere that is not negated. A search that
+    /// does must score its hits, so the nearest neighbours can be found. A query may hold more than one,
+    /// e.g. an OR of two vector terms.
+    ///
+    /// @param query The query to look in.
+    /// @return `true` if the query holds a [KnnFloatVectorQuery].
+    static boolean hasKnnQuery(final Query query) {
+        final AtomicBoolean found = new AtomicBoolean();
         query.visit(new QueryVisitor() {
             @Override
-            public void visitLeaf(final Query query) {
-                if (query instanceof final KnnFloatVectorQuery knnFloatVectorQuery) {
-                    if (queryRef.get() != null) {
-                        throw new UnsupportedOperationException("Rerank using multiple dense_vector fields is not " +
-                                                                "supported");
-                    }
-                    queryRef.set(knnFloatVectorQuery);
+            public void visitLeaf(final Query leaf) {
+                if (leaf instanceof KnnFloatVectorQuery) {
+                    found.set(true);
                 }
             }
         });
-        return queryRef.get();
+        return found.get();
     }
 
     /**
