@@ -346,6 +346,17 @@ public class AiDaoImpl implements AiDao {
         final String text = NullSafe.string(message);
         final int tokenCount = TOKEN_COUNT_ESTIMATOR.estimateTokenCountInText(text);
         return JooqUtil.transactionResult(aiDbConnProvider, context -> {
+            // The parent chat's update_time_ms is updated first, so that the chat's row is locked for writing before
+            // the message is inserted. The insert takes a shared lock on the chat's row (for the foreign key): were
+            // the update to come after it, two messages stored at once in the chat would each hold a shared lock and
+            // wait for the other's to go, and InnoDB would roll back one of them, or a poll waiting on the chat's row
+            // with them, as a deadlock.
+            context
+                    .update(AI_CHAT)
+                    .set(AI_CHAT.UPDATE_TIME_MS, now)
+                    .where(AI_CHAT.ID.eq(chatId))
+                    .execute();
+
             // A question starts a new turn, everything else belongs to the latest question in the chat.
             final boolean startsTurn = messageType == AiMessageType.USER_MESSAGE;
             final int turnId = startsTurn
@@ -382,13 +393,6 @@ public class AiDaoImpl implements AiDao {
             } else {
                 finalTurnId = turnId;
             }
-
-            // Also update the parent chat's update_time_ms.
-            context
-                    .update(AI_CHAT)
-                    .set(AI_CHAT.UPDATE_TIME_MS, now)
-                    .where(AI_CHAT.ID.eq(chatId))
-                    .execute();
 
             return new AiChatMessage(
                     id, chatId, now, messageType, attachmentId, text, finalTurnId, tokenCount);

@@ -54,13 +54,22 @@ import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
 import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static stroom.ai.impl.db.jooq.tables.AiChat.AI_CHAT;
 import static stroom.ai.impl.db.jooq.tables.AiChatMessage.AI_CHAT_MESSAGE;
 
 class TestAiDaoImpl {
@@ -628,5 +637,110 @@ class TestAiDaoImpl {
         assertThat(aiDao.findSessionChatsNotUpdatedSince(created + 1)).containsExactly(hidden.getId());
         aiDao.touchChat(hidden.getId(), 0);
         assertThat(aiDao.findSessionChatsNotUpdatedSince(created + 1)).isEmpty();
+    }
+
+    @Test
+    void storingAMessageLocksTheChatBeforeInsertingTheMessage() throws Exception {
+        final int chatId = aiDao.createChat(UserRef.builder().uuid("user1").build()).getId();
+        final ExecutorService executor = Executors.newSingleThreadExecutor();
+        try (final Connection holder = aiDbConnProvider.getConnection()) {
+            // Another transaction reads the chat with a shared lock, so the message can be inserted (an insert only
+            // needs a shared lock on the chat, for the foreign key) but the chat can't be updated.
+            holder.setAutoCommit(false);
+            JooqUtil.createContext(holder)
+                    .select(AI_CHAT.ID)
+                    .from(AI_CHAT)
+                    .where(AI_CHAT.ID.eq(chatId))
+                    .forShare()
+                    .fetch();
+
+            final Future<AiChatMessage> stored = executor.submit(() ->
+                    aiDao.storeMessage(chatId, AiMessageType.AI_RESPONSE, "An answer"));
+            awaitLockWaits(1);
+
+            // Stopped before the message is inserted, as the chat is updated first. Were the message inserted first,
+            // two messages stored at once would each hold a shared lock on the chat, and each wait for the other's to
+            // go to update it: a deadlock.
+            assertThat(countMessagesUncommitted(chatId)).isZero();
+
+            holder.commit();
+            assertThat(stored.get(10, TimeUnit.SECONDS).getMessage()).isEqualTo("An answer");
+            assertThat(countMessagesUncommitted(chatId)).isOne();
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void messagesStoredAtOnceDontDeadlockAPoll() throws Exception {
+        // Messages stored at once in a chat (e.g. the run's and one the user sends meanwhile), and the polls of a
+        // browser showing it. When each message's insert locked the chat for reading before its update of the chat
+        // locked it for writing, the stores deadlocked one another, and polls were rolled back too.
+        final int chatId = aiDao.createChat(UserRef.builder().uuid("user1").build()).getId();
+        final long endMs = System.currentTimeMillis() + 3_000;
+        final List<String> failures = new CopyOnWriteArrayList<>();
+        final ExecutorService executor = Executors.newFixedThreadPool(6);
+        try {
+            final List<Future<?>> futures = new ArrayList<>();
+            for (int i = 0; i < 6; i++) {
+                final boolean storing = i < 3;
+                futures.add(executor.submit(() -> {
+                    while (System.currentTimeMillis() < endMs) {
+                        try {
+                            if (storing) {
+                                aiDao.storeMessage(chatId, AiMessageType.AI_RESPONSE, "An answer");
+                            } else {
+                                aiDao.recordPoll(chatId, 0);
+                                aiDao.markRead(chatId, 1);
+                            }
+                        } catch (final RuntimeException e) {
+                            failures.add(e.getMessage());
+                        }
+                    }
+                }));
+            }
+            for (final Future<?> future : futures) {
+                future.get(30, TimeUnit.SECONDS);
+            }
+        } finally {
+            executor.shutdownNow();
+        }
+
+        assertThat(failures).isEmpty();
+    }
+
+    // Counts the chat's messages, including those not yet committed.
+    private int countMessagesUncommitted(final int chatId) throws SQLException {
+        try (final Connection reader = aiDbConnProvider.getConnection()) {
+            reader.setTransactionIsolation(Connection.TRANSACTION_READ_UNCOMMITTED);
+            return JooqUtil.createContext(reader)
+                    .fetchCount(AI_CHAT_MESSAGE, AI_CHAT_MESSAGE.FK_AI_CHAT_ID.eq(chatId));
+        }
+    }
+
+    // Waits until the given number of transactions on this test's database are waiting for a lock. InnoDB refreshes
+    // what INNODB_TRX shows only when it hasn't been read for 0.1s, so it is read less often than that.
+    private void awaitLockWaits(final int count) throws SQLException, InterruptedException {
+        final long deadline = System.currentTimeMillis() + 10_000;
+        try (final Connection connection = aiDbConnProvider.getConnection();
+                final PreparedStatement statement = connection.prepareStatement("""
+                        SELECT COUNT(*)
+                        FROM information_schema.INNODB_TRX t
+                        JOIN information_schema.PROCESSLIST p ON p.ID = t.trx_mysql_thread_id
+                        WHERE t.trx_state = 'LOCK WAIT'
+                        AND p.DB = DATABASE()""")) {
+            while (true) {
+                try (final ResultSet resultSet = statement.executeQuery()) {
+                    resultSet.next();
+                    if (resultSet.getInt(1) >= count) {
+                        return;
+                    }
+                }
+                assertThat(System.currentTimeMillis())
+                        .as("Waiting for %s lock wait(s)", count)
+                        .isLessThan(deadline);
+                Thread.sleep(200);
+            }
+        }
     }
 }
