@@ -58,6 +58,53 @@ class TestCatalogueReading {
     }
 
     @Test
+    void recordsFurtherInThanAPartReadInPartAreKeptBesideItAndTheReadStillEndsWhereThePartWas() {
+        // Found in review (2026-12-09): survey examples further in than a part read only to its share were dropped
+        // for the part's own text, of a stream of one part and of several.
+        final Map<String, String> head = new LinkedHashMap<>();
+        head.put("stream 3", "{\"a\": 1}\n{\"a\": 2}\n");
+        head.put("stream 5 part 2", "{\"b\": 1}\n");
+        final SampleStreamTexts.Texts read = new SampleStreamTexts.Texts(head, List.of("read in part"), List.of(
+                new SampleStreamTexts.Cut("stream 3", 3L, 0), new SampleStreamTexts.Cut("stream 5 part 2", 5L, 2)));
+        final Map<String, String> found = new LinkedHashMap<>();
+        found.put("stream 3", "{\"a\": 40}\n");
+        found.put("stream 5 part 2", "{\"b\": 9}\n");
+        found.put("stream 6", "{\"c\": 1}\n");
+        final SampleStreamTexts.Texts examples = new SampleStreamTexts.Texts(found, List.of("an example note"));
+
+        final SampleStreamTexts.Texts joined = CatalogueReading.joined(read, examples);
+        // A second lot further in (the kinds far commoner in the survey) is kept beside both.
+        final SampleStreamTexts.Texts again = CatalogueReading.joined(joined, new SampleStreamTexts.Texts(Map.of(
+                "stream 3", "{\"a\": 70}\n"), List.of()));
+
+        assertThat(again.texts()).containsExactly(
+                Map.entry("stream 3", "{\"a\": 1}\n{\"a\": 2}\n"),
+                Map.entry("stream 5 part 2", "{\"b\": 1}\n"),
+                Map.entry("stream 3 further in", "{\"a\": 40}\n"),
+                Map.entry("stream 5 part 2 further in", "{\"b\": 9}\n"),
+                Map.entry("stream 6", "{\"c\": 1}\n"),
+                Map.entry("stream 3 further in 2", "{\"a\": 70}\n"));
+        assertThat(again.notes()).containsExactly("read in part", "an example note");
+        assertThat(again.cut()).isEqualTo(read.cut());
+        // Each is its part's still, as a scope read by part reads it, but not the part read from its start.
+        assertThat(SampleStreamTexts.partOf("stream 5 part 2 further in")).hasValueSatisfying(part -> {
+            assertThat(part.stream()).isEqualTo(5L);
+            assertThat(part.part()).isEqualTo(2);
+        });
+        assertThat(SampleStreamTexts.partOf("stream 3 further in 2")).hasValueSatisfying(part ->
+                assertThat(part.stream()).isEqualTo(3L));
+        assertThat(SampleStreamTexts.isFurtherIn("stream 3 further in 2")).isTrue();
+        assertThat(SampleStreamTexts.isFurtherIn("stream 3")).isFalse();
+        assertThat(SampleStreamTexts.isFurtherIn("stream 5 part 2")).isFalse();
+        final Predicate<List<Long>> readAt = CatalogueReading.readAt(again);
+        assertThat(readAt.test(List.of(3L, 0L, 1L))).isTrue();
+        assertThat(readAt.test(List.of(3L, 0L, 2L))).isFalse();
+        assertThat(readAt.test(List.of(5L, 2L, 0L))).isTrue();
+        assertThat(readAt.test(List.of(5L, 2L, 1L))).isFalse();
+        assertThat(readAt.test(List.of(6L, 0L, 0L))).isTrue();
+    }
+
+    @Test
     void aPartReadInPartIsSplitOnceHoweverManyLocationsAreTestedAgainstIt() {
         // Seen in a timed reproduction (2026-12-07): each location past those the tests before had counted split the
         // whole part again, 2,690 splits of a 1 MB part in one call.

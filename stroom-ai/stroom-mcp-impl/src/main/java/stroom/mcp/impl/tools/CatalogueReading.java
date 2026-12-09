@@ -289,7 +289,8 @@ class CatalogueReading {
         // sample (decided by the user, 2026-12-05).
         final Covered covered = withExamples(read, cover, costs, progress::nowAndThen);
         cover = covered.cover();
-        final SampleStreamTexts.Texts texts = withDocumented(covered.texts(), calling.notesNow(), counts);
+        final SampleStreamTexts.Texts texts = withDocumented(covered.texts(), calling.notesNow(), counts,
+                covered.examplesAt());
         final ScopedReading first = scopedReading(calling, texts, scope, deriving, progress);
         // The kind values far commoner in the survey than in what was read (decided by the user, 2026-12-09): their
         // shapes' survey examples read too, within what the examples' budget has left, and the reading derived again
@@ -322,8 +323,7 @@ class CatalogueReading {
         final int shapesRead = (int) more.exampleShapes().stream()
                 .filter(shape -> !cutAt.containsAll(shape.locations()))
                 .count();
-        final SampleStreamTexts.Texts withMore = joined(texts, examples.texts(), "a kind of event commoner in the "
-                                                                                 + "survey");
+        final SampleStreamTexts.Texts withMore = joined(texts, examples.texts());
         final ScopedReading again = scopedReading(calling, withMore, scope, deriving, progress);
         return new Sampled(again.derived(), cover.withCommoner(shapesRead), again.scopeSaid(), again.characters(),
                 commoner);
@@ -347,25 +347,21 @@ class CatalogueReading {
                 : scoped.said(), characters(samples, texts));
     }
 
-    // The texts with more records read joined, each where it is: a record in a stream of one part read in part is
-    // kept under the part's own name; one in a part of several read in part can't be told apart from it, and is said.
-    private static SampleStreamTexts.Texts joined(final SampleStreamTexts.Texts texts,
-                                                  final SampleStreamTexts.Texts more,
-                                                  final String what) {
+    /// The texts with more records read joined, each where it is. Records of a part that already has a text (its own,
+    /// read in part, holding them further in than it was read to) are kept beside it, named for the same part
+    /// ([SampleStreamTexts#furtherIn]), not dropped for it (found in review, 2026-12-09: a rare kind's survey
+    /// example further in than its stream was read never reached the evidence).
+    ///
+    /// @param texts The texts read.
+    /// @param more  More records read, by their part's name ([SampleStreamTexts#readExamples]).
+    /// @return The texts with them, and their notes.
+    static SampleStreamTexts.Texts joined(final SampleStreamTexts.Texts texts, final SampleStreamTexts.Texts more) {
         final Map<String, String> all = new LinkedHashMap<>(texts.texts());
         final List<String> notesSaid = new ArrayList<>(texts.notes());
         notesSaid.addAll(more.notes());
-        more.texts().forEach((name, text) -> {
-            if (!all.containsKey(name)) {
-                all.put(name, text);
-            } else if (SampleStreamTexts.partOf(name).filter(part -> name.equals("stream " + part.stream()))
-                    .isPresent() && !all.containsKey(name + " part 0")) {
-                all.put(name + " part 0", text);
-            } else {
-                notesSaid.add(name + ": " + what + "'s record found further in than the sample read of it isn't "
-                              + "read with it");
-            }
-        });
+        more.texts().forEach((name, text) -> all.put(all.containsKey(name)
+                ? SampleStreamTexts.furtherIn(name, all::containsKey)
+                : name, text));
         return new SampleStreamTexts.Texts(all, notesSaid, texts.cut(), texts.skipped());
     }
 
@@ -411,8 +407,10 @@ class CatalogueReading {
     /// @return The test of a location.
     static Predicate<List<Long>> readAt(final SampleStreamTexts.Texts read, final PartCounts counts) {
         final Map<List<Long>, String> parts = new HashMap<>();
-        read.texts().forEach((name, text) -> SampleStreamTexts.partOf(name).ifPresent(part ->
-                parts.put(List.of(part.stream(), (long) part.part()), text)));
+        // Records read further in than a part's own text are not the part read from its start: its own text counts.
+        read.texts().forEach((name, text) -> SampleStreamTexts.partOf(name)
+                .filter(part -> !SampleStreamTexts.isFurtherIn(name))
+                .ifPresent(part -> parts.put(List.of(part.stream(), (long) part.part()), text)));
         final Set<List<Long>> cut = new HashSet<>();
         read.cut().forEach(part -> cut.add(List.of(part.stream(), (long) part.part())));
         read.skipped().forEach(skipped -> SampleStreamTexts.partOf(skipped.name()).ifPresent(part ->
@@ -447,7 +445,7 @@ class CatalogueReading {
                                  final SampleCover.Costs costs,
                                  final Consumer<String> progress) {
         if (cover == null || cover.examples().isEmpty()) {
-            return new Covered(texts, cover, 0L);
+            return new Covered(texts, cover, 0L, Set.of());
         }
         final SampleStreamTexts.Examples read = sampleStreamTexts.readExamples(cover.examples(),
                 cover.examplesInOrder(), costs == null
@@ -460,23 +458,28 @@ class CatalogueReading {
                 ? cover
                 : cover.withExamplesCut(read.cutAt());
         if (examples == null || examples.texts().isEmpty() && examples.notes().isEmpty()) {
-            return new Covered(texts, said, 0L);
+            return new Covered(texts, said, 0L, Set.of());
         }
-        final Map<String, String> all = new LinkedHashMap<>(texts.texts());
-        examples.texts().forEach(all::putIfAbsent);
-        final List<String> notes = new ArrayList<>(texts.notes());
-        notes.addAll(examples.notes());
-        return new Covered(new SampleStreamTexts.Texts(all, notes, texts.cut(), texts.skipped()), said,
-                examples.texts().values().stream().mapToLong(String::length).sum());
+        final Set<List<Long>> cutAt = Set.copyOf(read.cutAt());
+        final Set<List<Long>> examplesAt = new HashSet<>();
+        cover.examples().forEach((stream, parts) -> parts.forEach((part, records) -> records.forEach(record -> {
+            final List<Long> location = List.of(stream, (long) part, record);
+            if (!cutAt.contains(location)) {
+                examplesAt.add(location);
+            }
+        })));
+        return new Covered(joined(texts, examples), said,
+                examples.texts().values().stream().mapToLong(String::length).sum(), examplesAt);
     }
 
     // The texts with the records the documented search found of documented event types in the build's scope
     // (DocumentedTypes#joined), each read where it is; those within what was read of their streams already there.
-    // A record in a stream of one part read in part is kept under the part's own name; one in a part of several read
-    // in part can't be told apart from it, and is said.
+    // A record further in than its part was read to is kept beside the part's text ([#joined]); one read already as
+    // a survey example is not read again.
     private SampleStreamTexts.Texts withDocumented(final SampleStreamTexts.Texts texts,
                                                    final Map<String, Object> notes,
-                                                   final PartCounts counts) {
+                                                   final PartCounts counts,
+                                                   final Set<List<Long>> examplesAt) {
         final List<List<Long>> located = DocumentedTypes.joined(notes);
         if (located.isEmpty()) {
             return texts;
@@ -484,7 +487,7 @@ class CatalogueReading {
         final Predicate<List<Long>> readAlready = readAt(texts, counts);
         final Map<Long, Map<Integer, Set<Long>>> toRead = new LinkedHashMap<>();
         for (final List<Long> at : located) {
-            if (!readAlready.test(at)) {
+            if (!readAlready.test(at) && !examplesAt.contains(at)) {
                 toRead.computeIfAbsent(at.get(0), stream -> new LinkedHashMap<>())
                         .computeIfAbsent(at.get(1).intValue(), part -> new TreeSet<>())
                         .add(at.get(2));
@@ -497,21 +500,7 @@ class CatalogueReading {
         if (records == null || records.texts().isEmpty() && records.notes().isEmpty()) {
             return texts;
         }
-        final Map<String, String> all = new LinkedHashMap<>(texts.texts());
-        final List<String> notesSaid = new ArrayList<>(texts.notes());
-        notesSaid.addAll(records.notes());
-        records.texts().forEach((name, text) -> {
-            if (!all.containsKey(name)) {
-                all.put(name, text);
-            } else if (SampleStreamTexts.partOf(name).filter(part -> name.equals("stream " + part.stream()))
-                    .isPresent()) {
-                all.putIfAbsent(name + " part 0", text);
-            } else {
-                notesSaid.add(name + ": a documented event type's record found further in than the sample read "
-                              + "of it isn't read with it");
-            }
-        });
-        return new SampleStreamTexts.Texts(all, notesSaid, texts.cut(), texts.skipped());
+        return joined(texts, records);
     }
 
     // The scope's records derived from its texts: the draft, the records as processing reads them, and those listed
@@ -800,9 +789,12 @@ class CatalogueReading {
     // --------------------------------------------------------------------------------
 
 
-    // The texts read with the examples' records, the cover, with how many examples its budget left out, and the
-    // characters of the examples' records read.
-    private record Covered(SampleStreamTexts.Texts texts, SampleCover.Read cover, long examplesRead) {
+    // The texts read with the examples' records, the cover, with how many examples its budget left out, the
+    // characters of the examples' records read, and where those not left out are (stream, part, record).
+    private record Covered(SampleStreamTexts.Texts texts,
+                           SampleCover.Read cover,
+                           long examplesRead,
+                           Set<List<Long>> examplesAt) {
 
     }
 

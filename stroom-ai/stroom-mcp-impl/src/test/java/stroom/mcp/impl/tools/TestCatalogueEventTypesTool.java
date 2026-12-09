@@ -199,6 +199,39 @@ class TestCatalogueEventTypesTool {
                 .contains("action=reset");
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"stream 9", "stream 9 part 1"})
+    void aRareKindsExampleFurtherInThanAStreamReadInPartIsReadWithIt(final String name) {
+        // Found in review (2026-12-09): the example's text, named as the part read only to its share is, was dropped
+        // for the part's own text, so the rare kind it was read for never reached the evidence.
+        final int part = name.endsWith("part 1")
+                ? 1
+                : 0;
+        Mockito.when(builds.surveyStatesInBuild(BUILD)).thenReturn(List.of(Map.of("streams_read", List.of(9),
+                "shapes", Map.of(
+                        "kv:action=login", Map.of("count", 9, "locations", List.of(Map.of("stream", 9, "part", part,
+                                "record", 0))),
+                        "kv:action=reset", Map.of("count", 1, "locations", List.of(Map.of("stream", 9, "part", part,
+                                "record", 40)))))));
+        // Stream 9 read only to its share: its first 25 records, reset's at 40 past them.
+        Mockito.when(sampleStreamTexts.read(List.of(9L))).thenReturn(new SampleStreamTexts.Texts(Map.of(name,
+                sample()), List.of(), List.of(new SampleStreamTexts.Cut(name, 9L, part))));
+        Mockito.when(sampleStreamTexts.readExamples(Mockito.any(), Mockito.any(), Mockito.anyLong(), Mockito.any()))
+                .thenReturn(new SampleStreamTexts.Examples(new SampleStreamTexts.Texts(Map.of(name,
+                        "time=2026-11-18T10:00:00Z action=reset user=bob\n"), List.of()), List.of()));
+
+        final Map<String, Object> listed = call(Map.of("build", BUILD), plain());
+
+        assertThat(listed).containsEntry("status", "listed");
+        Mockito.verify(sampleStreamTexts).readExamples(Mockito.eq(Map.of(9L, Map.of(part, Set.of(40L)))),
+                Mockito.any(), Mockito.anyLong(), Mockito.any());
+        assertThat(list(map(listed.get("evidence")).get("fields")))
+                .filteredOn(field -> "action".equals(field.get("field")))
+                .singleElement().satisfies(field -> assertThat(map(field.get("values"))).containsEntry("reset", 1)
+                        .containsEntry("login", 8));
+        assertThat(String.valueOf(listed)).as("nothing said to be left out").doesNotContain("isn't read with it");
+    }
+
     @Test
     void aRareKindsOnlyExampleIsReadBeforeTheCommonKindsExtrasFillTheExamplesAllowance() {
         // Decided by the user 2026-12-07: the examples are read breadth-first, the rarest kind first, so the

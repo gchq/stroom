@@ -53,6 +53,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -66,8 +67,13 @@ class SampleStreamTexts {
     static final String NO_VIEW_DATA = "You don't have permission to view data, so the sample streams can't be "
                                        + "read.";
 
-    // A text's name: its stream, and its part where the stream has several.
-    private static final Pattern TEXT_NAME = Pattern.compile("stream (\\d+)(?: part (\\d+))?");
+    // What a text's name ends with where it holds records read further in than its part's own text, read in part
+    // ([#furtherIn]).
+    private static final String FURTHER_IN = " further in";
+    // A text's name: its stream, and its part where the stream has several; then, for records read further in than
+    // the part's own text, FURTHER_IN and a number from the second such text of the part on.
+    private static final Pattern TEXT_NAME = Pattern.compile("stream (\\d+)(?: part (\\d+))?(" + FURTHER_IN
+                                                             + "(?: \\d+)?)?");
 
     /// What a note says of a text the call's time cut short ([#timedOut(Texts)]).
     static final String TIME_RAN_OUT = "the call's time ran out while";
@@ -300,7 +306,8 @@ class SampleStreamTexts {
                 .orElse(Map.of()));
     }
 
-    /// @param name A text's name, as [#read] gives it: `stream <id>`, or `stream <id> part <n>`.
+    /// @param name A text's name, as [#read] gives it: `stream <id>`, or `stream <id> part <n>`; or as
+    ///             [#furtherIn] gives it.
     /// @return The stream and part it is of; empty for a name not given so.
     static Optional<Cut> partOf(final String name) {
         final Matcher found = TEXT_NAME.matcher(name == null
@@ -312,6 +319,32 @@ class SampleStreamTexts {
         return Optional.of(new Cut(name, Long.parseLong(found.group(1)), found.group(2) == null
                 ? 0
                 : Integer.parseInt(found.group(2))));
+    }
+
+    /// A name for records of a part read further in than a text the part already has (its own, read in part, or
+    /// records read further in before), by which they are read alongside it: the part's name with ` further in`,
+    /// and a number from the second such text of the part on. [#partOf] gives the same stream and part for it, and
+    /// [#isFurtherIn] tells it apart from the part's own text.
+    ///
+    /// @param name  The part's text's name ([#read]).
+    /// @param taken Whether a name is a text's already.
+    /// @return The first name of the part's not taken.
+    static String furtherIn(final String name, final Predicate<String> taken) {
+        String further = name + FURTHER_IN;
+        for (int n = 2; taken.test(further); n++) {
+            further = name + FURTHER_IN + " " + n;
+        }
+        return further;
+    }
+
+    /// @param name A text's name.
+    /// @return True if it holds records read further in than its part's own text ([#furtherIn]), not the part's
+    /// own text.
+    static boolean isFurtherIn(final String name) {
+        final Matcher found = TEXT_NAME.matcher(name == null
+                ? ""
+                : name);
+        return found.matches() && found.group(3) != null;
     }
 
     // The texts read through the scope, each part's fields laid over its records (a source type field read from a
