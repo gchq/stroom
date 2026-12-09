@@ -1285,6 +1285,72 @@ class TestXsltGenerator extends XsltRuns {
     }
 
     @Test
+    void aKeySpeltLikeAVariableIsReadAsItIsWhenAVariableIsInlined() {
+        // Seen in testing (an Azure Log Analytics feed, 2026-12-09): a top-level key $id, read into the variable
+        // $id. Inlined by its name's text, which also matched the $id inside the Data's Name literal, it wrote
+        // mcp:data('*[@key='$id']', ...), an XPath syntax error. The same for a literal in double quotes, for $id
+        // part-way through a key, and for a constant's text outside a value template's braces.
+        final List<Object> fields = new ArrayList<>(json("""
+                [{"path": "EventDetail/TypeId", "value": "Logon"},
+                 {"path": "EventDetail/Authenticate/Action", "value": "Logon"},
+                 {"path": "EventDetail/Authenticate/User/Id", "field": "$id"},
+                 {"path": "EventDetail/Authenticate/Data", "data_name": "$id", "field": "$id"},
+                 {"path": "EventDetail/Authenticate/Data", "data_name": "id", "field": "id"},
+                 {"path": "EventDetail/Authenticate/Data", "data_name": "a$id", "field": "a$id"},
+                 {"path": "EventDetail/Authenticate/Data", "data_name": "note", "value": "costs $id"},
+                 {"path": "EventDetail/Authenticate/Data", "data_name": "dollarType",
+                  "xpath": "*[@key=\\"$type\\"]"},
+                 {"path": "EventDetail/Authenticate/Data", "data_name": "type", "field": "type"}]"""));
+        final List<Map<String, Object>> common = plus(BASE.subList(0, 4), json("""
+                {"path": "EventSource/Device/HostName", "field": "host"}"""));
+        // Every variable inlined, as the variable $id is (key $id's) wherever it is read fewer times than the default.
+        final XsltGenerator.Generated result = generate(mapping(with("input", "json", "common", common, "events",
+                List.of(rule("logon", List.of(), fields)), "style", Map.of("variable_min_reads", 10))));
+        assertThat(result.ok()).as(String.valueOf(result.problems())).isTrue();
+        assertThat(result.xslt()).contains("mcp:data('$id', ").contains("mcp:data('a$id', ")
+                .contains("*[@key=&quot;$type&quot;]");
+
+        final XmlElement events = transform(result.xslt(), """
+                <array xmlns="http://www.w3.org/2013/XSL/json"><map>
+                    <string key="time">2026-09-28T10:00:00.000Z</string><string key="host">h</string>\
+                <string key="id">plain</string><string key="$id">dollar</string><string key="a$id">mid</string>\
+                <string key="$type">dollarType</string><string key="type">plainType</string>
+                </map></array>""");
+        assertThat(invalid(events, XSD)).isEmpty();
+        final XmlElement event = children(events, "Event").getFirst();
+        assertThat(text(event, "EventDetail/Authenticate/User/Id")).isEqualTo("dollar");
+        assertThat(dataValues(event)).containsExactly("$id=dollar", "id=plain", "a$id=mid", "note=costs $id",
+                "dollarType=dollarType", "type=plainType");
+    }
+
+    @Test
+    void onlyAVariableReadsDollarIsLeftInItsText() {
+        // Single and double quoted literals, each with its doubled quote, and a $ part-way through one.
+        assertThat(XsltGenerator.variableReadText("mcp:data('$id', *[@key='a$id'])[$id]", false))
+                .isEqualTo("mcp:data(' id', *[@key='a id'])[$id]");
+        assertThat(XsltGenerator.variableReadText("*[@key=\"$t\"\"$t\"] | 'it''s $t' | $t", false))
+                .isEqualTo("*[@key=\" t\"\" t\"] | 'it''s  t' | $t");
+        assertThat(XsltGenerator.variableReadText("concat(\"it's\", $t, '\"$t\"')", false))
+                .isEqualTo("concat(\"it's\", $t, '\" t\"')");
+        // A value template: text outside its braces ({{ a brace) and the literals inside them are no reads.
+        assertThat(XsltGenerator.variableReadText("costs $id {{$id}} {$id} {concat('$id', $t)}", true))
+                .isEqualTo("costs  id {{ id}} {$id} {concat(' id', $t)}");
+        // The braces of an expression in a value template's braces, and a brace in a literal.
+        assertThat(XsltGenerator.variableReadText("{map{'k': $a}?k} $b {'}' || $c}", true))
+                .isEqualTo("{map{'k': $a}?k}  b {'}' || $c}");
+        // No $: the text itself.
+        final String plain = "*[@key='id']";
+        assertThat(XsltGenerator.variableReadText(plain, false)).isSameAs(plain);
+    }
+
+    // Each Data's Name=Value below an element, in document order.
+    private static List<String> dataValues(final XmlElement element) {
+        return element.iterElements(EVT, "Data").stream()
+                .map(data -> data.get("Name") + "=" + data.get("Value"))
+                .toList();
+    }
+
+    @Test
     void theResultHoldsTheGeneratorsFields() {
         final Map<String, Object> map = generate(mapping(with("for_each", "items"))).toMap();
         assertThat(map.keySet()).containsExactly("ok", "problems", "warnings", "events", "xslt", "reference_maps",

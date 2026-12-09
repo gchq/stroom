@@ -2206,7 +2206,8 @@ public final class XsltGenerator {
             for (final Read read : candidates) {
                 final XmlElement el = read.element();
                 final String value = el.get(read.attribute());
-                if (el != variable && within(el, template) && value != null && pattern.matcher(value).find()
+                if (el != variable && within(el, template) && value != null
+                    && pattern.matcher(readText(read.attribute(), value)).find()
                     && (!"Value".equals(read.attribute()) || el.is(ns, "Data"))) {
                     reads.add(read);
                 }
@@ -2224,7 +2225,8 @@ public final class XsltGenerator {
             final String selector = raw.get(name);
             final boolean braced = reads.stream().anyMatch(read -> "Value".equals(read.attribute()))
                                    && (selector.indexOf('{') >= 0 || selector.indexOf('}') >= 0);
-            final int readCount = reads.stream().mapToInt(read -> count(pattern, read.element().get(read.attribute())))
+            final int readCount = reads.stream()
+                    .mapToInt(read -> count(pattern, readText(read.attribute(), read.element().get(read.attribute()))))
                     .sum();
             if (parsed < 2 && !braced && readCount < style.variableMinReads()) {
                 template.remove(variable);
@@ -2281,15 +2283,19 @@ public final class XsltGenerator {
                 : "(" + selector + ")";
         for (final Read read : reads) {
             final String value = read.element().get(read.attribute());
-            final Matcher matcher = pattern.matcher(value);
+            // Matched in the text with only its reads' $ left, written from the text itself.
+            final Matcher matcher = pattern.matcher(readText(read.attribute(), value));
             final StringBuilder sb = new StringBuilder();
+            int last = 0;
             while (matcher.find()) {
                 // Only a test of whether the field has a value needs blank values left out. A value (after its
                 // guard, or after 'then'), a comparison and a [1] read the selector as it is.
                 final String after = value.substring(matcher.end());
                 final String before = ToolText.rstrip(value.substring(0, matcher.start()));
+                sb.append(value, last, matcher.start());
+                last = matcher.end();
                 if (after.startsWith("[1]")) {
-                    matcher.appendReplacement(sb, Matcher.quoteReplacement(values));
+                    sb.append(values);
                     continue;
                 }
                 final boolean asIs = "Value".equals(read.attribute())
@@ -2299,11 +2305,11 @@ public final class XsltGenerator {
                                      || after.startsWith("[")
                                      || EQUALS_AFTER.matcher(after).lookingAt()
                                      || before.endsWith("then");
-                matcher.appendReplacement(sb, Matcher.quoteReplacement(asIs
+                sb.append(asIs
                         ? plain
-                        : hasValue));
+                        : hasValue);
             }
-            matcher.appendTail(sb);
+            sb.append(value, last, value.length());
             read.element().set(read.attribute(), sb.toString());
         }
         // A variable still to be inlined may read this one: its selector reads the input itself from now on, or
@@ -2314,7 +2320,7 @@ public final class XsltGenerator {
                 ? List.copyOf(rawReaders.getOrDefault(name, Set.of()))
                 : List.copyOf(raw.keySet());
         for (final String other : readers) {
-            final String inlined = pattern.matcher(raw.get(other)).replaceAll(Matcher.quoteReplacement(plain));
+            final String inlined = replaceReads(raw.get(other), pattern, plain);
             raw.put(other, inlined);
             indexRawRead(rawReaders, other, inlined);
         }
@@ -2324,7 +2330,7 @@ public final class XsltGenerator {
     private static void indexRead(final Map<String, Set<Read>> readers, final Read read) {
         final String value = read.element().get(read.attribute());
         if (value != null) {
-            final Matcher matcher = NAME_READ.matcher(value);
+            final Matcher matcher = NAME_READ.matcher(readText(read.attribute(), value));
             while (matcher.find()) {
                 readers.computeIfAbsent(matcher.group(1), ignored -> new LinkedHashSet<>()).add(read);
             }
@@ -2335,10 +2341,77 @@ public final class XsltGenerator {
     private static void indexRawRead(final Map<String, Set<String>> rawReaders,
                                      final String variable,
                                      final String selector) {
-        final Matcher matcher = NAME_READ.matcher(selector);
+        final Matcher matcher = NAME_READ.matcher(variableReadText(selector, false));
         while (matcher.find()) {
             rawReaders.computeIfAbsent(matcher.group(1), ignored -> new LinkedHashSet<>()).add(variable);
         }
+    }
+
+    // An attribute's text with only the $ of its variable reads left (see variableReadText): a Data's Value is a value
+    // template, the other attributes read are XPath.
+    private static String readText(final String attribute, final String value) {
+        return variableReadText(value, "Value".equals(attribute));
+    }
+
+    // An xpath with each read the pattern matches (outside its string literals) replaced by the replacement.
+    private static String replaceReads(final String xpath, final Pattern pattern, final String replacement) {
+        final Matcher matcher = pattern.matcher(variableReadText(xpath, false));
+        final StringBuilder sb = new StringBuilder();
+        int last = 0;
+        while (matcher.find()) {
+            sb.append(xpath, last, matcher.start()).append(replacement);
+            last = matcher.end();
+        }
+        return sb.append(xpath, last, xpath.length()).toString();
+    }
+
+    /// The text with each `$` that doesn't start a variable read written as a space, so a match of `$name` in it is a
+    /// read, at the same place in the text. A `$` inside an XPath string literal (`'...'` with `''` for a quote, or
+    /// `"..."` with `""`) is a literal's text, not a read (seen in testing, 2026-12-09: a JSON key `$id`, written
+    /// `*[@key='$id']`, took the variable `$id`'s selector when it was inlined, an XPath syntax error); so is one in a
+    /// value template's text outside its braces.
+    ///
+    /// @param text          An XPath, or a value template (`Value="text {xpath} text"`).
+    /// @param valueTemplate Whether the text is a value template: XPath only inside its braces, `{{` and `}}` a brace.
+    /// @return The text, the same length, with only its variable reads' `$` left.
+    static String variableReadText(final String text, final boolean valueTemplate) {
+        if (text.indexOf('$') < 0) {
+            return text;
+        }
+        final char[] chars = text.toCharArray();
+        // Braces open (always one for an XPath), and the quote of the literal the scan is in (0 if none).
+        int depth = valueTemplate
+                ? 0
+                : 1;
+        char quote = 0;
+        for (int i = 0; i < chars.length; i++) {
+            final char c = chars[i];
+            final boolean doubled = i + 1 < chars.length && chars[i + 1] == c;
+            if (quote != 0) {
+                if (c == quote && doubled) {
+                    i++;
+                } else if (c == quote) {
+                    quote = 0;
+                } else if (c == '$') {
+                    chars[i] = ' ';
+                }
+            } else if (depth == 0) {
+                if (c == '{' && doubled) {
+                    i++;
+                } else if (c == '{') {
+                    depth = 1;
+                } else if (c == '$') {
+                    chars[i] = ' ';
+                }
+            } else if (c == '\'' || c == '"') {
+                quote = c;
+            } else if (valueTemplate && c == '{') {
+                depth++;
+            } else if (valueTemplate && c == '}') {
+                depth--;
+            }
+        }
+        return new String(chars);
     }
 
     private static int count(final Pattern pattern, final String text) {
