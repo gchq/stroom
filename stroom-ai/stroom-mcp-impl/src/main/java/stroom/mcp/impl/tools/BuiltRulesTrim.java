@@ -120,7 +120,8 @@ final class BuiltRulesTrim {
                                   final Map<String, Object> result,
                                   final int limit) {
         return LargeResults.of(BuildTranslationXsltTool.NAME, key)
-                .keep("saved", "xslt", "field_mapping_needs", "schema_version", "source_notes_check",
+                .keep("saved", "xslt", "xslt_path", "xslt_chars", "field_mapping_needs", "schema_version",
+                        "source_notes_check",
                         "standing_instructions", "changes_applied_to", "events_note", "sample_check.problems")
                 .outline(WARNINGS, (value, room) -> withoutExamples(value))
                 .outline(EVENTS, BuiltRulesTrim::rulesInBrief)

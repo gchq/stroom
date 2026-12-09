@@ -8881,12 +8881,15 @@ rows' pipeline), `output_feed`, `registry` (`uuid`, `name`, `translated`) and `g
   (left out, a build with one Data Splitter has the sample read with it through Stroom's own parser,
   `SplitterSpec.ofConverter`, as processing reads it; else a spec inferred from the sample); `build` and `name`, or
   `uuid`; `change` (the
-  version history line); `include_xslt` (also return the code when saving); `reviewed` (a `review_id`);
+  version history line); `include_xslt` (also return the code, saved or not); `reviewed` (a `review_id`);
   `field_mapping`, `pipeline_uuid`, `max_records` (1 to 1000, default 50); `discard_hand_edit`,
   `hand_edit_choices`; `group` and `source_types` (a source type group, above); with `group`, `own_output_feed`,
   `feed_generator` (the feed's own Generator as the user said it in the chat, where no form can be shown) and
   `references`.
-* **Returns**: the generator's result (`ok`, `xslt` unless saved, `problems`, `warnings` grouped, `events`),
+* **Returns**: the generator's result (`ok`, `xslt` only with `include_xslt`: unsaved, `xslt_chars` and
+  `xslt_path`, the code written to `/outputs/build_translation_xslt/<build or name>.xsl` in the session's workspace
+  (2026-12-09; seen: the whole XSLT on each call that didn't save, most of a tester's 182 results spilled to file),
+  whole as before where the session has no workspace; `problems`, `warnings` grouped, `events`),
   `schema_version` (and `schema_version_settled`), `required_imports`, `sample_check` (`records`, `problems`,
   `warnings`, `fields_seen`, `not_checked`, `kept_unknown`, `note`; an XML 1.1 sample, as Stroom writes XML, is read as
   XML 1.1: read as 1.0, one holding `&#xc;` was "not XML a parser could read"), `changes_applied`, `changes_applied_to`,

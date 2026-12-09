@@ -76,6 +76,7 @@ import stroom.ai.impl.tools.time.UserTimeZones;
 import stroom.ai.impl.tools.validation.EventSchema;
 import stroom.ai.impl.tools.validation.HeldSchemas;
 import stroom.ai.impl.workspace.PatternTimeoutException;
+import stroom.ai.impl.workspace.WorkspacePath;
 import stroom.ai.shared.AiToolCategory;
 import stroom.pipeline.shared.XsltDoc;
 import stroom.security.shared.AppPermission;
@@ -439,7 +440,8 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
                         .addStringProperty(UUID_ARG, "Replace an XSLT the agent created (the one an earlier call "
                                                      + "saved) with the code generated now; build is then not "
                                                      + "needed.")
-                        .addBooleanProperty(INCLUDE_XSLT_ARG, "When saving, also return the code (to read it).")
+                        .addBooleanProperty(INCLUDE_XSLT_ARG, "Also return the code (to read it). Left out: its size, "
+                                                              + "and when not saved, its workspace path.")
                         .addStringProperty(REVIEWED_ARG, "The review_id of a needs_review reply, once its show_user "
                                                          + "(the records to translate as Unknown) is shown to the "
                                                          + "user in the chat: the short form to agree to it then "
@@ -514,6 +516,7 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
             // A client outside Stroom takes only so much of a result; Stroom AI's chat keeps a large result itself,
             // and gives its model the outline in the result's stub.
             final String key = LargeResults.keyOf(stringArg(call, BUILD_ARG), stringArg(call, NAME_ARG));
+            xsltInWorkspace(call, context, key, result);
             final Map<String, Object> chatOutline = LargeResults.forCaller(context.caller(), result,
                     (caller, said, limit) -> {
                         // Each rule's Data counted first, then the rest outlined if still too large.
@@ -528,6 +531,29 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
             // A pattern of the agent's took too long on the sample: saying so is the answer, not a fault.
             return JsonResults.refused(e.getMessage());
         }
+    }
+
+    // An unsaved XSLT given by its size and its path in the session's workspace, not whole, unless asked for
+    // (include_xslt): seen in a tester's run, the whole XSLT returned on each call that didn't save, most of the 182
+    // results the client spilled to a file. Without a workspace (or one it can't be written to), it stays whole.
+    private static void xsltInWorkspace(final ToolCall call,
+                                        final ToolCallContext context,
+                                        final String key,
+                                        final Map<String, Object> result) {
+        if (!(result.get("xslt") instanceof final String xslt) || ToolArgs.flag(call, INCLUDE_XSLT_ARG)
+            || context.workspace().isEmpty()) {
+            return;
+        }
+        final String path = LargeResults.FOLDER + NAME + "/" + LargeResults.plain(key) + ".xsl";
+        try {
+            context.workspace().get().write(WorkspacePath.parse(path), xslt, null);
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("The XSLT wasn't saved to {}: {}", path, e.getMessage()), e);
+            return;
+        }
+        result.remove("xslt");
+        result.put("xslt_chars", xslt.length());
+        result.put("xslt_path", path);
     }
 
     /// @param description What the stream ids are.
@@ -2399,7 +2425,7 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
                                  + "before): it is kept with this mapping, so write_documentation can regenerate the "
                                  + "Field mapping section from it and later changes start from the mapping, and the "
                                  + "XSLT need not pass through you. Then step_sample. To try code without saving it, "
-                                 + "step_sample takes draft_code.");
+                                 + "step_sample takes draft_code (the XSLT is at xslt_path in the workspace).");
         }
     }
 

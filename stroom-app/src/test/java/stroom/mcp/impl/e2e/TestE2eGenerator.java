@@ -69,7 +69,7 @@ class TestE2eGenerator extends AbstractE2eTest {
     void aTranslationFromAMappingStepsCleanAndValidates(final String format) {
         final Map<String, Object> mapping = mappings().get(format);
         final Map<String, Object> generated = json("build_translation_xslt", args("mapping", mapping,
-                "schema_version", VERSION));
+                "schema_version", VERSION, "include_xslt", true));
         assertThat(generated).as("generated from the mapping: %s", generated.get("problems"))
                 .containsEntry("ok", true);
         dump("warnings", generated.get("warnings"));

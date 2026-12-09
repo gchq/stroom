@@ -596,7 +596,7 @@ class TestE2eExistingFeed extends AbstractE2eTest {
             upload(feed, sample);
             final Map<String, Object> survey = json("survey_feed", args("feed", feed, "examples_per_shape", 5));
             final Map<String, Object> generated = json("build_translation_xslt", args("mapping",
-                    reference.get("mapping"), "schema_version", "4.1.0"));
+                    reference.get("mapping"), "schema_version", "4.1.0", "include_xslt", true));
             final String converterCode = "csv_header".equals(reference.get("converter"))
                     ? CSV_SPLITTER
                     : (String) reference.get("converter");
@@ -649,7 +649,7 @@ class TestE2eExistingFeed extends AbstractE2eTest {
         mapping.put("common", COMMON);
         mapping.put("events", rules);
         final Map<String, Object> result = json("build_translation_xslt", args("mapping", mapping,
-                "schema_version", "4.1.0"));
+                "schema_version", "4.1.0", "include_xslt", true));
         assertThat(result).as("the mapping generates").containsEntry("ok", true);
         return (String) result.get("xslt");
     }

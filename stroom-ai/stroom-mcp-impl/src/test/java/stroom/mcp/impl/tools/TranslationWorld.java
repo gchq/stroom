@@ -147,7 +147,7 @@ final class TranslationWorld {
     // again, gets the answer.
     boolean waitsForUser;
     private final Set<String> waited = new HashSet<>();
-    private final ChatWorkspace chatWorkspace = Mockito.mock(ChatWorkspace.class);
+    final ChatWorkspace chatWorkspace = Mockito.mock(ChatWorkspace.class);
     private final Map<String, String> files = new LinkedHashMap<>();
     // The user's own workspace (chat USER_CHAT), which outlasts the session: what is kept with their builds.
     private final Map<String, String> userFiles = new LinkedHashMap<>();

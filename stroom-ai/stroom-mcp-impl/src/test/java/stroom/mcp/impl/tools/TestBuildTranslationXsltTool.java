@@ -33,11 +33,14 @@ import stroom.ai.impl.tools.sample.SurveyDoc;
 import stroom.ai.impl.tools.sample.ToolJson;
 import stroom.ai.impl.tools.validation.EventSchema;
 import stroom.ai.impl.tools.validation.XsltCompileCheck;
+import stroom.ai.impl.workspace.WorkspacePath;
 import stroom.docref.DocRef;
 import stroom.documentation.shared.DocumentationDoc;
 import stroom.pipeline.shared.TextConverterDoc;
 import stroom.pipeline.shared.XsltDoc;
 import stroom.util.json.JsonUtil;
+import stroom.util.logging.LambdaLogger;
+import stroom.util.logging.LambdaLoggerFactory;
 import stroom.xmlschema.shared.XmlSchemaDoc;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -113,6 +116,8 @@ class TestBuildTranslationXsltTool {
     private static final String FORK_NS = "file://xml/schema/test-fork/events";
     private static final String FORK_SYSTEM_ID = "file://xml/schema/test-fork/events";
 
+    private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(TestBuildTranslationXsltTool.class);
+
     private final TranslationWorld world = new TranslationWorld();
     private final BuildTranslationXsltTool tool = world.buildTool();
     // The build's source notes document, once confirmedNotes made it.
@@ -128,8 +133,31 @@ class TestBuildTranslationXsltTool {
     }
 
     @Test
-    void noFieldMappingWithoutASample() {
+    void anUnsavedXsltIsGivenByItsSizeAndWorkspacePathUnlessAskedFor() {
+        // Seen in a tester's run: the whole XSLT on every call that didn't save, most of the results the client
+        // spilled to a file.
         final Map<String, Object> result = world.call(tool, Map.of("mapping", TranslationWorld.mapping()));
+        final Map<String, Object> asked = world.call(tool, Map.of("mapping", TranslationWorld.mapping(),
+                "include_xslt", true));
+
+        final String xslt = (String) asked.get("xslt");
+        assertThat(xslt).startsWith("<?xml");
+        assertThat(result).doesNotContainKey("xslt")
+                .containsEntry("xslt_chars", xslt.length())
+                .containsEntry("xslt_path", "/outputs/build_translation_xslt/result.xsl");
+        Mockito.verify(world.chatWorkspace).write(Mockito.anyInt(),
+                Mockito.eq(WorkspacePath.parse("/outputs/build_translation_xslt/result.xsl")), Mockito.eq(xslt),
+                Mockito.isNull());
+        // Measured for the record: the result without the XSLT, and with it.
+        LOGGER.info("build_translation_xslt result: {} characters, {} with include_xslt",
+                JsonUtil.writeValueAsString(result, false).length(),
+                JsonUtil.writeValueAsString(asked, false).length());
+    }
+
+    @Test
+    void noFieldMappingWithoutASample() {
+        final Map<String, Object> result = world.call(tool, Map.of("mapping", TranslationWorld.mapping(),
+                "include_xslt", true));
 
         assertThat(result.get("ok")).isEqualTo(true);
         assertThat((String) result.get("xslt")).startsWith("<?xml");
@@ -570,7 +598,8 @@ class TestBuildTranslationXsltTool {
                 target("u-4", "DisplayName", "[\\\"Al\\\"]", "[\\\"Al Smith\\\"]", "JobTitle", "[]",
                         "[\\\"Analyst\\\"]")) + "\n";
 
-        final Map<String, Object> result = world.call(tool, Map.of("mapping", mapping, "sample", sample));
+        final Map<String, Object> result = world.call(tool, Map.of("mapping", mapping, "sample", sample,
+                "include_xslt", true));
 
         assertThat(findings(result)).anySatisfy(warning -> assertThat(warning)
                 .startsWith(BuildTranslationXsltTool.SNAPSHOT_CHANGES)
