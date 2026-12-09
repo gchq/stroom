@@ -49,7 +49,7 @@ import stroom.util.yaml.YamlUtil;
 
 import jakarta.inject.Inject;
 import jakarta.inject.Provider;
-import tools.jackson.databind.exc.UnrecognizedPropertyException;
+import tools.jackson.core.JacksonException;
 import tools.jackson.dataformat.yaml.YAMLMapper;
 
 import java.io.BufferedInputStream;
@@ -267,7 +267,8 @@ public class ContentStoreResourceImpl implements ContentStoreResource {
 
             } catch (final URISyntaxException | MalformedURLException e) {
                 LOGGER.error("Cannot parse App Store URL '{}'.", contentStoreUrl, e);
-            } catch (final UnrecognizedPropertyException e) {
+            } catch (final JacksonException e) {
+                // Includes a store file that can't be parsed, e.g. with no meta section
                 LOGGER.error("Cannot parse App Store URL '{}': {}", contentStoreUrl, e.getMessage(), e);
             } catch (final IOException e) {
                 LOGGER.error("Cannot connect to App Store URL '{}'.", contentStoreUrl, e);
@@ -291,7 +292,9 @@ public class ContentStoreResourceImpl implements ContentStoreResource {
         final String packId = NullSafe.get(requested, ContentStoreContentPack::getId);
         return loadConfiguredContentPacks().stream()
                 .filter(configured -> Objects.equals(configured.getId(), packId)
-                                      && Objects.equals(configured.getContentStoreMetadata().getOwnerId(), ownerId))
+                                      && Objects.equals(NullSafe.get(configured,
+                        ContentStoreContentPack::getContentStoreMetadata,
+                        ContentStoreMetadata::getOwnerId), ownerId))
                 .findFirst()
                 .orElseThrow(() -> {
                     // Expected if the content store has changed, so not an error
@@ -303,8 +306,8 @@ public class ContentStoreResourceImpl implements ContentStoreResource {
                 });
     }
 
-    /// Refuses a user who may not install or upgrade content packs, which
-    /// creates and replaces content as an import does.
+    /// Refuses a user who may not install, upgrade or check content packs for
+    /// updates. Installing creates and replaces content, as an import does.
     ///
     /// @throws PermissionException if the user lacks Import Configuration.
     private void checkCanImport() {
@@ -315,7 +318,7 @@ public class ContentStoreResourceImpl implements ContentStoreResource {
                     securityContext.getUserRef(), AppPermission.IMPORT_CONFIGURATION.getDisplayValue()));
             throw new PermissionException(securityContext.getUserRef(),
                     "You need the " + AppPermission.IMPORT_CONFIGURATION.getDisplayValue()
-                    + " permission to install or upgrade content packs");
+                    + " permission to install, upgrade or check content packs for updates");
         }
     }
 
@@ -443,7 +446,7 @@ public class ContentStoreResourceImpl implements ContentStoreResource {
         buf.append("'");
         // The pack is installed, so the status stays OK, but documents that
         // failed to import must not look like a clean install
-        if (messages.stream().anyMatch(m -> m.getSeverity().greaterThanOrEqual(Severity.ERROR))) {
+        if (hasErrors(messages)) {
             buf.append(" with errors");
         }
         buf.append("\n");
@@ -453,6 +456,10 @@ public class ContentStoreResourceImpl implements ContentStoreResource {
         }
 
         return new ContentStoreResponse(ContentStoreResponse.Status.OK, buf.toString());
+    }
+
+    private static boolean hasErrors(final List<Message> messages) {
+        return messages.stream().anyMatch(m -> m.getSeverity().greaterThanOrEqual(Severity.ERROR));
     }
 
     /**
@@ -561,12 +568,18 @@ public class ContentStoreResourceImpl implements ContentStoreResource {
             }
 
             // Do a pack upgrade
-            // i.e. copy settings from Content Pack into GitRepo, and save them
-            // so later pulls and checks for updates use what was pulled
-            gitRepoDoc = gitRepoStore.get().writeDocument(contentPack.updateSettingsIn(gitRepoDoc));
+            // i.e. copy settings from Content Pack into GitRepo
+            final GitRepoDoc upgradedDoc = contentPack.updateSettingsIn(gitRepoDoc);
 
             // Pull down any new content
-            messages.addAll(this.gitRepoStorageService.get().importDoc(gitRepoDoc, false, false));
+            messages.addAll(this.gitRepoStorageService.get().importDoc(upgradedDoc, false, false));
+
+            // Save the new settings only once everything is imported, so later
+            // pulls and checks for updates use them, and a failed upgrade still
+            // shows the pack as upgradable so it can be tried again
+            if (!hasErrors(messages)) {
+                gitRepoStore.get().writeDocument(upgradedDoc);
+            }
 
             return createOkResponse("Upgraded", contentPack, messages);
 

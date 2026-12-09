@@ -215,19 +215,18 @@ class GitRepoResourceImpl implements GitRepoResource {
             return failureResponse(e);
         }
 
-        GitRepoResponse response;
+        final List<String> messages = new ArrayList<>();
+        final boolean updatesAvailable;
         try {
-            final List<String> messages = new ArrayList<>();
-            if (gitRepoStorageServiceProvider.get().areUpdatesAvailable(messages, storedDoc, true)) {
-                response = this.createResponseForUpdates("Updates are available:\n", messages);
-            } else {
-                response = new GitRepoResponse(true, "No updates available");
-            }
+            updatesAvailable = gitRepoStorageServiceProvider.get().areUpdatesAvailable(messages, storedDoc, true);
         } catch (final Exception e) {
-            response = failureResponse(e);
+            // Audited by the service
+            return failureResponse(e);
         }
 
-        return response;
+        return updatesAvailable
+                ? this.createResponseForUpdates("Updates are available:\n", messages)
+                : new GitRepoResponse(true, "No updates available");
     }
 
     /// Reads the stored Git repo document named by the UUID of the one in a

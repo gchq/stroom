@@ -28,7 +28,9 @@ import stroom.gitrepo.shared.GitRepoDoc;
 import stroom.security.api.SecurityContext;
 import stroom.security.shared.AppPermission;
 import stroom.util.shared.EntityServiceException;
+import stroom.util.shared.Message;
 import stroom.util.shared.PermissionException;
+import stroom.util.shared.Severity;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -104,12 +106,7 @@ class TestContentStoreResourceImpl {
     @BeforeEach
     void setUp() throws IOException {
         Files.writeString(tempDir.resolve("content-store.yml"), CONTENT_STORE_YAML);
-        resource = new ContentStoreResourceImpl(
-                () -> config,
-                () -> gitRepoStore,
-                () -> explorerService,
-                () -> gitRepoStorageService,
-                () -> securityContext);
+        resource = createResource();
         resource.addTestFileContentStoreUrl(tempDir, "content-store.yml");
         lenient().when(securityContext.hasAppPermission(AppPermission.IMPORT_CONFIGURATION)).thenReturn(true);
     }
@@ -151,7 +148,7 @@ class TestContentStoreResourceImpl {
     }
 
     /// Upgrading a pack takes the new Git settings from the configured content
-    /// store, and saves them before pulling, so later pulls use them.
+    /// store, and saves them once the pull worked, so later pulls use them.
     ///
     /// @throws IOException never, as the pull is mocked.
     @Test
@@ -164,15 +161,68 @@ class TestContentStoreResourceImpl {
                 .contentStoreContentPackId(PACK_ID)
                 .url("https://content.example.com/old.git")
                 .build());
-        when(gitRepoStore.writeDocument(any())).thenAnswer(invocation -> invocation.getArgument(0));
 
         final ContentStoreResponse response = resource.upgradeContentPack(clientPack(PACK_ID, CLIENT_GIT_URL));
 
         assertThat(response.getStatus()).isEqualTo(ContentStoreResponse.Status.OK);
-        final ArgumentCaptor<GitRepoDoc> saved = ArgumentCaptor.forClass(GitRepoDoc.class);
-        verify(gitRepoStore).writeDocument(saved.capture());
-        assertThat(saved.getValue().getUrl()).isEqualTo(STORE_GIT_URL);
-        verify(gitRepoStorageService).importDoc(saved.getValue(), false, false);
+        final ArgumentCaptor<GitRepoDoc> pulled = ArgumentCaptor.forClass(GitRepoDoc.class);
+        verify(gitRepoStorageService).importDoc(pulled.capture(), eq(false), eq(false));
+        assertThat(pulled.getValue().getUrl()).isEqualTo(STORE_GIT_URL);
+        verify(gitRepoStore).writeDocument(pulled.getValue());
+    }
+
+    /// A failed upgrade, or one with documents that failed to import, keeps
+    /// the old settings, so the pack still shows as upgradable.
+    ///
+    /// @throws IOException never, as the pull is mocked.
+    @Test
+    void testFailedUpgradeKeepsOldSettings() throws IOException {
+        givenInstalledPack();
+        when(gitRepoStorageService.importDoc(any(), eq(false), eq(false)))
+                .thenReturn(List.of(new Message(Severity.ERROR, "Failed to import 'Feed': Bad XML")))
+                .thenThrow(new IOException("Remote not found"));
+
+        resource.upgradeContentPack(clientPack(PACK_ID, CLIENT_GIT_URL));
+        final ContentStoreResponse response = resource.upgradeContentPack(clientPack(PACK_ID, CLIENT_GIT_URL));
+
+        assertThat(response.getStatus()).isEqualTo(ContentStoreResponse.Status.GENERAL_ERR);
+        verify(gitRepoStore, never()).writeDocument(any());
+    }
+
+    /// A configured content store with no metadata doesn't stop packs of the
+    /// others being found.
+    ///
+    /// @throws IOException if the content store file can't be written.
+    @Test
+    void testStoreWithoutMetadataIsSkipped() throws IOException {
+        Files.writeString(tempDir.resolve("no-meta.yml"), """
+                contentPacks:
+                  - id: pack-1
+                    uiName: Pack One
+                    gitUrl: https://other.example.com/pack.git
+                    gitBranch: main
+                """);
+        resource = createResource();
+        resource.addTestFileContentStoreUrl(tempDir, "no-meta.yml");
+        resource.addTestFileContentStoreUrl(tempDir, "content-store.yml");
+        givenInstalledPack();
+
+        resource.upgradeContentPack(clientPack(PACK_ID, CLIENT_GIT_URL));
+
+        final ArgumentCaptor<GitRepoDoc> pulled = ArgumentCaptor.forClass(GitRepoDoc.class);
+        verify(gitRepoStorageService).importDoc(pulled.capture(), eq(false), eq(false));
+        assertThat(pulled.getValue().getUrl()).isEqualTo(STORE_GIT_URL);
+    }
+
+    private void givenInstalledPack() {
+        final DocRef docRef = new DocRef(GitRepoDoc.TYPE, "repo-uuid", "Pack One");
+        when(gitRepoStore.list()).thenReturn(List.of(docRef));
+        when(gitRepoStore.readDocument(docRef)).thenReturn(GitRepoDoc.builder()
+                .uuid("repo-uuid")
+                .contentStoreMetadata(METADATA)
+                .contentStoreContentPackId(PACK_ID)
+                .url("https://content.example.com/old.git")
+                .build());
     }
 
     /// A user without Import Configuration can't install, upgrade or check
@@ -213,6 +263,15 @@ class TestContentStoreResourceImpl {
                 .isTrue();
         verify(gitRepoStorageService).areUpdatesAvailable(null, stored, false);
         verify(gitRepoStore, never()).writeDocument(any());
+    }
+
+    private ContentStoreResourceImpl createResource() {
+        return new ContentStoreResourceImpl(
+                () -> config,
+                () -> gitRepoStore,
+                () -> explorerService,
+                () -> gitRepoStorageService,
+                () -> securityContext);
     }
 
     /// A content pack as a client might send it, claiming the given Git URL.
