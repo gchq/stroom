@@ -43,6 +43,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -139,6 +140,10 @@ public final class XsltGenerator {
     private static final Pattern REQUIRED_LEFT_OUT_WARNING = Pattern.compile(
             "^\\[([^\\]]+)\\] required \\[('[^\\]]*')\\](" + Pattern.quote(REQUIRED_LEFT_OUT) + ".*)$",
             Pattern.DOTALL);
+    // Which search chooses the data runs (investigation, 2026-12-09): the suffix array's (the default), the
+    // enumeration's it replaces, or both, compared.
+    static volatile String dataRunSearch = System.getProperty("stroom.ai.dataRunSearch", "suffix");
+    static final AtomicLong DATA_RUN_COMPARISONS = new AtomicLong();
     // The rule the common module's parts are written from: the wrapper's entries alone.
     private static final String COMMON_RULE = "common";
     // The field names a template's xpaths read, Data Splitter's and JSON's: data[@name='x'], *[@key='x'].
@@ -1658,58 +1663,31 @@ public final class XsltGenerator {
         for (final Rooted rooted : roots) {
             collectData(rooted.root(), rooted.rule().name(), lists, writers, index);
         }
-        final long least = style.dataRunMin();
-        final List<boolean[]> taken = lists.stream().map(tokens -> new boolean[tokens.size()]).toList();
-        while (true) {
-            final Map<List<String>, List<int[]>> places = new LinkedHashMap<>();
-            for (int n = 0; n < lists.size(); n++) {
-                final List<String> tokens = lists.get(n);
-                for (int i = 0; i < tokens.size(); i++) {
-                    for (int j = i + 1; j <= tokens.size(); j++) {
-                        if (taken.get(n)[j - 1]) {
-                            break;
-                        }
-                        if (j - i >= least) {
-                            places.computeIfAbsent(List.copyOf(tokens.subList(i, j)), ignored -> new ArrayList<>())
-                                    .add(new int[]{n, i});
-                        }
-                    }
+        final int[] counts = writers.stream().mapToInt(List::size).toArray();
+        final List<DataRuns.Choice> choices = switch (dataRunSearch) {
+            case "enumeration" -> DataRuns.chooseByEnumeration(lists, counts, style.dataRunMin());
+            case "compare" -> {
+                final List<DataRuns.Choice> found = DataRuns.choose(lists, counts, style.dataRunMin());
+                final List<DataRuns.Choice> enumerated = DataRuns.chooseByEnumeration(lists, counts,
+                        style.dataRunMin());
+                DATA_RUN_COMPARISONS.incrementAndGet();
+                if (!found.equals(enumerated)) {
+                    throw new IllegalStateException("Data runs differ: " + found + " found, " + enumerated
+                                                    + " enumerated, from " + lists + " written by " + writers);
                 }
+                yield found;
             }
-            // Where a run occurs in distinct places (one list may hold it twice only if they don't overlap).
-            List<String> best = null;
-            List<int[]> bestSpots = null;
-            int bestSaving = 0;
-            for (final Map.Entry<List<String>, List<int[]>> place : places.entrySet()) {
-                final List<String> run = place.getKey();
-                final List<int[]> spots = new ArrayList<>();
-                final Map<Integer, Integer> last = new HashMap<>();
-                for (final int[] found : place.getValue()) {
-                    if (found[1] >= last.getOrDefault(found[0], -1)) {
-                        spots.add(found);
-                        last.put(found[0], found[1] + run.size());
-                    }
-                }
-                final int count = spots.stream().mapToInt(spot -> writers.get(spot[0]).size()).sum();
-                final int saving = run.size() * (count - 1);
-                if (count > 1 && (saving > bestSaving || (saving == bestSaving && best != null
-                                                          && run.size() > best.size()))) {
-                    best = run;
-                    bestSpots = spots;
-                    bestSaving = saving;
-                }
-            }
-            if (best == null) {
-                break;
-            }
+            default -> DataRuns.choose(lists, counts, style.dataRunMin());
+        };
+        for (final DataRuns.Choice choice : choices) {
+            final DataRuns.Spot first = choice.spots().getFirst();
+            final List<String> best = List.copyOf(lists.get(first.list()).subList(first.start(),
+                    first.start() + choice.length()));
             final List<String> runUsers = new ArrayList<>();
-            for (final int[] spot : bestSpots) {
-                for (int k = spot[1]; k < spot[1] + best.size(); k++) {
-                    taken.get(spot[0])[k] = true;
-                }
-                dataPlans.computeIfAbsent(lists.get(spot[0]), ignored -> new ArrayList<>())
-                        .add(new Run(spot[1], best.size(), best));
-                writers.get(spot[0]).stream().filter(u -> !runUsers.contains(u)).forEach(runUsers::add);
+            for (final DataRuns.Spot spot : choice.spots()) {
+                dataPlans.computeIfAbsent(lists.get(spot.list()), ignored -> new ArrayList<>())
+                        .add(new Run(spot.start(), choice.length(), best));
+                writers.get(spot.list()).stream().filter(u -> !runUsers.contains(u)).forEach(runUsers::add);
             }
             dataUsers.put(best, runUsers);
         }
