@@ -22,6 +22,7 @@ import stroom.ai.impl.tools.sample.ToolJson;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -138,21 +139,39 @@ public record Condition(String field,
         if (!matcher.matches()) {
             return form + ", e.g. {\"field\": \"<field>\", \"equals\": \"<value>\"}";
         }
+        final Map<String, Object> condition = shorthand(text).orElseThrow();
+        if (condition.containsKey("present")) {
+            return form + ", e.g. " + ToolJson.dumps(condition) + " for a field with no value";
+        }
+        return form + ": " + ToolJson.dumps(text) + " is " + ToolJson.dumps(condition);
+    }
+
+    /// Reads a condition written as text, `name=value` or `name!=value` (the value optionally quoted), as the object
+    /// it would be: only to show a model the form, never accepted as a condition.
+    ///
+    /// @param text A condition given as text, e.g. `evt=logon`.
+    /// @return The condition it would be, e.g. `{field: evt, equals: logon}` (`{field, present: false}` for no
+    /// value), or empty if the text isn't written so.
+    public static Optional<Map<String, Object>> shorthand(final String text) {
+        final Matcher matcher = SHORTHAND.matcher(text);
+        if (!matcher.matches()) {
+            return Optional.empty();
+        }
         final String value = Stream.of(matcher.group(3), matcher.group(4), matcher.group(5))
                 .filter(group -> group != null)
                 .findFirst()
                 .orElse("");
-        if (value.isEmpty()) {
-            return form + ", e.g. {\"field\": " + ToolJson.dumps(matcher.group(1)) + ", \"present\": false} for a "
-                   + "field with no value";
-        }
         final Map<String, Object> condition = new LinkedHashMap<>();
         condition.put("field", matcher.group(1));
+        if (value.isEmpty()) {
+            condition.put("present", false);
+            return Optional.of(condition);
+        }
         condition.put("equals", value);
         if ("!=".equals(matcher.group(2))) {
             condition.put("not", true);
         }
-        return form + ": " + ToolJson.dumps(text) + " is " + ToolJson.dumps(condition);
+        return Optional.of(condition);
     }
 
     // Seen: "matches": {"value": "Event: \\[User\\]", "xpath": "/Event/EventData/Data"}. The test's value and its

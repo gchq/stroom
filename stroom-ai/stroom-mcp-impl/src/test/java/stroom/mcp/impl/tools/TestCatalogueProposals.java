@@ -19,6 +19,7 @@ package stroom.mcp.impl.tools;
 import stroom.ai.impl.tools.catalogue.Catalogue;
 import stroom.ai.impl.tools.catalogue.EventType;
 import stroom.ai.impl.tools.catalogue.Placement;
+import stroom.ai.impl.tools.catalogue.Way;
 import stroom.ai.impl.tools.validation.EventSchema;
 
 import org.junit.jupiter.api.Test;
@@ -63,6 +64,59 @@ class TestCatalogueProposals {
             assertThat(refused.why()).contains("recognised_by.0.when.0: ")
                     .contains("\"evt=logon\" is {\"field\": \"evt\", \"equals\": \"logon\"}");
         });
+    }
+
+    // Seen with local models (2026-12-10): the same wrong recognised_by sent up to 8 times, each refused with
+    // "Input should be a valid dictionary or instance of Way" and no example. A way the reading can tell is shown as
+    // the way it would be; one it can't gets one filled-in recognised_by, by the field the catalogue's event types
+    // are recognised by.
+    @Test
+    void aWayInAnotherFormIsRefusedWithOneFilledInExample() {
+        final Catalogue catalogue = Catalogue.fromJson(Map.of("event_types", List.of(Map.of(
+                "type_id", "Logon-User",
+                "title", "Logon",
+                "event_detail", "Authenticate",
+                "recognised_by", List.of(Map.of("when", List.of(Map.of("field", "evt", "equals", "logon")))),
+                "basis", "agent_knowledge",
+                "confidence", "high"))));
+        final Map<String, Object> condition = new LinkedHashMap<>();
+        condition.put("field", "evt");
+        condition.put("equals", "logoff");
+
+        final CatalogueProposals.Applied applied = CatalogueProposals.apply(catalogue, List.of(
+                logoff("recognised_by", List.of("evt=logoff")),
+                logoff("recognised_by", List.of(condition)),
+                logoff("recognised_by", "logoff events"),
+                logoff("recognised_by", List.of("the logoff events"))));
+
+        assertThat(applied.refused()).extracting(CatalogueProposals.Refused::why).satisfiesExactly(
+                why -> assertThat(why)
+                        .contains("recognised_by.0: Input should be a valid dictionary or instance of Way: ")
+                        .endsWith("\"evt=logoff\" is {\"when\": [{\"field\": \"evt\", \"equals\": \"logoff\"}]}"),
+                why -> assertThat(why)
+                        .startsWith("recognised_by.0: A condition is given where a way is wanted: ")
+                        .endsWith(" is {\"when\": [{\"field\": \"evt\", \"equals\": \"logoff\"}]}")
+                        .doesNotContain("no such key"),
+                why -> assertThat(why).isEqualTo("recognised_by: Input should be a valid list. E.g. recognised_by: "
+                                                 + "[{\"when\": [{\"field\": \"evt\", \"equals\": \"<a value "
+                                                 + "its records have>\"}]}]"),
+                why -> assertThat(why).endsWith(Way.SHAPE + ". E.g. recognised_by: [{\"when\": [{\"field\": "
+                                                + "\"evt\", \"equals\": \"<a value its records have>\"}]}]"));
+        assertThat(applied.catalogue().eventTypes()).extracting(EventType::typeId).containsExactly("Logon-User");
+    }
+
+    private static Map<String, Object> logoff(final String key, final Object recognisedBy) {
+        final Map<String, Object> proposal = new LinkedHashMap<>();
+        proposal.put("op", "add");
+        proposal.put("type_id", "Logoff-User");
+        proposal.put("title", "Logoff");
+        proposal.put("description", "A user logged off.");
+        proposal.put("event_detail", "Authenticate");
+        proposal.put("action", "Logoff");
+        proposal.put(key, recognisedBy);
+        proposal.put("basis", "agent_knowledge");
+        proposal.put("confidence", "high");
+        return proposal;
     }
 
     // Decided by the user 2026-12-07: the readers were lax, so a misspelt key was dropped unsaid (recognized_by left

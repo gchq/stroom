@@ -334,7 +334,7 @@ final class CatalogueProposals {
         final ModelReader reader = new ModelReader();
         final EventType read = EventType.read(reader, json, List.of());
         if (read == null || !reader.errors().isEmpty()) {
-            return said(reader.errors());
+            return said(reader.errors(), types);
         }
         // A drop rule writes no event: its TypeId a plain label, its title's (or its description's first words)
         // where none is given (seen in testing: 'Drop-PEGAOperational' made up to pass as Verb-Object).
@@ -403,7 +403,7 @@ final class CatalogueProposals {
         final ModelReader reader = new ModelReader();
         final EventType read = EventType.read(reader, json, List.of());
         if (read == null || !reader.errors().isEmpty()) {
-            return said(reader.errors());
+            return said(reader.errors(), types);
         }
         // Changed, it is the agent's again until the user confirms it; the same as it was, it stays as it was.
         final Map<String, Object> proposed = new LinkedHashMap<>(read.toJson());
@@ -627,14 +627,28 @@ final class CatalogueProposals {
         return -1;
     }
 
-    private static String said(final List<MappingError> errors) {
+    // The errors, with one filled-in recognised_by where one of them is a way that couldn't be told what it would
+    // be (seen with local models: the same wrong recognised_by sent up to 8 times, each refused with the shape only).
+    private static String said(final List<MappingError> errors, final List<EventType> types) {
         final List<String> out = new ArrayList<>();
         errors.forEach(error -> out.add((error.dotted().isEmpty()
                 ? ""
                 : error.dotted() + ": ") + error.message()));
-        return out.isEmpty()
-                ? "it can't be read as an event type"
-                : String.join("; ", out);
+        if (out.isEmpty()) {
+            return "it can't be read as an event type";
+        }
+        final boolean wayUnshown = errors.stream().anyMatch(error -> isRecognisedBy(error)
+                                                                     && !error.message().contains(" is {"));
+        return String.join("; ", out) + (wayUnshown
+                ? ". E.g. " + Way.example(types)
+                : "");
+    }
+
+    // An error in recognised_by itself or one of its ways, not in a way's conditions (which say their own form).
+    private static boolean isRecognisedBy(final MappingError error) {
+        return !error.loc().isEmpty()
+               && "recognised_by".equals(String.valueOf(error.loc().getFirst()))
+               && error.loc().size() <= 2;
     }
 
     private static String text(final Object value) {

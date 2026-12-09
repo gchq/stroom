@@ -56,7 +56,8 @@ public final class ProposalKeys {
         check("", proposal, topKeys, out);
         if (proposal.get(RECOGNISED_BY) instanceof final List<?> ways) {
             for (int w = 0; w < ways.size(); w++) {
-                if (!(ways.get(w) instanceof final Map<?, ?> way)) {
+                if (!(ways.get(w) instanceof final Map<?, ?> way) || Way.isACondition(way)) {
+                    // Not a way: the reading says what it would be.
                     continue;
                 }
                 final String at = RECOGNISED_BY + "." + w;

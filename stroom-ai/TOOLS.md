@@ -6086,7 +6086,13 @@ PEGA chat: four event types never recorded were sent as changes and lost); the r
 written as text is refused saying what a condition is, and, for text reading as `name=value` or `name!=value`, the
 condition it would be (`"evt=logon" is {"field": "evt", "equals": "logon"}`; chat 194: all 11 proposals refused on
 `when: ["evt=logon"]`, and the agent read the mapping guide to find the form). The text isn't taken as the condition:
-the mapping's other readers of `when` take only objects (`Condition.textHint`). The event
+the mapping's other readers of `when` take only objects (`Condition.textHint`). So with a way (`Way.read`): a
+condition's text, a condition alone (no `when`, which read as a way with no conditions; its keys aren't refused as
+unknown) or a list of them where a way is wanted is refused with the way it would be (`"evt=logon" is {"when":
+[...]}`); anything else, and a `recognised_by` that isn't a list, gets one filled-in `recognised_by` after the
+reasons (`Way.example`: recognised by the field the catalogue's event types are most often recognised by, the value
+`<a value its records have>`), as does `recognised_by is empty` (`CatalogueValidation`) in place of the bare shape
+(2026-12-10, local models: the same wrong call made up to 8 times). The event
 types are kept more specific first (more conditions before fewer, `CatalogueOrder`), the catch-all last. Then the
 whole catalogue is checked, and each proposal is recorded on its own merits (decided by the user 2026-12-03; a PEGA
 chat: four event types refused six times over for the drop rule sent with them): a proposal whose event type has a

@@ -51,8 +51,6 @@ public final class CatalogueValidation {
     // an attribute's @.
     private static final Pattern NAME_PARTS = Pattern.compile("[./>@]+");
     // The shape of recognised_by, briefly, with the tests a condition may have (decided by the user 2026-12-07).
-    private static final String WAYS_SHAPE = "recognised_by: [{when: [{field, equals|one_of|starts_with|contains"
-                                             + "|matches|present|in_dictionary}]}]";
     // The action element saying what happened is not known.
     private static final String UNKNOWN = "Unknown";
 
@@ -114,7 +112,8 @@ public final class CatalogueValidation {
                     ? "recognised_by is empty: a drop rule with no conditions drops every record, so nothing would "
                       + "be translated; give the conditions its records meet"
                     : "recognised_by is empty: only an event type that is its source's only one is recognised by "
-                      + "every record; give the conditions its records meet") + ", as " + WAYS_SHAPE));
+                      + "every record; give the conditions its records meet")
+                                             + ", e.g. " + Way.example(catalogue.eventTypes())));
         }
         for (int at = 0; at < type.recognisedBy().size(); at++) {
             final int n = at;

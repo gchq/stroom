@@ -69,8 +69,8 @@ class TestCatalogueValidation {
                 type("Process-Response", "Response", new Way(List.of(), List.of()), way(equalsTo("a", "1"))))))
                 .containsExactly("Process-Request: recognised_by is empty: only an event type that is its source's "
                                  + "only one is recognised by every record; give the conditions its records meet"
-                                 + ", as recognised_by: [{when: [{field, equals|one_of|starts_with|contains|matches"
-                                 + "|present|in_dictionary}]}]",
+                                 + ", e.g. recognised_by: [{\"when\": [{\"field\": \"a\", \"equals\": "
+                                 + "\"<a value its records have>\"}]}]",
                         "Process-Response#0: this way of recognising it has no conditions: only a sole event type is "
                         + "recognised by every record");
     }
@@ -99,9 +99,9 @@ class TestCatalogueValidation {
         assertThat(said(catalogue(null, none))).containsExactly("Operational: recognised_by is empty: a drop rule "
                                                                 + "with no conditions drops every record, so nothing "
                                                                 + "would be translated; give the conditions its "
-                                                                + "records meet, as recognised_by: [{when: [{field, "
-                                                                + "equals|one_of|starts_with|contains|matches|present"
-                                                                + "|in_dictionary}]}]");
+                                                                + "records meet, e.g. recognised_by: [{\"when\": "
+                                                                + "[{\"field\": \"<field>\", \"equals\": \"<a "
+                                                                + "value its records have>\"}]}]");
         assertThat(said(catalogue(null, emptyWay))).containsExactly("Heartbeats#0: this way of recognising it has no "
                                                                     + "conditions: a drop rule with none drops every "
                                                                     + "record");
