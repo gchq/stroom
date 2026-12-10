@@ -19,6 +19,7 @@ package stroom.planb.impl.dao;
 import stroom.bytebuffer.impl6.ByteBufferFactory;
 import stroom.bytebuffer.impl6.ByteBufferFactoryImpl;
 import stroom.bytebuffer.impl6.ByteBuffers;
+import stroom.cluster.api.ClusterConfig;
 import stroom.docref.DocRef;
 import stroom.meta.shared.Meta;
 import stroom.node.api.NodeInfo;
@@ -483,7 +484,8 @@ class TestPlanBRoundTrip {
                     null,
                     partDestination,
                     new MockSecurityContext(),
-                    executorProvider);
+                    executorProvider,
+                    ClusterConfig::new);
             // The docs here configure no shared file store, so every part takes the REST
             // destination and the shared store one is never asked to transfer anything.
             streamWriterFactory = new PlanBStreamWriterFactory(

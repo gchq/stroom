@@ -16,6 +16,7 @@
 
 package stroom.node.impl;
 
+import stroom.cluster.api.ClusterConfig;
 import stroom.cluster.api.ClusterNodeManager;
 import stroom.cluster.api.ClusterState;
 import stroom.event.logging.api.DocumentEventLog;
@@ -31,6 +32,7 @@ import stroom.node.shared.FindNodeStatusCriteria;
 import stroom.node.shared.Node;
 import stroom.node.shared.NodeResource;
 import stroom.node.shared.NodeStatusResult;
+import stroom.util.jersey.JerseyTimeouts;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
@@ -38,6 +40,7 @@ import stroom.util.shared.CompareUtil;
 import stroom.util.shared.CompareUtil.FieldComparators;
 import stroom.util.shared.ResourcePaths;
 import stroom.util.shared.StringCriteria;
+import stroom.util.time.StroomDuration;
 
 import event.logging.AdvancedQuery;
 import event.logging.And;
@@ -63,6 +66,7 @@ class NodeResourceImpl implements NodeResource {
     private final Provider<NodeInfo> nodeInfoProvider;
     private final Provider<ClusterNodeManager> clusterNodeManagerProvider;
     private final Provider<DocumentEventLog> documentEventLogProvider;
+    private final Provider<ClusterConfig> clusterConfigProvider;
 
     private static final FieldComparators<Node> FIELD_COMPARATORS = FieldComparators.builder(Node.class)
             .addStringComparator(FindNodeStatusCriteria.FIELD_ID_NAME, Node::getName)
@@ -77,11 +81,13 @@ class NodeResourceImpl implements NodeResource {
     NodeResourceImpl(final Provider<NodeServiceImpl> nodeServiceProvider,
                      final Provider<NodeInfo> nodeInfoProvider,
                      final Provider<ClusterNodeManager> clusterNodeManagerProvider,
-                     final Provider<DocumentEventLog> documentEventLogProvider) {
+                     final Provider<DocumentEventLog> documentEventLogProvider,
+                     final Provider<ClusterConfig> clusterConfigProvider) {
         this.nodeServiceProvider = nodeServiceProvider;
         this.nodeInfoProvider = nodeInfoProvider;
         this.clusterNodeManagerProvider = clusterNodeManagerProvider;
         this.documentEventLogProvider = documentEventLogProvider;
+        this.clusterConfigProvider = clusterConfigProvider;
     }
 
     @Override
@@ -226,6 +232,10 @@ class NodeResourceImpl implements NodeResource {
                 NodeResource.PING_PATH_PART,
                 nodeName);
 
+        // A short limit on both connect and reply, so a node that is running but not answering
+        // fails its ping and drops out of the active nodes instead of holding this thread forever.
+        final StroomDuration pingTimeout = clusterConfigProvider.get().getPingTimeout();
+
         final Long ping;
         try {
             ping = nodeServiceProvider.get().remoteRestResult(
@@ -236,7 +246,11 @@ class NodeResourceImpl implements NodeResource {
                             // If this is the node that was contacted then just return the latency
                             // we have incurred within this method.
                             System.currentTimeMillis() - now,
-                    SyncInvoker::get);
+                    builder -> {
+                        JerseyTimeouts.setConnectTimeout(builder, pingTimeout);
+                        JerseyTimeouts.setReadTimeout(builder, pingTimeout);
+                        return builder.get();
+                    });
         } catch (final WebApplicationException e) {
             throw new RuntimeException("Unable to connect to node '" + nodeName + "': "
                                        + e.getMessage());

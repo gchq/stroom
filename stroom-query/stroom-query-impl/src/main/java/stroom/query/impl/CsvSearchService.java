@@ -137,7 +137,9 @@ class CsvSearchService {
                                 QueryResource.SEARCH_PATH_PART,
                                 node),
                         () -> queryServiceProvider.get().search(request),
-                        builder -> builder.post(Entity.json(request)));
+                        // Waits for the search before replying
+                        builder -> nodeServiceProvider.get().withLongReadTimeout(builder)
+                                .post(Entity.json(request)));
     }
 
     /**
