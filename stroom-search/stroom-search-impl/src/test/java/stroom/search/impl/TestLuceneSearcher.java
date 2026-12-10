@@ -170,14 +170,21 @@ class TestLuceneSearcher {
         final IndexShardDao indexShardDao = mockIndexShardDao();
         final List<Long> shards = LongStream.rangeClosed(1, 50).boxed().toList();
         final StoredDataQueue storedDataQueue = Mockito.mock(StoredDataQueue.class);
+        final ErrorConsumerImpl errorConsumer = new ErrorConsumerImpl();
 
-        search(luceneProvider, indexShardDao, shards, storedDataQueue, new ErrorConsumerImpl());
+        search(luceneProvider, indexShardDao, shards, storedDataQueue, errorConsumer);
 
         // Each search thread stops after its first shard rather than opening every shard.
         final int threadCount = new IndexShardSearchConfig().getMaxThreadsPerTask();
         verify(indexShardDao, times(threadCount))
                 .fetch(anyLong());
         verify(storedDataQueue).complete();
+        // The results are not complete, so the user is told.
+        assertThat(errorConsumer.getErrorMessages())
+                .extracting(ErrorMessage::getMessage)
+                .singleElement()
+                .asString()
+                .contains("some shards were not searched");
     }
 
     private IndexShardDao mockIndexShardDao() {

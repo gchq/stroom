@@ -59,6 +59,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.LongAdder;
 
 class Lucene553ShardSearcher implements LuceneShardSearcher {
@@ -185,6 +186,8 @@ class Lucene553ShardSearcher implements LuceneShardSearcher {
             final int maxDocIdQueueSize = shardConfig.getMaxDocIdQueueSize();
             LOGGER.debug(() -> "Creating docIdStore with size " + maxDocIdQueueSize);
             final DocIdQueue docIdQueue = new DocIdQueue(maxDocIdQueueSize);
+            // Set once this thread stops reading the queue, before the searcher is released.
+            final AtomicBoolean stopped = new AtomicBoolean();
             try {
                 final SearcherManager searcherManager = indexShardSearcher.getSearcherManager();
                 final IndexSearcher searcher = searcherManager.acquire();
@@ -217,9 +220,15 @@ class Lucene553ShardSearcher implements LuceneShardSearcher {
                                             LOGGER.trace(e::getMessage, e);
                                             docIdQueue.terminate();
                                         } catch (final IOException | RuntimeException e) {
-                                            // Report the error, as nothing reads the outcome of this
-                                            // async task.
-                                            error(errorConsumer, e);
+                                            if (stopped.get()) {
+                                                // The searcher may have been released under the
+                                                // search, which is expected when it stops early.
+                                                LOGGER.debug(e::getMessage, e);
+                                            } else {
+                                                // Report the error, as nothing reads the outcome
+                                                // of this async task.
+                                                error(errorConsumer, e);
+                                            }
                                         }
                                     }, () -> "searcher.search()");
                                 } finally {
@@ -268,6 +277,7 @@ class Lucene553ShardSearcher implements LuceneShardSearcher {
                 } finally {
                     // If we leave early, e.g. on interrupt, make sure the async search is not left
                     // waiting to put into a full queue.
+                    stopped.set(true);
                     docIdQueue.terminate();
                     searcherManager.release(searcher);
                 }

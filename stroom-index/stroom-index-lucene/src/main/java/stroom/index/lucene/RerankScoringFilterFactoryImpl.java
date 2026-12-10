@@ -18,11 +18,14 @@ package stroom.index.lucene;
 
 import stroom.ai.api.AiService;
 import stroom.ai.api.OpenAIModelStore;
+import stroom.dictionary.api.WordListProvider;
 import stroom.docref.DocRef;
 import stroom.openai.shared.OpenAIModelDoc;
+import stroom.query.api.ExpressionItem;
 import stroom.query.api.ExpressionOperator;
+import stroom.query.api.ExpressionOperator.Op;
 import stroom.query.api.ExpressionTerm;
-import stroom.query.api.ExpressionUtil;
+import stroom.query.api.ExpressionTerm.Condition;
 import stroom.query.api.datasource.DenseVectorFieldConfig;
 import stroom.query.api.datasource.DenseVectorFieldConfig.RerankModelType;
 import stroom.query.api.datasource.IndexField;
@@ -36,6 +39,7 @@ import stroom.query.language.functions.ValuesConsumer;
 import stroom.query.language.functions.ref.ErrorConsumer;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
+import stroom.util.shared.NullSafe;
 import stroom.util.shared.Severity;
 
 import dev.langchain4j.data.segment.TextSegment;
@@ -52,11 +56,12 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Optional;
-import java.util.concurrent.atomic.AtomicReference;
+import java.util.Set;
 
 public class RerankScoringFilterFactoryImpl implements RerankScoringFilterFactory {
 
@@ -64,18 +69,23 @@ public class RerankScoringFilterFactoryImpl implements RerankScoringFilterFactor
 
     private static final String SCORE_FIELD_SUFFIX = "__rerank_score";
     private static final String VALUE_FIELD_SUFFIX = "__rerank_value";
+    // Each text costs a model call per batch of rows, so a long dictionary is not reranked.
+    static final int MAX_RERANK_TEXTS = 10;
 
     private final IndexFieldCache indexFieldCache;
     private final OpenAIModelStore openAIModelStore;
     private final AiService aiService;
+    private final WordListProvider wordListProvider;
 
     @Inject
     public RerankScoringFilterFactoryImpl(final IndexFieldCache indexFieldCache,
                                           final OpenAIModelStore openAIModelStore,
-                                          final AiService aiService) {
+                                          final AiService aiService,
+                                          final WordListProvider wordListProvider) {
         this.indexFieldCache = indexFieldCache;
         this.openAIModelStore = openAIModelStore;
         this.aiService = aiService;
+        this.wordListProvider = wordListProvider;
     }
 
     @Override
@@ -145,18 +155,18 @@ public class RerankScoringFilterFactoryImpl implements RerankScoringFilterFactor
                                 "'");
                     }
 
-                    // Get term value.
-                    final AtomicReference<String> termValue = new AtomicReference<>();
-                    ExpressionUtil.walkExpressionTree(ExpressionUtil.simplify(expression), item -> {
-                        if (item instanceof final ExpressionTerm expressionTerm) {
-                            if (denseVectorFieldName.equals(expressionTerm.getField())) {
-                                termValue.set(expressionTerm.getValue());
-                                return false;
-                            }
-                        }
-                        return true;
-                    });
-                    if (termValue.get() == null) {
+                    // Get the text of every vector term on the field.
+                    final Set<String> rerankTexts = new LinkedHashSet<>();
+                    collectRerankTexts(expression, denseVectorFieldName, rerankTexts);
+                    if (rerankTexts.size() > MAX_RERANK_TEXTS) {
+                        errorConsumer.add(Severity.WARNING, () ->
+                                "Field '" + fieldRef.scoreField.name + "' will not be scored because the query has "
+                                + rerankTexts.size() + " texts for vector field '" + denseVectorFieldName
+                                + "', and each needs a call to the rerank model for every batch of rows. "
+                                + "At most " + MAX_RERANK_TEXTS + " can be reranked.");
+                        return Optional.empty();
+                    }
+                    if (rerankTexts.isEmpty()) {
                         throw new UnsupportedOperationException(
                                 "Unable to get vector query term value for field '" +
                                 denseVectorFieldName +
@@ -185,12 +195,14 @@ public class RerankScoringFilterFactoryImpl implements RerankScoringFilterFactor
 
                     final ContentAggregator rerankAggregator = createContentAggregator(denseVectorFieldConfig);
 
-                    // Create reranking query.
-                    final Query rerankQuery = Query.from(termValue.get());
+                    // Create a reranking query for each text.
+                    final List<Query> rerankQueries = rerankTexts.stream()
+                            .map(Query::from)
+                            .toList();
 
                     return Optional.of(new RerankScoringFilterImpl(
                             fieldRef,
-                            rerankQuery,
+                            rerankQueries,
                             rerankAggregator,
                             valuesConsumer,
                             denseVectorFieldConfig.getRerankBatchSize()));
@@ -202,6 +214,43 @@ public class RerankScoringFilterFactoryImpl implements RerankScoringFilterFactor
         }
 
         return Optional.empty();
+    }
+
+    /// Collects the text of each vector term on the field: the value of an `=` term and each line of
+    /// an `in dictionary` term. Terms that are disabled or inside a NOT are left out, as they find no
+    /// rows to rank.
+    private void collectRerankTexts(final ExpressionItem item,
+                                    final String denseVectorFieldName,
+                                    final Set<String> rerankTexts) {
+        if (item == null || !item.enabled()) {
+            return;
+        }
+        if (item instanceof final ExpressionOperator operator) {
+            if (!Op.NOT.equals(operator.op())) {
+                NullSafe.forEach(operator.getChildren(), child ->
+                        collectRerankTexts(child, denseVectorFieldName, rerankTexts));
+            }
+        } else if (item instanceof final ExpressionTerm term
+                   && denseVectorFieldName.equals(NullSafe.trim(term.getField()))) {
+            if (Condition.EQUALS.equals(term.getCondition())) {
+                addRerankText(term.getValue(), rerankTexts);
+            } else if (Condition.IN_DICTIONARY.equals(term.getCondition()) && term.getDocRef() != null) {
+                final String[] lines = wordListProvider.getWords(term.getDocRef());
+                if (lines != null) {
+                    for (final String line : lines) {
+                        addRerankText(line, rerankTexts);
+                    }
+                }
+            }
+        }
+    }
+
+    private void addRerankText(final String text,
+                               final Set<String> rerankTexts) {
+        final String trimmed = NullSafe.trim(text);
+        if (!trimmed.isEmpty()) {
+            rerankTexts.add(trimmed);
+        }
     }
 
     /// Reports each rerank score field that will be left empty, so the user is not faced with a
@@ -288,21 +337,22 @@ public class RerankScoringFilterFactoryImpl implements RerankScoringFilterFactor
         };
     }
 
+    /// Scores each row against every rerank query and keeps the row's highest score.
     static class RerankScoringFilterImpl implements RerankScoringFilter {
 
         private final FieldRef fieldRef;
-        private final dev.langchain4j.rag.query.Query rerankQuery;
+        private final List<Query> rerankQueries;
         private final ContentAggregator rerankAggregator;
         private final ValuesConsumer valuesConsumer;
         private final BatchedBuffer<Val[]> batchedBuffer;
 
         public RerankScoringFilterImpl(final FieldRef fieldRef,
-                                       final Query rerankQuery,
+                                       final List<Query> rerankQueries,
                                        final ContentAggregator rerankAggregator,
                                        final ValuesConsumer valuesConsumer,
                                        final int maxBatchSize) {
             this.fieldRef = fieldRef;
-            this.rerankQuery = rerankQuery;
+            this.rerankQueries = rerankQueries;
             this.rerankAggregator = rerankAggregator;
             this.valuesConsumer = valuesConsumer;
             this.batchedBuffer = new BatchedBuffer<>(maxBatchSize, this::rerank);
@@ -344,19 +394,30 @@ public class RerankScoringFilterFactoryImpl implements RerankScoringFilterFactor
                 contentList.add(fieldValues);
             }
 
-            // Get scores.
-            final Map<dev.langchain4j.rag.query.Query, Collection<List<Content>>> queryContentMap = new HashMap<>();
-            queryContentMap.put(rerankQuery, contentList);
-            final List<Content> rankedContent = rerankAggregator.aggregate(queryContentMap);
+            // Get scores. The aggregator scores one query per call, so each text is a call, and
+            // each value keeps its highest score. A value below the minimum score for every text
+            // is left out by the aggregator, so it gets no score.
+            final Map<String, Double> bestScores = new HashMap<>();
+            for (final Query rerankQuery : rerankQueries) {
+                final Map<Query, Collection<List<Content>>> queryContentMap = new HashMap<>();
+                queryContentMap.put(rerankQuery, contentList);
+                final List<Content> rankedContent = rerankAggregator.aggregate(queryContentMap);
+                for (final Content content : rankedContent) {
+                    final Object score = content.metadata().get(ContentMetadata.RERANKED_SCORE);
+                    if (score instanceof final Number number) {
+                        bestScores.merge(content.textSegment().text(), number.doubleValue(), Math::max);
+                    }
+                }
+            }
 
             // Set the scores.
-            for (final Content content : rankedContent) {
-                final Object score = content.metadata().get(ContentMetadata.RERANKED_SCORE);
-                final Val scoreVal = Val.create(score);
-
-                final List<Val[]> vals = fieldValueToValuesMap.get(content.textSegment().text());
-                for (final Val[] val : vals) {
-                    val[fieldRef.scoreField.index] = scoreVal;
+            for (final Entry<String, Double> entry : bestScores.entrySet()) {
+                final Val scoreVal = Val.create(entry.getValue());
+                final List<Val[]> vals = fieldValueToValuesMap.get(entry.getKey());
+                if (vals != null) {
+                    for (final Val[] val : vals) {
+                        val[fieldRef.scoreField.index] = scoreVal;
+                    }
                 }
             }
 

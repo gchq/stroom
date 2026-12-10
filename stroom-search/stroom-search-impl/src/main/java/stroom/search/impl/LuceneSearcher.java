@@ -204,6 +204,12 @@ public class LuceneSearcher {
                                             errorConsumer.add(e);
                                         }
                                     }
+                                    // An interruption that is not a stop leaves shards unsearched,
+                                    // so the results are not complete.
+                                    if (!complete && !taskContext.isTerminated()) {
+                                        errorConsumer.add(() -> "Index shard search was interrupted, "
+                                                                + "so some shards were not searched");
+                                    }
                                 }).run(), executor);
             }
         }

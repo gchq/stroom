@@ -210,6 +210,8 @@ class LuceneShardSearcher implements stroom.index.impl.LuceneShardSearcher {
             final int maxDocIdQueueSize = shardConfig.getMaxDocIdQueueSize();
             LOGGER.debug(() -> "Creating docIdStore with size " + maxDocIdQueueSize);
             final DocIdQueue docIdQueue = new DocIdQueue(maxDocIdQueueSize);
+            // Set once this thread stops reading the queue, before the searcher is released.
+            final AtomicBoolean stopped = new AtomicBoolean();
             try {
                 final IndexSearcher searcher = searcherManager.acquire();
                 try {
@@ -244,9 +246,15 @@ class LuceneShardSearcher implements stroom.index.impl.LuceneShardSearcher {
                                             LOGGER.trace(e::getMessage, e);
                                             docIdQueue.terminate();
                                         } catch (final IOException | RuntimeException e) {
-                                            // Report the error, as nothing reads the outcome of this
-                                            // async task.
-                                            error(errorConsumer, e);
+                                            if (stopped.get()) {
+                                                // The searcher may have been released under the
+                                                // search, which is expected when it stops early.
+                                                LOGGER.debug(e::getMessage, e);
+                                            } else {
+                                                // Report the error, as nothing reads the outcome
+                                                // of this async task.
+                                                error(errorConsumer, e);
+                                            }
                                         }
                                     }, () -> "searcher.search()");
                                 } finally {
@@ -294,6 +302,7 @@ class LuceneShardSearcher implements stroom.index.impl.LuceneShardSearcher {
                 } finally {
                     // If we leave early, e.g. on interrupt, make sure the async search is not left
                     // waiting to put into a full queue.
+                    stopped.set(true);
                     docIdQueue.terminate();
                     searcherManager.release(searcher);
                 }

@@ -32,6 +32,7 @@ import stroom.query.api.datasource.DenseVectorFieldConfig;
 import stroom.query.api.datasource.FieldType;
 import stroom.query.common.v2.MockIndexFieldCache;
 import stroom.search.impl.SearchException;
+import stroom.task.api.TaskTerminatedException;
 import stroom.util.concurrent.UncheckedInterruptedException;
 
 import dev.langchain4j.data.embedding.Embedding;
@@ -52,10 +53,11 @@ import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.mockito.invocation.InvocationOnMock;
 
+import java.io.InterruptedIOException;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -363,8 +365,9 @@ public class TestSearchExpressionQueryBuilder {
 
     @Test
     void testDictionaryLongerThanClauseLimitIsRefusedBeforeEmbedding() {
-        final String[] lines = new String[IndexSearcher.getMaxClauseCount() + 1];
-        Arrays.fill(lines, "a");
+        final String[] lines = IntStream.rangeClosed(0, IndexSearcher.getMaxClauseCount())
+                .mapToObj(i -> "line " + i)
+                .toArray(String[]::new);
         when(wordListProvider.getWords(DICTIONARY)).thenReturn(lines);
 
         assertThatThrownBy(() -> buildQuery(ExpressionOperator.builder()
@@ -394,6 +397,41 @@ public class TestSearchExpressionQueryBuilder {
                 .addTerm(VECTOR_FIELD, Condition.EQUALS, "stop")
                 .build()))
                 .isInstanceOf(UncheckedInterruptedException.class);
+    }
+
+    @Test
+    void testRepeatedDictionaryLinesAreSearchedOnce() {
+        when(wordListProvider.getWords(DICTIONARY)).thenReturn(new String[]{"a", "b", " a "});
+
+        final Query query = buildQuery(ExpressionOperator.builder()
+                .addDocRefTerm(VECTOR_FIELD, Condition.IN_DICTIONARY, DICTIONARY)
+                .build());
+
+        assertThat(getKnnQueries(query))
+                .extracting(KnnFloatVectorQuery::getTargetCopy)
+                .containsExactly(new float[]{1F, 0F}, new float[]{0F, 1F});
+    }
+
+    @Test
+    void testTooFewEmbeddingsAreRefused() {
+        // A model that drops inputs would otherwise search for only some of the lines.
+        when(embeddingModel.embedAll(Mockito.anyList()))
+                .thenReturn(Response.from(List.of(Embedding.from(new float[]{1F, 0F}))));
+
+        assertThatThrownBy(() -> buildQuery(ExpressionOperator.builder()
+                .addDocRefTerm(VECTOR_FIELD, Condition.IN_DICTIONARY, DICTIONARY)
+                .build()))
+                .hasMessageContaining("returned 1 vectors for 2 texts");
+    }
+
+    @Test
+    void testWrappedInterruptionOfEmbeddingIsAStop() {
+        when(embeddingModel.embed("stop")).thenThrow(new RuntimeException(new InterruptedIOException()));
+
+        assertThatThrownBy(() -> buildQuery(ExpressionOperator.builder()
+                .addTerm(VECTOR_FIELD, Condition.EQUALS, "stop")
+                .build()))
+                .isInstanceOf(TaskTerminatedException.class);
     }
 
     @Test

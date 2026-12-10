@@ -62,6 +62,7 @@ import org.apache.lucene.search.Query;
 import org.apache.lucene.search.TermQuery;
 import org.apache.lucene.search.WildcardQuery;
 
+import java.io.InterruptedIOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -765,6 +766,10 @@ class SearchExpressionQueryBuilder {
                             .stream()
                             .map(Embedding::vector)
                             .toList();
+            if (vectors.size() != texts.size()) {
+                throw new SearchException("The embedding model returned " + vectors.size()
+                                          + " vectors for " + texts.size() + " texts");
+            }
             for (final float[] queryVector : vectors) {
                 // The filter is applied while finding the nearest neighbours, not after.
                 queries.add(new KnnFloatVectorQuery(fieldName,
@@ -776,6 +781,10 @@ class SearchExpressionQueryBuilder {
             // The search was stopped, which is not an error.
             throw e;
         } catch (final Exception e) {
+            if (isInterruption(e)) {
+                // The HTTP client may wrap the interruption of a stopped search.
+                throw new TaskTerminatedException();
+            }
             throw new RuntimeException("Failed to create vector embeddings for field " + fieldName + ". " +
                                        e.getMessage(), e);
         }
@@ -790,13 +799,29 @@ class SearchExpressionQueryBuilder {
         return builder.build();
     }
 
-    /// @return The non-blank lines of the dictionary, each a text to search for.
+    /// @return `true` if the thread was interrupted, or the exception was caused by an interruption.
+    private static boolean isInterruption(final Throwable throwable) {
+        if (Thread.currentThread().isInterrupted()) {
+            return true;
+        }
+        Throwable cause = throwable;
+        while (cause != null) {
+            if (cause instanceof InterruptedException || cause instanceof InterruptedIOException) {
+                return true;
+            }
+            cause = cause.getCause();
+        }
+        return false;
+    }
+
+    /// @return The non-blank lines of the dictionary without repeats, each a text to search for.
     /// @throws SearchException if there are more lines than a Lucene query can OR together.
     private List<String> getDictionaryTexts(final String field,
                                             final DocRef docRef) {
         final List<String> texts = Arrays.stream(loadWords(docRef))
                 .map(String::trim)
                 .filter(line -> !line.isEmpty())
+                .distinct()
                 .toList();
         // Refuse before any embedding call, rather than make them all and then fail at search time.
         final int maxTexts = IndexSearcher.getMaxClauseCount();
