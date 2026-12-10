@@ -26,12 +26,14 @@ import stroom.task.api.ThreadPoolImpl;
 import stroom.task.shared.ThreadPool;
 import stroom.util.concurrent.UncheckedInterruptedException;
 import stroom.util.shared.Clearable;
+import stroom.util.shared.NullSafe;
 
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 import org.jooq.Condition;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -70,6 +72,23 @@ class AnnotationFeedDao implements Clearable {
                 .from(ANNOTATION_FEED)
                 .where(condition)
                 .fetchSet(ANNOTATION_FEED.ID));
+    }
+
+    /// Finds the feeds of some names, which may have wildcards, each with its id.
+    ///
+    /// @param wildCardedNames The names.
+    /// @return Each name found, with its id.
+    public List<Map.Entry<String, Integer>> findNamed(final List<String> wildCardedNames) {
+        if (NullSafe.isEmptyCollection(wildCardedNames)) {
+            return List.of();
+        }
+        final Condition condition = JooqUtil.createWildCardedStringsCondition(
+                ANNOTATION_FEED.NAME, wildCardedNames, true, BooleanOperator.OR);
+        return JooqUtil.contextResult(connectionProvider, context -> context
+                .select(ANNOTATION_FEED.NAME, ANNOTATION_FEED.ID)
+                .from(ANNOTATION_FEED)
+                .where(condition)
+                .fetch(r -> Map.entry(r.value1(), r.value2())));
     }
 
     public Optional<String> fetchById(final Integer id) {

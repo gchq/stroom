@@ -364,7 +364,7 @@ class AnnotationDaoImpl implements AnnotationDao, Clearable {
         expressionMapper.map(AnnotationFields.STREAM_ID_FIELD, ANNOTATION_DATA_LINK.STREAM_ID, Long::valueOf);
         expressionMapper.map(AnnotationFields.EVENT_ID_FIELD, ANNOTATION_DATA_LINK.EVENT_ID, Long::valueOf);
         expressionMapper.multiMap(AnnotationFields.FEED_FIELD, ANNOTATION_DATA_LINK.FEED_ID,
-                annotationFeedNameToIdCache::getIds);
+                MultiConverter.byName(annotationFeedNameToIdCache::getIds, annotationFeedNameToIdCache::findNamed));
 
         return expressionMapper;
     }
@@ -373,8 +373,9 @@ class AnnotationDaoImpl implements AnnotationDao, Clearable {
                                final QueryField queryField,
                                final AnnotationTagType annotationTagType) {
         expressionMapper.addHandler(queryField, term -> {
-            final MultiConverter<Integer> converter = value ->
-                    annotationTagDao.getIds(annotationTagType, value);
+            // A typed term keeps only the tags whose names are exactly its values.
+            final MultiConverter<Integer> converter = MultiConverter.byName(names ->
+                    annotationTagDao.findNamed(annotationTagType, names));
             final TermHandler<Integer> termHandler = termHandlerFactory.create(
                     queryField,
                     ANNOTATION_TAG_LINK.FK_ANNOTATION_TAG_ID,

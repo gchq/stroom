@@ -27,6 +27,7 @@ import stroom.query.api.ExpressionTerm.Condition;
 import stroom.query.api.datasource.AnalyzerType;
 import stroom.query.api.datasource.FieldType;
 import stroom.query.api.datasource.IndexField;
+import stroom.query.api.datasource.QueryField;
 import stroom.query.common.v2.IndexSearchPlan.Kind;
 
 import org.junit.jupiter.api.Test;
@@ -151,6 +152,45 @@ class TestIndexSearchPlan {
                 ExpressionTerm.builder().field("NoCase").condition(Condition.IS_NULL).build());
 
         assertThat(PLAN.unfetchable(where, false, DTS)).containsExactly("Words");
+    }
+
+    // A store that searches each term exactly leaves to Stroom's check a condition item, a condition its field
+    // doesn't offer, and a typed term whose values aren't of its field's type.
+    @Test
+    void aStoreOfExactTermsLeavesTheRestToTheCheck() {
+        final IndexSearchPlan plan = IndexSearchPlan.exactTerms(List.of(
+                QueryField.createText("Name"),
+                QueryField.createLong("Count")));
+        final ExpressionTerm name = typed("Name", Condition.EQUALS, "'apple'");
+        final ExpressionTerm nameIsNull = ExpressionTerm.builder().field("Name").condition(Condition.IS_NULL).build();
+        final ExpressionTerm countIsText = typed("Count", Condition.EQUALS, "'5'");
+        final ExpressionCondition item = ExpressionCondition.builder().expression("Name =~ 'APPLE'").build();
+
+        assertThat(plan.kind(name)).isEqualTo(Kind.EXACT);
+        assertThat(plan.kind(typed("Count", Condition.GREATER_THAN, "5"))).isEqualTo(Kind.EXACT);
+        assertThat(plan.kind(nameIsNull)).isEqualTo(Kind.CHECKED);
+        assertThat(plan.kind(countIsText)).isEqualTo(Kind.CHECKED);
+        assertThat(plan.kind(item)).isEqualTo(Kind.CHECKED);
+        assertThat(plan.kind(typed("Other", Condition.EQUALS, "'x'"))).isEqualTo(Kind.EXACT);
+        assertThat(plan.searched(and(name, item))).contains(and(name));
+        assertThat(plan.fieldType("Count")).isEqualTo(FieldType.LONG);
+        assertThat(plan.isStored("Name")).isTrue();
+    }
+
+    // The name of a thing, as a feed's, is searched exactly, as text is; text that contains a value is narrowed,
+    // as a collation may ignore case, and a regular expression is checked.
+    @Test
+    void namesAreTextAndOnlyWholeValuesAreExact() {
+        final IndexSearchPlan plan = IndexSearchPlan.exactTerms(List.of(
+                QueryField.createSqlText("Name"),
+                QueryField.createDocRefByUniqueName("Feed", "Feed")));
+
+        assertThat(plan.kind(typed("Feed", Condition.EQUALS, "'MY_FEED'"))).isEqualTo(Kind.EXACT);
+        assertThat(plan.kind(typed("Feed", Condition.IN, "('A', 'B')"))).isEqualTo(Kind.EXACT);
+        assertThat(plan.kind(typed("Feed", Condition.EQUALS, "5"))).isEqualTo(Kind.CHECKED);
+        assertThat(plan.kind(typed("Name", Condition.CONTAINS, "'e'"))).isEqualTo(Kind.NARROWED);
+        assertThat(plan.kind(typed("Name", Condition.STARTS_WITH, "'e'"))).isEqualTo(Kind.NARROWED);
+        assertThat(plan.kind(typed("Name", Condition.MATCHES_REGEX, "'ABC'"))).isEqualTo(Kind.CHECKED);
     }
 
     private static ExpressionTerm typed(final String field, final Condition condition, final String literal) {

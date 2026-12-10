@@ -588,6 +588,52 @@ class TestMetaDaoImpl {
                 .build();
     }
 
+    // A typed term finds a feed or a status by exactly its name, with case and with a `*` as itself, where an untyped
+    // one ignores case and reads wildcards.
+    @Test
+    void typedFeedAndStatusAreExact() {
+        assertThat(findTyped(MetaFields.FEED, Condition.EQUALS, "'TEST1'")).isEqualTo(20);
+        assertThat(findTyped(MetaFields.FEED, Condition.EQUALS, "'test1'")).isZero();
+        assertThat(findTyped(MetaFields.FEED, Condition.EQUALS, "'TEST*'")).isZero();
+        assertThat(findTyped(MetaFields.FEED, Condition.IN, "('TEST1', 'TEST2')")).isEqualTo(totalMetaCount);
+        assertThat(findTyped(MetaFields.FEED, Condition.NOT_EQUALS, "'TEST1'")).isEqualTo(totalMetaCount - 20);
+        assertThat(findTyped(MetaFields.STATUS, Condition.EQUALS, "'" + Status.UNLOCKED.getDisplayValue() + "'"))
+                .isPositive();
+        assertThat(findTyped(MetaFields.STATUS, Condition.EQUALS,
+                "'" + Status.UNLOCKED.getDisplayValue().toUpperCase() + "'")).isZero();
+
+        assertThat(metaDao.find(new FindMetaCriteria(MetaExpressionUtil.createFeedExpression("test1"))).size())
+                .isEqualTo(20);
+    }
+
+    // Data for a feed named in another case puts that name in the feed cache, which a typed term doesn't use, as it
+    // finds a feed by exactly its stored name.
+    @Test
+    void typedFeedIsTheStoredName() {
+        metaDao.create(createRawProperties("test1"));
+
+        final ResultPage<Meta> resultPage = metaDao.find(new FindMetaCriteria(ExpressionOperator.builder()
+                .addTerm(ExpressionTerm.builder()
+                        .field(MetaFields.FEED.getFldName())
+                        .condition(Condition.EQUALS)
+                        .literal("'test1'")
+                        .build())
+                .build()));
+
+        assertThat(resultPage.getValues()).allSatisfy(meta -> assertThat(meta.getFeedName()).isEqualTo("test1"));
+    }
+
+    private int findTyped(final QueryField field, final Condition condition, final String literal) {
+        return metaDao.find(new FindMetaCriteria(ExpressionOperator.builder()
+                        .addTerm(ExpressionTerm.builder()
+                                .field(field.getFldName())
+                                .condition(condition)
+                                .literal(literal)
+                                .build())
+                        .build()))
+                .size();
+    }
+
     @Test
     void testExtendedFind() {
         ResultPage<Meta> resultPage = metaDao.find(new FindMetaCriteria(MetaExpressionUtil.createFeedExpression(

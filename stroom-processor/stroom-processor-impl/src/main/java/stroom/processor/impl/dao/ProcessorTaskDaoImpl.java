@@ -18,6 +18,7 @@ package stroom.processor.impl.dao;
 
 import stroom.analytics.shared.AnalyticRuleDoc;
 import stroom.db.util.ExpressionMapper;
+import stroom.db.util.ExpressionMapper.MultiConverter;
 import stroom.db.util.ExpressionMapperFactory;
 import stroom.db.util.JooqUtil;
 import stroom.db.util.ValueMapper;
@@ -215,8 +216,10 @@ class ProcessorTaskDaoImpl implements ProcessorTaskDao {
         // Get a uuid for the selected pipe doc
         expressionMapper.map(ProcessorTaskFields.PIPELINE, PROCESSOR.PIPELINE_UUID, value -> value, false);
         // Get 0-many uuids for a pipe name (partial/wild-carded)
-        expressionMapper.multiMap(
-                ProcessorTaskFields.PIPELINE_NAME, PROCESSOR.PIPELINE_UUID, this::getPipelineUuidsByName, true);
+        expressionMapper.multiMap(ProcessorTaskFields.PIPELINE_NAME,
+                PROCESSOR.PIPELINE_UUID,
+                MultiConverter.byName(this::findPipelines),
+                true);
         expressionMapper.map(ProcessorTaskFields.PROCESSOR_FILTER_ID, PROCESSOR_FILTER.ID, Integer::valueOf);
         expressionMapper.map(ProcessorTaskFields.PROCESSOR_FILTER_PRIORITY,
                 PROCESSOR_FILTER.PRIORITY,
@@ -224,7 +227,8 @@ class ProcessorTaskDaoImpl implements ProcessorTaskDao {
         expressionMapper.map(ProcessorTaskFields.PROCESSOR_ID, PROCESSOR.ID, Integer::valueOf);
         expressionMapper.map(ProcessorTaskFields.STATUS,
                 PROCESSOR_TASK.STATUS,
-                value -> TaskStatus.valueOf(value.toUpperCase()).getPrimitiveValue());
+                value -> TaskStatus.valueOf(value.toUpperCase()).getPrimitiveValue(),
+                ProcessorTaskDaoImpl::exactStatus);
         expressionMapper.map(ProcessorTaskFields.TASK_ID, PROCESSOR_TASK.ID, Long::valueOf);
 
         // TODO AT: This could be moved out into a singleton class, see IndexShardValueMapper
@@ -1385,13 +1389,24 @@ class ProcessorTaskDaoImpl implements ProcessorTaskDao {
         }
     }
 
-    private List<String> getPipelineUuidsByName(final List<String> pipelineNames) {
+    // The pipelines of some names, which may have wildcards, each with its uuid.
+    private List<Map.Entry<String, String>> findPipelines(final List<String> pipelineNames) {
         // Can't cache this in a simple map due to pipes being renamed, but
         // docRefInfoService should cache most of this anyway.
         return docFinder.findByNames(PipelineDoc.TYPE, pipelineNames, true)
                 .stream()
-                .map(DocRef::getUuid)
+                .map(docRef -> Map.entry(docRef.getName(), docRef.getUuid()))
                 .toList();
+    }
+
+    // The status of exactly the name a row shows, or null if there is none.
+    private static Byte exactStatus(final String displayValue) {
+        for (final TaskStatus status : TaskStatus.values()) {
+            if (status.getDisplayValue().equals(displayValue)) {
+                return status.getPrimitiveValue();
+            }
+        }
+        return null;
     }
 
     @Override

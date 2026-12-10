@@ -17,10 +17,21 @@
 package stroom.db.util;
 
 import stroom.config.common.CommonDbConfig;
+import stroom.query.api.ExpressionOperator;
 import stroom.query.common.v2.DateExpressionParser;
+import stroom.query.common.v2.ExpressionPredicateFactory;
+import stroom.query.common.v2.IndexSearchPlan;
+import stroom.query.common.v2.WhereCheck;
 import stroom.query.language.cases.SourceCases;
 import stroom.query.language.cases.SourceCases.SourceCase;
 import stroom.query.language.cases.SourceCases.SourceRow;
+import stroom.query.language.functions.FieldIndex;
+import stroom.query.language.functions.Val;
+import stroom.query.language.functions.ValDateTime;
+import stroom.query.language.functions.ValDouble;
+import stroom.query.language.functions.ValLong;
+import stroom.query.language.functions.ValNull;
+import stroom.query.language.functions.ValString;
 import stroom.test.common.util.db.DbTestUtil;
 
 import org.assertj.core.api.Assumptions;
@@ -38,14 +49,16 @@ import org.junit.jupiter.api.TestFactory;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Stream;
 import javax.sql.DataSource;
 
 /// Runs the table of cases of data sources, `sources.md`, against the SQL that Stroom's own stores, as the Meta
-/// Store, search by, in a table whose text has MySQL's collation, which ignores case and accents. The database can
-/// only narrow a condition on such text, so it must find at least the rows of each case.
+/// Store, search by, in a table whose text has MySQL's collation, which ignores case and accents. A typed term is
+/// searched exactly all the same, and Stroom checks each row for what SQL doesn't search, as a search of a store
+/// does, so each case finds just its rows.
 class TestExpressionMapper {
 
     private static final String MODULE_NAME = "test-expression-mapper-cases";
@@ -94,7 +107,7 @@ class TestExpressionMapper {
         DbTestUtil.dropThreadTestDatabase(false);
     }
 
-    /// Each case finds at least its rows.
+    /// Each case finds just its rows.
     ///
     /// @return A test for each case.
     @TestFactory
@@ -113,16 +126,62 @@ class TestExpressionMapper {
         mapper.map(SourceCases.FIELDS.get(2), SIZE, Double::valueOf);
         mapper.map(SourceCases.FIELDS.get(3), TIME, value -> DateExpressionParser.getMs(SourceCases.TIME, value,
                 SourceCases.dateTimeSettings()));
-        final Condition condition = mapper.apply(sourceCase.expression());
+        final IndexSearchPlan plan = IndexSearchPlan.exactTerms(SourceCases.FIELDS);
+        final ExpressionOperator where = sourceCase.expression();
+        final Condition condition = mapper.apply(plan.searched(where).orElse(null));
+        final FieldIndex fieldIndex = new FieldIndex();
+        final Optional<WhereCheck> check = WhereCheck.create(
+                where,
+                plan::isChecked,
+                fieldIndex,
+                plan::fieldType,
+                SourceCases.dateTimeSettings(),
+                new ExpressionPredicateFactory(),
+                message -> {
+                });
         final Set<Integer> found = new TreeSet<>();
         try (final Connection connection = dataSource.getConnection()) {
-            final List<Integer> numbers = JooqUtil.createContext(connection)
-                    .select(ROW)
+            JooqUtil.createContext(connection)
+                    .select(ROW, NAME, COUNT, SIZE, TIME)
                     .from(ROWS)
                     .where(condition)
-                    .fetch(ROW);
-            found.addAll(numbers);
+                    .fetch()
+                    .forEach(record -> {
+                        if (check.map(c -> c.test(values(fieldIndex, record.value2(), record.value3(),
+                                record.value4(), record.value5()))).orElse(true)) {
+                            found.add(record.value1());
+                        }
+                    });
         }
-        SourceCases.assertFindsAtLeast(sourceCase, found);
+        SourceCases.assertFindsExactly(sourceCase, found);
+    }
+
+    // The values of a row, as a store gives them, at the places of the fields of the field index.
+    private static Val[] values(final FieldIndex fieldIndex,
+                                final String name,
+                                final Long count,
+                                final Double size,
+                                final Long time) {
+        final Val[] values = new Val[fieldIndex.size()];
+        put(values, fieldIndex, SourceCases.NAME, name == null
+                ? ValNull.INSTANCE
+                : ValString.create(name));
+        put(values, fieldIndex, SourceCases.COUNT, count == null
+                ? ValNull.INSTANCE
+                : ValLong.create(count));
+        put(values, fieldIndex, SourceCases.SIZE, size == null
+                ? ValNull.INSTANCE
+                : ValDouble.create(size));
+        put(values, fieldIndex, SourceCases.TIME, time == null
+                ? ValNull.INSTANCE
+                : ValDateTime.ofStored(time));
+        return values;
+    }
+
+    private static void put(final Val[] values, final FieldIndex fieldIndex, final String field, final Val value) {
+        final Integer pos = fieldIndex.getPos(field);
+        if (pos != null && pos < values.length) {
+            values[pos] = value;
+        }
     }
 }

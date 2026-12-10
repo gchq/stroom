@@ -25,10 +25,16 @@ import stroom.query.api.ExpressionTerm;
 import stroom.query.api.ExpressionTerm.Condition;
 import stroom.query.api.StroomQLLiterals;
 import stroom.query.api.datasource.AnalyzerType;
+import stroom.query.api.datasource.DenseVectorFieldConfig;
+import stroom.query.api.datasource.Field;
 import stroom.query.api.datasource.FieldType;
 import stroom.query.api.datasource.IndexField;
+import stroom.query.api.datasource.QueryField;
 
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.function.BiPredicate;
 import java.util.function.Function;
@@ -84,6 +90,78 @@ public final class IndexSearchPlan {
                                          final BiPredicate<IndexField, String> analysesToWords,
                                          final Function<ExpressionTerm, Kind> ownKinds) {
         return new IndexSearchPlan(fields, analysesToWords, ownKinds);
+    }
+
+    /// Makes the plan of a source that searches each term it can exactly, as a database does, and leaves to Stroom's
+    /// check a condition item, a condition that a field doesn't offer, and a typed term whose values aren't of the
+    /// field's type, which is an error for each row. A term of a field that the source hasn't got is searched as
+    /// before, which the source may refuse.
+    ///
+    /// @param fields The fields of the source.
+    /// @return The plan.
+    public static IndexSearchPlan exactTerms(final Collection<QueryField> fields) {
+        final Map<String, QueryField> byName = new HashMap<>();
+        for (final QueryField field : fields) {
+            byName.put(field.getFldName(), field);
+        }
+        return new IndexSearchPlan(
+                name -> {
+                    final QueryField field = byName.get(name);
+                    return field == null
+                            ? null
+                            : new StoredField(field);
+                },
+                (field, text) -> true,
+                term -> exactTermKind(term, byName));
+    }
+
+    // What a source that searches each term exactly does with a term.
+    private static Kind exactTermKind(final ExpressionTerm term, final Map<String, QueryField> fields) {
+        final QueryField field = term.getField() == null
+                ? null
+                : fields.get(term.getField().trim());
+        if (field == null) {
+            return Kind.EXACT;
+        }
+        if (term.getCondition() == null || !field.supportsCondition(term.getCondition())) {
+            return Kind.CHECKED;
+        }
+        if (term.getLiteral() != null && !isNullTerm(term)) {
+            final List<String> values = StroomQLLiterals.values(term.getLiteral());
+            final boolean text = isTextOrName(field.getFldType());
+            final boolean typesMatch = text
+                    ? values.stream().allMatch(StroomQLLiterals::isText)
+                    : values.stream().noneMatch(StroomQLLiterals::isText);
+            if (!typesMatch) {
+                return Kind.CHECKED;
+            }
+            return exactTypedKind(term.getCondition(), field.getFldType());
+        }
+        return Kind.EXACT;
+    }
+
+    // Whether a field's values are text, or the names of things, as a feed's, whose terms are text.
+    private static boolean isTextOrName(final FieldType type) {
+        return type == FieldType.TEXT ||
+               type == FieldType.KEYWORD ||
+               type == FieldType.DOC_REF ||
+               type == FieldType.USER_REF;
+    }
+
+    // What a source that searches each term exactly does with a typed term of a condition: one that compares a
+    // value whole is exact; text that contains, starts or ends with one is narrowed, as a collation may ignore case
+    // and accents; and anything else, as a regular expression, whose syntax the source's may not share, is checked.
+    private static Kind exactTypedKind(final Condition condition, final FieldType type) {
+        return switch (condition) {
+            case EQUALS, NOT_EQUALS, IN, GREATER_THAN, GREATER_THAN_OR_EQUAL_TO, LESS_THAN,
+                 LESS_THAN_OR_EQUAL_TO, BETWEEN, IN_DICTIONARY, IN_FOLDER, IS_DOC_REF, IS_NOT_DOC_REF,
+                 IS_USER_REF, IS_NOT_USER_REF -> Kind.EXACT;
+            case CONTAINS, CONTAINS_CASE_SENSITIVE, STARTS_WITH, STARTS_WITH_CASE_SENSITIVE, ENDS_WITH,
+                 ENDS_WITH_CASE_SENSITIVE -> type == FieldType.TEXT || type == FieldType.KEYWORD
+                    ? Kind.NARROWED
+                    : Kind.CHECKED;
+            default -> Kind.CHECKED;
+        };
     }
 
     /// Gives what the index searches for a `where`: the parts that it searches exactly or narrows, with each part
@@ -352,7 +430,42 @@ public final class IndexSearchPlan {
         };
     }
 
+    // A field of a source that gives each value of its rows, as a database does.
+    private record StoredField(QueryField field) implements IndexField {
+
+        @Override
+        public String getFldName() {
+            return field.getFldName();
+        }
+
+        @Override
+        public FieldType getFldType() {
+            return field.getFldType();
+        }
+
+        @Override
+        public boolean isStored() {
+            return true;
+        }
+
+        @Override
+        public String getDisplayValue() {
+            return field.getDisplayValue();
+        }
+
+        @Override
+        public int compareTo(final Field other) {
+            return field.compareTo(other);
+        }
+
+        @Override
+        public DenseVectorFieldConfig getDenseVectorFieldConfig() {
+            return null;
+        }
+    }
+
     /// What an index does with a part of a `where`.
+
     public enum Kind {
         /// It finds just the right rows.
         EXACT,

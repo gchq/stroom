@@ -80,6 +80,13 @@ public final class TermHandler<T> implements Function<ExpressionTerm, Condition>
 
     @Override
     public Condition apply(final ExpressionTerm term) {
+        // A typed term compares its values exactly, as Stroom does: text with case and accents, and a `*` as itself.
+        if (term.hasLiteral()) {
+            final Condition typed = typedCondition(term);
+            if (typed != null) {
+                return typed;
+            }
+        }
         switch (term.getCondition()) {
             case EQUALS -> {
                 // TODO : Currently equality is used for wild carding with `*` but should probably use the
@@ -247,6 +254,85 @@ public final class TermHandler<T> implements Function<ExpressionTerm, Condition>
         }
 
         return DSL.falseCondition();
+    }
+
+    // The condition of a typed term, or null for a condition that has no typed form, which is read as before. Text is
+    // compared as its bytes, which compares it exactly and in the order of its code points, beside a comparison that
+    // the column's index can be used for, whose collation may ignore case and accents.
+    private Condition typedCondition(final ExpressionTerm term) {
+        final ExpressionTerm.Condition condition = term.getCondition();
+        return switch (condition) {
+            case EQUALS, IN -> equalToAny(getExactValues(term.getValues()));
+            case NOT_EQUALS -> {
+                final List<T> values = getExactValues(term.getValues());
+                // != is true only for a value, and one that is none of them.
+                yield values.isEmpty()
+                        ? field.isNotNull()
+                        : field.isNotNull().and(DSL.not(equalToAny(values)));
+            }
+            case GREATER_THAN, GREATER_THAN_OR_EQUAL_TO, LESS_THAN, LESS_THAN_OR_EQUAL_TO -> {
+                final List<T> values = getExactValues(term.getValues());
+                yield values.isEmpty()
+                        ? DSL.falseCondition()
+                        : compare(condition, values.getFirst());
+            }
+            case BETWEEN -> {
+                final List<T> values = getExactValues(term.getValues());
+                yield values.size() == 2
+                        ? compare(ExpressionTerm.Condition.GREATER_THAN_OR_EQUAL_TO, values.get(0))
+                                .and(compare(ExpressionTerm.Condition.LESS_THAN_OR_EQUAL_TO, values.get(1)))
+                        : DSL.falseCondition();
+            }
+            default -> null;
+        };
+    }
+
+    // Whether the column holds text, which its collation may compare ignoring case and accents.
+    private boolean isText() {
+        return String.class.equals(field.getType());
+    }
+
+    // The column equals any of the values exactly.
+    private Condition equalToAny(final List<T> values) {
+        if (values.isEmpty()) {
+            return DSL.falseCondition();
+        }
+        final Condition indexed = values.size() == 1
+                ? field.eq(values.getFirst())
+                : field.in(values);
+        if (!isText()) {
+            return indexed;
+        }
+        return indexed.and(DSL.or(values.stream()
+                .map(value -> DSL.condition("cast({0} as binary) = cast({1} as binary)", field, DSL.val(value)))
+                .toList()));
+    }
+
+    // The column compared with a value, text by its bytes.
+    private Condition compare(final ExpressionTerm.Condition condition, final T value) {
+        if (isText()) {
+            final String operator = switch (condition) {
+                case GREATER_THAN -> ">";
+                case GREATER_THAN_OR_EQUAL_TO -> ">=";
+                case LESS_THAN -> "<";
+                default -> "<=";
+            };
+            return DSL.condition("cast({0} as binary) " + operator + " cast({1} as binary)", field, DSL.val(value));
+        }
+        return switch (condition) {
+            case GREATER_THAN -> field.greaterThan(value);
+            case GREATER_THAN_OR_EQUAL_TO -> field.greaterOrEqual(value);
+            case LESS_THAN -> field.lessThan(value);
+            default -> field.lessOrEqual(value);
+        };
+    }
+
+    private List<T> getExactValues(final List<String> values) {
+        try {
+            return converter.applyExactly(values);
+        } catch (final NumberFormatException e) {
+            throw new IllegalArgumentException("Cannot convert values '" + values + "' to a number", e);
+        }
     }
 
     /**

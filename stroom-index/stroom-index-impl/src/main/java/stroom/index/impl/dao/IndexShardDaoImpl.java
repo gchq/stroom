@@ -17,6 +17,7 @@
 package stroom.index.impl.dao;
 
 import stroom.db.util.ExpressionMapper;
+import stroom.db.util.ExpressionMapper.MultiConverter;
 import stroom.db.util.ExpressionMapperFactory;
 import stroom.db.util.GenericDao;
 import stroom.db.util.JooqUtil;
@@ -77,7 +78,6 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.BiFunction;
 import java.util.function.Function;
-import java.util.stream.Collectors;
 
 import static stroom.index.impl.db.jooq.tables.IndexShard.INDEX_SHARD;
 import static stroom.index.impl.db.jooq.tables.IndexVolume.INDEX_VOLUME;
@@ -702,12 +702,14 @@ class IndexShardDaoImpl implements IndexShardDao {
             expressionMapper.map(IndexShardFields.FIELD_INDEX, INDEX_SHARD.INDEX_UUID, value ->
                     value, false);
             expressionMapper.multiMap(IndexShardFields.FIELD_INDEX_NAME, INDEX_SHARD.INDEX_UUID,
-                    this::getIndexUuids, true);
+                    MultiConverter.byName(this::findIndexes), true);
             expressionMapper.map(IndexShardFields.FIELD_PARTITION, INDEX_SHARD.PARTITION_NAME, value -> value);
             expressionMapper.map(IndexShardFields.FIELD_DOC_COUNT, INDEX_SHARD.DOCUMENT_COUNT, Integer::valueOf);
             expressionMapper.map(IndexShardFields.FIELD_FILE_SIZE, INDEX_SHARD.FILE_SIZE, Long::valueOf);
-            expressionMapper.map(IndexShardFields.FIELD_STATUS, INDEX_SHARD.STATUS, value ->
-                    IndexShardStatus.fromDisplayValue(value).getPrimitiveValue());
+            expressionMapper.map(IndexShardFields.FIELD_STATUS,
+                    INDEX_SHARD.STATUS,
+                    value -> IndexShardStatus.fromDisplayValue(value).getPrimitiveValue(),
+                    IndexShardExpressionMapper::exactStatus);
             expressionMapper.map(IndexShardFields.FIELD_LAST_COMMIT, INDEX_SHARD.COMMIT_MS, value ->
                     DateExpressionParser.getMs(IndexShardFields.FIELD_LAST_COMMIT.getFldName(), value));
             expressionMapper.map(IndexShardFields.FIELD_VOLUME_PATH, INDEX_VOLUME.PATH, value -> value);
@@ -716,11 +718,22 @@ class IndexShardDaoImpl implements IndexShardDao {
             expressionMapper.map(IndexShardFields.FIELD_INDEX_VERSION, INDEX_SHARD.INDEX_VERSION, value -> value);
         }
 
-        private List<String> getIndexUuids(final List<String> indexNames) {
+        // The indexes of some names, which may have wildcards, each with its uuid.
+        private List<Map.Entry<String, String>> findIndexes(final List<String> indexNames) {
             return docFinder.findByNames(LuceneIndexDoc.TYPE, indexNames, true)
                     .stream()
-                    .map(DocRef::getUuid)
-                    .collect(Collectors.toList());
+                    .map(docRef -> Map.entry(docRef.getName(), docRef.getUuid()))
+                    .toList();
+        }
+
+        // The status of exactly the name a row shows, or null if there is none.
+        private static Byte exactStatus(final String displayValue) {
+            for (final IndexShardStatus status : IndexShardStatus.values()) {
+                if (status.getDisplayValue().equals(displayValue)) {
+                    return status.getPrimitiveValue();
+                }
+            }
+            return null;
         }
 
         public Condition apply(final ExpressionItem expressionItem) {

@@ -138,7 +138,8 @@ public final class CommonExpressionMapper implements Function<ExpressionItem, Co
 
                 } else if (!children.isEmpty()) {
                     if (Op.NOT.equals(operator.op())) {
-                        result = Optional.of(DSL.not(DSL.and(children)));
+                        // Not of several children is that none of them is true, as it is everywhere in Stroom.
+                        result = Optional.of(DSL.not(DSL.or(children)));
                     } else if (Op.AND.equals(operator.op())) {
                         result = Optional.of(DSL.and(children));
                     } else if (Op.OR.equals(operator.op())) {

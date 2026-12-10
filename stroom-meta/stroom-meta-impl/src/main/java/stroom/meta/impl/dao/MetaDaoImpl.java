@@ -24,6 +24,7 @@ import stroom.data.retention.shared.DataRetentionRule;
 import stroom.data.retention.shared.DataRetentionRules;
 import stroom.data.retention.shared.FindDataRetentionImpactCriteria;
 import stroom.db.util.ExpressionMapper;
+import stroom.db.util.ExpressionMapper.MultiConverter;
 import stroom.db.util.ExpressionMapperFactory;
 import stroom.db.util.JooqUtil;
 import stroom.db.util.TermHandlerFactory;
@@ -265,16 +266,22 @@ public class MetaDaoImpl implements MetaDao {
         expressionMapper.map(MetaFields.META_INTERNAL_PROCESSOR_ID, META_M.PROCESSOR_ID, Integer::valueOf);
         expressionMapper.map(MetaFields.META_PROCESSOR_FILTER_ID, META_M.PROCESSOR_FILTER_ID, Integer::valueOf);
         expressionMapper.map(MetaFields.META_PROCESSOR_TASK_ID, META_M.PROCESSOR_TASK_ID, Long::valueOf);
-        expressionMapper.multiMap(MetaFields.FEED, META_M.FEED_ID, this::getFeedIds, true);
-        expressionMapper.multiMap(MetaFields.TYPE, META_M.TYPE_ID, this::getTypeIds);
+        // A typed term keeps only the names that are exactly its values.
+        expressionMapper.multiMap(MetaFields.FEED, META_M.FEED_ID, feedsByName(), true);
+        expressionMapper.multiMap(MetaFields.TYPE,
+                META_M.TYPE_ID,
+                MultiConverter.byName(names -> List.copyOf(metaTypeDao.find(names).values()),
+                        metaTypeDao::findStored));
         expressionMapper.map(MetaFields.READ_ONLY, META_M.IS_READ_ONLY, Boolean::valueOf);
         // Get a uuid for the selected pipe doc
         expressionMapper.map(MetaFields.PIPELINE, META_PROCESSOR_P.PIPELINE_UUID, value -> value, false);
         // Get 0-many uuids for a pipe name (partial/wild-carded)
-        expressionMapper.multiMap(
-                MetaFields.PIPELINE_NAME, META_PROCESSOR_P.PIPELINE_UUID, this::getPipelineUuidsByName, true);
+        expressionMapper.multiMap(MetaFields.PIPELINE_NAME,
+                META_PROCESSOR_P.PIPELINE_UUID,
+                MultiConverter.byName(this::findPipelines),
+                true);
         expressionMapper.map(MetaFields.STATUS, META_M.STATUS, value ->
-                Status.getPrimitiveValue(value.toUpperCase()));
+                Status.getPrimitiveValue(value.toUpperCase()), MetaDaoImpl::exactStatus);
         expressionMapper.map(MetaFields.STATUS_TIME, META_M.STATUS_TIME, value ->
                 DateExpressionParser.getMs(MetaFields.STATUS_TIME.getFldName(), value));
         expressionMapper.map(MetaFields.CREATE_TIME, META_M.CREATE_TIME, value ->
@@ -285,12 +292,12 @@ public class MetaDaoImpl implements MetaDao {
         // Parent fields.
         expressionMapper.map(MetaFields.PARENT_ID, META_M.PARENT_ID, Long::valueOf);
         expressionMapper.map(MetaFields.PARENT_STATUS, parent.STATUS, value ->
-                Status.getPrimitiveValue(value.toUpperCase()));
+                Status.getPrimitiveValue(value.toUpperCase()), MetaDaoImpl::exactStatus);
         expressionMapper.map(MetaFields.PARENT_CREATE_TIME, parent.CREATE_TIME, value ->
                 DateExpressionParser.getMs(MetaFields.PARENT_CREATE_TIME.getFldName(), value));
         expressionMapper.map(MetaFields.PARENT_EFFECTIVE_TIME, parent.EFFECTIVE_TIME, value ->
                 DateExpressionParser.getMs(MetaFields.PARENT_EFFECTIVE_TIME.getFldName(), value));
-        expressionMapper.multiMap(MetaFields.PARENT_FEED, parent.FEED_ID, this::getFeedIds);
+        expressionMapper.multiMap(MetaFields.PARENT_FEED, parent.FEED_ID, feedsByName());
 
         valueMapper = new ValueMapper();
         valueMapper.map(MetaFields.ID, META_M.ID, ValLong::create);
@@ -323,32 +330,29 @@ public class MetaDaoImpl implements MetaDao {
     /**
      * Supports wild-carded feed names. Each wild-carded feed name results in 0-* IDs
      */
-    private List<Integer> getFeedIds(final List<String> wildCardedFeedNames) {
-        if (NullSafe.isEmptyCollection(wildCardedFeedNames)) {
-            return Collections.emptyList();
-        } else {
-            return new ArrayList<>(feedDao.find(wildCardedFeedNames).values());
-        }
+    // The feeds of some names, which may have wildcards, each with its id.
+    private MultiConverter<Integer> feedsByName() {
+        return MultiConverter.byName(names -> List.copyOf(feedDao.find(names).values()), feedDao::findStored);
     }
 
-    /**
-     * Supports wild-carded type names
-     */
-    private List<Integer> getTypeIds(final List<String> wildCardedTypeNames) {
-        if (NullSafe.isEmptyCollection(wildCardedTypeNames)) {
-            return Collections.emptyList();
-        } else {
-            return new ArrayList<>(metaTypeDao.find(wildCardedTypeNames).values());
-        }
-    }
-
-    private List<String> getPipelineUuidsByName(final List<String> pipelineNames) {
+    // The pipelines of some names, which may have wildcards, each with its uuid.
+    private List<Map.Entry<String, String>> findPipelines(final List<String> pipelineNames) {
         // Can't cache this in a simple map due to pipes being renamed, but
         // docRefInfoService should cache most of this anyway.
         return docFinder.findByNames(PipelineDoc.TYPE, pipelineNames, true)
                 .stream()
-                .map(DocRef::getUuid)
-                .collect(Collectors.toList());
+                .map(docRef -> Map.entry(docRef.getName(), docRef.getUuid()))
+                .toList();
+    }
+
+    // The status of exactly the name a row shows, or null if there is none.
+    private static Byte exactStatus(final String displayValue) {
+        for (final Status status : Status.values()) {
+            if (status.getDisplayValue().equals(displayValue)) {
+                return MetaStatusId.getPrimitiveValue(status);
+            }
+        }
+        return null;
     }
 
     @Override

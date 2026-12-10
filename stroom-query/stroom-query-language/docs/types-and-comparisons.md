@@ -1429,6 +1429,38 @@ content can change its meaning, so the branch isn't run against real content unt
        is searched and indexed as before. An untyped term has only its whitespace escaped, so is one value, and
        any other syntax of Solr in it is read as it was; but a range with spaces in it, as `[1 TO 5]`, is no longer
        read as a range.
+   - **SQL and SQL Statistics, 4h**, decided 2026-12-10: a typed term is exact in SQL itself, as processor filters and
+     data retention select streams by SQL alone, with no rows to check: text is compared by its bytes beside the
+     comparison the column's index is used for, whose collation ignores case and accents, and a name that is turned
+     into an id before the query, as a feed's, is looked up exactly. What SQL can't search, a condition item or a
+     condition a field doesn't offer, is checked by Stroom on the rows of a StroomQL search of a store, and refused,
+     as before, where there are no rows. Built in two tasks: 4h1 SQL, 4h2 SQL Statistics.
+   - **How 4h1 was built**, 2026-12-10:
+     - **The term handler.** A term with a literal is worked out by its own path: `=` and `in` are the column equal
+       to any value, and for text also `cast(column as binary)` equal to it, so the index is still used; `!=` is a
+       value that is none of them, so a row with no value isn't found; `<`, `<=`, `>`, `>=` and `between` compare
+       text by its bytes, in the order of its code points; a `*` is itself and an empty text is a value. Other
+       conditions, and untyped terms, are read as before.
+     - **Exact converters.** A converter gives the values of a typed term by `applyExactly`, which is its usual
+       values by default, as for a number or text the database compares exactly. `MultiConverter.byName` looks
+       names up as before, wildcards and all, and keeps for a typed term only the names that are exactly its
+       values; `wrapConverter` takes an exact converter beside the usual one. Meta's feed, parent feed, type and
+       pipeline name, processor tasks' pipeline name, index shards' index name, and annotations' feed, status, label
+       and collection use `byName`; the statuses of streams, tasks and shards, and the types of annotation tags and
+       index fields, are exactly their shown names. A feed's or a type's cache holds the names it was asked for,
+       whose case may not be the stored name's, so `byName` takes a second lookup for a typed term, which reads the
+       stored names, and the cache still serves an untyped one, as an annotation's feed's does.
+     - **`not` of several children** is that none of them is true in SQL, as everywhere else since 4f.
+     - **The check of a store.** `IndexSearchPlan.exactTerms` is the plan of a store that searches each term
+       exactly, and leaves to Stroom a condition item, a condition its field doesn't offer, and a typed term whose
+       values aren't of its field's type, a name, as a feed's, being text. A typed term that compares whole values
+       is exact; one whose text contains, starts or ends with a value is narrowed, as the collation may ignore case
+       and accents; and a regular expression, whose syntax MySQL's may not share, is checked. The provider of every
+       store that StroomQL searches gives the store only what it searches, and checks each row it finds for the
+       rest, inside the search, so a condition it can't work out is an error of the search.
+     - **What waits.** The name lookups of analytic execution schedules aren't exact, as StroomQL doesn't search
+       them. On annotations, a typed `!=` on a status, label, collection, comment or history also finds an
+       annotation that has none.
    - **The test of the sources, 4a**, built 2026-12-08: the table `sources.md` has nine rows of a text, a long, a
      double and a datetime field, with case, accents, a blank, a `*`, words in another order and nulls, and 43
      conditions as StroomQL writes them, each with the rows it finds. `SourceCases`, in the test fixtures of
