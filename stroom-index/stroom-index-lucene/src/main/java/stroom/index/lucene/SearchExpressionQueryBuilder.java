@@ -174,18 +174,10 @@ class SearchExpressionQueryBuilder {
                             : getChildQueries(operator.getChildren(), terms, filter, childrenUnderNot);
 
                     if (!innerChildQueries.isEmpty()) {
-                        if (innerChildQueries.size() == 1) {
-                            final Query child = innerChildQueries.getFirst();
-
-                            // Add negation to single items if required.
-                            if (Occur.MUST_NOT.equals(occur)) {
-                                final Builder builder = new Builder();
-                                builder.add(child, occur);
-                                return builder.build();
-                            }
-
-                            return child;
-
+                        if (Occur.MUST_NOT.equals(occur)) {
+                            return not(innerChildQueries);
+                        } else if (innerChildQueries.size() == 1) {
+                            return innerChildQueries.getFirst();
                         } else {
                             return combine(innerChildQueries, occur);
                         }
@@ -274,21 +266,22 @@ class SearchExpressionQueryBuilder {
         if (parts.isEmpty()) {
             return null;
         }
-        final Query filter = parts.size() == 1
+        // A NOT brings its own match all clause, so a filter of only NOTs still matches the rest.
+        return parts.size() == 1
                 ? parts.getFirst()
                 : combine(parts, Occur.MUST);
+    }
 
-        // A query of only NOT clauses matches nothing, so give it everything to remove them from.
-        if (filter instanceof final BooleanQuery booleanQuery
-            && booleanQuery.clauses().stream().allMatch(clause -> Occur.MUST_NOT.equals(clause.occur()))) {
-            final Builder builder = new Builder();
-            builder.add(new MatchAllDocsQuery(), Occur.MUST);
-            for (final BooleanClause clause : booleanQuery.clauses()) {
-                builder.add(clause);
-            }
-            return builder.build();
+    /// Builds a NOT: everything except the documents that match any of the children. The match all
+    /// clause keeps the query whole on its own, so it gives the same rows inside another NOT or an
+    /// OR. A Lucene query of only NOT clauses matches nothing.
+    private Query not(final List<Query> childQueries) {
+        final Builder builder = new Builder();
+        builder.add(new MatchAllDocsQuery(), Occur.MUST);
+        for (final Query child : childQueries) {
+            builder.add(child, Occur.MUST_NOT);
         }
-        return filter;
+        return builder.build();
     }
 
     /// @return `true` if the item is, or holds, an enabled term on a vector field that is not
@@ -314,8 +307,8 @@ class SearchExpressionQueryBuilder {
         return false;
     }
 
-    /// Joins two or more child queries with the operator's occur. An AND merges the clauses of a
-    /// child that is itself an AND or NOT, and a NOT removes double negation.
+    /// Joins two or more child queries of an AND or an OR. An AND merges the clauses of a child that
+    /// is itself an AND or NOT.
     private Query combine(final List<Query> childQueries,
                           final Occur occur) {
         final Builder builder = new Builder();
@@ -330,33 +323,6 @@ class SearchExpressionQueryBuilder {
                             builder.add(clause.query(), Occur.MUST_NOT);
                         } else if (Occur.MUST.equals(clause.occur())) {
                             builder.add(clause.query(), Occur.MUST);
-                        } else {
-                            orTermsBuilder.add(clause);
-                        }
-                    }
-
-                    final BooleanQuery orTerms = orTermsBuilder.build();
-                    if (!orTerms.clauses().isEmpty()) {
-                        if (orTerms.clauses().size() == 1) {
-                            // Collapse single term.
-                            builder.add(orTerms.clauses().getFirst().query(), occur);
-                        } else {
-                            builder.add(orTerms, occur);
-                        }
-                    }
-
-                } else {
-                    builder.add(child, occur);
-                }
-            } else if (Occur.MUST_NOT.equals(occur)) {
-                // Remove double negation.
-                if (child instanceof final BooleanQuery innerBoolean) {
-                    final Builder orTermsBuilder = new Builder();
-                    for (final BooleanClause clause : innerBoolean.clauses()) {
-                        if (Occur.MUST_NOT.equals(clause.occur())) {
-                            builder.add(clause.query(), Occur.MUST);
-                        } else if (Occur.MUST.equals(clause.occur())) {
-                            builder.add(clause.query(), Occur.MUST_NOT);
                         } else {
                             orTermsBuilder.add(clause);
                         }

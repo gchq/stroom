@@ -207,6 +207,56 @@ class TestLuceneShardSearcher {
     }
 
     @Test
+    void testNotInsideNotFindsTheInnerRows() throws IOException {
+        // NOT (NOT feed = x)
+        final ExpressionOperator expression = ExpressionOperator.builder()
+                .op(Op.NOT)
+                .addOperator(ExpressionOperator.builder()
+                        .op(Op.NOT)
+                        .addTerm(FEED_FIELD, Condition.EQUALS, "x")
+                        .build())
+                .build();
+
+        assertThat(search(FEED_ROWS, expression, new ErrorConsumerImpl()))
+                .containsExactlyInAnyOrder("x1", "x2", "x3");
+    }
+
+    @Test
+    void testOrOfNotsFindsRowsThatMeetEither() throws IOException {
+        // NOT feed = x OR NOT feed = y, which every row meets.
+        final ExpressionOperator expression = ExpressionOperator.builder()
+                .op(Op.OR)
+                .addOperator(ExpressionOperator.builder()
+                        .op(Op.NOT)
+                        .addTerm(FEED_FIELD, Condition.EQUALS, "x")
+                        .build())
+                .addOperator(ExpressionOperator.builder()
+                        .op(Op.NOT)
+                        .addTerm(FEED_FIELD, Condition.EQUALS, "y")
+                        .build())
+                .build();
+
+        assertThat(search(FEED_ROWS, expression, new ErrorConsumerImpl()))
+                .containsExactlyInAnyOrder("x1", "x2", "x3", "y1", "y2");
+    }
+
+    @Test
+    void testNotOfSeveralChildrenExcludesOnlyRowsThatMeetOne() throws IOException {
+        // NOT (feed = x AND feed = y, feed = z): no row is in both x and y, and none is in z.
+        final ExpressionOperator expression = ExpressionOperator.builder()
+                .op(Op.NOT)
+                .addOperator(ExpressionOperator.builder()
+                        .addTerm(FEED_FIELD, Condition.EQUALS, "x")
+                        .addTerm(FEED_FIELD, Condition.EQUALS, "y")
+                        .build())
+                .addTerm(FEED_FIELD, Condition.EQUALS, "z")
+                .build();
+
+        assertThat(search(FEED_ROWS, expression, new ErrorConsumerImpl()))
+                .containsExactlyInAnyOrder("x1", "x2", "x3", "y1", "y2");
+    }
+
+    @Test
     void testErrorDuringSearchIsReported() throws IOException {
         // The query vectors have 2 dimensions, so Lucene refuses the search of a field with 3.
         final Map<String, float[]> rows = Map.of(

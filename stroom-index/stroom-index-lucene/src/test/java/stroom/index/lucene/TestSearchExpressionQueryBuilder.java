@@ -252,7 +252,7 @@ public class TestSearchExpressionQueryBuilder {
 
     @Test
     void testDoubleNotOnVectorTermIsRefused() {
-        // The builder keeps both NOTs, so this would match the whole index.
+        // Any NOT above a vector term is refused, even one that a second NOT cancels.
         assertThatThrownBy(() -> buildQuery(ExpressionOperator.builder()
                 .op(Op.NOT)
                 .addOperator(ExpressionOperator.builder()
