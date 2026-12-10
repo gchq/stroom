@@ -68,7 +68,7 @@ public class ContentStorePlugin extends ContentPlugin<ContentStoreTabController>
      */
     @Override
     public void onReveal(final BeforeRevealMenubarEvent event) {
-        if (securityContext.hasAppPermission(AppPermission.IMPORT_DATA_PERMISSION)) {
+        if (securityContext.hasAppPermission(AppPermission.IMPORT_CONFIGURATION)) {
             event.getMenuItems().addMenuItem(MenuKeys.TOOLS_MENU,
                     new IconMenuItem.Builder()
                             .priority(10)

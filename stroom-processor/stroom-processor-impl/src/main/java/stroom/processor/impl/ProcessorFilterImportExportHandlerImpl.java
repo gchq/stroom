@@ -26,7 +26,6 @@ import stroom.entity.shared.ExpressionCriteria;
 import stroom.importexport.api.ImportExportActionHandler;
 import stroom.importexport.api.ImportExportAsset;
 import stroom.importexport.api.ImportExportDocument;
-import stroom.importexport.api.ImportExportDocumentEventLog;
 import stroom.importexport.api.NonExplorerDocRefProvider;
 import stroom.importexport.shared.ImportSettings;
 import stroom.importexport.shared.ImportSettings.ImportMode;
@@ -70,7 +69,6 @@ public class ProcessorFilterImportExportHandlerImpl
             ProcessorFilterImportExportHandlerImpl.class);
     private static final String META = "meta";
 
-    private final ImportExportDocumentEventLog importExportDocumentEventLog;
     private final ProcessorFilterService processorFilterService;
     private final ProcessorService processorService;
     // Need to use a provider to avoid circular dependency.
@@ -84,12 +82,10 @@ public class ProcessorFilterImportExportHandlerImpl
     @Inject
     ProcessorFilterImportExportHandlerImpl(final ProcessorFilterService processorFilterService,
                                            final ProcessorService processorService,
-                                           final ImportExportDocumentEventLog importExportDocumentEventLog,
                                            final Serialiser2Factory serialiser2Factory,
                                            final Provider<DocFinder> docFinderProvider) {
         this.processorFilterService = processorFilterService;
         this.processorService = processorService;
-        this.importExportDocumentEventLog = importExportDocumentEventLog;
         this.delegate = serialiser2Factory.createSerialiser(ProcessorFilter.class);
         this.docFinderProvider = docFinderProvider;
     }
@@ -292,8 +288,8 @@ public class ProcessorFilterImportExportHandlerImpl
         try {
             return delegate.write(builder.build());
         } catch (final IOException ioex) {
+            // The import/export serialiser logs the ExportDocument audit event
             LOGGER.error("Unable to create meta file for processor filter", ioex);
-            importExportDocumentEventLog.exportDocument(docRef, ioex);
             throw new RuntimeException("Unable to create meta file for processor filter", ioex);
         }
     }
