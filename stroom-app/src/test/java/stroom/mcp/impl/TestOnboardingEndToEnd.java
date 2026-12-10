@@ -176,13 +176,15 @@ class TestOnboardingEndToEnd extends AbstractAiIntegrationTest {
                 "pipeline_uuid", built.pipelineUuid(), "stream_ids", List.of(built.rawStreamId())));
         final long firstEvents = process(built);
 
-        // The fix, as a draft: generated from the changed mapping without saving it.
+        // The fix, as a draft: generated from the changed mapping without saving it, the XSLT asked for whole (an
+        // unsaved one is otherwise given by its size and workspace path).
         final Map<String, Object> fixed = withDescription(built.mapping(), "Interactive user logon");
         final Map<String, Object> draft = client.json("build_translation_xslt", Map.of(
                 "mapping", fixed,
                 "schema_version", "4.1.0",
                 "stream_ids", List.of(built.rawStreamId()),
-                "splitter", built.splitter()));
+                "splitter", built.splitter(),
+                "include_xslt", true));
         assertThat(draft).containsEntry("ok", true);
         final String draftXslt = (String) draft.get("xslt");
         assertThat(draftXslt).contains("Interactive user logon");
