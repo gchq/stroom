@@ -19,6 +19,7 @@ package stroom.contentstore.impl;
 import stroom.contentstore.shared.ContentStoreContentPack;
 import stroom.contentstore.shared.ContentStoreContentPackWithDynamicState;
 import stroom.contentstore.shared.ContentStoreCreateGitRepoRequest;
+import stroom.contentstore.shared.ContentStoreMetadata;
 import stroom.contentstore.shared.ContentStoreResource;
 import stroom.contentstore.shared.ContentStoreResponse;
 import stroom.contentstore.shared.ContentStoreResponse.Status;
@@ -31,19 +32,25 @@ import stroom.explorer.shared.PermissionInheritance;
 import stroom.gitrepo.api.GitRepoStorageService;
 import stroom.gitrepo.api.GitRepoStore;
 import stroom.gitrepo.shared.GitRepoDoc;
+import stroom.security.api.SecurityContext;
+import stroom.security.shared.AppPermission;
+import stroom.security.shared.DocumentPermission;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
+import stroom.util.logging.LogUtil;
 import stroom.util.shared.DocPath;
+import stroom.util.shared.EntityServiceException;
 import stroom.util.shared.Message;
 import stroom.util.shared.NullSafe;
 import stroom.util.shared.PageRequest;
+import stroom.util.shared.PermissionException;
 import stroom.util.shared.ResultPage;
 import stroom.util.shared.Severity;
 import stroom.util.yaml.YamlUtil;
 
 import jakarta.inject.Inject;
 import jakarta.inject.Provider;
-import tools.jackson.databind.exc.UnrecognizedPropertyException;
+import tools.jackson.core.JacksonException;
 import tools.jackson.dataformat.yaml.YAMLMapper;
 
 import java.io.BufferedInputStream;
@@ -57,6 +64,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * REST server-side implementation for the ContentStore stuff.
@@ -93,6 +101,11 @@ public class ContentStoreResourceImpl implements ContentStoreResource {
     private final Provider<GitRepoStorageService> gitRepoStorageService;
 
     /**
+     * Checks the user may install and upgrade content packs
+     */
+    private final Provider<SecurityContext> securityContext;
+
+    /**
      * Allows test code to set a test content store file to use
      */
     private List<String> overrideContentStoreUrls = null;
@@ -109,17 +122,20 @@ public class ContentStoreResourceImpl implements ContentStoreResource {
      * @param gitRepoStore          How to create the GitRepoDoc.
      * @param explorerService       How to interact with the Explorer Tree
      * @param gitRepoStorageService How to pull content from Git
+     * @param securityContext       Checks the user may install content packs
      */
     @SuppressWarnings("unused")
     @Inject
     public ContentStoreResourceImpl(final Provider<ContentStoreConfig> config,
                                     final Provider<GitRepoStore> gitRepoStore,
                                     final Provider<ExplorerService> explorerService,
-                                    final Provider<GitRepoStorageService> gitRepoStorageService) {
+                                    final Provider<GitRepoStorageService> gitRepoStorageService,
+                                    final Provider<SecurityContext> securityContext) {
         this.config = config;
         this.gitRepoStore = gitRepoStore;
         this.explorerService = explorerService;
         this.gitRepoStorageService = gitRepoStorageService;
+        this.securityContext = securityContext;
     }
 
     /**
@@ -188,19 +204,43 @@ public class ContentStoreResourceImpl implements ContentStoreResource {
             }
         }
 
+        final List<ContentStoreContentPackWithDynamicState> contentPacksWithState = new ArrayList<>();
+        for (final ContentStoreContentPack contentPack : loadConfiguredContentPacks()) {
+            // Store the icon URL for access later
+            IconPassthroughServlet.addIdToUrl(contentPack.getId(), contentPack.getIconUrl());
+
+            // Check if content pack is installed or upgradable
+            final ContentStoreContentPackWithDynamicState cpWithState =
+                    new ContentStoreContentPackWithDynamicState(contentPack);
+            cpWithState.checkInstallationStatus(installedGitRepoDocs);
+            contentPacksWithState.add(cpWithState);
+        }
+
+        return ResultPage.createPageLimitedList(contentPacksWithState, pageRequest);
+    }
+
+    /// Downloads the content packs of every configured content store. A store
+    /// that can't be read is logged and left out.
+    ///
+    /// @return The content packs, each holding the metadata of its content store.
+    List<ContentStoreContentPack> loadConfiguredContentPacks() {
         // Allow tests to override the URLs used for the content store
         final List<String> contentStoreUrls;
+        final Map<String, String> gitUrlOverrides;
         synchronized (this) {
             if (NullSafe.hasItems(overrideContentStoreUrls)) {
-                contentStoreUrls = overrideContentStoreUrls;
+                contentStoreUrls = new ArrayList<>(overrideContentStoreUrls);
             } else {
                 contentStoreUrls = config.get().getContentStoreUrls();
             }
+            gitUrlOverrides = overrideGitUrls == null
+                    ? Map.of()
+                    : new HashMap<>(overrideGitUrls);
         }
 
         // Grab YAML describing the content store
         final YAMLMapper mapper = YamlUtil.getMapper();
-        final List<ContentStoreContentPackWithDynamicState> contentPacksWithState = new ArrayList<>();
+        final List<ContentStoreContentPack> contentPacks = new ArrayList<>();
 
         for (final String contentStoreUrl : contentStoreUrls) {
 
@@ -211,42 +251,76 @@ public class ContentStoreResourceImpl implements ContentStoreResource {
                     contentStore = mapper.readValue(inputStream, ContentStore.class);
                 }
                 // Fill in any extra data needed by the content packs
-                final List<ContentStoreContentPack> listOfContentPacks = contentStore.getContentPacks();
-                for (final ContentStoreContentPack contentPack : listOfContentPacks) {
-                    // Store the icon URL for access later
-                    IconPassthroughServlet.addIdToUrl(contentPack.getId(), contentPack.getIconUrl());
-
+                for (final ContentStoreContentPack contentPack : contentStore.getContentPacks()) {
                     // Add the content store metadata
                     contentPack.setContentStoreMetadata(contentStore.getMeta());
 
-                    // Check if content pack is installed or upgradable
-                    final ContentStoreContentPackWithDynamicState cpWithState =
-                            new ContentStoreContentPackWithDynamicState(contentPack);
-                    cpWithState.checkInstallationStatus(installedGitRepoDocs);
-                    contentPacksWithState.add(cpWithState);
-
                     // If testing then override the gitUrl value to point elsewhere
                     // This allows us to use a file: git repo as a cache to speed things up
-                    if (overrideGitUrls != null) {
-                        final String gitUrl = contentPack.getGitUrl();
-                        final String overrideGitUrl = overrideGitUrls.get(gitUrl);
-                        if (overrideGitUrl != null) {
-                            LOGGER.debug("Overriding GitURL '{}' with '{}'", gitUrl, overrideGitUrl);
-                            contentPack.overrideGitUrl(overrideGitUrl);
-                        }
+                    final String gitUrl = contentPack.getGitUrl();
+                    final String overrideGitUrl = gitUrlOverrides.get(gitUrl);
+                    if (overrideGitUrl != null) {
+                        LOGGER.debug("Overriding GitURL '{}' with '{}'", gitUrl, overrideGitUrl);
+                        contentPack.overrideGitUrl(overrideGitUrl);
                     }
+                    contentPacks.add(contentPack);
                 }
 
             } catch (final URISyntaxException | MalformedURLException e) {
                 LOGGER.error("Cannot parse App Store URL '{}'.", contentStoreUrl, e);
-            } catch (final UnrecognizedPropertyException e) {
+            } catch (final JacksonException e) {
+                // Includes a store file that can't be parsed, e.g. with no meta section
                 LOGGER.error("Cannot parse App Store URL '{}': {}", contentStoreUrl, e.getMessage(), e);
             } catch (final IOException e) {
                 LOGGER.error("Cannot connect to App Store URL '{}'.", contentStoreUrl, e);
             }
         }
+        return contentPacks;
+    }
 
-        return ResultPage.createPageLimitedList(contentPacksWithState, pageRequest);
+    /// Finds a content pack sent by the client in the configured content
+    /// stores, so its Git settings, Explorer path and name come from the
+    /// server, not the client. Only the content store owner ID and pack ID of
+    /// the client's copy are used.
+    ///
+    /// @param requested The content pack in the request.
+    /// @return The configured content pack.
+    /// @throws EntityServiceException if no configured content store has it.
+    private ContentStoreContentPack findConfiguredContentPack(final ContentStoreContentPack requested) {
+        final String ownerId = NullSafe.get(requested,
+                ContentStoreContentPack::getContentStoreMetadata,
+                ContentStoreMetadata::getOwnerId);
+        final String packId = NullSafe.get(requested, ContentStoreContentPack::getId);
+        return loadConfiguredContentPacks().stream()
+                .filter(configured -> Objects.equals(configured.getId(), packId)
+                                      && Objects.equals(NullSafe.get(configured,
+                        ContentStoreContentPack::getContentStoreMetadata,
+                        ContentStoreMetadata::getOwnerId), ownerId))
+                .findFirst()
+                .orElseThrow(() -> {
+                    // Expected if the content store has changed, so not an error
+                    LOGGER.warn("Refused content pack '{}' of content store '{}' as no configured "
+                                + "content store has it", packId, ownerId);
+                    return new EntityServiceException("Content pack '" + packId
+                                                      + "' isn't in any configured content store, "
+                                                      + "or the content store can't be reached");
+                });
+    }
+
+    /// Refuses a user who may not install, upgrade or check content packs for
+    /// updates. Installing creates and replaces content, as an import does.
+    ///
+    /// @throws PermissionException if the user lacks Import Configuration.
+    private void checkCanImport() {
+        final SecurityContext securityContext = this.securityContext.get();
+        if (!securityContext.hasAppPermission(AppPermission.IMPORT_CONFIGURATION)) {
+            LOGGER.warn(() -> LogUtil.message(
+                    "Refused content store request from '{}' without the {} permission",
+                    securityContext.getUserRef(), AppPermission.IMPORT_CONFIGURATION.getDisplayValue()));
+            throw new PermissionException(securityContext.getUserRef(),
+                    "You need the " + AppPermission.IMPORT_CONFIGURATION.getDisplayValue()
+                    + " permission to install, upgrade or check content packs for updates");
+        }
     }
 
     /**
@@ -277,6 +351,13 @@ public class ContentStoreResourceImpl implements ContentStoreResource {
      */
     @Override
     public ContentStoreResponse create(final ContentStoreCreateGitRepoRequest createGitRepoRequest) {
+        // Thrown, so automatic logging audits a refusal as a failure
+        checkCanImport();
+        // Only the credential is the user's choice; everything else comes
+        // from the configured content store
+        final ContentStoreContentPack contentPack = findConfiguredContentPack(
+                createGitRepoRequest.getContentPack());
+
         boolean isMockEnvironment = false;
 
         // Return value
@@ -284,7 +365,6 @@ public class ContentStoreResourceImpl implements ContentStoreResource {
 
         final List<Message> messages = new ArrayList<>();
 
-        final ContentStoreContentPack contentPack = createGitRepoRequest.getContentPack();
         if (this.exists(contentPack)) {
             LOGGER.error("Content pack already exists within Stroom");
             response = new ContentStoreResponse(ContentStoreResponse.Status.ALREADY_EXISTS,
@@ -305,8 +385,7 @@ public class ContentStoreResourceImpl implements ContentStoreResource {
                 if (gitRepoNode == null) {
                     LOGGER.warn("In a Mock environment? No explorer node; creating GitRepo directly.");
                     isMockEnvironment = true;
-                    docRef = gitRepoStore.get().createDocument(
-                            createGitRepoRequest.getContentPack().getGitRepoName());
+                    docRef = gitRepoStore.get().createDocument(contentPack.getGitRepoName());
                 } else {
                     // Update the GitRepoDoc
                     docRef = gitRepoNode.getDocRef();
@@ -326,7 +405,8 @@ public class ContentStoreResourceImpl implements ContentStoreResource {
                 // Do the pull
                 final List<Message> pullMessages = gitRepoStorageService.get().importDoc(
                         gitRepoDoc,
-                        isMockEnvironment);
+                        isMockEnvironment,
+                        false);
                 messages.addAll(pullMessages);
 
                 // Tell the user it worked
@@ -364,13 +444,37 @@ public class ContentStoreResourceImpl implements ContentStoreResource {
         final StringBuilder buf = new StringBuilder(operation);
         buf.append(" '");
         buf.append(contentPack.getUiName());
-        buf.append("'\n");
+        buf.append("'");
+        // The pack is installed, so the status stays OK, but documents that
+        // failed to import must not look like a clean install
+        if (hasErrors(messages)) {
+            buf.append(" with errors");
+        }
+        buf.append("\n");
         for (final Message m : messages) {
             buf.append('\n');
             buf.append(m);
         }
 
         return new ContentStoreResponse(ContentStoreResponse.Status.OK, buf.toString());
+    }
+
+    /// Refuses an upgrade of a content pack whose Git repo the user can't edit.
+    ///
+    /// @param gitRepoDoc The installed Git repo of the content pack.
+    /// @throws PermissionException if the user lacks Edit on it.
+    private void checkCanEdit(final GitRepoDoc gitRepoDoc) {
+        final SecurityContext securityContext = this.securityContext.get();
+        if (!securityContext.hasDocumentPermission(gitRepoDoc.asDocRef(), DocumentPermission.EDIT)) {
+            LOGGER.warn(() -> LogUtil.message("Refused upgrade of content pack Git repo '{}' by '{}' without Edit",
+                    gitRepoDoc.getName(), securityContext.getUserRef()));
+            throw new PermissionException(securityContext.getUserRef(),
+                    "You need Edit permission on the Git repository of this content pack to upgrade it");
+        }
+    }
+
+    private static boolean hasErrors(final List<Message> messages) {
+        return messages.stream().anyMatch(m -> m.getSeverity().greaterThanOrEqual(Severity.ERROR));
     }
 
     /**
@@ -408,6 +512,10 @@ public class ContentStoreResourceImpl implements ContentStoreResource {
 
     @Override
     public ContentStoreValueResponse<Boolean> checkContentUpgradeAvailable(final ContentStoreContentPack contentPack) {
+        // Thrown, so automatic logging audits a refusal as a failure. The
+        // client's pack is only used to find the installed Git repo, whose
+        // stored settings are checked.
+        checkCanImport();
 
         try {
             // Find a matching GitRepoDoc
@@ -424,7 +532,7 @@ public class ContentStoreResourceImpl implements ContentStoreResource {
             // Check if updates are available for this doc
             Boolean retval = Boolean.FALSE;
             if (gitRepoDoc != null) {
-                retval = gitRepoStorageService.get().areUpdatesAvailable(null, gitRepoDoc);
+                retval = gitRepoStorageService.get().areUpdatesAvailable(null, gitRepoDoc, false);
             }
 
             return new ContentStoreValueResponse<>(
@@ -451,7 +559,12 @@ public class ContentStoreResourceImpl implements ContentStoreResource {
     }
 
     @Override
-    public ContentStoreResponse upgradeContentPack(final ContentStoreContentPack contentPack) {
+    public ContentStoreResponse upgradeContentPack(final ContentStoreContentPack requestedContentPack) {
+        // Thrown, so automatic logging audits a refusal as a failure
+        checkCanImport();
+        // The new Git settings come from the configured content store, not the client
+        final ContentStoreContentPack contentPack = findConfiguredContentPack(requestedContentPack);
+
         final ArrayList<Message> messages = new ArrayList<>();
         try {
             // Find a matching GitRepoDoc
@@ -468,13 +581,24 @@ public class ContentStoreResourceImpl implements ContentStoreResource {
             if (gitRepoDoc == null) {
                 throw new IOException("Cannot upgrade Content Pack as it is not installed");
             }
+            // The pull replaces the Git repo's content, so it needs Edit, as a
+            // pull from the Git repo settings does. Thrown, so automatic
+            // logging audits it as a failure.
+            checkCanEdit(gitRepoDoc);
 
             // Do a pack upgrade
             // i.e. copy settings from Content Pack into GitRepo
-            gitRepoDoc = contentPack.updateSettingsIn(gitRepoDoc);
+            final GitRepoDoc upgradedDoc = contentPack.updateSettingsIn(gitRepoDoc);
 
             // Pull down any new content
-            messages.addAll(this.gitRepoStorageService.get().importDoc(gitRepoDoc, false));
+            messages.addAll(this.gitRepoStorageService.get().importDoc(upgradedDoc, false, false));
+
+            // Save the new settings only once everything is imported, so later
+            // pulls and checks for updates use them, and a failed upgrade still
+            // shows the pack as upgradable so it can be tried again
+            if (!hasErrors(messages)) {
+                gitRepoStore.get().writeDocument(upgradedDoc);
+            }
 
             return createOkResponse("Upgraded", contentPack, messages);
 
