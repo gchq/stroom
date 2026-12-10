@@ -44,6 +44,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -72,6 +73,9 @@ public class ClusterNodeManagerImpl implements ClusterNodeManager, EntityEvent.H
     private final ClusterState clusterState = new ClusterState();
     private final AtomicBoolean updatingState = new AtomicBoolean();
     private final AtomicBoolean pendingUpdate = new AtomicBoolean();
+    // Names of the nodes this node is pinging right now, so a refresh never starts a second ping
+    // to a node that has not answered the last one.
+    private final Set<String> pingsInFlight = ConcurrentHashMap.newKeySet();
     private final NodeInfo nodeInfo;
     // Provider to fix guice circular dep
     private final Provider<NodeService> nodeServiceProvider;
@@ -383,6 +387,12 @@ public class ClusterNodeManagerImpl implements ClusterNodeManager, EntityEvent.H
         }
     }
 
+    /// @param nodeName The node to check.
+    /// @return True if this node is pinging nodeName right now.
+    boolean isPingInFlight(final String nodeName) {
+        return pingsInFlight.contains(nodeName);
+    }
+
     private void updateActiveNodes(final ClusterState clusterState,
                                    final String thisNodeName,
                                    final List<String> enabledNodesByPriority) {
@@ -395,6 +405,10 @@ public class ClusterNodeManagerImpl implements ClusterNodeManager, EntityEvent.H
             if (nodeName.equals(thisNodeName)) {
                 // local node no need to ping
                 clusterState.addEnabledActiveNode(nodeName);
+            } else if (!pingsInFlight.add(nodeName)) {
+                // The last ping has not finished, so keep the node's current state until it does
+                LOGGER.debug("updateActiveNodes() - Not pinging {} as the last ping to it is still running",
+                        nodeName);
             } else {
                 final Runnable runnable = taskContextFactory.context(
                         "Pinging node " + nodeName,
@@ -414,7 +428,14 @@ public class ClusterNodeManagerImpl implements ClusterNodeManager, EntityEvent.H
                             // of enabled and active nodes and priority order
                             updateMasterNode(enabledNodesByPriority);
                         });
-                CompletableFuture.runAsync(runnable, executor);
+                try {
+                    CompletableFuture.runAsync(runnable, executor)
+                            .whenComplete((ignored, throwable) -> pingsInFlight.remove(nodeName));
+                } catch (final RuntimeException e) {
+                    // e.g. the executor is stopping, so the ping never started
+                    pingsInFlight.remove(nodeName);
+                    throw e;
+                }
             }
         }
     }

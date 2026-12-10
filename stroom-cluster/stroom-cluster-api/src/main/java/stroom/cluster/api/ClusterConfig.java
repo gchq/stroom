@@ -37,17 +37,20 @@ public class ClusterConfig extends AbstractConfig implements IsStroomConfig {
     private static final boolean DEFAULT_CLUSTER_CALL_USE_LOCAL = true;
     private static final boolean DEFAULT_CLUSTER_CALL_IGNORE_SSL_HOSTNAME_VERIFIER = true;
     private static final StroomDuration DEFAULT_CLUSTER_CALL_READ_TIMEOUT = StroomDuration.ofSeconds(60);
+    private static final StroomDuration DEFAULT_PING_TIMEOUT = StroomDuration.ofSeconds(10);
 
     private final boolean clusterCallUseLocal;
     private final StroomDuration clusterCallReadTimeout;
     private final boolean clusterCallIgnoreSSLHostnameVerifier;
     private final StroomDuration clusterResponseTimeout;
+    private final StroomDuration pingTimeout;
 
     public ClusterConfig() {
         clusterCallUseLocal = DEFAULT_CLUSTER_CALL_USE_LOCAL;
         clusterCallReadTimeout = DEFAULT_CLUSTER_CALL_READ_TIMEOUT;
         clusterCallIgnoreSSLHostnameVerifier = DEFAULT_CLUSTER_CALL_IGNORE_SSL_HOSTNAME_VERIFIER;
         clusterResponseTimeout = StroomDuration.ofSeconds(30);
+        pingTimeout = DEFAULT_PING_TIMEOUT;
     }
 
     @SuppressWarnings("unused")
@@ -56,7 +59,8 @@ public class ClusterConfig extends AbstractConfig implements IsStroomConfig {
             @JsonProperty("clusterCallUseLocal") final Boolean clusterCallUseLocal,
             @JsonProperty("clusterCallReadTimeout") final StroomDuration clusterCallReadTimeout,
             @JsonProperty("clusterCallIgnoreSSLHostnameVerifier") final Boolean clusterCallIgnoreSSLHostnameVerifier,
-            @JsonProperty("clusterResponseTimeout") final StroomDuration clusterResponseTimeout) {
+            @JsonProperty("clusterResponseTimeout") final StroomDuration clusterResponseTimeout,
+            @JsonProperty("pingTimeout") final StroomDuration pingTimeout) {
         this.clusterCallUseLocal = Objects.requireNonNullElse(clusterCallUseLocal,
                 DEFAULT_CLUSTER_CALL_USE_LOCAL);
         this.clusterCallReadTimeout = Objects.requireNonNullElse(clusterCallReadTimeout,
@@ -64,6 +68,7 @@ public class ClusterConfig extends AbstractConfig implements IsStroomConfig {
         this.clusterCallIgnoreSSLHostnameVerifier = Objects.requireNonNullElse(clusterCallIgnoreSSLHostnameVerifier,
                 DEFAULT_CLUSTER_CALL_IGNORE_SSL_HOSTNAME_VERIFIER);
         this.clusterResponseTimeout = clusterResponseTimeout;
+        this.pingTimeout = Objects.requireNonNullElse(pingTimeout, DEFAULT_PING_TIMEOUT);
     }
 
     @RequiresRestart(RequiresRestart.RestartScope.SYSTEM)
@@ -100,6 +105,22 @@ public class ClusterConfig extends AbstractConfig implements IsStroomConfig {
         return clusterResponseTimeout;
     }
 
+    @JsonPropertyDescription("The longest time to wait for another Stroom node to answer a ping, both to " +
+            "connect and for the reply. A node that does not answer in time is treated as inactive, so it " +
+            "stops being sent cluster work and cannot be master. Must be greater than zero. " +
+            "A change applies to the next ping.")
+    public StroomDuration getPingTimeout() {
+        return pingTimeout;
+    }
+
+    /// @return True if the ping timeout is greater than zero.
+    @SuppressWarnings("unused")
+    @JsonIgnore
+    @ValidationMethod(message = "pingTimeout must be greater than zero")
+    public boolean isPingTimeoutValid() {
+        return pingTimeout.toMillis() > 0;
+    }
+
     @Override
     public String toString() {
         return "ClusterConfig{" +
@@ -107,6 +128,7 @@ public class ClusterConfig extends AbstractConfig implements IsStroomConfig {
                 ", clusterCallReadTimeout='" + clusterCallReadTimeout + '\'' +
                 ", clusterCallIgnoreSSLHostnameVerifier=" + clusterCallIgnoreSSLHostnameVerifier +
                 ", clusterResponseTimeout='" + clusterResponseTimeout + '\'' +
+                ", pingTimeout='" + pingTimeout + '\'' +
                 '}';
     }
 }

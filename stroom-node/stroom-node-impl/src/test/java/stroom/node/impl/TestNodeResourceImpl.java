@@ -16,10 +16,13 @@
 
 package stroom.node.impl;
 
+import stroom.cluster.api.ClusterConfig;
 import stroom.cluster.api.ClusterNodeManager;
 import stroom.cluster.api.ClusterState;
+import stroom.config.common.UriFactory;
 import stroom.event.logging.api.DocumentEventLog;
 import stroom.node.api.FindNodeCriteria;
+import stroom.node.api.NodeCallException;
 import stroom.node.api.NodeInfo;
 import stroom.node.shared.ClusterNodeInfo;
 import stroom.node.shared.FetchNodeStatusResponse;
@@ -27,24 +30,36 @@ import stroom.node.shared.FindNodeStatusCriteria;
 import stroom.node.shared.Node;
 import stroom.node.shared.NodeResource;
 import stroom.node.shared.NodeStatusResult;
+import stroom.security.api.SecurityContext;
+import stroom.test.common.SilentServer;
 import stroom.test.common.util.test.AbstractMultiNodeResourceTest;
+import stroom.util.entityevent.EntityEventBus;
+import stroom.util.jersey.WebTargetFactory;
 import stroom.util.shared.BuildInfo;
 import stroom.util.shared.ResourcePaths;
 import stroom.util.shared.ResultPage;
+import stroom.util.time.StroomDuration;
 
+import jakarta.ws.rs.client.Client;
+import jakarta.ws.rs.client.ClientBuilder;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.Timeout.ThreadMode;
 import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -252,6 +267,32 @@ class TestNodeResourceImpl extends AbstractMultiNodeResourceTest<NodeResource> {
     }
 
     @Test
+    // SEPARATE_THREAD, as a blocked socket read ignores the interrupt of the default mode
+    @Timeout(value = 10, threadMode = ThreadMode.SEPARATE_THREAD)
+    void ping_silentNode() {
+        try (final SilentServer silentServer = new SilentServer()) {
+            final Client client = ClientBuilder.newClient();
+            try {
+                final NodeResourceImpl nodeResource = createNodeResource(
+                        silentServer.getUrl(),
+                        client::target);
+
+                final Instant start = Instant.now();
+                assertThatThrownBy(() -> nodeResource.ping("node2"))
+                        .isInstanceOf(NodeCallException.class)
+                        .hasMessageContaining("Timed out calling node 'node2'");
+
+                // Fails on the 1s ping timeout, as the test's client has no limit of its own
+                assertThat(Duration.between(start, Instant.now()))
+                        .isGreaterThanOrEqualTo(Duration.ofMillis(900))
+                        .isLessThan(Duration.ofSeconds(5));
+            } finally {
+                client.close();
+            }
+        }
+    }
+
+    @Test
     void setPriority() {
         initNodes();
 
@@ -371,7 +412,44 @@ class TestNodeResourceImpl extends AbstractMultiNodeResourceTest<NodeResource> {
                 () -> nodeService,
                 () -> nodeInfo,
                 () -> clusterNodeManager,
-                () -> documentEventLog);
+                () -> documentEventLog,
+                ClusterConfig::new);
+    }
+
+    /// Creates a [NodeResourceImpl] on node1 whose node2 is at node2Url, using a real
+    /// [NodeServiceImpl] that makes its remote calls through webTargetFactory.
+    @SuppressWarnings("unchecked")
+    private static NodeResourceImpl createNodeResource(final String node2Url,
+                                                       final WebTargetFactory webTargetFactory) {
+        final SecurityContext securityContext = Mockito.mock(SecurityContext.class);
+        when(securityContext.secureResult(Mockito.any(Supplier.class)))
+                .thenAnswer(invocation -> ((Supplier<Object>) invocation.getArgument(0)).get());
+
+        final NodeDao nodeDao = Mockito.mock(NodeDao.class);
+        when(nodeDao.getNode("node1"))
+                .thenReturn(Node.builder().name("node1").url("http://node1:8080").enabled(true).build());
+        when(nodeDao.getNode("node2"))
+                .thenReturn(Node.builder().name("node2").url(node2Url).enabled(true).build());
+
+        final NodeInfo nodeInfo = Mockito.mock(NodeInfo.class);
+        when(nodeInfo.getThisNodeName())
+                .thenReturn("node1");
+
+        final NodeServiceImpl nodeService = new NodeServiceImpl(
+                securityContext,
+                nodeDao,
+                nodeInfo,
+                Mockito.mock(UriFactory.class),
+                Mockito.mock(EntityEventBus.class),
+                webTargetFactory,
+                () -> new BuildInfo(0L, "1.2.3", 0L));
+
+        return new NodeResourceImpl(
+                () -> nodeService,
+                () -> nodeInfo,
+                () -> Mockito.mock(ClusterNodeManager.class),
+                () -> Mockito.mock(DocumentEventLog.class),
+                () -> new ClusterConfig(null, null, null, null, StroomDuration.ofSeconds(1)));
     }
 
     private ClusterState buildClusterState(final List<TestNode> allNodes) {

@@ -196,6 +196,7 @@ appConfig:
     clusterCallReadTimeout: "PT1M"
     clusterCallUseLocal: true
     clusterResponseTimeout: "PT30S"
+    pingTimeout: "PT10S"
   clusterLock:
     db:
       connection:
