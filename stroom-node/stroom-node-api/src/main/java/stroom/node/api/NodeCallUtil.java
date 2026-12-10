@@ -16,9 +16,12 @@
 
 package stroom.node.api;
 
+import stroom.util.logging.LogUtil;
+
 import jakarta.ws.rs.ProcessingException;
 import jakarta.ws.rs.WebApplicationException;
 
+import java.io.InterruptedIOException;
 import java.net.ConnectException;
 
 public final class NodeCallUtil {
@@ -71,11 +74,31 @@ public final class NodeCallUtil {
         } else if (throwable instanceof ProcessingException) {
             if (throwable.getCause() != null && throwable.getCause() instanceof ConnectException) {
                 return new NodeCallException(nodeName, url, throwable);
+            } else if (hasTimeoutCause(throwable)) {
+                // A read or connect timeout, e.g. the node accepted the call but never replied
+                return new NodeCallException(
+                        nodeName,
+                        url,
+                        LogUtil.message("Timed out calling node '{}' at url '{}': {}",
+                                nodeName, url, throwable.getMessage()),
+                        throwable);
             } else {
                 return new RuntimeException(throwable);
             }
         } else {
             return new RuntimeException(throwable);
         }
+    }
+
+    private static boolean hasTimeoutCause(final Throwable throwable) {
+        Throwable cause = throwable.getCause();
+        while (cause != null) {
+            // SocketTimeoutException and the HTTP client's connect timeout are both InterruptedIOExceptions
+            if (cause instanceof InterruptedIOException) {
+                return true;
+            }
+            cause = cause.getCause();
+        }
+        return false;
     }
 }

@@ -383,7 +383,8 @@ public abstract class AbstractJerseyClientFactory implements JerseyClientFactory
     }
 
     /**
-     * The config for stroom internode comms
+     * The config for stroom internode comms. Its read timeout is overridden per request
+     * by the cluster call read timeout in the Stroom config.
      */
     static JerseyClientConfiguration buildStroomClientDefaultConfig() {
         final JerseyClientConfiguration jerseyConfig = new JerseyClientConfiguration();

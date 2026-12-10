@@ -21,5 +21,6 @@ dependencies {
     implementation project(':stroom-util')
     implementation project(':stroom-util-shared')
 
+    implementation libs.dropwizard.validation
     implementation libs.jackson.annotations
 }

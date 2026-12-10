@@ -22,9 +22,11 @@ import stroom.util.shared.IsStroomConfig;
 import stroom.util.time.StroomDuration;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonPropertyDescription;
 import com.fasterxml.jackson.annotation.JsonPropertyOrder;
+import io.dropwizard.validation.ValidationMethod;
 
 import java.util.Objects;
 
@@ -34,6 +36,7 @@ public class ClusterConfig extends AbstractConfig implements IsStroomConfig {
 
     private static final boolean DEFAULT_CLUSTER_CALL_USE_LOCAL = true;
     private static final boolean DEFAULT_CLUSTER_CALL_IGNORE_SSL_HOSTNAME_VERIFIER = true;
+    private static final StroomDuration DEFAULT_CLUSTER_CALL_READ_TIMEOUT = StroomDuration.ofSeconds(60);
 
     private final boolean clusterCallUseLocal;
     private final StroomDuration clusterCallReadTimeout;
@@ -42,7 +45,7 @@ public class ClusterConfig extends AbstractConfig implements IsStroomConfig {
 
     public ClusterConfig() {
         clusterCallUseLocal = DEFAULT_CLUSTER_CALL_USE_LOCAL;
-        clusterCallReadTimeout = StroomDuration.ofSeconds(30);
+        clusterCallReadTimeout = DEFAULT_CLUSTER_CALL_READ_TIMEOUT;
         clusterCallIgnoreSSLHostnameVerifier = DEFAULT_CLUSTER_CALL_IGNORE_SSL_HOSTNAME_VERIFIER;
         clusterResponseTimeout = StroomDuration.ofSeconds(30);
     }
@@ -56,7 +59,8 @@ public class ClusterConfig extends AbstractConfig implements IsStroomConfig {
             @JsonProperty("clusterResponseTimeout") final StroomDuration clusterResponseTimeout) {
         this.clusterCallUseLocal = Objects.requireNonNullElse(clusterCallUseLocal,
                 DEFAULT_CLUSTER_CALL_USE_LOCAL);
-        this.clusterCallReadTimeout = clusterCallReadTimeout;
+        this.clusterCallReadTimeout = Objects.requireNonNullElse(clusterCallReadTimeout,
+                DEFAULT_CLUSTER_CALL_READ_TIMEOUT);
         this.clusterCallIgnoreSSLHostnameVerifier = Objects.requireNonNullElse(clusterCallIgnoreSSLHostnameVerifier,
                 DEFAULT_CLUSTER_CALL_IGNORE_SSL_HOSTNAME_VERIFIER);
         this.clusterResponseTimeout = clusterResponseTimeout;
@@ -68,10 +72,20 @@ public class ClusterConfig extends AbstractConfig implements IsStroomConfig {
         return clusterCallUseLocal;
     }
 
-    @RequiresRestart(RequiresRestart.RestartScope.SYSTEM)
-    @JsonPropertyDescription("Time before throwing read timeout")
+    @JsonPropertyDescription("The longest time to wait for a reply to a call to another Stroom node, " +
+            "e.g. a search, a cache clear or a token revocation. A node that accepts the call but never " +
+            "replies then fails the call instead of holding it forever. Must be greater than zero. " +
+            "A change applies to the next call.")
     public StroomDuration getClusterCallReadTimeout() {
         return clusterCallReadTimeout;
+    }
+
+    /// @return True if the cluster call read timeout is greater than zero.
+    @SuppressWarnings("unused")
+    @JsonIgnore
+    @ValidationMethod(message = "clusterCallReadTimeout must be greater than zero")
+    public boolean isClusterCallReadTimeoutValid() {
+        return clusterCallReadTimeout.toMillis() > 0;
     }
 
     @RequiresRestart(RequiresRestart.RestartScope.SYSTEM)
