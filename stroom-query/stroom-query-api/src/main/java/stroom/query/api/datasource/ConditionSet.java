@@ -63,7 +63,6 @@ public enum ConditionSet {
     DEFAULT_DENSE_VECTOR(
             Condition.EQUALS,
             Condition.NOT_EQUALS,
-            Condition.IN,
             Condition.IN_DICTIONARY),
     DOC_REF_UUID(
             Condition.IS_DOC_REF,

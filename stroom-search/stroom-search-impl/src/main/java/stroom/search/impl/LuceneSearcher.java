@@ -146,7 +146,12 @@ public class LuceneSearcher {
                                 TerminateHandlerFactory.NOOP_FACTORY,
                                 taskContext -> {
                                     boolean complete = false;
-                                    while (!complete && !taskContext.isTerminated()) {
+                                    // Stop if the thread was interrupted, as then every other shard
+                                    // would fail the same way. A shard search that is interrupted
+                                    // may return normally with the flag set.
+                                    while (!complete
+                                           && !taskContext.isTerminated()
+                                           && !Thread.currentThread().isInterrupted()) {
                                         try {
                                             taskContext.reset();
                                             taskContext.info(() -> "Waiting for index shard...");
@@ -194,15 +199,9 @@ public class LuceneSearcher {
                                             throw e;
                                         } catch (final RuntimeException e) {
                                             // Report the error, as nothing reads the outcome of this
-                                            // async task.
+                                            // async task, and go on to the next shard.
                                             LOGGER.error(e::getMessage, e);
                                             errorConsumer.add(e);
-                                            // Go on to the next shard, unless the thread was
-                                            // interrupted, as then every other shard would fail
-                                            // the same way.
-                                            if (Thread.currentThread().isInterrupted()) {
-                                                complete = true;
-                                            }
                                         }
                                     }
                                 }).run(), executor);
@@ -237,6 +236,11 @@ public class LuceneSearcher {
         } catch (final TaskTerminatedException | UncheckedInterruptedException e) {
             // The search was stopped, which is not an error.
             throw e;
+        } catch (final SearchException e) {
+            // A query the user can correct, such as a refused vector term.
+            LOGGER.debug(e::getMessage, e);
+            errorConsumer.add(e);
+            return Optional.empty();
         } catch (final RuntimeException e) {
             LOGGER.error(e::getMessage, e);
             errorConsumer.add(e);

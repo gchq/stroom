@@ -31,25 +31,34 @@ import stroom.query.api.datasource.AnalyzerType;
 import stroom.query.api.datasource.DenseVectorFieldConfig;
 import stroom.query.api.datasource.FieldType;
 import stroom.query.common.v2.MockIndexFieldCache;
+import stroom.search.impl.SearchException;
+import stroom.util.concurrent.UncheckedInterruptedException;
 
 import dev.langchain4j.data.embedding.Embedding;
+import dev.langchain4j.data.segment.TextSegment;
 import dev.langchain4j.model.embedding.EmbeddingModel;
 import dev.langchain4j.model.output.Response;
 import org.apache.lucene.search.BooleanClause;
 import org.apache.lucene.search.BooleanClause.Occur;
 import org.apache.lucene.search.BooleanQuery;
+import org.apache.lucene.search.IndexSearcher;
 import org.apache.lucene.search.KnnFloatVectorQuery;
 import org.apache.lucene.search.MatchAllDocsQuery;
+import org.apache.lucene.search.MatchNoDocsQuery;
 import org.apache.lucene.search.Query;
 import org.apache.lucene.search.QueryVisitor;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
+import org.mockito.invocation.InvocationOnMock;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 
@@ -59,6 +68,16 @@ public class TestSearchExpressionQueryBuilder {
     private static final String FEED_FIELD = "feed";
     private static final String STATUS_FIELD = "status";
     private static final String TYPE_FIELD = "type";
+    private static final DocRef BLANK_DICTIONARY = new DocRef(DictionaryDoc.TYPE, "blank", "blank");
+    private static final DocRef DICTIONARY = new DocRef(DictionaryDoc.TYPE, "dictionary", "dictionary");
+    private static final String NEGATED_MESSAGE = "Vector field 'vec' cannot be negated. A vector search finds "
+                                                  + "the nearest matches; it cannot find everything except them.";
+    private static final String AND_MESSAGE = "Two vector terms cannot be ANDed together. Each finds its own "
+                                              + "nearest matches, so they rarely share any. Join them with OR, "
+                                              + "or put both texts in one term.";
+
+    private final EmbeddingModel embeddingModel = Mockito.mock(EmbeddingModel.class);
+    private final WordListProvider wordListProvider = Mockito.mock(WordListProvider.class);
 
     @Test
     public void testDictionaryAlphaNumeric() {
@@ -192,6 +211,222 @@ public class TestSearchExpressionQueryBuilder {
                 .isEmpty();
     }
 
+    @Test
+    void testNotOnVectorTermIsRefused() {
+        assertThatThrownBy(() -> buildQuery(ExpressionOperator.builder()
+                .addTerm(FEED_FIELD, Condition.EQUALS, "x")
+                .addOperator(ExpressionOperator.builder()
+                        .op(Op.NOT)
+                        .addTerm(VECTOR_FIELD, Condition.EQUALS, "a")
+                        .build())
+                .build()))
+                .isInstanceOf(SearchException.class)
+                .hasMessage(NEGATED_MESSAGE);
+    }
+
+    @Test
+    void testNotAroundOrHoldingVectorTermIsRefused() {
+        assertThatThrownBy(() -> buildQuery(ExpressionOperator.builder()
+                .op(Op.NOT)
+                .addOperator(ExpressionOperator.builder()
+                        .op(Op.OR)
+                        .addTerm(FEED_FIELD, Condition.EQUALS, "x")
+                        .addTerm(VECTOR_FIELD, Condition.EQUALS, "a")
+                        .build())
+                .build()))
+                .isInstanceOf(SearchException.class)
+                .hasMessage(NEGATED_MESSAGE);
+    }
+
+    @Test
+    void testNotEqualsOnVectorTermIsRefused() {
+        assertThatThrownBy(() -> buildQuery(ExpressionOperator.builder()
+                .addTerm(VECTOR_FIELD, Condition.NOT_EQUALS, "a")
+                .build()))
+                .isInstanceOf(SearchException.class)
+                .hasMessage(NEGATED_MESSAGE);
+    }
+
+    @Test
+    void testDoubleNotOnVectorTermIsRefused() {
+        // The builder keeps both NOTs, so this would match the whole index.
+        assertThatThrownBy(() -> buildQuery(ExpressionOperator.builder()
+                .op(Op.NOT)
+                .addOperator(ExpressionOperator.builder()
+                        .op(Op.NOT)
+                        .addTerm(VECTOR_FIELD, Condition.EQUALS, "a")
+                        .build())
+                .build()))
+                .isInstanceOf(SearchException.class)
+                .hasMessage(NEGATED_MESSAGE);
+    }
+
+    @Test
+    void testDisabledNotOnVectorTermIsIgnored() {
+        final Query query = buildQuery(ExpressionOperator.builder()
+                .addTerm(VECTOR_FIELD, Condition.EQUALS, "a")
+                .addOperator(ExpressionOperator.builder()
+                        .op(Op.NOT)
+                        .addTerm(VECTOR_FIELD, Condition.EQUALS, "b")
+                        .enabled(false)
+                        .build())
+                .build());
+
+        assertThat(getKnnQueries(query))
+                .hasSize(1);
+    }
+
+    @Test
+    void testTwoVectorTermsInAndAreRefused() {
+        assertThatThrownBy(() -> buildQuery(ExpressionOperator.builder()
+                .addTerm(VECTOR_FIELD, Condition.EQUALS, "a")
+                .addTerm(VECTOR_FIELD, Condition.EQUALS, "b")
+                .build()))
+                .isInstanceOf(SearchException.class)
+                .hasMessage(AND_MESSAGE);
+    }
+
+    @Test
+    void testTwoVectorTermsInNestedAndsAreRefused() {
+        assertThatThrownBy(() -> buildQuery(ExpressionOperator.builder()
+                .addTerm(VECTOR_FIELD, Condition.EQUALS, "a")
+                .addOperator(ExpressionOperator.builder()
+                        .addTerm(FEED_FIELD, Condition.EQUALS, "x")
+                        .addTerm(VECTOR_FIELD, Condition.EQUALS, "b")
+                        .build())
+                .build()))
+                .isInstanceOf(SearchException.class)
+                .hasMessage(AND_MESSAGE);
+    }
+
+    @Test
+    void testTwoOrsHoldingVectorTermsInAndAreRefused() {
+        // (v = a OR feed = x) AND (v = b OR status = y)
+        assertThatThrownBy(() -> buildQuery(ExpressionOperator.builder()
+                .addOperator(ExpressionOperator.builder()
+                        .op(Op.OR)
+                        .addTerm(VECTOR_FIELD, Condition.EQUALS, "a")
+                        .addTerm(FEED_FIELD, Condition.EQUALS, "x")
+                        .build())
+                .addOperator(ExpressionOperator.builder()
+                        .op(Op.OR)
+                        .addTerm(VECTOR_FIELD, Condition.EQUALS, "b")
+                        .addTerm(STATUS_FIELD, Condition.EQUALS, "y")
+                        .build())
+                .build()))
+                .isInstanceOf(SearchException.class)
+                .hasMessage(AND_MESSAGE);
+    }
+
+    @Test
+    void testInDictionaryOnVectorFieldIsOrOfEachLine() {
+        final Query query = buildQuery(ExpressionOperator.builder()
+                .addTerm(FEED_FIELD, Condition.EQUALS, "x")
+                .addDocRefTerm(VECTOR_FIELD, Condition.IN_DICTIONARY, DICTIONARY)
+                .build());
+        final Query feedQuery = buildQuery(ExpressionOperator.builder()
+                .addTerm(FEED_FIELD, Condition.EQUALS, "x")
+                .build());
+
+        // The blank line is skipped.
+        final List<KnnFloatVectorQuery> knnQueries = getKnnQueries(query);
+        assertThat(knnQueries)
+                .extracting(KnnFloatVectorQuery::getTargetCopy)
+                .containsExactly(new float[]{1F, 0F}, new float[]{0F, 1F});
+        assertThat(knnQueries)
+                .extracting(KnnFloatVectorQuery::getFilter)
+                .containsOnly(feedQuery);
+        assertThat(((BooleanQuery) query).clauses())
+                .contains(new BooleanClause(new BooleanQuery.Builder()
+                        .add(knnQueries.get(0), Occur.SHOULD)
+                        .add(knnQueries.get(1), Occur.SHOULD)
+                        .build(), Occur.MUST));
+    }
+
+    @Test
+    void testEmptyDictionaryOnVectorFieldMatchesNothing() {
+        when(wordListProvider.getWords(BLANK_DICTIONARY)).thenReturn(new String[]{" ", ""});
+
+        final Query query = buildQuery(ExpressionOperator.builder()
+                .addTerm(FEED_FIELD, Condition.EQUALS, "x")
+                .addDocRefTerm(VECTOR_FIELD, Condition.IN_DICTIONARY, BLANK_DICTIONARY)
+                .build());
+        final Query alone = buildQuery(ExpressionOperator.builder()
+                .addDocRefTerm(VECTOR_FIELD, Condition.IN_DICTIONARY, BLANK_DICTIONARY)
+                .build());
+
+        assertThat(((BooleanQuery) query).clauses())
+                .contains(new BooleanClause(new MatchNoDocsQuery(), Occur.MUST));
+        assertThat(alone)
+                .isInstanceOf(MatchNoDocsQuery.class);
+    }
+
+    @Test
+    void testDictionaryLongerThanClauseLimitIsRefusedBeforeEmbedding() {
+        final String[] lines = new String[IndexSearcher.getMaxClauseCount() + 1];
+        Arrays.fill(lines, "a");
+        when(wordListProvider.getWords(DICTIONARY)).thenReturn(lines);
+
+        assertThatThrownBy(() -> buildQuery(ExpressionOperator.builder()
+                .addDocRefTerm(VECTOR_FIELD, Condition.IN_DICTIONARY, DICTIONARY)
+                .build()))
+                .isInstanceOf(SearchException.class)
+                .hasMessageContaining("has " + lines.length + " lines");
+        Mockito.verifyNoInteractions(embeddingModel);
+    }
+
+    @Test
+    void testBlankVectorTermIsNotCountedInAnd() {
+        final Query query = buildQuery(ExpressionOperator.builder()
+                .addTerm(VECTOR_FIELD, Condition.EQUALS, "a")
+                .addTerm(VECTOR_FIELD, Condition.EQUALS, " ")
+                .build());
+
+        assertThat(getKnnQueries(query))
+                .hasSize(1);
+    }
+
+    @Test
+    void testStoppedEmbeddingIsNotWrapped() {
+        when(embeddingModel.embed("stop")).thenThrow(new UncheckedInterruptedException(new InterruptedException()));
+
+        assertThatThrownBy(() -> buildQuery(ExpressionOperator.builder()
+                .addTerm(VECTOR_FIELD, Condition.EQUALS, "stop")
+                .build()))
+                .isInstanceOf(UncheckedInterruptedException.class);
+    }
+
+    @Test
+    void testInOnVectorFieldIsRefused() {
+        assertThatThrownBy(() -> buildQuery(ExpressionOperator.builder()
+                .addTerm(VECTOR_FIELD, Condition.IN, "a b")
+                .build()))
+                .isInstanceOf(SearchException.class)
+                .hasMessage("Condition 'in' cannot be used on vector field 'vec'. "
+                            + "Use '=', or 'in dictionary' to search for several texts.");
+    }
+
+    @BeforeEach
+    void setUp() {
+        when(embeddingModel.embed(Mockito.anyString())).thenAnswer((final InvocationOnMock invocation) ->
+                Response.from(embed(invocation.getArgument(0))));
+        when(embeddingModel.embedAll(Mockito.anyList())).thenAnswer((final InvocationOnMock invocation) -> {
+            final List<TextSegment> segments = invocation.getArgument(0);
+            return Response.from(segments.stream()
+                    .map(segment -> embed(segment.text()))
+                    .toList());
+        });
+        when(wordListProvider.getWords(DICTIONARY)).thenReturn(new String[]{"a", " ", "b"});
+    }
+
+    private static Embedding embed(final String text) {
+        return switch (text) {
+            case "a" -> Embedding.from(new float[]{1F, 0F});
+            case "b" -> Embedding.from(new float[]{0F, 1F});
+            default -> Embedding.from(new float[]{0.5F, 0.5F});
+        };
+    }
+
     private Query buildQuery(final ExpressionOperator expression) {
         final MockIndexFieldCache indexFieldCache = new MockIndexFieldCache();
         for (final String field : List.of(FEED_FIELD, STATUS_FIELD, TYPE_FIELD)) {
@@ -206,16 +441,13 @@ public class TestSearchExpressionQueryBuilder {
                         .build())
                 .build());
 
-        final EmbeddingModel embeddingModel = Mockito.mock(EmbeddingModel.class);
-        when(embeddingModel.embed("a")).thenReturn(Response.from(Embedding.from(new float[]{1F, 0F})));
-        when(embeddingModel.embed("b")).thenReturn(Response.from(Embedding.from(new float[]{0F, 1F})));
         final AiService aiService = Mockito.mock(AiService.class);
         when(aiService.getEmbeddingModel(any())).thenReturn(embeddingModel);
 
         return new SearchExpressionQueryBuilder(
                 new DocRef("test", "test"),
                 indexFieldCache,
-                null,
+                wordListProvider,
                 DateTimeSettings.builder().build().withoutReferenceTime(),
                 aiService)
                 .buildQuery(expression)

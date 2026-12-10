@@ -45,6 +45,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.mockito.invocation.InvocationOnMock;
+import org.mockito.stubbing.Answer;
 
 import java.util.List;
 import java.util.Optional;
@@ -145,6 +146,34 @@ class TestLuceneSearcher {
         search(Mockito.mock(LuceneProvider.class), indexShardDao, shards, storedDataQueue, errorConsumer);
 
         // Each search thread stops after its first error rather than trying every shard.
+        final int threadCount = new IndexShardSearchConfig().getMaxThreadsPerTask();
+        verify(indexShardDao, times(threadCount))
+                .fetch(anyLong());
+        verify(storedDataQueue).complete();
+    }
+
+    @Test
+    void testShardSearchThatReturnsInterruptedStops() throws Exception {
+        // A shard search may catch the interruption itself and return with the flag set.
+        final LuceneShardSearcher luceneShardSearcher = Mockito.mock(LuceneShardSearcher.class);
+        final Answer<Void> interrupt = (final InvocationOnMock invocation) -> {
+            Thread.currentThread().interrupt();
+            return null;
+        };
+        Mockito.doAnswer(interrupt)
+                .when(luceneShardSearcher)
+                .searchShard(any(), any(), any(), any(), any(), Mockito.anyInt(), Mockito.anyInt(), any(), any());
+
+        final LuceneProvider luceneProvider = Mockito.mock(LuceneProvider.class);
+        when(luceneProvider.createLuceneShardSearcher(any(), any(), any(), any(), any()))
+                .thenReturn(luceneShardSearcher);
+        final IndexShardDao indexShardDao = mockIndexShardDao();
+        final List<Long> shards = LongStream.rangeClosed(1, 50).boxed().toList();
+        final StoredDataQueue storedDataQueue = Mockito.mock(StoredDataQueue.class);
+
+        search(luceneProvider, indexShardDao, shards, storedDataQueue, new ErrorConsumerImpl());
+
+        // Each search thread stops after its first shard rather than opening every shard.
         final int threadCount = new IndexShardSearchConfig().getMaxThreadsPerTask();
         verify(indexShardDao, times(threadCount))
                 .fetch(anyLong());
