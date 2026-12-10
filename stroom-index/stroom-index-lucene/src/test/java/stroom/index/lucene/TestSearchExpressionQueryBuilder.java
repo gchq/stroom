@@ -16,6 +16,7 @@
 
 package stroom.index.lucene;
 
+import stroom.ai.api.AiService;
 import stroom.dictionary.api.WordListProvider;
 import stroom.dictionary.shared.DictionaryDoc;
 import stroom.dictionary.shared.WordList;
@@ -23,18 +24,41 @@ import stroom.docref.DocRef;
 import stroom.index.shared.LuceneIndexField;
 import stroom.query.api.DateTimeSettings;
 import stroom.query.api.ExpressionOperator;
+import stroom.query.api.ExpressionOperator.Op;
 import stroom.query.api.ExpressionTerm;
+import stroom.query.api.ExpressionTerm.Condition;
 import stroom.query.api.datasource.AnalyzerType;
+import stroom.query.api.datasource.DenseVectorFieldConfig;
+import stroom.query.api.datasource.FieldType;
 import stroom.query.common.v2.MockIndexFieldCache;
 
+import dev.langchain4j.data.embedding.Embedding;
+import dev.langchain4j.model.embedding.EmbeddingModel;
+import dev.langchain4j.model.output.Response;
+import org.apache.lucene.search.BooleanClause;
+import org.apache.lucene.search.BooleanClause.Occur;
+import org.apache.lucene.search.BooleanQuery;
+import org.apache.lucene.search.KnnFloatVectorQuery;
+import org.apache.lucene.search.MatchAllDocsQuery;
+import org.apache.lucene.search.Query;
+import org.apache.lucene.search.QueryVisitor;
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
 
 public class TestSearchExpressionQueryBuilder {
+
+    private static final String VECTOR_FIELD = "vec";
+    private static final String FEED_FIELD = "feed";
+    private static final String STATUS_FIELD = "status";
+    private static final String TYPE_FIELD = "type";
 
     @Test
     public void testDictionaryAlphaNumeric() {
@@ -44,6 +68,171 @@ public class TestSearchExpressionQueryBuilder {
     @Test
     public void testDictionaryKeyword() {
         test(AnalyzerType.KEYWORD);
+    }
+
+    @Test
+    void testVectorTermAloneHasNoFilter() {
+        final Query query = buildQuery(ExpressionOperator.builder()
+                .addTerm(VECTOR_FIELD, Condition.EQUALS, "a")
+                .build());
+
+        assertThat(query)
+                .isInstanceOf(KnnFloatVectorQuery.class);
+        assertThat(((KnnFloatVectorQuery) query).getFilter())
+                .isNull();
+    }
+
+    @Test
+    void testVectorTermAndOtherTermIsFiltered() {
+        final Query query = buildQuery(ExpressionOperator.builder()
+                .addTerm(VECTOR_FIELD, Condition.EQUALS, "a")
+                .addTerm(FEED_FIELD, Condition.EQUALS, "x")
+                .build());
+        final Query feedQuery = buildQuery(ExpressionOperator.builder()
+                .addTerm(FEED_FIELD, Condition.EQUALS, "x")
+                .build());
+
+        assertThat(getKnnQueries(query))
+                .singleElement()
+                .extracting(KnnFloatVectorQuery::getFilter)
+                .isEqualTo(feedQuery);
+        // The AND keeps the other term as well.
+        assertThat(((BooleanQuery) query).clauses())
+                .contains(new BooleanClause(feedQuery, Occur.MUST));
+    }
+
+    @Test
+    void testFilterIsPassedIntoOr() {
+        final Query query = buildQuery(ExpressionOperator.builder()
+                .addTerm(FEED_FIELD, Condition.EQUALS, "x")
+                .addOperator(ExpressionOperator.builder()
+                        .op(Op.NOT)
+                        .addTerm(STATUS_FIELD, Condition.EQUALS, "y")
+                        .build())
+                .addOperator(ExpressionOperator.builder()
+                        .op(Op.OR)
+                        .addTerm(VECTOR_FIELD, Condition.EQUALS, "a")
+                        .addTerm(VECTOR_FIELD, Condition.EQUALS, "b")
+                        .build())
+                .build());
+        final Query expectedFilter = buildQuery(ExpressionOperator.builder()
+                .addTerm(FEED_FIELD, Condition.EQUALS, "x")
+                .addOperator(ExpressionOperator.builder()
+                        .op(Op.NOT)
+                        .addTerm(STATUS_FIELD, Condition.EQUALS, "y")
+                        .build())
+                .build());
+
+        assertThat(getKnnQueries(query))
+                .hasSize(2)
+                .extracting(KnnFloatVectorQuery::getFilter)
+                .containsOnly(expectedFilter);
+    }
+
+    @Test
+    void testNotOnlyFilterMatchesEverythingElse() {
+        final Query query = buildQuery(ExpressionOperator.builder()
+                .addTerm(VECTOR_FIELD, Condition.EQUALS, "a")
+                .addOperator(ExpressionOperator.builder()
+                        .op(Op.NOT)
+                        .addTerm(FEED_FIELD, Condition.EQUALS, "x")
+                        .build())
+                .build());
+
+        final Query filter = getKnnQueries(query).getFirst().getFilter();
+        assertThat(filter)
+                .isInstanceOf(BooleanQuery.class);
+        // Without the match all the filter would match nothing.
+        assertThat(((BooleanQuery) filter).clauses())
+                .containsExactly(
+                        new BooleanClause(new MatchAllDocsQuery(), Occur.MUST),
+                        new BooleanClause(buildQuery(ExpressionOperator.builder()
+                                .addTerm(FEED_FIELD, Condition.EQUALS, "x")
+                                .build()), Occur.MUST_NOT));
+    }
+
+    @Test
+    void testNestedAndFiltersJoin() {
+        // feed = x AND (status = y OR (v = a AND type = z))
+        final Query query = buildQuery(ExpressionOperator.builder()
+                .addTerm(FEED_FIELD, Condition.EQUALS, "x")
+                .addOperator(ExpressionOperator.builder()
+                        .op(Op.OR)
+                        .addTerm(STATUS_FIELD, Condition.EQUALS, "y")
+                        .addOperator(ExpressionOperator.builder()
+                                .addTerm(VECTOR_FIELD, Condition.EQUALS, "a")
+                                .addTerm(TYPE_FIELD, Condition.EQUALS, "z")
+                                .build())
+                        .build())
+                .build());
+        final Query expectedFilter = buildQuery(ExpressionOperator.builder()
+                .addTerm(FEED_FIELD, Condition.EQUALS, "x")
+                .addTerm(TYPE_FIELD, Condition.EQUALS, "z")
+                .build());
+
+        assertThat(getKnnQueries(query))
+                .singleElement()
+                .extracting(KnnFloatVectorQuery::getFilter)
+                .isEqualTo(expectedFilter);
+    }
+
+    @Test
+    void testDisabledVectorTermIsIgnored() {
+        final Query query = buildQuery(ExpressionOperator.builder()
+                .addTerm(FEED_FIELD, Condition.EQUALS, "x")
+                .addTerm(ExpressionTerm.builder()
+                        .field(VECTOR_FIELD)
+                        .condition(Condition.EQUALS)
+                        .value("a")
+                        .enabled(false)
+                        .build())
+                .build());
+
+        assertThat(getKnnQueries(query))
+                .isEmpty();
+    }
+
+    private Query buildQuery(final ExpressionOperator expression) {
+        final MockIndexFieldCache indexFieldCache = new MockIndexFieldCache();
+        for (final String field : List.of(FEED_FIELD, STATUS_FIELD, TYPE_FIELD)) {
+            indexFieldCache.put(field, LuceneIndexField.createField(field, AnalyzerType.KEYWORD));
+        }
+        indexFieldCache.put(VECTOR_FIELD, LuceneIndexField.builder()
+                .fldName(VECTOR_FIELD)
+                .fldType(FieldType.DENSE_VECTOR)
+                .indexed(true)
+                .denseVectorFieldConfig(DenseVectorFieldConfig.builder()
+                        .embeddingModelRef(new DocRef("OpenAIModel", "model"))
+                        .build())
+                .build());
+
+        final EmbeddingModel embeddingModel = Mockito.mock(EmbeddingModel.class);
+        when(embeddingModel.embed("a")).thenReturn(Response.from(Embedding.from(new float[]{1F, 0F})));
+        when(embeddingModel.embed("b")).thenReturn(Response.from(Embedding.from(new float[]{0F, 1F})));
+        final AiService aiService = Mockito.mock(AiService.class);
+        when(aiService.getEmbeddingModel(any())).thenReturn(embeddingModel);
+
+        return new SearchExpressionQueryBuilder(
+                new DocRef("test", "test"),
+                indexFieldCache,
+                null,
+                DateTimeSettings.builder().build().withoutReferenceTime(),
+                aiService)
+                .buildQuery(expression)
+                .getQuery();
+    }
+
+    private List<KnnFloatVectorQuery> getKnnQueries(final Query query) {
+        final List<KnnFloatVectorQuery> knnQueries = new ArrayList<>();
+        query.visit(new QueryVisitor() {
+            @Override
+            public void visitLeaf(final Query leaf) {
+                if (leaf instanceof final KnnFloatVectorQuery knnQuery) {
+                    knnQueries.add(knnQuery);
+                }
+            }
+        });
+        return knnQueries;
     }
 
     private void test(final AnalyzerType analyzerType) {

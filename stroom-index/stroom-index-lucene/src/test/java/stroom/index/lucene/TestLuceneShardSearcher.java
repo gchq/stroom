@@ -27,6 +27,7 @@ import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionOperator.Op;
 import stroom.query.api.ExpressionTerm.Condition;
 import stroom.query.api.QueryKey;
+import stroom.query.api.datasource.AnalyzerType;
 import stroom.query.api.datasource.DenseVectorFieldConfig;
 import stroom.query.api.datasource.FieldType;
 import stroom.query.api.datasource.IndexField;
@@ -82,11 +83,21 @@ class TestLuceneShardSearcher {
 
     private static final String ID_FIELD = "id";
     private static final String VECTOR_FIELD = "vec";
+    // Each row's feed is the first letter of its id.
+    private static final String FEED_FIELD = "feed";
     private static final int NEAREST_NEIGHBOUR_COUNT = 2;
 
     private static final Map<String, float[]> QUERY_VECTORS = Map.of(
             "a", new float[]{1F, 0F},
             "b", new float[]{0F, 1F});
+
+    // The rows nearest "a" are in feed "y"; feed "x" has rows further away.
+    private static final Map<String, float[]> FEED_ROWS = Map.of(
+            "y1", new float[]{1F, 0F},
+            "y2", new float[]{0.99F, 0.1F},
+            "x1", new float[]{0.9F, 0.4F},
+            "x2", new float[]{0.4F, 0.9F},
+            "x3", new float[]{0F, 1F});
 
     private ExecutorService executorService;
 
@@ -160,6 +171,42 @@ class TestLuceneShardSearcher {
     }
 
     @Test
+    void testAndFindsNearestAmongRowsThatMeetOtherConditions() throws IOException {
+        final ExpressionOperator expression = ExpressionOperator.builder()
+                .addTerm(VECTOR_FIELD, Condition.EQUALS, "a")
+                .addTerm(FEED_FIELD, Condition.EQUALS, "x")
+                .build();
+
+        final ErrorConsumerImpl errorConsumer = new ErrorConsumerImpl();
+        final List<String> ids = search(FEED_ROWS, expression, errorConsumer);
+
+        // Used to find y1 and y2 first and then drop them, giving no rows.
+        assertThat(errorConsumer.getErrorMessages())
+                .isEmpty();
+        assertThat(ids)
+                .containsExactlyInAnyOrder("x1", "x2");
+    }
+
+    @Test
+    void testAndNotFindsNearestAmongRowsThatMeetOtherConditions() throws IOException {
+        final ExpressionOperator expression = ExpressionOperator.builder()
+                .addTerm(VECTOR_FIELD, Condition.EQUALS, "a")
+                .addOperator(ExpressionOperator.builder()
+                        .op(Op.NOT)
+                        .addTerm(FEED_FIELD, Condition.EQUALS, "y")
+                        .build())
+                .build();
+
+        final ErrorConsumerImpl errorConsumer = new ErrorConsumerImpl();
+        final List<String> ids = search(FEED_ROWS, expression, errorConsumer);
+
+        assertThat(errorConsumer.getErrorMessages())
+                .isEmpty();
+        assertThat(ids)
+                .containsExactlyInAnyOrder("x1", "x2");
+    }
+
+    @Test
     void testErrorDuringSearchIsReported() throws IOException {
         // The query vectors have 2 dimensions, so Lucene refuses the search of a field with 3.
         final Map<String, float[]> rows = Map.of(
@@ -199,8 +246,15 @@ class TestLuceneShardSearcher {
                         .nearestNeighbourCount(NEAREST_NEIGHBOUR_COUNT)
                         .build())
                 .build();
+        final LuceneIndexField feedField = LuceneIndexField.builder()
+                .fldName(FEED_FIELD)
+                .fldType(FieldType.TEXT)
+                .analyzerType(AnalyzerType.KEYWORD)
+                .indexed(true)
+                .build();
         final MockIndexFieldCache indexFieldCache = new MockIndexFieldCache();
         indexFieldCache.put(ID_FIELD, idField);
+        indexFieldCache.put(FEED_FIELD, feedField);
         indexFieldCache.put(VECTOR_FIELD, vectorField);
 
         final LuceneShardSearcher luceneShardSearcher = new LuceneShardSearcher(
@@ -223,6 +277,7 @@ class TestLuceneShardSearcher {
                 for (final Map.Entry<String, float[]> entry : rows.entrySet()) {
                     final Document document = new Document();
                     document.add(new StringField(ID_FIELD, entry.getKey(), Store.YES));
+                    document.add(new StringField(FEED_FIELD, entry.getKey().substring(0, 1), Store.NO));
                     document.add(new KnnFloatVectorField(
                             VECTOR_FIELD,
                             entry.getValue(),
