@@ -280,12 +280,32 @@ public class StepDemandPlanner {
         if (parts.isEmpty()) {
             return null;
         }
+        // FORWARD/BACKWARD with no reference in this stream - none at all, or one in the stream the step crossed
+        // from - are FIRST/LAST here, exactly as StoreStepResolver resolves them. Left unnamed, such a step
+        // would be planned as a filtered scan, whose window moves past whatever is already held as records
+        // land, and the step would land on the tail of the window rather than the stream's first record.
+        final boolean refHere = ref != null && ref.getMetaId() == metaId;
         return switch (stepType) {
-            case FIRST -> locationIn(metaId, stream, parts.getFirst(), true);
-            case LAST -> extentFinal ? locationIn(metaId, stream, parts.getLast(), false) : null;
-            case FORWARD, BACKWARD -> neighbourOf(metaId, stream, ref, stepType == StepType.FORWARD);
+            case FIRST -> firstIn(metaId, stream, parts);
+            case LAST -> lastIn(metaId, stream, parts, extentFinal);
+            case FORWARD -> refHere ? neighbourOf(metaId, stream, ref, true) : firstIn(metaId, stream, parts);
+            case BACKWARD -> refHere
+                    ? neighbourOf(metaId, stream, ref, false)
+                    : lastIn(metaId, stream, parts, extentFinal);
             default -> null;
         };
+    }
+
+    private StepLocation firstIn(final long metaId, final Coverage stream, final List<Long> parts) {
+        return locationIn(metaId, stream, parts.getFirst(), true);
+    }
+
+    private StepLocation lastIn(final long metaId,
+                                final Coverage stream,
+                                final List<Long> parts,
+                                final boolean extentFinal) {
+        // LAST asks where the stream ends, which the last record captured so far does not say.
+        return extentFinal ? locationIn(metaId, stream, parts.getLast(), false) : null;
     }
 
     private StepLocation locationIn(final long metaId,

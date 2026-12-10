@@ -38,6 +38,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -592,6 +593,35 @@ class TestSteppingSession {
                 session, req(StepType.FORWARD, new StepLocation(10L, 0L, 2L)), FINGERPRINTS, 5_000);
         assertThat(result.foundLocation()).isEqualTo(new StepLocation(20L, 0L, 0L));
         assertThat(launches.get()).isEqualTo(2);
+    }
+
+    @Test
+    void testTheNextStreamIsPlannedForTheStepThatLandsThere(@TempDir final Path dir) {
+        // Regression (#6208). After crossing, the resolver looks for the neighbour's FIRST (or LAST) record,
+        // so that is what the launcher must plan for - not the original step, whose reference is in the
+        // stream it crossed from and names nothing in this one.
+        final Map<Long, StreamSweep> sweeps = Map.of(
+                10L, sweptStream(dir, 10L, 3, true),
+                20L, sweptStream(dir, 20L, 2, true));
+        final Map<Long, PipelineStepRequest> planned = new HashMap<>();
+        final SteppingSession session = new SteppingSession(
+                "session",
+                List.of(10L, 20L),
+                (metaId, request, fp, priorSweeps, running) -> {
+                    planned.put(metaId, request);
+                    return sweeps.get(metaId);
+                },
+                s -> {
+                },
+                sweep -> {
+                },
+                new SteppingConfig().getMaxSweptStreamsPerSession());
+
+        resolver.resolve(session, req(StepType.FORWARD, new StepLocation(10L, 0L, 2L)), FINGERPRINTS, 5_000);
+
+        assertThat(planned.get(10L).getStepType()).isEqualTo(StepType.FORWARD);
+        assertThat(planned.get(20L).getStepType()).isEqualTo(StepType.FIRST);
+        assertThat(planned.get(20L).getStepLocation()).isNull();
     }
 
     @Test
