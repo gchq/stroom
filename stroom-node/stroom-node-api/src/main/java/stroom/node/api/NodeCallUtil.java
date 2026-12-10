@@ -16,12 +16,20 @@
 
 package stroom.node.api;
 
+import stroom.util.logging.LogUtil;
+
 import jakarta.ws.rs.ProcessingException;
 import jakarta.ws.rs.WebApplicationException;
 
 import java.net.ConnectException;
+import java.net.SocketTimeoutException;
 
 public final class NodeCallUtil {
+
+    // Thrown by the HTTP client when no pooled connection becomes free in time. Matched by name as
+    // this module does not depend on the HTTP client.
+    private static final String CONNECTION_REQUEST_TIMEOUT_EXCEPTION =
+            "org.apache.hc.core5.http.ConnectionRequestTimeoutException";
 
     private NodeCallUtil() {
     }
@@ -71,11 +79,35 @@ public final class NodeCallUtil {
         } else if (throwable instanceof ProcessingException) {
             if (throwable.getCause() != null && throwable.getCause() instanceof ConnectException) {
                 return new NodeCallException(nodeName, url, throwable);
+            } else if (hasTimeoutCause(throwable)) {
+                // A read or connect timeout, e.g. the node accepted the call but never replied
+                return new NodeCallException(
+                        nodeName,
+                        url,
+                        LogUtil.message("Timed out calling node '{}' at url '{}': {}",
+                                nodeName, url, throwable.getMessage()),
+                        throwable);
             } else {
                 return new RuntimeException(throwable);
             }
         } else {
             return new RuntimeException(throwable);
         }
+    }
+
+    private static boolean hasTimeoutCause(final Throwable throwable) {
+        Throwable cause = throwable.getCause();
+        while (cause != null) {
+            // A read timeout or the HTTP client's ConnectTimeoutException (both SocketTimeoutExceptions),
+            // or the HTTP client giving up waiting for a pooled connection. Other InterruptedIOExceptions,
+            // e.g. the HTTP client's RequestFailedException, mean the call was interrupted or cancelled,
+            // e.g. the task was stopped, which is not a timeout.
+            if (cause instanceof SocketTimeoutException
+                || CONNECTION_REQUEST_TIMEOUT_EXCEPTION.equals(cause.getClass().getName())) {
+                return true;
+            }
+            cause = cause.getCause();
+        }
+        return false;
     }
 }

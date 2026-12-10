@@ -134,8 +134,11 @@ class ProcessorTaskResourceImpl implements ProcessorTaskResource {
                                                 request.getSourceTaskId(),
                                                 request.getNodeName(),
                                                 request.getCount()),
+                        // The master may create tasks before it replies, which can take minutes. If this
+                        // call gave up first, the tasks it assigned would stay with a node that never got them.
                         builder ->
-                                builder.post(Entity.json(request)));
+                                nodeServiceProvider.get().withLongReadTimeout(builder)
+                                        .post(Entity.json(request)));
     }
 
     @Override

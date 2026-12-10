@@ -305,7 +305,8 @@ public class ReferenceDataServiceImpl implements ReferenceDataService {
                                                             purgeAge.getValueAsStr()),
                                                     () ->
                                                             purgeLocally(purgeAge),
-                                                    SyncInvoker::delete,
+                                                    // A purge can take minutes on a large store
+                                                    builder -> nodeService.withLongReadTimeout(builder).delete(),
                                                     Collections.singletonMap(
                                                             ReferenceDataResource.QUERY_PARAM_NODE_NAME,
                                                             nodeName2)));
@@ -374,7 +375,8 @@ public class ReferenceDataServiceImpl implements ReferenceDataService {
                                                             purgeAge.getValueAsStr()),
                                                     () ->
                                                             purgeLocally(feedName, purgeAge),
-                                                    SyncInvoker::delete,
+                                                    // A purge can take minutes on a large store
+                                                    builder -> nodeService.withLongReadTimeout(builder).delete(),
                                                     Collections.singletonMap(
                                                             ReferenceDataResource.QUERY_PARAM_NODE_NAME,
                                                             nodeName2)));
@@ -462,7 +464,8 @@ public class ReferenceDataServiceImpl implements ReferenceDataService {
                                                                 Long.toString(refStreamId)),
                                                         () ->
                                                                 purgeLocally(refStreamId),
-                                                        SyncInvoker::delete,
+                                                        // A purge can take minutes on a large store
+                                                        builder -> nodeService.withLongReadTimeout(builder).delete(),
                                                         Collections.singletonMap(
                                                                 ReferenceDataResource.QUERY_PARAM_NODE_NAME,
                                                                 nodeName2));

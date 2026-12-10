@@ -164,7 +164,10 @@ class QueryResourceImpl implements QueryResource {
                                     QueryResource.DOWNLOAD_SEARCH_RESULTS_PATH_PATH,
                                     node),
                             () -> queryServiceProvider.get().downloadSearchResults(request),
-                            builder -> builder.post(Entity.json(request)));
+                            // Builds the whole download before replying
+                            builder -> nodeServiceProvider.get()
+                                    .withLongReadTimeout(builder)
+                                    .post(Entity.json(request)));
         } catch (final RuntimeException e) {
             LOGGER.debug(e.getMessage(), e);
             throw e;
@@ -190,7 +193,10 @@ class QueryResourceImpl implements QueryResource {
                                     QueryResource.SEARCH_PATH_PART,
                                     node),
                             () -> queryServiceProvider.get().search(request),
-                            builder -> builder.post(Entity.json(request)));
+                            // A search that is not incremental waits for its results before replying
+                            builder -> nodeServiceProvider.get()
+                                    .withLongReadTimeout(builder)
+                                    .post(Entity.json(request)));
         } catch (final RuntimeException e) {
             LOGGER.debug(e.getMessage(), e);
             throw e;
@@ -356,7 +362,10 @@ class QueryResourceImpl implements QueryResource {
                                     QueryResource.COLUMN_VALUES_PATH_PART,
                                     node),
                             () -> queryServiceProvider.get().getColumnValues(request),
-                            builder -> builder.post(Entity.json(request)));
+                            // Waits for the search before replying
+                            builder -> nodeServiceProvider.get()
+                                    .withLongReadTimeout(builder)
+                                    .post(Entity.json(request)));
         } catch (final RuntimeException e) {
             LOGGER.debug(e.getMessage(), e);
             throw e;
