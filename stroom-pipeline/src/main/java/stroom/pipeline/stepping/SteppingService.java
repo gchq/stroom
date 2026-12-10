@@ -487,7 +487,7 @@ public class SteppingService {
                             return applyStreamMetadata(satisfied, priorSweeps);
                         }
                         for (final StreamSweep producer : running) {
-                            if (producer.isOnDemand() && overlaps(producer.getDemand(), range)) {
+                            if (producer.isOnDemand() && answers(producer.getDemand(), target, range)) {
                                 return producer;
                             }
                         }
@@ -755,6 +755,29 @@ public class SteppingService {
         return sweep;
     }
 
+    /// Whether a running on-demand producer can answer this step, so the step waits on it rather than
+    /// launching another.
+    ///
+    /// A step that names its record is answered only by a producer making that record. The resolver reads an
+    /// unfiltered FIRST, or a FORWARD with no reference here, from the first record of the producer's
+    /// coverage, so a producer whose window merely overlaps - one making records 5..14 for a step to record
+    /// 0 - would serve record 5 and skip the records before it. A step that names no record (a filtered
+    /// scan) keeps the overlap rule.
+    ///
+    /// @param demand the records the producer was launched to make, or null if it was not given a range.
+    /// @param target the record the step lands on, or null if the step cannot name one.
+    /// @param asked  the range the step would launch.
+    /// @return true if the step should wait on the producer.
+    static boolean answers(final RecordRange demand, final StepLocation target, final RecordRange asked) {
+        if (target != null) {
+            return demand != null
+                   && demand.partIndex() == target.getPartIndex()
+                   && demand.firstRecord() <= target.getRecordIndex()
+                   && demand.lastRecord() >= target.getRecordIndex();
+        }
+        return overlaps(demand, asked);
+    }
+
     /**
      * A running producer is worth waiting on if it is producing <b>any</b> of the asked records, not only
      * all of them. A filtered scan recomputes its window from the committed frontier on every wakeup, so
@@ -764,7 +787,7 @@ public class SteppingService {
      * already held. Attaching on overlap lets the producer finish its window; the next poll then plans the
      * remainder from the advanced frontier, and only that remainder is ever launched.
      */
-    private boolean overlaps(final RecordRange demand, final RecordRange asked) {
+    private static boolean overlaps(final RecordRange demand, final RecordRange asked) {
         return demand != null
                && demand.partIndex() == asked.partIndex()
                && demand.firstRecord() <= asked.lastRecord()

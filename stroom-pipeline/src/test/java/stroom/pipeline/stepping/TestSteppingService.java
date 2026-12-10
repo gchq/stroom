@@ -21,6 +21,7 @@ import stroom.pipeline.factory.PipelineDataHolder;
 import stroom.pipeline.factory.PipelineDataHolderFactory;
 import stroom.pipeline.factory.PipelineFactory.MidPipelineScope;
 import stroom.pipeline.shared.stepping.PipelineStepRequest;
+import stroom.pipeline.shared.stepping.StepLocation;
 import stroom.pipeline.shared.stepping.StepType;
 import stroom.pipeline.shared.stepping.SteppingResult;
 import stroom.pipeline.stepping.capture.ReprocessDriver;
@@ -36,6 +37,7 @@ import stroom.pipeline.stepping.read.SteppableElements;
 import stroom.pipeline.stepping.read.SteppingGraphBuilder.Graph;
 import stroom.pipeline.stepping.session.SteppingSession;
 import stroom.pipeline.stepping.session.SteppingSessionRegistry;
+import stroom.pipeline.stepping.store.RecordRange;
 import stroom.pipeline.stepping.store.StepDataStore;
 import stroom.pipeline.stepping.store.StepDataStoreManager;
 import stroom.pipeline.stepping.store.SteppingConfig;
@@ -274,6 +276,34 @@ class TestSteppingService {
                 .containsExactlyInAnyOrder("start", "middle", "edited", "writer")
                 .first()
                 .isEqualTo("start");
+    }
+
+    @Test
+    void testAStepNamingItsRecordWaitsOnlyOnAProducerMakingThatRecord() {
+        // A producer making records 5..14 overlaps the window 0..9 of a step to record 0, but does not make
+        // record 0. Waiting on it would serve record 5 and skip records 0..4.
+        final RecordRange producing = new RecordRange(0L, 5L, 14L);
+        final RecordRange window = new RecordRange(0L, 0L, 9L);
+
+        assertThat(SteppingService.answers(producing, new StepLocation(META_ID, 0L, 0L), window)).isFalse();
+        assertThat(SteppingService.answers(producing, new StepLocation(META_ID, 0L, 5L), window)).isTrue();
+        assertThat(SteppingService.answers(producing, new StepLocation(META_ID, 0L, 14L), window)).isTrue();
+        assertThat(SteppingService.answers(producing, new StepLocation(META_ID, 0L, 15L), window)).isFalse();
+        assertThat(SteppingService.answers(producing, new StepLocation(META_ID, 1L, 7L), window)).isFalse();
+        assertThat(SteppingService.answers(null, new StepLocation(META_ID, 0L, 7L), window)).isFalse();
+    }
+
+    @Test
+    void testAStepNamingNoRecordWaitsOnAnyOverlappingProducer() {
+        // A filtered scan cannot name its record, and its window slides past the running producer's demand
+        // on every poll; it waits on any producer making some of its window.
+        final RecordRange producing = new RecordRange(0L, 5L, 14L);
+
+        assertThat(SteppingService.answers(producing, null, new RecordRange(0L, 0L, 9L))).isTrue();
+        assertThat(SteppingService.answers(producing, null, new RecordRange(0L, 14L, 20L))).isTrue();
+        assertThat(SteppingService.answers(producing, null, new RecordRange(0L, 15L, 20L))).isFalse();
+        assertThat(SteppingService.answers(producing, null, new RecordRange(1L, 5L, 14L))).isFalse();
+        assertThat(SteppingService.answers(null, null, new RecordRange(0L, 0L, 9L))).isFalse();
     }
 
     // Let step() run as far as resolving the step against a mocked session.

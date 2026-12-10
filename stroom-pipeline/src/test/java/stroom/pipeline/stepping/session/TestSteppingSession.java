@@ -767,6 +767,51 @@ class TestSteppingSession {
     }
 
     @Test
+    void testBackwardWithNoReferenceWaitsForTheLastStreamToEnd(@TempDir final Path dir) {
+        // With no record to step back from, BACKWARD is the last record of the last stream. While that stream
+        // is still being captured, the last record captured so far is not it, so the step must wait.
+        final Map<Long, StreamSweep> sweeps = Map.of(
+                10L, sweptStream(dir, 10L, 3, true),
+                20L, sweptStream(dir, 20L, 2, false));
+        final SteppingSession session = session(List.of(10L, 20L), sweeps, new AtomicInteger());
+
+        final SessionStepResult result = resolver.resolve(
+                session, req(StepType.BACKWARD, null), FINGERPRINTS, 150);
+
+        assertThat(result.foundRecord()).isFalse();
+        assertThat(result.complete()).isFalse();
+    }
+
+    @Test
+    void testBackwardWithNoReferenceLandsOnTheLastRecordOnceTheStreamEnds(@TempDir final Path dir) {
+        final StreamSweep s20 = sweptStream(dir, 20L, 2, false);
+        final Map<Long, StreamSweep> sweeps = Map.of(
+                10L, sweptStream(dir, 10L, 3, true),
+                20L, s20);
+        final SteppingSession session = session(List.of(10L, 20L), sweeps, new AtomicInteger());
+        // The stream ends a little after the step is asked, so the step has to wait for it.
+        final Thread finisher = new Thread(() -> {
+            try {
+                Thread.sleep(100);
+            } catch (final InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+            final StepLocation record2 = new StepLocation(20L, 0L, 2L);
+            s20.getStore().putRecord(record2,
+                    List.of(new StepDataStore.ElementRecord(E1, FP, ed("m20r2"))));
+            s20.recordCaptured(record2);
+            s20.markFullyCaptured();
+        });
+
+        finisher.start();
+        final SessionStepResult result = resolver.resolve(
+                session, req(StepType.BACKWARD, null), FINGERPRINTS, 5_000);
+
+        assertThat(result.foundLocation()).isEqualTo(new StepLocation(20L, 0L, 2L));
+    }
+
+    @Test
     void testAnUnproductiveLauncherEndsAtTheDeadlineWithoutCrossing(@TempDir final Path dir) {
         // A completed on-demand sweep makes the resolver re-plan rather than cross; if the launcher never
         // makes progress (returns an empty, completed materialisation every time), the only exit is the

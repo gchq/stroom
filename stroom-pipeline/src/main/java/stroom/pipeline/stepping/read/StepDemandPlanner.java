@@ -257,6 +257,10 @@ public class StepDemandPlanner {
      *   <li><b>LAST against a capture still running</b> - it asks where the stream <i>ends</i>, and the last
      *   record captured so far is merely the last so far. Answering from it would land mid-stream.</li>
      * </ul>
+     * <p>
+     * A FORWARD or BACKWARD with no reference in this stream - none at all, or one in another stream - has
+     * no record to step from, so it is the stream's FIRST or LAST, and a BACKWARD then needs the final
+     * extent just as LAST does.
      *
      * @param extentFinal whether the captured extent is the whole stream, which is what LAST needs.
      * @return the record, or null if this step's demand cannot be named yet.
@@ -281,7 +285,7 @@ public class StepDemandPlanner {
             return null;
         }
         // FORWARD/BACKWARD with no reference in this stream - none at all, or one in the stream the step crossed
-        // from - are FIRST/LAST here, exactly as StoreStepResolver resolves them. Left unnamed, such a step
+        // from - are FIRST/LAST here, as SessionStepResolver resolves them. Left unnamed, such a step
         // would be planned as a filtered scan, whose window moves past whatever is already held as records
         // land, and the step would land on the tail of the window rather than the stream's first record.
         final boolean refHere = ref != null && ref.getMetaId() == metaId;

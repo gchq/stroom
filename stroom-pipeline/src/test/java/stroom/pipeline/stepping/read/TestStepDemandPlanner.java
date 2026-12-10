@@ -235,6 +235,7 @@ class TestStepDemandPlanner {
         final PipelineStepRequest fromNextStream = req(StepType.BACKWARD,
                 new StepLocation((long) META_ID + 1, 0L, 0L));
         assertThat(planner.demandedRecordFor(fromNextStream, META_ID, store, false)).isNull();
+        assertThat(planner.demandedRecordFor(req(StepType.BACKWARD, null), META_ID, store, false)).isNull();
         assertThat(planner.demandedRecordFor(fromNextStream, META_ID, store, true))
                 .isEqualTo(new StepLocation((long) META_ID, 1L, 9L));
         assertThat(planner.demandedRecordFor(req(StepType.BACKWARD, null), META_ID, store, true))
