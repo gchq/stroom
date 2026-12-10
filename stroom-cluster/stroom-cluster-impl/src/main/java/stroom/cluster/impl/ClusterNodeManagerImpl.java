@@ -32,6 +32,7 @@ import stroom.util.entityevent.EntityEvent;
 import stroom.util.entityevent.EntityEventHandler;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
+import stroom.util.logging.LogUtil;
 import stroom.util.shared.BuildInfo;
 import stroom.util.shared.ModelStringUtil;
 
@@ -46,6 +47,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -76,9 +78,10 @@ public class ClusterNodeManagerImpl implements ClusterNodeManager, EntityEvent.H
     private final ClusterState clusterState = new ClusterState();
     private final AtomicBoolean updatingState = new AtomicBoolean();
     private final AtomicBoolean pendingUpdate = new AtomicBoolean();
-    // Names of the nodes this node is pinging right now, so a refresh never starts a second ping
-    // to a node that has not answered the last one.
-    private final Set<String> pingsInFlight = ConcurrentHashMap.newKeySet();
+    // The ping this node is running to each node, keyed by node name, so a refresh never starts a
+    // second ping to a node that has not answered the last one. The value identifies the ping, so
+    // only that ping can remove its own entry.
+    private final ConcurrentMap<String, Object> pingsInFlight = new ConcurrentHashMap<>();
     private final NodeInfo nodeInfo;
     // Provider to fix guice circular dep
     private final Provider<NodeService> nodeServiceProvider;
@@ -396,7 +399,7 @@ public class ClusterNodeManagerImpl implements ClusterNodeManager, EntityEvent.H
     /// @param nodeName The node to check.
     /// @return True if this node is pinging nodeName right now.
     boolean isPingInFlight(final String nodeName) {
-        return pingsInFlight.contains(nodeName);
+        return pingsInFlight.containsKey(nodeName);
     }
 
     private void updateActiveNodes(final ClusterState clusterState,
@@ -411,17 +414,20 @@ public class ClusterNodeManagerImpl implements ClusterNodeManager, EntityEvent.H
             if (nodeName.equals(thisNodeName)) {
                 // local node no need to ping
                 clusterState.addEnabledActiveNode(nodeName);
-            } else if (!pingsInFlight.add(nodeName)) {
-                // The last ping has not finished, so keep the node's current state until it does
-                LOGGER.debug("updateActiveNodes() - Not pinging {} as the last ping to it is still running",
-                        nodeName);
             } else {
-                try {
-                    startPing(clusterState, nodeName, enabledNodesByPriority);
-                } catch (final RuntimeException e) {
-                    // e.g. the executor is stopping, so the ping never started
-                    pingsInFlight.remove(nodeName);
-                    throw e;
+                final Object pingId = new Object();
+                if (pingsInFlight.putIfAbsent(nodeName, pingId) != null) {
+                    // The last ping has not finished, so keep the node's current state until it does
+                    LOGGER.debug("updateActiveNodes() - Not pinging {} as the last ping to it is still running",
+                            nodeName);
+                } else {
+                    try {
+                        startPing(clusterState, nodeName, enabledNodesByPriority, pingId);
+                    } catch (final RuntimeException e) {
+                        // e.g. the executor is stopping, so the ping never started
+                        pingsInFlight.remove(nodeName, pingId);
+                        throw e;
+                    }
                 }
             }
         }
@@ -429,40 +435,59 @@ public class ClusterNodeManagerImpl implements ClusterNodeManager, EntityEvent.H
 
     private void startPing(final ClusterState clusterState,
                            final String nodeName,
-                           final List<String> enabledNodesByPriority) {
+                           final List<String> enabledNodesByPriority,
+                           final Object pingId) {
+        // Set once the ping has answered or failed. Read and set while holding pingId, so the cap
+        // below can never undo the ping's own answer.
+        final AtomicBoolean finished = new AtomicBoolean();
         final Runnable runnable = taskContextFactory.context(
                 "Pinging node " + nodeName,
                 taskContext -> {
                     taskContext.info(() -> "Pinging node " + nodeName);
+                    boolean answered;
                     try {
                         final Long responseMs = nodeResource.ping(nodeName);
                         LOGGER.debug(() -> "Got ping response in " +
                                            ModelStringUtil.formatDurationString(responseMs));
-                        clusterState.addEnabledActiveNode(nodeName);
-
+                        answered = true;
                     } catch (final RuntimeException e) {
-                        LOGGER.warn("discover() - unable to contact {} - {}", nodeName, e.getMessage());
-                        clusterState.removeEnabledActiveNode(nodeName);
+                        LOGGER.warn(() -> LogUtil.message("discover() - unable to contact {} - {}",
+                                nodeName, e.getMessage()));
+                        answered = false;
                     }
-                    // Whatever happened update the master node state based on the current picture
-                    // of enabled and active nodes and priority order
-                    updateMasterNode(enabledNodesByPriority);
+                    synchronized (pingId) {
+                        finished.set(true);
+                        if (answered) {
+                            clusterState.addEnabledActiveNode(nodeName);
+                        } else {
+                            clusterState.removeEnabledActiveNode(nodeName);
+                        }
+                        // Whatever happened update the master node state based on the current picture
+                        // of enabled and active nodes and priority order
+                        updateMasterNode(enabledNodesByPriority);
+                    }
                 });
         final CompletableFuture<Void> ping = CompletableFuture.runAsync(runnable, executor);
-        ping.whenComplete((ignored, throwable) -> pingsInFlight.remove(nodeName));
+        ping.whenComplete((ignored, throwable) -> pingsInFlight.remove(nodeName, pingId));
 
         // The ping's connect and read timeouts do not cover every wait, e.g. a TLS handshake or
         // waiting for a pooled connection. If the ping runs past both limits, treat the node as
-        // inactive now. The ping carries on, and sets the node's state again when it ends.
+        // inactive now, and let the next refresh start a new ping. This ping carries on, and sets
+        // the node's state again if it ever ends.
         final long limitMs = clusterConfigProvider.get().getPingTimeout().toMillis() * 2;
         ping.copy()
                 .orTimeout(limitMs, TimeUnit.MILLISECONDS)
                 .exceptionally(throwable -> {
                     if (throwable instanceof TimeoutException) {
-                        LOGGER.warn("discover() - ping to {} has not finished after {}ms, treating it as inactive",
-                                nodeName, limitMs);
-                        clusterState.removeEnabledActiveNode(nodeName);
-                        updateMasterNode(enabledNodesByPriority);
+                        synchronized (pingId) {
+                            if (!finished.get()) {
+                                LOGGER.warn("discover() - ping to {} has not finished after {}ms, " +
+                                            "treating it as inactive", nodeName, limitMs);
+                                clusterState.removeEnabledActiveNode(nodeName);
+                                updateMasterNode(enabledNodesByPriority);
+                            }
+                        }
+                        pingsInFlight.remove(nodeName, pingId);
                     }
                     return null;
                 });

@@ -21,10 +21,15 @@ import stroom.util.logging.LogUtil;
 import jakarta.ws.rs.ProcessingException;
 import jakarta.ws.rs.WebApplicationException;
 
-import java.io.InterruptedIOException;
 import java.net.ConnectException;
+import java.net.SocketTimeoutException;
 
 public final class NodeCallUtil {
+
+    // Thrown by the HTTP client when no pooled connection becomes free in time. Matched by name as
+    // this module does not depend on the HTTP client.
+    private static final String CONNECTION_REQUEST_TIMEOUT_EXCEPTION =
+            "org.apache.hc.core5.http.ConnectionRequestTimeoutException";
 
     private NodeCallUtil() {
     }
@@ -93,11 +98,12 @@ public final class NodeCallUtil {
     private static boolean hasTimeoutCause(final Throwable throwable) {
         Throwable cause = throwable.getCause();
         while (cause != null) {
-            // SocketTimeoutException and the HTTP client's ConnectTimeoutException are subclasses of
-            // InterruptedIOException. A plain InterruptedIOException means the thread was interrupted,
+            // A read timeout or the HTTP client's ConnectTimeoutException (both SocketTimeoutExceptions),
+            // or the HTTP client giving up waiting for a pooled connection. Other InterruptedIOExceptions,
+            // e.g. the HTTP client's RequestFailedException, mean the call was interrupted or cancelled,
             // e.g. the task was stopped, which is not a timeout.
-            if (cause instanceof InterruptedIOException
-                && cause.getClass() != InterruptedIOException.class) {
+            if (cause instanceof SocketTimeoutException
+                || CONNECTION_REQUEST_TIMEOUT_EXCEPTION.equals(cause.getClass().getName())) {
                 return true;
             }
             cause = cause.getCause();

@@ -83,9 +83,11 @@ public class ClusterConfig extends AbstractConfig implements IsStroomConfig {
         return clusterCallUseLocal;
     }
 
+    /// @return The read timeout for calls to another node.
     @JsonPropertyDescription("The longest time to wait for a reply to a call to another Stroom node, " +
-            "e.g. a search, a cache clear or a token revocation. A node that accepts the call but never " +
-            "replies then fails the call instead of holding it forever. Must be greater than zero. " +
+            "e.g. a cache clear or a token revocation. A node that accepts the call but never " +
+            "replies then fails the call instead of holding it forever. Calls to other nodes use this " +
+            "instead of jerseyClients.STROOM.timeout. Must be greater than zero. " +
             "A change applies to the next call.")
     public StroomDuration getClusterCallReadTimeout() {
         return clusterCallReadTimeout;
@@ -99,11 +101,12 @@ public class ClusterConfig extends AbstractConfig implements IsStroomConfig {
         return clusterCallReadTimeout.toMillis() > 0;
     }
 
-    @JsonPropertyDescription("The longest time to wait for a reply to a call to another Stroom node that is " +
-            "known to run long, e.g. sending a Plan B part that the receiving node merges before it replies, " +
-            "or fetching a Plan B snapshot. Used instead of clusterCallReadTimeout for those calls. " +
-            "Must be greater than zero. A change applies to the next call.")
     /// @return The read timeout for calls to another node that are known to run long.
+    @JsonPropertyDescription("The longest time to wait for a reply to a call to another Stroom node that is " +
+            "known to run long because the node does all the work before it replies, e.g. a search, a " +
+            "download, a reference data purge, an index shard delete or flush, assigning processor tasks, " +
+            "or sending or fetching Plan B data. Used instead of clusterCallReadTimeout for those calls. " +
+            "Must be greater than zero. A change applies to the next call.")
     public StroomDuration getClusterCallLongReadTimeout() {
         return clusterCallLongReadTimeout;
     }
@@ -128,12 +131,12 @@ public class ClusterConfig extends AbstractConfig implements IsStroomConfig {
         return clusterResponseTimeout;
     }
 
+    /// @return The connect and read timeout for a ping to another node.
     @JsonPropertyDescription("The longest time to wait for another Stroom node to answer a ping. A ping " +
             "gets this long to connect and this long again for the reply. A node that does not answer in time " +
             "is treated as inactive, so it stops being sent cluster work and cannot be master. A ping still " +
             "running after twice this time, e.g. stuck in a TLS handshake, also counts as no answer. " +
             "Must be greater than zero. A change applies to the next ping.")
-    /// @return The connect and read timeout for a ping to another node.
     public StroomDuration getPingTimeout() {
         return pingTimeout;
     }

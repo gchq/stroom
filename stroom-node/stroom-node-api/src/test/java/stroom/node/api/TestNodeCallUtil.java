@@ -93,6 +93,21 @@ class TestNodeCallUtil {
     }
 
     @Test
+    void testAbortedNotReportedAsTimeout() {
+        // Like the HTTP client's RequestFailedException, thrown when a call is cancelled
+        final ProcessingException processingException = new ProcessingException(
+                new InterruptedIOException("Request aborted") {
+                });
+
+        final RuntimeException result = NodeCallUtil.handleExceptionsOnNodeCall(
+                NODE_NAME, URL, processingException);
+
+        assertThat(result)
+                .isNotInstanceOf(NodeCallException.class)
+                .hasCause(processingException);
+    }
+
+    @Test
     void testOtherProcessingException() {
         final ProcessingException processingException = new ProcessingException(
                 new IOException("Something else"));

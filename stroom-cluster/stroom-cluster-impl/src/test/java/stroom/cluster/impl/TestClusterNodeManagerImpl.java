@@ -175,11 +175,14 @@ class TestClusterNodeManagerImpl {
         waitFor(() -> THIS_NODE.equals(clusterState.getMasterNodeName()));
         assertThat(clusterState.getEnabledActiveNodes())
                 .containsExactly(THIS_NODE);
-        // The ping itself is still running, so no other ping is started
-        assertThat(clusterNodeManager.isPingInFlight(OTHER_NODE))
-                .isTrue();
 
-        // If the ping does answer in the end, node2 is active again
+        // The next refresh pings node2 again, so it is not left inactive for good
+        waitForNoPingInFlight();
+        clusterNodeManager.exec(clusterState, 0, true);
+        Mockito.verify(nodeResource, Mockito.timeout(5_000).times(3))
+                .ping(OTHER_NODE);
+
+        // If node2 does answer in the end, it is active again
         releasePing.countDown();
         waitFor(() -> OTHER_NODE.equals(clusterState.getMasterNodeName()));
     }
