@@ -16,6 +16,7 @@
 
 package stroom.cluster.impl;
 
+import stroom.cluster.api.ClusterConfig;
 import stroom.cluster.api.ClusterNodeManager;
 import stroom.cluster.api.ClusterState;
 import stroom.node.api.FindNodeCriteria;
@@ -46,6 +47,8 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -84,6 +87,7 @@ public class ClusterNodeManagerImpl implements ClusterNodeManager, EntityEvent.H
     private final NodeResource nodeResource;
     private final Executor executor;
     private final TaskContextFactory taskContextFactory;
+    private final Provider<ClusterConfig> clusterConfigProvider;
 
     @Inject
     ClusterNodeManagerImpl(final NodeInfo nodeInfo,
@@ -92,7 +96,8 @@ public class ClusterNodeManagerImpl implements ClusterNodeManager, EntityEvent.H
                            final BuildInfo buildInfo,
                            final NodeResource nodeResource,
                            final Executor executor,
-                           final TaskContextFactory taskContextFactory) {
+                           final TaskContextFactory taskContextFactory,
+                           final Provider<ClusterConfig> clusterConfigProvider) {
         this.nodeInfo = nodeInfo;
         this.nodeServiceProvider = nodeServiceProvider;
         this.securityContext = securityContext;
@@ -100,6 +105,7 @@ public class ClusterNodeManagerImpl implements ClusterNodeManager, EntityEvent.H
         this.nodeResource = nodeResource;
         this.executor = executor;
         this.taskContextFactory = taskContextFactory;
+        this.clusterConfigProvider = clusterConfigProvider;
     }
 
     public void init() {
@@ -410,27 +416,8 @@ public class ClusterNodeManagerImpl implements ClusterNodeManager, EntityEvent.H
                 LOGGER.debug("updateActiveNodes() - Not pinging {} as the last ping to it is still running",
                         nodeName);
             } else {
-                final Runnable runnable = taskContextFactory.context(
-                        "Pinging node " + nodeName,
-                        taskContext -> {
-                            taskContext.info(() -> "Pinging node " + nodeName);
-                            try {
-                                final Long responseMs = nodeResource.ping(nodeName);
-                                LOGGER.debug(() -> "Got ping response in " +
-                                                   ModelStringUtil.formatDurationString(responseMs));
-                                clusterState.addEnabledActiveNode(nodeName);
-
-                            } catch (final RuntimeException e) {
-                                LOGGER.warn("discover() - unable to contact {} - {}", nodeName, e.getMessage());
-                                clusterState.removeEnabledActiveNode(nodeName);
-                            }
-                            // Whatever happened update the master node state based on the current picture
-                            // of enabled and active nodes and priority order
-                            updateMasterNode(enabledNodesByPriority);
-                        });
                 try {
-                    CompletableFuture.runAsync(runnable, executor)
-                            .whenComplete((ignored, throwable) -> pingsInFlight.remove(nodeName));
+                    startPing(clusterState, nodeName, enabledNodesByPriority);
                 } catch (final RuntimeException e) {
                     // e.g. the executor is stopping, so the ping never started
                     pingsInFlight.remove(nodeName);
@@ -438,5 +425,46 @@ public class ClusterNodeManagerImpl implements ClusterNodeManager, EntityEvent.H
                 }
             }
         }
+    }
+
+    private void startPing(final ClusterState clusterState,
+                           final String nodeName,
+                           final List<String> enabledNodesByPriority) {
+        final Runnable runnable = taskContextFactory.context(
+                "Pinging node " + nodeName,
+                taskContext -> {
+                    taskContext.info(() -> "Pinging node " + nodeName);
+                    try {
+                        final Long responseMs = nodeResource.ping(nodeName);
+                        LOGGER.debug(() -> "Got ping response in " +
+                                           ModelStringUtil.formatDurationString(responseMs));
+                        clusterState.addEnabledActiveNode(nodeName);
+
+                    } catch (final RuntimeException e) {
+                        LOGGER.warn("discover() - unable to contact {} - {}", nodeName, e.getMessage());
+                        clusterState.removeEnabledActiveNode(nodeName);
+                    }
+                    // Whatever happened update the master node state based on the current picture
+                    // of enabled and active nodes and priority order
+                    updateMasterNode(enabledNodesByPriority);
+                });
+        final CompletableFuture<Void> ping = CompletableFuture.runAsync(runnable, executor);
+        ping.whenComplete((ignored, throwable) -> pingsInFlight.remove(nodeName));
+
+        // The ping's connect and read timeouts do not cover every wait, e.g. a TLS handshake or
+        // waiting for a pooled connection. If the ping runs past both limits, treat the node as
+        // inactive now. The ping carries on, and sets the node's state again when it ends.
+        final long limitMs = clusterConfigProvider.get().getPingTimeout().toMillis() * 2;
+        ping.copy()
+                .orTimeout(limitMs, TimeUnit.MILLISECONDS)
+                .exceptionally(throwable -> {
+                    if (throwable instanceof TimeoutException) {
+                        LOGGER.warn("discover() - ping to {} has not finished after {}ms, treating it as inactive",
+                                nodeName, limitMs);
+                        clusterState.removeEnabledActiveNode(nodeName);
+                        updateMasterNode(enabledNodesByPriority);
+                    }
+                    return null;
+                });
     }
 }

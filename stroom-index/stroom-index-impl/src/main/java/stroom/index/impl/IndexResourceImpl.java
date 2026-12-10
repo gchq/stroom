@@ -131,16 +131,18 @@ class IndexResourceImpl implements IndexResource {
                 // A different node to make a rest call to the required node
                 WebTarget webTarget = webTargetFactoryProvider.get().create(url);
                 webTarget = UriBuilderUtil.addParam(webTarget, "nodeName", nodeName);
-                final Response response = webTarget
-                        .request(MediaType.APPLICATION_JSON)
-                        .post(Entity.json(criteria));
-                if (response.getStatus() == Status.NOT_FOUND.getStatusCode()) {
-                    throw new NotFoundException(response);
-                } else if (response.getStatus() != Status.OK.getStatusCode()) {
-                    throw new WebApplicationException(response);
-                }
+                // Deleting or flushing many shards can take minutes
+                try (final Response response = nodeServiceProvider.get()
+                        .withLongReadTimeout(webTarget.request(MediaType.APPLICATION_JSON))
+                        .post(Entity.json(criteria))) {
+                    if (response.getStatus() == Status.NOT_FOUND.getStatusCode()) {
+                        throw new NotFoundException(response);
+                    } else if (response.getStatus() != Status.OK.getStatusCode()) {
+                        throw new WebApplicationException(response);
+                    }
 
-                return response.readEntity(Long.class);
+                    return response.readEntity(Long.class);
+                }
             } catch (final Throwable e) {
                 throw NodeCallUtil.handleExceptionsOnNodeCall(nodeName, url, e);
             }

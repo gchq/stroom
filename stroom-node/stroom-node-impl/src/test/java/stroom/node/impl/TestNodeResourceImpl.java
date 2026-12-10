@@ -442,7 +442,8 @@ class TestNodeResourceImpl extends AbstractMultiNodeResourceTest<NodeResource> {
                 Mockito.mock(UriFactory.class),
                 Mockito.mock(EntityEventBus.class),
                 webTargetFactory,
-                () -> new BuildInfo(0L, "1.2.3", 0L));
+                () -> new BuildInfo(0L, "1.2.3", 0L),
+                ClusterConfig::new);
 
         return new NodeResourceImpl(
                 () -> nodeService,

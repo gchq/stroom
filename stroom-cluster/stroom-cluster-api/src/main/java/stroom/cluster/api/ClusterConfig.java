@@ -103,6 +103,7 @@ public class ClusterConfig extends AbstractConfig implements IsStroomConfig {
             "known to run long, e.g. sending a Plan B part that the receiving node merges before it replies, " +
             "or fetching a Plan B snapshot. Used instead of clusterCallReadTimeout for those calls. " +
             "Must be greater than zero. A change applies to the next call.")
+    /// @return The read timeout for calls to another node that are known to run long.
     public StroomDuration getClusterCallLongReadTimeout() {
         return clusterCallLongReadTimeout;
     }
@@ -127,10 +128,12 @@ public class ClusterConfig extends AbstractConfig implements IsStroomConfig {
         return clusterResponseTimeout;
     }
 
-    @JsonPropertyDescription("The longest time to wait for another Stroom node to answer a ping, both to " +
-            "connect and for the reply. A node that does not answer in time is treated as inactive, so it " +
-            "stops being sent cluster work and cannot be master. Must be greater than zero. " +
-            "A change applies to the next ping.")
+    @JsonPropertyDescription("The longest time to wait for another Stroom node to answer a ping. A ping " +
+            "gets this long to connect and this long again for the reply. A node that does not answer in time " +
+            "is treated as inactive, so it stops being sent cluster work and cannot be master. A ping still " +
+            "running after twice this time, e.g. stuck in a TLS handshake, also counts as no answer. " +
+            "Must be greater than zero. A change applies to the next ping.")
+    /// @return The connect and read timeout for a ping to another node.
     public StroomDuration getPingTimeout() {
         return pingTimeout;
     }

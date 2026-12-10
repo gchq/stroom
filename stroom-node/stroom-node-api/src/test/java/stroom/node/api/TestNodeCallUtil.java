@@ -21,6 +21,7 @@ import jakarta.ws.rs.WebApplicationException;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.net.ConnectException;
 import java.net.SocketTimeoutException;
 
@@ -75,6 +76,20 @@ class TestNodeCallUtil {
         assertThat(result)
                 .isInstanceOf(NodeCallException.class)
                 .hasMessageContaining("Unable to connect to node 'node2'");
+    }
+
+    @Test
+    void testInterruptedNotReportedAsTimeout() {
+        // Thrown when the calling thread is interrupted, e.g. the task was stopped
+        final ProcessingException processingException = new ProcessingException(
+                new InterruptedIOException("Interrupted"));
+
+        final RuntimeException result = NodeCallUtil.handleExceptionsOnNodeCall(
+                NODE_NAME, URL, processingException);
+
+        assertThat(result)
+                .isNotInstanceOf(NodeCallException.class)
+                .hasCause(processingException);
     }
 
     @Test

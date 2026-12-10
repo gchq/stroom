@@ -93,8 +93,11 @@ public final class NodeCallUtil {
     private static boolean hasTimeoutCause(final Throwable throwable) {
         Throwable cause = throwable.getCause();
         while (cause != null) {
-            // SocketTimeoutException and the HTTP client's connect timeout are both InterruptedIOExceptions
-            if (cause instanceof InterruptedIOException) {
+            // SocketTimeoutException and the HTTP client's ConnectTimeoutException are subclasses of
+            // InterruptedIOException. A plain InterruptedIOException means the thread was interrupted,
+            // e.g. the task was stopped, which is not a timeout.
+            if (cause instanceof InterruptedIOException
+                && cause.getClass() != InterruptedIOException.class) {
                 return true;
             }
             cause = cause.getCause();

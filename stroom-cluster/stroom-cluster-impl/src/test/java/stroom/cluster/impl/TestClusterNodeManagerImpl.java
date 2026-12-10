@@ -16,6 +16,7 @@
 
 package stroom.cluster.impl;
 
+import stroom.cluster.api.ClusterConfig;
 import stroom.cluster.api.ClusterState;
 import stroom.node.api.NodeInfo;
 import stroom.node.api.NodeService;
@@ -23,6 +24,7 @@ import stroom.node.shared.NodeResource;
 import stroom.security.api.SecurityContext;
 import stroom.task.api.SimpleTaskContextFactory;
 import stroom.util.shared.BuildInfo;
+import stroom.util.time.StroomDuration;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -46,6 +48,7 @@ class TestClusterNodeManagerImpl {
 
     private final NodeResource nodeResource = Mockito.mock(NodeResource.class);
     private ExecutorService executorService;
+    private ClusterConfig clusterConfig = new ClusterConfig();
     private ClusterNodeManagerImpl clusterNodeManager;
 
     @BeforeEach
@@ -80,7 +83,8 @@ class TestClusterNodeManagerImpl {
                 new BuildInfo(0L, "1.2.3", 0L),
                 nodeResource,
                 executorService,
-                new SimpleTaskContextFactory());
+                new SimpleTaskContextFactory(),
+                () -> clusterConfig);
     }
 
     @AfterEach
@@ -144,6 +148,40 @@ class TestClusterNodeManagerImpl {
         waitFor(() -> THIS_NODE.equals(clusterState.getMasterNodeName()));
         assertThat(clusterState.getEnabledActiveNodes())
                 .containsExactly(THIS_NODE);
+    }
+
+    @Test
+    @Timeout(10)
+    void testPingPastItsLimitMarksNodeInactive() throws InterruptedException {
+        Mockito.when(nodeResource.ping(OTHER_NODE))
+                .thenReturn(1L);
+
+        final ClusterState clusterState = clusterNodeManager.getQuickClusterState();
+
+        clusterNodeManager.exec(clusterState, 0, true);
+        waitFor(() -> OTHER_NODE.equals(clusterState.getMasterNodeName()));
+        waitForNoPingInFlight();
+
+        // node2 now hangs in a way the request timeouts do not cover, e.g. a TLS handshake
+        clusterConfig = new ClusterConfig(null, null, null, null, StroomDuration.ofMillis(200), null);
+        final CountDownLatch releasePing = new CountDownLatch(1);
+        Mockito.when(nodeResource.ping(OTHER_NODE))
+                .thenAnswer(invocation -> {
+                    releasePing.await();
+                    return 1L;
+                });
+
+        clusterNodeManager.exec(clusterState, 0, true);
+        waitFor(() -> THIS_NODE.equals(clusterState.getMasterNodeName()));
+        assertThat(clusterState.getEnabledActiveNodes())
+                .containsExactly(THIS_NODE);
+        // The ping itself is still running, so no other ping is started
+        assertThat(clusterNodeManager.isPingInFlight(OTHER_NODE))
+                .isTrue();
+
+        // If the ping does answer in the end, node2 is active again
+        releasePing.countDown();
+        waitFor(() -> OTHER_NODE.equals(clusterState.getMasterNodeName()));
     }
 
     private void waitForNoPingInFlight() throws InterruptedException {
