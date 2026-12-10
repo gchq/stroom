@@ -13,6 +13,15 @@ DO NOT ADD CHANGES HERE - ADD THEM USING log_change.sh
 ~~~
 
 
+## [v7.13.14] - 2026-12-10
+
+* Bug **#6200** : Fix the missing `ExportDocument` audit events on export. Since v7.11-beta.9 an export only logged one event for the whole export. Each exported item (document, folder or processor filter) now logs its own `ExportDocument` event again, and errors from exporting an item are shown in the export summary again. Pushes to a Git repository do not log an event per item.
+
+* Bug **#6200** : Add `GitRepoPush`, `GitRepoPull` and `GitRepoCheckForUpdates` audit events for each push, pull and check for updates of a Git repository, replacing the automatic `GitRepoResourceImpl.pushToGit`, `GitRepoResourceImpl.pullFromGit` and `GitRepoResourceImpl.areUpdatesAvailable` events, so failures are audited as failures. Pulls and checks for updates by the content store are audited too, and a pull fails if any document fails to import. Push and pull now need Edit permission on the Git repository, and use its saved settings, so the UI asks for unsaved changes to be saved first, as does check for updates. A push is refused if the export reports errors, or if the user can't view every document under the repository, including processor filters, which need the Manage Processors permission, as anything left out would be deleted from the remote. A scheduled push that keeps failing the same way is audited and logged when the failure changes and then hourly, not every minute. A push that the remote rejects, e.g. to a protected branch, is now reported as an error, and a push with nothing to push is no longer one. Git URLs in the application log no longer show user names or passwords. Installing, upgrading and checking content packs for updates now need the Import Configuration permission, which also shows the Content Store menu item in place of Data - Import, upgrading also needs Edit permission on the Git repository of the pack, and they use the content pack settings from the configured content stores, so an upgrade that imports everything also saves the new Git settings of the pack. A content store file that cannot be parsed is now skipped rather than stopping the content store list.
+
+* Bug **#6207** : Fix a node that is running but not replying locking up the cluster. Calls to another node now time out after `stroom.cluster.clusterCallReadTimeout` (default 60s), node pings after the new `stroom.cluster.pingTimeout` (10s), and calls that are known to run long (searches, downloads, reference data purges, index shard actions, processor task assignment and Plan B transfers) after the new `stroom.cluster.clusterCallLongReadTimeout` (30m). Each node now runs only one ping to another node at a time. `jerseyClients.STROOM.timeout` no longer applies to calls between nodes. Every other HTTP client in Stroom and Stroom-Proxy now times out after 60s by default; change it with `jerseyClients.<NAME>.timeout` in the config file.
+
+
 ## [v7.13.13] - 2026-11-27
 
 * Bug **#6130** : Disable Dashboard _Process_ button when no datasource is selected.
@@ -2694,7 +2703,8 @@ DO NOT ADD CHANGES HERE - ADD THEM USING log_change.sh
 * Issue **#3830** : Add S3 data storage option.
 
 
-[Unreleased]: https://github.com/gchq/stroom/compare/v7.13.13...HEAD
+[Unreleased]: https://github.com/gchq/stroom/compare/v7.13.14...HEAD
+[v7.13.14]: https://github.com/gchq/stroom/compare/v7.13.13...v7.13.14
 [v7.13.13]: https://github.com/gchq/stroom/compare/v7.13.12...v7.13.13
 [v7.13.12]: https://github.com/gchq/stroom/compare/v7.13.11...v7.13.12
 [v7.13.11]: https://github.com/gchq/stroom/compare/v7.13.10...v7.13.11
