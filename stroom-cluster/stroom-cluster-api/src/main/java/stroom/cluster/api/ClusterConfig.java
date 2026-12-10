@@ -38,12 +38,14 @@ public class ClusterConfig extends AbstractConfig implements IsStroomConfig {
     private static final boolean DEFAULT_CLUSTER_CALL_IGNORE_SSL_HOSTNAME_VERIFIER = true;
     private static final StroomDuration DEFAULT_CLUSTER_CALL_READ_TIMEOUT = StroomDuration.ofSeconds(60);
     private static final StroomDuration DEFAULT_PING_TIMEOUT = StroomDuration.ofSeconds(10);
+    private static final StroomDuration DEFAULT_CLUSTER_CALL_LONG_READ_TIMEOUT = StroomDuration.ofMinutes(30);
 
     private final boolean clusterCallUseLocal;
     private final StroomDuration clusterCallReadTimeout;
     private final boolean clusterCallIgnoreSSLHostnameVerifier;
     private final StroomDuration clusterResponseTimeout;
     private final StroomDuration pingTimeout;
+    private final StroomDuration clusterCallLongReadTimeout;
 
     public ClusterConfig() {
         clusterCallUseLocal = DEFAULT_CLUSTER_CALL_USE_LOCAL;
@@ -51,6 +53,7 @@ public class ClusterConfig extends AbstractConfig implements IsStroomConfig {
         clusterCallIgnoreSSLHostnameVerifier = DEFAULT_CLUSTER_CALL_IGNORE_SSL_HOSTNAME_VERIFIER;
         clusterResponseTimeout = StroomDuration.ofSeconds(30);
         pingTimeout = DEFAULT_PING_TIMEOUT;
+        clusterCallLongReadTimeout = DEFAULT_CLUSTER_CALL_LONG_READ_TIMEOUT;
     }
 
     @SuppressWarnings("unused")
@@ -60,7 +63,8 @@ public class ClusterConfig extends AbstractConfig implements IsStroomConfig {
             @JsonProperty("clusterCallReadTimeout") final StroomDuration clusterCallReadTimeout,
             @JsonProperty("clusterCallIgnoreSSLHostnameVerifier") final Boolean clusterCallIgnoreSSLHostnameVerifier,
             @JsonProperty("clusterResponseTimeout") final StroomDuration clusterResponseTimeout,
-            @JsonProperty("pingTimeout") final StroomDuration pingTimeout) {
+            @JsonProperty("pingTimeout") final StroomDuration pingTimeout,
+            @JsonProperty("clusterCallLongReadTimeout") final StroomDuration clusterCallLongReadTimeout) {
         this.clusterCallUseLocal = Objects.requireNonNullElse(clusterCallUseLocal,
                 DEFAULT_CLUSTER_CALL_USE_LOCAL);
         this.clusterCallReadTimeout = Objects.requireNonNullElse(clusterCallReadTimeout,
@@ -69,6 +73,8 @@ public class ClusterConfig extends AbstractConfig implements IsStroomConfig {
                 DEFAULT_CLUSTER_CALL_IGNORE_SSL_HOSTNAME_VERIFIER);
         this.clusterResponseTimeout = clusterResponseTimeout;
         this.pingTimeout = Objects.requireNonNullElse(pingTimeout, DEFAULT_PING_TIMEOUT);
+        this.clusterCallLongReadTimeout = Objects.requireNonNullElse(clusterCallLongReadTimeout,
+                DEFAULT_CLUSTER_CALL_LONG_READ_TIMEOUT);
     }
 
     @RequiresRestart(RequiresRestart.RestartScope.SYSTEM)
@@ -91,6 +97,22 @@ public class ClusterConfig extends AbstractConfig implements IsStroomConfig {
     @ValidationMethod(message = "clusterCallReadTimeout must be greater than zero")
     public boolean isClusterCallReadTimeoutValid() {
         return clusterCallReadTimeout.toMillis() > 0;
+    }
+
+    @JsonPropertyDescription("The longest time to wait for a reply to a call to another Stroom node that is " +
+            "known to run long, e.g. sending a Plan B part that the receiving node merges before it replies, " +
+            "or fetching a Plan B snapshot. Used instead of clusterCallReadTimeout for those calls. " +
+            "Must be greater than zero. A change applies to the next call.")
+    public StroomDuration getClusterCallLongReadTimeout() {
+        return clusterCallLongReadTimeout;
+    }
+
+    /// @return True if the long cluster call read timeout is greater than zero.
+    @SuppressWarnings("unused")
+    @JsonIgnore
+    @ValidationMethod(message = "clusterCallLongReadTimeout must be greater than zero")
+    public boolean isClusterCallLongReadTimeoutValid() {
+        return clusterCallLongReadTimeout.toMillis() > 0;
     }
 
     @RequiresRestart(RequiresRestart.RestartScope.SYSTEM)
@@ -129,6 +151,7 @@ public class ClusterConfig extends AbstractConfig implements IsStroomConfig {
                 ", clusterCallIgnoreSSLHostnameVerifier=" + clusterCallIgnoreSSLHostnameVerifier +
                 ", clusterResponseTimeout='" + clusterResponseTimeout + '\'' +
                 ", pingTimeout='" + pingTimeout + '\'' +
+                ", clusterCallLongReadTimeout='" + clusterCallLongReadTimeout + '\'' +
                 '}';
     }
 }

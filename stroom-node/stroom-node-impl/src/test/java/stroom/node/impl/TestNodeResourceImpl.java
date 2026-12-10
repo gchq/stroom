@@ -449,7 +449,7 @@ class TestNodeResourceImpl extends AbstractMultiNodeResourceTest<NodeResource> {
                 () -> nodeInfo,
                 () -> Mockito.mock(ClusterNodeManager.class),
                 () -> Mockito.mock(DocumentEventLog.class),
-                () -> new ClusterConfig(null, null, null, null, StroomDuration.ofSeconds(1)));
+                () -> new ClusterConfig(null, null, null, null, StroomDuration.ofSeconds(1), null));
     }
 
     private ClusterState buildClusterState(final List<TestNode> allNodes) {

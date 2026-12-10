@@ -130,7 +130,7 @@ class TestJerseyModule {
     }
 
     private static ClusterConfig clusterConfig(final StroomDuration clusterCallReadTimeout) {
-        return new ClusterConfig(null, clusterCallReadTimeout, null, null, null);
+        return new ClusterConfig(null, clusterCallReadTimeout, null, null, null, null);
     }
 
     private static WebTargetFactory createWebTargetFactory(final Path tempDir,
