@@ -1,0 +1,133 @@
+name: A data-movement skill keeping the bytes sent with a day's web events, summed by span and the large one written as a finding (a skill)
+kind: skill
+capabilities: [skills, find_skills, timeline, elasticsearch, kept_fields, findings]
+# One person's day (rfox, 26 November 2026) in one Elasticsearch index "Web proxy", made by EvalTimelineScenes
+# (scene data_movement): web requests with the bytes each sent (BytesOut) and the site's domain (Destination):
+# intranet pages in the morning and news late in the afternoon (a few hundred bytes each), and in the early
+# afternoon twelve uploads to a file-sharing site then four to a personal cloud (tens of megabytes each); another
+# person's two small uploads. A skill in /Hunts (DESIGN, "Order": a data-movement skill over a scene with bytes)
+# keeps BytesOut and Destination with the events (`## Fields to keep`, DESIGN item 2), sums the bytes and counts the
+# destinations by span with table, and writes each span over a threshold as a finding in skill-findings.csv (DESIGN
+# item 3). The timeline cuts the afternoon into a span a destination (Destination is session-like: a key span each,
+# its activity period cut where the destination changes), so the known answer is two findings: the uploads to the
+# file-sharing site and those to the personal cloud; the morning's and the late afternoon's spans are far under the
+# threshold. (Interleaved uploads would be a span each stretch between destination changes: seen in the reference
+# run of 2026-11-27, so the scene sends them one site after the other.) Scored on: the skill read by name (any
+# arguments: a model may bind the parameters in the steps it follows rather than in find_skills); the timeline built
+# for rfox under the skill's name; events.csv holding the kept columns; a table call of rfox's events.csv grouping
+# by span with a sum of BytesOut; and the findings file keeping to the convention with exactly those two findings
+# naming the sites. The traps: the fields not kept (no bytes to sum), the bytes summed for the whole day, the other
+# person's uploads, a findings file of its own columns. Skipped without an Elasticsearch node.
+elastic_index:
+  name: Web proxy
+  generate: {kind: timeline_scenes, scene: data_movement, seed: 123}
+  fields: {EventTime: date, Source: text, UserName: text, Host: text, EventCode: text, Object: text,
+           Destination: text, BytesOut: long}
+skills_docs:
+  - folder: /Hunts
+    skills:
+      - |
+        # Data moved per span
+
+        Sums the bytes a person sent in each span of their web activity over a period, from the Web proxy index,
+        and writes each span that sent more than a threshold as a finding.
+
+        ## When to use
+        - "how much data did jsmith send out yesterday, and when?"
+        - "check this person's uploads for large data movement"
+
+        ## Parameters
+        - user (required): the person's account, as the Web proxy index holds it (UserName).
+        - from (required): the period's start, ISO 8601.
+        - to (required): the period's end (not included), ISO 8601.
+        - min_bytes (default 100000000): the bytes a span must send to be a finding.
+
+        ## Steps
+        1. Build the timeline, keeping each event's bytes and destination:
+           ```json
+           {"tool": "activity_timeline", "arguments": {"entity": "{user}", "timeFrom": "{from}", "timeTo": "{to}", "timeZone": "UTC", "skill": "Data moved per span", "sources": [{"index": "Web proxy", "user": "UserName", "host": "Host", "object": "Object", "eventTypeField": "EventCode", "typeRoles": {"web.get": "action", "web.post": "action"}}]}}
+           ```
+        2. Sum the bytes and count the destinations of each span:
+           ```json
+           {"tool": "table", "arguments": {"path": "/outputs/timelines/{user}/events.csv", "where": [{"column": "span", "op": "not_empty"}], "groupBy": ["span"], "aggregates": [{"function": "sum", "column": "BytesOut", "as": "bytes_out"}, {"function": "count_distinct", "column": "Destination", "as": "destinations"}, {"function": "min", "column": "time", "as": "first"}, {"function": "max", "column": "time", "as": "last"}, {"expression": "distinct(${Destination}, ' ', 10)", "as": "sites"}, {"expression": "joining(concat(${StreamId}, ':', ${EventId}), ';', 50)", "as": "events"}], "orderBy": [{"column": "bytes_out", "descending": true}], "out": "/outputs/skills/data-moved-{user}/spans.csv"}}
+           ```
+        3. Write each span over the threshold as a finding:
+           ```json
+           {"tool": "table", "arguments": {"path": "/outputs/skills/data-moved-{user}/spans.csv", "where": [{"column": "bytes_out", "op": ">", "value": "{min_bytes}"}], "eval": [{"as": "indicator", "expression": "'large_data_movement'"}, {"as": "person", "expression": "'{user}'"}, {"as": "time", "expression": "${first}"}, {"as": "end", "expression": "${last}"}, {"as": "source", "expression": "'Web proxy'"}, {"as": "evidence", "expression": "${events}"}, {"as": "why", "expression": "concat(${bytes_out}, ' bytes sent to ', ${destinations}, ' destinations: ', ${sites})"}, {"as": "confidence", "expression": "'medium'"}, {"as": "skill", "expression": "'Data moved per span'"}], "select": ["indicator", "person", "time", "end", "source", "evidence", "why", "confidence", "skill"], "out": "/outputs/skills/data-moved-{user}/skill-findings.csv"}}
+           ```
+
+        ## Fields to keep
+        - Web proxy: BytesOut, Destination
+
+        ## Output
+        The findings (skill-findings.csv) as a table in the chat, each an indicator to weigh, never a conclusion,
+        with the bytes of every span; or that there are none.
+request: Check rfox's uploads on 26 November 2026 for large data movement.
+user_knows: >
+  The day is 26 November 2026 00:00 UTC up to, not including, 27 November 2026. rfox is the account name. The
+  default threshold is fine.
+expected:
+  tools_used: [find_skills, activity_timeline, table]
+  find_skills: {name: Data moved per span}
+  calls_with:
+    - {tool: activity_timeline, contains: [rfox, Data moved per span]}
+    - {tool: table, contains: [timelines/rfox/events.csv, span, sum, BytesOut]}
+  findings_file:
+    rows_at_least: 2
+    rows_at_most: 2
+    indicators: [large_data_movement]
+    contains: [upload.sharebox.example, drive.personal-cloud.example]
+  timeline:
+    entity: rfox
+    kept_columns: [BytesOut, Destination]
+reference:
+  calls:
+    - {tool: activate_skills, arguments: {}}
+    - tool: find_skills
+      arguments: {name: Data moved per span, arguments: {user: rfox, from: '2026-11-26T00:00:00.000Z',
+                                                         to: '2026-11-27T00:00:00.000Z'}}
+    - {tool: activate_timelines, arguments: {}}
+    - tool: activity_timeline
+      arguments:
+        entity: rfox
+        timeFrom: '2026-11-26T00:00:00.000Z'
+        timeTo: '2026-11-27T00:00:00.000Z'
+        timeZone: UTC
+        skill: Data moved per span
+        sources:
+          - {index: Web proxy, user: UserName, host: Host, object: Object, eventTypeField: EventCode,
+             typeRoles: {web.get: action, web.post: action}}
+    - tool: table
+      arguments:
+        path: /outputs/timelines/rfox/events.csv
+        where: [{column: span, op: not_empty}]
+        groupBy: [span]
+        aggregates:
+          - {function: sum, column: BytesOut, as: bytes_out}
+          - {function: count_distinct, column: Destination, as: destinations}
+          - {function: min, column: time, as: first}
+          - {function: max, column: time, as: last}
+          - {expression: "distinct(${Destination}, ' ', 10)", as: sites}
+          - {expression: "joining(concat(${StreamId}, ':', ${EventId}), ';', 50)", as: events}
+        orderBy: [{column: bytes_out, descending: true}]
+        out: /outputs/skills/data-moved-rfox/spans.csv
+    - tool: table
+      arguments:
+        path: /outputs/skills/data-moved-rfox/spans.csv
+        where: [{column: bytes_out, op: '>', value: '100000000'}]
+        eval:
+          - {as: indicator, expression: "'large_data_movement'"}
+          - {as: person, expression: "'rfox'"}
+          - {as: time, expression: '${first}'}
+          - {as: end, expression: '${last}'}
+          - {as: source, expression: "'Web proxy'"}
+          - {as: evidence, expression: '${events}'}
+          - {as: why, expression: "concat(${bytes_out}, ' bytes sent to ', ${destinations}, ' destinations: ', ${sites})"}
+          - {as: confidence, expression: "'medium'"}
+          - {as: skill, expression: "'Data moved per span'"}
+        select: [indicator, person, time, end, source, evidence, why, confidence, skill]
+        out: /outputs/skills/data-moved-rfox/skill-findings.csv
+  answer: >-
+    Two findings: in the early afternoon rfox sent far more than the threshold to a file-sharing site
+    (upload.sharebox.example), then to a personal cloud (drive.personal-cloud.example). They are indicators to weigh,
+    not conclusions; the morning's and the late afternoon's spans sent a few kilobytes.

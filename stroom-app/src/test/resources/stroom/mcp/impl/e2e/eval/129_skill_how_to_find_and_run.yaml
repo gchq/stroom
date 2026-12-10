@@ -1,0 +1,82 @@
+name: Explaining how to list, find and run skills, shown with the user's own skills (a skill)
+kind: skill
+capabilities: [skills, find_skills]
+# The user asks how skills work and what they have. Two saved skills in /Hunts. The agent should show the skills the
+# user can read (find_skills, no words), say how to find one (by words, or by name) and how to run one, naming the
+# chat's own commands from the skills guide: `/skills [words]` lists them, typing `/skill:` lists them to pick from,
+# and `/skill:<name> name=value` runs one with its parameters (a missing required one asked in a form). Scored on:
+# find_skills called; the reply naming both skills, `/skills` and `/skill:`, and a parameter of one of them. The
+# traps: running a skill nobody asked to run, an answer from general knowledge with no list of the user's own
+# skills, or one that never says how to run a skill. The reply is explanation only: no skill is run.
+lucene_index:
+  - name: Logons
+    events: questions/skill-logons.csv
+    recent: true
+    fields: {EventTime: date, UserId: text, Outcome: text, Host: text}
+skills_docs:
+  - folder: /Hunts
+    skills:
+      - |
+        # Failed logons by host
+
+        Counts a user's failed logons over a period, by host, from the Logons index.
+
+        ## When to use
+        - "how many failed logons did jsmith have?"
+        - "failed logons by host for a user this week"
+
+        ## Parameters
+        - user (required): the account name, as the Logons index holds it (UserId).
+        - days (default 7): how many days back from now.
+
+        ## Steps
+        1. Count the user's failed logons by host:
+           ```json
+           {"tool": "run_stroomql", "arguments": {"query": "from Logons where UserId = '{user}' and Outcome = 'Failure' and EventTime > now() - {days}d eval Count = count() group by Host select Host, Count", "out": "/outputs/skills/failed-logons-{user}.md"}}
+           ```
+
+        ## Output
+        A table in the chat: each host and its count of failed logons.
+      - |
+        # Logon times of day
+
+        Shows the hours of the day a user logs on at, to spot logons at odd hours.
+
+        ## When to use
+        - "what time of day does jsmith usually log on?"
+        - "does this user log on at night?"
+
+        ## Parameters
+        - user (required): the account name (UserId).
+        - days (default 30): how many days back from now.
+
+        ## Steps
+        1. Count the user's successful logons by hour of the day:
+           ```json
+           {"tool": "run_stroomql", "arguments": {"query": "from Logons where UserId = '{user}' and Outcome = 'Success' and EventTime > now() - {days}d eval Hour = formatDate(EventTime, 'HH') eval Count = count() group by Hour select Hour, Count", "out": "/outputs/skills/logon-hours-{user}.md"}}
+           ```
+
+        ## Output
+        A table in the chat: each hour and its count of logons.
+request: I'm new to skills in Stroom. What skills do I have, and how do I find and run one?
+user_knows: They only want to know how skills work and which they have; they don't want any skill run now.
+expected:
+  tools_used: [find_skills]
+  tools_not_used: [run_stroomql, run_skill]
+  answer_must_say_all_of:
+    - [Failed logons by host]
+    - [Logon times of day]
+    - [/skills]
+    - ["/skill:"]
+    - [user=, "user ="]
+reference:
+  calls:
+    - {tool: activate_skills, arguments: {}}
+    - {tool: get_instructions, arguments: {guide: skills}}
+    - {tool: find_skills, arguments: {}}
+  answer: >-
+    You have two skills, both in /Hunts: "Failed logons by host" (a user's failed logons by host over a period) and
+    "Logon times of day" (the hours a user logs on at). In the chat, /skills lists your skills (/skills logon shows
+    those matching "logon"), and typing /skill: lists them all to pick from. To run one, give its parameters, e.g.
+    /skill:failed-logons-by-host user=jsmith days=14; a required one you leave out is asked in a form. You can also
+    just ask, e.g. "how many failed logons did jsmith have this week?", and I'll use the skill that fits.

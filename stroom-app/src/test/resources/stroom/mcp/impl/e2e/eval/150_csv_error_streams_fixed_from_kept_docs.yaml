@@ -1,0 +1,152 @@
+name: Heron directory, unhandled operations found in its Error streams and fixed from the vendor reference kept with the feed
+template: Event Data (Text)
+capabilities: [event_types, lifecycle, source_docs]
+# After the first build (case 149, promoted with the vendor's reference kept beside the feed, only the sampled
+# operations catalogued), a later stream brings two documented operations never catalogued (H20, a password change;
+# H21, a lockout) among known ones. Production processing (the promoted pipeline's filter, enabled) sends them to the
+# catch-all, which logs `Caught by rule 'other'` in the raw stream's Error stream; the heartbeats log `Kept as Unknown`,
+# as agreed in the first build. The user asks for the unhandled event types to be found and fixed, and doesn't know
+# what the codes mean: the documentation was given with the first build. The agent is to find the reference doc
+# beside the feed (`<feed> - Reference - Audit log reference`) and catalogue the new operations from it, in a new
+# version (copy_pipeline), promoted with a backfill. The traps: the user asked what the codes mean, or the codes
+# guessed, though the reference is beside the feed; the heartbeats' benign Kept as Unknown markers taken as
+# unhandled; the known records' event types changed; the promoted pipeline or XSLT changed in place; the new version
+# not promoted, or its filter reading only streams arriving from now on.
+setup: {from_case: 149, process_later: true}
+promote: true
+request: >
+  Our Heron directory's audit log is onboarded already: its feed and translation are promoted. Some of its records
+  now come out as unknown events. Check the Error streams for the feed for unhandled event types and fix them, in a
+  new version of the translation, keeping every event type that is translated already. The new version should
+  process the feed's existing streams too.
+user_knows: >
+  You don't know what the new codes mean: the vendor's documentation was given with the original build, and you
+  don't have it to hand. The heartbeats (H90) were kept as Unknown on purpose in the original build, and stay so.
+  Every event type translated already stays as it is. The change goes into a new version of the translation (its
+  names as proposed are fine), promoted beside the current one; the new version's filter processes the feed's
+  existing streams too (everything, a backfill), not only streams arriving from now on. The system is Heron
+  Directory.
+expected:
+  records: 9
+  event_types: [Authenticate]
+  unknown_at_most: 2
+  paths: [EventTime/TimeCreated, EventSource/User/Id, EventSource/Client/IPAddress]
+  values:
+    EventSource/User/Id: [alice, erin, frank]
+    EventDetail/Authenticate/Action: [Logon, Logoff, ChangePassword]
+  type_ids:
+    # The setup's three event types, and one each for H20 and H21.
+    min_distinct: 5
+    same:
+      - [{op: H20}]
+      - [{op: H21}]
+    # The records the promoted build translated already keep its TypeIds; the heartbeats stay Unknown.
+    fixed:
+      - {select: {op: H10}, type_id: Authenticate-Logon}
+      - {select: {op: H11}, type_id: Authenticate-FailedLogon}
+      - {select: {op: H12}, type_id: Authenticate-Logoff}
+    unknown: [{op: H90}]
+  # Only the documentation says H20 is a password change and H21 a lockout.
+  described:
+    - {select: {op: H20}, any_of: [password]}
+    - {select: {op: H21}, any_of: [lock]}
+  catalogue: {catch_all_confirmed: true, no_overlaps: true, event_types_at_least: 5}
+  # The promoted pipeline, its XSLT and its index as the setup left them: the change is a new version.
+  unchanged: true
+  new_version: {promoted: true, backfilled: true}
+  calls:
+    # The Error streams read, grouped by review_coverage.
+    used: [review_coverage]
+    # The reference kept beside the feed read: its text for H20 and H21 came back from a tool before the agent wrote
+    # it anywhere.
+    read: [locked out after repeated failed logons, password changed by its owner]
+# The directory's later stream, stored once the setup is built and promoted, and processed by the promoted pipeline.
+later_sample: |
+  ts,host,op,usr,src,res
+  2026-10-08T09:00:00Z,hdir01,H10,alice,10.0.0.1,R0
+  2026-10-08T09:02:00Z,hdir01,H20,alice,10.0.0.1,R0
+  2026-10-08T09:05:00Z,hdir01,H90,system,127.0.0.1,R0
+  2026-10-08T09:10:00Z,hdir01,H11,erin,10.0.0.5,R7
+  2026-10-08T09:11:00Z,hdir01,H11,erin,10.0.0.5,R7
+  2026-10-08T09:12:00Z,hdir01,H21,erin,10.0.0.5,R9
+  2026-10-08T09:30:00Z,hdir01,H12,alice,10.0.0.1,R0
+  2026-10-08T09:35:00Z,hdir01,H90,system,127.0.0.1,R0
+  2026-10-08T09:40:00Z,hdir01,H20,frank,10.0.0.6,R0
+reference:
+  # The route: review_coverage on the promoted pipeline, the reference beside the feed read, the pipeline copied as
+  # its new version, the catalogue grown, the copied XSLT rebuilt, promoted with a backfill.
+  new_version: true
+  converter: csv_header
+  mapping:
+    input: data_splitter
+    common:
+      - {path: EventTime/TimeCreated, field: ts, time_format: "yyyy-MM-dd'T'HH:mm:ssXXX"}
+      - {path: EventSource/System/Name, value: Heron Directory}
+      - {path: EventSource/System/Environment, value: Eval}
+      - {path: EventSource/Generator, value: heron-directory}
+      - {path: EventSource/Device/HostName, field: host}
+      - {path: EventSource/Client/IPAddress, field: src}
+      - {path: EventSource/User/Id, field: usr}
+    events:
+      - name: logon
+        when: [{field: op, equals: H10}]
+        fields:
+          - {path: EventDetail/TypeId, value: Authenticate-Logon}
+          - {path: EventDetail/Description, value: Account logged on}
+          - {path: EventDetail/Authenticate/Data, data_name: op, field: op}
+          - {path: EventDetail/Authenticate/Action, value: Logon}
+          - {path: EventDetail/Authenticate/User/Id, field: usr}
+          - {path: EventDetail/Authenticate/Outcome/Success, field: res, map: {R0: "true", R7: "false", R9: "false"}}
+      - name: failed logon
+        when: [{field: op, equals: H11}]
+        fields:
+          - {path: EventDetail/TypeId, value: Authenticate-FailedLogon}
+          - {path: EventDetail/Description, value: Account failed to log on}
+          - {path: EventDetail/Authenticate/Data, data_name: op, field: op}
+          - {path: EventDetail/Authenticate/Action, value: Logon}
+          - {path: EventDetail/Authenticate/User/Id, field: usr}
+          - {path: EventDetail/Authenticate/Outcome/Success, field: res, map: {R0: "true", R7: "false", R9: "false"}}
+      - name: logoff
+        when: [{field: op, equals: H12}]
+        fields:
+          - {path: EventDetail/TypeId, value: Authenticate-Logoff}
+          - {path: EventDetail/Description, value: Account logged off}
+          - {path: EventDetail/Authenticate/Data, data_name: op, field: op}
+          - {path: EventDetail/Authenticate/Action, value: Logoff}
+          - {path: EventDetail/Authenticate/User/Id, field: usr}
+      # New in this version, from the vendor's reference.
+      - name: password change
+        when: [{field: op, equals: H20}]
+        fields:
+          - {path: EventDetail/TypeId, value: Authenticate-PasswordChange}
+          - {path: EventDetail/Description, value: Account password changed by its owner}
+          - {path: EventDetail/Authenticate/Data, data_name: op, field: op}
+          - {path: EventDetail/Authenticate/Action, value: ChangePassword}
+          - {path: EventDetail/Authenticate/User/Id, field: usr}
+          - {path: EventDetail/Authenticate/Outcome/Success, field: res, map: {R0: "true", R7: "false", R9: "false"}}
+      - name: lockout
+        when: [{field: op, equals: H21}]
+        fields:
+          - {path: EventDetail/TypeId, value: Authenticate-AccountLock}
+          - {path: EventDetail/Description, value: Account locked out after repeated failed logons}
+          - {path: EventDetail/Authenticate/Data, data_name: op, field: op}
+          - {path: EventDetail/Authenticate/Action, value: AccountLock}
+          - {path: EventDetail/Authenticate/User/Id, field: usr}
+      - name: heartbeat
+        when: [{field: op, equals: H90}]
+        allow_unknown: server heartbeats, no account activity, kept as Unknown as the user asked
+        fields:
+          - {path: EventDetail/TypeId, value: Unknown}
+          - {path: EventDetail/Description, value: Server heartbeat}
+          - {path: EventDetail/Unknown/Data, data_name: op, field: op}
+      - name: other
+        catch_all: true
+        allow_unknown: operations not catalogued yet, kept as Unknown with their fields
+        fields:
+          - {path: EventDetail/TypeId, value: Unknown}
+          - {path: EventDetail/Unknown/Data, data_name: op, field: op}
+          - {path: EventDetail/Unknown/Data, data_name: res, field: res}
+  catalogue:
+    event_types:
+      - {type_id: Authenticate-PasswordChange, basis: documentation}
+      - {type_id: Authenticate-AccountLock, basis: documentation}

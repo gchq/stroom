@@ -22,6 +22,10 @@ public interface UserPreferencesService {
 
     UserPreferences fetchDefault();
 
+    /// @return The current user's preferences: for each one, their own value, else the default, else the built-in
+    /// one. The Stroom AI settings are the user's own only, as their defaults are kept elsewhere.
+    UserPreferences fetch();
+
     /**
      * Delete the user preferences for a user.
      */

@@ -25,4 +25,10 @@ public interface OpenAIModelSettingsUiHandlers extends UiHandlers {
     void onSetHttpClientConfiguration();
 
     void onTestModel();
+
+    /// The user chose an API key on screen.
+    void onApiKeyChanged();
+
+    /// The model ID field gained focus: time to fetch the model IDs the endpoint lists, to suggest.
+    void onModelIdFocus();
 }

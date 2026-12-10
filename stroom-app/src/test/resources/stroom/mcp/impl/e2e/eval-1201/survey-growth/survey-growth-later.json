@@ -1,0 +1,82 @@
+{
+ "streams": [
+  [
+   {
+    "meta": {
+     "Feed": "EVAL-1201-GROWTH",
+     "RemoteHost": "ns01",
+     "RemoteAddress": "203.0.113.20",
+     "ReceivedTime": "2026-11-25T07:53:40.000Z"
+    },
+    "lines": [
+     "<134> 11/25/2026:07:47:08 GMT ns01 0-PPE-3 : default SSLVPN ICASTART 71971 0 : Source 192.0.2.248:37667 - Destination 10.3.6.15:2598 - customername  - username:domainname dee.ronan:EXAMPLE - applicationName Desk Pro 7 - startTime \"11/25/2026:05:40:07 GMT\" - connectionId c2133c295faa",
+     "<134> 11/25/2026:07:49:05 GMT ns01 0-PPE-2 : default SSLVPN TCPCONNSTAT 71973 0 : Context cal.mendes@203.0.113.5 - SessionId: 3148- User cal.mendes - Client_ip 203.0.113.5 - Nat_ip \"Mapped Ip\" - Vserver 203.0.113.10:443 - Source 10.3.20.43:43686 - Destination 10.2.19.165:53 - Start_time \"11/25/2026:06:15:41 GMT\" - End_time \"11/25/2026:07:49:05 GMT\" - Duration 01:33:24  - Total_bytes_send 581058 - Total_bytes_recv 27261 - Total_compressedbytes_send 0 - Total_compressedbytes_recv 0 - Compression_ratio_send 0.00% - Compression_ratio_recv 0.00% - Access Allowed"
+    ]
+   },
+   {
+    "meta": {
+     "Feed": "EVAL-1201-GROWTH",
+     "RemoteHost": "ns02",
+     "RemoteAddress": "203.0.113.21",
+     "ReceivedTime": "2026-11-25T07:53:28.000Z"
+    },
+    "lines": [
+     "<134> 11/25/2026:07:46:45 GMT ns02 0-PPE-3 : default SSLVPN LOGIN 47408 0 : Context cal.mendes@192.0.2.223 - SessionId: 3166- User cal.mendes - Client_ip 192.0.2.223 - Nat_ip 10.1.1.110 - Vserver 203.0.113.10:443",
+     "<134> 11/25/2026:07:50:28 GMT ns02 0-PPE-2 : default SSLVPN LOGIN 47420 0 : Context jun.sato@198.51.100.162 - SessionId: 3175- User jun.sato - Client_ip 198.51.100.162 - Nat_ip \"Mapped Ip\" - Vserver 203.0.113.10:443"
+    ]
+   }
+  ],
+  [
+   {
+    "meta": {
+     "Feed": "EVAL-1201-GROWTH",
+     "RemoteHost": "ns01",
+     "RemoteAddress": "203.0.113.20",
+     "ReceivedTime": "2026-11-25T08:05:40.000Z"
+    },
+    "lines": [
+     "<134> 11/25/2026:07:59:41 GMT ns01 0-PPE-1 : default SSLVPN ICASTART 71981 0 : Source 192.0.2.215:11228 - Destination 10.3.14.163:2598 - customername  - username:domainname eli.vasquez:EXAMPLE - applicationName Ledger Client - startTime \"11/25/2026:06:41:33 GMT\" - connectionId 0aad92457361",
+     "<134> 11/25/2026:08:01:14 GMT ns01 0-PPE-0 : default SSLVPN LOGOUT 72007 0 : Context bea.okafor@192.0.2.222 - SessionId: 3153- User bea.okafor - Client_ip 192.0.2.222 - Nat_ip 10.1.19.242 - Vserver 203.0.113.10:443 - Start_time \"11/25/2026:07:13:39 GMT\" - End_time \"11/25/2026:08:01:14 GMT\" - Duration 00:47:35  - Http_resources_accessed 38 - NonHttp_services_accessed 2 - Total_TCP_connections 55 - Total_UDP_flows 2 - Total_policies_allowed 72 - Total_policies_denied 2 - Total_bytes_send 201981 - Total_bytes_recv 2115097 - Total_compressedbytes_send 0 - Total_compressedbytes_recv 0 - Compression_ratio_send 0.00% - Compression_ratio_recv 0.00% - LogoutMethod \"Explicit\""
+    ]
+   },
+   {
+    "meta": {
+     "Feed": "EVAL-1201-GROWTH",
+     "RemoteHost": "ns02",
+     "RemoteAddress": "203.0.113.21",
+     "ReceivedTime": "2026-11-25T08:05:30.000Z"
+    },
+    "lines": [
+     "<134> 11/25/2026:08:01:36 GMT ns02 0-PPE-2 : default SSLVPN UDPFLOWSTAT 47451 0 : Context ivo.marsh@198.51.100.92 - SessionId: 3177- User ivo.marsh - Client_ip 198.51.100.92 - Nat_ip 10.3.16.119 - Vserver 203.0.113.10:443 - Source 10.3.16.119:14512 - Destination 10.3.7.229:445 - Start_time \"11/25/2026:07:53:47 GMT\" - End_time \"11/25/2026:08:01:36 GMT\" - Duration 00:07:49  - Total_bytes_send 590100 - Total_bytes_recv 3364124 - Access Allowed",
+     "<134> 11/25/2026:08:03:32 GMT ns02 0-PPE-2 : default SSLVPN TCPCONNSTAT 47478 0 : Context eli.vasquez@203.0.113.10 - SessionId: 3184- User eli.vasquez - Client_ip 203.0.113.10 - Nat_ip \"Mapped Ip\" - Vserver 203.0.113.10:443 - Source 10.2.20.54:5579 - Destination 10.3.16.252:445 - Start_time \"11/25/2026:06:17:08 GMT\" - End_time \"11/25/2026:08:03:32 GMT\" - Duration 01:46:24  - Total_bytes_send 575952 - Total_bytes_recv 6383452 - Total_compressedbytes_send 0 - Total_compressedbytes_recv 0 - Compression_ratio_send 0.00% - Compression_ratio_recv 0.00% - Access Allowed"
+    ]
+   }
+  ],
+  [
+   {
+    "meta": {
+     "Feed": "EVAL-1201-GROWTH",
+     "RemoteHost": "ns01",
+     "RemoteAddress": "203.0.113.20",
+     "ReceivedTime": "2026-11-25T08:14:40.000Z"
+    },
+    "lines": [
+     "<134> 11/25/2026:08:11:53 GMT ns01 0-PPE-2 : default SSLVPN LOGIN 72023 0 : Context gus.pereira@198.51.100.197 - SessionId: 3156- User gus.pereira - Client_ip 198.51.100.197 - Nat_ip \"Mapped Ip\" - Vserver 203.0.113.10:443",
+     "<134> 11/25/2026:08:12:27 GMT ns01 0-PPE-0 : default SSLVPN ICASTART 72053 0 : Source 203.0.113.190:11012 - Destination 10.2.10.129:2598 - customername  - username:domainname eli.vasquez:EXAMPLE - applicationName Finance Desktop - startTime \"11/25/2026:07:13:43 GMT\" - connectionId a916b99a3295"
+    ]
+   },
+   {
+    "meta": {
+     "Feed": "EVAL-1201-GROWTH",
+     "RemoteHost": "ns02",
+     "RemoteAddress": "203.0.113.21",
+     "ReceivedTime": "2026-11-25T08:14:34.000Z"
+    },
+    "lines": [
+     "<134> 11/25/2026:08:08:38 GMT ns02 0-PPE-1 : default SSLVPN LOGIN 47504 0 : Context jun.sato@192.0.2.229 - SessionId: 3190- User jun.sato - Client_ip 192.0.2.229 - Nat_ip \"Mapped Ip\" - Vserver 203.0.113.10:443",
+     "<134> 11/25/2026:08:13:49 GMT ns02 0-PPE-1 : default SSLVPN LOGOUT 47539 0 : Context hana.ito@198.51.100.57 - SessionId: 3193- User hana.ito - Client_ip 198.51.100.57 - Nat_ip \"Mapped Ip\" - Vserver 203.0.113.10:443 - Start_time \"11/25/2026:06:43:23 GMT\" - End_time \"11/25/2026:08:13:49 GMT\" - Duration 01:30:26  - Http_resources_accessed 38 - NonHttp_services_accessed 1 - Total_TCP_connections 74 - Total_UDP_flows 15 - Total_policies_allowed 48 - Total_policies_denied 3 - Total_bytes_send 976 - Total_bytes_recv 1529102 - Total_compressedbytes_send 0 - Total_compressedbytes_recv 0 - Compression_ratio_send 0.00% - Compression_ratio_recv 0.00% - LogoutMethod \"Explicit\""
+    ]
+   }
+  ]
+ ]
+}

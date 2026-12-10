@@ -1,0 +1,162 @@
+/*
+ * Copyright 2026 Crown Copyright
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package stroom.ai.impl.tools.catalogue;
+
+import stroom.ai.impl.tools.draft.LocalCheck;
+import stroom.ai.impl.tools.generation.ModelReader;
+import stroom.ai.impl.tools.generation.TranslationMapping;
+import stroom.ai.impl.tools.sample.ToolJson;
+import stroom.ai.impl.tools.validation.EventSchema;
+import stroom.ai.impl.tools.validation.HeldSchemasWorld;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.IntFunction;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/// Field-name notes (decided by the user 2026-12-01, decision 5; user note 5: a `SearchString` field on an event type
+/// written as View): worth a look only, never refused, from the schema's own element names word for word.
+class TestFieldNameNotes {
+
+    private static final EventSchema SCHEMA = EventSchema.parse(HeldSchemasWorld.XSD_4_1_0);
+    private static final TranslationMapping READING = CatalogueSample.reading("json", null, null, null, null, null,
+            null);
+
+    // Before (probe 1201FB): nothing said of any of them.
+    @ParameterizedTest
+    @ValueSource(strings = {"SearchString", "search_query", "ExportFormat", "PrintJob", "DeleteReason", "CopyTarget",
+            "MoveDestination", "InstallPath", "event.SearchString"})
+    void aDataFieldNamedWithAnotherActionElementIsWorthALook(final String field) {
+        final CatalogueCheckResult check = check("View", field, n -> "value " + n, Map.of());
+
+        assertThat(check.worthALookOf("View-Portal")).as(field).singleElement().asString()
+                .contains("its Data field " + field + " is named with ", "an action element of its own",
+                        "written as View");
+        assertThat(check.refused()).isFalse();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"UploadName", "DownloadUrl", "LoginName", "QueryText", "ViewCount", "UpdatedAt",
+            "CreatedBy", "Searcher"})
+    void aNameNoActionElementIsWordForWordIsNotNoted(final String field) {
+        // Upload, Download and Login are no element's names (no synonyms are read), Query is a child of Search, not of
+        // View, View is its own, Updated and Created aren't Update and Create.
+        assertThat(check("View", field, n -> "value " + n, Map.of()).worthALookOf("View-Portal")).as(field)
+                .isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"SendBytes", "DeleteFlag", "ProcessId"})
+    void aFieldOfNumbersOrFlagsIsNotNoted(final String field) {
+        final IntFunction<Object> value = "DeleteFlag".equals(field)
+                ? n -> n % 2 == 0
+                : n -> 1000 + n;
+        assertThat(check("View", field, value, Map.of()).worthALookOf("View-Portal")).as(field).isEmpty();
+    }
+
+    @Test
+    void aDataFieldNamingAChildOfItsOwnActionElementFewOthersHaveIsWorthALook() {
+        assertThat(check("Search", "QueryText", n -> "invoice " + n, Map.of()).worthALookOf("Search-Portal"))
+                .singleElement().asString().contains("its Data field QueryText is named like Search/Query",
+                        "whether that element means it");
+        // User is a child of most action elements: it says nothing.
+        assertThat(check("View", "UserAgent", n -> "Mozilla " + n, Map.of()).worthALookOf("View-Portal")).isEmpty();
+    }
+
+    @Test
+    void aFieldKeptAsDataWithWhyIsAccountedForAndNotNoted() {
+        assertThat(check("View", "SearchString", n -> "invoice " + n, Map.of("SearchString",
+                "the portal's search box text: its records are page views")).worthALookOf("View-Portal")).isEmpty();
+    }
+
+    @Test
+    void aConditionValueOrVerbNamingAnotherActionElementIsWorthALook() {
+        // A deny written as Permit: Deny is a sibling of Permit under Network.
+        final EventType denied = EventType.builder()
+                .typeId("Allow-Traffic")
+                .title("Traffic")
+                .eventDetail("Network/Permit")
+                .recognisedBy(List.of(way("kind", "deny")))
+                .basis(EventType.AGENT_KNOWLEDGE)
+                .confidence("high")
+                .status(EventType.PROPOSED)
+                .build();
+        final EventType verb = denied.copy().typeId("Deny-Traffic").recognisedBy(List.of(way("kind", "allow")))
+                .build();
+
+        final CatalogueCheckResult check = CatalogueCheck.check(catalogue(denied, verb), sample(List.of(
+                Map.of("kind", "deny", "user", "u1"), Map.of("kind", "allow", "user", "u2"))), SCHEMA);
+
+        assertThat(check.worthALookOf("Allow-Traffic")).singleElement().asString()
+                .contains("tests 'deny', named with Deny", "written as Network/Permit");
+        assertThat(check.worthALookOf("Deny-Traffic")).singleElement().asString()
+                .contains("its TypeId's verb Deny is an action element of its own", "written as Network/Permit");
+        assertThat(check.problems()).noneMatch(problem -> problem.problem().contains("action element"));
+    }
+
+    // One event type, its records each holding the field (and a user, who acted).
+    private static CatalogueCheckResult check(final String detail,
+                                              final String field,
+                                              final IntFunction<Object> value,
+                                              final Map<String, String> kept) {
+        final List<Map<String, Object>> records = new ArrayList<>();
+        for (int n = 0; n < 4; n++) {
+            final Map<String, Object> record = new LinkedHashMap<>();
+            record.put("kind", "portal");
+            record.put("user", "u" + n);
+            if (field.startsWith("event.")) {
+                record.put("event", Map.of(field.substring("event.".length()), value.apply(n)));
+            } else {
+                record.put(field, value.apply(n));
+            }
+            records.add(record);
+        }
+        final EventType type = EventType.builder()
+                .typeId(detail + "-Portal")
+                .title(detail + " portal")
+                .eventDetail(detail)
+                .actor("user")
+                .recognisedBy(List.of(way("kind", "portal")))
+                .basis(EventType.AGENT_KNOWLEDGE)
+                .confidence("high")
+                .status(EventType.PROPOSED)
+                .keptAsData(kept)
+                .build();
+        return CatalogueCheck.check(catalogue(type), sample(records), SCHEMA);
+    }
+
+    private static CatalogueSample sample(final List<Map<String, Object>> records) {
+        final List<String> lines = records.stream().map(ToolJson::dumps).toList();
+        return CatalogueSample.read(READING, String.join("\n", lines), null, LocalCheck.JSON_PARSER_CUT, null);
+    }
+
+    private static Catalogue catalogue(final EventType... types) {
+        return new Catalogue(List.of(types), Catalogue.CatchAll.PROPOSED, Catalogue.Scope.NONE);
+    }
+
+    private static Way way(final String field, final String value) {
+        return Way.read(new ModelReader(), Map.of("when", List.of(Map.of("field", field, "equals", value))),
+                List.of());
+    }
+}

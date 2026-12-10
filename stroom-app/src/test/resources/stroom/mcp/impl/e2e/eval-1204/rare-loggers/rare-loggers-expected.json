@@ -1,0 +1,40 @@
+{
+ "summary": {
+  "streams": 60,
+  "records": 1481,
+  "translated": 192,
+  "counts": {
+   "(text) com.example.workflow.cache.CacheManager": 179,
+   "(text) com.example.workflow.db.ConnectionPool": 195,
+   "(text) com.example.workflow.engine.Scheduler": 215,
+   "Activity_Rule.Cache_Refresh": 220,
+   "Activity_Rule.Case_Create": 57,
+   "Activity_Rule.Case_Reassign": 4,
+   "Activity_Rule.Heartbeat": 259,
+   "Activity_Rule.Operator_Login": 123,
+   "Activity_Rule.Operator_Login_Failed": 5,
+   "Activity_Rule.Queue_Poll": 221,
+   "Activity_Rule.Role_Grant": 3
+  },
+  "rare_streams": {
+   "Activity_Rule.Operator_Login_Failed": [
+    10,
+    24,
+    25,
+    48,
+    52
+   ],
+   "Activity_Rule.Role_Grant": [
+    15,
+    39,
+    56
+   ],
+   "Activity_Rule.Case_Reassign": [
+    6,
+    31,
+    32,
+    45
+   ]
+  }
+ }
+}

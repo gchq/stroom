@@ -21,6 +21,7 @@ import stroom.docs.shared.Description;
 import stroom.docstore.shared.AbstractDoc;
 import stroom.docstore.shared.DocumentType;
 import stroom.docstore.shared.DocumentTypeRegistry;
+import stroom.util.shared.NullSafe;
 import stroom.util.shared.http.HttpClientConfig;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
@@ -29,10 +30,14 @@ import com.fasterxml.jackson.annotation.JsonInclude.Include;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonPropertyOrder;
 
+import java.util.List;
 import java.util.Objects;
 
 @Description(
-        "Defines the settings required to connect to an OpenAI-compatible API and interact with a model.")
+        "Defines the settings required to connect to an OpenAI-compatible API and interact with a model.\n\n" +
+        "May also define one or more HTTP MCP (Model Context Protocol) tool servers that the "
+        + "\"Ask Stroom AI\" chat agent can use to call external tools and read external resources "
+        + "(for example to query Elasticsearch) while answering a question.")
 @JsonPropertyOrder({
         "type",
         "uuid",
@@ -48,8 +53,13 @@ import java.util.Objects;
         "modelId",
         "maxContextWindowTokens",
         "reasoningEffort",
+        "maxOutputTokens",
         "embeddingModelDimensions",
-        "httpClientConfiguration"
+        "httpClientConfiguration",
+        "mcpToolServers",
+        "toolsEnabled",
+        "maxToolDefinitions",
+        "showReasoning"
 })
 @JsonInclude(Include.NON_NULL)
 public class OpenAIModelDoc extends AbstractDoc {
@@ -73,10 +83,22 @@ public class OpenAIModelDoc extends AbstractDoc {
     private final int maxContextWindowTokens;
     @JsonProperty
     private final String reasoningEffort;
+    // Left out when there is no limit, so a document without one is written as it was.
+    @JsonProperty
+    @JsonInclude(Include.NON_DEFAULT)
+    private final Integer maxOutputTokens;
     @JsonProperty
     private final int embeddingModelDimensions;
     @JsonProperty
     private final HttpClientConfig httpClientConfiguration;
+    @JsonProperty
+    private final List<McpToolServerConfig> mcpToolServers;
+    @JsonProperty
+    private final boolean toolsEnabled;
+    @JsonProperty
+    private final int maxToolDefinitions;
+    @JsonProperty
+    private final boolean showReasoning;
 
     @JsonCreator
     public OpenAIModelDoc(
@@ -93,8 +115,13 @@ public class OpenAIModelDoc extends AbstractDoc {
             @JsonProperty("modelId") final String modelId,
             @JsonProperty("maxContextWindowTokens") final Integer maxContextWindowTokens,
             @JsonProperty("reasoningEffort") final String reasoningEffort,
+            @JsonProperty("maxOutputTokens") final Integer maxOutputTokens,
             @JsonProperty("embeddingModelDimensions") final Integer embeddingModelDimensions,
-            @JsonProperty("httpClientConfiguration") HttpClientConfig httpClientConfiguration) {
+            @JsonProperty("httpClientConfiguration") final HttpClientConfig httpClientConfiguration,
+            @JsonProperty("mcpToolServers") final List<McpToolServerConfig> mcpToolServers,
+            @JsonProperty("toolsEnabled") final Boolean toolsEnabled,
+            @JsonProperty("maxToolDefinitions") final Integer maxToolDefinitions,
+            @JsonProperty("showReasoning") final Boolean showReasoning) {
         super(TYPE, uuid, name, version, createTimeMs, updateTimeMs, createUser, updateUser);
         this.description = description;
         this.baseUrl = baseUrl;
@@ -103,9 +130,16 @@ public class OpenAIModelDoc extends AbstractDoc {
         this.maxContextWindowTokens =
                 Objects.requireNonNullElse(maxContextWindowTokens, DEFAULT_MAX_CONTEXT_WINDOW_TOKENS);
         this.reasoningEffort = reasoningEffort;
+        this.maxOutputTokens = maxOutputTokens != null && maxOutputTokens > 0
+                ? maxOutputTokens
+                : null;
         this.embeddingModelDimensions =
                 Objects.requireNonNullElse(embeddingModelDimensions, DEFAULT_EMBEDDING_MODEL_DIMENSIONS);
         this.httpClientConfiguration = httpClientConfiguration;
+        this.mcpToolServers = mcpToolServers;
+        this.toolsEnabled = Objects.requireNonNullElse(toolsEnabled, true);
+        this.maxToolDefinitions = Math.max(0, Objects.requireNonNullElse(maxToolDefinitions, 0));
+        this.showReasoning = Objects.requireNonNullElse(showReasoning, true);
     }
 
     /**
@@ -139,12 +173,52 @@ public class OpenAIModelDoc extends AbstractDoc {
         return reasoningEffort;
     }
 
+    /// @return The most tokens the model may write in one reply, its reasoning included, or 0 for no limit (the
+    ///         server's own). Sent as `max_tokens`. A reply cut off by the limit is carried on from.
+    public int getMaxOutputTokens() {
+        return maxOutputTokens == null
+                ? 0
+                : maxOutputTokens;
+    }
+
     public int getEmbeddingModelDimensions() {
         return embeddingModelDimensions;
     }
 
     public HttpClientConfig getHttpClientConfiguration() {
         return httpClientConfiguration;
+    }
+
+    /**
+     * @return The configured HTTP MCP tool servers, never null.
+     */
+    public List<McpToolServerConfig> getMcpToolServers() {
+        return NullSafe.list(mcpToolServers);
+    }
+
+    /**
+     * @return Whether the model may be offered tools (built-in and MCP). Turn off for models that do not
+     * support tool calling, e.g. some small local models.
+     */
+    public boolean isToolsEnabled() {
+        return toolsEnabled;
+    }
+
+    /**
+     * @return The most tool definitions to offer the model in one request, or 0 for no limit. Tools past the
+     * limit are left out, built-in tools first.
+     */
+    public int getMaxToolDefinitions() {
+        return maxToolDefinitions;
+    }
+
+    /**
+     * @return Whether the model is asked for its reasoning and it is kept with each chat, for users who choose to
+     * see it (Keep reasoning in the model's settings; stored as `showReasoning`). When false, no one can see it.
+     * On by default.
+     */
+    public boolean isShowReasoning() {
+        return showReasoning;
     }
 
     @Override
@@ -162,8 +236,13 @@ public class OpenAIModelDoc extends AbstractDoc {
                Objects.equals(apiKeyName, that.apiKeyName) &&
                Objects.equals(modelId, that.modelId) &&
                Objects.equals(reasoningEffort, that.reasoningEffort) &&
+               Objects.equals(maxOutputTokens, that.maxOutputTokens) &&
                Objects.equals(embeddingModelDimensions, that.embeddingModelDimensions) &&
-               Objects.equals(httpClientConfiguration, that.httpClientConfiguration);
+               Objects.equals(httpClientConfiguration, that.httpClientConfiguration) &&
+               Objects.equals(getMcpToolServers(), that.getMcpToolServers()) &&
+               toolsEnabled == that.toolsEnabled &&
+               maxToolDefinitions == that.maxToolDefinitions &&
+               showReasoning == that.showReasoning;
     }
 
     @Override
@@ -175,8 +254,13 @@ public class OpenAIModelDoc extends AbstractDoc {
                 modelId,
                 maxContextWindowTokens,
                 reasoningEffort,
+                maxOutputTokens,
                 embeddingModelDimensions,
-                httpClientConfiguration);
+                httpClientConfiguration,
+                getMcpToolServers(),
+                toolsEnabled,
+                maxToolDefinitions,
+                showReasoning);
     }
 
     @Override
@@ -187,8 +271,13 @@ public class OpenAIModelDoc extends AbstractDoc {
                ", modelId='" + apiKeyName + '\'' +
                ", maxContextWindowTokens=" + maxContextWindowTokens +
                ", reasoningEffort='" + reasoningEffort + '\'' +
+               ", maxOutputTokens=" + maxOutputTokens +
                ", embeddingModelDimensions=" + embeddingModelDimensions +
                ", httpClientConfiguration=" + httpClientConfiguration +
+               ", mcpToolServers=" + mcpToolServers +
+               ", toolsEnabled=" + toolsEnabled +
+               ", maxToolDefinitions=" + maxToolDefinitions +
+               ", showReasoning=" + showReasoning +
                '}';
     }
 
@@ -208,8 +297,13 @@ public class OpenAIModelDoc extends AbstractDoc {
         private String modelId;
         private int maxContextWindowTokens;
         private String reasoningEffort;
+        private Integer maxOutputTokens;
         private int embeddingModelDimensions = DEFAULT_EMBEDDING_MODEL_DIMENSIONS;
         private HttpClientConfig httpClientConfiguration;
+        private List<McpToolServerConfig> mcpToolServers;
+        private boolean toolsEnabled = true;
+        private int maxToolDefinitions;
+        private boolean showReasoning = true;
 
         private Builder() {
         }
@@ -222,8 +316,13 @@ public class OpenAIModelDoc extends AbstractDoc {
             this.modelId = openAIModelDoc.modelId;
             this.maxContextWindowTokens = openAIModelDoc.maxContextWindowTokens;
             this.reasoningEffort = openAIModelDoc.reasoningEffort;
+            this.maxOutputTokens = openAIModelDoc.maxOutputTokens;
             this.embeddingModelDimensions = openAIModelDoc.embeddingModelDimensions;
             this.httpClientConfiguration = openAIModelDoc.httpClientConfiguration;
+            this.mcpToolServers = openAIModelDoc.mcpToolServers;
+            this.toolsEnabled = openAIModelDoc.toolsEnabled;
+            this.maxToolDefinitions = openAIModelDoc.maxToolDefinitions;
+            this.showReasoning = openAIModelDoc.showReasoning;
         }
 
         public Builder description(final String description) {
@@ -256,6 +355,13 @@ public class OpenAIModelDoc extends AbstractDoc {
             return self();
         }
 
+        /// @param maxOutputTokens The most tokens the model may write in one reply, or 0 (or null) for no limit.
+        /// @return This builder.
+        public Builder maxOutputTokens(final Integer maxOutputTokens) {
+            this.maxOutputTokens = maxOutputTokens;
+            return self();
+        }
+
         public Builder embeddingModelDimensions(final int embeddingModelDimensions) {
             this.embeddingModelDimensions = embeddingModelDimensions;
             return self();
@@ -263,6 +369,26 @@ public class OpenAIModelDoc extends AbstractDoc {
 
         public Builder httpClientConfiguration(final HttpClientConfig httpClientConfiguration) {
             this.httpClientConfiguration = httpClientConfiguration;
+            return self();
+        }
+
+        public Builder mcpToolServers(final List<McpToolServerConfig> mcpToolServers) {
+            this.mcpToolServers = mcpToolServers;
+            return self();
+        }
+
+        public Builder toolsEnabled(final boolean toolsEnabled) {
+            this.toolsEnabled = toolsEnabled;
+            return self();
+        }
+
+        public Builder maxToolDefinitions(final int maxToolDefinitions) {
+            this.maxToolDefinitions = maxToolDefinitions;
+            return self();
+        }
+
+        public Builder showReasoning(final boolean showReasoning) {
+            this.showReasoning = showReasoning;
             return self();
         }
 
@@ -286,8 +412,13 @@ public class OpenAIModelDoc extends AbstractDoc {
                     modelId,
                     maxContextWindowTokens,
                     reasoningEffort,
+                    maxOutputTokens,
                     embeddingModelDimensions,
-                    httpClientConfiguration);
+                    httpClientConfiguration,
+                    mcpToolServers,
+                    toolsEnabled,
+                    maxToolDefinitions,
+                    showReasoning);
         }
     }
 }

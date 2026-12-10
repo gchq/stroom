@@ -35,6 +35,7 @@ import org.apache.hc.client5.http.classic.methods.HttpOptions;
 import org.apache.hc.client5.http.classic.methods.HttpPatch;
 import org.apache.hc.client5.http.classic.methods.HttpPost;
 import org.apache.hc.client5.http.classic.methods.HttpPut;
+import org.apache.hc.core5.concurrent.Cancellable;
 import org.apache.hc.core5.http.ClassicHttpRequest;
 import org.apache.hc.core5.http.ClassicHttpResponse;
 import org.apache.hc.core5.http.ContentType;
@@ -57,22 +58,34 @@ public class ApacheHttpClient implements HttpClient {
 
     private final HttpClientProviderCache httpClientProviderCache;
     private final HttpClientConfiguration httpClientConfiguration;
+    private final Map<String, String> headers;
 
     public ApacheHttpClient(final HttpClientProviderCache httpClientProviderCache,
                             final HttpClientConfiguration httpClientConfiguration) {
+        this(httpClientProviderCache, httpClientConfiguration, Map.of());
+    }
+
+    /// @param headers Headers to send with every request (see [stroom.util.shared.http.HttpClientConfig]),
+    ///                unless the request sets them itself.
+    public ApacheHttpClient(final HttpClientProviderCache httpClientProviderCache,
+                            final HttpClientConfiguration httpClientConfiguration,
+                            final Map<String, String> headers) {
         this.httpClientProviderCache = httpClientProviderCache;
         this.httpClientConfiguration = httpClientConfiguration;
+        this.headers = Map.copyOf(headers);
     }
 
     @Override
     public SuccessfulHttpResponse execute(final HttpRequest request) {
+        final ClassicHttpRequest apacheRequest = createApacheRequest(request);
+        final ModelCallCancellation cancellation = register(apacheRequest);
         try (final HttpClientProvider httpClientProvider = httpClientProviderCache.get(httpClientConfiguration)) {
-            final ClassicHttpRequest apacheRequest = createApacheRequest(request);
-
             final org.apache.hc.client5.http.classic.HttpClient httpClient = httpClientProvider.get();
             return httpClient.execute(apacheRequest, this::convertResponse);
         } catch (final IOException e) {
             throw new UncheckedIOException(e);
+        } finally {
+            unregister(cancellation, apacheRequest);
         }
     }
 
@@ -81,23 +94,53 @@ public class ApacheHttpClient implements HttpClient {
                         final ServerSentEventParser parser,
                         final ServerSentEventListener listener) {
         final ClassicHttpRequest apacheRequest = createApacheRequest(request);
+        final ModelCallCancellation cancellation = register(apacheRequest);
         try (final HttpClientProvider httpClientProvider = httpClientProviderCache.get(httpClientConfiguration)) {
             // The client is shared via the cache, so it must not be closed here. The provider is
             // released by the try-with-resources and the cache closes the client when it is evicted.
             final org.apache.hc.client5.http.classic.HttpClient httpClient = httpClientProvider.get();
             httpClient.execute(apacheRequest, response -> {
-                handleServerSentEvents(response, parser, listener);
+                handleServerSentEvents(response, parser, listener, cancellation);
                 return null;
             });
         } catch (final IOException e) {
-            LOGGER.debug("execute() SSE - IOException: {}", e.getMessage(), e);
+            if (isCancelled(cancellation)) {
+                LOGGER.debug("execute() SSE - request aborted as the model call was cancelled: {}",
+                        e.getMessage());
+            } else {
+                LOGGER.debug("execute() SSE - IOException: {}", e.getMessage(), e);
+            }
             listener.onError(e);
+        } finally {
+            unregister(cancellation, apacheRequest);
         }
+    }
+
+    // Registers the request with the cancellation of the model call running on this thread, if there is one, so
+    // that cancelling the call aborts the request (discarding its connection) rather than waiting for it.
+    private static ModelCallCancellation register(final ClassicHttpRequest apacheRequest) {
+        final ModelCallCancellation cancellation = ModelCallCancellation.current();
+        if (cancellation != null && apacheRequest instanceof final Cancellable cancellable) {
+            cancellation.register(cancellable);
+        }
+        return cancellation;
+    }
+
+    private static void unregister(final ModelCallCancellation cancellation,
+                                   final ClassicHttpRequest apacheRequest) {
+        if (cancellation != null && apacheRequest instanceof final Cancellable cancellable) {
+            cancellation.unregister(cancellable);
+        }
+    }
+
+    private static boolean isCancelled(final ModelCallCancellation cancellation) {
+        return cancellation != null && cancellation.isCancelled();
     }
 
     private void handleServerSentEvents(final ClassicHttpResponse response,
                                         final ServerSentEventParser parser,
-                                        final ServerSentEventListener listener) throws IOException {
+                                        final ServerSentEventListener listener,
+                                        final ModelCallCancellation cancellation) throws IOException {
         final int statusCode = response.getCode();
         if (statusCode < 200 || statusCode >= 300) {
             String body = null;
@@ -115,10 +158,33 @@ public class ApacheHttpClient implements HttpClient {
             listener.onError(new HttpException(statusCode, body));
             return;
         }
+        // As langchain4j's own clients do: the listener is told the stream has opened, given its events, and
+        // then told it has closed. The OpenAI streaming model only completes its answer on close, so without
+        // that a streamed answer never finishes.
+        listener.onOpen(SuccessfulHttpResponse.builder()
+                .statusCode(statusCode)
+                .headers(headersOf(response))
+                .build());
         parser.parse(response.getEntity().getContent(), listener);
+        if (isCancelled(cancellation)) {
+            // The parser has already told the listener of the error the abort caused. A close now would
+            // complete the answer as though the model had finished it.
+            LOGGER.debug("handleServerSentEvents() - stream aborted as the model call was cancelled");
+            return;
+        }
+        listener.onClose();
     }
 
-    private ClassicHttpRequest createApacheRequest(final HttpRequest request) {
+    private static Map<String, List<String>> headersOf(final ClassicHttpResponse response) {
+        final Map<String, List<String>> headers = new HashMap<>();
+        for (final Header header : response.getHeaders()) {
+            headers.computeIfAbsent(header.getName(), ignored -> new ArrayList<>())
+                    .add(header.getValue());
+        }
+        return headers;
+    }
+
+    ClassicHttpRequest createApacheRequest(final HttpRequest request) {
         final String method = request.method().name();
         final String url = request.url();
 
@@ -157,6 +223,12 @@ public class ApacheHttpClient implements HttpClient {
                     values.forEach(value ->
                             apacheRequest.addHeader(key, value)));
         }
+        // The configured headers, unless the request sets them itself (e.g. its authorisation).
+        headers.forEach((name, value) -> {
+            if (!apacheRequest.containsHeader(name)) {
+                apacheRequest.addHeader(name, value);
+            }
+        });
 
         LOGGER.debug("createApacheRequest() - method: {}, url: {}, returning: {}", method, url, apacheRequest);
         return apacheRequest;
@@ -165,12 +237,7 @@ public class ApacheHttpClient implements HttpClient {
     private SuccessfulHttpResponse convertResponse(final ClassicHttpResponse response) {
         try {
             final int statusCode = response.getCode();
-
-            final Map<String, List<String>> headers = new HashMap<>();
-            for (final Header header : response.getHeaders()) {
-                headers.computeIfAbsent(header.getName(), ignored -> new ArrayList<>())
-                        .add(header.getValue());
-            }
+            final Map<String, List<String>> headers = headersOf(response);
 
             String body = null;
             if (response.getEntity() != null) {

@@ -34,14 +34,29 @@ public class ColumnValue {
     private final String matchingRule;
     @JsonProperty
     private final boolean available;
+    @JsonProperty
+    private final Long count;
 
+    public ColumnValue(final String value,
+                       final String matchingRule,
+                       final Boolean available) {
+        this(value, matchingRule, available, null);
+    }
+
+    /// @param value        The value.
+    /// @param matchingRule The conditional formatting rule it matches, or null.
+    /// @param available    True if a row of it can currently appear in the table.
+    /// @param count        How many rows have it, where that is known (shown beside it in a column filter's list
+    ///                     of values), or null.
     @JsonCreator
     public ColumnValue(@JsonProperty("value") final String value,
                        @JsonProperty("matchingRule") final String matchingRule,
-                       @JsonProperty("available") final Boolean available) {
+                       @JsonProperty("available") final Boolean available,
+                       @JsonProperty("count") final Long count) {
         this.value = value;
         this.matchingRule = matchingRule;
         this.available = NullSafe.isTrue(available);
+        this.count = count;
     }
 
     public String getValue() {
@@ -58,6 +73,11 @@ public class ColumnValue {
         return available;
     }
 
+    /// @return How many rows have it, where that is known, or null.
+    public Long getCount() {
+        return count;
+    }
+
     @Override
     public boolean equals(final Object o) {
         if (this == o) {
@@ -69,12 +89,13 @@ public class ColumnValue {
         final ColumnValue that = (ColumnValue) o;
         return available == that.available &&
                Objects.equals(value, that.value) &&
-               Objects.equals(matchingRule, that.matchingRule);
+               Objects.equals(matchingRule, that.matchingRule) &&
+               Objects.equals(count, that.count);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(value, matchingRule, available);
+        return Objects.hash(value, matchingRule, available, count);
     }
 
     @Override
@@ -83,6 +104,7 @@ public class ColumnValue {
                "value='" + value + '\'' +
                ", matchingRule='" + matchingRule + '\'' +
                ", available=" + available +
+               ", count=" + count +
                '}';
     }
 }

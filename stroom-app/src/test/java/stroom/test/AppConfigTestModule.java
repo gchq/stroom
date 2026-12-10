@@ -21,6 +21,8 @@ import stroom.config.app.AppConfigModule;
 import stroom.config.app.Config;
 import stroom.config.app.ConfigHolder;
 import stroom.config.global.impl.ConfigMapper;
+import stroom.contentindex.ContentIndexConfig;
+import stroom.contentindex.ContentIndexConfig.StorageType;
 import stroom.node.impl.NodeConfig;
 import stroom.test.common.util.db.DbTestUtil;
 import stroom.util.config.AbstractConfigUtil;
@@ -97,6 +99,19 @@ public class AppConfigTestModule extends AppConfigModule {
                         Map.of(AppConfig.ROOT_PROPERTY_PATH
                                 .merge(AppConfig.PROP_NAME_NODE)
                                 .merge(NodeConfig.PROP_NAME_NAME), NODE1));
+
+                // Each injector (each test class) gets its own content index. The database is cleared after each
+                // class, but an index in the shared home directory would outlive it: the next class's index would
+                // start from this one's files and find documents that no longer exist. Relative to stroom.home, so
+                // it goes when the test JVM does.
+                modifiedAppConfig = AbstractConfigUtil.mutateTree(
+                        modifiedAppConfig,
+                        AppConfig.ROOT_PROPERTY_PATH,
+                        Map.of(AppConfig.ROOT_PROPERTY_PATH.merge(AppConfig.PROP_NAME_CONTENT_INDEX),
+                                new ContentIndexConfig(
+                                        "content_index/" + dir.getFileName(),
+                                        StorageType.LOCAL,
+                                        null)));
 
                 this.appConfig = modifiedAppConfig;
                 this.config = new Config();

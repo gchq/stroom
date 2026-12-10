@@ -376,4 +376,87 @@ class TestStoreStepResolver {
                 req(StepType.BACKWARD, loc(1, 1), null), partOnlyRange(0, 1, 1)))
                 .isEmpty();
     }
+
+    @Test
+    void testBackwardAcrossAPartWaitsForAWindowStillBeingMaterialised(@TempDir final Path tempDir) {
+        // A BACKWARD prefetch window over the previous part replays in ascending order, so while it runs its
+        // last record so far is not the part's last record. Crossing onto it would land mid-part.
+        final StepDataStore store = twoParts(tempDir);
+
+        assertThat(resolver.resolve(store, META, fingerprints,
+                req(StepType.BACKWARD, loc(1, 0), null), runningPartOnlyRange(0, 0, 0)))
+                .isEmpty();
+    }
+
+    @Test
+    void testBackwardAcrossAPartLandsOnItsLastRecordOnceTheWindowHoldsIt(@TempDir final Path tempDir) {
+        final StepDataStore store = twoParts(tempDir);
+
+        assertThat(resolver.resolve(store, META, fingerprints,
+                        req(StepType.BACKWARD, loc(1, 0), null), runningPartOnlyRange(0, 0, 1))
+                .orElseThrow().foundLocation()).isEqualTo(loc(0, 1));
+    }
+
+    @Test
+    void testBackwardAcrossAPartTakesWhatAFinishedRangeHolds(@TempDir final Path tempDir) {
+        // A finished producer adds nothing more, so waiting would hang: its last record is the answer.
+        final StepDataStore store = twoParts(tempDir);
+
+        assertThat(resolver.resolve(store, META, fingerprints,
+                        req(StepType.BACKWARD, loc(1, 0), null), partOnlyRange(0, 0, 0))
+                .orElseThrow().foundLocation()).isEqualTo(loc(0, 0));
+    }
+
+    @Test
+    void testBackwardFromAPartsFirstRecordWaitsForThePreviousPartToBeHeld(@TempDir final Path tempDir) {
+        // The same race without a hole: the range serves both parts, and the previous part's window is still
+        // replaying.
+        final StepDataStore store = twoParts(tempDir);
+        final StoreStepResolver.CapturedRange running = new StoreStepResolver.CapturedRange() {
+            @Override
+            public long first(final long partIndex) {
+                return 0;
+            }
+
+            @Override
+            public long last(final long partIndex) {
+                return partIndex == 0
+                        ? 0
+                        : 1;
+            }
+
+            @Override
+            public boolean isExtentFinal() {
+                return false;
+            }
+        };
+
+        assertThat(resolver.resolve(store, META, fingerprints, req(StepType.BACKWARD, loc(1, 0), null), running))
+                .isEmpty();
+    }
+
+    /**
+     * As {@link #partOnlyRange}, for a producer still running.
+     */
+    private StoreStepResolver.CapturedRange runningPartOnlyRange(final long coveredPart,
+                                                                 final long first,
+                                                                 final long last) {
+        final StoreStepResolver.CapturedRange range = partOnlyRange(coveredPart, first, last);
+        return new StoreStepResolver.CapturedRange() {
+            @Override
+            public long first(final long partIndex) {
+                return range.first(partIndex);
+            }
+
+            @Override
+            public long last(final long partIndex) {
+                return range.last(partIndex);
+            }
+
+            @Override
+            public boolean isExtentFinal() {
+                return false;
+            }
+        };
+    }
 }

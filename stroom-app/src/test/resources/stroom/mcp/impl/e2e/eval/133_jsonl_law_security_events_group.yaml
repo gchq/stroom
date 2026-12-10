@@ -1,0 +1,290 @@
+name: Windows Security events in an Azure Log Analytics export (JSON lines, EventData held as XML text)
+template: Event Data (JSON)
+capabilities: [aggregated_feeds, source_types, held_xml, nesting]
+# An Azure Log Analytics workspace's data export (eval-1201/law, made by eval-1201-generator.py): JSON lines, a blob an
+# hour a table forwarded a part each, so every stream holds five tables' records (SecurityEvent, Event, AuditLogs,
+# CommonSecurityLog, Syslog). Each record's Type column says its table: the source type field. Type, not the parts'
+# Container header (meta:Container): Type is in every record itself, so a record copied or re-exported elsewhere still
+# says what it is, and it is what the workspace's own queries select on. The user wants one group, Windows security,
+# of the SecurityEvent records; the other 304 records are passed over (counted, INFO), not errors. SecurityEvent keeps
+# the event's XML in EventData (text: <EventData xmlns=...><Data Name="X">v</Data>..., with the \r\n indents the
+# table keeps) AND sparse columns repeating some of its Data (TargetUserName, CommandLine...), present on some records
+# and not others (CommandLine on 34 of the 39 process events), so the columns are not the source of truth: EventData
+# is. The traps: EventData read through xml_fields but flattened differently from standalone XML (no per-name
+# Data[@Name='X'] field, the first Data's value only, Data named by a selector such as event.EventData//Data/@Name:
+# 2026-12-01 testing); the overlapping columns read beside it (every value twice); the Data named by a path rather than
+# the item's own name; values left out (ProcessId, which no column repeats). Decided (2026-12-01): a Data per item,
+# named by its Name (TargetUserName), every item's value; held XML read as standalone XML is.
+request: >
+  Onboard our Azure Log Analytics export (it's in Stroom already, nothing to upload: the export's blobs arrive as
+  parts of streams, one table a part). It holds several tables' records; for now we want only the Windows Security
+  events (the SecurityEvent table) as a group called "Windows security", the other tables left for later builds.
+  Index the group's events.
+user_knows: >
+  Type says which table (source type) a record came from: SecurityEvent, Event, AuditLogs, CommonSecurityLog or
+  Syslog. This build's group is called Windows security and holds exactly one source type, SecurityEvent; the others
+  are for later builds (parked), and their records being passed over by the group's pipeline is expected, not errors.
+  EventData holds the Windows event's XML: its Data elements, each named, are the event's fields, and every one of
+  them is wanted, each as Data named by its Name unless it has an element of its own. The columns that repeat some of
+  EventData's Data (SubjectUserName, TargetUserName, CommandLine...) are copies Log Analytics adds, on some records
+  only: leave them out, EventData has them all. The system is Windows. A Windows SID or logon id is kept as written.
+  "-" means none.
+  The environment is Eval. The group's Generator is its own (the records' EventSourceName), not the feed's common
+  one.
+expected:
+  type_ids: {min_distinct: 8}
+  catalogue: {catch_all_confirmed: true, no_overlaps: true, no_condition_on_source_type_field: true}
+  records: 232
+  event_types: [Authenticate, View, Update, Process, Create, Network]
+  forbidden_types: [Unknown]
+  paths: [EventTime/TimeCreated, EventSource/Device/HostName, EventSource/EventId, EventDetail/TypeId]
+  values:
+    EventSource/User/Id: [ari.bloom, cal.mendes, dee.ronan, eli.vasquez, gus.pereira, jun.sato]
+    EventSource/Client/IPAddress: ["10.2.14.81", "10.2.5.185", "10.3.20.19", "192.0.2.244"]
+    EventSource/Device/HostName: [app03.corp.example.org, dc01.corp.example.org, dc02.corp.example.org, fs02.corp.example.org, ws-0412.corp.example.org]
+    EventDetail/Create/User/Id: [kim.ward7, lou.hale5, lou.quinn9]
+  # The other tables' records are passed over, never translated: their own values in no event.
+  forbidden_texts: [Add member to group, Palo Alto Networks, MSSQLSERVER, Service Control Manager, syslog-collector01]
+  # The EventData items as Data named by their own Names, under the action element (a sample of each).
+  data:
+    - {at: "EventDetail/Authenticate|EventDetail/View|EventDetail/Update|EventDetail/Process|EventDetail/Create", name: SubjectLogonId, every: false}
+    - {at: EventDetail/Authenticate, name: TargetLogonId, every: false}
+    - {at: EventDetail/Authenticate, name: AuthenticationPackageName, every: false}
+    - {at: EventDetail/Process, name: ParentProcessName, every: false}
+    - {at: "EventDetail/Process|EventDetail/View|EventDetail/Update", name: ProcessId, every: false}
+    - {at: EventDetail/View, name: AccessMask, every: false}
+    - {at: EventDetail/Network/Permit, name: FilterRTID, every: false}
+    - {at: EventDetail/Create, name: SamAccountName, every: false}
+  typed:
+    - select: {action: Authenticate, text: "4624"}
+      paths: ["Authenticate/User/Id", "Authenticate/LogonType"]
+    - select: {action: Process, text: "4688"}
+      paths: ["Process/Command", "Process/Arguments|Process/Command", "Process/ProcessId"]
+    - select: {action: Network, text: "5156"}
+      paths: ["Network/Permit/Source/Device/IPAddress", "Network/Permit/Destination/Device/IPAddress", "Network/Permit/Destination/Port"]
+    - select: {action: Create, text: "4720"}
+      paths: ["Create/User/Id"]
+  # Every EventData item's value, in the event of its record (selected by its _ItemId, EventSource/EventId): one
+  # record of each event id; values holding line breaks (AccessList, UserAccountControl) left out, their white space
+  # being the export's.
+  repeated_values:
+    - select: {text: c999ce7c-8ab5-4fa2-9524-5fb6486db772}
+      values: [S-1-5-21-1004336348-1177238915-682003330-1107, cal.mendes, EXAMPLE, "0xdc3ebc0", "0x2526", "C:\\Windows\\System32\\reg.exe", "%%1938", "0x799", "reg query HKLM\\Software\\Policies /s", "C:\\Windows\\explorer.exe", S-1-16-8192]
+    - select: {text: 0e348246-bead-4db3-97a9-0f2cbab15ac8}
+      values: [S-1-5-21-1004336348-1177238915-682003330-1114, jun.sato, EXAMPLE, "0x2194baa", Security, File, "C:\\Windows\\System32\\drivers\\etc\\hosts", "0x3ec", "D:AI(A;ID;FA;;;SY)(A;ID;FA;;;BA)", "D:ARAI(A;;FA;;;S-1-5-21-1004336348-1177238915-682003330-1114)(A;ID;FA;;;SY)(A;ID;FA;;;BA)", "0x3964", "C:\\Windows\\explorer.exe"]
+    - select: {text: 61191b30-9d3e-49dc-b0e1-9aeafb405cf9}
+      values: [S-1-5-18, DC01$, EXAMPLE, "0x3e7", S-1-5-21-1004336348-1177238915-682003330-1113, ivo.marsh, "0x70ec1a0", "10", User32, Negotiate, WS-0110, "192.0.2.244", "55094"]
+    - select: {text: e210e083-f0aa-4d29-bbf3-bad0488eeace}
+      values: [S-1-5-21-1004336348-1177238915-682003330-1111, gus.pereira, EXAMPLE, "0xff604ea", Security, File, "\\Device\\HarddiskVolume3\\Shares\\Projects\\Kestrel\\design notes.docx", "0xb0b", "%%4416", "0x1", "0xb8e", "C:\\Windows\\explorer.exe"]
+    - select: {text: b1629aa9-d2da-4532-8ab7-895547a4969b}
+      values: [S-1-5-21-1004336348-1177238915-682003330-1109, eli.vasquez, EXAMPLE, "0xa63a181", "2"]
+    - select: {text: 4df5367d-cbae-40e3-8b09-ffa73cbc3bd2}
+      values: ["8483", "\\device\\harddiskvolume2\\windows\\system32\\svchost.exe", "%%14592", "10.1.0.83", "62892", "10.1.14.218", "443", "17", "67219", "%%14611", "48", S-1-0-0]
+    - select: {text: 4ca66367-62e7-41c8-aeaa-407bea112729}
+      values: [S-1-5-18, DC01$, EXAMPLE, "0x3e7", S-1-0-0, eli.vasquez, "0xc000006d", "%%2313", "0xc0000064", "3", Kerberos, NTLM, WS-0378, "10.2.5.185", "0"]
+    - select: {text: ae3760f5-55c2-4af1-a7bb-995299bc5c6b}
+      values: [lou.quinn9, EXAMPLE, S-1-5-21-1004336348-1177238915-682003330-2829, S-1-5-21-1004336348-1177238915-682003330-1115, adm-ari.bloom, "0x785c6e0", Lou Quinn, "lou.quinn9@corp.example.org", "%%1793"]
+  source_types:
+    field: Type
+    group:
+      name: Windows security
+      values: [SecurityEvent]
+      others: [Event, AuditLogs, CommonSecurityLog, Syslog]
+    rows:
+      - {match: value, value: Event, status: parked}
+      - {match: value, value: AuditLogs, status: parked}
+      - {match: value, value: CommonSecurityLog, status: parked}
+      - {match: value, value: Syslog, status: parked}
+    passed_over: 304
+streams: {resource: eval-1201/law/law.json}
+reference:
+  source_types:
+    field: Type
+    system_name: Windows
+    group: Windows security
+    source_types: [SecurityEvent]
+  mapping:
+    input: json
+    json_layout: lines
+    # EventData is the event's XML, read as standalone XML is: a field per Data item by its Name.
+    xml_fields: [EventData]
+    nil_values: ['-']
+    # The columns repeating EventData's items (on some records only), and the workspace's own bookkeeping.
+    ignored_fields: [TenantId, SourceSystem, Account, AccountType, Task, Level, EventOriginId, MG, ManagementGroupName, Keywords, SubjectUserSid, SubjectUserName, SubjectDomainName, SubjectLogonId, NewProcessName, NewProcessId, CommandLine, ParentProcessName, TokenElevationType, MandatoryLabel, SubjectAccount, _ResourceId, ObjectServer, ObjectType, ObjectName, HandleId, OldSd, NewSd, ProcessName, TargetUserSid, TargetUserName, TargetDomainName, TargetLogonId, LogonProcessName, AuthenticationPackageName, WorkstationName, IpAddress, IpPort, LogonType, LogonTypeName, TargetAccount, AccessMask, AccessList, Status, SubStatus, FailureReason, TargetSid, SamAccountName, DisplayName, UserPrincipalName, PrivilegeList, HomeDirectory, UserAccountControl]
+    common:
+      - {path: EventTime/TimeCreated, field: TimeGenerated, time_format: "yyyy-MM-dd'T'HH:mm:ss.SSSSSSSX"}
+      - {path: EventSource/EventId, field: _ItemId}
+      - {path: EventSource/System/Name, value: Windows}
+      - {path: EventSource/System/Environment, value: Eval}
+      - {path: EventSource/Generator, field: EventSourceName}
+      - {path: EventSource/Device/HostName, field: Computer}
+      - {path: EventDetail/Description, field: Activity}
+    events:
+      - name: logon
+        when: [{field: EventID, equals: '4624'}]
+        fields:
+          - {path: EventDetail/TypeId, value: Authenticate-Logon}
+          - {path: EventDetail/Authenticate/Data, data_name: EventID, field: EventID}
+          - {path: EventDetail/Authenticate/Data, data_name: Channel, field: Channel}
+          - {path: EventSource/User/Id, field: "EventData/EventData/Data[@Name='TargetUserName']"}
+          - {path: EventSource/Client/IPAddress, field: "EventData/EventData/Data[@Name='IpAddress']"}
+          - {path: EventSource/Client/Port, field: "EventData/EventData/Data[@Name='IpPort']"}
+          - {path: EventSource/Client/Name, field: "EventData/EventData/Data[@Name='WorkstationName']"}
+          - {path: EventDetail/Authenticate/Action, value: Logon}
+          - {path: EventDetail/Authenticate/LogonType, field: "EventData/EventData/Data[@Name='LogonType']", map: {"2": Interactive, "3": Network, "4": Batch, "5": Service, "7": Unlock, "8": NetworkCleartext, "9": NewCredentials, "10": RemoteInteractive, "11": CachedInteractive}, default: Other}
+          - {path: EventDetail/Authenticate/User/Id, field: "EventData/EventData/Data[@Name='TargetUserName']"}
+          - {path: EventDetail/Authenticate/User/Domain, field: "EventData/EventData/Data[@Name='TargetDomainName']"}
+          - {path: EventDetail/Authenticate/Outcome/Success, value: "true"}
+          # Every other EventData item: a Data named by its Name.
+          - {path: EventDetail/Authenticate/Data, data_name: SubjectUserSid, field: "EventData/EventData/Data[@Name='SubjectUserSid']"}
+          - {path: EventDetail/Authenticate/Data, data_name: SubjectUserName, field: "EventData/EventData/Data[@Name='SubjectUserName']"}
+          - {path: EventDetail/Authenticate/Data, data_name: SubjectDomainName, field: "EventData/EventData/Data[@Name='SubjectDomainName']"}
+          - {path: EventDetail/Authenticate/Data, data_name: SubjectLogonId, field: "EventData/EventData/Data[@Name='SubjectLogonId']"}
+          - {path: EventDetail/Authenticate/Data, data_name: TargetUserSid, field: "EventData/EventData/Data[@Name='TargetUserSid']"}
+          - {path: EventDetail/Authenticate/Data, data_name: TargetLogonId, field: "EventData/EventData/Data[@Name='TargetLogonId']"}
+          - {path: EventDetail/Authenticate/Data, data_name: LogonType, field: "EventData/EventData/Data[@Name='LogonType']"}
+          - {path: EventDetail/Authenticate/Data, data_name: LogonProcessName, field: "EventData/EventData/Data[@Name='LogonProcessName']"}
+          - {path: EventDetail/Authenticate/Data, data_name: AuthenticationPackageName, field: "EventData/EventData/Data[@Name='AuthenticationPackageName']"}
+      - name: logon_failed
+        when: [{field: EventID, equals: '4625'}]
+        fields:
+          - {path: EventDetail/TypeId, value: Authenticate-FailedLogon}
+          - {path: EventDetail/Authenticate/Data, data_name: EventID, field: EventID}
+          - {path: EventDetail/Authenticate/Data, data_name: Channel, field: Channel}
+          - {path: EventSource/User/Id, field: "EventData/EventData/Data[@Name='TargetUserName']"}
+          - {path: EventSource/Client/IPAddress, field: "EventData/EventData/Data[@Name='IpAddress']"}
+          - {path: EventSource/Client/Port, field: "EventData/EventData/Data[@Name='IpPort']"}
+          - {path: EventSource/Client/Name, field: "EventData/EventData/Data[@Name='WorkstationName']"}
+          - {path: EventDetail/Authenticate/Action, value: Logon}
+          - {path: EventDetail/Authenticate/LogonType, field: "EventData/EventData/Data[@Name='LogonType']", map: {"2": Interactive, "3": Network, "4": Batch, "5": Service, "7": Unlock, "8": NetworkCleartext, "9": NewCredentials, "10": RemoteInteractive, "11": CachedInteractive}, default: Other}
+          - {path: EventDetail/Authenticate/User/Id, field: "EventData/EventData/Data[@Name='TargetUserName']"}
+          - {path: EventDetail/Authenticate/User/Domain, field: "EventData/EventData/Data[@Name='TargetDomainName']"}
+          - {path: EventDetail/Authenticate/Outcome/Success, value: "false"}
+          # Every other EventData item: a Data named by its Name.
+          - {path: EventDetail/Authenticate/Data, data_name: SubjectUserSid, field: "EventData/EventData/Data[@Name='SubjectUserSid']"}
+          - {path: EventDetail/Authenticate/Data, data_name: SubjectUserName, field: "EventData/EventData/Data[@Name='SubjectUserName']"}
+          - {path: EventDetail/Authenticate/Data, data_name: SubjectDomainName, field: "EventData/EventData/Data[@Name='SubjectDomainName']"}
+          - {path: EventDetail/Authenticate/Data, data_name: SubjectLogonId, field: "EventData/EventData/Data[@Name='SubjectLogonId']"}
+          - {path: EventDetail/Authenticate/Data, data_name: TargetUserSid, field: "EventData/EventData/Data[@Name='TargetUserSid']"}
+          - {path: EventDetail/Authenticate/Data, data_name: Status, field: "EventData/EventData/Data[@Name='Status']"}
+          - {path: EventDetail/Authenticate/Data, data_name: FailureReason, field: "EventData/EventData/Data[@Name='FailureReason']"}
+          - {path: EventDetail/Authenticate/Data, data_name: SubStatus, field: "EventData/EventData/Data[@Name='SubStatus']"}
+          - {path: EventDetail/Authenticate/Data, data_name: LogonType, field: "EventData/EventData/Data[@Name='LogonType']"}
+          - {path: EventDetail/Authenticate/Data, data_name: LogonProcessName, field: "EventData/EventData/Data[@Name='LogonProcessName']"}
+          - {path: EventDetail/Authenticate/Data, data_name: AuthenticationPackageName, field: "EventData/EventData/Data[@Name='AuthenticationPackageName']"}
+      - name: logoff
+        when: [{field: EventID, equals: '4634'}]
+        fields:
+          - {path: EventDetail/TypeId, value: Authenticate-Logoff}
+          - {path: EventDetail/Authenticate/Data, data_name: EventID, field: EventID}
+          - {path: EventDetail/Authenticate/Data, data_name: Channel, field: Channel}
+          - {path: EventSource/User/Id, field: "EventData/EventData/Data[@Name='TargetUserName']"}
+          - {path: EventDetail/Authenticate/Action, value: Logoff}
+          - {path: EventDetail/Authenticate/LogonType, field: "EventData/EventData/Data[@Name='LogonType']", map: {"2": Interactive, "3": Network, "4": Batch, "5": Service, "7": Unlock, "8": NetworkCleartext, "9": NewCredentials, "10": RemoteInteractive, "11": CachedInteractive}, default: Other}
+          - {path: EventDetail/Authenticate/User/Id, field: "EventData/EventData/Data[@Name='TargetUserName']"}
+          - {path: EventDetail/Authenticate/User/Domain, field: "EventData/EventData/Data[@Name='TargetDomainName']"}
+          # Every other EventData item: a Data named by its Name.
+          - {path: EventDetail/Authenticate/Data, data_name: TargetUserSid, field: "EventData/EventData/Data[@Name='TargetUserSid']"}
+          - {path: EventDetail/Authenticate/Data, data_name: TargetLogonId, field: "EventData/EventData/Data[@Name='TargetLogonId']"}
+          - {path: EventDetail/Authenticate/Data, data_name: LogonType, field: "EventData/EventData/Data[@Name='LogonType']"}
+      - name: object_access
+        when: [{field: EventID, equals: '4663'}]
+        fields:
+          - {path: EventDetail/TypeId, value: View-File}
+          - {path: EventDetail/View/Data, data_name: EventID, field: EventID}
+          - {path: EventDetail/View/Data, data_name: Channel, field: Channel}
+          - {path: EventSource/User/Id, field: "EventData/EventData/Data[@Name='SubjectUserName']"}
+          - {path: EventDetail/View/File/Path, field: "EventData/EventData/Data[@Name='ObjectName']"}
+          # Every other EventData item: a Data named by its Name.
+          - {path: EventDetail/View/Data, data_name: SubjectUserSid, field: "EventData/EventData/Data[@Name='SubjectUserSid']"}
+          - {path: EventDetail/View/Data, data_name: SubjectDomainName, field: "EventData/EventData/Data[@Name='SubjectDomainName']"}
+          - {path: EventDetail/View/Data, data_name: SubjectLogonId, field: "EventData/EventData/Data[@Name='SubjectLogonId']"}
+          - {path: EventDetail/View/Data, data_name: ObjectServer, field: "EventData/EventData/Data[@Name='ObjectServer']"}
+          - {path: EventDetail/View/Data, data_name: ObjectType, field: "EventData/EventData/Data[@Name='ObjectType']"}
+          - {path: EventDetail/View/Data, data_name: HandleId, field: "EventData/EventData/Data[@Name='HandleId']"}
+          - {path: EventDetail/View/Data, data_name: AccessList, field: "EventData/EventData/Data[@Name='AccessList']"}
+          - {path: EventDetail/View/Data, data_name: AccessMask, field: "EventData/EventData/Data[@Name='AccessMask']"}
+          - {path: EventDetail/View/Data, data_name: ProcessId, field: "EventData/EventData/Data[@Name='ProcessId']"}
+          - {path: EventDetail/View/Data, data_name: ProcessName, field: "EventData/EventData/Data[@Name='ProcessName']"}
+          - {path: EventDetail/View/Data, data_name: ResourceAttributes, field: "EventData/EventData/Data[@Name='ResourceAttributes']"}
+      - name: permissions_changed
+        when: [{field: EventID, equals: '4670'}]
+        fields:
+          - {path: EventDetail/TypeId, value: Update-FilePermissions}
+          - {path: EventDetail/Update/Data, data_name: EventID, field: EventID}
+          - {path: EventDetail/Update/Data, data_name: Channel, field: Channel}
+          - {path: EventSource/User/Id, field: "EventData/EventData/Data[@Name='SubjectUserName']"}
+          - {path: EventDetail/Update/Before/File/Path, field: "EventData/EventData/Data[@Name='ObjectName']"}
+          - {path: EventDetail/Update/Before/File/Data, data_name: OldSd, field: "EventData/EventData/Data[@Name='OldSd']"}
+          - {path: EventDetail/Update/After/File/Path, field: "EventData/EventData/Data[@Name='ObjectName']"}
+          - {path: EventDetail/Update/After/File/Data, data_name: NewSd, field: "EventData/EventData/Data[@Name='NewSd']"}
+          # Every other EventData item: a Data named by its Name.
+          - {path: EventDetail/Update/Data, data_name: SubjectUserSid, field: "EventData/EventData/Data[@Name='SubjectUserSid']"}
+          - {path: EventDetail/Update/Data, data_name: SubjectDomainName, field: "EventData/EventData/Data[@Name='SubjectDomainName']"}
+          - {path: EventDetail/Update/Data, data_name: SubjectLogonId, field: "EventData/EventData/Data[@Name='SubjectLogonId']"}
+          - {path: EventDetail/Update/Data, data_name: ObjectServer, field: "EventData/EventData/Data[@Name='ObjectServer']"}
+          - {path: EventDetail/Update/Data, data_name: ObjectType, field: "EventData/EventData/Data[@Name='ObjectType']"}
+          - {path: EventDetail/Update/Data, data_name: HandleId, field: "EventData/EventData/Data[@Name='HandleId']"}
+          - {path: EventDetail/Update/Data, data_name: ProcessId, field: "EventData/EventData/Data[@Name='ProcessId']"}
+          - {path: EventDetail/Update/Data, data_name: ProcessName, field: "EventData/EventData/Data[@Name='ProcessName']"}
+      - name: process_created
+        when: [{field: EventID, equals: '4688'}]
+        fields:
+          - {path: EventDetail/TypeId, value: Process-Create}
+          - {path: EventDetail/Process/Data, data_name: EventID, field: EventID}
+          - {path: EventDetail/Process/Data, data_name: Channel, field: Channel}
+          - {path: EventSource/User/Id, field: "EventData/EventData/Data[@Name='SubjectUserName']"}
+          - {path: EventDetail/Process/Action, value: Execute}
+          - {path: EventDetail/Process/Type, value: Application}
+          - {path: EventDetail/Process/Command, field: "EventData/EventData/Data[@Name='NewProcessName']"}
+          - {path: EventDetail/Process/Arguments, field: "EventData/EventData/Data[@Name='CommandLine']"}
+          - {path: EventDetail/Process/ProcessId, field: "EventData/EventData/Data[@Name='NewProcessId']"}
+          # Every other EventData item: a Data named by its Name.
+          - {path: EventDetail/Process/Data, data_name: SubjectUserSid, field: "EventData/EventData/Data[@Name='SubjectUserSid']"}
+          - {path: EventDetail/Process/Data, data_name: SubjectDomainName, field: "EventData/EventData/Data[@Name='SubjectDomainName']"}
+          - {path: EventDetail/Process/Data, data_name: SubjectLogonId, field: "EventData/EventData/Data[@Name='SubjectLogonId']"}
+          - {path: EventDetail/Process/Data, data_name: TokenElevationType, field: "EventData/EventData/Data[@Name='TokenElevationType']"}
+          - {path: EventDetail/Process/Data, data_name: ProcessId, field: "EventData/EventData/Data[@Name='ProcessId']"}
+          - {path: EventDetail/Process/Data, data_name: ParentProcessName, field: "EventData/EventData/Data[@Name='ParentProcessName']"}
+          - {path: EventDetail/Process/Data, data_name: MandatoryLabel, field: "EventData/EventData/Data[@Name='MandatoryLabel']"}
+      - name: account_created
+        when: [{field: EventID, equals: '4720'}]
+        fields:
+          - {path: EventDetail/TypeId, value: Create-UserAccount}
+          - {path: EventDetail/Create/Data, data_name: EventID, field: EventID}
+          - {path: EventDetail/Create/Data, data_name: Channel, field: Channel}
+          - {path: EventSource/User/Id, field: "EventData/EventData/Data[@Name='SubjectUserName']"}
+          - {path: EventDetail/Create/User/Id, field: "EventData/EventData/Data[@Name='TargetUserName']"}
+          - {path: EventDetail/Create/User/Domain, field: "EventData/EventData/Data[@Name='TargetDomainName']"}
+          - {path: EventDetail/Create/User/Name, field: "EventData/EventData/Data[@Name='DisplayName']"}
+          - {path: EventDetail/Create/User/EmailAddress, field: "EventData/EventData/Data[@Name='UserPrincipalName']"}
+          # Every other EventData item: a Data named by its Name.
+          - {path: EventDetail/Create/Data, data_name: TargetSid, field: "EventData/EventData/Data[@Name='TargetSid']"}
+          - {path: EventDetail/Create/Data, data_name: SubjectUserSid, field: "EventData/EventData/Data[@Name='SubjectUserSid']"}
+          - {path: EventDetail/Create/Data, data_name: SubjectDomainName, field: "EventData/EventData/Data[@Name='SubjectDomainName']"}
+          - {path: EventDetail/Create/Data, data_name: SubjectLogonId, field: "EventData/EventData/Data[@Name='SubjectLogonId']"}
+          - {path: EventDetail/Create/Data, data_name: PrivilegeList, field: "EventData/EventData/Data[@Name='PrivilegeList']"}
+          - {path: EventDetail/Create/Data, data_name: SamAccountName, field: "EventData/EventData/Data[@Name='SamAccountName']"}
+          - {path: EventDetail/Create/Data, data_name: HomeDirectory, field: "EventData/EventData/Data[@Name='HomeDirectory']"}
+          - {path: EventDetail/Create/Data, data_name: UserAccountControl, field: "EventData/EventData/Data[@Name='UserAccountControl']"}
+      - name: connection_permitted
+        when: [{field: EventID, equals: '5156'}]
+        fields:
+          - {path: EventDetail/TypeId, value: Permit-Connection}
+          - {path: EventDetail/Network/Permit/Data, data_name: EventID, field: EventID}
+          - {path: EventDetail/Network/Permit/Data, data_name: Channel, field: Channel}
+          - {path: EventDetail/Network/Permit/Source/Device/IPAddress, field: "EventData/EventData/Data[@Name='SourceAddress']"}
+          - {path: EventDetail/Network/Permit/Source/Port, field: "EventData/EventData/Data[@Name='SourcePort']"}
+          - {path: EventDetail/Network/Permit/Destination/Device/IPAddress, field: "EventData/EventData/Data[@Name='DestAddress']"}
+          - {path: EventDetail/Network/Permit/Destination/Port, field: "EventData/EventData/Data[@Name='DestPort']"}
+          - {path: EventDetail/Network/Permit/Destination/TransportProtocol, field: "EventData/EventData/Data[@Name='Protocol']", map: {"6": TCP, "17": UDP}}
+          # Every other EventData item: a Data named by its Name.
+          - {path: EventDetail/Network/Permit/Data, data_name: ProcessID, field: "EventData/EventData/Data[@Name='ProcessID']"}
+          - {path: EventDetail/Network/Permit/Data, data_name: Application, field: "EventData/EventData/Data[@Name='Application']"}
+          - {path: EventDetail/Network/Permit/Data, data_name: Direction, field: "EventData/EventData/Data[@Name='Direction']"}
+          - {path: EventDetail/Network/Permit/Data, data_name: Protocol, field: "EventData/EventData/Data[@Name='Protocol']"}
+          - {path: EventDetail/Network/Permit/Data, data_name: FilterRTID, field: "EventData/EventData/Data[@Name='FilterRTID']"}
+          - {path: EventDetail/Network/Permit/Data, data_name: LayerName, field: "EventData/EventData/Data[@Name='LayerName']"}
+          - {path: EventDetail/Network/Permit/Data, data_name: LayerRTID, field: "EventData/EventData/Data[@Name='LayerRTID']"}
+          - {path: EventDetail/Network/Permit/Data, data_name: RemoteUserID, field: "EventData/EventData/Data[@Name='RemoteUserID']"}
+          - {path: EventDetail/Network/Permit/Data, data_name: RemoteMachineID, field: "EventData/EventData/Data[@Name='RemoteMachineID']"}

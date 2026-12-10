@@ -38,6 +38,7 @@ import stroom.importexport.shared.ImportState;
 import stroom.security.api.SecurityContext;
 import stroom.security.shared.DocumentPermission;
 import stroom.util.http.HttpClientConfiguration;
+import stroom.util.http.HttpClientUtil;
 import stroom.util.io.PathCreator;
 import stroom.util.jersey.HttpClientProviderCache;
 import stroom.util.logging.LambdaLogger;
@@ -919,7 +920,8 @@ public class GitRepoStorageServiceImpl implements GitRepoStorageService {
         transportCommand.setTransportConfigCallback(new GitRepoTransportConfigCallback(
                 sshCallback,
                 httpClientProviderCache,
-                resolveHttpClientConfiguration(gitRepoDoc)));
+                resolveHttpClientConfiguration(gitRepoDoc),
+                HttpClientUtil.headers(gitRepoDoc.getHttpClientConfiguration())));
     }
 
     /**

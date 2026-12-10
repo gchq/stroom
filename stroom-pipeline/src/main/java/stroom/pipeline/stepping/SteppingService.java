@@ -24,7 +24,10 @@ import stroom.pipeline.factory.PipelineFactory.MidPipelineScope;
 import stroom.pipeline.shared.data.PipelineData;
 import stroom.pipeline.shared.stepping.PipelineStepRequest;
 import stroom.pipeline.shared.stepping.StepLocation;
+import stroom.pipeline.shared.stepping.StepType;
 import stroom.pipeline.shared.stepping.SteppingResult;
+import stroom.pipeline.stepping.capture.BackboneRanges;
+import stroom.pipeline.stepping.capture.CapturePartRange;
 import stroom.pipeline.stepping.capture.ReprocessDriver;
 import stroom.pipeline.stepping.capture.StreamCaptureDriver;
 import stroom.pipeline.stepping.capture.StreamSweep;
@@ -69,6 +72,7 @@ import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -326,11 +330,32 @@ public class SteppingService {
                                    final long metaId,
                                    final ElementFingerprints fingerprints,
                                    final Set<String> stopAfter) {
+        return launchSweep(sessionId, request, metaId, fingerprints, stopAfter, CapturePartRange.WHOLE_STREAM);
+    }
+
+    /// As [#launchSweep(String, PipelineStepRequest, long, ElementFingerprints, Set)], capturing only the
+    /// given parts of the stream - which only a backbone (non-empty `stopAfter`) may do; see
+    /// [StreamCaptureDriver#capture(TaskContext, PipelineStepRequest, long, StreamSweep, ElementFingerprints,
+    /// Set, CapturePartRange)].
+    ///
+    /// @param sessionId    The session owning the store.
+    /// @param request      The step request the capture serves.
+    /// @param metaId       The stream to capture.
+    /// @param fingerprints The fingerprints that key the captured IO.
+    /// @param stopAfter    The elements to truncate the pipeline after.
+    /// @param captureParts The parts to capture.
+    /// @return The sweep being filled.
+    public StreamSweep launchSweep(final String sessionId,
+                                   final PipelineStepRequest request,
+                                   final long metaId,
+                                   final ElementFingerprints fingerprints,
+                                   final Set<String> stopAfter,
+                                   final CapturePartRange captureParts) {
         final StepDataStore store = stepDataStoreManager.getOrCreateStore(sessionId, metaId);
         final StreamSweep sweep = new StreamSweep(metaId, store, fingerprints);
         runProducer("Stepping capture", metaId, sweep, taskContext ->
                 streamCaptureDriverProvider.get().capture(
-                        taskContext, request, metaId, sweep, fingerprints, stopAfter));
+                        taskContext, request, metaId, sweep, fingerprints, stopAfter, captureParts));
         return sweep;
     }
 
@@ -390,23 +415,48 @@ public class SteppingService {
                                   final ElementFingerprints fingerprints,
                                   final List<StreamSweep> priorSweeps,
                                   final List<StreamSweep> running) {
-        // True only if a prior sweep of this stream ran to the end WITHOUT error. Under the skeleton
-        // default that is normally a completed BACKBONE (boundary IO only) - what makes a reprocess from it
-        // safe is the planner's per-element completeness check (StagePlanner.covers), not whole-pipeline
-        // capture. An errored sweep also "ends" (markError stops readers waiting) but its store is
-        // truncated, so it must NOT count - reprocessing from it would silently serve a short stream.
-        final boolean priorCompleteCapture = priorSweeps.stream().anyMatch(StreamSweep::isSuccessfullyCaptured);
-        // A capture of this stream that is still running. Its records are arriving as we speak, so a step
-        // whose demand it has not reached yet can wait on it instead of launching a second capture.
-        final StreamSweep liveProducer = priorSweeps.stream()
-                .filter(prior -> !prior.hasEnded())
-                .findFirst()
-                .orElse(null);
-
         final StepDataStore store = stepDataStoreManager.getOrCreateStore(sessionId, metaId);
         final Set<String> capturedElementIds = store.getCapturedElementIds();
         final PipelineData pipelineData = pipelineDataHolderFactory
                 .create(request.getPipelineDoc()).getMergedPipelineData();
+        final Set<String> boundary = steppableElements.boundaryIn(pipelineData);
+        final String backboneKey = backboneKeyFor(boundary, fingerprints);
+        // This stream's backbone under the current boundary code, as the part ranges captured so far.
+        final BackboneRanges backbone = BackboneRanges.of(priorSweeps, backboneKey);
+
+        // True only if a prior capture holds the WHOLE stream without error. Under the skeleton default
+        // that is normally a completed BACKBONE (boundary IO only) - what makes a reprocess from it safe is
+        // the planner's per-element completeness check (StagePlanner.covers), not whole-pipeline capture. An
+        // errored sweep also "ends" (markError stops readers waiting) but its store is truncated, so it must
+        // NOT count - reprocessing from it would silently serve a short stream. Nor does a backbone range
+        // that succeeded: it holds its own parts, not the stream's, and only a family of ranges from part 0
+        // that all succeeded is the whole stream.
+        final boolean priorCompleteCapture = priorSweeps.stream()
+                                                     .anyMatch(prior -> prior.getCaptureParts() == null
+                                                                        && prior.isSuccessfullyCaptured())
+                                             || BackboneRanges.anyWhole(priorSweeps);
+
+        // A backbone that started at a later part has not captured the parts before it. A step that needs
+        // one of them - one aimed below the lowest range, FIRST, BACKWARD off the first record of a part -
+        // gets it captured before anything is planned, because the store, missing those parts, would plan it
+        // against the wrong record.
+        if (!priorCompleteCapture && !backbone.isEmpty()) {
+            final StreamSweep lowerParts = lowerPartsFor(sessionId, request, metaId, fingerprints, boundary,
+                    backboneKey, backbone, store);
+            if (lowerParts != null) {
+                return lowerParts;
+            }
+        }
+
+        // A capture of this stream that is still running. Its records are arriving as we speak, so a step
+        // whose demand it has not reached yet can wait on it instead of launching a second capture. Of a
+        // backbone's ranges, the one holding the step's part is the one worth waiting on.
+        final StreamSweep liveProducer = backbone.runningPreferring(targetPartFor(request, metaId))
+                .or(() -> priorSweeps.stream()
+                        .filter(prior -> !prior.hasEnded())
+                        .findFirst())
+                .orElse(null);
+
         if (!capturedElementIds.isEmpty()) {
             // The steppable set comes from the PIPELINE, not from what has been captured: a capture that
             // stopped at the record boundary has captured nothing below it, and a set read from the store
@@ -460,7 +510,7 @@ public class SteppingService {
                     // because the per-record post-edit refresh is the inner loop this design exists to keep
                     // fast.
                     if (range != null && span == null
-                        && shouldMaterialiseEagerly(store, fingerprints, priorSweeps)) {
+                        && shouldMaterialiseEagerly(store, fingerprints, backbone)) {
                         LOGGER.debug(() -> "producerFor() - small stream, materialising the whole extent");
                         range = null;
                     }
@@ -494,7 +544,8 @@ public class SteppingService {
                     }
                     reprocessLaunches.incrementAndGet();
                     final StreamSweep sweep = launchReprocess(request, metaId, decision.startElementId(),
-                            decision.upstreamElementId(), store, fingerprints, range);
+                            decision.upstreamElementId(), store, fingerprints, range,
+                            range == null || backbone.lowerPartsHeld(range.partIndex()));
                     sweep.setDemand(range);
                     return applyStreamMetadata(sweep, priorSweeps);
                 }
@@ -515,10 +566,10 @@ public class SteppingService {
         // the path for pipelines with no boundary (reader/text, no parser) and the fallback when a
         // completed backbone still could not satisfy the planner.
         if (steppingConfigProvider.get().isSkeletonSweep()) {
-            final StreamSweep backbone = backboneFor(sessionId, request, metaId, fingerprints,
-                    pipelineData, priorSweeps);
-            if (backbone != null) {
-                return backbone;
+            final StreamSweep backboneSweep = backboneFor(sessionId, request, metaId, fingerprints, boundary,
+                    backboneKey, backbone);
+            if (backboneSweep != null) {
+                return backboneSweep;
             }
         }
         fullSweepLaunches.incrementAndGet();
@@ -538,13 +589,11 @@ public class SteppingService {
      */
     private boolean shouldMaterialiseEagerly(final StepDataStore store,
                                              final ElementFingerprints fingerprints,
-                                             final List<StreamSweep> priorSweeps) {
-        final boolean unEditedBackboneComplete = priorSweeps.stream()
-                .anyMatch(prior -> prior.getCacheKey() != null
-                                   && prior.isSuccessfullyCaptured()
-                                   && prior.getFingerprints() != null
-                                   && prior.getFingerprints().getSignature()
-                                           .equals(fingerprints.getSignature()));
+                                             final BackboneRanges backbone) {
+        // The whole backbone, not merely a range of it: the extent is the stream's only once every part from
+        // part 0 is captured, and promotion materialises that extent as the stream.
+        final boolean unEditedBackboneComplete = backbone.isWhole()
+                                                 && backbone.allCapturedUnder(fingerprints.getSignature());
         if (!unEditedBackboneComplete) {
             return false;
         }
@@ -562,47 +611,291 @@ public class SteppingService {
      * running. Without this, every record served from a materialisation reports its part unsegmented.
      */
     private StreamSweep applyStreamMetadata(final StreamSweep sweep, final List<StreamSweep> priorSweeps) {
+        // From every capture, complete ones first: a backbone's ranges each know only their own parts, and
+        // startup indicators are taken first-come, so a complete capture's win.
         priorSweeps.stream()
-                .max(Comparator.comparing(StreamSweep::isSuccessfullyCaptured))
-                .ifPresent(sweep::copyStreamMetadataFrom);
+                .sorted(Comparator.comparing(StreamSweep::isSuccessfullyCaptured).reversed())
+                .forEach(sweep::copyStreamMetadataFrom);
         return sweep;
     }
 
     /**
      * The backbone answer for a stream that needs capturing, or null to fall back to a full sweep.
      * <p>
-     * One backbone per {@code (stream, boundary fingerprints)}: if one is already running, wait on it (the
-     * launcher was consulted because the step could not be planned yet, and the records it is waiting for
-     * are on their way); if none exists, launch one - truncated at the boundary via {@code stopAfter} - and
-     * mark it with its own cache key so no step lookup can ever be served from it directly. A backbone that
-     * has already FINISHED and still left the planner unable to plan is not waited on - waiting on a
-     * completed producer would spin, and whatever the plan's problem was (an errored backbone, most likely),
-     * the full sweep is the answer that is always correct.
+     * A backbone is a family of part ranges per {@code (stream, boundary fingerprints)} ({@link BackboneRanges}).
+     * With none yet, launch one at the part the step is about - truncated at the boundary via
+     * {@code stopAfter}, running to the end of the stream - so a step deep in a large stream costs the parts
+     * from there on, not every part before it. With some: wait on the range holding the step's part if it is
+     * still capturing (the step's records are on their way), or fall back if it ended in error; else, if
+     * parts before the lowest range are uncaptured, capture them - the step could not be planned against what
+     * is held, and the answers left (LAST, off the end of the stream, a filtered scan) are all about the whole
+     * stream, which only a family from part 0 holds; else wait on any range still running. A family that has
+     * FINISHED and still left the planner unable to plan is not waited on - waiting on completed producers
+     * would spin, and whatever the plan's problem was (an errored range, most likely), the full sweep is the
+     * answer that is always correct.
      */
     private StreamSweep backboneFor(final String sessionId,
                                     final PipelineStepRequest request,
                                     final long metaId,
                                     final ElementFingerprints fingerprints,
-                                    final PipelineData pipelineData,
-                                    final List<StreamSweep> priorSweeps) {
-        final Set<String> boundary = steppableElements.boundaryIn(pipelineData);
-        final String cacheKey = backboneKeyFor(boundary, fingerprints);
-        if (cacheKey == null) {
+                                    final Set<String> boundary,
+                                    final String backboneKey,
+                                    final BackboneRanges backbone) {
+        if (backboneKey == null) {
             return null;
         }
-        final StreamSweep existing = priorSweeps.stream()
-                .filter(prior -> cacheKey.equals(prior.getCacheKey()))
-                .findFirst()
-                .orElse(null);
-        if (existing != null) {
-            return existing.hasEnded() ? null : StreamSweep.waitingOn(existing);
+        if (backbone.isEmpty()) {
+            final StepLocation ref = refIn(request, metaId);
+            final long firstPart = ref != null && isNavigationFrom(request.getStepType())
+                    ? ref.getPartIndex()
+                    : 0;
+            return launchBackbone(sessionId, request, metaId, fingerprints, boundary, backboneKey,
+                    CapturePartRange.fromPart(firstPart));
         }
+        final long targetPart = targetPartFor(request, metaId);
+        final StreamSweep holdingTarget = backbone.holding(targetPart).orElse(null);
+        if (holdingTarget != null) {
+            if (!holdingTarget.hasEnded()) {
+                return StreamSweep.waitingOn(holdingTarget);
+            }
+            if (!holdingTarget.isSuccessfullyCaptured()) {
+                // The step's own part was cut short (the byte cap, most likely): no further range can fill
+                // it, so fall back to the full sweep as an errored backbone always has.
+                return null;
+            }
+        }
+        if (backbone.lowestFirstPart() > 0) {
+            return launchBackbone(sessionId, request, metaId, fingerprints, boundary, backboneKey,
+                    backbone.rangeFrom(0));
+        }
+        return backbone.runningPreferring(targetPart)
+                .map(StreamSweep::waitingOn)
+                .orElse(null);
+    }
+
+    /**
+     * Capture, or wait for, a part before the backbone's lowest range when the step is about one - or null if
+     * the step can be planned against what the backbone already holds.
+     * <p>
+     * The store answers navigation from the parts it holds, so with the early parts missing it answers some
+     * steps wrongly rather than not at all: FIRST names the first record of the lowest captured part, and
+     * BACKWARD off a part's first record finds no part before it. Those cases are settled here, before any
+     * planning: a step aimed below the lowest range captures from its part up to that range; FIRST (and a
+     * FORWARD with no usable reference, which starts at the first record) captures from part 0 and waits for
+     * its first record; BACKWARD off a part's first record captures only the part before it - one part per
+     * crossing, not every part back to the start - and waits for that part to finish, because a part still
+     * being captured has no last record yet; FORWARD off the last record captured so far of a part waits for
+     * that part's range to move on, because a higher range may already hold later parts that the store would
+     * otherwise step straight onto.
+     * <p>
+     * A range that errored before reaching the part a step needs leaves a hole that nothing in the family
+     * will fill, so such a step falls back to the full sweep - always correct, and it reports the error
+     * (usually the byte cap) honestly if it hits it too.
+     */
+    private StreamSweep lowerPartsFor(final String sessionId,
+                                      final PipelineStepRequest request,
+                                      final long metaId,
+                                      final ElementFingerprints fingerprints,
+                                      final Set<String> boundary,
+                                      final String backboneKey,
+                                      final BackboneRanges backbone,
+                                      final StepDataStore store) {
+        final StepType stepType = request.getStepType();
+        final StepLocation ref = refIn(request, metaId);
+        final long lowest = backbone.lowestFirstPart();
+        if (ref != null && isNavigationFrom(stepType)) {
+            final long part = ref.getPartIndex();
+            if (part < lowest) {
+                return launchBackbone(sessionId, request, metaId, fingerprints, boundary, backboneKey,
+                        backbone.rangeFrom(part));
+            }
+            if (demandPlanner.isAnyFilterApplied(request)) {
+                // A filtered step needs the whole stream, which backboneFor sees to.
+                return null;
+            }
+            if (stepType == StepType.BACKWARD) {
+                return partBeforeFor(sessionId, request, metaId, fingerprints, boundary, backboneKey, backbone,
+                        store, ref);
+            }
+            if (stepType == StepType.FORWARD) {
+                return partAfterFor(sessionId, request, metaId, fingerprints, backbone, store, ref);
+            }
+            return null;
+        }
+        if (stepType == StepType.FIRST || stepType == StepType.FORWARD) {
+            if (lowest > 0) {
+                return launchBackbone(sessionId, request, metaId, fingerprints, boundary, backboneKey,
+                        backbone.rangeFrom(0));
+            }
+            // The range from part 0 is under way. Until it has captured a record, the first record the store
+            // holds may belong to a later range.
+            final StreamSweep fromStart = backbone.holding(0).orElse(null);
+            if (fromStart == null || fromStart.getLastCapturedLocation() != null) {
+                return null;
+            }
+            return fromStart.hasEnded()
+                    ? fullSweepFallback(sessionId, request, metaId, fingerprints)
+                    : StreamSweep.waitingOn(fromStart);
+        }
+        return null;
+    }
+
+    /**
+     * For BACKWARD from the first record of a part: capture, or wait for, the nearest earlier part that has
+     * records. Parts with no records are passed over once their range has finished, as navigation would pass
+     * over them; reaching part 0 leaves the step to the planner, which crosses into the previous stream only
+     * once the whole stream is held.
+     */
+    private StreamSweep partBeforeFor(final String sessionId,
+                                      final PipelineStepRequest request,
+                                      final long metaId,
+                                      final ElementFingerprints fingerprints,
+                                      final Set<String> boundary,
+                                      final String backboneKey,
+                                      final BackboneRanges backbone,
+                                      final StepDataStore store,
+                                      final StepLocation ref) {
+        final long part = ref.getPartIndex();
+        final long firstRecord = store.getFirstRecordIndex(part);
+        if (firstRecord < 0 || ref.getRecordIndex() > firstRecord) {
+            // Not at the part's first record (or the part has no records yet): the step stays in this part.
+            return null;
+        }
+        for (long earlier = part - 1; earlier >= 0; earlier--) {
+            final StreamSweep range = backbone.holding(earlier).orElse(null);
+            if (range == null) {
+                // Ranges tile upwards from the lowest, so this is the part just below it.
+                return launchBackbone(sessionId, request, metaId, fingerprints, boundary, backboneKey,
+                        backbone.rangeFrom(earlier));
+            }
+            // A range that also holds the reference part has passed this one already - it captures in order.
+            final boolean passed = range.getCaptureParts().holds(part) || hasPassed(range, earlier);
+            if (!passed) {
+                return range.hasEnded()
+                        ? fullSweepFallback(sessionId, request, metaId, fingerprints)
+                        : StreamSweep.waitingOn(range);
+            }
+            if (store.getFirstRecordIndex(earlier) >= 0) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * For FORWARD from the last record captured so far of a part: wait until the step's next record is
+     * known. The part's own range may still be capturing it, and the parts after it may belong to a range that
+     * has not reached them - either way the store's next part with records could be a later range's, and
+     * stepping onto it would skip records still to come. Parts with no records are passed over once their
+     * range has moved past them, as navigation would pass over them.
+     */
+    private StreamSweep partAfterFor(final String sessionId,
+                                     final PipelineStepRequest request,
+                                     final long metaId,
+                                     final ElementFingerprints fingerprints,
+                                     final BackboneRanges backbone,
+                                     final StepDataStore store,
+                                     final StepLocation ref) {
+        final long part = ref.getPartIndex();
+        final long lastRecord = store.getLastRecordIndex(part);
+        if (lastRecord < 0 || ref.getRecordIndex() < lastRecord) {
+            // Not at the end of what the part holds (or the part has no records yet): the step stays in it.
+            return null;
+        }
+        final List<Long> storedParts = store.getPartIndices();
+        final long highestStoredPart = storedParts.isEmpty()
+                ? -1
+                : storedParts.getLast();
+        long later = part;
+        while (true) {
+            if (later > part && store.getFirstRecordIndex(later) >= 0) {
+                // The next part with records, and its first record is captured: the planner can name it.
+                return null;
+            }
+            final StreamSweep range = backbone.holding(later).orElse(null);
+            if (range == null) {
+                return null;
+            }
+            if (!hasPassed(range, later)) {
+                return range.hasEnded()
+                        ? fullSweepFallback(sessionId, request, metaId, fingerprints)
+                        : StreamSweep.waitingOn(range);
+            }
+            final boolean beyondStoredParts = later >= highestStoredPart && range.isSuccessfullyCaptured();
+            if (beyondStoredParts && range.getCaptureParts().isToStreamEnd()) {
+                // Nothing after this part in the whole stream: the planner handles the end of the stream.
+                return null;
+            }
+            // A finished range with nothing stored past this part: go straight to the next range up.
+            later = beyondStoredParts
+                    ? range.getCaptureParts().lastPart() + 1
+                    : later + 1;
+        }
+    }
+
+    // True if a range has finished with a part: it captured its whole range, or it has captured a record of
+    // a later part (a range captures its parts in order).
+    private static boolean hasPassed(final StreamSweep range, final long partIndex) {
+        if (range.isSuccessfullyCaptured()) {
+            return true;
+        }
+        final StepLocation lastCaptured = range.getLastCapturedLocation();
+        return lastCaptured != null && lastCaptured.getPartIndex() > partIndex;
+    }
+
+    // The capture that is always correct, for when the backbone cannot answer a step: a whole-pipeline sweep
+    // from part 0.
+    private StreamSweep fullSweepFallback(final String sessionId,
+                                          final PipelineStepRequest request,
+                                          final long metaId,
+                                          final ElementFingerprints fingerprints) {
+        LOGGER.debug(() -> LogUtil.message("fullSweepFallback() - a backbone range of stream {} ended without "
+                                           + "capturing the part a step needs", metaId));
+        fullSweepLaunches.incrementAndGet();
+        return launchSweep(sessionId, request, metaId, fingerprints);
+    }
+
+    private StreamSweep launchBackbone(final String sessionId,
+                                       final PipelineStepRequest request,
+                                       final long metaId,
+                                       final ElementFingerprints fingerprints,
+                                       final Set<String> boundary,
+                                       final String backboneKey,
+                                       final CapturePartRange captureParts) {
         backboneLaunches.incrementAndGet();
-        LOGGER.debug(() -> "backboneFor() - launching skeleton capture of stream " + metaId
-                           + " truncated at " + boundary);
-        final StreamSweep backbone = launchSweep(sessionId, request, metaId, fingerprints, boundary);
-        backbone.setCacheKey(cacheKey);
-        return backbone;
+        LOGGER.debug(() -> LogUtil.message("launchBackbone() - skeleton capture of stream {}, parts {}, "
+                                           + "truncated at {}", metaId, captureParts, boundary));
+        final StreamSweep backboneSweep = launchSweep(sessionId, request, metaId, fingerprints, boundary,
+                captureParts);
+        backboneSweep.markBackbone(backboneKey, captureParts);
+        return backboneSweep;
+    }
+
+    // The reference location, if it is in this stream; a reference to another stream says nothing about
+    // where in this one a step is.
+    private static StepLocation refIn(final PipelineStepRequest request, final long metaId) {
+        final StepLocation ref = request.getStepLocation();
+        return ref != null && ref.getMetaId() == metaId
+                ? ref
+                : null;
+    }
+
+    // Step types that navigate from (or refresh) their reference location.
+    private static boolean isNavigationFrom(final StepType stepType) {
+        return stepType == StepType.REFRESH || stepType == StepType.FORWARD || stepType == StepType.BACKWARD;
+    }
+
+    // The part a step is about: its reference part, the first part for FIRST (and a FORWARD with no usable
+    // reference), and the end of the stream for LAST (and a BACKWARD with no usable reference).
+    private static long targetPartFor(final PipelineStepRequest request, final long metaId) {
+        final StepType stepType = request.getStepType();
+        final StepLocation ref = refIn(request, metaId);
+        if (ref != null && isNavigationFrom(stepType)) {
+            return ref.getPartIndex();
+        }
+        return stepType == StepType.LAST || stepType == StepType.BACKWARD
+                ? CapturePartRange.TO_STREAM_END
+                : 0;
     }
 
     /**
@@ -814,7 +1107,8 @@ public class SteppingService {
                                         final String upstreamElementId,
                                         final StepDataStore store,
                                         final ElementFingerprints fingerprints,
-                                        final RecordRange onDemandRange) {
+                                        final RecordRange onDemandRange,
+                                        final boolean lowerPartsHeld) {
         // The reprocess reads the feed's output from, and writes the reprocessed chunks to, the same store.
         LOGGER.debug(() -> "launchReprocess() - stream " + metaId + ", start " + startElementId
                            + ", range " + onDemandRange);
@@ -828,7 +1122,7 @@ public class SteppingService {
         runProducer("Stepping reprocess", metaId, sweep, taskContext ->
                 reprocessDriverProvider.get().reprocess(taskContext, request, metaId,
                         startElementId, upstreamElementId, store, sweep, fingerprints,
-                        MidPipelineScope.ELEMENT_AND_DESCENDANTS, onDemandRange));
+                        MidPipelineScope.ELEMENT_AND_DESCENDANTS, onDemandRange, lowerPartsHeld));
         return sweep;
     }
 
@@ -922,36 +1216,48 @@ public class SteppingService {
                     streamIds,
                     () -> createSession(streamIds));
 
-            // The fingerprints are what this step is served under. If an element was edited they have
-            // changed, so it is served under new keys while the untouched elements are still read from what
-            // was already captured.
-            final SessionStepResult sessionResult;
             try {
-                sessionResult = sessionStepResolver.resolve(
-                        session, request, fingerprints, NullSafe.getLong(request.getTimeout()));
-            } catch (final RuntimeException e) {
-                if (!session.isClosed()) {
-                    throw e;
+                // The fingerprints are what this step is served under. If an element was edited they have
+                // changed, so it is served under new keys while the untouched elements are still read from what
+                // was already captured.
+                final SessionStepResult sessionResult;
+                try {
+                    sessionResult = sessionStepResolver.resolve(
+                            session, request, fingerprints, NullSafe.getLong(request.getTimeout()));
+                } catch (final RuntimeException e) {
+                    if (!session.isClosed()) {
+                        throw e;
+                    }
+                    // The session was terminated (the user pressed Stop) while this step was waiting on it, so
+                    // the step failed on a closed session or its deleted store. That is the termination, not an
+                    // error: answer as an unfinished step, which a client that has stopped simply drops.
+                    LOGGER.debug(() -> LogUtil.message("step() - session {} closed during step: {}",
+                            session.getSessionId(), LogUtil.exceptionMessage(e)));
+                    return resultMapper.toResult(request, session, SessionStepResult.incomplete(null));
                 }
-                // The session was terminated (the user pressed Stop) while this step was waiting on it, so the
-                // step failed on a closed session or its deleted store. That is the termination, not an error:
-                // answer as an unfinished step, which a client that has stopped simply drops.
-                LOGGER.debug(() -> LogUtil.message("step() - session {} closed during step: {}",
-                        session.getSessionId(), LogUtil.exceptionMessage(e)));
-                return resultMapper.toResult(request, session, SessionStepResult.incomplete(null));
+
+                if (sessionResult.generalError() != null && session.isClosed()) {
+                    // As above: a capture that failed because the session was terminated reports the termination
+                    // (e.g. "... was terminated"), which is not an error to show the user.
+                    LOGGER.debug(() -> LogUtil.message("step() - session {} closed, dropping capture error: {}",
+                            session.getSessionId(), sessionResult.generalError()));
+                    return resultMapper.toResult(request, session, SessionStepResult.incomplete(null));
+                }
+
+                sessionRegistry.reapIdle();
+
+                return resultMapper.toResult(request, session, sessionResult);
+            } catch (final RuntimeException e) {
+                if (!Objects.equals(session.getSessionId(), request.getSessionUuid())) {
+                    // A session made for this step, whose id never reaches the client as the step failed:
+                    // nothing could use or end it, so it would hold its capture until it went idle.
+                    LOGGER.debug(() -> LogUtil.message(
+                            "Ending stepping session {} made for a step that failed",
+                            session.getSessionId()));
+                    sessionRegistry.terminate(userIdentity, session.getSessionId());
+                }
+                throw e;
             }
-
-            if (sessionResult.generalError() != null && session.isClosed()) {
-                // As above: a capture that failed because the session was terminated reports the termination
-                // (e.g. "... was terminated"), which is not an error to show the user.
-                LOGGER.debug(() -> LogUtil.message("step() - session {} closed, dropping capture error: {}",
-                        session.getSessionId(), sessionResult.generalError()));
-                return resultMapper.toResult(request, session, SessionStepResult.incomplete(null));
-            }
-
-            sessionRegistry.reapIdle();
-
-            return resultMapper.toResult(request, session, sessionResult);
         });
     }
 

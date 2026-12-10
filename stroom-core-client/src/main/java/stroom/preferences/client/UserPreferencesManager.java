@@ -27,6 +27,8 @@ import stroom.ui.config.shared.Theme;
 import stroom.ui.config.shared.ThemeCssUtil;
 import stroom.ui.config.shared.ThemeType;
 import stroom.ui.config.shared.UserPreferences;
+import stroom.ui.config.shared.UserPreferencesSection;
+import stroom.ui.config.shared.UserPreferencesSectionRequest;
 import stroom.widget.datepicker.client.ClientTimeZone;
 import stroom.widget.util.client.ClientStringUtil;
 
@@ -66,6 +68,19 @@ public class UserPreferencesManager {
                 .exec();
     }
 
+    /// Reads the default preferences, to show them in place of the user's own.
+    ///
+    /// @param consumer           Given the default preferences.
+    /// @param taskMonitorFactory Shows them being read.
+    public void fetchDefault(final Consumer<UserPreferences> consumer, final TaskMonitorFactory taskMonitorFactory) {
+        restFactory
+                .create(PREFERENCES_RESOURCE)
+                .method(UserPreferencesResource::fetchDefault)
+                .onSuccess(consumer)
+                .taskMonitorFactory(taskMonitorFactory)
+                .exec();
+    }
+
     public void update(final UserPreferences userPreferences,
                        final Consumer<Boolean> consumer,
                        final TaskMonitorFactory taskMonitorFactory) {
@@ -77,22 +92,56 @@ public class UserPreferencesManager {
                 .exec();
     }
 
-    public void setDefaultUserPreferences(final UserPreferences userPreferences,
-                                          final Consumer<UserPreferences> consumer,
-                                          final TaskMonitorFactory taskMonitorFactory) {
+    /// Makes the values of one section of the preferences given the default for everyone who has not chosen their
+    /// own, and clears the user's own values of it. Needs the Manage Properties permission.
+    ///
+    /// @param section            The section, e.g. [UserPreferencesSection#THEME].
+    /// @param userPreferences    The preferences to take the section's values from.
+    /// @param consumer           Given the user's preferences afterwards.
+    /// @param taskMonitorFactory Shows the change in progress.
+    public void setSectionAsDefault(final UserPreferencesSection section,
+                                    final UserPreferences userPreferences,
+                                    final Consumer<UserPreferences> consumer,
+                                    final TaskMonitorFactory taskMonitorFactory) {
+        final UserPreferencesSectionRequest request = new UserPreferencesSectionRequest(section, userPreferences);
         restFactory
                 .create(PREFERENCES_RESOURCE)
-                .method(res -> res.setDefaultUserPreferences(userPreferences))
+                .method(res -> res.setSectionAsDefault(request))
                 .onSuccess(consumer)
                 .taskMonitorFactory(taskMonitorFactory)
                 .exec();
     }
 
-    public void resetToDefaultUserPreferences(final Consumer<UserPreferences> consumer,
-                                              final TaskMonitorFactory taskMonitorFactory) {
+    /// Clears the user's own values of one section of the preferences, so that they follow the default.
+    ///
+    /// @param section            The section.
+    /// @param consumer           Given the user's preferences afterwards.
+    /// @param taskMonitorFactory Shows the change in progress.
+    public void resetSectionToDefault(final UserPreferencesSection section,
+                                      final Consumer<UserPreferences> consumer,
+                                      final TaskMonitorFactory taskMonitorFactory) {
+        final UserPreferencesSectionRequest request = new UserPreferencesSectionRequest(section, null);
         restFactory
                 .create(PREFERENCES_RESOURCE)
-                .method(UserPreferencesResource::resetToDefaultUserPreferences)
+                .method(res -> res.resetSectionToDefault(request))
+                .onSuccess(consumer)
+                .taskMonitorFactory(taskMonitorFactory)
+                .exec();
+    }
+
+    /// Clears every user's own values of one section of the preferences, so that everyone follows the default for
+    /// it. Needs the Manage Properties permission.
+    ///
+    /// @param section            The section.
+    /// @param consumer           Given how many users' preferences were changed.
+    /// @param taskMonitorFactory Shows the change in progress.
+    public void resetSectionForAllUsers(final UserPreferencesSection section,
+                                        final Consumer<Integer> consumer,
+                                        final TaskMonitorFactory taskMonitorFactory) {
+        final UserPreferencesSectionRequest request = new UserPreferencesSectionRequest(section, null);
+        restFactory
+                .create(PREFERENCES_RESOURCE)
+                .method(res -> res.resetSectionForAllUsers(request))
                 .onSuccess(consumer)
                 .taskMonitorFactory(taskMonitorFactory)
                 .exec();

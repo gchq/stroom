@@ -76,6 +76,10 @@ public class ColumnValueCell extends AbstractCell<ColumnValue> {
                 }
 
                 outer.div(item.getValue(), Attribute.className("columnValueCell-text"));
+                // How many rows have it, where the list's supplier knows (e.g. the events of an AI chat's chart).
+                if (item.getCount() != null) {
+                    outer.div(String.valueOf(item.getCount()), Attribute.className("columnValueCell-count"));
+                }
             }, Attribute.className(getClassName(context, item)));
         }
     }

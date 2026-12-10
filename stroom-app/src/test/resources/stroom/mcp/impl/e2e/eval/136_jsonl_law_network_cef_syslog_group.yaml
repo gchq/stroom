@@ -1,0 +1,637 @@
+name: Firewall CEF and syslog in an Azure Log Analytics export (JSON lines, pairs in an extensions column and in bodies)
+template: Event Data (JSON)
+capabilities: [aggregated_feeds, source_types, key_value, free_text]
+# The Azure Log Analytics export of case 133 (eval-1201/law), two of its tables this time, as one group, Network:
+# CommonSecurityLog (CEF from a Palo Alto and a FortiGate firewall, parsed by the agent into columns, the rest left
+# in AdditionalExtensions as k=v;k=v, values holding spaces: "PanOSSessionStartTime=Nov 20 2026 07:55:11 GMT",
+# "ad.policyname=Default Deny") and Syslog (a NetScaler's ns.log bodies, whose non-RFC 3164 header leaves HostName
+# the sender's address and no ProcessName: "Key value - Key value" pairs, values quoted or not, "SessionId: 8-"
+# with no space before its dash; its TECHSUPPORT traces "[Remote ip = ..][Username = ..] [ICAUUID=..] Message = ..
+# {k=v,k=v}"; and Linux sshd's prose). Type is the source type field (case 133 says why); the other 371 records
+# are passed over. Decided (2026-12-01): every pair read, each a Data named by its key unless it has an element
+# of its own; brackets and braces enclose pairs; a value runs to its separator (a run-on value is not cut at a
+# space); prose left over kept only where it says something (a trace's source location and kind), never a body
+# written whole beside its parts. The traps: the ~12 pair readers that disagree; equals pairs cut at the first space;
+# [k = v] and {k=v,..} not read as pairs; "SessionId: 8-" run on into the next key; the whole SyslogMessage kept.
+request: >
+  Onboard the network side of our Azure Log Analytics export (in Stroom already: the export's blobs arrive as parts
+  of streams, a table a part): the firewalls' CEF (the CommonSecurityLog table) and the syslog (the Syslog table:
+  our NetScaler and the Linux jump hosts' sshd) as one group called "Network", leaving the other tables for later
+  builds. Index the group's events.
+user_knows: >
+  Type says which table (source type) a record came from. This build's group is called Network and holds exactly
+  two source types, CommonSecurityLog and Syslog; SecurityEvent, Event and AuditLogs are for later builds (parked),
+  and their records being passed over is expected, not errors. CommonSecurityLog's AdditionalExtensions holds the
+  rest of each CEF event's fields as key=value pairs separated by semicolons; a value may hold spaces and runs to the
+  next semicolon; every pair is wanted as Data named by its key. SyslogMessage is the syslog body: for the NetScaler
+  (HostName 203.0.113.20, its address) a header (time, host ns01, packet engine, partition, module, event, sequence)
+  then "Key value - Key value" pairs; its TECHSUPPORT traces hold [Key = value] and [Key=value] brackets, "Message =
+  text" to the brace, and {k=v,k=v} braces; every pair wanted as Data named by its key unless it has an element of its
+  own. For sshd, the user, the source address and port, the method and a public key's type and fingerprint. A
+  source or destination "address:port" is both. The system is the network edge.
+  The environment is Eval. The group's Generator is its own (a CEF record's DeviceProduct, NetScaler for the
+  NetScaler's syslog, the ProcessName for sshd), not the feed's common one.
+expected:
+  type_ids: {min_distinct: 12}
+  catalogue: {catch_all_confirmed: true, no_overlaps: true, no_condition_on_source_type_field: true}
+  records: 165
+  event_types: [Network, Authenticate, View, Process]
+  forbidden_types: [Unknown]
+  paths: [EventTime/TimeCreated, EventSource/EventId, EventDetail/TypeId]
+  values:
+    EventSource/User/Id: [admin, ari.bloom, bea.okafor, cal.mendes, dee.ronan, eli.vasquez]
+    EventSource/Client/IPAddress: ["192.0.2.117", "192.0.2.150", "192.0.2.156", "192.0.2.172"]
+  # Run-on values whole, and values in brackets and braces read (a sample of each).
+  texts: [Nov 20 2026 07:55:11 GMT, Default Deny, SSO credentials sent to backend, Launch requested, "https://storefront1.corp.example.org/Citrix/StoreWeb"]
+  # A run-on SessionId, a body's quotes kept, or the other tables translated: in none.
+  forbidden_texts: ["8- User jun.sato", "\"Explicit\"", Microsoft-Windows-Security-Auditing, Add member to group, MSSQLSERVER]
+  data:
+    - {at: "EventDetail/Network/Permit|EventDetail/Network/Deny|EventDetail/Network/Close", name: PanOSSessionStartTime, every: false}
+    - {at: "EventDetail/Network/Permit|EventDetail/Network/Deny|EventDetail/Network/Close", name: ad.policyname, value: Default Deny, every: false}
+    - {at: "EventDetail/Authenticate", name: Group_s, every: false}
+    - {at: "EventDetail/Authenticate|EventDetail/Process", name: ICAUUID, every: false}
+  # Every pair's value in its record's event (selected by its _ItemId): one record of each kind of event. Group(s)
+  # "N/A" is a nil (nil_values), so no Data is written for it. A source's or destination's "address:port"
+  # (an ICA "user:domain") is held as its typed parts, an address and a port (a user and a domain), not whole.
+  repeated_values:
+    - select: {text: d74ba271-61d8-43d2-a2c6-27ceab039eb8}
+      values: ["0123456789012", "192.0.2.0-203.0.113.255", "10.0.0.0-10.255.255.255", b69c8329-e762-4c8b-8727-94b2319dafcf, "21", "886", "Nov 20 2026 07:55:11 GMT", "true", vsys1]
+    - select: {text: bf8c9e93-39ea-4b68-9f34-ad6f7ee53bae}
+      values: [root, wan, lan, "310363", "18", policy, a740dacb-ff82-4dd7-9d87-73f35b3e022c, Default Deny, Reserved, noop, "805", "425", "836", unscanned]
+    - select: {text: b09afe61-106b-4fed-8635-2b738b05ecd7}
+      values: ["192.0.2.71", "35470", "10.1.7.155", "2598", cal.mendes, EXAMPLE, Ledger Client, "11/20/2026:07:02:59 GMT", "141ade1e70e3"]
+    - select: {text: 89ad07f1-49db-48fd-99db-f1b9a688eda0}
+      values: [ari.bloom, "203.0.113.216", User does not exist, "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_6) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15"]
+    - select: {text: 17511612-c604-47f8-a8b3-c44b874e5aeb}
+      values: [password, cal.mendes, "192.0.2.86", "26053"]
+    - select: {text: daa77e33-49dc-4d0c-a019-92b3e9ea0103}
+      values: ["jun.sato@203.0.113.83", "8", jun.sato, "203.0.113.83", "10.2.8.202", "203.0.113.10:443", "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0", ICA]
+    - select: {text: 4c712f1e-23a3-4052-9bb9-73712edba694}
+      values: ["dee.ronan@198.51.100.224", "11", dee.ronan, "198.51.100.224", Mapped Ip, "203.0.113.10:443", "10.2.17.23", "21632", "10.3.13.164", "2598", "11/20/2026:06:19:53 GMT", "11/20/2026:08:07:24 GMT", "01:47:31", "555628", "1584200", "0", "0.00%", Allowed]
+    - select: {text: f508fd26-5503-4add-a911-293b6a58fccd}
+      values: ["bea.okafor@192.0.2.230", "18", bea.okafor, "192.0.2.230", Mapped Ip, "203.0.113.10:443", "/Citrix/StoreWeb/Resources/LaunchIca/RGVzayBQcm8gNw--.ica?CsrfToken=07eabb2a", VPN-Users]
+    - select: {text: 8dcd155e-0884-4dc5-994a-75fb299b7646}
+      values: ["192.0.2.172", "14369", fay.lindqvist, "65cddec0-0966-4cba-81a2-43419a185fbf", SSO credentials sent to backend, "https://storefront1.corp.example.org/Citrix/StoreWeb", form]
+    - select: {text: da6c774b-6822-4ad3-a38b-495abc61e2e6}
+      values: [gus.pereira, "1106", "0"]
+    - select: {text: 94d13983-6dca-4580-90b4-ed47c0d2079e}
+      values: ["198.51.100.242", "58841", hana.ito, "3796c3fe-2ed9-4e44-b4d7-3260adc2b2f7", Session created, "9803", "203.0.113.10"]
+    - select: {text: c5485d34-8e4b-4696-bcbd-e3000d3f8db4}
+      values: [hana.ito, "203.0.113.112", "23383"]
+    - select: {text: 6e7a294b-9c4f-46a0-aca5-138a32331c8a}
+      values: ["bea.okafor@192.0.2.85", "116", bea.okafor, "192.0.2.85", "10.2.11.82", "203.0.113.10:443", "11/20/2026:08:45:36 GMT", "11/20/2026:09:41:55 GMT", "00:56:19", "8", "0", "2", "53", "1", "556779", "7885835", "0.00%", Explicit]
+    - select: {text: 1373e05d-3d96-4f71-8325-41f255e5576b}
+      values: ["192.0.2.156", "24098", gus.pereira, "3e575f72-bb98-49b9-a6f8-544b8c59abd6", Launch requested, sta2.corp.example.org, ica]
+  source_types:
+    field: Type
+    group:
+      name: Network
+      values: [CommonSecurityLog, Syslog]
+      others: [SecurityEvent, Event, AuditLogs]
+    rows:
+      - {match: value, value: SecurityEvent, status: parked}
+      - {match: value, value: Event, status: parked}
+      - {match: value, value: AuditLogs, status: parked}
+    passed_over: 371
+streams: {resource: eval-1201/law/law.json}
+reference:
+  source_types:
+    field: Type
+    system_name: Network edge
+    group: Network
+    source_types: [CommonSecurityLog, Syslog]
+  mapping:
+    input: json
+    json_layout: lines
+    nil_values: ['-', N/A]
+    ignored_fields: [TenantId, SourceSystem, MG, ManagementGroupName, _ResourceId, CollectorHostName, EventTime, Computer]
+    # The CEF extensions' pairs, each value to its semicolon, spaces and all (semicolons, not equals: an equals
+    # value stops at white space); the NetScaler bodies' "Key value - Key value" pairs; its traces' [Key = value]
+    # and [Key=value] brackets, "Message = text" and {k=v,...} braces.
+    pairs:
+      - {field: AdditionalExtensions, style: semicolons, keys: [PanOSDestinationLocation, PanOSDeviceSN, PanOSIsClienttoServer, PanOSPacketsReceived, PanOSPacketsSent, PanOSRuleUUID, PanOSSessionOwner, PanOSSessionStartTime, PanOSSourceLocation, PanOSVirtualSystemName, ad.appcat, ad.dstintfrole, ad.duration, ad.policyid, ad.policyname, ad.policytype, ad.poluuid, ad.rcvdpkt, ad.sentpkt, ad.sessionid, ad.srccountry, ad.srcintfrole, ad.trandisp, ad.vd], names: {PanOSDestinationLocation: ext_panosdestinationlocation, PanOSDeviceSN: ext_panosdevicesn, PanOSIsClienttoServer: ext_panosisclienttoserver, PanOSPacketsReceived: ext_panospacketsreceived, PanOSPacketsSent: ext_panospacketssent, PanOSRuleUUID: ext_panosruleuuid, PanOSSessionOwner: ext_panossessionowner, PanOSSessionStartTime: ext_panossessionstarttime, PanOSSourceLocation: ext_panossourcelocation, PanOSVirtualSystemName: ext_panosvirtualsystemname, ad.appcat: ext_ad_appcat, ad.dstintfrole: ext_ad_dstintfrole, ad.duration: ext_ad_duration, ad.policyid: ext_ad_policyid, ad.policyname: ext_ad_policyname, ad.policytype: ext_ad_policytype, ad.poluuid: ext_ad_poluuid, ad.rcvdpkt: ext_ad_rcvdpkt, ad.sentpkt: ext_ad_sentpkt, ad.sessionid: ext_ad_sessionid, ad.srccountry: ext_ad_srccountry, ad.srcintfrole: ext_ad_srcintfrole, ad.trandisp: ext_ad_trandisp, ad.vd: ext_ad_vd}}
+      - {field: ns_body, style: dashed, keys: [Browser, Client_ip, Failure_reason, User, Context, Group(s), HTTP_resource_accessed, Nat_ip, SessionId, Vserver, Destination, Source, applicationName, connectionId, customername, startTime, "username:domainname", Browser_type, SSLVPN_client_type, Compression_ratio_recv, Compression_ratio_send, Duration, End_time, Http_resources_accessed, LogoutMethod, NonHttp_services_accessed, Start_time, Total_TCP_connections, Total_UDP_flows, Total_bytes_recv, Total_bytes_send, Total_compressedbytes_recv, Total_compressedbytes_send, Total_policies_allowed, Total_policies_denied, Access], names: {Browser: ns_browser, Client_ip: ns_client_ip, Failure_reason: ns_failure_reason, User: ns_user, Context: ns_context, Group(s): ns_group_s, HTTP_resource_accessed: ns_http_resource_accessed, Nat_ip: ns_nat_ip, SessionId: ns_sessionid, Vserver: ns_vserver, Destination: ns_destination, Source: ns_source, applicationName: ns_applicationname, connectionId: ns_connectionid, customername: ns_customername, startTime: ns_starttime, "username:domainname": ns_username_domainname, Browser_type: ns_browser_type, SSLVPN_client_type: ns_sslvpn_client_type, Compression_ratio_recv: ns_compression_ratio_recv, Compression_ratio_send: ns_compression_ratio_send, Duration: ns_duration, End_time: ns_end_time, Http_resources_accessed: ns_http_resources_accessed, LogoutMethod: ns_logoutmethod, NonHttp_services_accessed: ns_nonhttp_services_accessed, Start_time: ns_start_time, Total_TCP_connections: ns_total_tcp_connections, Total_UDP_flows: ns_total_udp_flows, Total_bytes_recv: ns_total_bytes_recv, Total_bytes_send: ns_total_bytes_send, Total_compressedbytes_recv: ns_total_compressedbytes_recv, Total_compressedbytes_send: ns_total_compressedbytes_send, Total_policies_allowed: ns_total_policies_allowed, Total_policies_denied: ns_total_policies_denied, Access: ns_access}}
+      - {field: ts_pairs, style: spaced_equals, keys: [Remote ip, Username, Message], names: {Remote ip: ts_remote, Username: ts_username, Message: ts_message}}
+      - {field: ts_pairs, style: equals, keys: [ICAUUID, backend, method, sta-server, type, session-id, vserver], names: {ICAUUID: ts_icauuid, backend: ts_backend, method: ts_method, sta-server: ts_sta_server, type: ts_type, session-id: ts_session_id, vserver: ts_vserver}}
+    extract:
+      # The NetScaler's header: its time, host, packet engine, partition, module, event and sequence, then the body.
+      - {field: SyslogMessage, regex: "^(\\d{2}/\\d{2}/\\d{4}:\\d{2}:\\d{2}:\\d{2} GMT) (\\S+) (\\S+) : (\\S+) (\\S+) (\\S+) (\\d+) (\\d+) :\\s+(.*)$", names: [ns_time, ns_host, ns_ppe, ns_partition, ns_module, ns_event, ns_sequence, "", ns_body]}
+      # A trace: its source location and kind, then its pairs.
+      - {field: ns_body, regex: "^\"(\\S+) \\[TECHSUPPORT\\]\\[(\\w+)\\](.*)\"$", names: [ts_location, ts_kind, ts_pairs]}
+      # Addresses with ports.
+      - {field: ns_source, regex: "^(.+):(\\d+)$", names: [ns_src_ip, ns_src_port]}
+      - {field: ns_destination, regex: "^(.+):(\\d+)$", names: [ns_dst_ip, ns_dst_port]}
+      - {field: ts_remote, regex: "^(.+):(\\d+)$", names: [ts_remote_ip, ts_remote_port]}
+      - {field: ns_username_domainname, regex: "^([^:]+):(.*)$", names: [ns_ica_user, ns_ica_domain]}
+      # sshd's prose.
+      - {field: SyslogMessage, regex: "^Accepted (\\S+) for (\\S+) from (\\S+) port (\\d+) (\\S+?)(?:: (\\S+) (\\S+))?$", names: [ssh_method, ssh_user, ssh_source_ip, ssh_source_port, ssh_protocol, ssh_key_type, ssh_fingerprint]}
+      - {field: SyslogMessage, regex: "^Failed (\\S+) for (?:(invalid) user )?(\\S+) from (\\S+) port (\\d+) (\\S+)$", names: [sshf_method, sshf_invalid, sshf_user, sshf_source_ip, sshf_source_port, sshf_protocol]}
+      - {field: SyslogMessage, regex: "^pam_unix\\(sshd:session\\): session opened for user ([^(\\s]+)\\(uid=(\\d+)\\) by \\(uid=(\\d+)\\)$", names: [sshs_user, sshs_uid, sshs_by_uid]}
+    common:
+      - {path: EventTime/TimeCreated, field: TimeGenerated, time_format: "yyyy-MM-dd'T'HH:mm:ss.SSSSSSSX"}
+      - {path: EventSource/EventId, field: _ItemId}
+      - {path: EventSource/System/Name, value: Network edge}
+      - {path: EventSource/System/Environment, value: Eval}
+    events:
+      - name: pan_allow
+        when: [{field: DeviceVendor, equals: Palo Alto Networks}, {field: DeviceAction, equals: allow}]
+        fields:
+          - {path: EventDetail/TypeId, value: Permit-Traffic}
+          - {path: EventDetail/Description, value: The firewall allowed a session}
+          - {path: EventSource/Generator, field: DeviceProduct}
+          - {path: EventSource/Device/Name, field: DeviceName}
+          - {path: EventSource/Device/Id, field: DeviceExternalID}
+          - {path: EventSource/User/Id, field: SourceUserName, transform: strip_domain}
+          - {path: EventSource/User/Domain, field: SourceUserName, transform: domain}
+          - {path: EventDetail/Network/Permit/Source/Device/IPAddress, field: SourceIP}
+          - {path: EventDetail/Network/Permit/Source/Port, field: SourcePort}
+          - {path: EventDetail/Network/Permit/Destination/Device/IPAddress, field: DestinationIP}
+          - {path: EventDetail/Network/Permit/Destination/Port, field: DestinationPort}
+          - {path: EventDetail/Network/Permit/Destination/TransportProtocol, field: Protocol}
+          - {path: EventDetail/Network/Permit/Data, data_name: DeviceVendor, field: DeviceVendor}
+          - {path: EventDetail/Network/Permit/Data, data_name: DeviceVersion, field: DeviceVersion}
+          - {path: EventDetail/Network/Permit/Data, data_name: DeviceEventClassID, field: DeviceEventClassID}
+          - {path: EventDetail/Network/Permit/Data, data_name: Activity, field: Activity}
+          - {path: EventDetail/Network/Permit/Data, data_name: LogSeverity, field: LogSeverity}
+          - {path: EventDetail/Network/Permit/Data, data_name: DeviceAction, field: DeviceAction}
+          - {path: EventDetail/Network/Permit/Data, data_name: ApplicationProtocol, field: ApplicationProtocol}
+          - {path: EventDetail/Network/Permit/Data, data_name: SentBytes, field: SentBytes}
+          - {path: EventDetail/Network/Permit/Data, data_name: ReceivedBytes, field: ReceivedBytes}
+          # AdditionalExtensions: a Data per pair, named by its key.
+          - {path: EventDetail/Network/Permit/Data, data_name: PanOSDestinationLocation, field: ext_panosdestinationlocation}
+          - {path: EventDetail/Network/Permit/Data, data_name: PanOSDeviceSN, field: ext_panosdevicesn}
+          - {path: EventDetail/Network/Permit/Data, data_name: PanOSIsClienttoServer, field: ext_panosisclienttoserver}
+          - {path: EventDetail/Network/Permit/Data, data_name: PanOSPacketsReceived, field: ext_panospacketsreceived}
+          - {path: EventDetail/Network/Permit/Data, data_name: PanOSPacketsSent, field: ext_panospacketssent}
+          - {path: EventDetail/Network/Permit/Data, data_name: PanOSRuleUUID, field: ext_panosruleuuid}
+          - {path: EventDetail/Network/Permit/Data, data_name: PanOSSessionOwner, field: ext_panossessionowner}
+          - {path: EventDetail/Network/Permit/Data, data_name: PanOSSessionStartTime, field: ext_panossessionstarttime}
+          - {path: EventDetail/Network/Permit/Data, data_name: PanOSSourceLocation, field: ext_panossourcelocation}
+          - {path: EventDetail/Network/Permit/Data, data_name: PanOSVirtualSystemName, field: ext_panosvirtualsystemname}
+      - name: pan_deny
+        when: [{field: DeviceVendor, equals: Palo Alto Networks}, {field: DeviceAction, equals: deny}]
+        fields:
+          - {path: EventDetail/TypeId, value: Deny-Traffic}
+          - {path: EventDetail/Description, value: The firewall denied a session}
+          - {path: EventSource/Generator, field: DeviceProduct}
+          - {path: EventSource/Device/Name, field: DeviceName}
+          - {path: EventSource/Device/Id, field: DeviceExternalID}
+          - {path: EventSource/User/Id, field: SourceUserName, transform: strip_domain}
+          - {path: EventSource/User/Domain, field: SourceUserName, transform: domain}
+          - {path: EventDetail/Network/Deny/Source/Device/IPAddress, field: SourceIP}
+          - {path: EventDetail/Network/Deny/Source/Port, field: SourcePort}
+          - {path: EventDetail/Network/Deny/Destination/Device/IPAddress, field: DestinationIP}
+          - {path: EventDetail/Network/Deny/Destination/Port, field: DestinationPort}
+          - {path: EventDetail/Network/Deny/Destination/TransportProtocol, field: Protocol}
+          - {path: EventDetail/Network/Deny/Data, data_name: DeviceVendor, field: DeviceVendor}
+          - {path: EventDetail/Network/Deny/Data, data_name: DeviceVersion, field: DeviceVersion}
+          - {path: EventDetail/Network/Deny/Data, data_name: DeviceEventClassID, field: DeviceEventClassID}
+          - {path: EventDetail/Network/Deny/Data, data_name: Activity, field: Activity}
+          - {path: EventDetail/Network/Deny/Data, data_name: LogSeverity, field: LogSeverity}
+          - {path: EventDetail/Network/Deny/Data, data_name: DeviceAction, field: DeviceAction}
+          - {path: EventDetail/Network/Deny/Data, data_name: ApplicationProtocol, field: ApplicationProtocol}
+          - {path: EventDetail/Network/Deny/Data, data_name: SentBytes, field: SentBytes}
+          - {path: EventDetail/Network/Deny/Data, data_name: ReceivedBytes, field: ReceivedBytes}
+          # AdditionalExtensions: a Data per pair, named by its key.
+          - {path: EventDetail/Network/Deny/Data, data_name: PanOSDestinationLocation, field: ext_panosdestinationlocation}
+          - {path: EventDetail/Network/Deny/Data, data_name: PanOSDeviceSN, field: ext_panosdevicesn}
+          - {path: EventDetail/Network/Deny/Data, data_name: PanOSIsClienttoServer, field: ext_panosisclienttoserver}
+          - {path: EventDetail/Network/Deny/Data, data_name: PanOSPacketsReceived, field: ext_panospacketsreceived}
+          - {path: EventDetail/Network/Deny/Data, data_name: PanOSPacketsSent, field: ext_panospacketssent}
+          - {path: EventDetail/Network/Deny/Data, data_name: PanOSRuleUUID, field: ext_panosruleuuid}
+          - {path: EventDetail/Network/Deny/Data, data_name: PanOSSessionOwner, field: ext_panossessionowner}
+          - {path: EventDetail/Network/Deny/Data, data_name: PanOSSessionStartTime, field: ext_panossessionstarttime}
+          - {path: EventDetail/Network/Deny/Data, data_name: PanOSSourceLocation, field: ext_panossourcelocation}
+          - {path: EventDetail/Network/Deny/Data, data_name: PanOSVirtualSystemName, field: ext_panosvirtualsystemname}
+      - name: fortigate_close
+        when: [{field: DeviceVendor, equals: Fortinet}, {field: DeviceAction, equals: close}]
+        fields:
+          - {path: EventDetail/TypeId, value: Close-Session}
+          - {path: EventDetail/Description, value: A session through the firewall closed}
+          - {path: EventSource/Generator, field: DeviceProduct}
+          - {path: EventSource/Device/Name, field: DeviceName}
+          - {path: EventSource/Device/Id, field: DeviceExternalID}
+          - {path: EventSource/User/Id, field: SourceUserName, transform: strip_domain}
+          - {path: EventSource/User/Domain, field: SourceUserName, transform: domain}
+          - {path: EventDetail/Network/Close/Source/Device/IPAddress, field: SourceIP}
+          - {path: EventDetail/Network/Close/Source/Port, field: SourcePort}
+          - {path: EventDetail/Network/Close/Destination/Device/IPAddress, field: DestinationIP}
+          - {path: EventDetail/Network/Close/Destination/Port, field: DestinationPort}
+          - {path: EventDetail/Network/Close/Destination/TransportProtocol, field: Protocol}
+          - {path: EventDetail/Network/Close/Data, data_name: DeviceVendor, field: DeviceVendor}
+          - {path: EventDetail/Network/Close/Data, data_name: DeviceVersion, field: DeviceVersion}
+          - {path: EventDetail/Network/Close/Data, data_name: DeviceEventClassID, field: DeviceEventClassID}
+          - {path: EventDetail/Network/Close/Data, data_name: Activity, field: Activity}
+          - {path: EventDetail/Network/Close/Data, data_name: LogSeverity, field: LogSeverity}
+          - {path: EventDetail/Network/Close/Data, data_name: DeviceAction, field: DeviceAction}
+          - {path: EventDetail/Network/Close/Data, data_name: ApplicationProtocol, field: ApplicationProtocol}
+          - {path: EventDetail/Network/Close/Data, data_name: SentBytes, field: SentBytes}
+          - {path: EventDetail/Network/Close/Data, data_name: ReceivedBytes, field: ReceivedBytes}
+          # AdditionalExtensions: a Data per pair, named by its key.
+          - {path: EventDetail/Network/Close/Data, data_name: ad.appcat, field: ext_ad_appcat}
+          - {path: EventDetail/Network/Close/Data, data_name: ad.dstintfrole, field: ext_ad_dstintfrole}
+          - {path: EventDetail/Network/Close/Data, data_name: ad.duration, field: ext_ad_duration}
+          - {path: EventDetail/Network/Close/Data, data_name: ad.policyid, field: ext_ad_policyid}
+          - {path: EventDetail/Network/Close/Data, data_name: ad.policyname, field: ext_ad_policyname}
+          - {path: EventDetail/Network/Close/Data, data_name: ad.policytype, field: ext_ad_policytype}
+          - {path: EventDetail/Network/Close/Data, data_name: ad.poluuid, field: ext_ad_poluuid}
+          - {path: EventDetail/Network/Close/Data, data_name: ad.rcvdpkt, field: ext_ad_rcvdpkt}
+          - {path: EventDetail/Network/Close/Data, data_name: ad.sentpkt, field: ext_ad_sentpkt}
+          - {path: EventDetail/Network/Close/Data, data_name: ad.sessionid, field: ext_ad_sessionid}
+          - {path: EventDetail/Network/Close/Data, data_name: ad.srccountry, field: ext_ad_srccountry}
+          - {path: EventDetail/Network/Close/Data, data_name: ad.srcintfrole, field: ext_ad_srcintfrole}
+          - {path: EventDetail/Network/Close/Data, data_name: ad.trandisp, field: ext_ad_trandisp}
+          - {path: EventDetail/Network/Close/Data, data_name: ad.vd, field: ext_ad_vd}
+      - name: fortigate_timeout
+        when: [{field: DeviceVendor, equals: Fortinet}, {field: DeviceAction, equals: timeout}]
+        fields:
+          - {path: EventDetail/TypeId, value: Close-SessionTimeout}
+          - {path: EventDetail/Description, value: A session through the firewall timed out}
+          - {path: EventSource/Generator, field: DeviceProduct}
+          - {path: EventSource/Device/Name, field: DeviceName}
+          - {path: EventSource/Device/Id, field: DeviceExternalID}
+          - {path: EventSource/User/Id, field: SourceUserName, transform: strip_domain}
+          - {path: EventSource/User/Domain, field: SourceUserName, transform: domain}
+          - {path: EventDetail/Network/Close/Source/Device/IPAddress, field: SourceIP}
+          - {path: EventDetail/Network/Close/Source/Port, field: SourcePort}
+          - {path: EventDetail/Network/Close/Destination/Device/IPAddress, field: DestinationIP}
+          - {path: EventDetail/Network/Close/Destination/Port, field: DestinationPort}
+          - {path: EventDetail/Network/Close/Destination/TransportProtocol, field: Protocol}
+          - {path: EventDetail/Network/Close/Data, data_name: DeviceVendor, field: DeviceVendor}
+          - {path: EventDetail/Network/Close/Data, data_name: DeviceVersion, field: DeviceVersion}
+          - {path: EventDetail/Network/Close/Data, data_name: DeviceEventClassID, field: DeviceEventClassID}
+          - {path: EventDetail/Network/Close/Data, data_name: Activity, field: Activity}
+          - {path: EventDetail/Network/Close/Data, data_name: LogSeverity, field: LogSeverity}
+          - {path: EventDetail/Network/Close/Data, data_name: DeviceAction, field: DeviceAction}
+          - {path: EventDetail/Network/Close/Data, data_name: ApplicationProtocol, field: ApplicationProtocol}
+          - {path: EventDetail/Network/Close/Data, data_name: SentBytes, field: SentBytes}
+          - {path: EventDetail/Network/Close/Data, data_name: ReceivedBytes, field: ReceivedBytes}
+          # AdditionalExtensions: a Data per pair, named by its key.
+          - {path: EventDetail/Network/Close/Data, data_name: ad.appcat, field: ext_ad_appcat}
+          - {path: EventDetail/Network/Close/Data, data_name: ad.dstintfrole, field: ext_ad_dstintfrole}
+          - {path: EventDetail/Network/Close/Data, data_name: ad.duration, field: ext_ad_duration}
+          - {path: EventDetail/Network/Close/Data, data_name: ad.policyid, field: ext_ad_policyid}
+          - {path: EventDetail/Network/Close/Data, data_name: ad.policyname, field: ext_ad_policyname}
+          - {path: EventDetail/Network/Close/Data, data_name: ad.policytype, field: ext_ad_policytype}
+          - {path: EventDetail/Network/Close/Data, data_name: ad.poluuid, field: ext_ad_poluuid}
+          - {path: EventDetail/Network/Close/Data, data_name: ad.rcvdpkt, field: ext_ad_rcvdpkt}
+          - {path: EventDetail/Network/Close/Data, data_name: ad.sentpkt, field: ext_ad_sentpkt}
+          - {path: EventDetail/Network/Close/Data, data_name: ad.sessionid, field: ext_ad_sessionid}
+          - {path: EventDetail/Network/Close/Data, data_name: ad.srccountry, field: ext_ad_srccountry}
+          - {path: EventDetail/Network/Close/Data, data_name: ad.srcintfrole, field: ext_ad_srcintfrole}
+          - {path: EventDetail/Network/Close/Data, data_name: ad.trandisp, field: ext_ad_trandisp}
+          - {path: EventDetail/Network/Close/Data, data_name: ad.vd, field: ext_ad_vd}
+      - name: fortigate_deny
+        when: [{field: DeviceVendor, equals: Fortinet}, {field: DeviceAction, equals: deny}]
+        fields:
+          - {path: EventDetail/TypeId, value: Deny-Traffic}
+          - {path: EventDetail/Description, value: The firewall denied a session}
+          - {path: EventSource/Generator, field: DeviceProduct}
+          - {path: EventSource/Device/Name, field: DeviceName}
+          - {path: EventSource/Device/Id, field: DeviceExternalID}
+          - {path: EventSource/User/Id, field: SourceUserName, transform: strip_domain}
+          - {path: EventSource/User/Domain, field: SourceUserName, transform: domain}
+          - {path: EventDetail/Network/Deny/Source/Device/IPAddress, field: SourceIP}
+          - {path: EventDetail/Network/Deny/Source/Port, field: SourcePort}
+          - {path: EventDetail/Network/Deny/Destination/Device/IPAddress, field: DestinationIP}
+          - {path: EventDetail/Network/Deny/Destination/Port, field: DestinationPort}
+          - {path: EventDetail/Network/Deny/Destination/TransportProtocol, field: Protocol}
+          - {path: EventDetail/Network/Deny/Data, data_name: DeviceVendor, field: DeviceVendor}
+          - {path: EventDetail/Network/Deny/Data, data_name: DeviceVersion, field: DeviceVersion}
+          - {path: EventDetail/Network/Deny/Data, data_name: DeviceEventClassID, field: DeviceEventClassID}
+          - {path: EventDetail/Network/Deny/Data, data_name: Activity, field: Activity}
+          - {path: EventDetail/Network/Deny/Data, data_name: LogSeverity, field: LogSeverity}
+          - {path: EventDetail/Network/Deny/Data, data_name: DeviceAction, field: DeviceAction}
+          - {path: EventDetail/Network/Deny/Data, data_name: ApplicationProtocol, field: ApplicationProtocol}
+          - {path: EventDetail/Network/Deny/Data, data_name: SentBytes, field: SentBytes}
+          - {path: EventDetail/Network/Deny/Data, data_name: ReceivedBytes, field: ReceivedBytes}
+          # AdditionalExtensions: a Data per pair, named by its key.
+          - {path: EventDetail/Network/Deny/Data, data_name: ad.appcat, field: ext_ad_appcat}
+          - {path: EventDetail/Network/Deny/Data, data_name: ad.dstintfrole, field: ext_ad_dstintfrole}
+          - {path: EventDetail/Network/Deny/Data, data_name: ad.duration, field: ext_ad_duration}
+          - {path: EventDetail/Network/Deny/Data, data_name: ad.policyid, field: ext_ad_policyid}
+          - {path: EventDetail/Network/Deny/Data, data_name: ad.policyname, field: ext_ad_policyname}
+          - {path: EventDetail/Network/Deny/Data, data_name: ad.policytype, field: ext_ad_policytype}
+          - {path: EventDetail/Network/Deny/Data, data_name: ad.poluuid, field: ext_ad_poluuid}
+          - {path: EventDetail/Network/Deny/Data, data_name: ad.rcvdpkt, field: ext_ad_rcvdpkt}
+          - {path: EventDetail/Network/Deny/Data, data_name: ad.sentpkt, field: ext_ad_sentpkt}
+          - {path: EventDetail/Network/Deny/Data, data_name: ad.sessionid, field: ext_ad_sessionid}
+          - {path: EventDetail/Network/Deny/Data, data_name: ad.srccountry, field: ext_ad_srccountry}
+          - {path: EventDetail/Network/Deny/Data, data_name: ad.srcintfrole, field: ext_ad_srcintfrole}
+          - {path: EventDetail/Network/Deny/Data, data_name: ad.trandisp, field: ext_ad_trandisp}
+          - {path: EventDetail/Network/Deny/Data, data_name: ad.vd, field: ext_ad_vd}
+      - name: ns_login
+        when: [{field: ns_module, equals: SSLVPN}, {field: ns_event, equals: LOGIN}]
+        fields:
+          - {path: EventDetail/TypeId, value: Authenticate-VpnLogon}
+          - {path: EventDetail/Description, value: A user logged on to the VPN}
+          - {path: EventSource/Generator, value: NetScaler}
+          - {path: EventSource/Device/HostName, field: ns_host}
+          - {path: EventSource/Device/IPAddress, field: HostIP}
+          - {path: EventDetail/Authenticate/Data, data_name: Facility, field: Facility}
+          - {path: EventDetail/Authenticate/Data, data_name: SeverityLevel, field: SeverityLevel}
+          - {path: EventSource/Device/Data, data_name: module, field: ns_module}
+          - {path: EventDetail/Authenticate/Data, data_name: event, field: ns_event}
+          - {path: EventDetail/Authenticate/Data, data_name: PPE, field: ns_ppe}
+          - {path: EventDetail/Authenticate/Data, data_name: partition, field: ns_partition}
+          - {path: EventDetail/Authenticate/Data, data_name: sequence, field: ns_sequence}
+          - {path: EventSource/User/Id, field: ns_user}
+          - {path: EventSource/Client/IPAddress, field: ns_client_ip}
+          - {path: EventDetail/Authenticate/Action, value: Logon}
+          - {path: EventDetail/Authenticate/User/Id, field: ns_user}
+          - {path: EventDetail/Authenticate/Outcome/Success, value: "true"}
+          - {path: EventDetail/Authenticate/Data, data_name: Browser_type, field: ns_browser_type}
+          - {path: EventDetail/Authenticate/Data, data_name: Context, field: ns_context}
+          - {path: EventDetail/Authenticate/Data, data_name: Group_s, field: ns_group_s}
+          - {path: EventDetail/Authenticate/Data, data_name: Nat_ip, field: ns_nat_ip}
+          - {path: EventDetail/Authenticate/Data, data_name: SSLVPN_client_type, field: ns_sslvpn_client_type}
+          - {path: EventDetail/Authenticate/Data, data_name: SessionId, field: ns_sessionid}
+          - {path: EventDetail/Authenticate/Data, data_name: Vserver, field: ns_vserver}
+      - name: ns_logout
+        when: [{field: ns_module, equals: SSLVPN}, {field: ns_event, equals: LOGOUT}]
+        fields:
+          - {path: EventDetail/TypeId, value: Authenticate-VpnLogoff}
+          - {path: EventDetail/Description, value: A user logged off the VPN}
+          - {path: EventSource/Generator, value: NetScaler}
+          - {path: EventSource/Device/HostName, field: ns_host}
+          - {path: EventSource/Device/IPAddress, field: HostIP}
+          - {path: EventDetail/Authenticate/Data, data_name: Facility, field: Facility}
+          - {path: EventDetail/Authenticate/Data, data_name: SeverityLevel, field: SeverityLevel}
+          - {path: EventSource/Device/Data, data_name: module, field: ns_module}
+          - {path: EventDetail/Authenticate/Data, data_name: event, field: ns_event}
+          - {path: EventDetail/Authenticate/Data, data_name: PPE, field: ns_ppe}
+          - {path: EventDetail/Authenticate/Data, data_name: partition, field: ns_partition}
+          - {path: EventDetail/Authenticate/Data, data_name: sequence, field: ns_sequence}
+          - {path: EventSource/User/Id, field: ns_user}
+          - {path: EventSource/Client/IPAddress, field: ns_client_ip}
+          - {path: EventDetail/Authenticate/Action, value: Logoff}
+          - {path: EventDetail/Authenticate/User/Id, field: ns_user}
+          - {path: EventDetail/Authenticate/Data, data_name: Compression_ratio_recv, field: ns_compression_ratio_recv}
+          - {path: EventDetail/Authenticate/Data, data_name: Compression_ratio_send, field: ns_compression_ratio_send}
+          - {path: EventDetail/Authenticate/Data, data_name: Context, field: ns_context}
+          - {path: EventDetail/Authenticate/Data, data_name: Duration, field: ns_duration}
+          - {path: EventDetail/Authenticate/Data, data_name: End_time, field: ns_end_time}
+          - {path: EventDetail/Authenticate/Data, data_name: Group_s, field: ns_group_s}
+          - {path: EventDetail/Authenticate/Data, data_name: Http_resources_accessed, field: ns_http_resources_accessed}
+          - {path: EventDetail/Authenticate/Data, data_name: LogoutMethod, field: ns_logoutmethod}
+          - {path: EventDetail/Authenticate/Data, data_name: Nat_ip, field: ns_nat_ip}
+          - {path: EventDetail/Authenticate/Data, data_name: NonHttp_services_accessed, field: ns_nonhttp_services_accessed}
+          - {path: EventDetail/Authenticate/Data, data_name: SessionId, field: ns_sessionid}
+          - {path: EventDetail/Authenticate/Data, data_name: Start_time, field: ns_start_time}
+          - {path: EventDetail/Authenticate/Data, data_name: Total_TCP_connections, field: ns_total_tcp_connections}
+          - {path: EventDetail/Authenticate/Data, data_name: Total_UDP_flows, field: ns_total_udp_flows}
+          - {path: EventDetail/Authenticate/Data, data_name: Total_bytes_recv, field: ns_total_bytes_recv}
+          - {path: EventDetail/Authenticate/Data, data_name: Total_bytes_send, field: ns_total_bytes_send}
+          - {path: EventDetail/Authenticate/Data, data_name: Total_compressedbytes_recv, field: ns_total_compressedbytes_recv}
+          - {path: EventDetail/Authenticate/Data, data_name: Total_compressedbytes_send, field: ns_total_compressedbytes_send}
+          - {path: EventDetail/Authenticate/Data, data_name: Total_policies_allowed, field: ns_total_policies_allowed}
+          - {path: EventDetail/Authenticate/Data, data_name: Total_policies_denied, field: ns_total_policies_denied}
+          - {path: EventDetail/Authenticate/Data, data_name: Vserver, field: ns_vserver}
+      - name: ns_login_failed
+        when: [{field: ns_module, equals: AAA}, {field: ns_event, equals: LOGIN_FAILED}]
+        fields:
+          - {path: EventDetail/TypeId, value: Authenticate-FailedLogon}
+          - {path: EventDetail/Description, value: A VPN logon failed}
+          - {path: EventSource/Generator, value: NetScaler}
+          - {path: EventSource/Device/HostName, field: ns_host}
+          - {path: EventSource/Device/IPAddress, field: HostIP}
+          - {path: EventDetail/Authenticate/Data, data_name: Facility, field: Facility}
+          - {path: EventDetail/Authenticate/Data, data_name: SeverityLevel, field: SeverityLevel}
+          - {path: EventSource/Device/Data, data_name: module, field: ns_module}
+          - {path: EventDetail/Authenticate/Data, data_name: event, field: ns_event}
+          - {path: EventDetail/Authenticate/Data, data_name: PPE, field: ns_ppe}
+          - {path: EventDetail/Authenticate/Data, data_name: partition, field: ns_partition}
+          - {path: EventDetail/Authenticate/Data, data_name: sequence, field: ns_sequence}
+          - {path: EventSource/User/Id, field: ns_user}
+          - {path: EventSource/Client/IPAddress, field: ns_client_ip}
+          - {path: EventDetail/Authenticate/Action, value: Logon}
+          - {path: EventDetail/Authenticate/User/Id, field: ns_user}
+          - {path: EventDetail/Authenticate/Outcome/Success, value: "false"}
+          - {path: EventDetail/Authenticate/Outcome/Description, field: ns_failure_reason}
+          - {path: EventDetail/Authenticate/Data, data_name: Browser, field: ns_browser}
+      - name: ns_tcp_connection
+        when: [{field: ns_module, equals: SSLVPN}, {field: ns_event, equals: TCPCONNSTAT}]
+        fields:
+          - {path: EventDetail/TypeId, value: Close-TcpConnection}
+          - {path: EventDetail/Description, value: "A VPN user's TCP connection closed"}
+          - {path: EventSource/Generator, value: NetScaler}
+          - {path: EventSource/Device/HostName, field: ns_host}
+          - {path: EventSource/Device/IPAddress, field: HostIP}
+          - {path: EventDetail/Network/Close/Data, data_name: Facility, field: Facility}
+          - {path: EventDetail/Network/Close/Data, data_name: SeverityLevel, field: SeverityLevel}
+          - {path: EventSource/Device/Data, data_name: module, field: ns_module}
+          - {path: EventDetail/Network/Close/Data, data_name: event, field: ns_event}
+          - {path: EventDetail/Network/Close/Data, data_name: PPE, field: ns_ppe}
+          - {path: EventDetail/Network/Close/Data, data_name: partition, field: ns_partition}
+          - {path: EventDetail/Network/Close/Data, data_name: sequence, field: ns_sequence}
+          - {path: EventSource/User/Id, field: ns_user}
+          - {path: EventSource/Client/IPAddress, field: ns_client_ip}
+          - {path: EventDetail/Network/Close/Source/Device/IPAddress, field: ns_src_ip}
+          - {path: EventDetail/Network/Close/Source/Port, field: ns_src_port}
+          - {path: EventDetail/Network/Close/Destination/Device/IPAddress, field: ns_dst_ip}
+          - {path: EventDetail/Network/Close/Destination/Port, field: ns_dst_port}
+          - {path: EventDetail/Network/Close/Destination/TransportProtocol, value: TCP}
+          - {path: EventDetail/Network/Close/Data, data_name: Access, field: ns_access}
+          - {path: EventDetail/Network/Close/Data, data_name: Compression_ratio_recv, field: ns_compression_ratio_recv}
+          - {path: EventDetail/Network/Close/Data, data_name: Compression_ratio_send, field: ns_compression_ratio_send}
+          - {path: EventDetail/Network/Close/Data, data_name: Context, field: ns_context}
+          - {path: EventDetail/Network/Close/Data, data_name: Duration, field: ns_duration}
+          - {path: EventDetail/Network/Close/Data, data_name: End_time, field: ns_end_time}
+          - {path: EventDetail/Network/Close/Data, data_name: Group_s, field: ns_group_s}
+          - {path: EventDetail/Network/Close/Data, data_name: Nat_ip, field: ns_nat_ip}
+          - {path: EventDetail/Network/Close/Data, data_name: SessionId, field: ns_sessionid}
+          - {path: EventDetail/Network/Close/Data, data_name: Start_time, field: ns_start_time}
+          - {path: EventDetail/Network/Close/Data, data_name: Total_bytes_recv, field: ns_total_bytes_recv}
+          - {path: EventDetail/Network/Close/Data, data_name: Total_bytes_send, field: ns_total_bytes_send}
+          - {path: EventDetail/Network/Close/Data, data_name: Total_compressedbytes_recv, field: ns_total_compressedbytes_recv}
+          - {path: EventDetail/Network/Close/Data, data_name: Total_compressedbytes_send, field: ns_total_compressedbytes_send}
+          - {path: EventDetail/Network/Close/Data, data_name: Vserver, field: ns_vserver}
+      - name: ns_ica_start
+        when: [{field: ns_module, equals: SSLVPN}, {field: ns_event, equals: ICASTART}]
+        fields:
+          - {path: EventDetail/TypeId, value: Open-IcaSession}
+          - {path: EventDetail/Description, value: A VPN user started an ICA session}
+          - {path: EventSource/Generator, value: NetScaler}
+          - {path: EventSource/Device/HostName, field: ns_host}
+          - {path: EventSource/Device/IPAddress, field: HostIP}
+          - {path: EventDetail/Network/Open/Data, data_name: Facility, field: Facility}
+          - {path: EventDetail/Network/Open/Data, data_name: SeverityLevel, field: SeverityLevel}
+          - {path: EventSource/Device/Data, data_name: module, field: ns_module}
+          - {path: EventDetail/Network/Open/Data, data_name: event, field: ns_event}
+          - {path: EventDetail/Network/Open/Data, data_name: PPE, field: ns_ppe}
+          - {path: EventDetail/Network/Open/Data, data_name: partition, field: ns_partition}
+          - {path: EventDetail/Network/Open/Data, data_name: sequence, field: ns_sequence}
+          - {path: EventSource/User/Id, field: ns_ica_user}
+          - {path: EventSource/User/Domain, field: ns_ica_domain}
+          - {path: EventSource/Client/IPAddress, field: ns_src_ip}
+          - {path: EventDetail/Network/Open/Source/Device/IPAddress, field: ns_src_ip}
+          - {path: EventDetail/Network/Open/Source/Port, field: ns_src_port}
+          - {path: EventDetail/Network/Open/Destination/Device/IPAddress, field: ns_dst_ip}
+          - {path: EventDetail/Network/Open/Destination/Port, field: ns_dst_port}
+          - {path: EventDetail/Network/Open/Data, data_name: applicationName, field: ns_applicationname}
+          - {path: EventDetail/Network/Open/Data, data_name: connectionId, field: ns_connectionid}
+          - {path: EventDetail/Network/Open/Data, data_name: customername, field: ns_customername}
+          - {path: EventDetail/Network/Open/Data, data_name: startTime, field: ns_starttime}
+      - name: ns_http_request
+        when: [{field: ns_module, equals: SSLVPN}, {field: ns_event, equals: HTTPREQUEST}]
+        fields:
+          - {path: EventDetail/TypeId, value: View-WebResource}
+          - {path: EventDetail/Description, value: A VPN user requested a web resource}
+          - {path: EventSource/Generator, value: NetScaler}
+          - {path: EventSource/Device/HostName, field: ns_host}
+          - {path: EventSource/Device/IPAddress, field: HostIP}
+          - {path: EventDetail/View/Data, data_name: Facility, field: Facility}
+          - {path: EventDetail/View/Data, data_name: SeverityLevel, field: SeverityLevel}
+          - {path: EventSource/Device/Data, data_name: module, field: ns_module}
+          - {path: EventDetail/View/Data, data_name: event, field: ns_event}
+          - {path: EventDetail/View/Data, data_name: PPE, field: ns_ppe}
+          - {path: EventDetail/View/Data, data_name: partition, field: ns_partition}
+          - {path: EventDetail/View/Data, data_name: sequence, field: ns_sequence}
+          - {path: EventSource/User/Id, field: ns_user}
+          - {path: EventSource/Client/IPAddress, field: ns_client_ip}
+          - {path: EventDetail/View/Object/Type, value: Web resource}
+          - {path: EventDetail/View/Object/Name, field: ns_http_resource_accessed}
+          - {path: EventDetail/View/Data, data_name: Context, field: ns_context}
+          - {path: EventDetail/View/Data, data_name: Group_s, field: ns_group_s}
+          - {path: EventDetail/View/Data, data_name: Nat_ip, field: ns_nat_ip}
+          - {path: EventDetail/View/Data, data_name: SessionId, field: ns_sessionid}
+          - {path: EventDetail/View/Data, data_name: Vserver, field: ns_vserver}
+      - name: ns_trace_launch
+        when: [{field: ns_event, equals: Message}, {field: ts_kind, equals: LAUNCH}]
+        fields:
+          - {path: EventDetail/TypeId, value: Launch-IcaApplication}
+          - {path: EventDetail/Description, field: ts_message}
+          - {path: EventSource/Generator, value: NetScaler}
+          - {path: EventSource/Device/HostName, field: ns_host}
+          - {path: EventSource/Device/IPAddress, field: HostIP}
+          - {path: EventDetail/Process/Data, data_name: Facility, field: Facility}
+          - {path: EventDetail/Process/Data, data_name: SeverityLevel, field: SeverityLevel}
+          - {path: EventSource/Device/Data, data_name: module, field: ns_module}
+          - {path: EventDetail/Process/Data, data_name: event, field: ns_event}
+          - {path: EventDetail/Process/Data, data_name: PPE, field: ns_ppe}
+          - {path: EventDetail/Process/Data, data_name: partition, field: ns_partition}
+          - {path: EventDetail/Process/Data, data_name: sequence, field: ns_sequence}
+          - {path: EventSource/User/Id, field: ts_username}
+          - {path: EventSource/Client/IPAddress, field: ts_remote_ip}
+          - {path: EventSource/Client/Port, field: ts_remote_port}
+          - {path: EventSource/SessionId, field: ts_icauuid}
+          - {path: EventDetail/Process/Action, value: Execute}
+          - {path: EventDetail/Process/Type, value: Application}
+          - {path: EventDetail/Process/Command, field: ts_type}
+          # The trace's location and kind: what is left of its text, which says where and what it traced.
+          - {path: EventDetail/Process/Data, data_name: location, field: ts_location}
+          - {path: EventDetail/Process/Data, data_name: trace, field: ts_kind}
+          - {path: EventDetail/Process/Data, data_name: ICAUUID, field: ts_icauuid}
+          - {path: EventDetail/Process/Data, data_name: sta-server, field: ts_sta_server}
+          - {path: EventDetail/Process/Data, data_name: type, field: ts_type}
+      - name: ns_trace_login
+        when: [{field: ns_event, equals: Message}, {field: ts_kind, equals: LOGIN}]
+        fields:
+          - {path: EventDetail/TypeId, value: Authenticate-SessionCreated}
+          - {path: EventDetail/Description, field: ts_message}
+          - {path: EventSource/Generator, value: NetScaler}
+          - {path: EventSource/Device/HostName, field: ns_host}
+          - {path: EventSource/Device/IPAddress, field: HostIP}
+          - {path: EventDetail/Authenticate/Data, data_name: Facility, field: Facility}
+          - {path: EventDetail/Authenticate/Data, data_name: SeverityLevel, field: SeverityLevel}
+          - {path: EventSource/Device/Data, data_name: module, field: ns_module}
+          - {path: EventDetail/Authenticate/Data, data_name: event, field: ns_event}
+          - {path: EventDetail/Authenticate/Data, data_name: PPE, field: ns_ppe}
+          - {path: EventDetail/Authenticate/Data, data_name: partition, field: ns_partition}
+          - {path: EventDetail/Authenticate/Data, data_name: sequence, field: ns_sequence}
+          - {path: EventSource/User/Id, field: ts_username}
+          - {path: EventSource/Client/IPAddress, field: ts_remote_ip}
+          - {path: EventSource/Client/Port, field: ts_remote_port}
+          - {path: EventSource/SessionId, field: ts_icauuid}
+          - {path: EventDetail/Authenticate/Action, value: Logon}
+          - {path: EventDetail/Authenticate/User/Id, field: ts_username}
+          # The trace's location and kind: what is left of its text, which says where and what it traced.
+          - {path: EventDetail/Authenticate/Data, data_name: location, field: ts_location}
+          - {path: EventDetail/Authenticate/Data, data_name: trace, field: ts_kind}
+          - {path: EventDetail/Authenticate/Data, data_name: ICAUUID, field: ts_icauuid}
+          - {path: EventDetail/Authenticate/Data, data_name: session-id, field: ts_session_id}
+          - {path: EventDetail/Authenticate/Data, data_name: vserver, field: ts_vserver}
+      - name: ns_trace_sso
+        when: [{field: ns_event, equals: Message}, {field: ts_kind, equals: SSO}]
+        fields:
+          - {path: EventDetail/TypeId, value: Authenticate-SingleSignOn}
+          - {path: EventDetail/Description, field: ts_message}
+          - {path: EventSource/Generator, value: NetScaler}
+          - {path: EventSource/Device/HostName, field: ns_host}
+          - {path: EventSource/Device/IPAddress, field: HostIP}
+          - {path: EventDetail/Authenticate/Data, data_name: Facility, field: Facility}
+          - {path: EventDetail/Authenticate/Data, data_name: SeverityLevel, field: SeverityLevel}
+          - {path: EventSource/Device/Data, data_name: module, field: ns_module}
+          - {path: EventDetail/Authenticate/Data, data_name: event, field: ns_event}
+          - {path: EventDetail/Authenticate/Data, data_name: PPE, field: ns_ppe}
+          - {path: EventDetail/Authenticate/Data, data_name: partition, field: ns_partition}
+          - {path: EventDetail/Authenticate/Data, data_name: sequence, field: ns_sequence}
+          - {path: EventSource/User/Id, field: ts_username}
+          - {path: EventSource/Client/IPAddress, field: ts_remote_ip}
+          - {path: EventSource/Client/Port, field: ts_remote_port}
+          - {path: EventSource/SessionId, field: ts_icauuid}
+          - {path: EventDetail/Authenticate/Action, value: Other}
+          - {path: EventDetail/Authenticate/User/Id, field: ts_username}
+          # The trace's location and kind: what is left of its text, which says where and what it traced.
+          - {path: EventDetail/Authenticate/Data, data_name: location, field: ts_location}
+          - {path: EventDetail/Authenticate/Data, data_name: trace, field: ts_kind}
+          - {path: EventDetail/Authenticate/Data, data_name: ICAUUID, field: ts_icauuid}
+          - {path: EventDetail/Authenticate/Data, data_name: backend, field: ts_backend}
+          - {path: EventDetail/Authenticate/Data, data_name: method, field: ts_method}
+      - name: ssh_accepted
+        when: [{field: ProcessName, equals: sshd}, {field: SyslogMessage, starts_with: "Accepted "}]
+        fields:
+          - {path: EventDetail/TypeId, value: Authenticate-SshLogon}
+          - {path: EventDetail/Description, value: A user logged on over SSH}
+          - {path: EventSource/Generator, field: ProcessName}
+          - {path: EventSource/Device/HostName, field: HostName}
+          - {path: EventSource/Device/IPAddress, field: HostIP}
+          - {path: EventSource/User/Id, field: ssh_user}
+          - {path: EventSource/Client/IPAddress, field: ssh_source_ip}
+          - {path: EventSource/Client/Port, field: ssh_source_port}
+          - {path: EventDetail/Authenticate/Action, value: Logon}
+          - {path: EventDetail/Authenticate/User/Id, field: ssh_user}
+          - {path: EventDetail/Authenticate/Outcome/Success, value: "true"}
+          - {path: EventDetail/Authenticate/Data, data_name: Facility, field: Facility}
+          - {path: EventDetail/Authenticate/Data, data_name: SeverityLevel, field: SeverityLevel}
+          - {path: EventDetail/Authenticate/Data, data_name: ProcessID, field: ProcessID}
+          - {path: EventDetail/Authenticate/Data, data_name: method, field: ssh_method}
+          - {path: EventDetail/Authenticate/Data, data_name: protocol, field: ssh_protocol}
+          - {path: EventDetail/Authenticate/Data, data_name: key_type, field: ssh_key_type}
+          - {path: EventDetail/Authenticate/Data, data_name: fingerprint, field: ssh_fingerprint}
+      - name: ssh_failed
+        when: [{field: ProcessName, equals: sshd}, {field: SyslogMessage, starts_with: "Failed "}]
+        fields:
+          - {path: EventDetail/TypeId, value: Authenticate-SshFailedLogon}
+          - {path: EventDetail/Description, value: An SSH logon failed}
+          - {path: EventSource/Generator, field: ProcessName}
+          - {path: EventSource/Device/HostName, field: HostName}
+          - {path: EventSource/Device/IPAddress, field: HostIP}
+          - {path: EventSource/User/Id, field: sshf_user}
+          - {path: EventSource/Client/IPAddress, field: sshf_source_ip}
+          - {path: EventSource/Client/Port, field: sshf_source_port}
+          - {path: EventDetail/Authenticate/Action, value: Logon}
+          - {path: EventDetail/Authenticate/User/Id, field: sshf_user}
+          - {path: EventDetail/Authenticate/Outcome/Success, value: "false"}
+          - {path: EventDetail/Authenticate/Data, data_name: Facility, field: Facility}
+          - {path: EventDetail/Authenticate/Data, data_name: SeverityLevel, field: SeverityLevel}
+          - {path: EventDetail/Authenticate/Data, data_name: ProcessID, field: ProcessID}
+          - {path: EventDetail/Authenticate/Data, data_name: method, field: sshf_method}
+          - {path: EventDetail/Authenticate/Data, data_name: invalid_user, field: sshf_invalid}
+          - {path: EventDetail/Authenticate/Data, data_name: protocol, field: sshf_protocol}
+      - name: ssh_session_opened
+        when: [{field: ProcessName, equals: sshd}, {field: SyslogMessage, starts_with: "pam_unix(sshd:session): session opened"}]
+        fields:
+          - {path: EventDetail/TypeId, value: Authenticate-SshSessionOpened}
+          - {path: EventDetail/Description, value: An SSH session was opened for a user}
+          - {path: EventSource/Generator, field: ProcessName}
+          - {path: EventSource/Device/HostName, field: HostName}
+          - {path: EventSource/Device/IPAddress, field: HostIP}
+          - {path: EventSource/User/Id, field: sshs_user}
+          - {path: EventDetail/Authenticate/Action, value: Connect}
+          - {path: EventDetail/Authenticate/User/Id, field: sshs_user}
+          - {path: EventDetail/Authenticate/Data, data_name: Facility, field: Facility}
+          - {path: EventDetail/Authenticate/Data, data_name: SeverityLevel, field: SeverityLevel}
+          - {path: EventDetail/Authenticate/Data, data_name: ProcessID, field: ProcessID}
+          - {path: EventDetail/Authenticate/Data, data_name: uid, field: sshs_uid}
+          - {path: EventDetail/Authenticate/Data, data_name: by_uid, field: sshs_by_uid}

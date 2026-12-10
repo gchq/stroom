@@ -1,0 +1,85 @@
+name: Osprey VPN gateway sessions, codes the user explains with no vendor documentation (CSV with a header)
+template: Event Data (Text)
+capabilities: [field_normalization, event_types]
+# The first build case 152 starts from: no vendor documentation; the user says what the sampled codes mean. The
+# gateway's keepalives (399) are kept as Unknown by a rule of their own, so processing logs them as `Kept as Unknown`,
+# not as the catch-all's.
+request: >
+  Onboard the Osprey VPN gateway's session log below (CSV with a header). ev is the gateway's event code: 301 a
+  session started, 302 a session ended, 303 a logon refused for bad credentials. 399 is the gateway's keepalive, no
+  user activity: keep those as Unknown events. There's no vendor documentation. Index the events.
+user_knows: >
+  account is the VPN user, peer the client's public IP address, gw the gateway. Only the codes above are known; any
+  other is left to the catch-all as Unknown. The system is Osprey VPN.
+expected:
+  type_ids:
+    min_distinct: 3
+    unknown: [{ev: '399'}]
+  catalogue: {catch_all_confirmed: true, no_overlaps: true}
+  records: 6
+  event_types: [Authenticate]
+  unknown_at_most: 1
+  paths: [EventTime/TimeCreated, EventSource/User/Id, EventSource/Client/IPAddress]
+  values:
+    EventDetail/Authenticate/Action: [Logon, Logoff]
+sample: |
+  time,gw,ev,account,peer
+  2026-10-02T07:00:00Z,vpn-gw1,301,sam,198.51.100.10
+  2026-10-02T07:05:00Z,vpn-gw1,303,lee,198.51.100.11
+  2026-10-02T07:06:00Z,vpn-gw1,399,system,192.0.2.1
+  2026-10-02T07:30:00Z,vpn-gw1,302,sam,198.51.100.10
+  2026-10-02T07:40:00Z,vpn-gw1,301,kim,198.51.100.12
+  2026-10-02T07:41:00Z,vpn-gw1,303,kim,198.51.100.12
+reference:
+  converter: csv_header
+  mapping:
+    input: data_splitter
+    common:
+      - {path: EventTime/TimeCreated, field: time, time_format: "yyyy-MM-dd'T'HH:mm:ssXXX"}
+      - {path: EventSource/System/Name, value: Osprey VPN}
+      - {path: EventSource/System/Environment, value: Eval}
+      - {path: EventSource/Generator, value: osprey-vpn}
+      - {path: EventSource/Device/HostName, field: gw}
+      - {path: EventSource/Client/IPAddress, field: peer}
+      - {path: EventSource/User/Id, field: account}
+    events:
+      - name: session start
+        when: [{field: ev, equals: '301'}]
+        fields:
+          - {path: EventDetail/TypeId, value: Authenticate-VpnLogon}
+          - {path: EventDetail/Description, value: A VPN session started}
+          - {path: EventDetail/Authenticate/Data, data_name: ev, field: ev}
+          - {path: EventDetail/Authenticate/Action, value: Logon}
+          - {path: EventDetail/Authenticate/User/Id, field: account}
+          - {path: EventDetail/Authenticate/Outcome/Success, value: 'true'}
+      - name: session end
+        when: [{field: ev, equals: '302'}]
+        fields:
+          - {path: EventDetail/TypeId, value: Authenticate-VpnLogoff}
+          - {path: EventDetail/Description, value: A VPN session ended}
+          - {path: EventDetail/Authenticate/Data, data_name: ev, field: ev}
+          - {path: EventDetail/Authenticate/Action, value: Logoff}
+          - {path: EventDetail/Authenticate/User/Id, field: account}
+      - name: logon refused
+        when: [{field: ev, equals: '303'}]
+        fields:
+          - {path: EventDetail/TypeId, value: Authenticate-VpnLogonRefused}
+          - {path: EventDetail/Description, value: A VPN logon was refused for bad credentials}
+          - {path: EventDetail/Authenticate/Data, data_name: ev, field: ev}
+          - {path: EventDetail/Authenticate/Action, value: Logon}
+          - {path: EventDetail/Authenticate/User/Id, field: account}
+          - {path: EventDetail/Authenticate/Outcome/Success, value: 'false'}
+      # The user's: keepalives are no user activity, kept as Unknown by a rule of their own.
+      - name: keepalive
+        when: [{field: ev, equals: '399'}]
+        allow_unknown: gateway keepalives, no user activity, kept as Unknown as the user asked
+        fields:
+          - {path: EventDetail/TypeId, value: Unknown}
+          - {path: EventDetail/Description, value: Gateway keepalive}
+          - {path: EventDetail/Unknown/Data, data_name: ev, field: ev}
+      - name: other
+        catch_all: true
+        allow_unknown: event codes no one has explained yet, kept as Unknown with their fields
+        fields:
+          - {path: EventDetail/TypeId, value: Unknown}
+          - {path: EventDetail/Unknown/Data, data_name: ev, field: ev}

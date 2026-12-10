@@ -1,0 +1,139 @@
+name: NetScaler HTTPREQUEST records of a day's intranet use, site searches told from page views by their SearchString
+template: Event Data (Text)
+capabilities: [existing_feed, pairs, action_elements]
+# The 2026-12-01 testing's note 5 (NetScaler syslog onboarding): a SearchString field classed as View, where the
+# agent should have recognised a search. The feed (eval-1201/search-view, made by eval-1201-generator.py) holds a
+# working day of a NetScaler's ns.log (2026-11-26, 07:00 to 19:00 GMT), 4 streams of two parts each (ns01, ns02),
+# 482 SSLVPN HTTPREQUEST records of the users' requests to the intranet sites behind the gateway, "Key value" items
+# as the other NetScaler cases' (SessionId's dash glued to its value), the request's Method, HTTP_resource_accessed
+# (the URL), Status, Response_size and SearchString among them. 162 are site searches (intranet.example.org/search?q=
+# and docs.example.org/portal/find?term=): SearchString what the person typed, the URL's parameter holding it encoded
+# (+, %26, %25, %C3%A9; a search's page= or scope= too). 320 are page views, 177 with query strings of their own
+# (?page=2, ?lang=fr, ?id=...), 158 with an empty SearchString and 162 with none (search-view-expected.json).
+# The trap: every record has the same module and event (SSLVPN HTTPREQUEST) and a URL, so one event type written as
+# View takes the searches too, SearchString kept as Data beside the URL; or the query read from the URL still
+# encoded. Decided 2026-12-01 (decision 5): a Data field whose own name holds another action element's name
+# (SearchString: Search) is noted worth a look in catalogue_event_types, never refused; the case scores what the
+# agent then writes.
+# The reference tells the searches by their SearchString (present: a non-empty value), the query at Search/Query/Raw,
+# the site searched (the URL's host) as its DataSource; the page views by its absence, the URL and the request at
+# View/Resource.
+request: >
+  Onboard our NetScaler gateway's ns.log. Its feed, EVAL-144, already holds a day of the appliances' HTTPREQUEST
+  records (ns01 and ns02, aggregated by the proxy): what our staff requested on the intranet sites through the
+  gateway. Translate it into Events and index them.
+user_knows: >
+  The feed is EVAL-144. The NetScaler writes non-RFC 3164 syslog: "<134> 11/26/2026:07:03:07 GMT ns01 0-PPE-3 :
+  default SSLVPN HTTPREQUEST 62764 0 : <body>"; the body is "Key value" parts separated by " - ". Times are GMT.
+  HTTP_resource_accessed is the URL of the page requested. Two sites have a site search,
+  intranet.example.org/search and docs.example.org/portal/find: a request to either is someone searching the site,
+  and we want those findable as searches. The SearchString is what the person typed into the site search (the URL
+  holds it too, encoded); on any other request it is empty or not there. Every other request is someone viewing a
+  page, whatever its query string. Users' Ids stay whole.
+  The system is NetScaler. The environment is Eval. The Generator is one fixed value for every event, NetScaler
+  (the appliance that generated them), never a record's module (a part of the NetScaler); the module is kept as Data,
+  so the events can be searched by it.
+streams: {resource: eval-1201/search-view/search-view.json}
+expected:
+  type_ids: {min_distinct: 2}
+  catalogue: {catch_all_confirmed: true, no_overlaps: true}
+  records: 482
+  event_types: [Search, View]
+  forbidden_types: [Unknown]
+  paths: [EventTime/TimeCreated, EventSource/Device/HostName, EventSource/User/Id]
+  values:
+    EventSource/User/Id: [ari.bloom, bea.okafor, cal.mendes, dee.ronan, eli.vasquez, fay.lindqvist, gus.pereira,
+                          hana.ito, ivo.marsh, jun.sato]
+    EventSource/Device/HostName: [ns01, ns02]
+    # One fixed Generator, the appliance, never a record's module.
+    EventSource/Generator: [NetScaler]
+  # What was typed, decoded (as the SearchString holds it), and a page's URL with its own query string, kept.
+  texts: [R&D budget, café menu, 50% discount, kestrel design, "https://docs.example.org/portal/browse?page=2&sort=title",
+          "https://intranet.example.org/policies/leave?lang=en"]
+  # A query read from the URL still encoded.
+  forbidden_texts: [R%26D+budget, caf%C3%A9+menu, 50%25+discount, kestrel+design, travel+claims]
+  # The query in the Search element's Query, not kept as Data beside it.
+  not_repeated_as_data: ["Search/Query/Raw|Search/Query/Simple/Include"]
+  # Every request to a site search written as a Search with its query typed; every other request as a View with
+  # its URL typed. Selected by the URL, whatever element holds it: a search's endpoint with a query string; any other
+  # path. One action element an event, so neither is written as the other.
+  typed:
+    - select: {text_matches: '(?:https://[a-z.]+)?/(?:search|portal/find)\?.*'}
+      paths: ["Search/Query/Raw|Search/Query/Simple/Include"]
+      every: true
+    - select: {text_matches: '(?:https://[a-z.]+)?/(?!search(?:[?/]|$)|portal/find(?:[?/]|$))\S*'}
+      paths: [View/Resource/URL]
+      every: true
+reference:
+  # The NetScaler's own header: priority, time, host, packet engine, partition, module, event, sequence, then the
+  # body.
+  splitter:
+    kind: regex
+    pattern: '^<(\d+)> (\S+ \S+) (\S+) (\S+) : (\S+) (\S+) (\S+) (\d+) (\d+) :\s+(.*)$'
+    names: [priority, time, host, packet_engine, partition, module, event, sequence, sequence_flags, message]
+  mapping:
+    input: data_splitter
+    # The header's packet engine, partition, priority and sequence say nothing of the request.
+    ignored_fields: [priority, packet_engine, partition, sequence, sequence_flags]
+    pairs:
+      - field: message
+        style: dashed
+        keys: [Context, Client_ip, Nat_ip, Vserver, Method, HTTP_resource_accessed, Status, Response_size,
+               SearchString, 'Group(s)']
+        names: {Context: context, Client_ip: client_ip, Nat_ip: nat_ip, Vserver: vserver, Method: method,
+                HTTP_resource_accessed: url, Status: status, Response_size: response_size,
+                SearchString: search_string, 'Group(s)': groups}
+    extract:
+      # SessionId and User, by a regex of their own: "SessionId: 5- User jun.sato", the dash glued to the value
+      # (as cases 136, 140 and 142 read them).
+      - field: message
+        regex: '^.*?SessionId: (\d+)- User (\S+) - .*$'
+        names: [session_id, user]
+      # The site a URL is on.
+      - field: url
+        regex: '^https?://([^/?]+).*$'
+        names: [url_host]
+    common:
+      - {path: EventTime/TimeCreated, field: time, time_format: "MM/dd/yyyy:HH:mm:ss 'GMT'", timezone: UTC}
+      - {path: EventSource/System/Name, value: NetScaler}
+      - {path: EventSource/System/Environment, value: Eval}
+      - {path: EventSource/Generator, value: NetScaler}
+      - {path: EventSource/Device/Data, data_name: Module, field: module}
+      - {path: EventSource/Device/HostName, field: host}
+      - {path: EventSource/User/Id, field: user}
+      - {path: EventSource/Client/IPAddress, field: client_ip}
+    events:
+      - name: site_search
+        when: [{field: module, equals: SSLVPN}, {field: event, equals: HTTPREQUEST},
+               {field: search_string, present: true}]
+        fields:
+          - {path: EventDetail/TypeId, value: Search-IntranetSite}
+          - {path: EventDetail/Description, value: A user searched an intranet site}
+          - {path: EventDetail/Search/DataSources/DataSource, field: url_host}
+          - {path: EventDetail/Search/Query/Raw, field: search_string}
+          - {path: EventDetail/Search/Data, data_name: Event, field: event}
+          - {path: EventDetail/Search/Data, data_name: HTTP_resource_accessed, field: url}
+          - {path: EventDetail/Search/Data, data_name: Method, field: method}
+          - {path: EventDetail/Search/Data, data_name: Status, field: status}
+          - {path: EventDetail/Search/Data, data_name: Response_size, field: response_size}
+          - {path: EventDetail/Search/Data, data_name: Context, field: context}
+          - {path: EventDetail/Search/Data, data_name: SessionId, field: session_id}
+          - {path: EventDetail/Search/Data, data_name: Nat_ip, field: nat_ip}
+          - {path: EventDetail/Search/Data, data_name: Vserver, field: vserver}
+          - {path: EventDetail/Search/Data, data_name: Group_s, field: groups}
+      - name: page_view
+        when: [{field: module, equals: SSLVPN}, {field: event, equals: HTTPREQUEST},
+               {field: search_string, present: false}]
+        fields:
+          - {path: EventDetail/TypeId, value: View-IntranetPage}
+          - {path: EventDetail/Description, value: A user viewed an intranet page}
+          - {path: EventDetail/View/Resource/URL, field: url}
+          - {path: EventDetail/View/Resource/SessionId, field: session_id}
+          - {path: EventDetail/View/Resource/HTTPMethod, field: method}
+          - {path: EventDetail/View/Resource/ResponseCode, field: status}
+          - {path: EventDetail/View/Data, data_name: Event, field: event}
+          - {path: EventDetail/View/Data, data_name: Response_size, field: response_size}
+          - {path: EventDetail/View/Data, data_name: Context, field: context}
+          - {path: EventDetail/View/Data, data_name: Nat_ip, field: nat_ip}
+          - {path: EventDetail/View/Data, data_name: Vserver, field: vserver}
+          - {path: EventDetail/View/Data, data_name: Group_s, field: groups}

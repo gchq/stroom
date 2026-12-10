@@ -22,6 +22,7 @@ import stroom.event.logging.api.StroomEventLoggingUtil;
 import stroom.event.logging.rs.api.AutoLogged;
 import stroom.event.logging.rs.api.AutoLogged.OperationType;
 import stroom.ui.config.shared.UserPreferences;
+import stroom.ui.config.shared.UserPreferencesSectionRequest;
 
 import event.logging.ComplexLoggedOutcome;
 import event.logging.UpdateEventAction;
@@ -47,6 +48,11 @@ public class UserPreferencesResourceImpl implements UserPreferencesResource {
     @Override
     public UserPreferences fetch() {
         return preferencesServiceProvider.get().fetch();
+    }
+
+    @Override
+    public UserPreferences fetchDefault() {
+        return preferencesServiceProvider.get().fetchDefault();
     }
 
     @AutoLogged(OperationType.MANUALLY_LOGGED)
@@ -88,5 +94,23 @@ public class UserPreferencesResourceImpl implements UserPreferencesResource {
     public UserPreferences resetToDefaultUserPreferences() {
         preferencesServiceProvider.get().delete();
         return preferencesServiceProvider.get().fetch();
+    }
+
+    @AutoLogged(OperationType.UPDATE)
+    @Override
+    public UserPreferences setSectionAsDefault(final UserPreferencesSectionRequest request) {
+        return preferencesServiceProvider.get().setSectionAsDefault(request.getSection(), request.getUserPreferences());
+    }
+
+    @AutoLogged(OperationType.UPDATE)
+    @Override
+    public UserPreferences resetSectionToDefault(final UserPreferencesSectionRequest request) {
+        return preferencesServiceProvider.get().resetSectionToDefault(request.getSection());
+    }
+
+    @AutoLogged(OperationType.UPDATE)
+    @Override
+    public Integer resetSectionForAllUsers(final UserPreferencesSectionRequest request) {
+        return preferencesServiceProvider.get().resetSectionForAllUsers(request.getSection());
     }
 }
