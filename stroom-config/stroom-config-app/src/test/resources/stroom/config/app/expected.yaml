@@ -411,11 +411,6 @@ appConfig:
       - "Reference"
       - "Test Events"
       - "Test Reference"
-      metaValue:
-        addAsync: true
-        deleteAge: "P30D"
-        deleteBatchSize: 500
-        flushBatchSize: 500
       rawMetaTypes:
       - "Raw Events"
       - "Raw Reference"

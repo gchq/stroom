@@ -26,12 +26,12 @@ import stroom.data.retention.shared.FindDataRetentionImpactCriteria;
 import stroom.db.util.ExpressionMapper;
 import stroom.db.util.ExpressionMapperFactory;
 import stroom.db.util.JooqUtil;
-import stroom.db.util.TermHandlerFactory;
 import stroom.db.util.ValueMapper;
 import stroom.db.util.ValueMapper.Mapper;
 import stroom.docref.DocRef;
 import stroom.docstore.api.DocFinder;
 import stroom.entity.shared.ExpressionCriteria;
+import stroom.meta.api.AttributeMap;
 import stroom.meta.api.EffectiveMetaDataCriteria;
 import stroom.meta.api.EffectiveMetaSet;
 import stroom.meta.api.EffectiveMetaSet.Builder;
@@ -52,7 +52,6 @@ import stroom.meta.shared.Status;
 import stroom.pipeline.shared.PipelineDoc;
 import stroom.query.api.ExpressionItem;
 import stroom.query.api.ExpressionOperator;
-import stroom.query.api.ExpressionTerm;
 import stroom.query.api.ExpressionUtil;
 import stroom.query.api.datasource.QueryField;
 import stroom.query.common.v2.DateExpressionParser;
@@ -123,6 +122,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Map.Entry;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -130,13 +130,11 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
-import java.util.stream.IntStream;
 
 import static stroom.meta.impl.db.jooq.tables.Meta.META;
 import static stroom.meta.impl.db.jooq.tables.MetaFeed.META_FEED;
 import static stroom.meta.impl.db.jooq.tables.MetaProcessor.META_PROCESSOR;
 import static stroom.meta.impl.db.jooq.tables.MetaType.META_TYPE;
-import static stroom.meta.impl.db.jooq.tables.MetaVal.META_VAL;
 
 @Singleton
 public class MetaDaoImpl implements MetaDao {
@@ -144,10 +142,6 @@ public class MetaDaoImpl implements MetaDao {
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(MetaDaoImpl.class);
     private static final String GROUP_CONCAT_DELIMITER = "¬";
     private static final Pattern GROUP_CONCAT_DELIMITER_PATTERN = Pattern.compile(GROUP_CONCAT_DELIMITER);
-    private static final Collection<String> EXTENDED_FIELD_NAMES = MetaFields.getExtendedFields()
-            .stream()
-            .map(QueryField::getFldName)
-            .toList();
 
     // This is currently only used for testing so no need to put it in config,
     // unless it gets used in real code.
@@ -164,6 +158,18 @@ public class MetaDaoImpl implements MetaDao {
     static final MetaFeed META_FEED_F = META_FEED.as("f");
     static final MetaType META_TYPE_T = META_TYPE.as("t");
     static final MetaProcessor META_PROCESSOR_P = META_PROCESSOR.as("p");
+
+    // The stream attribute fields, each held in its own column of meta.
+    static final Map<QueryField, Field<Long>> ATTRIBUTE_COLUMNS = Map.of(
+            MetaFields.REC_READ, META_M.REC_READ,
+            MetaFields.REC_WRITE, META_M.REC_WRITE,
+            MetaFields.REC_INFO, META_M.REC_INFO,
+            MetaFields.REC_WARN, META_M.REC_WARN,
+            MetaFields.REC_ERROR, META_M.REC_ERROR,
+            MetaFields.REC_FATAL, META_M.REC_FATAL,
+            MetaFields.DURATION, META_M.DURATION,
+            MetaFields.FILE_SIZE, META_M.FILE_SIZE,
+            MetaFields.RAW_SIZE, META_M.RAW_SIZE);
 
     private static final stroom.meta.impl.db.jooq.tables.Meta parent = META.as("parent");
     private static final MetaFeed PARENT_FEED = META_FEED.as("parentFeed");
@@ -217,12 +223,10 @@ public class MetaDaoImpl implements MetaDao {
     private final MetaFeedDaoImpl feedDao;
     private final MetaTypeDaoImpl metaTypeDao;
     private final MetaProcessorDaoImpl metaProcessorDao;
-    private final MetaKeyDaoImpl metaKeyDao;
     private final Provider<DataRetentionConfig> dataRetentionConfigProvider;
     private final Provider<MetaServiceConfig> metaServiceConfigProvider;
     private final DocFinder docFinder;
     private final ExpressionMapper expressionMapper;
-    private final MetaExpressionMapper metaExpressionMapper;
     private final ValueMapper valueMapper;
 
     @Inject
@@ -230,36 +234,20 @@ public class MetaDaoImpl implements MetaDao {
                 final MetaFeedDaoImpl feedDao,
                 final MetaTypeDaoImpl metaTypeDao,
                 final MetaProcessorDaoImpl metaProcessorDao,
-                final MetaKeyDaoImpl metaKeyDao,
                 final Provider<DataRetentionConfig> dataRetentionConfigProvider,
                 final Provider<MetaServiceConfig> metaServiceConfigProvider,
                 final ExpressionMapperFactory expressionMapperFactory,
-                final DocFinder docFinder,
-                final TermHandlerFactory termHandlerFactory) {
+                final DocFinder docFinder) {
         this.metaDbConnProvider = metaDbConnProvider;
         this.feedDao = feedDao;
         this.metaTypeDao = metaTypeDao;
         this.metaProcessorDao = metaProcessorDao;
-        this.metaKeyDao = metaKeyDao;
         this.dataRetentionConfigProvider = dataRetentionConfigProvider;
         this.metaServiceConfigProvider = metaServiceConfigProvider;
         this.docFinder = docFinder;
 
-        // Extended meta fields.
-        metaExpressionMapper = new MetaExpressionMapper(metaKeyDao, termHandlerFactory);
-        //Add term handlers
-        metaExpressionMapper.map(MetaFields.REC_READ);
-        metaExpressionMapper.map(MetaFields.REC_WRITE);
-        metaExpressionMapper.map(MetaFields.REC_INFO);
-        metaExpressionMapper.map(MetaFields.REC_WARN);
-        metaExpressionMapper.map(MetaFields.REC_ERROR);
-        metaExpressionMapper.map(MetaFields.REC_FATAL);
-        metaExpressionMapper.map(MetaFields.DURATION);
-        metaExpressionMapper.map(MetaFields.FILE_SIZE);
-        metaExpressionMapper.map(MetaFields.RAW_SIZE);
-
         // Standard fields.
-        expressionMapper = expressionMapperFactory.create(metaExpressionMapper);
+        expressionMapper = expressionMapperFactory.create();
         expressionMapper.map(MetaFields.ID, META_M.ID, Long::valueOf);
         expressionMapper.map(MetaFields.META_INTERNAL_PROCESSOR_ID, META_M.PROCESSOR_ID, Integer::valueOf);
         expressionMapper.map(MetaFields.META_PROCESSOR_FILTER_ID, META_M.PROCESSOR_FILTER_ID, Integer::valueOf);
@@ -291,6 +279,10 @@ public class MetaDaoImpl implements MetaDao {
                 DateExpressionParser.getMs(MetaFields.PARENT_EFFECTIVE_TIME.getFldName(), value));
         expressionMapper.multiMap(MetaFields.PARENT_FEED, parent.FEED_ID, this::getFeedIds);
 
+        // Stream attribute fields.
+        ATTRIBUTE_COLUMNS.forEach((field, column) ->
+                expressionMapper.map(field, column, Long::valueOf));
+
         valueMapper = new ValueMapper();
         valueMapper.map(MetaFields.ID, META_M.ID, ValLong::create);
         valueMapper.map(MetaFields.FEED, META_FEED_F.NAME, ValString::create);
@@ -308,6 +300,8 @@ public class MetaDaoImpl implements MetaDao {
         valueMapper.map(MetaFields.STATUS_TIME, META_M.STATUS_TIME, ValDate::create);
         valueMapper.map(MetaFields.CREATE_TIME, META_M.CREATE_TIME, ValDate::create);
         valueMapper.map(MetaFields.EFFECTIVE_TIME, META_M.EFFECTIVE_TIME, ValDate::create);
+        ATTRIBUTE_COLUMNS.forEach((field, column) ->
+                valueMapper.map(field, column, ValLong::create));
     }
 
     private Val getPipelineName(final String uuid) {
@@ -516,27 +510,52 @@ public class MetaDaoImpl implements MetaDao {
                             final Status newStatus,
                             final long statusTime,
                             final boolean usesUniqueIds) {
-
-        Objects.requireNonNull(newStatus, "New status is null");
-        if (Objects.equals(newStatus, currentStatus)) {
-            // The status is not being updated.
-            throw new RuntimeException("New and current status are equal");
-        }
-
+        checkStatusChange(currentStatus, newStatus);
         Objects.requireNonNull(criteria);
         final ExpressionOperator expression = criteria.getExpression();
 
         if (usesUniqueIds) {
-            return updateStatusWithId(expression, currentStatus, newStatus, statusTime);
+            return updateStatusWithId(expression, DSL.noCondition(), currentStatus, newStatus, statusTime, Map.of());
         } else {
             return updateStatusWithTempTable(expression, currentStatus, newStatus, statusTime);
         }
     }
 
+    @Override
+    public int updateStatus(final long metaId,
+                            final ExpressionOperator filter,
+                            final Status currentStatus,
+                            final Status newStatus,
+                            final long statusTime,
+                            final AttributeMap attributes) {
+        checkStatusChange(currentStatus, newStatus);
+        Objects.requireNonNull(filter);
+
+        // The id condition is added here, so that only one record can ever be updated whatever the filter.
+        return updateStatusWithId(
+                filter,
+                META_M.ID.eq(metaId),
+                currentStatus,
+                newStatus,
+                statusTime,
+                attributeValues(attributes));
+    }
+
+    // Checks that a status change names a new status that differs from the current one.
+    private static void checkStatusChange(final Status currentStatus, final Status newStatus) {
+        Objects.requireNonNull(newStatus, "New status is null");
+        if (Objects.equals(newStatus, currentStatus)) {
+            // The status is not being updated.
+            throw new RuntimeException("New and current status are equal");
+        }
+    }
+
     private int updateStatusWithId(final ExpressionOperator expression,
+                                   final Condition extraCondition,
                                    final Status currentStatus,
                                    final Status newStatus,
-                                   final long statusTime) {
+                                   final long statusTime,
+                                   final Map<Field<Long>, Long> attributeValues) {
         LOGGER.debug(() ->
                 LogUtil.message("updateStatusWithId, expression: {}, currentStatus: {}, " +
                                 "newStatus: {}, statusTime: {}",
@@ -545,7 +564,9 @@ public class MetaDaoImpl implements MetaDao {
         final byte newStatusId = getStatusId(newStatus);
         final Table<?> metaWithJoins = buildMeteWithOptionalJoins(expression);
 
-        final Condition conditions = createUpdateStatusCondition(expression, currentStatus, newStatus);
+        final Condition conditions = JooqUtil.andConditions(
+                createUpdateStatusCondition(expression, currentStatus, newStatus),
+                extraCondition);
 
         final DurationTimer durationTimer = DurationTimer.start();
         final Integer updateCount = JooqUtil.contextResult(metaDbConnProvider, context -> {
@@ -554,6 +575,7 @@ public class MetaDaoImpl implements MetaDao {
             final UpdateConditionStep<?> update = context.update(metaWithJoins)
                     .set(META_M.STATUS, newStatusId)
                     .set(META_M.STATUS_TIME, statusTime)
+                    .set(attributeValues)
                     .where(conditions);
 
             LOGGER.trace("Update SQL:\n{}", update);
@@ -701,85 +723,16 @@ public class MetaDaoImpl implements MetaDao {
                     .on(META_M.PROCESSOR_ID.eq(META_PROCESSOR_P.ID));
         }
 
-        final Set<Integer> usedValKeys = identifyExtendedAttributesFields(expression, new HashSet<>());
-        if (NullSafe.hasItems(usedValKeys)) {
-            // Add 1-* joins to meta_val if we need them.
-            table = metaExpressionMapper.addJoins(table, META_M.ID, usedValKeys);
-        }
-
         return table;
     }
 
     private Condition createUpdateStatusCondition(final ExpressionOperator expression,
                                                   final Status currentStatus,
                                                   final Status newStatus) {
-
-        Objects.requireNonNull(newStatus, "New status is null");
-        if (Objects.equals(newStatus, currentStatus)) {
-            // The status is not being updated.
-            throw new RuntimeException("New and current status are equal");
-        }
-
         final Condition criteriaCondition = expressionMapper.apply(expression);
         final Condition statusCondition = getStatusCondition(currentStatus, newStatus);
         return JooqUtil.andConditions(criteriaCondition, statusCondition);
     }
-
-//    private Select<Record1<Long>> buildUpdateStatusSelect(final ExpressionOperator expression,
-//                                                          final Status currentStatus,
-//                                                          final Status newStatus,
-//                                                          final int batchSize) {
-//
-//        Objects.requireNonNull(newStatus, "New status is null");
-//        if (Objects.equals(newStatus, currentStatus)) {
-//            // The status is not being updated.
-//            throw new RuntimeException("New and current status are equal");
-//        }
-//
-//        final Condition criteriaCondition = expressionMapper.apply(expression);
-//        final Condition statusCondition = getStatusCondition(currentStatus, newStatus);
-//        final Condition combinedConditions = JooqUtil.andConditions(criteriaCondition, statusCondition);
-//
-//        // Add a condition if we should check current status.
-//        final boolean containsPipelineCondition = NullSafe.test(
-//                expression,
-//                expr ->
-//                        expr.containsField(MetaFields.PIPELINE.getName(), MetaFields.PIPELINE_NAME.getName()));
-//
-//        Table<?> fromPart = meta;
-//
-//        if (containsPipelineCondition) {
-//            // Only add in the join to meta_processor if we need it
-//            fromPart = fromPart.leftOuterJoin(metaProcessor)
-//                    .on(meta.PROCESSOR_ID.eq(metaProcessor.ID));
-//        }
-//
-//        // TODO: 21/02/2023 See https://github.com/gchq/stroom/issues/3253 for changing meta_val
-//        //  to be a single row to avoid all these horrible joins
-//        final Set<Integer> usedValKeys = identifyExtendedAttributesFields(expression, new HashSet<>());
-//        if (NullSafe.hasItems(usedValKeys)) {
-//            // Add 1-* joins to meta_val if we need them.
-//            fromPart = metaExpressionMapper.addJoins(fromPart, meta.ID, usedValKeys);
-//        }
-//
-//        // As we are limiting, it is key that the conditions ensure we don't pick up
-//        // rows we have updated, i.e. the condition on status being == or !=
-//        final Select<Record1<Long>> select;
-//        if (batchSize <= 0) {
-//            // 0 == one big batch
-//            select = DSL.selectDistinct(meta.ID)
-//                    .from(fromPart)
-//                    .where(combinedConditions);
-//        } else {
-//            select = DSL.selectDistinct(meta.ID)
-//                    .from(fromPart)
-//                    .where(combinedConditions)
-//                    .limit(batchSize);
-//        }
-//
-//        LOGGER.trace("SQL:\n{}", select);
-//        return select;
-//    }
 
     private Condition getFilterCriteriaCondition(final ExpressionCriteria criteria) {
         final Condition filterCondition;
@@ -1268,22 +1221,16 @@ public class MetaDaoImpl implements MetaDao {
     public int count(final FindMetaCriteria criteria) {
 
         final Collection<Condition> conditions = createCondition(criteria);
-        final Set<Integer> usedValKeys = identifyExtendedAttributesFields(criteria.getExpression(),
-                new HashSet<>());
 
-        final Object result = JooqUtil.contextResult(metaDbConnProvider, context ->
-                        metaExpressionMapper.addJoins(
-                                        context
-                                                .selectCount()
-                                                .from(META_M)
-                                                .straightJoin(META_FEED_F).on(META_M.FEED_ID.eq(META_FEED_F.ID))
-                                                .straightJoin(META_TYPE_T).on(META_M.TYPE_ID.eq(META_TYPE_T.ID))
-                                                .leftOuterJoin(META_PROCESSOR_P)
-                                                .on(META_M.PROCESSOR_ID.eq(META_PROCESSOR_P.ID)),
-                                        META_M.ID,
-                                        usedValKeys)
-                                .where(conditions)
-                                .fetchOne())
+        final Object result = JooqUtil.contextResult(metaDbConnProvider, context -> context
+                        .selectCount()
+                        .from(META_M)
+                        .straightJoin(META_FEED_F).on(META_M.FEED_ID.eq(META_FEED_F.ID))
+                        .straightJoin(META_TYPE_T).on(META_M.TYPE_ID.eq(META_TYPE_T.ID))
+                        .leftOuterJoin(META_PROCESSOR_P)
+                        .on(META_M.PROCESSOR_ID.eq(META_PROCESSOR_P.ID))
+                        .where(conditions)
+                        .fetchOne())
                 .get(0);
 
         return (Integer) result;
@@ -1307,43 +1254,11 @@ public class MetaDaoImpl implements MetaDao {
                         MetaFields.PIPELINE.getFldName(),
                         MetaFields.PIPELINE_NAME.getFldName()),
                 fieldNames, criteria);
-        final Set<String> extendedFieldNames = MetaFields
-                .getExtendedFields()
-                .stream()
-                .map(QueryField::getFldName)
-                .collect(Collectors.toSet());
-        final boolean extendedValuesUsed = isUsed(extendedFieldNames, fieldNames, criteria);
-
         final PageRequest pageRequest = criteria.getPageRequest();
         final Collection<Condition> conditions = createCondition(criteria.getExpression());
         final Collection<OrderField<?>> orderFields = createOrderFields(criteria);
         final List<Field<?>> dbFields = valueMapper.getDbFieldsByNameAsList(fieldNames);
         final Mapper<?>[] mappers = valueMapper.getMappersForFieldNames(fieldNames);
-
-        // Deal with extended fields.
-        final int[] extendedFieldKeys = new int[fieldNames.length];
-        final List<Integer> extendedFieldKeyIdList = new ArrayList<>();
-        final Map<Long, Map<Integer, Long>> extendedFieldValueMap = new HashMap<>();
-        for (int i = 0; i < fieldNames.length; i++) {
-            final int index = i;
-            final String fieldName = fieldNames[i];
-            extendedFieldKeys[i] = -1;
-
-            if (extendedFieldNames.contains(fieldName)) {
-                final Optional<Integer> keyId = metaKeyDao.getIdForName(fieldName);
-                keyId.ifPresent(id -> {
-                    extendedFieldKeys[index] = id;
-                    extendedFieldKeyIdList.add(id);
-                });
-            }
-        }
-
-        // Need to modify requested fields to include id if we are going to fetch extended attributes.
-        if (extendedValuesUsed) {
-            if (dbFields.stream().noneMatch(META_M.ID::equals)) {
-                dbFields.add(META_M.ID);
-            }
-        }
 
         JooqUtil.context(metaDbConnProvider, context -> {
             Integer offset = null;
@@ -1365,12 +1280,6 @@ public class MetaDaoImpl implements MetaDao {
                 select = select.leftOuterJoin(META_PROCESSOR_P).on(META_M.PROCESSOR_ID.eq(META_PROCESSOR_P.ID));
             }
 
-            // Need to add one join to meta_val for each meta key id used in the criteria
-            final Set<Integer> usedValKeys = identifyExtendedAttributesFields(
-                    criteria.getExpression(),
-                    new HashSet<>());
-            select = metaExpressionMapper.addJoins(select, META_M.ID, usedValKeys);
-
             try (final Cursor<?> cursor = select
                     .where(conditions)
                     .orderBy(orderFields)
@@ -1380,33 +1289,13 @@ public class MetaDaoImpl implements MetaDao {
                 while (cursor.hasNext()) {
                     final Result<?> result = cursor.fetchNext(1000);
 
-                    // If we require some extended values then perform another query to get them.
-                    if (extendedValuesUsed) {
-                        final List<Long> idList = result.getValues(META_M.ID);
-                        fillExtendedFieldValueMap(context, idList, extendedFieldKeyIdList, extendedFieldValueMap);
-                    }
-
                     result.forEach(r -> {
                         final Val[] arr = new Val[fieldNames.length];
-
-                        Map<Integer, Long> extendedValues = null;
-                        if (extendedValuesUsed) {
-                            extendedValues = extendedFieldValueMap.get(r.get(META_M.ID));
-                        }
-
                         for (int i = 0; i < fieldNames.length; i++) {
-                            Val val = ValNull.INSTANCE;
                             final Mapper<?> mapper = mappers[i];
-                            if (mapper != null) {
-                                val = mapper.map(r);
-
-                            } else if (extendedValues != null && extendedFieldKeys[i] != -1) {
-                                final Long o = extendedValues.get(extendedFieldKeys[i]);
-                                if (o != null) {
-                                    val = ValLong.create(o);
-                                }
-                            }
-                            arr[i] = val;
+                            arr[i] = mapper != null
+                                    ? mapper.map(r)
+                                    : ValNull.INSTANCE;
                         }
                         consumer.accept(Val.of(arr));
                     });
@@ -1415,29 +1304,54 @@ public class MetaDaoImpl implements MetaDao {
         });
     }
 
-    private void fillExtendedFieldValueMap(final DSLContext context,
-                                           final List<Long> idList,
-                                           final List<Integer> extendedFieldKeyIdList,
-                                           final Map<Long, Map<Integer, Long>> extendedFieldValueMap) {
-        extendedFieldValueMap.clear();
-        context
-                .select(
-                        META_VAL.META_ID,
-                        META_VAL.META_KEY_ID,
-                        META_VAL.VAL
-                )
-                .from(META_VAL)
-                .where(META_VAL.META_ID.in(idList))
-                .and(META_VAL.META_KEY_ID.in(extendedFieldKeyIdList))
-                .fetch()
-                .forEach(r -> {
-                    final long dataId = r.get(META_VAL.META_ID);
-                    final int keyId = r.get(META_VAL.META_KEY_ID);
-                    final long value = r.get(META_VAL.VAL);
-                    extendedFieldValueMap
-                            .computeIfAbsent(dataId, k -> new HashMap<>())
-                            .put(keyId, value);
+    // Gets the column values for the numeric stream attributes in the supplied map.
+    private static Map<Field<Long>, Long> attributeValues(final AttributeMap attributes) {
+        final Map<Field<Long>, Long> values = new HashMap<>();
+        if (attributes != null) {
+            ATTRIBUTE_COLUMNS.forEach((field, column) -> {
+                final String value = attributes.get(field.getFldName());
+                if (value != null) {
+                    try {
+                        values.put(column, Long.valueOf(value));
+                    } catch (final NumberFormatException e) {
+                        LOGGER.debug(() -> LogUtil.message(
+                                "Ignoring meta attribute value with key: {}, value: {} as it is not a number",
+                                field.getFldName(), value));
+                    }
+                }
+            });
+        }
+        return values;
+    }
+
+    @Override
+    public Map<Long, Map<String, String>> getAttributes(final Collection<Long> metaIds) {
+        if (NullSafe.isEmptyCollection(metaIds)) {
+            return Collections.emptyMap();
+        }
+
+        final List<Field<?>> selectFields = new ArrayList<>(ATTRIBUTE_COLUMNS.values());
+        selectFields.add(META_M.ID);
+
+        final Map<Long, Map<String, String>> attributesByMetaId = new HashMap<>();
+        JooqUtil.contextResult(metaDbConnProvider, context -> context
+                        .select(selectFields)
+                        .from(META_M)
+                        .where(META_M.ID.in(metaIds))
+                        .fetch())
+                .forEach(record -> {
+                    final Map<String, String> attributes = new HashMap<>();
+                    ATTRIBUTE_COLUMNS.forEach((field, column) -> {
+                        final Long value = record.get(column);
+                        if (value != null) {
+                            attributes.put(field.getFldName(), String.valueOf(value));
+                        }
+                    });
+                    if (!attributes.isEmpty()) {
+                        attributesByMetaId.put(record.get(META_M.ID), attributes);
+                    }
                 });
+        return attributesByMetaId;
     }
 
 //    @Override
@@ -1464,10 +1378,7 @@ public class MetaDaoImpl implements MetaDao {
         final int offset = JooqUtil.getOffset(pageRequest);
         final int numberOfRows = JooqUtil.getLimit(pageRequest, true, FIND_RECORD_LIMIT);
 
-        final Set<Integer> extendedAttributeIds = identifyExtendedAttributesFields(criteria.getExpression(),
-                new HashSet<>());
-
-        final List<Meta> list = find(conditions, orderFields, offset, numberOfRows, extendedAttributeIds);
+        final List<Meta> list = find(conditions, orderFields, offset, numberOfRows);
         if (list.size() >= FIND_RECORD_LIMIT) {
             LOGGER.warn("Hit max record limit of '" + FIND_RECORD_LIMIT + "' when finding meta records");
         }
@@ -1475,41 +1386,10 @@ public class MetaDaoImpl implements MetaDao {
         return ResultPage.createCriterialBasedList(list, criteria);
     }
 
-    private Set<Integer> identifyExtendedAttributesFields(final ExpressionOperator expr,
-                                                          final Set<Integer> identified) {
-
-        if (expr == null || expr.getChildren() == null) {
-            return identified;
-        }
-        for (final ExpressionItem child : expr.getChildren()) {
-            if (child.enabled()) {
-                if (child instanceof ExpressionTerm) {
-                    final ExpressionTerm term = (ExpressionTerm) child;
-
-                    if (EXTENDED_FIELD_NAMES.contains(term.getField())) {
-                        final Optional<Integer> key = metaKeyDao.getIdForName(term.getField());
-                        key.ifPresent(identified::add);
-                    }
-                } else if (child instanceof ExpressionOperator) {
-                    identified.addAll(identifyExtendedAttributesFields((ExpressionOperator) child, identified));
-                } else {
-                    //Don't know what this is!
-                    LOGGER.warn("Unknown ExpressionItem type " + child.getClass().getName() +
-                                " unable to optimise meta query");
-                    //Allow search to succeed without optimisation
-                    return IntStream.range(metaKeyDao.getMinId(),
-                            metaKeyDao.getMaxId()).boxed().collect(Collectors.toSet());
-                }
-            }
-        }
-        return identified;
-    }
-
     private List<Meta> find(final Collection<Condition> conditions,
                             final Collection<OrderField<?>> orderFields,
                             final int offset,
-                            final int numberOfRows,
-                            final Set<Integer> usedValKeys) {
+                            final int numberOfRows) {
 
         return JooqUtil.contextResult(
                         metaDbConnProvider,
@@ -1517,30 +1397,27 @@ public class MetaDaoImpl implements MetaDao {
                             // Each meta joins to at most one row of every other table,
                             // so the results are unique.
                             //noinspection VariableTypeCanBeExplicit // 13 generic types justifies var
-                            final var select = metaExpressionMapper.addJoins(
-                                            context
-                                                    .select(
-                                                            META_M.ID,
-                                                            META_FEED_F.NAME,
-                                                            META_TYPE_T.NAME,
-                                                            META_PROCESSOR_P.PROCESSOR_UUID,
-                                                            META_PROCESSOR_P.PIPELINE_UUID,
-                                                            META_M.PARENT_ID,
-                                                            META_M.STATUS,
-                                                            META_M.STATUS_TIME,
-                                                            META_M.CREATE_TIME,
-                                                            META_M.EFFECTIVE_TIME,
-                                                            META_M.PROCESSOR_FILTER_ID,
-                                                            META_M.PROCESSOR_TASK_ID,
-                                                            META_M.IS_READ_ONLY
-                                                    )
-                                                    .from(META_M)
-                                                    .straightJoin(META_FEED_F).on(META_M.FEED_ID.eq(META_FEED_F.ID))
-                                                    .straightJoin(META_TYPE_T).on(META_M.TYPE_ID.eq(META_TYPE_T.ID))
-                                                    .leftOuterJoin(META_PROCESSOR_P)
-                                                    .on(META_M.PROCESSOR_ID.eq(META_PROCESSOR_P.ID)),
+                            final var select = context
+                                    .select(
                                             META_M.ID,
-                                            usedValKeys)
+                                            META_FEED_F.NAME,
+                                            META_TYPE_T.NAME,
+                                            META_PROCESSOR_P.PROCESSOR_UUID,
+                                            META_PROCESSOR_P.PIPELINE_UUID,
+                                            META_M.PARENT_ID,
+                                            META_M.STATUS,
+                                            META_M.STATUS_TIME,
+                                            META_M.CREATE_TIME,
+                                            META_M.EFFECTIVE_TIME,
+                                            META_M.PROCESSOR_FILTER_ID,
+                                            META_M.PROCESSOR_TASK_ID,
+                                            META_M.IS_READ_ONLY
+                                    )
+                                    .from(META_M)
+                                    .straightJoin(META_FEED_F).on(META_M.FEED_ID.eq(META_FEED_F.ID))
+                                    .straightJoin(META_TYPE_T).on(META_M.TYPE_ID.eq(META_TYPE_T.ID))
+                                    .leftOuterJoin(META_PROCESSOR_P)
+                                    .on(META_M.PROCESSOR_ID.eq(META_PROCESSOR_P.ID))
                                     .where(conditions)
                                     .orderBy(orderFields)
                                     .limit(offset, numberOfRows);
@@ -1552,7 +1429,6 @@ public class MetaDaoImpl implements MetaDao {
                 .map(RECORD_TO_META_MAPPER::apply);
     }
 
-
     @Override
     public ResultPage<Meta> findReprocess(final FindMetaCriteria criteria) {
         final PageRequest pageRequest = criteria.getPageRequest();
@@ -1561,10 +1437,7 @@ public class MetaDaoImpl implements MetaDao {
         final int offset = JooqUtil.getOffset(pageRequest);
         final int numberOfRows = JooqUtil.getLimit(pageRequest, true, FIND_RECORD_LIMIT);
 
-        final Set<Integer> extendedAttributeIds = identifyExtendedAttributesFields(criteria.getExpression(),
-                new HashSet<>());
-
-        final List<Meta> list = findReprocess(conditions, offset, numberOfRows, extendedAttributeIds);
+        final List<Meta> list = findReprocess(conditions, offset, numberOfRows);
         if (list.size() >= FIND_RECORD_LIMIT) {
             LOGGER.warn("Hit max record limit of '" + FIND_RECORD_LIMIT + "' when finding meta records");
         }
@@ -1574,45 +1447,40 @@ public class MetaDaoImpl implements MetaDao {
 
     private List<Meta> findReprocess(final Collection<Condition> conditions,
                                      final int offset,
-                                     final int numberOfRows,
-                                     final Set<Integer> usedValKeys) {
-        return JooqUtil.contextResult(metaDbConnProvider, context ->
-                        metaExpressionMapper.addJoins(
-                                        (context
-                                                // The `group by parent.id` below gives one row per parent.
-                                                .select(
-                                                        parent.ID,
-                                                        PARENT_FEED.NAME,
-                                                        PARENT_TYPE.NAME,
-                                                        PARENT_PROCESSOR.PROCESSOR_UUID,
-                                                        PARENT_PROCESSOR.PIPELINE_UUID,
-                                                        parent.PARENT_ID,
-                                                        parent.STATUS,
-                                                        parent.STATUS_TIME,
-                                                        parent.CREATE_TIME,
-                                                        parent.EFFECTIVE_TIME,
-                                                        parent.PROCESSOR_FILTER_ID,
-                                                        parent.PROCESSOR_TASK_ID,
-                                                        parent.IS_READ_ONLY
-                                                )
-                                                .from(META_M)
-                                                .straightJoin(META_FEED_F).on(META_M.FEED_ID.eq(META_FEED_F.ID))
-                                                .straightJoin(META_TYPE_T).on(META_M.TYPE_ID.eq(META_TYPE_T.ID))
-                                                .leftOuterJoin(META_PROCESSOR_P).on(META_M.PROCESSOR_ID.eq(
-                                                        META_PROCESSOR_P.ID))
-                                                .leftOuterJoin(parent).on(META_M.PARENT_ID.eq(parent.ID))
-                                                .leftOuterJoin(PARENT_FEED).on(parent.FEED_ID.eq(PARENT_FEED.ID))
-                                                .leftOuterJoin(PARENT_TYPE).on(parent.TYPE_ID.eq(PARENT_TYPE.ID))
-                                                .leftOuterJoin(PARENT_PROCESSOR).on(parent.PROCESSOR_ID
-                                                        .eq(PARENT_PROCESSOR.ID))),
-                                        META_M.ID,
-                                        usedValKeys)
-                                .where(conditions)
-                                .and(parent.ID.isNotNull())
-                                .groupBy(parent.ID)
-                                .orderBy(parent.ID)
-                                .limit(offset, numberOfRows)
-                                .fetch())
+                                     final int numberOfRows) {
+        return JooqUtil.contextResult(metaDbConnProvider, context -> context
+                        // The `group by parent.id` below gives one row per parent.
+                        .select(
+                                parent.ID,
+                                PARENT_FEED.NAME,
+                                PARENT_TYPE.NAME,
+                                PARENT_PROCESSOR.PROCESSOR_UUID,
+                                PARENT_PROCESSOR.PIPELINE_UUID,
+                                parent.PARENT_ID,
+                                parent.STATUS,
+                                parent.STATUS_TIME,
+                                parent.CREATE_TIME,
+                                parent.EFFECTIVE_TIME,
+                                parent.PROCESSOR_FILTER_ID,
+                                parent.PROCESSOR_TASK_ID,
+                                parent.IS_READ_ONLY
+                        )
+                        .from(META_M)
+                        .straightJoin(META_FEED_F).on(META_M.FEED_ID.eq(META_FEED_F.ID))
+                        .straightJoin(META_TYPE_T).on(META_M.TYPE_ID.eq(META_TYPE_T.ID))
+                        .leftOuterJoin(META_PROCESSOR_P).on(META_M.PROCESSOR_ID.eq(
+                                META_PROCESSOR_P.ID))
+                        .leftOuterJoin(parent).on(META_M.PARENT_ID.eq(parent.ID))
+                        .leftOuterJoin(PARENT_FEED).on(parent.FEED_ID.eq(PARENT_FEED.ID))
+                        .leftOuterJoin(PARENT_TYPE).on(parent.TYPE_ID.eq(PARENT_TYPE.ID))
+                        .leftOuterJoin(PARENT_PROCESSOR).on(parent.PROCESSOR_ID
+                                .eq(PARENT_PROCESSOR.ID))
+                        .where(conditions)
+                        .and(parent.ID.isNotNull())
+                        .groupBy(parent.ID)
+                        .orderBy(parent.ID)
+                        .limit(offset, numberOfRows)
+                        .fetch())
                 .map(RECORD_TO_PARENT_META_MAPPER::apply);
     }
 
@@ -1620,55 +1488,48 @@ public class MetaDaoImpl implements MetaDao {
     public SelectionSummary getSelectionSummary(final FindMetaCriteria criteria) {
         final PageRequest pageRequest = criteria.getPageRequest();
         final Collection<Condition> conditions = createCondition(criteria);
-        final Set<Integer> usedValKeys = identifyExtendedAttributesFields(criteria.getExpression(),
-                new HashSet<>());
 
         final int offset = JooqUtil.getOffset(pageRequest);
         final int numberOfRows = JooqUtil.getLimit(pageRequest, false);
 
-        return getSelectionSummary(conditions, offset, numberOfRows, usedValKeys);
+        return getSelectionSummary(conditions, offset, numberOfRows);
     }
 
     private SelectionSummary getSelectionSummary(final Collection<Condition> conditions,
                                                  final int offset,
-                                                 final int numberOfRows,
-                                                 final Set<Integer> usedValKeys) {
-        return JooqUtil.contextResult(metaDbConnProvider, context ->
-                        metaExpressionMapper.addJoins(
-                                        context
-                                                .select(
-                                                        // The counts below need to be distinct as many
-                                                        // metas share a feed, type, processor and status,
-                                                        // but each meta appears once.
-                                                        DSL.count(),
-                                                        DSL.countDistinct(META_FEED_F.NAME),
-                                                        DSL.groupConcatDistinct(META_FEED_F.NAME)
-                                                                .separator(GROUP_CONCAT_DELIMITER),
-                                                        DSL.countDistinct(META_TYPE_T.NAME),
-                                                        DSL.groupConcatDistinct(META_TYPE_T.NAME)
-                                                                .separator(GROUP_CONCAT_DELIMITER),
-                                                        DSL.countDistinct(META_PROCESSOR_P.PROCESSOR_UUID),
-                                                        DSL.countDistinct(META_PROCESSOR_P.PIPELINE_UUID),
-                                                        DSL.countDistinct(META_M.STATUS),
-                                                        DSL.groupConcatDistinct(META_M.STATUS)
-                                                                .separator(GROUP_CONCAT_DELIMITER),
-                                                        DSL.min(META_M.CREATE_TIME),
-                                                        DSL.max(META_M.CREATE_TIME),
-                                                        DSL.sum(DSL.if_(
-                                                                META_M.IS_READ_ONLY.eq(true),
-                                                                1,
-                                                                0))
-                                                )
-                                                .from(META_M)
-                                                .straightJoin(META_FEED_F).on(META_M.FEED_ID.eq(META_FEED_F.ID))
-                                                .straightJoin(META_TYPE_T).on(META_M.TYPE_ID.eq(META_TYPE_T.ID))
-                                                .leftOuterJoin(META_PROCESSOR_P)
-                                                .on(META_M.PROCESSOR_ID.eq(META_PROCESSOR_P.ID)),
-                                        META_M.ID,
-                                        usedValKeys)
-                                .where(conditions)
-                                .limit(offset, numberOfRows)
-                                .fetchOptional())
+                                                 final int numberOfRows) {
+        return JooqUtil.contextResult(metaDbConnProvider, context -> context
+                        .select(
+                                // The counts below need to be distinct as many
+                                // metas share a feed, type, processor and status,
+                                // but each meta appears once.
+                                DSL.count(),
+                                DSL.countDistinct(META_FEED_F.NAME),
+                                DSL.groupConcatDistinct(META_FEED_F.NAME)
+                                        .separator(GROUP_CONCAT_DELIMITER),
+                                DSL.countDistinct(META_TYPE_T.NAME),
+                                DSL.groupConcatDistinct(META_TYPE_T.NAME)
+                                        .separator(GROUP_CONCAT_DELIMITER),
+                                DSL.countDistinct(META_PROCESSOR_P.PROCESSOR_UUID),
+                                DSL.countDistinct(META_PROCESSOR_P.PIPELINE_UUID),
+                                DSL.countDistinct(META_M.STATUS),
+                                DSL.groupConcatDistinct(META_M.STATUS)
+                                        .separator(GROUP_CONCAT_DELIMITER),
+                                DSL.min(META_M.CREATE_TIME),
+                                DSL.max(META_M.CREATE_TIME),
+                                DSL.sum(DSL.if_(
+                                        META_M.IS_READ_ONLY.eq(true),
+                                        1,
+                                        0))
+                        )
+                        .from(META_M)
+                        .straightJoin(META_FEED_F).on(META_M.FEED_ID.eq(META_FEED_F.ID))
+                        .straightJoin(META_TYPE_T).on(META_M.TYPE_ID.eq(META_TYPE_T.ID))
+                        .leftOuterJoin(META_PROCESSOR_P)
+                        .on(META_M.PROCESSOR_ID.eq(META_PROCESSOR_P.ID))
+                        .where(conditions)
+                        .limit(offset, numberOfRows)
+                        .fetchOptional())
                 .map(record -> {
                     final Set<String> distinctFeeds = splitGroupConcat(record.get(2, String.class));
                     final Set<String> distinctTypes = splitGroupConcat(record.get(4, String.class));
@@ -1720,19 +1581,15 @@ public class MetaDaoImpl implements MetaDao {
         final PageRequest pageRequest = criteria.getPageRequest();
         final Collection<Condition> conditions = createCondition(criteria);
 
-        final Set<Integer> usedValKeys = identifyExtendedAttributesFields(criteria.getExpression(),
-                new HashSet<>());
-
         final int offset = JooqUtil.getOffset(pageRequest);
         final int numberOfRows = JooqUtil.getLimit(pageRequest, false);
 
-        return getReprocessSelectionSummary(conditions, offset, numberOfRows, usedValKeys);
+        return getReprocessSelectionSummary(conditions, offset, numberOfRows);
     }
 
     private SelectionSummary getReprocessSelectionSummary(final Collection<Condition> conditions,
                                                           final int offset,
-                                                          final int numberOfRows,
-                                                          final Set<Integer> usedValKeys) {
+                                                          final int numberOfRows) {
         // CheckStyle is a bit fussy about this block
         return JooqUtil.contextResult(
                         metaDbConnProvider,
@@ -1787,10 +1644,7 @@ public class MetaDaoImpl implements MetaDao {
                                     Integer,
                                     String,
                                     Long,
-                                    Long>> sql = metaExpressionMapper.addJoins(
-                                            baseQuery,
-                                            META_M.ID,
-                                            usedValKeys)
+                                    Long>> sql = baseQuery
                                     .where(conditions)
                                     .and(parent.ID.isNotNull())
                                     .and(parent.STATUS.notEqual(STATUS_ID_DELETED))
@@ -1875,7 +1729,12 @@ public class MetaDaoImpl implements MetaDao {
             } else if (MetaFields.PARENT_EFFECTIVE_TIME.getFldName().equals(sort.getId())) {
                 field = parent.EFFECTIVE_TIME;
             } else {
-                field = META_M.ID;
+                field = ATTRIBUTE_COLUMNS.entrySet()
+                        .stream()
+                        .filter(entry -> entry.getKey().getFldName().equals(sort.getId()))
+                        .<Field<?>>map(Entry::getValue)
+                        .findAny()
+                        .orElse(META_M.ID);
             }
 
             OrderField<?> orderField = field;
@@ -1890,8 +1749,6 @@ public class MetaDaoImpl implements MetaDao {
     @Override
     public List<String> getProcessorUuidList(final FindMetaCriteria criteria) {
         final Collection<Condition> conditions = createCondition(criteria);
-        final Set<Integer> usedValKeys = identifyExtendedAttributesFields(criteria.getExpression(),
-                new HashSet<>());
 
         return JooqUtil.contextResult(metaDbConnProvider,
                         context -> {
@@ -1904,10 +1761,6 @@ public class MetaDaoImpl implements MetaDao {
                                     .straightJoin(META_FEED_F).on(META_M.FEED_ID.eq(META_FEED_F.ID))
                                     .straightJoin(META_TYPE_T).on(META_M.TYPE_ID.eq(META_TYPE_T.ID))
                                     .leftOuterJoin(META_PROCESSOR_P).on(META_M.PROCESSOR_ID.eq(META_PROCESSOR_P.ID));
-
-                            // If the criteria contain many terms that come from meta_val then we need to join
-                            // to meta_val multiple times, each time with a new table alias
-                            select = metaExpressionMapper.addJoins(select, META_M.ID, usedValKeys);
 
                             return select
                                     .where(conditions)

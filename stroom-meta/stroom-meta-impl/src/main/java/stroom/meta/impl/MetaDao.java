@@ -21,6 +21,7 @@ import stroom.data.retention.shared.DataRetentionDeleteSummary;
 import stroom.data.retention.shared.DataRetentionRules;
 import stroom.data.retention.shared.FindDataRetentionImpactCriteria;
 import stroom.entity.shared.ExpressionCriteria;
+import stroom.meta.api.AttributeMap;
 import stroom.meta.api.EffectiveMetaDataCriteria;
 import stroom.meta.api.EffectiveMetaSet;
 import stroom.meta.api.MetaProperties;
@@ -29,6 +30,7 @@ import stroom.meta.shared.Meta;
 import stroom.meta.shared.SelectionSummary;
 import stroom.meta.shared.SimpleMeta;
 import stroom.meta.shared.Status;
+import stroom.query.api.ExpressionOperator;
 import stroom.query.language.functions.FieldIndex;
 import stroom.query.language.functions.ValuesConsumer;
 import stroom.util.shared.ResultPage;
@@ -37,6 +39,7 @@ import stroom.util.time.TimePeriod;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -66,6 +69,13 @@ public interface MetaDao {
     Meta create(MetaProperties metaProperties, Status status);
 
     void search(ExpressionCriteria criteria, FieldIndex fieldIndex, ValuesConsumer consumer);
+
+    /// Gets the stream attributes held for each of the supplied meta records.
+    ///
+    /// @param metaIds The ids of the meta records to get attributes for.
+    /// @return The attributes, keyed by meta id, then by attribute name. Attributes with no value are left out,
+    /// as are meta records with no attribute values.
+    Map<Long, Map<String, String>> getAttributes(Collection<Long> metaIds);
 
     int count(FindMetaCriteria criteria);
 
@@ -109,6 +119,27 @@ public interface MetaDao {
                      Status newStatus,
                      long statusTime,
                      boolean usesUniqueIds);
+
+    /// Changes the status of one meta record and, in the same statement, sets its stream attribute columns from
+    /// the supplied attributes.
+    ///
+    /// Only the numeric attributes in `MetaFields.getExtendedFields()` are stored, each in its own column. An
+    /// attribute with any other name, or with a value that is not a whole number, is ignored. Columns with no
+    /// matching attribute are left as they are. If the status does not change, no attribute values are stored.
+    ///
+    /// @param metaId        The id of the meta record to update. Only this record can be updated.
+    /// @param filter        Further conditions the record must meet, such as permission constraints.
+    /// @param currentStatus The status the record must have, or null for any status.
+    /// @param newStatus     The new status.
+    /// @param statusTime    The time of the status change, in epoch milliseconds.
+    /// @param attributes    The attributes to take the column values from. May be null or empty.
+    /// @return The number of records updated: 1, or 0 if the record did not match.
+    int updateStatus(long metaId,
+                     ExpressionOperator filter,
+                     Status currentStatus,
+                     Status newStatus,
+                     long statusTime,
+                     AttributeMap attributes);
 
     /**
      * Physically delete the records from the database.

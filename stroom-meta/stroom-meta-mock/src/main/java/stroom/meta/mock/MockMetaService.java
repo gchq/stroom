@@ -173,8 +173,12 @@ public class MockMetaService implements MetaService, Clearable {
     }
 
     @Override
-    public void addAttributes(final Meta meta, final AttributeMap attributes) {
-        // Do nothing.
+    public Meta updateStatus(final Meta meta,
+                             final Status currentStatus,
+                             final Status newStatus,
+                             final AttributeMap attributes) {
+        // Attributes are not held by the mock.
+        return updateStatus(meta, currentStatus, newStatus);
     }
 
     @Override

@@ -38,7 +38,6 @@ import stroom.meta.api.EffectiveMetaDataCriteria;
 import stroom.meta.api.EffectiveMetaSet;
 import stroom.meta.api.MetaProperties;
 import stroom.meta.api.MetaService;
-import stroom.meta.impl.MetaValueConfig;
 import stroom.meta.shared.FindMetaCriteria;
 import stroom.meta.shared.Meta;
 import stroom.meta.shared.MetaExpressionUtil;
@@ -109,9 +108,6 @@ class TestS3StreamStore extends AbstractCoreIntegrationTest {
         feed1 = setupFeed("FEED1");
         feed2 = setupFeed("FEED2");
         feed3 = setupFeed("FEED3");
-
-        // Make sure stream attributes get flushed straight away.
-        setConfigValueMapper(MetaValueConfig.class, metaValueConfig -> metaValueConfig.withAddAsync(false));
 
         final ExplorerNode system = explorerNodeService.getRoot();
         final DocRef root = system.getDocRef();

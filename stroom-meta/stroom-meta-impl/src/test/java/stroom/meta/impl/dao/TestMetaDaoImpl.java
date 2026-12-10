@@ -34,7 +34,6 @@ import stroom.meta.api.EffectiveMeta;
 import stroom.meta.api.EffectiveMetaDataCriteria;
 import stroom.meta.api.MetaProperties;
 import stroom.meta.impl.MetaServiceConfig;
-import stroom.meta.impl.MetaValueDao;
 import stroom.meta.impl.db.MetaDbConnProvider;
 import stroom.meta.impl.db.MetaDbModule;
 import stroom.meta.impl.db.jooq.tables.MetaFeed;
@@ -52,6 +51,7 @@ import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionOperator.Op;
 import stroom.query.api.ExpressionTerm;
 import stroom.query.api.ExpressionTerm.Condition;
+import stroom.query.api.datasource.FieldType;
 import stroom.query.api.datasource.QueryField;
 import stroom.query.language.functions.FieldIndex;
 import stroom.security.mock.MockSecurityContextModule;
@@ -93,6 +93,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -137,8 +138,6 @@ class TestMetaDaoImpl {
     private Cleanup cleanup;
     @Inject
     private MetaDaoImpl metaDao;
-    @Inject
-    private MetaValueDao metaValueDao;
     @Inject
     private MetaDbConnProvider metaDbConnProvider;
 
@@ -196,7 +195,7 @@ class TestMetaDaoImpl {
             final AttributeMap attributeMap = new AttributeMap();
             attributeMap.put(MetaFields.REC_READ.getFldName(), "" + 100 * i);
             attributeMap.put(MetaFields.REC_WRITE.getFldName(), "" + 10 * i);
-            metaValueDao.addAttributes(myMeta, attributeMap);
+            unlockWithAttributes(myMeta, attributeMap);
             totalMetaCount += 2; // parent + myMeta
             test1FeedCount += 2; // parent + myMeta
         }
@@ -206,14 +205,42 @@ class TestMetaDaoImpl {
             final AttributeMap attributeMap = new AttributeMap();
             attributeMap.put(MetaFields.REC_READ.getFldName(), "" + 1000 * i);
             attributeMap.put(MetaFields.REC_WRITE.getFldName(), "" + 100 * i);
-            metaValueDao.addAttributes(myMeta, attributeMap);
+            unlockWithAttributes(myMeta, attributeMap);
             totalMetaCount += 2; // parent + myMeta
             test2FeedCount += 2; // parent + myMeta
         }
 
-        metaValueDao.flush();
         // Unlock all streams.
         unlockAllLockedStreams();
+    }
+
+    private int updateStatus(final Meta meta,
+                             final Status currentStatus,
+                             final Status newStatus,
+                             final long statusTime,
+                             final AttributeMap attributes) {
+        return metaDao.updateStatus(
+                meta.getId(),
+                MetaExpressionUtil.createDataIdExpression(meta.getId()),
+                currentStatus,
+                newStatus,
+                statusTime,
+                attributes);
+    }
+
+    private ExpressionOperator feedExpression(final String feedName) {
+        return ExpressionOperator.builder()
+                .addTextTerm(MetaFields.FEED, Condition.EQUALS, feedName)
+                .build();
+    }
+
+    private void unlockWithAttributes(final Meta meta, final AttributeMap attributes) {
+        updateStatus(meta, Status.LOCKED, Status.UNLOCKED, Instant.now().toEpochMilli(), attributes);
+    }
+
+    private Meta getMeta(final Meta meta) {
+        return metaDao.find(new FindMetaCriteria(MetaExpressionUtil.createDataIdExpression(meta.getId())))
+                .getFirst();
     }
 
     private void unlockAllLockedStreams() {
@@ -246,7 +273,7 @@ class TestMetaDaoImpl {
             final AttributeMap attributeMap = new AttributeMap();
             attributeMap.put(MetaFields.REC_READ.getFldName(), "" + 100 * i);
             attributeMap.put(MetaFields.REC_WRITE.getFldName(), "" + 10 * i);
-            metaValueDao.addAttributes(myMeta, attributeMap);
+            unlockWithAttributes(myMeta, attributeMap);
             totalMetaCount += 2; // parent + myMeta
             test1FeedCount += 2; // parent + myMeta
         }
@@ -525,9 +552,8 @@ class TestMetaDaoImpl {
         final Meta parent = metaDao.create(createRawProperties(TEST1_FEED_NAME));
         final Meta myMeta = metaDao.create(createErrorProperties(parent, TEST1_FEED_NAME));
 
-        metaValueDao.addAttributes(myMeta, attributeMap);
+        unlockWithAttributes(myMeta, attributeMap);
 
-        metaValueDao.flush();
         // Unlock all streams.
         unlockAllLockedStreams();
 
@@ -664,7 +690,6 @@ class TestMetaDaoImpl {
         final Meta processedMeta = metaDao.create(createProcessedProperties(parent, TEST1_FEED_NAME));
         final Meta errorMeta = metaDao.create(createErrorProperties(parent, TEST1_FEED_NAME));
 
-        metaValueDao.flush();
         // Unlock all streams.
         unlockAllLockedStreams();
 
@@ -1136,6 +1161,219 @@ class TestMetaDaoImpl {
             });
             assertThat(count.get()).isEqualTo(40);
         }
+    }
+
+    @Test
+    void testAttributeColumnsCoverNumericExtendedFields() {
+        // The text extended fields are held with the stream data, not in the database.
+        assertThat(MetaDaoImpl.ATTRIBUTE_COLUMNS.keySet())
+                .extracting(QueryField::getFldName)
+                .containsExactlyInAnyOrderElementsOf(MetaFields.getExtendedFields()
+                        .stream()
+                        .filter(field -> FieldType.LONG.equals(field.getFldType()))
+                        .map(QueryField::getFldName)
+                        .toList());
+    }
+
+    @Test
+    void testUpdateStatus_setsStatusAndAttributes() {
+        final Meta meta = metaDao.create(createRawProperties(TEST1_FEED_NAME));
+        final AttributeMap attributeMap = new AttributeMap();
+        attributeMap.put(MetaFields.REC_READ.getFldName(), "1");
+        attributeMap.put(MetaFields.REC_WRITE.getFldName(), "2");
+        attributeMap.put(MetaFields.REC_INFO.getFldName(), "3");
+        attributeMap.put(MetaFields.REC_WARN.getFldName(), "4");
+        attributeMap.put(MetaFields.REC_ERROR.getFldName(), "5");
+        attributeMap.put(MetaFields.REC_FATAL.getFldName(), "not a number");
+        attributeMap.put(MetaFields.DURATION.getFldName(), "7");
+        attributeMap.put(MetaFields.FILE_SIZE.getFldName(), "8");
+        attributeMap.put(MetaFields.RAW_SIZE.getFldName(), "9");
+        attributeMap.put("Custom", "10");
+        final long statusTime = Instant.now().plus(1, ChronoUnit.HOURS).toEpochMilli();
+
+        final int count = updateStatus(meta, Status.LOCKED, Status.UNLOCKED, statusTime, attributeMap);
+
+        assertThat(count)
+                .isOne();
+        final Meta updatedMeta = getMeta(meta);
+        assertThat(updatedMeta.getStatus())
+                .isEqualTo(Status.UNLOCKED);
+        assertThat(updatedMeta.getStatusMs())
+                .isEqualTo(statusTime);
+        assertThat(metaDao.getAttributes(List.of(meta.getId())))
+                .containsOnlyKeys(meta.getId())
+                .extractingByKey(meta.getId())
+                .isEqualTo(Map.of(
+                        MetaFields.REC_READ.getFldName(), "1",
+                        MetaFields.REC_WRITE.getFldName(), "2",
+                        MetaFields.REC_INFO.getFldName(), "3",
+                        MetaFields.REC_WARN.getFldName(), "4",
+                        MetaFields.REC_ERROR.getFldName(), "5",
+                        MetaFields.DURATION.getFldName(), "7",
+                        MetaFields.FILE_SIZE.getFldName(), "8",
+                        MetaFields.RAW_SIZE.getFldName(), "9"));
+    }
+
+    @Test
+    void testUpdateStatus_wrongStatusStoresNothing() {
+        final Meta meta = metaDao.create(createRawProperties(TEST1_FEED_NAME), Status.UNLOCKED);
+        final AttributeMap attributeMap = new AttributeMap();
+        attributeMap.put(MetaFields.REC_READ.getFldName(), "1");
+
+        final int count = updateStatus(
+                meta, Status.LOCKED, Status.DELETED, Instant.now().toEpochMilli(), attributeMap);
+
+        assertThat(count)
+                .isZero();
+        assertThat(getMeta(meta).getStatus())
+                .isEqualTo(Status.UNLOCKED);
+        assertThat(metaDao.getAttributes(List.of(meta.getId())))
+                .isEmpty();
+    }
+
+    @Test
+    void testUpdateStatus_onlyUpdatesTheGivenId() {
+        final Meta meta1 = metaDao.create(createRawProperties(TEST1_FEED_NAME));
+        final Meta meta2 = metaDao.create(createRawProperties(TEST1_FEED_NAME));
+        final AttributeMap attributeMap = new AttributeMap();
+        attributeMap.put(MetaFields.REC_READ.getFldName(), "1");
+
+        // The filter matches both records, but only the one with the given id is updated.
+        final int count = metaDao.updateStatus(
+                meta1.getId(),
+                feedExpression(TEST1_FEED_NAME),
+                Status.LOCKED,
+                Status.UNLOCKED,
+                Instant.now().toEpochMilli(),
+                attributeMap);
+
+        assertThat(count)
+                .isOne();
+        assertThat(getMeta(meta1).getStatus())
+                .isEqualTo(Status.UNLOCKED);
+        assertThat(getMeta(meta2).getStatus())
+                .isEqualTo(Status.LOCKED);
+        assertThat(metaDao.getAttributes(List.of(meta1.getId(), meta2.getId())))
+                .containsOnlyKeys(meta1.getId());
+    }
+
+    @Test
+    void testUpdateStatus_filterNotMatched() {
+        final Meta meta = metaDao.create(createRawProperties(TEST1_FEED_NAME));
+        final AttributeMap attributeMap = new AttributeMap();
+        attributeMap.put(MetaFields.REC_READ.getFldName(), "1");
+
+        final int count = metaDao.updateStatus(
+                meta.getId(),
+                feedExpression(TEST2_FEED_NAME),
+                Status.LOCKED,
+                Status.UNLOCKED,
+                Instant.now().toEpochMilli(),
+                attributeMap);
+
+        assertThat(count)
+                .isZero();
+        assertThat(getMeta(meta).getStatus())
+                .isEqualTo(Status.LOCKED);
+        assertThat(metaDao.getAttributes(List.of(meta.getId())))
+                .isEmpty();
+    }
+
+    @Test
+    void testUpdateStatus_keepsOtherAttributeValues() {
+        final Meta meta = metaDao.create(createRawProperties(TEST1_FEED_NAME));
+        final AttributeMap first = new AttributeMap();
+        first.put(MetaFields.REC_READ.getFldName(), "1");
+        first.put(MetaFields.REC_WRITE.getFldName(), "2");
+        unlockWithAttributes(meta, first);
+        final AttributeMap second = new AttributeMap();
+        second.put(MetaFields.REC_WRITE.getFldName(), "3");
+        updateStatus(meta, Status.UNLOCKED, Status.LOCKED, Instant.now().toEpochMilli(), second);
+
+        assertThat(metaDao.getAttributes(List.of(meta.getId())))
+                .extractingByKey(meta.getId())
+                .isEqualTo(Map.of(
+                        MetaFields.REC_READ.getFldName(), "1",
+                        MetaFields.REC_WRITE.getFldName(), "3"));
+    }
+
+    @Test
+    void testUpdateStatus_nothingToStore() {
+        final Meta meta1 = metaDao.create(createRawProperties(TEST1_FEED_NAME));
+        final Meta meta2 = metaDao.create(createRawProperties(TEST1_FEED_NAME));
+        final Meta meta3 = metaDao.create(createRawProperties(TEST1_FEED_NAME));
+        final AttributeMap attributeMap = new AttributeMap();
+        attributeMap.put("Custom", "10");
+        attributeMap.put(MetaFields.REC_READ.getFldName(), "");
+
+        unlockWithAttributes(meta1, attributeMap);
+        unlockWithAttributes(meta2, new AttributeMap());
+        unlockWithAttributes(meta3, null);
+
+        assertThat(List.of(meta1, meta2, meta3))
+                .extracting(meta -> getMeta(meta).getStatus())
+                .containsOnly(Status.UNLOCKED);
+        assertThat(metaDao.getAttributes(List.of(meta1.getId(), meta2.getId(), meta3.getId())))
+                .isEmpty();
+    }
+
+    @Test
+    void testGetAttributes_noIds() {
+        assertThat(metaDao.getAttributes(List.of()))
+                .isEmpty();
+    }
+
+    @Test
+    void testSearch_attributeValues() {
+        final FieldIndex fieldIndex = new FieldIndex();
+        fieldIndex.create(MetaFields.REC_READ.getFldName());
+        final ExpressionCriteria criteria = new ExpressionCriteria(ExpressionOperator.builder()
+                .addIdTerm(MetaFields.REC_READ, Condition.GREATER_THAN_OR_EQUAL_TO, 5000)
+                .build());
+
+        final List<Long> values = new ArrayList<>();
+        metaDao.search(criteria, fieldIndex, vals -> values.add(vals[0].toLong()));
+
+        assertThat(values)
+                .containsExactlyInAnyOrder(5000L, 6000L, 7000L, 8000L, 9000L);
+    }
+
+    @Test
+    void testFind_attributeBetween() {
+        final FindMetaCriteria criteria = new FindMetaCriteria(ExpressionOperator.builder()
+                .addTerm(MetaFields.REC_READ.getFldName(), Condition.BETWEEN, "2000,4000")
+                .build());
+
+        final List<Long> ids = metaDao.find(criteria)
+                .getValues()
+                .stream()
+                .map(Meta::getId)
+                .toList();
+        final Map<Long, Map<String, String>> attributes = metaDao.getAttributes(ids);
+
+        assertThat(ids)
+                .extracting(id -> attributes.get(id).get(MetaFields.REC_READ.getFldName()))
+                .containsExactlyInAnyOrder("2000", "3000", "4000");
+    }
+
+    @Test
+    void testFind_sortedByAttribute() {
+        final FindMetaCriteria criteria = new FindMetaCriteria(ExpressionOperator.builder()
+                .addTextTerm(MetaFields.FEED, Condition.EQUALS, TEST2_FEED_NAME)
+                .addTextTerm(MetaFields.TYPE, Condition.EQUALS, PROCESSED_STREAM_TYPE_NAME)
+                .build());
+        criteria.setSort(MetaFields.REC_READ.getFldName(), true, false);
+
+        final List<Long> ids = metaDao.find(criteria)
+                .getValues()
+                .stream()
+                .map(Meta::getId)
+                .toList();
+        final Map<Long, Map<String, String>> attributes = metaDao.getAttributes(ids);
+
+        assertThat(ids)
+                .extracting(id -> attributes.get(id).get(MetaFields.REC_READ.getFldName()))
+                .containsExactly("9000", "8000", "7000", "6000", "5000", "4000", "3000", "2000", "1000", "0");
     }
 
     private Instant addDeletedData(final List<Meta> metaList) {

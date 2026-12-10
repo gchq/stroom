@@ -16,13 +16,15 @@ import org.jooq.PlainSQL;
 import org.jooq.QueryPart;
 import org.jooq.SQL;
 import org.jooq.Schema;
-import org.jooq.Select;
 import org.jooq.Stringly;
 import org.jooq.Table;
 import org.jooq.TableField;
+import org.jooq.TableLike;
 import org.jooq.TableOptions;
 import org.jooq.UniqueKey;
 import org.jooq.impl.DSL;
+import org.jooq.impl.Internal;
+import org.jooq.impl.LazySchema;
 import org.jooq.impl.SQLDataType;
 import org.jooq.impl.TableImpl;
 
@@ -55,7 +57,7 @@ public class MetaFeed extends TableImpl<MetaFeedRecord> {
     /**
      * The column <code>stroom.meta_feed.id</code>.
      */
-    public final TableField<MetaFeedRecord, Integer> ID = createField(DSL.name("id"), SQLDataType.INTEGER.nullable(false).identity(true), this, "");
+    public final TableField<MetaFeedRecord, Integer> ID = createField(DSL.name("id"), SQLDataType.INTEGER.nullable(false).generatedByDefaultAsIdentity(), this, "");
 
     /**
      * The column <code>stroom.meta_feed.name</code>.
@@ -67,7 +69,7 @@ public class MetaFeed extends TableImpl<MetaFeedRecord> {
     }
 
     private MetaFeed(Name alias, Table<MetaFeedRecord> aliased, Field<?>[] parameters, Condition where) {
-        super(alias, null, aliased, parameters, DSL.comment(""), TableOptions.table(), where);
+        super(alias, aliased == null ? new LazySchema(DSL.name("stroom"), DSL.comment(""), () -> Stroom.STROOM) : null, aliased, parameters, DSL.comment(""), TableOptions.table(), where);
     }
 
     /**
@@ -123,7 +125,7 @@ public class MetaFeed extends TableImpl<MetaFeedRecord> {
 
     @Override
     public MetaFeed as(Table<?> alias) {
-        return new MetaFeed(alias.getQualifiedName(), this);
+        return new MetaFeed(alias.getUnqualifiedName(), this);
     }
 
     /**
@@ -155,7 +157,7 @@ public class MetaFeed extends TableImpl<MetaFeedRecord> {
      */
     @Override
     public MetaFeed where(Condition condition) {
-        return new MetaFeed(getQualifiedName(), aliased() ? this : null, null, condition);
+        return new MetaFeed(getQualifiedName(), aliased() ? this : null, null, Internal.condition(this, condition));
     }
 
     /**
@@ -222,7 +224,7 @@ public class MetaFeed extends TableImpl<MetaFeedRecord> {
      * Create an inline derived table from this table
      */
     @Override
-    public MetaFeed whereExists(Select<?> select) {
+    public MetaFeed whereExists(TableLike<?> select) {
         return where(DSL.exists(select));
     }
 
@@ -230,7 +232,7 @@ public class MetaFeed extends TableImpl<MetaFeedRecord> {
      * Create an inline derived table from this table
      */
     @Override
-    public MetaFeed whereNotExists(Select<?> select) {
+    public MetaFeed whereNotExists(TableLike<?> select) {
         return where(DSL.notExists(select));
     }
 }
