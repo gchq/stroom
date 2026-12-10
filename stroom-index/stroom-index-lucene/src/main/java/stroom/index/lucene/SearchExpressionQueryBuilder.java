@@ -88,7 +88,10 @@ class SearchExpressionQueryBuilder {
     private final IndexFieldCache indexFieldCache;
     private final WordListProvider wordListProvider;
     private final DateTimeSettings dateTimeSettings;
+    // Null when only the highlight terms are needed, so vector terms make no embedding call.
     private final AiService aiService;
+    // The vector texts in the query so far, as Lucene limits the clauses in the whole query.
+    private int vectorTextCount;
 
     SearchExpressionQueryBuilder(final DocRef indexDocRef,
                                  final IndexFieldCache indexFieldCache,
@@ -103,6 +106,7 @@ class SearchExpressionQueryBuilder {
     }
 
     public SearchExpressionQuery buildQuery(final ExpressionOperator expression) {
+        vectorTextCount = 0;
         Set<String> terms = Collections.emptySet();
         Query query = null;
         if (expression != null) {
@@ -744,6 +748,17 @@ class SearchExpressionQueryBuilder {
             // match everything on its own.
             return new MatchNoDocsQuery();
         }
+        // Refuse before embedding these texts, rather than make every call and then fail at search time.
+        vectorTextCount += texts.size();
+        final int maxTexts = IndexSearcher.getMaxClauseCount();
+        if (vectorTextCount > maxTexts) {
+            throw new SearchException("The query searches for " + vectorTextCount + " vector texts. "
+                                      + "A vector search can use at most " + maxTexts + ".");
+        }
+        if (aiService == null) {
+            // Only the highlight terms are wanted, and a vector term adds none.
+            return new MatchNoDocsQuery();
+        }
 
         final DenseVectorFieldConfig denseVectorFieldConfig = indexField.getDenseVectorFieldConfig();
         if (denseVectorFieldConfig == null ||
@@ -777,8 +792,8 @@ class SearchExpressionQueryBuilder {
                         denseVectorFieldConfig.getNearestNeighbourCount(),
                         filter));
             }
-        } catch (final TaskTerminatedException | UncheckedInterruptedException e) {
-            // The search was stopped, which is not an error.
+        } catch (final TaskTerminatedException | UncheckedInterruptedException | SearchException e) {
+            // A stopped search is not an error, and a refusal already says what is wrong.
             throw e;
         } catch (final Exception e) {
             if (isInterruption(e)) {

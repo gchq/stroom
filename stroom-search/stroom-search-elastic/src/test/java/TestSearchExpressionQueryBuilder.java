@@ -14,6 +14,9 @@
  * limitations under the License.
  */
 
+import stroom.ai.api.AiService;
+import stroom.dictionary.api.WordListProvider;
+import stroom.docref.DocRef;
 import stroom.query.api.DateTimeSettings;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionOperator.Op;
@@ -22,22 +25,54 @@ import stroom.query.api.datasource.FieldType;
 import stroom.query.common.v2.DateExpressionParser;
 import stroom.query.common.v2.MockIndexFieldCache;
 import stroom.search.elastic.search.ElasticQueryParams;
+import stroom.search.elastic.search.SearchException;
 import stroom.search.elastic.search.SearchExpressionQueryBuilder;
 import stroom.search.elastic.shared.ElasticIndexDoc;
 import stroom.search.elastic.shared.ElasticIndexField;
 
+import co.elastic.clients.elasticsearch._types.KnnQuery;
 import co.elastic.clients.elasticsearch._types.mapping.Property.Kind;
 import co.elastic.clients.elasticsearch._types.query_dsl.BoolQuery;
+import co.elastic.clients.elasticsearch._types.query_dsl.Query;
 import co.elastic.clients.elasticsearch._types.query_dsl.RangeQuery;
 import co.elastic.clients.elasticsearch._types.query_dsl.TermQuery;
+import dev.langchain4j.data.embedding.Embedding;
+import dev.langchain4j.data.segment.TextSegment;
+import dev.langchain4j.model.embedding.EmbeddingModel;
+import dev.langchain4j.model.output.Response;
 import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
+import org.mockito.invocation.InvocationOnMock;
 
 import java.time.ZonedDateTime;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.IntStream;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.entry;
+import static org.assertj.core.api.Assertions.tuple;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
 
 public class TestSearchExpressionQueryBuilder {
+
+    private static final String VECTOR_FIELD = "vec";
+    private static final String FEED_FIELD = "feed";
+    private static final String STATUS_FIELD = "status";
+    private static final String TYPE_FIELD = "type";
+    private static final DocRef DICTIONARY = new DocRef("Dictionary", "dictionary", "dictionary");
+    private static final String NEGATED_MESSAGE = "Vector field 'vec' cannot be negated. A vector search finds "
+                                                  + "the nearest matches; it cannot find everything except them.";
+
+    private final EmbeddingModel embeddingModel = Mockito.mock(EmbeddingModel.class);
+    private final WordListProvider wordListProvider = Mockito.mock(WordListProvider.class);
 
     @Test
     public void testBuildQuery() {
@@ -117,5 +152,289 @@ public class TestSearchExpressionQueryBuilder {
         final RangeQuery firstRangeQuery = innerBoolQuery.mustNot().getFirst().range();
         Assertions.assertEquals(dateField.getFldName(), firstRangeQuery.untyped().field(),
                 "Field name of first range query is correct");
+    }
+
+    @Test
+    void testVectorTermAloneHasNoFilter() {
+        final ElasticQueryParams params = buildQuery(ExpressionOperator.builder()
+                .addTerm(VECTOR_FIELD, Condition.EQUALS, "a")
+                .build());
+
+        assertThat(getKnnQueries(params.getQuery()))
+                .singleElement()
+                .satisfies(knn -> assertThat(knn.filter()).isEmpty());
+    }
+
+    @Test
+    void testVectorTermAndOtherTermIsFiltered() {
+        final ElasticQueryParams params = buildQuery(ExpressionOperator.builder()
+                .addTerm(VECTOR_FIELD, Condition.EQUALS, "a")
+                .addTerm(FEED_FIELD, Condition.EQUALS, "x")
+                .build());
+
+        final List<KnnQuery> knnQueries = getKnnQueries(params.getQuery());
+        assertThat(knnQueries)
+                .singleElement()
+                .extracting(knn -> knn.filter().stream().map(this::describe).toList())
+                .isEqualTo(List.of("term:feed=x"));
+        // The AND keeps the other term as well.
+        assertThat(params.getQuery().bool().must())
+                .extracting(this::describe)
+                .contains("term:feed=x");
+    }
+
+    @Test
+    void testFilterIsPassedIntoOrAndNestedAnd() {
+        // feed = x AND NOT status = y AND (v = a OR (v = b AND type = z))
+        final ElasticQueryParams params = buildQuery(ExpressionOperator.builder()
+                .addTerm(FEED_FIELD, Condition.EQUALS, "x")
+                .addOperator(ExpressionOperator.builder()
+                        .op(Op.NOT)
+                        .addTerm(STATUS_FIELD, Condition.EQUALS, "y")
+                        .build())
+                .addOperator(ExpressionOperator.builder()
+                        .op(Op.OR)
+                        .addTerm(VECTOR_FIELD, Condition.EQUALS, "a")
+                        .addOperator(ExpressionOperator.builder()
+                                .addTerm(VECTOR_FIELD, Condition.EQUALS, "b")
+                                .addTerm(TYPE_FIELD, Condition.EQUALS, "z")
+                                .build())
+                        .build())
+                .build());
+
+        assertThat(getKnnQueries(params.getQuery()))
+                .extracting(knn -> knn.filter().stream().map(this::describe).toList())
+                .containsExactly(
+                        List.of("term:feed=x", "bool:must_not[term:status=y]"),
+                        List.of("term:feed=x", "bool:must_not[term:status=y]", "term:type=z"));
+    }
+
+    @Test
+    void testNotOnVectorTermIsRefused() {
+        assertThatThrownBy(() -> buildQuery(ExpressionOperator.builder()
+                .addOperator(ExpressionOperator.builder()
+                        .op(Op.NOT)
+                        .addTerm(VECTOR_FIELD, Condition.EQUALS, "a")
+                        .build())
+                .build()))
+                .isInstanceOf(SearchException.class)
+                .hasMessage(NEGATED_MESSAGE);
+    }
+
+    @Test
+    void testNotEqualsOnVectorTermIsRefused() {
+        assertThatThrownBy(() -> buildQuery(ExpressionOperator.builder()
+                .addTerm(VECTOR_FIELD, Condition.NOT_EQUALS, "a")
+                .build()))
+                .isInstanceOf(SearchException.class)
+                .hasMessage(NEGATED_MESSAGE);
+    }
+
+    @Test
+    void testTwoVectorTermsInAndAreRefused() {
+        assertThatThrownBy(() -> buildQuery(ExpressionOperator.builder()
+                .addTerm(VECTOR_FIELD, Condition.EQUALS, "a")
+                .addOperator(ExpressionOperator.builder()
+                        .addTerm(FEED_FIELD, Condition.EQUALS, "x")
+                        .addTerm(VECTOR_FIELD, Condition.EQUALS, "b")
+                        .build())
+                .build()))
+                .isInstanceOf(SearchException.class)
+                .hasMessageStartingWith("Two vector terms cannot be ANDed together.");
+    }
+
+    @Test
+    void testInOnVectorFieldIsRefused() {
+        assertThatThrownBy(() -> buildQuery(ExpressionOperator.builder()
+                .addTerm(VECTOR_FIELD, Condition.IN, "a,b")
+                .build()))
+                .isInstanceOf(SearchException.class)
+                .hasMessage("Condition 'in' cannot be used on vector field 'vec'. "
+                            + "Use '=', or 'in dictionary' to search for several texts.");
+    }
+
+    @Test
+    void testExistsTestOnVectorFieldIsNotAVectorTerm() {
+        final ElasticQueryParams params = buildQuery(ExpressionOperator.builder()
+                .addTerm(VECTOR_FIELD, Condition.EQUALS, "a")
+                .addTerm(VECTOR_FIELD, Condition.EQUALS, "*")
+                .build());
+
+        assertThat(getKnnQueries(params.getQuery()))
+                .singleElement()
+                .extracting(knn -> knn.filter().stream().map(this::describe).toList())
+                .isEqualTo(List.of("exists:vec"));
+    }
+
+    @Test
+    void testInDictionaryOnVectorFieldIsOrOfEachLine() {
+        final ElasticQueryParams params = buildQuery(ExpressionOperator.builder()
+                .addTerm(FEED_FIELD, Condition.EQUALS, "x")
+                .addDocRefTerm(VECTOR_FIELD, Condition.IN_DICTIONARY, DICTIONARY)
+                .build());
+
+        // The blank and repeated lines are skipped.
+        assertThat(getKnnQueries(params.getQuery()))
+                .extracting(KnnQuery::queryVector, knn -> knn.filter().stream().map(this::describe).toList())
+                .containsExactly(
+                        tuple(List.of(1F, 0F), List.of("term:feed=x")),
+                        tuple(List.of(0F, 1F), List.of("term:feed=x")));
+        assertThat(params.getKnnFieldQueries())
+                .containsExactly(entry(VECTOR_FIELD, Set.of("a", "b")));
+    }
+
+    @Test
+    void testEmptyDictionaryOnVectorFieldMatchesNothing() {
+        when(wordListProvider.getWords(DICTIONARY)).thenReturn(new String[]{" ", ""});
+
+        final ElasticQueryParams params = buildQuery(ExpressionOperator.builder()
+                .addTerm(FEED_FIELD, Condition.EQUALS, "x")
+                .addDocRefTerm(VECTOR_FIELD, Condition.IN_DICTIONARY, DICTIONARY)
+                .build());
+
+        assertThat(params.getQuery().bool().must())
+                .extracting(this::describe)
+                .containsExactly("term:feed=x", "match_none");
+    }
+
+    @Test
+    void testBlankVectorTermInsideNotIsIgnored() {
+        final ElasticQueryParams params = buildQuery(ExpressionOperator.builder()
+                .addTerm(FEED_FIELD, Condition.EQUALS, "x")
+                .addOperator(ExpressionOperator.builder()
+                        .op(Op.NOT)
+                        .addTerm(VECTOR_FIELD, Condition.EQUALS, " ")
+                        .build())
+                .addTerm(VECTOR_FIELD, Condition.NOT_EQUALS, "")
+                .build());
+
+        assertThat(getKnnQueries(params.getQuery()))
+                .isEmpty();
+    }
+
+    @Test
+    void testVectorTextsOverTheLimitAcrossTheQueryAreRefused() {
+        // Each dictionary is under the limit of 1024, but together they are over it.
+        final DocRef otherDictionary = new DocRef("Dictionary", "other", "other");
+        when(wordListProvider.getWords(DICTIONARY)).thenReturn(lines("a", 513));
+        when(wordListProvider.getWords(otherDictionary)).thenReturn(lines("b", 513));
+
+        assertThatThrownBy(() -> buildQuery(ExpressionOperator.builder()
+                .op(Op.OR)
+                .addDocRefTerm(VECTOR_FIELD, Condition.IN_DICTIONARY, DICTIONARY)
+                .addDocRefTerm(VECTOR_FIELD, Condition.IN_DICTIONARY, otherDictionary)
+                .build()))
+                .isInstanceOf(SearchException.class)
+                .hasMessage("The query searches for 1026 vector texts. A vector search can use at most 1024.");
+    }
+
+    @Test
+    void testTooFewEmbeddingsAreRefused() {
+        when(embeddingModel.embedAll(Mockito.anyList()))
+                .thenReturn(Response.from(List.of(Embedding.from(new float[]{1F, 0F}))));
+
+        assertThatThrownBy(() -> buildQuery(ExpressionOperator.builder()
+                .addDocRefTerm(VECTOR_FIELD, Condition.IN_DICTIONARY, DICTIONARY)
+                .build()))
+                .isInstanceOf(SearchException.class)
+                .hasMessage("The embedding model returned 1 vectors for 2 texts");
+    }
+
+    private static String[] lines(final String prefix, final int count) {
+        return IntStream.range(0, count)
+                .mapToObj(i -> prefix + i)
+                .toArray(String[]::new);
+    }
+
+    @Test
+    void testEveryVectorTextIsKeptForReranking() {
+        final ElasticQueryParams params = buildQuery(ExpressionOperator.builder()
+                .op(Op.OR)
+                .addTerm(VECTOR_FIELD, Condition.EQUALS, "a")
+                .addTerm(VECTOR_FIELD, Condition.EQUALS, "b")
+                .build());
+
+        assertThat(params.getKnnFieldQueries().get(VECTOR_FIELD))
+                .containsExactly("a", "b");
+    }
+
+    private ElasticQueryParams buildQuery(final ExpressionOperator expression) {
+        final MockIndexFieldCache indexFieldCache = new MockIndexFieldCache();
+        for (final String field : List.of(FEED_FIELD, STATUS_FIELD, TYPE_FIELD)) {
+            indexFieldCache.put(field, ElasticIndexField.builder()
+                    .fldName(field)
+                    .nativeType(Kind.Keyword.jsonValue())
+                    .fldType(FieldType.KEYWORD)
+                    .build());
+        }
+        indexFieldCache.put(VECTOR_FIELD, ElasticIndexField.builder()
+                .fldName(VECTOR_FIELD)
+                .nativeType(Kind.DenseVector.jsonValue())
+                .fldType(FieldType.DENSE_VECTOR)
+                .build());
+
+        final AiService aiService = Mockito.mock(AiService.class);
+        when(aiService.getEmbeddingModel(any())).thenReturn(embeddingModel);
+
+        return new SearchExpressionQueryBuilder(
+                () -> aiService,
+                ElasticIndexDoc.builder()
+                        .uuid(UUID.randomUUID().toString())
+                        .vectorGenerationModelRef(new DocRef("OpenAIModel", "model"))
+                        .build(),
+                indexFieldCache,
+                wordListProvider,
+                DateTimeSettings.builder().build())
+                .buildQuery(expression);
+    }
+
+    @BeforeEach
+    void setUp() {
+        when(embeddingModel.embed(Mockito.anyString())).thenAnswer((final InvocationOnMock invocation) ->
+                Response.from(embed(invocation.getArgument(0))));
+        when(embeddingModel.embedAll(Mockito.anyList())).thenAnswer((final InvocationOnMock invocation) -> {
+            final List<TextSegment> segments = invocation.getArgument(0);
+            return Response.from(segments.stream()
+                    .map(segment -> embed(segment.text()))
+                    .toList());
+        });
+        when(wordListProvider.getWords(DICTIONARY)).thenReturn(new String[]{"a", " ", "b", "a"});
+    }
+
+    private static Embedding embed(final String text) {
+        return switch (text) {
+            case "a" -> Embedding.from(new float[]{1F, 0F});
+            case "b" -> Embedding.from(new float[]{0F, 1F});
+            default -> Embedding.from(new float[]{0.5F, 0.5F});
+        };
+    }
+
+    /// @return Every knn query in the query, in order.
+    private List<KnnQuery> getKnnQueries(final Query query) {
+        final List<KnnQuery> knnQueries = new ArrayList<>();
+        if (query.isKnn()) {
+            knnQueries.add(query.knn());
+        } else if (query.isBool()) {
+            final BoolQuery bool = query.bool();
+            for (final List<Query> clauses : List.of(bool.must(), bool.should(), bool.mustNot(), bool.filter())) {
+                clauses.forEach(clause -> knnQueries.addAll(getKnnQueries(clause)));
+            }
+        }
+        return knnQueries;
+    }
+
+    /// @return A short description of a query, for comparing filters.
+    private String describe(final Query query) {
+        if (query.isTerm()) {
+            return "term:" + query.term().field() + "=" + query.term().value().stringValue();
+        } else if (query.isExists()) {
+            return "exists:" + query.exists().field();
+        } else if (query.isMatchNone()) {
+            return "match_none";
+        } else if (query.isBool()) {
+            return "bool:must_not" + query.bool().mustNot().stream().map(this::describe).toList()
+                    .toString().replace(", ", ",");
+        }
+        return query.toString();
     }
 }

@@ -58,6 +58,8 @@ import org.apache.lucene.search.ScoreMode;
 import org.apache.lucene.search.SearcherManager;
 
 import java.io.IOException;
+import java.io.InterruptedIOException;
+import java.nio.channels.ClosedByInterruptException;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -246,9 +248,9 @@ class LuceneShardSearcher implements stroom.index.impl.LuceneShardSearcher {
                                             LOGGER.trace(e::getMessage, e);
                                             docIdQueue.terminate();
                                         } catch (final IOException | RuntimeException e) {
-                                            if (stopped.get()) {
-                                                // The searcher may have been released under the
-                                                // search, which is expected when it stops early.
+                                            if (stopped.get() || isInterruption(e)) {
+                                                // The search was stopped, or the searcher was
+                                                // released under it when this thread left early.
                                                 LOGGER.debug(e::getMessage, e);
                                             } else {
                                                 // Report the error, as nothing reads the outcome
@@ -372,6 +374,24 @@ class LuceneShardSearcher implements stroom.index.impl.LuceneShardSearcher {
         } catch (final IOException | RuntimeException e) {
             error(errorConsumer, e);
         }
+    }
+
+    /// @return `true` if the thread was interrupted, or the exception was caused by an interruption,
+    /// as happens when a search is stopped.
+    private static boolean isInterruption(final Throwable throwable) {
+        if (Thread.currentThread().isInterrupted()) {
+            return true;
+        }
+        Throwable cause = throwable;
+        while (cause != null) {
+            if (cause instanceof InterruptedException
+                || cause instanceof InterruptedIOException
+                || cause instanceof ClosedByInterruptException) {
+                return true;
+            }
+            cause = cause.getCause();
+        }
+        return false;
     }
 
     private void error(final ErrorConsumer errorConsumer,

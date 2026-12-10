@@ -21,6 +21,7 @@ import stroom.dictionary.api.WordListProvider;
 import stroom.dictionary.shared.DictionaryDoc;
 import stroom.dictionary.shared.WordList;
 import stroom.docref.DocRef;
+import stroom.index.lucene.SearchExpressionQueryBuilder.SearchExpressionQuery;
 import stroom.index.shared.LuceneIndexField;
 import stroom.query.api.DateTimeSettings;
 import stroom.query.api.ExpressionOperator;
@@ -421,7 +422,61 @@ public class TestSearchExpressionQueryBuilder {
         assertThatThrownBy(() -> buildQuery(ExpressionOperator.builder()
                 .addDocRefTerm(VECTOR_FIELD, Condition.IN_DICTIONARY, DICTIONARY)
                 .build()))
-                .hasMessageContaining("returned 1 vectors for 2 texts");
+                .isInstanceOf(SearchException.class)
+                .hasMessage("The embedding model returned 1 vectors for 2 texts");
+    }
+
+    @Test
+    void testVectorTextsOverTheLimitAcrossTheQueryAreRefused() {
+        // Each dictionary is under the limit, but together they are over it.
+        final int half = IndexSearcher.getMaxClauseCount() / 2 + 1;
+        when(wordListProvider.getWords(DICTIONARY)).thenReturn(lines("a", half));
+        when(wordListProvider.getWords(BLANK_DICTIONARY)).thenReturn(lines("b", half));
+
+        assertThatThrownBy(() -> buildQuery(ExpressionOperator.builder()
+                .op(Op.OR)
+                .addDocRefTerm(VECTOR_FIELD, Condition.IN_DICTIONARY, DICTIONARY)
+                .addDocRefTerm(VECTOR_FIELD, Condition.IN_DICTIONARY, BLANK_DICTIONARY)
+                .build()))
+                .isInstanceOf(SearchException.class)
+                .hasMessage("The query searches for " + (half * 2) + " vector texts. A vector search can use at most "
+                            + IndexSearcher.getMaxClauseCount() + ".");
+    }
+
+    @Test
+    void testHighlightTermsNeedNoEmbedding() {
+        final MockIndexFieldCache indexFieldCache = new MockIndexFieldCache();
+        indexFieldCache.put(FEED_FIELD, LuceneIndexField.createField(FEED_FIELD, AnalyzerType.KEYWORD));
+        indexFieldCache.put(VECTOR_FIELD, LuceneIndexField.builder()
+                .fldName(VECTOR_FIELD)
+                .fldType(FieldType.DENSE_VECTOR)
+                .indexed(true)
+                .denseVectorFieldConfig(DenseVectorFieldConfig.builder()
+                        .embeddingModelRef(new DocRef("OpenAIModel", "model"))
+                        .build())
+                .build());
+
+        // As the highlight provider builds it, with no AI service.
+        final SearchExpressionQuery query = new SearchExpressionQueryBuilder(
+                new DocRef("test", "test"),
+                indexFieldCache,
+                wordListProvider,
+                DateTimeSettings.builder().build().withoutReferenceTime(),
+                null)
+                .buildQuery(ExpressionOperator.builder()
+                        .addTerm(FEED_FIELD, Condition.EQUALS, "x")
+                        .addDocRefTerm(VECTOR_FIELD, Condition.IN_DICTIONARY, DICTIONARY)
+                        .build());
+
+        assertThat(query.getTerms())
+                .containsExactly("x");
+        Mockito.verifyNoInteractions(embeddingModel);
+    }
+
+    private static String[] lines(final String prefix, final int count) {
+        return IntStream.range(0, count)
+                .mapToObj(i -> prefix + i)
+                .toArray(String[]::new);
     }
 
     @Test

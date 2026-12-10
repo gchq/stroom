@@ -16,7 +16,6 @@
 
 package stroom.index.lucene;
 
-import stroom.ai.api.AiService;
 import stroom.dictionary.api.WordListProvider;
 import stroom.docref.DocRef;
 import stroom.index.impl.HighlightProvider;
@@ -41,15 +40,12 @@ class LuceneHighlightProvider implements HighlightProvider {
 
     private final WordListProvider wordListProvider;
     private final Provider<SearchConfig> searchConfigProvider;
-    private final Provider<AiService> aiServiceProvider;
 
     @Inject
     LuceneHighlightProvider(final WordListProvider wordListProvider,
-                            final Provider<SearchConfig> searchConfigProvider,
-                            final Provider<AiService> aiServiceProvider) {
+                            final Provider<SearchConfig> searchConfigProvider) {
         this.wordListProvider = wordListProvider;
         this.searchConfigProvider = searchConfigProvider;
-        this.aiServiceProvider = aiServiceProvider;
     }
 
     /**
@@ -71,7 +67,8 @@ class LuceneHighlightProvider implements HighlightProvider {
                     indexFieldCache,
                     wordListProvider,
                     dateTimeSettings,
-                    aiServiceProvider.get());
+                    // Vector terms add no highlight terms, so they need no embedding call.
+                    null);
             final SearchExpressionQuery query = searchExpressionQueryBuilder.buildQuery(expression);
 
             highlights = query.getTerms();
