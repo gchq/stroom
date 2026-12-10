@@ -203,9 +203,11 @@ appConfig:
     warningThresholdPercentage: 90
   cluster:
     clusterCallIgnoreSSLHostnameVerifier: true
-    clusterCallReadTimeout: "PT30S"
+    clusterCallLongReadTimeout: "PT30M"
+    clusterCallReadTimeout: "PT1M"
     clusterCallUseLocal: true
     clusterResponseTimeout: "PT30S"
+    pingTimeout: "PT10S"
   clusterLock:
     db:
       connection:
