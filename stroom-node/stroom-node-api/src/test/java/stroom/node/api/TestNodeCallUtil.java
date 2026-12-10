@@ -18,6 +18,9 @@ package stroom.node.api;
 
 import jakarta.ws.rs.ProcessingException;
 import jakarta.ws.rs.WebApplicationException;
+import org.apache.hc.client5.http.ConnectTimeoutException;
+import org.apache.hc.client5.http.impl.classic.RequestFailedException;
+import org.apache.hc.core5.http.ConnectionRequestTimeoutException;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -94,10 +97,9 @@ class TestNodeCallUtil {
 
     @Test
     void testAbortedNotReportedAsTimeout() {
-        // Like the HTTP client's RequestFailedException, thrown when a call is cancelled
+        // Thrown by the HTTP client when a call is cancelled
         final ProcessingException processingException = new ProcessingException(
-                new InterruptedIOException("Request aborted") {
-                });
+                new RequestFailedException("Request aborted"));
 
         final RuntimeException result = NodeCallUtil.handleExceptionsOnNodeCall(
                 NODE_NAME, URL, processingException);
@@ -105,6 +107,33 @@ class TestNodeCallUtil {
         assertThat(result)
                 .isNotInstanceOf(NodeCallException.class)
                 .hasCause(processingException);
+    }
+
+    @Test
+    void testHttpClientConnectTimeout() {
+        final ProcessingException processingException = new ProcessingException(
+                new ConnectTimeoutException("Connect to node2:8080 failed: connect timed out"));
+
+        final RuntimeException result = NodeCallUtil.handleExceptionsOnNodeCall(
+                NODE_NAME, URL, processingException);
+
+        assertThat(result)
+                .isInstanceOf(NodeCallException.class)
+                .hasMessageContaining("Timed out calling node 'node2'");
+    }
+
+    @Test
+    void testHttpClientConnectionRequestTimeout() {
+        // Checks the class name NodeCallUtil matches against, so a rename in the HTTP client fails here
+        final ProcessingException processingException = new ProcessingException(
+                new ConnectionRequestTimeoutException("Timeout deadline: 30000 MILLISECONDS"));
+
+        final RuntimeException result = NodeCallUtil.handleExceptionsOnNodeCall(
+                NODE_NAME, URL, processingException);
+
+        assertThat(result)
+                .isInstanceOf(NodeCallException.class)
+                .hasMessageContaining("Timed out calling node 'node2'");
     }
 
     @Test

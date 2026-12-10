@@ -34,9 +34,10 @@ import org.mockito.Mockito;
 
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -47,13 +48,13 @@ class TestClusterNodeManagerImpl {
     private static final String OTHER_NODE = "node2";
 
     private final NodeResource nodeResource = Mockito.mock(NodeResource.class);
-    private ExecutorService executorService;
+    private ThreadPoolExecutor executorService;
     private ClusterConfig clusterConfig = new ClusterConfig();
     private ClusterNodeManagerImpl clusterNodeManager;
 
     @BeforeEach
     void setUp() {
-        executorService = Executors.newCachedThreadPool();
+        executorService = (ThreadPoolExecutor) Executors.newCachedThreadPool();
 
         final NodeInfo nodeInfo = Mockito.mock(NodeInfo.class);
         Mockito.when(nodeInfo.getThisNodeName())
@@ -185,6 +186,49 @@ class TestClusterNodeManagerImpl {
         // If node2 does answer in the end, it is active again
         releasePing.countDown();
         waitFor(() -> OTHER_NODE.equals(clusterState.getMasterNodeName()));
+    }
+
+    @Test
+    @Timeout(10)
+    void testLateFailureOfOlderPingIgnored() throws InterruptedException {
+        Mockito.when(nodeResource.ping(OTHER_NODE))
+                .thenReturn(1L);
+
+        final ClusterState clusterState = clusterNodeManager.getQuickClusterState();
+
+        clusterNodeManager.exec(clusterState, 0, true);
+        waitFor(() -> OTHER_NODE.equals(clusterState.getMasterNodeName()));
+        waitForNoPingInFlight();
+
+        // The next ping to node2 hangs past the cap and then fails, e.g. waiting for a pooled
+        // connection. Every ping after it succeeds.
+        clusterConfig = new ClusterConfig(null, null, null, null, StroomDuration.ofMillis(200), null);
+        final CountDownLatch releaseOldPing = new CountDownLatch(1);
+        final AtomicInteger pingCount = new AtomicInteger();
+        Mockito.when(nodeResource.ping(OTHER_NODE))
+                .thenAnswer(invocation -> {
+                    if (pingCount.incrementAndGet() == 1) {
+                        releaseOldPing.await();
+                        throw new RuntimeException("Timed out calling node 'node2'");
+                    }
+                    return 1L;
+                });
+
+        clusterNodeManager.exec(clusterState, 0, true);
+        waitFor(() -> THIS_NODE.equals(clusterState.getMasterNodeName()));
+        waitForNoPingInFlight();
+
+        // A newer ping succeeds while the old one is still running
+        clusterNodeManager.exec(clusterState, 0, true);
+        waitFor(() -> OTHER_NODE.equals(clusterState.getMasterNodeName()));
+
+        // The old ping now fails, which must not undo the newer result
+        releaseOldPing.countDown();
+        waitFor(() -> executorService.getActiveCount() == 0);
+        assertThat(clusterState.getEnabledActiveNodes())
+                .containsExactlyInAnyOrder(OTHER_NODE, THIS_NODE);
+        assertThat(clusterState.getMasterNodeName())
+                .isEqualTo(OTHER_NODE);
     }
 
     private void waitForNoPingInFlight() throws InterruptedException {
