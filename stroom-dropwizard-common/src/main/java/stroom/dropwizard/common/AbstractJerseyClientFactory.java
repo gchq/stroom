@@ -58,7 +58,10 @@ public abstract class AbstractJerseyClientFactory implements JerseyClientFactory
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(AbstractJerseyClientFactory.class);
 
-    private static final Duration DEFAULT_TIMEOUT = Duration.seconds(0);
+    // The longest wait for a reply once a request is sent. Never 0 (no limit) by default, as a
+    // server that accepts a connection but never replies would block the caller forever.
+    // It can still be changed per client with jerseyClients.<NAME>.timeout in the yaml.
+    private static final Duration DEFAULT_READ_TIMEOUT = Duration.seconds(60);
     private static final Duration DEFAULT_CONNECTION_TIMEOUT = Duration.seconds(30);
     private static final String TLS_PROP_NAME = "tls";
     private static final String PROXY_PROP_NAME = "proxy";
@@ -389,14 +392,16 @@ public abstract class AbstractJerseyClientFactory implements JerseyClientFactory
         return jerseyConfig;
     }
 
+    /// The config for the default client, also used by any named client that has no config of its own.
     static JerseyClientConfiguration buildDefaultClientDefaultConfig() {
         final JerseyClientConfiguration jerseyConfig = new JerseyClientConfiguration();
         setCommonValues(jerseyConfig);
         return jerseyConfig;
     }
 
+    /// Sets the read, connect and connection request timeouts that every client has by default.
     private static void setCommonValues(final JerseyClientConfiguration jerseyConfig) {
-        jerseyConfig.setTimeout(DEFAULT_TIMEOUT);
+        jerseyConfig.setTimeout(DEFAULT_READ_TIMEOUT);
         jerseyConfig.setConnectionTimeout(DEFAULT_CONNECTION_TIMEOUT);
         jerseyConfig.setConnectionRequestTimeout(DEFAULT_CONNECTION_TIMEOUT);
     }
