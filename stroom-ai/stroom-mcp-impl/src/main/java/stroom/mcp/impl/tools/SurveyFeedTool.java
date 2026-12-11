@@ -5174,11 +5174,24 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
                 : context.timeLimit();
     }
 
+    // The survey stops short of its limit by a margin, for its partial results to be written and returned before
+    // the call itself is cut (seen in a SAP onboarding test, 2026-12-11: the survey's limit was the query time limit,
+    // as is the call's, so the call was cut as the survey stopped and its results were lost).
     private static <T> T withinTimeLimit(final ToolCallContext context, final Supplier<T> work) {
         final Optional<Duration> limit = timeLimit(context);
         return limit.isPresent()
-                ? ToolDeadline.run(limit.get(), work)
+                ? ToolDeadline.run(surveyLimit(limit.get()), work)
                 : work.get();
+    }
+
+    /// @param limit The call's time limit.
+    /// @return How long the survey reads within it: the limit less a margin for what is done after
+    /// ([PipelineStepping#MARGIN], or a quarter of a short limit).
+    static Duration surveyLimit(final Duration limit) {
+        final Duration quarter = limit.dividedBy(4);
+        return limit.minus(quarter.compareTo(PipelineStepping.MARGIN) < 0
+                ? quarter
+                : PipelineStepping.MARGIN);
     }
 
     private static String limitText(final ToolCallContext context) {

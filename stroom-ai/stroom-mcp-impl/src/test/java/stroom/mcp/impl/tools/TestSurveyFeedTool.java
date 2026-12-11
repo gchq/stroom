@@ -37,6 +37,7 @@ import stroom.ai.impl.tools.sample.SourceTypeRows;
 import stroom.ai.impl.tools.sample.SourceTypeScope;
 import stroom.ai.impl.tools.sample.SurveyDoc;
 import stroom.ai.impl.tools.streams.StreamReader;
+import stroom.ai.impl.workspace.ToolDeadline;
 import stroom.ai.impl.workspace.ToolTimeoutException;
 import stroom.ai.shared.AiToolCategory;
 import stroom.docref.DocRef;
@@ -856,6 +857,30 @@ class TestSurveyFeedTool {
         assertThat(String.valueOf(result.get("coverage"))).startsWith("NOT COVERED YET: this session's time limit "
                                                                       + "for a call (50 ms) stopped the survey after "
                                                                       + "1 of the 3 streams picked");
+    }
+
+    @Test
+    void theSurveyStopsShortOfTheCallsTimeLimit() {
+        // Seen in a SAP onboarding test (2026-12-11): the survey's limit was the call's own, so the call was cut as
+        // the survey stopped, and its partial results were lost.
+        sampleFeedInABuild();
+        stream(1, "ACME-VPN", 0, JSON_LINES, false);
+        final List<Duration> remaining = new ArrayList<>();
+        Mockito.when(streamReader.readHead(anyLong(), anyInt(), anyInt())).thenAnswer(invocation -> {
+            ToolDeadline.remaining().ifPresent(remaining::add);
+            return new StreamReader.RawHead(JSON_LINES, false, 1);
+        });
+        final ToolCallContext context = ToolCallContext.builder(session())
+                .userQuestions(UserQuestions.NONE)
+                .timeLimit(Duration.ofSeconds(120))
+                .build();
+
+        json(call("{\"stream_ids\": [1]}", context));
+
+        assertThat(remaining).isNotEmpty().allSatisfy(left -> assertThat(left).isLessThanOrEqualTo(
+                Duration.ofSeconds(110)));
+        assertThat(SurveyFeedTool.surveyLimit(Duration.ofSeconds(120))).isEqualTo(Duration.ofSeconds(110));
+        assertThat(SurveyFeedTool.surveyLimit(Duration.ofSeconds(8))).isEqualTo(Duration.ofSeconds(6));
     }
 
     @Test

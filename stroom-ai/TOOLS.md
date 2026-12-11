@@ -5208,7 +5208,8 @@ profiling took about 1.1 s a 3 MB stream on the call's thread). A head of lines 
 read inside a line too long to sample is read a line at a time, each such line left out and said, whether JSON lines
 or lines of mixed formats (review #13, 2026-12-04). A call runs within the session's query time limit
 (`queryTimeLimit`, 2 minutes), not its tool time limit (decided 2026-12-04: with 30 s a call read 15 to 20 streams of
-3 MB).
+3 MB). It stops reading short of that limit by a margin (`PipelineStepping.MARGIN`, 10 s, or a quarter of a shorter
+limit), so its partial results are written and returned before the call itself is cut (2026-12-11).
 
 **Coverage.** A call is `saturated` when a call with known shapes reads a full `max_streams` with nothing new, when
 fewer streams were left to pick than asked (the feed's last ones), or when the given `stream_ids` were all read. The
