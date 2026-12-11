@@ -27,10 +27,66 @@ jobs:
           # See https://github.com/actions/runner/issues/712
           ref: ${{ github.ref }}
 
+
+        # ---- Before the first Gradle invocation ----
+
+        # Makes Gradle delete anything in modules-2 that this build didn't use,
+        # at the end of every build, so a saved cache only holds what the
+        # branch currently needs. Gradle judges "unused" from the access times
+        # in caches/journal-1, which is why that directory is cached too.
+      - name: Configure Gradle cache cleanup
+        id: gradle_dependency_cache_cleanup
+        run: |
+          mkdir -p "${GRADLE_USER_HOME_DIR}/init.d"
+          cat > "${GRADLE_USER_HOME_DIR}/init.d/cache-cleanup.init.gradle" <<'EOF'
+          beforeSettings { settings ->
+              settings.caches {
+                  cleanup = Cleanup.ALWAYS
+                  downloadedResources.removeUnusedEntriesAfterDays = 1
+              }
+          }
+          EOF
+
+
+        # GitHub scopes caches by branch: a push to 7.13 restores 7.13's
+        # entries (or master's if 7.13 has none), and a PR restores from its
+        # base branch, so each release line keeps its own dependency set.
+        # These steps only restore; saving happens at the end of the job.
+
+        # The Gradle distribution. An older distribution is of no use, so
+        # there are no restore-keys.
+      - name: Restore Gradle wrapper cache
+        id: gradle_wrapper_cache_restore
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ env.GRADLE_USER_HOME_DIR }}/wrapper/dists
+          key: gradle-wrapper-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties') }}
+
+
+        # Downloaded plugins and dependencies. Falls back to the newest entry
+        # for the branch when a dependency or build script changes, so only
+        # the changed dependencies are downloaded. The lock files are left out
+        # as they belong to the gradle process that wrote them.
+      - name: Restore Gradle dependency cache
+        id: gradle_dependency_cache_restore
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ${{ env.GRADLE_USER_HOME_DIR }}/caches/modules-2
+            ${{ env.GRADLE_USER_HOME_DIR }}/caches/journal-1
+            !${{ env.GRADLE_USER_HOME_DIR }}/caches/modules-2/*.lock
+            !${{ env.GRADLE_USER_HOME_DIR }}/caches/modules-2/gc.properties
+            !${{ env.GRADLE_USER_HOME_DIR }}/caches/journal-1/*.lock
+          key: gradle-modules-${{ hashFiles('gradle/libs.versions.toml', '**/*.gradle') }}
+          restore-keys: |
+            gradle-modules-
+
+
         # Make sure the wrapper jar has not been tampered with
       - name: Validate gradle wrapper jar
         id: validate_gradle_wrapper
         uses: gradle/actions/wrapper-validation@v6
+
 
         # Set variables in github's special env file which are then automatically
         # read into env vars in each subsequent step
@@ -100,6 +156,7 @@ jobs:
           echo "cache_key=${cache_key}" >> $GITHUB_OUTPUT
         shell: bash
 
+
       - name: Docker buildx cache
         id: docker_buildx_cache
         if: ${{ env.DOCKER_BUILDX_CACHE_DIR != '' }}
@@ -107,6 +164,7 @@ jobs:
         with:
           path: ${{ env.DOCKER_BUILDX_CACHE_DIR }}
           key: ${{ runner.os }}-docker-java-buildx-${{ steps.generate_buildx_cache_key.outputs.cache_key }}
+
 
         # Saves the gradle build cache at the end of the job and restores the
         # most recent one (from this branch, else the default branch) at the
@@ -120,6 +178,7 @@ jobs:
           key: gradle-build-cache-${{ github.sha }}
           restore-keys: |
             gradle-build-cache-
+
 
         # Saves the downloaded gradle distribution, plugins and dependencies,
         # so each run doesn't download them all again. The key only changes
@@ -139,6 +198,7 @@ jobs:
           restore-keys: |
             gradle-user-home-
 
+
         # Restores the content pack zips and the clones of the stroom-content
         # and stroom-visualisations-dev repos used by the stroom-app tests, which
         # are kept in ~/.stroom. The build checks the repos' remotes and clones
@@ -157,6 +217,7 @@ jobs:
           key: stroom-content-${{ github.run_id }}
           restore-keys: |
             stroom-content-
+
 
         # Separate step to show what is visible across steps
       - name: Build Environment Info
@@ -180,6 +241,7 @@ jobs:
             "PWD" "$PWD" \
             "HOME" "$HOME"
 
+
       - name: Run full build
         id: run_build
         env:
@@ -199,6 +261,43 @@ jobs:
           ./ci_build.sh
           echo -e "${GREEN}Finished running build script${NC}"
 
+
+        # Saves only from branch builds that aren't PRs (pushes to master,
+        # 7.14, 7.13, ...). A PR's cache can only be restored by re-runs of
+        # that PR, and a tag's cache by nothing else, so saving them would just
+        # use up the repository's cache storage. Skipped on an exact hit, since
+        # that entry already exists, and skipped if the build failed.
+        # The paths must match the restore steps exactly, or the saved entry
+        # won't be found by the next restore.
+      - name: Save Gradle wrapper cache
+        id: gradle_wrapper_cache_save
+        if: >-
+          github.event_name != 'pull_request'
+          && github.ref_type == 'branch'
+          && steps.gradle_wrapper_cache_restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ env.GRADLE_USER_HOME_DIR }}/wrapper/dists
+          key: ${{ steps.gradle_wrapper_cache_restore.outputs.cache-primary-key }}
+
+
+      - name: Save Gradle dependency cache
+        id: gradle_dependency_cache_save
+        if: >-
+          github.event_name != 'pull_request'
+          && github.ref_type == 'branch'
+          && steps.gradle_dependency_cache_restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ${{ env.GRADLE_USER_HOME_DIR }}/caches/modules-2
+            ${{ env.GRADLE_USER_HOME_DIR }}/caches/journal-1
+            !${{ env.GRADLE_USER_HOME_DIR }}/caches/modules-2/*.lock
+            !${{ env.GRADLE_USER_HOME_DIR }}/caches/modules-2/gc.properties
+            !${{ env.GRADLE_USER_HOME_DIR }}/caches/journal-1/*.lock
+          key: ${{ steps.gradle_dependency_cache_restore.outputs.cache-primary-key }}
+
+
         # Works out what content the build has downloaded, so it is only saved
         # when that has changed. The key of the cache restored above has the
         # fingerprint of what it held.
@@ -209,6 +308,7 @@ jobs:
           fingerprint="$("${ACTIONS_SCRIPTS_DIR}/stroom_content_fingerprint.sh" "${STROOM_USER_DIR}")"
           echo "Stroom content fingerprint: ${fingerprint}"
           echo "fingerprint=${fingerprint}" >> "${GITHUB_OUTPUT}"
+
 
       - name: Save stroom content cache
         if: >-
