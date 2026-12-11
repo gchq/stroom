@@ -55,10 +55,13 @@ import org.apache.lucene553.search.Query;
 import org.apache.lucene553.search.SearcherManager;
 
 import java.io.IOException;
+import java.io.InterruptedIOException;
+import java.nio.channels.ClosedByInterruptException;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.LongAdder;
 
 class Lucene553ShardSearcher implements LuceneShardSearcher {
@@ -185,6 +188,8 @@ class Lucene553ShardSearcher implements LuceneShardSearcher {
             final int maxDocIdQueueSize = shardConfig.getMaxDocIdQueueSize();
             LOGGER.debug(() -> "Creating docIdStore with size " + maxDocIdQueueSize);
             final DocIdQueue docIdQueue = new DocIdQueue(maxDocIdQueueSize);
+            // Set once this thread stops reading the queue, before the searcher is released.
+            final AtomicBoolean stopped = new AtomicBoolean();
             try {
                 final SearcherManager searcherManager = indexShardSearcher.getSearcherManager();
                 final IndexSearcher searcher = searcherManager.acquire();
@@ -216,8 +221,16 @@ class Lucene553ShardSearcher implements LuceneShardSearcher {
                                             // Expected error on early completion.
                                             LOGGER.trace(e::getMessage, e);
                                             docIdQueue.terminate();
-                                        } catch (final IOException e) {
-                                            error(errorConsumer, e);
+                                        } catch (final IOException | RuntimeException e) {
+                                            if (stopped.get() || isInterruption(e)) {
+                                                // The search was stopped, or the searcher was
+                                                // released under it when this thread left early.
+                                                LOGGER.debug(e::getMessage, e);
+                                            } else {
+                                                // Report the error, as nothing reads the outcome
+                                                // of this async task.
+                                                error(errorConsumer, e);
+                                            }
                                         }
                                     }, () -> "searcher.search()");
                                 } finally {
@@ -264,6 +277,10 @@ class Lucene553ShardSearcher implements LuceneShardSearcher {
                     }
 
                 } finally {
+                    // If we leave early, e.g. on interrupt, make sure the async search is not left
+                    // waiting to put into a full queue.
+                    stopped.set(true);
+                    docIdQueue.terminate();
                     searcherManager.release(searcher);
                 }
             } catch (final RuntimeException | IOException e) {
@@ -313,6 +330,24 @@ class Lucene553ShardSearcher implements LuceneShardSearcher {
         } catch (final IOException | RuntimeException e) {
             error(errorConsumer, e);
         }
+    }
+
+    /// @return `true` if the thread was interrupted, or the exception was caused by an interruption,
+    /// as happens when a search is stopped.
+    private static boolean isInterruption(final Throwable throwable) {
+        if (Thread.currentThread().isInterrupted()) {
+            return true;
+        }
+        Throwable cause = throwable;
+        while (cause != null) {
+            if (cause instanceof InterruptedException
+                || cause instanceof InterruptedIOException
+                || cause instanceof ClosedByInterruptException) {
+                return true;
+            }
+            cause = cause.getCause();
+        }
+        return false;
     }
 
     private void error(final ErrorConsumer errorConsumer,

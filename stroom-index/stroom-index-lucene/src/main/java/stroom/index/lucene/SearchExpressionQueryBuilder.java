@@ -24,6 +24,7 @@ import stroom.openai.shared.OpenAIModelDoc;
 import stroom.query.api.DateTimeSettings;
 import stroom.query.api.ExpressionItem;
 import stroom.query.api.ExpressionOperator;
+import stroom.query.api.ExpressionOperator.Op;
 import stroom.query.api.ExpressionTerm;
 import stroom.query.api.ExpressionTerm.Condition;
 import stroom.query.api.datasource.AnalyzerType;
@@ -34,13 +35,17 @@ import stroom.query.common.v2.DateExpressionParser;
 import stroom.query.common.v2.IndexFieldCache;
 import stroom.query.language.token.InTermsUtil;
 import stroom.search.impl.SearchException;
+import stroom.task.api.TaskTerminatedException;
+import stroom.util.concurrent.UncheckedInterruptedException;
+import stroom.util.shared.NullSafe;
 
+import dev.langchain4j.data.embedding.Embedding;
+import dev.langchain4j.data.segment.TextSegment;
 import dev.langchain4j.model.embedding.EmbeddingModel;
 import org.apache.lucene.analysis.Analyzer;
 import org.apache.lucene.document.DoubleField;
 import org.apache.lucene.document.FloatField;
 import org.apache.lucene.document.IntField;
-import org.apache.lucene.document.KnnFloatVectorField;
 import org.apache.lucene.document.LongField;
 import org.apache.lucene.index.Term;
 import org.apache.lucene.queryparser.flexible.core.QueryNodeException;
@@ -49,6 +54,9 @@ import org.apache.lucene.search.BooleanClause;
 import org.apache.lucene.search.BooleanClause.Occur;
 import org.apache.lucene.search.BooleanQuery;
 import org.apache.lucene.search.BooleanQuery.Builder;
+import org.apache.lucene.search.FieldExistsQuery;
+import org.apache.lucene.search.IndexSearcher;
+import org.apache.lucene.search.KnnFloatVectorQuery;
 import org.apache.lucene.search.MatchAllDocsQuery;
 import org.apache.lucene.search.MatchNoDocsQuery;
 import org.apache.lucene.search.Query;
@@ -56,6 +64,7 @@ import org.apache.lucene.search.TermQuery;
 import org.apache.lucene.search.WildcardQuery;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
@@ -68,15 +77,25 @@ import java.util.regex.Pattern;
 class SearchExpressionQueryBuilder {
 
     private static final String DELIMITER = ",";
+    private static final String VECTOR_AND_MESSAGE = "Two vector terms cannot be ANDed together. Each finds "
+                                                     + "its own nearest matches, so they rarely share any. "
+                                                     + "Join them with OR, or put both texts in one term.";
     private static final Pattern NON_WORD_OR_WILDCARD = Pattern.compile("[^a-zA-Z0-9+*?]");
     private static final Pattern NON_WORD = Pattern.compile("[^a-zA-Z0-9]");
     private static final Pattern MULTIPLE_WILDCARD = Pattern.compile("[+]+");
     private static final Pattern MULTIPLE_SPACE = Pattern.compile("[ ]+");
+    /// The most vector texts one query may search for. Each text is embedded on every node that
+    /// searches the index and becomes its own nearest neighbour search, with its own pass over any
+    /// filter, so the cost grows with every text. Some embedding servers also refuse larger batches.
+    static final int MAX_VECTOR_TEXTS = 32;
     private final DocRef indexDocRef;
     private final IndexFieldCache indexFieldCache;
     private final WordListProvider wordListProvider;
     private final DateTimeSettings dateTimeSettings;
+    // Null when only the highlight terms are needed, so vector terms make no embedding call.
     private final AiService aiService;
+    // The vector texts in the query so far, as their number is limited for the whole query.
+    private int vectorTextCount;
 
     SearchExpressionQueryBuilder(final DocRef indexDocRef,
                                  final IndexFieldCache indexFieldCache,
@@ -91,12 +110,13 @@ class SearchExpressionQueryBuilder {
     }
 
     public SearchExpressionQuery buildQuery(final ExpressionOperator expression) {
+        vectorTextCount = 0;
         Set<String> terms = Collections.emptySet();
         Query query = null;
         if (expression != null) {
             // Build a query.
             terms = new HashSet<>();
-            query = getQuery(expression, terms);
+            query = getQuery(expression, terms, null, false);
         }
 
         if (query == null) {
@@ -130,102 +150,40 @@ class SearchExpressionQueryBuilder {
         return false;
     }
 
+    /// Builds the query for an item.
+    ///
+    /// @param item   The expression item.
+    /// @param terms  Collects the words searched for, for highlighting.
+    /// @param filter The filter that vector terms in the item must apply when finding their nearest
+    ///               neighbours, made from the conditions ANDed around the item. `null` if there is none.
+    /// @param underNot `true` if the item is inside a NOT. A NOT inside a NOT does not cancel it, as
+    ///                 the builder does not remove double negation from a NOT with one child.
+    /// @return The query, or `null` if the item adds nothing to the search.
     private Query getQuery(final ExpressionItem item,
-                           final Set<String> terms) {
+                           final Set<String> terms,
+                           final Query filter,
+                           final boolean underNot) {
         if (item.enabled()) {
             if (item instanceof final ExpressionTerm term) {
                 // Create queries for single terms.
-                return getTermQuery(term, terms);
+                return getTermQuery(term, terms, filter, underNot);
 
             } else if (item instanceof final ExpressionOperator operator) {
                 // Create queries for expression tree nodes.
                 if (hasChildren(operator)) {
-                    final List<Query> innerChildQueries = new ArrayList<>();
-                    for (final ExpressionItem childItem : operator.getChildren()) {
-                        final Query childQuery = getQuery(childItem, terms);
-                        if (childQuery != null) {
-                            innerChildQueries.add(childQuery);
-                        }
-                    }
+                    final Occur occur = getOccur(operator);
+                    final boolean childrenUnderNot = underNot || Occur.MUST_NOT.equals(occur);
+                    final List<Query> innerChildQueries = Occur.MUST.equals(occur)
+                            ? getAndChildQueries(operator, terms, filter, childrenUnderNot)
+                            : getChildQueries(operator.getChildren(), terms, filter, childrenUnderNot);
 
                     if (!innerChildQueries.isEmpty()) {
-                        final Occur occur = getOccur(operator);
-
-                        if (innerChildQueries.size() == 1) {
-                            final Query child = innerChildQueries.getFirst();
-
-                            // Add negation to single items if required.
-                            if (Occur.MUST_NOT.equals(occur)) {
-                                final Builder builder = new Builder();
-                                builder.add(child, occur);
-                                return builder.build();
-                            }
-
-                            return child;
-
+                        if (Occur.MUST_NOT.equals(occur)) {
+                            return not(innerChildQueries);
+                        } else if (innerChildQueries.size() == 1) {
+                            return innerChildQueries.getFirst();
                         } else {
-                            final Builder builder = new Builder();
-                            for (final Query child : innerChildQueries) {
-                                if (Occur.MUST.equals(occur)) {
-                                    // If this is an AND then we can collapse
-                                    // down non OR child queries.
-                                    if (child instanceof final BooleanQuery innerBoolean) {
-                                        final Builder orTermsBuilder = new Builder();
-                                        for (final BooleanClause clause : innerBoolean.clauses()) {
-                                            if (Occur.MUST_NOT.equals(clause.occur())) {
-                                                builder.add(clause.query(), Occur.MUST_NOT);
-                                            } else if (Occur.MUST.equals(clause.occur())) {
-                                                builder.add(clause.query(), Occur.MUST);
-                                            } else {
-                                                orTermsBuilder.add(clause);
-                                            }
-                                        }
-
-                                        final BooleanQuery orTerms = orTermsBuilder.build();
-                                        if (!orTerms.clauses().isEmpty()) {
-                                            if (orTerms.clauses().size() == 1) {
-                                                // Collapse single term.
-                                                builder.add(orTerms.clauses().getFirst().query(), occur);
-                                            } else {
-                                                builder.add(orTerms, occur);
-                                            }
-                                        }
-
-                                    } else {
-                                        builder.add(child, occur);
-                                    }
-                                } else if (Occur.MUST_NOT.equals(occur)) {
-                                    // Remove double negation.
-                                    if (child instanceof final BooleanQuery innerBoolean) {
-                                        final Builder orTermsBuilder = new Builder();
-                                        for (final BooleanClause clause : innerBoolean.clauses()) {
-                                            if (Occur.MUST_NOT.equals(clause.occur())) {
-                                                builder.add(clause.query(), Occur.MUST);
-                                            } else if (Occur.MUST.equals(clause.occur())) {
-                                                builder.add(clause.query(), Occur.MUST_NOT);
-                                            } else {
-                                                orTermsBuilder.add(clause);
-                                            }
-                                        }
-
-                                        final BooleanQuery orTerms = orTermsBuilder.build();
-                                        if (!orTerms.clauses().isEmpty()) {
-                                            if (orTerms.clauses().size() == 1) {
-                                                // Collapse single term.
-                                                builder.add(orTerms.clauses().getFirst().query(), occur);
-                                            } else {
-                                                builder.add(orTerms, occur);
-                                            }
-                                        }
-
-                                    } else {
-                                        builder.add(child, occur);
-                                    }
-                                } else {
-                                    builder.add(child, occur);
-                                }
-                            }
-                            return builder.build();
+                            return combine(innerChildQueries, occur);
                         }
                     }
                 }
@@ -235,8 +193,171 @@ class SearchExpressionQueryBuilder {
         return null;
     }
 
+    private List<Query> getChildQueries(final List<ExpressionItem> children,
+                                        final Set<String> terms,
+                                        final Query filter,
+                                        final boolean underNot) {
+        final List<Query> childQueries = new ArrayList<>();
+        for (final ExpressionItem child : children) {
+            final Query childQuery = getQuery(child, terms, filter, underNot);
+            if (childQuery != null) {
+                childQueries.add(childQuery);
+            }
+        }
+        return childQueries;
+    }
+
+    /// Builds the children of an AND. The children that hold no vector term are built first and,
+    /// with the filter from any enclosing AND, become the filter for the children that do. So a
+    /// vector term finds its nearest neighbours among the documents that meet the other conditions,
+    /// rather than finding them first and then losing those that do not.
+    ///
+    /// Two vector terms in one AND are refused, as each finds its own nearest neighbours and they
+    /// rarely share any. Nested ANDs are counted as part of this AND.
+    private List<Query> getAndChildQueries(final ExpressionOperator operator,
+                                           final Set<String> terms,
+                                           final Query filter,
+                                           final boolean underNot) {
+        if (countVectorChildren(operator) > 1) {
+            throw new SearchException(VECTOR_AND_MESSAGE);
+        }
+
+        final List<ExpressionItem> vectorChildren = new ArrayList<>();
+        final List<ExpressionItem> otherChildren = new ArrayList<>();
+        for (final ExpressionItem child : operator.getChildren()) {
+            if (holdsVectorTerm(child)) {
+                vectorChildren.add(child);
+            } else {
+                otherChildren.add(child);
+            }
+        }
+
+        final List<Query> childQueries = getChildQueries(otherChildren, terms, null, underNot);
+        if (!vectorChildren.isEmpty()) {
+            // The AND keeps its other clauses as well, as a vector term may sit in an OR beside a
+            // term that is not filtered.
+            final Query vectorFilter = createFilter(filter, childQueries);
+            childQueries.addAll(getChildQueries(vectorChildren, terms, vectorFilter, underNot));
+        }
+        return childQueries;
+    }
+
+    /// @return The number of children of the AND that hold a vector term, where the children of a
+    /// nested AND count as children of this one.
+    private int countVectorChildren(final ExpressionOperator and) {
+        int count = 0;
+        for (final ExpressionItem child : and.getChildren()) {
+            if (child.enabled()
+                && child instanceof final ExpressionOperator operator
+                && Op.AND.equals(operator.op())
+                && operator.getChildren() != null) {
+                count += countVectorChildren(operator);
+            } else if (holdsVectorTerm(child)) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private Query createFilter(final Query enclosingFilter,
+                               final List<Query> otherQueries) {
+        final List<Query> parts = new ArrayList<>();
+        if (enclosingFilter != null) {
+            parts.add(enclosingFilter);
+        }
+        parts.addAll(otherQueries);
+
+        if (parts.isEmpty()) {
+            return null;
+        }
+        // A NOT brings its own match all clause, so a filter of only NOTs still matches the rest.
+        return parts.size() == 1
+                ? parts.getFirst()
+                : combine(parts, Occur.MUST);
+    }
+
+    /// Builds a NOT: everything except the documents that match any of the children. The match all
+    /// clause keeps the query whole on its own, so it gives the same rows inside another NOT or an
+    /// OR. A Lucene query of only NOT clauses matches nothing.
+    private Query not(final List<Query> childQueries) {
+        final Builder builder = new Builder();
+        builder.add(new MatchAllDocsQuery(), Occur.MUST);
+        for (final Query child : childQueries) {
+            builder.add(child, Occur.MUST_NOT);
+        }
+        return builder.build();
+    }
+
+    /// @return `true` if the item is, or holds, an enabled term on a vector field that is not
+    /// ignored for having no value.
+    private boolean holdsVectorTerm(final ExpressionItem item) {
+        if (item.enabled()) {
+            if (item instanceof final ExpressionTerm term) {
+                final String field = NullSafe.trim(term.getField());
+                final String value = NullSafe.trim(term.getValue());
+                // `= *` and `!= *` only ask whether a document has a vector, so they are not vector searches.
+                final boolean hasValue = Condition.IN_DICTIONARY.equals(term.getCondition())
+                                         || (!value.isEmpty() && !"*".equals(value));
+                if (!field.isEmpty() && hasValue) {
+                    final IndexField indexField = indexFieldCache.get(indexDocRef, field);
+                    return indexField != null && FieldType.DENSE_VECTOR.equals(indexField.getFldType());
+                }
+            } else if (item instanceof final ExpressionOperator operator && operator.getChildren() != null) {
+                for (final ExpressionItem child : operator.getChildren()) {
+                    if (holdsVectorTerm(child)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    /// Joins two or more child queries of an AND or an OR. An AND merges the clauses of a child that
+    /// is itself an AND or NOT.
+    private Query combine(final List<Query> childQueries,
+                          final Occur occur) {
+        final Builder builder = new Builder();
+        for (final Query child : childQueries) {
+            if (Occur.MUST.equals(occur)) {
+                // If this is an AND then we can collapse
+                // down non OR child queries.
+                if (child instanceof final BooleanQuery innerBoolean) {
+                    final Builder orTermsBuilder = new Builder();
+                    for (final BooleanClause clause : innerBoolean.clauses()) {
+                        if (Occur.MUST_NOT.equals(clause.occur())) {
+                            builder.add(clause.query(), Occur.MUST_NOT);
+                        } else if (Occur.MUST.equals(clause.occur())) {
+                            builder.add(clause.query(), Occur.MUST);
+                        } else {
+                            orTermsBuilder.add(clause);
+                        }
+                    }
+
+                    final BooleanQuery orTerms = orTermsBuilder.build();
+                    if (!orTerms.clauses().isEmpty()) {
+                        if (orTerms.clauses().size() == 1) {
+                            // Collapse single term.
+                            builder.add(orTerms.clauses().getFirst().query(), occur);
+                        } else {
+                            builder.add(orTerms, occur);
+                        }
+                    }
+
+                } else {
+                    builder.add(child, occur);
+                }
+            } else {
+                builder.add(child, occur);
+            }
+        }
+        return builder.build();
+    }
+
     private Query getTermQuery(final ExpressionTerm term,
-                               final Set<String> terms) {
+                               final Set<String> terms,
+                               final Query filter,
+                               final boolean underNot) {
         String field = term.getField();
         final Condition condition = term.getCondition();
         String value = term.getValue();
@@ -556,27 +677,7 @@ class SearchExpressionQueryBuilder {
                                                      + indexField.getFldType().getDisplayValue() + " field type");
             }
         } else if (FieldType.DENSE_VECTOR.equals(indexField.getFldType())) {
-            final DenseVectorFieldConfig denseVectorFieldConfig = indexField.getDenseVectorFieldConfig();
-            if (denseVectorFieldConfig == null ||
-                denseVectorFieldConfig.getEmbeddingModelRef() == null) {
-                throw new IllegalArgumentException("Vector embedding model is not defined for field " +
-                                                   indexField);
-            }
-
-            try {
-                // Query the embeddings API for a vector representation of the query expression
-                final OpenAIModelDoc modelDoc = aiService
-                        .getOpenAIModelDoc(denseVectorFieldConfig.getEmbeddingModelRef());
-
-                final EmbeddingModel embeddingModel = aiService.getEmbeddingModel(modelDoc);
-                final float[] queryVector = embeddingModel.embed(value).content().vector();
-                return KnnFloatVectorField.newVectorQuery(fieldName,
-                        queryVector,
-                        denseVectorFieldConfig.getNearestNeighbourCount());
-            } catch (final Exception e) {
-                throw new RuntimeException("Failed to create vector embeddings for field " + fieldName + ". " +
-                                           e.getMessage(), e);
-            }
+            return getVectorQuery(term, indexField, filter, underNot);
 
         } else {
             return switch (condition) {
@@ -591,6 +692,153 @@ class SearchExpressionQueryBuilder {
                                                      + indexField.getFldType().getDisplayValue() + " field type");
             };
         }
+    }
+
+    /// Builds the query for a term on a vector field. `=` finds the nearest neighbours of the term's
+    /// text, and `in dictionary` is an OR of that for each line of the dictionary. A term inside a NOT is
+    /// refused, as a vector search finds the nearest matches and cannot find everything except them.
+    /// `= *` finds the documents that have a vector, and `!= *` those that do not, as on Elasticsearch.
+    private Query getVectorQuery(final ExpressionTerm term,
+                                 final IndexField indexField,
+                                 final Query filter,
+                                 final boolean underNot) {
+        final String field = term.getField().trim();
+        final Condition condition = term.getCondition();
+        if ("*".equals(NullSafe.trim(term.getValue()))) {
+            if (Condition.EQUALS.equals(condition)) {
+                return new FieldExistsQuery(indexField.getFldName());
+            } else if (Condition.NOT_EQUALS.equals(condition)) {
+                return negate(new FieldExistsQuery(indexField.getFldName()));
+            }
+        }
+        if (underNot || Condition.NOT_EQUALS.equals(condition)) {
+            throw new SearchException("Vector field '" + field + "' cannot be negated. A vector search finds "
+                                      + "the nearest matches; it cannot find everything except them.");
+        }
+
+        final List<String> texts = switch (condition) {
+            case EQUALS -> List.of(term.getValue().trim());
+            case IN_DICTIONARY -> getDictionaryTexts(field, term.getDocRef());
+            default -> throw new SearchException("Condition '" + condition.getDisplayValue()
+                                                 + "' cannot be used on vector field '" + field
+                                                 + "'. Use '=', or 'in dictionary' to search for several texts.");
+        };
+        if (texts.isEmpty()) {
+            // An empty dictionary has nothing to find. An empty OR would be dropped from an AND, or
+            // match everything on its own.
+            return new MatchNoDocsQuery();
+        }
+        // Refuse before embedding these texts, rather than make every call and then fail at search time.
+        // This is an early check on the vector texts only: the other clauses still count towards
+        // Lucene's limit on the clauses in a query, which is checked when the search runs.
+        vectorTextCount += texts.size();
+        final int maxTexts = maxVectorTexts();
+        if (vectorTextCount > maxTexts) {
+            throw new SearchException("The query searches for " + vectorTextCount + " vector texts. "
+                                      + "A vector search can use at most " + maxTexts + ".");
+        }
+        if (aiService == null) {
+            // Only the highlight terms are wanted, and a vector term adds none.
+            return new MatchNoDocsQuery();
+        }
+
+        final DenseVectorFieldConfig denseVectorFieldConfig = indexField.getDenseVectorFieldConfig();
+        if (denseVectorFieldConfig == null ||
+            denseVectorFieldConfig.getEmbeddingModelRef() == null) {
+            throw new IllegalArgumentException("Vector embedding model is not defined for field " +
+                                               indexField);
+        }
+
+        final String fieldName = indexField.getFldName();
+        final List<Query> queries = new ArrayList<>();
+        try {
+            // Query the embeddings API for a vector representation of each text.
+            final OpenAIModelDoc modelDoc = aiService
+                    .getOpenAIModelDoc(denseVectorFieldConfig.getEmbeddingModelRef());
+            final EmbeddingModel embeddingModel = aiService.getEmbeddingModel(modelDoc);
+            final List<float[]> vectors = texts.size() == 1
+                    ? List.of(embeddingModel.embed(texts.getFirst()).content().vector())
+                    : embeddingModel.embedAll(texts.stream().map(TextSegment::from).toList())
+                            .content()
+                            .stream()
+                            .map(Embedding::vector)
+                            .toList();
+            if (vectors.size() != texts.size()) {
+                throw new SearchException("The embedding model returned " + vectors.size()
+                                          + " vectors for " + texts.size() + " texts");
+            }
+            for (final float[] queryVector : vectors) {
+                // The filter is applied while finding the nearest neighbours, not after.
+                queries.add(new KnnFloatVectorQuery(fieldName,
+                        queryVector,
+                        denseVectorFieldConfig.getNearestNeighbourCount(),
+                        filter));
+            }
+        } catch (final TaskTerminatedException | UncheckedInterruptedException | SearchException e) {
+            // A stopped search is not an error, and a refusal already says what is wrong.
+            throw e;
+        } catch (final Exception e) {
+            if (isInterruption(e)) {
+                // The HTTP client may wrap the interruption of a stopped search. Whoever caught the
+                // interruption may have cleared the thread's flag, so set it again for the callers that
+                // check it.
+                Thread.currentThread().interrupt();
+                throw new TaskTerminatedException();
+            }
+            throw new RuntimeException("Failed to create vector embeddings for field " + fieldName + ". " +
+                                       e.getMessage(), e);
+        }
+
+        if (queries.size() == 1) {
+            return queries.getFirst();
+        }
+        final Builder builder = new Builder();
+        for (final Query query : queries) {
+            builder.add(query, Occur.SHOULD);
+        }
+        return builder.build();
+    }
+
+    /// @return `true` if the thread was interrupted, or the exception was caused by an interruption.
+    /// An [java.io.InterruptedIOException] alone is not a stop: the HTTP client also throws one for
+    /// its read, connect and connection pool timeouts, which are faults to report.
+    private static boolean isInterruption(final Throwable throwable) {
+        if (Thread.currentThread().isInterrupted()) {
+            return true;
+        }
+        Throwable cause = throwable;
+        while (cause != null) {
+            if (cause instanceof InterruptedException) {
+                return true;
+            }
+            cause = cause.getCause();
+        }
+        return false;
+    }
+
+    /// @return The non-blank lines of the dictionary without repeats, each a text to search for.
+    /// @throws SearchException if there are more lines than a vector search can use.
+    private List<String> getDictionaryTexts(final String field,
+                                            final DocRef docRef) {
+        final List<String> texts = Arrays.stream(loadWords(docRef))
+                .map(String::trim)
+                .filter(line -> !line.isEmpty())
+                .distinct()
+                .toList();
+        // Refuse before any embedding call, rather than make them all and then fail at search time.
+        final int maxTexts = maxVectorTexts();
+        if (texts.size() > maxTexts) {
+            throw new SearchException("Dictionary '" + docRef.getDisplayValue() + "' on vector field '" + field
+                                      + "' has " + texts.size() + " lines. A vector search can use at most "
+                                      + maxTexts + ".");
+        }
+        return texts;
+    }
+
+    /// @return The most vector texts a query may use, kept within Lucene's limit on the clauses in
+    /// a query in case that is set lower.
+    private static int maxVectorTexts() {
+        return Math.min(MAX_VECTOR_TEXTS, IndexSearcher.getMaxClauseCount());
     }
 
     private Query negate(final Query query) {
