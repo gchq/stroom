@@ -2038,6 +2038,41 @@ class TestCatalogueEventTypesTool {
     }
 
     @Test
+    void inStroomsChatAReviewsTableIsTheChatsToShow() {
+        // Stroom AI's chat shows a review's table itself (seen in chat 220: left to the agent, none was shown): here
+        // the user answers the set's form, then is away when the catch-all is put to them.
+        propose(List.of(type("Authenticate-Logon", "Authenticate", "high", "login")));
+        final UserQuestions answeringOnce = new UserQuestions() {
+            private boolean answered;
+
+            @Override
+            public boolean canAsk() {
+                return !answered;
+            }
+
+            @Override
+            public ElicitResult ask(final String toolName,
+                                    final String callId,
+                                    final String intro,
+                                    final Map<String, Object> form) {
+                answered = true;
+                return new ElicitResult(ElicitResult.Action.ACCEPT, McpAnswers.ACCEPT);
+            }
+        };
+        final ToolCallContext chat = ToolCallContext.builder(ToolSession.chat(1))
+                .userQuestions(answeringOnce)
+                .build();
+        assertThat(call(Map.of("build", BUILD, "confirm", true), chat)).containsEntry("status", "needs_showing");
+
+        final Map<String, Object> review = call(Map.of("build", BUILD, "confirm", true), chat);
+
+        assertThat(review).as(String.valueOf(review)).containsEntry("status", "needs_review");
+        assertThat(String.valueOf(review.get("table"))).contains("Uncatalogued records");
+        assertThat(String.valueOf(review.get("hint"))).startsWith("The chat shows the user this table itself, as it "
+                                                                  + "is: don't repeat, restyle or describe it.");
+    }
+
+    @Test
     void aDeclinedFormConfirmsNothing() {
         propose(List.of(type("Authenticate-Logon", "Authenticate", "high", "login")));
         final BuildToolCalls.FormUser declining = BuildToolCalls.declining();

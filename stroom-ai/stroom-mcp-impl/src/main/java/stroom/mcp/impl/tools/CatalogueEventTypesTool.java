@@ -2484,7 +2484,11 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         result.put(TABLE, reviewed);
         result.put("review_id", reviewId);
         result.put("catalogue", compact(catalogue));
-        result.put(HINT, "Show the user this table in your reply, as it is, whole, and ask them to accept "
+        // Stroom AI's chat shows a review's table itself, as it does a table to show.
+        result.put(HINT, (shownByChat(calling)
+                ? "The chat shows the user this table itself, as it is: don't repeat, restyle or describe it. Ask "
+                  + "them to accept "
+                : "Show the user this table in your reply, as it is, whole, and ask them to accept ")
                          + (set.isEmpty()
                 ? "the catch-all (the uncatalogued records kept as Unknown)"
                 : "all " + set.size() + " event type(s)") + " or say what to change; they may ask about any "
