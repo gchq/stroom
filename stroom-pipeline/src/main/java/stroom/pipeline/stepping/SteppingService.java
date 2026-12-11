@@ -486,11 +486,11 @@ public class SteppingService {
                         if (satisfied != null) {
                             return applyStreamMetadata(satisfied, priorSweeps);
                         }
-                        for (final StreamSweep producer : running) {
-                            if (producer.isOnDemand() && overlaps(producer.getDemand(), range)) {
-                                return producer;
-                            }
+                        final RunningCheck check = checkRunning(running, target, range);
+                        if (check.waitOn() != null) {
+                            return check.waitOn();
                         }
+                        range = check.launch();
                     }
                     reprocessLaunches.incrementAndGet();
                     final StreamSweep sweep = launchReprocess(request, metaId, decision.startElementId(),
@@ -755,7 +755,87 @@ public class SteppingService {
         return sweep;
     }
 
+    /// Decide what a step does about the on-demand producers already running for its stream: wait on one
+    /// that answers it, or launch the records none of them is making.
+    ///
+    /// A step naming a record no running producer makes launches its own window, but only the part of it no
+    /// running producer is already making: one making records 5..14 is left to make them, and a step to
+    /// record 0 launches 0..4.
+    ///
+    /// @param running the producers running for the stream; only on-demand ones are considered.
+    /// @param target  the record the step lands on, or null if the step cannot name one.
+    /// @param range   the range the step would launch.
+    /// @return the producer to wait on, or else the range to launch.
+    static RunningCheck checkRunning(final List<StreamSweep> running,
+                                     final StepLocation target,
+                                     final RecordRange range) {
+        for (final StreamSweep producer : running) {
+            if (producer.isOnDemand() && answers(producer.getDemand(), target, range)) {
+                return new RunningCheck(producer, null);
+            }
+        }
+        RecordRange launch = range;
+        if (target != null) {
+            for (final StreamSweep producer : running) {
+                if (producer.isOnDemand()) {
+                    launch = gapBeside(launch, target, producer.getDemand());
+                }
+            }
+        }
+        return new RunningCheck(null, launch);
+    }
+
+    /// Whether a running on-demand producer can answer this step, so the step waits on it rather than
+    /// launching another.
+    ///
+    /// A step that names its record is answered only by a producer making that record. The resolver reads an
+    /// unfiltered FIRST, or a FORWARD with no reference here, from the first record of the producer's
+    /// coverage, so a producer whose window merely overlaps - one making records 5..14 for a step to record
+    /// 0 - would serve record 5 and skip the records before it. A step that names no record (a filtered
+    /// scan) keeps the overlap rule.
+    ///
+    /// @param demand the records the producer was launched to make, or null if it was not given a range.
+    /// @param target the record the step lands on, or null if the step cannot name one.
+    /// @param asked  the range the step would launch.
+    /// @return true if the step should wait on the producer.
+    static boolean answers(final RecordRange demand, final StepLocation target, final RecordRange asked) {
+        if (target != null) {
+            return demand != null
+                   && demand.partIndex() == target.getPartIndex()
+                   && demand.firstRecord() <= target.getRecordIndex()
+                   && demand.lastRecord() >= target.getRecordIndex();
+        }
+        return overlaps(demand, asked);
+    }
+
+    /// Trim a step's window so it stops short of the records a running producer is already making.
+    ///
+    /// The window keeps the step's own record, which the producer does not make, and loses everything on the
+    /// far side of the producer's nearest edge.
+    ///
+    /// @param window the range the step would launch; it holds `target`.
+    /// @param target the record the step lands on, which `demand` does not hold.
+    /// @param demand the records a running producer was launched to make, or null if it was not given a range.
+    /// @return the window, trimmed if the producer makes any of it.
+    static RecordRange gapBeside(final RecordRange window, final StepLocation target, final RecordRange demand) {
+        if (demand == null || !overlaps(demand, window)) {
+            return window;
+        }
+        if (demand.firstRecord() > target.getRecordIndex()) {
+            return new RecordRange(window.partIndex(), window.firstRecord(),
+                    Math.min(window.lastRecord(), demand.firstRecord() - 1));
+        }
+        if (demand.lastRecord() < target.getRecordIndex()) {
+            return new RecordRange(window.partIndex(),
+                    Math.max(window.firstRecord(), demand.lastRecord() + 1), window.lastRecord());
+        }
+        return window;
+    }
+
     /**
+     * Used, through {@link #answers}, only for a step that names no record (a filtered scan); a step that
+     * names its record waits only on a producer making that record.
+     * <p>
      * A running producer is worth waiting on if it is producing <b>any</b> of the asked records, not only
      * all of them. A filtered scan recomputes its window from the committed frontier on every wakeup, so
      * the asked window slides a few records past the in-flight producer's demand each time; requiring full
@@ -764,7 +844,7 @@ public class SteppingService {
      * already held. Attaching on overlap lets the producer finish its window; the next poll then plans the
      * remainder from the advanced frontier, and only that remainder is ever launched.
      */
-    private boolean overlaps(final RecordRange demand, final RecordRange asked) {
+    private static boolean overlaps(final RecordRange demand, final RecordRange asked) {
         return demand != null
                && demand.partIndex() == asked.partIndex()
                && demand.firstRecord() <= asked.lastRecord()
@@ -973,6 +1053,14 @@ public class SteppingService {
      * fingerprints needed to read element chunks back (e.g. via {@code StoreStepResolver}).
      */
     public record SteppingCaptureResult(String sessionId, StepDataStore store, ElementFingerprints fingerprints) {
+
+    }
+
+    /// What a step does about the producers already running: wait on `waitOn`, or launch `launch`.
+    ///
+    /// @param waitOn the producer to wait on, or null to launch.
+    /// @param launch the range to launch when `waitOn` is null.
+    record RunningCheck(StreamSweep waitOn, RecordRange launch) {
 
     }
 }
