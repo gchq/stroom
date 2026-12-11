@@ -2618,8 +2618,9 @@ public class AskStroomAiPresenter
      */
     // Shows the steps a tool result offers the user, or holds them while the agent is still working (see
     // heldUserActions). A card already shown is updated in place.
-    // The table a tool result gave for the user to see as it is (classify_kinds' proposals), shown by the chat itself
-    // after the call, not retyped by the agent (seen: shortened and restyled, or never shown).
+    // What a tool result gave for the user to see as it is (classify_kinds' proposals, or what a review shows: see
+    // AiToolMessages.shown), shown by the chat itself after the call, not retyped by the agent (seen: shortened and
+    // restyled, or never shown).
     private void appendShownTable(final Element markdownContainer, final AiChatMessage msg, final long nowMs) {
         final String table = AiToolMessages.shownTable(msg.getMessage());
         final String id = msg.getId() + SHOWN_TABLE_ID_SUFFIX;

@@ -55,4 +55,30 @@ class TestAiToolMessages {
 
         assertThat(shown).contains("````json\n").endsWith("\n````\n").doesNotContain("Notes");
     }
+
+    @Test
+    void whatAReviewGivesTheUserIsShownByTheChat() {
+        // Seen in chat 220: record_source_types' table and build_translation_xslt's show_user were left for the agent
+        // to show, it didn't, and their forms spoke of "the table shown in the chat".
+        assertThat(AiToolMessages.shown(AiToolMessages.NEEDS_REVIEW, null, "| Source type |", null))
+                .isEqualTo("| Source type |");
+        assertThat(AiToolMessages.shown(AiToolMessages.NEEDS_REVIEW, null, null, "**Event types you confirmed**"))
+                .isEqualTo("**Event types you confirmed**");
+        // An index template as before.
+        assertThat(AiToolMessages.shown(AiToolMessages.NEEDS_REVIEW, "```json\n{}\n```", null, null))
+                .isEqualTo("```json\n{}\n```");
+    }
+
+    @Test
+    void aTableToShowIsShownAndNothingElse() {
+        assertThat(AiToolMessages.shown(AiToolMessages.NEEDS_SHOWING, null, "| # | Kind |", null))
+                .isEqualTo("| # | Kind |");
+        // Only a table is shown of a result to show.
+        assertThat(AiToolMessages.shown(AiToolMessages.NEEDS_SHOWING, null, null, "records")).isNull();
+        // Nothing of any other result, nor a blank field.
+        assertThat(AiToolMessages.shown("confirmed", null, "| # | Kind |", "records")).isNull();
+        assertThat(AiToolMessages.shown(null, null, "| # | Kind |", null)).isNull();
+        assertThat(AiToolMessages.shown(AiToolMessages.NEEDS_REVIEW, " ", " ", " ")).isNull();
+        assertThat(AiToolMessages.shown(AiToolMessages.NEEDS_SHOWING, null, " ", null)).isNull();
+    }
 }

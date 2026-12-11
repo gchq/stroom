@@ -35,10 +35,12 @@ final class AiToolMessages {
 
     // The status of a tool result whose content the user is to see as it is, shown by the chat itself.
     static final String NEEDS_SHOWING = "needs_showing";
-    // The status of a tool result the user reviews before the agent goes on; one with an index template (in
-    // dev_tools) is shown by the chat itself.
+    // The status of a tool result the user reviews before the agent goes on; what it gives for review (an index
+    // template in dev_tools, a table, or Markdown in show_user) is shown by the chat itself.
     static final String NEEDS_REVIEW = "needs_review";
     static final String DEV_TOOLS = "dev_tools";
+    static final String TABLE = "table";
+    static final String SHOW_USER = "show_user";
     // The charts a tool result keeps for the chat to draw at their markers in an answer, by id.
     static final String CHARTS = "charts";
     // The files a tool result offers for download, for the chat to show as cards at the offer's marker.
@@ -349,12 +351,10 @@ final class AiToolMessages {
     }
 
     /// @param resultJson A tool result message's JSON.
-    /// @return The Markdown its tool gave for the user to see as it is, or null: a result whose status is
-    /// `needs_showing`, with a `table` (e.g. classify_kinds' proposals), or one whose status is `needs_review`, with
-    /// an index template in `dev_tools` (shown as a JSON code block, with its `from_example` and `notes`).
+    /// @return The Markdown its tool gave for the user to see as it is, or null: see [#shown].
     static String shownTable(final String resultJson) {
         final String text = getString(resultJson, "text");
-        if (text == null || !(text.contains(NEEDS_SHOWING) || text.contains(DEV_TOOLS))) {
+        if (text == null || !(text.contains(NEEDS_SHOWING) || text.contains(NEEDS_REVIEW))) {
             return null;
         }
         try {
@@ -363,21 +363,46 @@ final class AiToolMessages {
                 return null;
             }
             final String status = text(result, "status");
-            if (NEEDS_REVIEW.equals(status)) {
-                return devToolsMarkdown(text(result, DEV_TOOLS), strings(result, "from_example"),
-                        strings(result, "notes"));
-            }
-            if (!NEEDS_SHOWING.equals(status)) {
-                return null;
-            }
-            final String table = text(result, "table");
-            return table == null || table.isBlank()
-                    ? null
-                    : table;
+            final String devTools = NEEDS_REVIEW.equals(status)
+                    ? devToolsMarkdown(text(result, DEV_TOOLS), strings(result, "from_example"),
+                            strings(result, "notes"))
+                    : null;
+            return shown(status, devTools, text(result, TABLE), text(result, SHOW_USER));
         } catch (final RuntimeException e) {
             // Not a JSON result.
             return null;
         }
+    }
+
+    /// What of a tool result the chat shows the user itself, so the agent needn't retype it (seen: shortened and
+    /// restyled, or never shown, the form after it asking about "the table shown in the chat").
+    ///
+    /// @param status   The result's status.
+    /// @param devTools Its index template under review, as Markdown ([#devToolsMarkdown]), or null.
+    /// @param table    Its `table`, or null.
+    /// @param showUser Its `show_user`, or null.
+    /// @return The Markdown to show, or null: a `needs_showing` result's table (e.g. classify_kinds' proposals); a
+    /// `needs_review` result's index template, else its table (e.g. record_source_types' source types), else its
+    /// show_user (e.g. build_translation_xslt's event types it translates otherwise than the user confirmed).
+    static String shown(final String status, final String devTools, final String table, final String showUser) {
+        if (NEEDS_SHOWING.equals(status)) {
+            return nonBlank(table);
+        }
+        if (!NEEDS_REVIEW.equals(status)) {
+            return null;
+        }
+        if (nonBlank(devTools) != null) {
+            return devTools;
+        }
+        return nonBlank(table) != null
+                ? table
+                : nonBlank(showUser);
+    }
+
+    private static String nonBlank(final String text) {
+        return text == null || text.isBlank()
+                ? null
+                : text;
     }
 
     /// @param resultJson A tool result message's JSON.
