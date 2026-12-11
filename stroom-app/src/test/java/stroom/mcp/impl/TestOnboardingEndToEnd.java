@@ -291,15 +291,16 @@ class TestOnboardingEndToEnd extends AbstractAiIntegrationTest {
         // The translation's own warning says why: the time doesn't parse.
         assertThat(JsonUtil.writeValueAsString(stepped.get("groups"), false))
                 .contains("Failed to parse date: \\\"yesterday\\\"");
-        // Blocking: the schema, which the record's event fails, and it alone.
+        // Blocking: the schema, which the record's event fails, and the empty required EventTime it fails on; that
+        // record alone.
         final List<Map<String, Object>> blocking = ((List<Map<String, Object>>) stepped.get("groups")).stream()
                 .filter(group -> "blocking".equals(group.get("class")))
                 .toList();
-        assertThat(blocking).isNotEmpty().allSatisfy(group -> {
-            assertThat(group).containsEntry("element", "schemaFilter")
-                    .containsEntry("reason", "Output fails schema validation");
-            assertThat((List<String>) group.get("records")).containsExactly(invalid + ":0");
-        });
+        assertThat(blocking).isNotEmpty().allSatisfy(group ->
+                assertThat((List<String>) group.get("records")).containsExactly(invalid + ":0"));
+        assertThat(blocking).extracting(group -> group.get("reason"))
+                .containsOnly("Output fails schema validation", "Required EventSource or EventTime elements are empty")
+                .contains("Output fails schema validation", "Required EventSource or EventTime elements are empty");
         assertThat(JsonUtil.writeValueAsString(blocking, false)).contains("TimeCreated");
     }
 
