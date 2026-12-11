@@ -39,6 +39,7 @@ import stroom.query.language.functions.ValNull;
 import stroom.query.language.functions.ValString;
 import stroom.query.language.functions.ValuesConsumer;
 import stroom.util.shared.ErrorMessage;
+import stroom.util.shared.Severity;
 
 import dev.langchain4j.data.segment.TextSegment;
 import dev.langchain4j.model.output.Response;
@@ -325,11 +326,13 @@ class TestRerankScoringFilterFactoryImpl {
     }
 
     @Test
-    void testEqualsStarAloneHasNoTextToRankAgainst() {
+    void testEqualsStarAloneHasNoTextToRankAgainstAndTheUserIsWarned() {
         // `= *` finds every row with a vector, so ranking against "*" would send them all to the model.
+        // The query is valid, so a warning rather than an error.
         final ScoringModel scoringModel = mockScoringModel(Map.of());
         final ExpressionOperator expression = ExpressionOperator.builder()
                 .addTerm(VECTOR_FIELD, Condition.EQUALS, "*")
+                .addTerm("feed", Condition.EQUALS, "x")
                 .build();
 
         final Optional<RerankScoringFilter> result = factory.create(INDEX_DOC_REF,
@@ -340,10 +343,14 @@ class TestRerankScoringFilterFactoryImpl {
 
         assertThat(result)
                 .isEmpty();
-        assertThat(errorMessages())
+        assertThat(errorConsumer.getErrorMessages())
                 .singleElement()
-                .asString()
-                .contains("Unable to get vector query term value");
+                .satisfies(message -> {
+                    assertThat(message.getSeverity())
+                            .isEqualTo(Severity.WARNING);
+                    assertThat(message.getMessage())
+                            .contains("only tests whether vector field '" + VECTOR_FIELD + "' has a value");
+                });
         verifyNoInteractions(scoringModel);
     }
 

@@ -166,6 +166,14 @@ public class RerankScoringFilterFactoryImpl implements RerankScoringFilterFactor
                                 + "At most " + MAX_RERANK_TEXTS + " can be reranked.");
                         return Optional.empty();
                     }
+                    if (rerankTexts.isEmpty() && holdsExistsTest(expression, denseVectorFieldName)) {
+                        // A valid query, such as `vec = * and feed = x`, that just has nothing to rank by.
+                        errorConsumer.add(Severity.WARNING, () ->
+                                "Field '" + fieldRef.scoreField.name + "' will not be scored because the query "
+                                + "only tests whether vector field '" + denseVectorFieldName
+                                + "' has a value, so it has no text to rerank against.");
+                        return Optional.empty();
+                    }
                     if (rerankTexts.isEmpty()) {
                         throw new UnsupportedOperationException(
                                 "Unable to get vector query term value for field '" +
@@ -246,6 +254,29 @@ public class RerankScoringFilterFactoryImpl implements RerankScoringFilterFactor
                 }
             }
         }
+    }
+
+    /// @return `true` if the item is, or holds outside any NOT, an enabled `= *` term on the field,
+    /// which tests whether a row has a vector.
+    private boolean holdsExistsTest(final ExpressionItem item,
+                                    final String denseVectorFieldName) {
+        if (item == null || !item.enabled()) {
+            return false;
+        }
+        if (item instanceof final ExpressionOperator operator) {
+            if (!Op.NOT.equals(operator.op()) && operator.getChildren() != null) {
+                for (final ExpressionItem child : operator.getChildren()) {
+                    if (holdsExistsTest(child, denseVectorFieldName)) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+        return item instanceof final ExpressionTerm term
+               && denseVectorFieldName.equals(NullSafe.trim(term.getField()))
+               && Condition.EQUALS.equals(term.getCondition())
+               && "*".equals(NullSafe.trim(term.getValue()));
     }
 
     private void addRerankText(final String text,

@@ -47,6 +47,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.mockito.invocation.InvocationOnMock;
 
+import java.io.InterruptedIOException;
 import java.io.UncheckedIOException;
 import java.net.SocketTimeoutException;
 import java.time.ZonedDateTime;
@@ -365,6 +366,39 @@ public class TestSearchExpressionQueryBuilder {
                 .build()))
                 .isInstanceOf(SearchException.class)
                 .hasMessage("The embedding model returned 1 vectors for 2 texts");
+    }
+
+    @Test
+    void testInterruptedEmbeddingCallIsAStop() {
+        // A stopped search interrupts the thread; the HTTP client then fails with an IO exception.
+        when(embeddingModel.embed("stop")).thenAnswer((final InvocationOnMock invocation) -> {
+            Thread.currentThread().interrupt();
+            throw new UncheckedIOException(new InterruptedIOException());
+        });
+
+        try {
+            assertThatThrownBy(() -> buildQuery(ExpressionOperator.builder()
+                    .addTerm(VECTOR_FIELD, Condition.EQUALS, "stop")
+                    .build()))
+                    .isInstanceOf(TaskTerminatedException.class);
+        } finally {
+            // Clear the flag so it does not reach other tests.
+            Thread.interrupted();
+        }
+    }
+
+    @Test
+    void testConnectionPoolTimeoutIsReportedNotAStop() {
+        // The HTTP client's wait for a pooled connection times out with a plain InterruptedIOException,
+        // with no interruption.
+        when(embeddingModel.embed("busy"))
+                .thenThrow(new UncheckedIOException(new InterruptedIOException("Timeout deadline")));
+
+        assertThatThrownBy(() -> buildQuery(ExpressionOperator.builder()
+                .addTerm(VECTOR_FIELD, Condition.EQUALS, "busy")
+                .build()))
+                .isNotInstanceOf(TaskTerminatedException.class)
+                .hasMessageStartingWith("Failed to create vector embeddings for field vec.");
     }
 
     @Test

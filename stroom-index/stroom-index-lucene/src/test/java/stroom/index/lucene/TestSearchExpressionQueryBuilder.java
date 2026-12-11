@@ -482,13 +482,36 @@ public class TestSearchExpressionQueryBuilder {
     }
 
     @Test
-    void testWrappedInterruptionOfEmbeddingIsAStop() {
-        when(embeddingModel.embed("stop")).thenThrow(new RuntimeException(new InterruptedIOException()));
+    void testInterruptedEmbeddingCallIsAStop() {
+        // A stopped search interrupts the thread; the HTTP client then fails with an IO exception.
+        when(embeddingModel.embed("stop")).thenAnswer((final InvocationOnMock invocation) -> {
+            Thread.currentThread().interrupt();
+            throw new UncheckedIOException(new InterruptedIOException());
+        });
+
+        try {
+            assertThatThrownBy(() -> buildQuery(ExpressionOperator.builder()
+                    .addTerm(VECTOR_FIELD, Condition.EQUALS, "stop")
+                    .build()))
+                    .isInstanceOf(TaskTerminatedException.class);
+        } finally {
+            // Clear the flag so it does not reach other tests.
+            Thread.interrupted();
+        }
+    }
+
+    @Test
+    void testConnectionPoolTimeoutIsReportedNotAStop() {
+        // The HTTP client's wait for a pooled connection times out with a plain InterruptedIOException,
+        // with no interruption.
+        when(embeddingModel.embed("busy"))
+                .thenThrow(new UncheckedIOException(new InterruptedIOException("Timeout deadline")));
 
         assertThatThrownBy(() -> buildQuery(ExpressionOperator.builder()
-                .addTerm(VECTOR_FIELD, Condition.EQUALS, "stop")
+                .addTerm(VECTOR_FIELD, Condition.EQUALS, "busy")
                 .build()))
-                .isInstanceOf(TaskTerminatedException.class);
+                .isNotInstanceOf(TaskTerminatedException.class)
+                .hasMessageStartingWith("Failed to create vector embeddings for field vec.");
     }
 
     @Test

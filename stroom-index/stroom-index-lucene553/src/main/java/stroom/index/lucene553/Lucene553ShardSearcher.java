@@ -56,7 +56,6 @@ import org.apache.lucene553.search.SearcherManager;
 
 import java.io.IOException;
 import java.io.InterruptedIOException;
-import java.net.SocketTimeoutException;
 import java.nio.channels.ClosedByInterruptException;
 import java.util.Optional;
 import java.util.Set;
@@ -333,8 +332,7 @@ class Lucene553ShardSearcher implements LuceneShardSearcher {
         }
     }
 
-    /// @return `true` if the thread was interrupted, or the exception was caused by an interruption. A
-    /// timeout is an [InterruptedIOException] too, but it is a fault to report, not a stop,
+    /// @return `true` if the thread was interrupted, or the exception was caused by an interruption,
     /// as happens when a search is stopped.
     private static boolean isInterruption(final Throwable throwable) {
         if (Thread.currentThread().isInterrupted()) {
@@ -343,7 +341,7 @@ class Lucene553ShardSearcher implements LuceneShardSearcher {
         Throwable cause = throwable;
         while (cause != null) {
             if (cause instanceof InterruptedException
-                || (cause instanceof InterruptedIOException && !(cause instanceof SocketTimeoutException))
+                || cause instanceof InterruptedIOException
                 || cause instanceof ClosedByInterruptException) {
                 return true;
             }
