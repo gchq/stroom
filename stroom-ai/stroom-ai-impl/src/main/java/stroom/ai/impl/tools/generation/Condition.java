@@ -22,6 +22,7 @@ import stroom.ai.impl.tools.sample.ToolJson;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -128,6 +129,115 @@ public record Condition(String field,
             return null;
         }
         return condition;
+    }
+
+    /// Two of the conditions on the same input that can never hold together, as all of one rule's `when` (or one
+    /// catalogue way's) must: two different equals, two starts_with neither of which starts with the other, an
+    /// equals (or one_of) whose values another test on the input rules out, a test with a value beside `present:
+    /// false`. Only these plain pairs are told; a matches or in_dictionary test is never judged. Seen in a SAP
+    /// onboarding test (2026-12-11): a rule's two conditions on one field with different values, meant as either,
+    /// took no record.
+    ///
+    /// @param when Conditions that must all hold.
+    /// @return E.g. `col1 can't both be 'A' and be 'B'`; empty when no two are told to contradict.
+    public static Optional<String> neverTogether(final List<Condition> when) {
+        for (int first = 0; first < when.size(); first++) {
+            for (int second = first + 1; second < when.size(); second++) {
+                final Condition one = when.get(first);
+                final Condition other = when.get(second);
+                if (one.sameInput(other) && (one.excludes(other) || other.excludes(one))) {
+                    return Optional.of(one.input() + " can't both " + one.test() + " and " + other.test());
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    // Whether the other condition tests the same input as this one: the same field (or xpath), in the same scope.
+    private boolean sameInput(final Condition other) {
+        return Objects.equals(field, other.field) && Objects.equals(xpath, other.xpath)
+               && Objects.equals(scope, other.scope);
+    }
+
+    // Whether, this condition holding, the other (on the same input) can't: told only of an equals or one_of (its
+    // values all ruled out by the other), two starts_with, and present: false beside a test needing a value.
+    private boolean excludes(final Condition other) {
+        if (Boolean.FALSE.equals(present)) {
+            return Boolean.TRUE.equals(other.present) || (!other.not && Stream.of(other.equalTo, other.startsWith,
+                    other.contains).anyMatch(value -> value != null && !value.isEmpty()));
+        }
+        if (not || other.not && other.equalTo == null) {
+            return false;
+        }
+        if (startsWith != null && other.startsWith != null) {
+            return !startsWith.startsWith(other.startsWith) && !other.startsWith.startsWith(startsWith);
+        }
+        final List<String> values = equalTo != null
+                ? List.of(equalTo)
+                : oneOf;
+        if (values == null || values.isEmpty()) {
+            return false;
+        }
+        return values.stream().noneMatch(other::allows);
+    }
+
+    // Whether this condition (not negated, or a negated equals) can hold for the value; a test not told from a value
+    // alone (matches, in_dictionary, present) is taken to.
+    private boolean allows(final String value) {
+        if (not) {
+            return !value.equals(equalTo);
+        }
+        if (equalTo != null) {
+            return equalTo.equals(value);
+        }
+        if (oneOf != null) {
+            return oneOf.contains(value);
+        }
+        if (startsWith != null) {
+            return value.startsWith(startsWith);
+        }
+        if (contains != null) {
+            return value.contains(contains);
+        }
+        // matches, in_dictionary, present: true; not judged.
+        return true;
+    }
+
+    // The input as a refusal names it.
+    private String input() {
+        return (field != null
+                ? field
+                : xpath) + ("record".equals(scope)
+                ? " (of the record)"
+                : "");
+    }
+
+    // The test as a refusal says it, after "can't both".
+    private String test() {
+        final String negation = not
+                ? "not "
+                : "";
+        if (equalTo != null) {
+            return negation + "be '" + equalTo + "'";
+        }
+        if (oneOf != null) {
+            return negation + "be one of '" + String.join("', '", oneOf) + "'";
+        }
+        if (startsWith != null) {
+            return negation + "start with '" + startsWith + "'";
+        }
+        if (contains != null) {
+            return negation + "contain '" + contains + "'";
+        }
+        if (matches != null) {
+            return negation + "match " + matches;
+        }
+        if (inDictionary != null) {
+            return negation + "be in the dictionary " + inDictionary;
+        }
+        return Boolean.TRUE.equals(present)
+                ? "have a value"
+                : "be empty";
     }
 
     /// @param text A condition given as text.

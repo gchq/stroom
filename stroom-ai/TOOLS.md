@@ -6161,7 +6161,10 @@ again) is checked once, kept with the reading:
   (`^[A-Z][A-Za-z0-9]*-[A-Z][A-Za-z0-9]*(?:-[A-Z][A-Za-z0-9]*)*$`, at most 100 characters; a drop rule's not a short
   label) or given twice; a title
   given twice, ignoring case; a way with no conditions, but for a sole event type of its source type or line format,
-  never a drop rule (2026-12-03: a lone drop rule with no conditions drops every record); a
+  never a drop rule (2026-12-03: a lone drop rule with no conditions drops every record); a way whose conditions
+  can never hold together (`Condition.neverTogether`: on one input, two different `equals`, two `starts_with` neither
+  starting with the other, an `equals` or `one_of` another test rules out, a value beside `present: false`; a
+  way's conditions are ANDed, 2026-12-11), as "this way never matches: <field> can't both ... and ..."; a
   condition on the build's source type field, in any spelling (naming the field the survey recorded, and
   `survey_feed source_type_field=` to change it), but in a group of several source types, where it is allowed and
   said in `worth_a_look` (2026-12-04), as needed (its way's other conditions alone recognising more of the group's

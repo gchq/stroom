@@ -124,6 +124,11 @@ public final class CatalogueValidation {
                         : "this way of recognising it has no conditions: only a sole event type is recognised by "
                           + "every record"));
             }
+            // Seen in a SAP onboarding test (2026-12-11): two conditions on one field with different values,
+            // meant as either, recognised no record.
+            Condition.neverTogether(way.when()).ifPresent(why -> problems.add(new Problem(id, n, "this way never "
+                    + "matches: " + why + ". A way's conditions must all hold: for records with either, give each "
+                    + "its own way, or one condition (one_of for several values)")));
             final List<Condition> regexes = new ArrayList<>();
             for (final Condition condition : way.when()) {
                 if (onSourceTypeField(catalogue.scope().sourceTypeField(), condition.field())

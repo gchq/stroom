@@ -377,6 +377,18 @@ class TestCatalogueValidation {
                 "Run")))))).isEmpty();
     }
 
+    // Seen in a SAP onboarding test (2026-12-11): a way's two conditions on one field with different values, meant
+    // as either, recognised no record.
+    @Test
+    void aWayWhoseConditionsCanNeverHoldTogetherIsRefused() {
+        assertThat(said(catalogue(null,
+                type("Process-Request", "Request", way(equalsTo("col1", "A"), equalsTo("col1", "B"))),
+                type("Process-Response", "Response", way(equalsTo("col1", "C"))))))
+                .containsExactly("Process-Request#0: this way never matches: col1 can't both be 'A' and be 'B'. A "
+                                 + "way's conditions must all hold: for records with either, give each its own way, "
+                                 + "or one condition (one_of for several values)");
+    }
+
     private static List<String> said(final Catalogue catalogue) {
         final List<String> out = new ArrayList<>();
         CatalogueValidation.problems(catalogue, SCHEMA).forEach(problem -> out.add(problem.typeId()

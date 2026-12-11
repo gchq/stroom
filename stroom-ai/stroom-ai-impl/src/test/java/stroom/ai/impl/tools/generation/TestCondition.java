@@ -42,6 +42,51 @@ class TestCondition {
                 "contains", "fault"));
     }
 
+    // Seen in a SAP onboarding test (2026-12-11): one rule's two conditions on a field with different values, meant
+    // as either, took no record. Conditions are ANDed; only plain pairs on one input are told.
+    @Test
+    void conditionsOnOneInputThatCanNeverHoldTogetherAreTold() {
+        assertThat(Condition.neverTogether(List.of(equalsTo("col1", "A"), equalsTo("col1", "B"))))
+                .contains("col1 can't both be 'A' and be 'B'");
+        assertThat(Condition.neverTogether(List.of(condition("col1", "starts_with", "AB"),
+                condition("col1", "starts_with", "AC"))))
+                .contains("col1 can't both start with 'AB' and start with 'AC'");
+        assertThat(Condition.neverTogether(List.of(equalsTo("col1", "XY"), condition("col1", "starts_with", "A"))))
+                .contains("col1 can't both be 'XY' and start with 'A'");
+        assertThat(Condition.neverTogether(List.of(condition("col1", "starts_with", "A"), equalsTo("col1", "XY"))))
+                .contains("col1 can't both start with 'A' and be 'XY'");
+        assertThat(Condition.neverTogether(List.of(condition("col1", "one_of", List.of("A", "B")),
+                equalsTo("col1", "C")))).contains("col1 can't both be one of 'A', 'B' and be 'C'");
+        assertThat(Condition.neverTogether(List.of(equalsTo("col1", "A"),
+                Condition.fromJson(Map.of("field", "col1", "equals", "A", "not", true)))))
+                .contains("col1 can't both be 'A' and not be 'A'");
+        assertThat(Condition.neverTogether(List.of(condition("col1", "present", false), equalsTo("col1", "A"))))
+                .contains("col1 can't both be empty and be 'A'");
+
+        // What can hold together, or isn't judged, is not told.
+        assertThat(Condition.neverTogether(List.of(equalsTo("col1", "A"), equalsTo("col2", "B")))).isEmpty();
+        assertThat(Condition.neverTogether(List.of(condition("col1", "starts_with", "AB"),
+                condition("col1", "starts_with", "A")))).isEmpty();
+        assertThat(Condition.neverTogether(List.of(equalsTo("col1", "ABC"), condition("col1", "starts_with",
+                "AB")))).isEmpty();
+        assertThat(Condition.neverTogether(List.of(equalsTo("col1", "A"), condition("col1", "matches", "B.*"))))
+                .isEmpty();
+        assertThat(Condition.neverTogether(List.of(equalsTo("col1", "A"),
+                Condition.fromJson(Map.of("field", "col1", "equals", "B", "not", true))))).isEmpty();
+        assertThat(Condition.neverTogether(List.of(equalsTo("col1", "A"), condition("col1", "present", true))))
+                .isEmpty();
+        assertThat(Condition.neverTogether(List.of(equalsTo("col1", "A"),
+                Condition.fromJson(Map.of("field", "col1", "equals", "B", "scope", "record"))))).isEmpty();
+    }
+
+    private static Condition equalsTo(final String field, final String value) {
+        return condition(field, "equals", value);
+    }
+
+    private static Condition condition(final String field, final String test, final Object value) {
+        return Condition.fromJson(Map.of("field", field, test, value));
+    }
+
     // Agent eval case 39 (2026-12-06): a W3C extended log's cs(User-Agent) was refused as an expression.
     @Test
     void aW3cFieldNamedLikeACallIsAFieldButACallOfAnXPathFunctionIsNot() {

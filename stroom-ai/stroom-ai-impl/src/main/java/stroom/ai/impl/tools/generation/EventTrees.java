@@ -49,6 +49,10 @@ final class EventTrees {
 
     /// Example child paths for elements agents found hard to fill: (parent, element) -> paths below the element.
     static final Map<List<String>, List<String>> SHAPES = shapes();
+    // What a rule whose conditions can't hold together is told: they are ANDed.
+    private static final String NEVER_TOGETHER = ". A rule's conditions (when) must all hold: for records with "
+                                                 + "either, give each its own rule, or one condition (one_of for "
+                                                 + "several values).";
     // What holds a written-twice warning's place among the warnings until it is said (the rules writing it are
     // known only once every rule's tree is made), so it comes where the first rule's would.
     private static final String PLACE_HELD = "(place held) written twice: ";
@@ -933,6 +937,14 @@ final class EventTrees {
     /// sample".
     void checkReachable() {
         final List<EventRule> rules = m.events();
+        for (final DropRule drop : m.dropWhen()) {
+            Condition.neverTogether(drop.when()).ifPresent(why -> note(problems, "[drop: " + drop.reason()
+                    + "] never matches: " + why + NEVER_TOGETHER));
+        }
+        for (final EventRule rule : rules) {
+            Condition.neverTogether(rule.when()).ifPresent(why -> note(problems, "[" + rule.name()
+                    + "] never matches: " + why + NEVER_TOGETHER));
+        }
         for (int later = 1; later < rules.size(); later++) {
             for (int earlier = 0; earlier < later; earlier++) {
                 // One with no conditions before others is said already: a rule without conditions must be last.
