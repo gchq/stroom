@@ -1,0 +1,185 @@
+/*
+ * Copyright 2026 Crown Copyright
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package stroom.mcp.impl.tools;
+
+import stroom.ai.impl.tools.JsonValues;
+import stroom.ai.impl.tools.draft.DraftMapping;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/// draft_translation_mapping's EventSource values: the sample parts' headers, the agent's matching, one form, and
+/// the answers kept with the build (decided by the user 2026-12-11).
+class TestEventSourceStep {
+
+    private static final String BUILD = "web-v1";
+    private static final String RECORDS = """
+            {"time": "2026-10-01T10:00:00Z", "host": "web01", "user": "alice", "action": "login"}
+            {"time": "2026-10-01T10:01:00Z", "host": "web02", "user": "bob", "action": "logout"}
+            """;
+
+    private final TranslationWorld world = new TranslationWorld();
+    private final DraftTranslationMappingTool tool = world.draftTool();
+
+    @BeforeEach
+    void sample() {
+        Mockito.when(world.sampleStreamTexts.read(List.of(7L))).thenReturn(new SampleStreamTexts.Texts(
+                Map.of("stream 7", RECORDS), List.of()));
+        final Map<String, String> first = new LinkedHashMap<>();
+        first.put("Feed", "WEB");
+        first.put("Environment", "Production");
+        first.put("Generator", "logstash");
+        first.put("Hostname", "web01");
+        first.put("MySecurityClassification", "OFFICIAL");
+        final Map<String, String> second = new LinkedHashMap<>();
+        second.put("Environment", "Test");
+        second.put("Generator", "logstash");
+        second.put("MySecurityClassification", "OFFICIAL");
+        Mockito.when(world.sampleStreamTexts.partHeaders(List.of(7L))).thenReturn(List.of(first, second));
+    }
+
+    @Test
+    void theHeadersAreGivenForTheAgentToMatchBeforeAnyForm() {
+        world.forms = true;
+
+        final Map<String, Object> draft = world.call(tool, Map.of("stream_ids", List.of(7), "build", BUILD));
+
+        assertThat(JsonValues.maps(draft.get("meta_headers"))).extracting(header -> header.get("name"))
+                .containsExactly("Environment", "Generator", "Hostname", "MySecurityClassification");
+        assertThat(JsonValues.strings(draft.get("notes"))).anySatisfy(note -> assertThat(note)
+                .contains(EventSourceForm.HEADERS_ARG, EventSourceForm.MATCHING_HINT));
+        // No form until the agent has matched them; nor the draft's own asks for System/Name and a Device.
+        assertThat(world.asked).noneSatisfy(intro -> assertThat(intro).startsWith(EventSourceForm.INTRO));
+        assertThat(JsonValues.strings(draft.get("notes"))).noneSatisfy(note -> assertThat(note)
+                .startsWith("Ask the user for EventSource/System/Name"));
+    }
+
+    @Test
+    void oneFormAsksEachElementOnceAndARedraftReusesTheAnswers() {
+        world.forms = true;
+        // The typed boxes' titles start with their row's: theirs first.
+        world.answers.put("System/Name: ", "Web shop");
+        world.answers.put("System/Classification/Text: ", "");
+
+        final Map<String, Object> draft = world.call(tool, Map.of("stream_ids", List.of(7), "build", BUILD,
+                EventSourceForm.HEADERS_ARG, matching()));
+
+        final int form = world.asked.indexOf(EventSourceForm.INTRO);
+        assertThat(form).isNotNegative();
+        final String shown = String.valueOf(world.formsShown.get(form));
+        assertThat(shown).contains("title=System/Environment", "Header 'Environment': Production (1 part), Test (1 "
+                                                               + "part)", "Record field 'host', else header 'Hostname'",
+                "Header 'Hostname': web01 (1 part); 1 of 2 parts lack it", "title=Generator",
+                "Header 'MySecurityClassification': OFFICIAL (2 parts)")
+                // No Markdown in forms.
+                .doesNotContain("**", "|---");
+        final Map<String, Object> mapping = JsonValues.mapOrEmpty(draft.get("mapping"));
+        assertThat(JsonValues.maps(mapping.get("common"))).contains(
+                Map.of("path", "EventSource/System/Name", "value", "Web shop"),
+                Map.of("path", "EventSource/System/Environment", "meta", "Environment"),
+                Map.of("path", "EventSource/Generator", "meta", "Generator"),
+                Map.of("path", "EventSource/Device/HostName", "field", "host", "meta_fallback", List.of("Hostname")),
+                Map.of("path", "EventSource/System/Classification/Text", "meta", "MySecurityClassification"));
+        assertThat(world.world.records().draftChoice(BUILD, EventSourceForm.KEPT_KEY).orElseThrow())
+                .asString().contains("System/Environment=meta:Environment", "System/Name=Web shop");
+        assertThat(world.world.records().system(BUILD).orElseThrow()).containsEntry("system_name", "Web shop");
+        assertThat(JsonValues.strings(draft.get("notes")))
+                .noneSatisfy(note -> assertThat(note).startsWith("EventSource values for the user to settle"))
+                .noneSatisfy(note -> assertThat(note).startsWith(DraftMapping.NO_HOST_NOTE));
+
+        // Asked once: a redraft takes the answers and the matching kept with the build.
+        world.asked.clear();
+        final Map<String, Object> again = world.call(tool, Map.of("stream_ids", List.of(7), "build", BUILD));
+        assertThat(world.asked).doesNotContain(EventSourceForm.INTRO);
+        assertThat(again).doesNotContainKey("meta_headers");
+        assertThat(JsonValues.maps(JsonValues.mapOrEmpty(again.get("mapping")).get("common")))
+                .contains(Map.of("path", "EventSource/System/Environment", "meta", "Environment"));
+    }
+
+    @Test
+    void withoutFormsTheNotesSayWhatToAskAndTheChoicesArgumentAnswersThem() {
+        final Map<String, Object> asked = world.call(tool, Map.of("stream_ids", List.of(7), "build", BUILD,
+                EventSourceForm.HEADERS_ARG, matching()));
+
+        assertThat(JsonValues.strings(asked.get("notes"))).anySatisfy(note -> assertThat(note)
+                .startsWith("EventSource values for the user to settle")
+                .contains("System/Environment: Header 'Environment'", EventSourceForm.CHOICES_ARG));
+
+        final Map<String, Object> choices = new LinkedHashMap<>();
+        choices.put("System/Name", "Web shop");
+        choices.put("System/Environment", "meta:Environment|Production");
+        choices.put("Generator", "meta:Generator");
+        choices.put("Device/HostName", "field:host|meta:Hostname");
+        choices.put("System/Classification/Text", "meta:MySecurityClassification");
+        final Map<String, Object> answered = world.call(tool, Map.of("stream_ids", List.of(7), "build", BUILD,
+                EventSourceForm.CHOICES_ARG, choices));
+
+        assertThat(JsonValues.strings(answered.get("notes")))
+                .noneSatisfy(note -> assertThat(note).startsWith("EventSource values for the user to settle"));
+        assertThat(JsonValues.maps(JsonValues.mapOrEmpty(answered.get("mapping")).get("common"))).contains(
+                Map.of("path", "EventSource/System/Environment", "meta", "Environment", "default", "Production"));
+        // The fallback is the build's Environment, as the save's guard and the feed's registry read it.
+        assertThat(world.world.records().system(BUILD).orElseThrow()).containsEntry("environment", "Production");
+        assertThat(JsonValues.maps(answered.get(EventSourceForm.KEPT_KEY))).contains(Map.of("element",
+                "System/Environment", "from", "header 'Environment', else 'Production'"));
+    }
+
+    @Test
+    void aMatchingNamingAHeaderNoPartCarriesOrAnElementNoHeaderCanFillIsRefused() {
+        assertThat(String.valueOf(world.call(tool, Map.of("stream_ids", List.of(7), "build", BUILD,
+                EventSourceForm.HEADERS_ARG, Map.of("RemoteHost", "Device/HostName"))).get("error")))
+                .contains("no sample part carries");
+        assertThat(String.valueOf(world.call(tool, Map.of("stream_ids", List.of(7), "build", BUILD,
+                EventSourceForm.HEADERS_ARG, Map.of("Environment", "System/Tags"))).get("error")))
+                .contains("not an EventSource element");
+        assertThat(String.valueOf(world.call(tool, Map.of("stream_ids", List.of(7), "build", BUILD,
+                EventSourceForm.HEADERS_ARG, "Environment")).get("error"))).contains("is an object");
+    }
+
+    @Test
+    void anElementOneRecordFieldFillsIsUsedAndNamedNotAsked() {
+        world.forms = true;
+
+        final Map<String, Object> draft = world.call(tool, Map.of("stream_ids", List.of(7), "build", BUILD,
+                EventSourceForm.HEADERS_ARG, Map.of(), "system_name", "Web shop", "environment", "Prod",
+                "source_name", "Web shop app"));
+
+        assertThat(JsonValues.strings(draft.get("notes"))).anySatisfy(note -> assertThat(note)
+                .isEqualTo("EventSource values from the records: Device/HostName from 'host'."));
+        // Only the Generator, the draft's own and not the user's, is asked.
+        final String shown = String.valueOf(world.formsShown.get(world.asked.indexOf(EventSourceForm.INTRO)));
+        assertThat(shown).contains("title=Generator", "'Web shop app' (proposed)")
+                .doesNotContain("title=System/Name", "title=Device/HostName");
+    }
+
+    // The agent's proposal: each header to the element its value fits.
+    private static Map<String, Object> matching() {
+        final Map<String, Object> matched = new LinkedHashMap<>();
+        matched.put("Environment", "System/Environment");
+        matched.put("Generator", "Generator");
+        matched.put("Hostname", "Device/HostName");
+        matched.put("MySecurityClassification", "System/Classification/Text");
+        return matched;
+    }
+}

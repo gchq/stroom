@@ -257,6 +257,9 @@ final class TranslationWorld {
                         if (isSeveralQuestions(form)) {
                             return severalAnswered(form);
                         }
+                        if (isOpenQuestions(form)) {
+                            return openAnswered(form);
+                        }
                         return answers.entrySet().stream()
                                 .filter(answer -> intro.startsWith(answer.getKey()))
                                 .findFirst()
@@ -417,6 +420,31 @@ final class TranslationWorld {
         return content.isEmpty()
                 ? new ElicitResult(ElicitResult.Action.DECLINE, null)
                 : new ElicitResult(ElicitResult.Action.ACCEPT, content);
+    }
+
+    // Whether a form asks open questions (Consent.chooseOrTypeEach, chooseAndTypeEach): fields a1, a1_typed, ...
+    private static boolean isOpenQuestions(final Map<String, Object> form) {
+        return form.get("properties") instanceof final Map<?, ?> properties && properties.containsKey("a1");
+    }
+
+    // Each open question's field answered from answers, by the start of its title, else as the user taking the
+    // proposal does (its default; a typed field left empty).
+    private ElicitResult openAnswered(final Map<String, Object> form) {
+        final Map<String, Object> content = new LinkedHashMap<>();
+        ((Map<?, ?>) form.get("properties")).forEach((key, field) -> {
+            final Map<?, ?> schema = (Map<?, ?>) field;
+            final String title = String.valueOf(schema.get("title"));
+            final Optional<String> answer = answers.entrySet().stream()
+                    .filter(each -> title.startsWith(each.getKey()))
+                    .map(Map.Entry::getValue)
+                    .findFirst();
+            if (answer.isPresent()) {
+                content.put(String.valueOf(key), answer.get());
+            } else if (schema.get("default") != null) {
+                content.put(String.valueOf(key), schema.get("default"));
+            }
+        });
+        return new ElicitResult(ElicitResult.Action.ACCEPT, content);
     }
 
     // Whether a form asks for an answer, suggested ones or the user's own words (Consent.answer).

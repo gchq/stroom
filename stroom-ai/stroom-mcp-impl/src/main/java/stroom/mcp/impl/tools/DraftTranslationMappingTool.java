@@ -129,6 +129,7 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
     private final Provider<BuildRecords> buildRecords;
     private final BuildPlan plan;
     private final SourceTypeGroups groups;
+    private final EventSourceStep eventSource;
 
     @Inject
     DraftTranslationMappingTool(final EventVersions eventVersions,
@@ -153,6 +154,7 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
         this.buildRecords = buildRecords;
         this.plan = plan;
         this.groups = groups;
+        this.eventSource = new EventSourceStep(consent, buildRecords, sampleStreamTexts, groups);
     }
 
     @Override
@@ -199,6 +201,24 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
                         .addStringProperty(SOURCE_NAME_ARG, "The source, e.g. 'Acme door controller': names the "
                                                             + "generator. The system's name and environment are the "
                                                             + "user's to give (system_name, environment).")
+                        .addProperty(EventSourceForm.HEADERS_ARG, TranslationArgs.object("Your proposal of which "
+                                                                          + "EventSource element each stream "
+                                                                          + "meta header of meta_headers fills, "
+                                                                          + "e.g. {\"Environment\": "
+                                                                          + "\"System/Environment\"} ({} where "
+                                                                          + "none fits), when the result asks "
+                                                                          + "for it. "
+                                                                          + EventSourceForm.MATCHING_HINT))
+                        .addProperty(EventSourceForm.CHOICES_ARG, TranslationArgs.object("Only where no form "
+                                                                          + "can be shown: the user's answer for "
+                                                                          + "each EventSource value the notes "
+                                                                          + "list, by element, e.g. "
+                                                                          + "{\"System/Environment\": "
+                                                                          + "\"meta:Environment|Production\"}: "
+                                                                          + "field:<name>, meta:<Header> or a "
+                                                                          + "value, joined with | in the order "
+                                                                          + "tried, a last plain value the "
+                                                                          + "fallback."))
                         .addStringProperty(SYSTEM_NAME_ARG, "EventSource/System/Name, if the user has said: one "
                                                             + "name, or for a stream of several products a JSON "
                                                             + "object of each variant's, e.g. {\"cef\": "
@@ -478,6 +498,7 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
         }
         // The Generator and Device the feed's common module holds already: drafted in from it, not afresh (seen in
         // chat 220: a redraft wrote 'TODO generator' and no Device, and the feed's own, saved before, were lost).
+        // Before the EventSource form, which then finds the module's Device and Generator in the draft.
         groups.commonSeeds(build).ifPresent(seeds -> {
             final List<String> seeded = SourceTypeGroups.seed(mapping, seeds);
             if (seeded.isEmpty()) {
@@ -491,6 +512,8 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
                             + "afresh. Keep them as they are to leave them to the module; a value of this group's own "
                             + "is written by this group alone.");
         });
+        eventSourceValues(call, context, build, streamIds, version, system, bySourceType, groupScope, mapping,
+                systemNotes, result);
         result.put("notes", systemNotes);
         result.put("schema_check", schemaCheck(context, build, mapping, version));
         dataPlacement(context, build, mapping, version, result);
@@ -505,8 +528,8 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
             SentMappings.remember(context, SentMappings.DRAFT, mapping);
         }
         result.put("hint", settled.map(text -> text + " ").orElse("")
-                           + "Decide what the notes ask (e.g. the action element per event type, System Name "
-                           + "and Environment), then build_translation_xslt(build=, name= to save it, "
+                           + "Decide what the notes ask (e.g. the action element per event type), then "
+                           + "build_translation_xslt(build=, name= to save it, "
                            + "changes= only the rules and entries you change, schema_version=this schema_version, "
                            + "stream_ids=the sample streams (or sample=the texts), splitter=this splitter). "
                            + DraftOutline.keptFor(build) + ", so it needn't be sent whole. A rule's data "
@@ -523,6 +546,51 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
                 (caller, said, limit) -> DraftOutline.outlineIfLarge(caller, said, context.workspace(), build,
                         catalogue, limit));
         return JsonResults.of(withNext).withChatOutline(chatOutline);
+    }
+
+    // EventSource's values in one form (decided by the user 2026-12-11): the sample parts' stream meta headers, the
+    // record fields the draft writes, and the values the user gave, each element asked once ([EventSourceStep]).
+    // System/Name of a group of several source types given no name keeps its own offer (one name, or each source
+    // type's), as a name each is no single answer.
+    @SuppressWarnings("checkstyle:ParameterNumber")
+    private void eventSourceValues(final ToolCall call,
+                                   final ToolCallContext context,
+                                   final String build,
+                                   final List<Long> streamIds,
+                                   final String version,
+                                   final SystemGiven system,
+                                   final Map<String, String> bySourceType,
+                                   final SourceTypeScope groupScope,
+                                   final Map<String, Object> mapping,
+                                   final List<Object> notes,
+                                   final Map<String, Object> result) {
+        EventSchema schema;
+        try {
+            schema = eventVersions.eventSchema(context, build, version);
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("EventSource candidates not checked against the schema: {}",
+                    e.getMessage()));
+            schema = null;
+        }
+        final String single = SystemNames.single(system.systemName());
+        final Map<String, String> given = new LinkedHashMap<>();
+        if (single != null) {
+            given.put(EventSourceForm.SYSTEM_NAME, single);
+        }
+        if (NullSafe.isNonBlankString(system.environment())) {
+            given.put(EventSourceForm.ENVIRONMENT, system.environment());
+        }
+        final Optional<String> offer = single == null && bySourceType.isEmpty()
+                ? SourceTypeSystemNames.unnamedOffer(groupScope)
+                : Optional.empty();
+        final Set<String> skipped = !bySourceType.isEmpty() || offer.isPresent()
+                ? Set.of(EventSourceForm.SYSTEM_NAME)
+                : Set.of();
+        // The offer stays where the System/Name note was, not cut from a client's list of notes after the rest (seen
+        // in chat 184).
+        final int noteAt = notes.indexOf(DraftMapping.systemNote(offer.orElse(null)));
+        eventSource.apply(call, context, build, streamIds, schema, given, skipped, mapping, notes, result);
+        offer.ifPresent(said -> notes.add(Math.max(0, Math.min(noteAt, notes.size())), said));
     }
 
     // Records with stack traces: how much of each the Events keep, as the user chooses (asked for by the user,

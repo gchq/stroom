@@ -146,18 +146,22 @@ class TestDraftTranslationMappingTool {
     }
 
     @Test
-    void theNoHostNoteSaysWhatTheBuildsSchemaSaysOfHostNameAndName() {
-        // Eval cases 41 and 69 on Haiku: a host put in Device/Name. The schema's own words, from the build's schema.
+    void theNoHostAskIsTheEventSourceValuesDeviceRow() {
+        // Eval cases 41 and 69 on Haiku: a host put in Device/Name. Decided by the user 2026-12-11: no note of its
+        // own, the Device row of the EventSource values (here, without forms, the note saying what to ask).
         Mockito.when(world.sampleStreamTexts.read(List.of(7L))).thenReturn(new SampleStreamTexts.Texts(
                 Map.of("stream 7", CSV), List.of()));
 
         final Map<String, Object> draft = world.call(tool, Map.of("stream_ids", List.of(7)));
 
-        assertThat(JsonValues.strings(draft.get("notes"))).filteredOn(note -> note.startsWith(
-                DraftMapping.NO_HOST_NOTE)).singleElement().asString()
-                .contains("Map a host's name (a server, an appliance, a gateway) to Device/HostName")
-                .contains("The schema says Device/HostName: 'The network host name of the device")
-                .contains("Device/Name: \"A descriptive name of the device");
+        final List<String> notes = JsonValues.strings(draft.get("notes"));
+        assertThat(notes).noneSatisfy(note -> assertThat(note).startsWith(DraftMapping.NO_HOST_NOTE));
+        assertThat(notes).filteredOn(note -> note.startsWith("EventSource values for the user to settle"))
+                .singleElement().asString()
+                .contains("Device/HostName: nothing in the records or headers", "its host's name goes to "
+                                                                                + "Device/HostName",
+                        "stroom:meta('RemoteAddress'), the sender's address, only as a last resort",
+                        EventSourceForm.CHOICES_ARG);
     }
 
     @Test
@@ -737,7 +741,7 @@ class TestDraftTranslationMappingTool {
                                                      + "ahead of when Stroom received it)");
         final Map<String, Object> chosen = world.call(tool, Map.of("stream_ids", List.of(11)));
         assertThat(String.valueOf(chosen.get("mapping"))).contains("timezone=+10:00");
-        assertThat(String.valueOf(world.formsShown.getLast())).contains("UTC", "+10:00 (a guess",
+        assertThat(String.valueOf(lastFormBeforeEventSource())).contains("UTC", "+10:00 (a guess",
                 "Another zone: I'll name it");
         // Answered in the form: nothing says the zone is still the user's to say (seen in chat 182: the note did,
         // and the agent asked the user again in the chat).
@@ -1052,10 +1056,16 @@ class TestDraftTranslationMappingTool {
         final Map<String, Object> draft = world.call(tool, Map.of("stream_ids", List.of(7), "build", "acme-v1"));
 
         final List<String> notes = JsonValues.listOrEmpty(draft.get("notes")).stream().map(String::valueOf).toList();
-        assertThat(notes).filteredOn(note -> note.contains("EventSource/System/Name")).singleElement().asString()
-                .startsWith("Ask the user for EventSource/System/Name and Environment")
-                .contains("one name for the group or each source type's own", "db, web",
-                        "system_name={\"<source type>\": \"<name>\"}", "Both are required");
+        final String offer = notes.stream().filter(note -> note.contains("EventSource/System/Name")).findFirst()
+                .orElseThrow();
+        assertThat(offer).contains("one name for the group or each source type's own", "db, web",
+                "system_name={\"<source type>\": \"<name>\"}");
+        // Decided by the user 2026-12-11: the System/Name note is gone, its Environment one of the EventSource
+        // values; the offer keeps the note's place, before them.
+        final String values = notes.stream().filter(note -> note.startsWith("EventSource values for the user"))
+                .findFirst().orElseThrow();
+        assertThat(values).contains("System/Environment").doesNotContain("System/Name:");
+        assertThat(notes.indexOf(offer)).isLessThan(notes.indexOf(values));
     }
 
     @Test
@@ -1440,7 +1450,7 @@ class TestDraftTranslationMappingTool {
         assertThat(cut).doesNotContainKey("error");
         assertThat(world.asked).filteredOn(asked -> asked.startsWith(LONG_VALUES_QUESTION)).singleElement()
                 .asString().contains("body", "25,000 characters");
-        assertThat(String.valueOf(world.formsShown.getLast())).contains(
+        assertThat(String.valueOf(lastFormBeforeEventSource())).contains(
                 "Keep them whole (raise the JSON parser's limit to 50,000 characters)",
                 "Cut them at 10,000 characters");
         assertThat(world.world.records().longValues("acme-v1")).hasValueSatisfying(kept -> assertThat(kept)
@@ -1487,7 +1497,7 @@ class TestDraftTranslationMappingTool {
                 .asString().contains("'event' (1 sample record) holds JSON read field by field: cut, it can't be "
                                      + "read at all on those records, so these fail there: the mapped field "
                                      + "event.", "Recommended: keep them whole");
-        final String form = String.valueOf(world.formsShown.getLast());
+        final String form = String.valueOf(lastFormBeforeEventSource());
         assertThat(form.indexOf("Keep them whole")).isLessThan(form.indexOf("Cut them at"));
         // Cut, as the user chose: what fails is kept for the documentation.
         assertThat(world.world.records().longValues("acme-v1")).hasValueSatisfying(kept -> assertThat(kept)
@@ -1517,7 +1527,7 @@ class TestDraftTranslationMappingTool {
                 .asString().contains("or leave the binary data out?", "'url' (1 sample record) holds binary data "
                                                                       + "(image/png, 30.0 KB): leave out recommended.",
                         "Recommended: leave the binary data out");
-        final String form = String.valueOf(world.formsShown.getLast());
+        final String form = String.valueOf(lastFormBeforeEventSource());
         assertThat(form.indexOf("Leave the binary data out")).isLessThan(form.indexOf("Keep them whole"));
         assertThat(world.world.records().longValues("acme-v1")).hasValueSatisfying(kept -> assertThat(kept)
                 .containsEntry("choice", "leave_out").containsEntry("limit", 90_000)
@@ -1593,5 +1603,15 @@ class TestDraftTranslationMappingTool {
         current.put("reference_data", List.of("GEO-IP via Reference Loader on translationFilter"));
         current.put("lookup_maps", List.of("GEOIP"));
         return current;
+    }
+
+    // The last form shown but the EventSource form, which the draft asks after its other forms.
+    private Map<String, Object> lastFormBeforeEventSource() {
+        for (int i = world.formsShown.size() - 1; i >= 0; i--) {
+            if (!world.asked.get(i).startsWith(EventSourceForm.INTRO)) {
+                return world.formsShown.get(i);
+            }
+        }
+        throw new AssertionError("no form but the EventSource form was shown");
     }
 }

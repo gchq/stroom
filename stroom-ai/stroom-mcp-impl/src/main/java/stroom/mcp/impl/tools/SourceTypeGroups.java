@@ -296,6 +296,24 @@ class SourceTypeGroups {
                 : Optional.of(new CommonSeeds(feed, generator, device));
     }
 
+    /// The feed's EventSource answers its registry keeps ([EventSourceForm#KEPT_KEY]), from an earlier group's draft
+    /// form, and the feed's own Generator: a later group's draft takes them, not asked again (decided by the user
+    /// 2026-12-11).
+    ///
+    /// @param build A build, or null.
+    /// @return The feed's answers (each element's answer text) and Generator; empty outside a build of an aggregated
+    /// feed.
+    Optional<FeedEventSource> feedEventSource(final String build) {
+        if (build == null) {
+            return Optional.empty();
+        }
+        return buildRegistry(build).map(registry -> {
+            final Map<String, Object> state = registry.found().state();
+            return new FeedEventSource(registry.feed(), JsonValues.mapOrEmpty(state.get(EventSourceForm.KEPT_KEY)),
+                    FeedGenerators.kept(state));
+        });
+    }
+
     /// Seeds a draft's mapping from the feed's common module ([#commonSeeds]): its Generator in place of the
     /// placeholder (a Generator the draft read from the records, or took from the source's name, is the group's
     /// own, kept), and its Device where the draft maps none.
@@ -2730,6 +2748,16 @@ class SourceTypeGroups {
     /// @param generator The module's Generator entries (else the feed's own, kept with its registry), or none.
     /// @param device    The module's Device entries, or none.
     record CommonSeeds(String feed, List<Map<String, Object>> generator, List<Map<String, Object>> device) {
+
+    }
+
+
+    /// An aggregated feed's EventSource answers ([#feedEventSource]).
+    ///
+    /// @param feed      The feed.
+    /// @param answers   Each element's answer text, as its registry keeps it.
+    /// @param generator The feed's own Generator the user gave, or null.
+    record FeedEventSource(String feed, Map<String, Object> answers, String generator) {
 
     }
 
