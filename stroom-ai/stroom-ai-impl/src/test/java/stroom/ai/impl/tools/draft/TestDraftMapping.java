@@ -877,15 +877,16 @@ class TestDraftMapping extends DraftFixtures {
         // Chat 212: the user's Device answer was lost on redraft (the draft takes no Device argument).
         assertThat(note).endsWith("names none. The user's answer goes to build_translation_xslt in changes= as a "
                                   + "common entry, e.g. {\"common\":[{\"path\":\"EventSource/Device/Name\","
-                                  + "\"value\":\"<it>\"}]}: a redraft doesn't keep it.");
+                                  + "\"value\":\"<it>\"}]}: a redraft keeps it only where the feed's common "
+                                  + "module holds it (a group of an aggregated feed); otherwise send it again.");
 
         // What the build's schema says of HostName and Name, read from the schema, as write_documentation gives it.
         DraftMapping.withSchemaSays(plain, path -> SCHEMA.describe(SCHEMA.resolve(path)));
         assertThat(notes(plain)).filteredOn(n -> n.startsWith(DraftMapping.NO_HOST_NOTE)).singleElement()
                 .asString()
-                .endsWith("doesn't keep it. The schema says Device/HostName: 'The network host name of the device, "
-                          + "e.g. someserver.somenet.org.uk.'; Device/Name: \"A descriptive name of the device, e.g. "
-                          + "'Sun Fire X4600', 'HP LaserJet 4+'.\".");
+                .endsWith("otherwise send it again. The schema says Device/HostName: 'The network host name of the "
+                          + "device, e.g. someserver.somenet.org.uk.'; Device/Name: \"A descriptive name of the "
+                          + "device, e.g. 'Sun Fire X4600', 'HP LaserJet 4+'.\".");
         // A schema that says nothing of them (or can't be read): the note as it was; other notes untouched.
         final Map<String, Object> again = draft(List.of("{\"time\": \"2026-10-02T12:00:00Z\", \"user\": \"alice\"}\n"),
                 "S", "S", "Prod");

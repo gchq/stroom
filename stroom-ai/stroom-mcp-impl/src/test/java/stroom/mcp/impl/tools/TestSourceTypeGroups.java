@@ -21,6 +21,7 @@ import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.documents.DocumentAccess;
 import stroom.ai.impl.tools.documents.KeptMapping;
+import stroom.ai.impl.tools.draft.DraftMapping;
 import stroom.ai.impl.tools.draft.GroupCatalogues;
 import stroom.ai.impl.tools.draft.LocalCheck;
 import stroom.ai.impl.tools.draft.SourceNotes;
@@ -90,6 +91,12 @@ class TestSourceTypeGroups {
             "Request: <Envelope><Header><CorrelationId>c-1</CorrelationId></Header></Envelope>");
     private static final String DB_LOGIN = record("PegaDB",
             "{\\\"eventType\\\": \\\"login\\\", \\\"operatorId\\\": \\\"bob\\\"}");
+
+    // Records naming no host nor generator, a redraft's sample.
+    private static final String NO_HOST_RECORDS = """
+            {"timestamp": "2026-09-28T10:00:00.000Z", "sourcetype": "PegaSecurityEvent", "user": "alice"}
+            {"timestamp": "2026-09-28T10:01:00.000Z", "sourcetype": "PegaSecurityEvent", "user": "bob"}
+            """;
 
     private final TranslationWorld world = new TranslationWorld();
     private final BuildTranslationXsltTool tool = world.buildTool();
@@ -686,6 +693,51 @@ class TestSourceTypeGroups {
         assertThat(group.getData()).contains("pega_common_generator");
         assertThat(keptMapping(group).common()).noneSatisfy(entry -> assertThat(entry.strippedPath())
                 .isEqualTo("EventSource/Generator"));
+    }
+
+    @Test
+    void aRedraftOfAGroupStartsFromTheCommonModulesGeneratorAndDevice() {
+        // Seen in chat 220: the feed's Generator and Device, saved with the first draft as changes, were lost when
+        // the group was drafted again after the catalogue changed ('TODO generator', no Device).
+        world.call(tool, args(security(), "PEGA security", List.of("PegaSecurityEvent")));
+        final DraftTranslationMappingTool draftTool = world.draftTool();
+
+        final Map<String, Object> draft = world.call(draftTool, Map.of("build", BUILD, "samples",
+                List.of(NO_HOST_RECORDS), "schema_version", TranslationWorld.VERSION));
+
+        final List<Map<String, Object>> common = JsonValues.maps(JsonValues.mapOrEmpty(draft.get("mapping"))
+                .get("common"));
+        assertThat(common).as("%s", draft).contains(Map.of("path", "EventSource/Generator", "value", "Pega"),
+                Map.of("path", "EventSource/Device/HostName", "field", "hostname"));
+        assertThat(ToolJson.dumps(common)).doesNotContain(FeedGenerators.PLACEHOLDER);
+        assertThat(JsonValues.strings(draft.get("notes")))
+                .noneSatisfy(note -> assertThat(note).startsWith(DraftMapping.NO_HOST_NOTE))
+                .anySatisfy(note -> assertThat(note).contains("EventSource/Generator", "EventSource/Device",
+                        "common module"));
+    }
+
+    @Test
+    void aRedraftOfAGroupStartsFromTheFeedsKeptGeneratorWhereTheModuleSaysThePlaceholder() {
+        written.add(withState(registry().doc().text(), state -> state.put(FeedGenerators.REGISTRY_KEY,
+                Map.of("value", "PEGA audit trail", "by", "user"))));
+
+        final Map<String, Object> draft = world.call(world.draftTool(), Map.of("build", BUILD, "samples",
+                List.of(NO_HOST_RECORDS), "schema_version", TranslationWorld.VERSION));
+
+        assertThat(JsonValues.maps(JsonValues.mapOrEmpty(draft.get("mapping")).get("common"))).as("%s", draft)
+                .contains(Map.of("path", "EventSource/Generator", "value", "PEGA audit trail"));
+    }
+
+    @Test
+    void aDraftOutsideAnAggregatedFeedKeepsThePlaceholderGenerator() {
+        world.call(tool, args(security(), "PEGA security", List.of("PegaSecurityEvent")));
+
+        final Map<String, Object> draft = world.call(world.draftTool(), Map.of("build", "other-build", "samples",
+                List.of(NO_HOST_RECORDS), "schema_version", TranslationWorld.VERSION));
+
+        assertThat(JsonValues.maps(JsonValues.mapOrEmpty(draft.get("mapping")).get("common"))).as("%s", draft)
+                .contains(Map.of("path", "EventSource/Generator", "value", FeedGenerators.PLACEHOLDER))
+                .noneSatisfy(entry -> assertThat(JsonValues.text(entry.get("path"))).startsWith("EventSource/Device"));
     }
 
     @Test

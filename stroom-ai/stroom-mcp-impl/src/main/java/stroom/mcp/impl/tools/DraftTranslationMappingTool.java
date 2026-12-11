@@ -128,6 +128,7 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
     private final Consent consent;
     private final Provider<BuildRecords> buildRecords;
     private final BuildPlan plan;
+    private final SourceTypeGroups groups;
 
     @Inject
     DraftTranslationMappingTool(final EventVersions eventVersions,
@@ -139,7 +140,8 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
                                 final RequiredImports requiredImports,
                                 final Consent consent,
                                 final Provider<BuildRecords> buildRecords,
-                                final BuildPlan plan) {
+                                final BuildPlan plan,
+                                final SourceTypeGroups groups) {
         this.eventVersions = eventVersions;
         this.sampleStreamTexts = sampleStreamTexts;
         this.builds = builds;
@@ -150,6 +152,7 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
         this.consent = consent;
         this.buildRecords = buildRecords;
         this.plan = plan;
+        this.groups = groups;
     }
 
     @Override
@@ -473,6 +476,21 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
             // Kept on the registry's rows when the group is saved (build_translation_xslt): the draft writes nothing.
             SourceTypeSystemNames.apply(mapping, groupScope, bySourceType);
         }
+        // The Generator and Device the feed's common module holds already: drafted in from it, not afresh (seen in
+        // chat 220: a redraft wrote 'TODO generator' and no Device, and the feed's own, saved before, were lost).
+        groups.commonSeeds(build).ifPresent(seeds -> {
+            final List<String> seeded = SourceTypeGroups.seed(mapping, seeds);
+            if (seeded.isEmpty()) {
+                return;
+            }
+            if (seeded.contains("EventSource/Device")) {
+                systemNotes.removeIf(note -> String.valueOf(note).startsWith(DraftMapping.NO_HOST_NOTE));
+            }
+            systemNotes.add(ToolText.list(seeded) + ": as the feed's common module (" + seeds.feed() + ") writes "
+                            + "them for every group writing none of its own, taken from it rather than drafted "
+                            + "afresh. Keep them as they are to leave them to the module; a value of this group's own "
+                            + "is written by this group alone.");
+        });
         result.put("notes", systemNotes);
         result.put("schema_check", schemaCheck(context, build, mapping, version));
         dataPlacement(context, build, mapping, version, result);

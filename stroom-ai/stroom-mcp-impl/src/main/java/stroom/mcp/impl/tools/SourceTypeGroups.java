@@ -117,6 +117,7 @@ class SourceTypeGroups {
     private static final String SYSTEM_NAME = "EventSource/System/Name";
     private static final String ENVIRONMENT = "EventSource/System/Environment";
     private static final String GENERATOR = "EventSource/Generator";
+    private static final String DEVICE = "EventSource/Device";
     /// A build changing a group whose pipeline is promoted makes a new version of it (copy_pipeline): the only way a
     /// promoted pipeline changes (decided by the user, 2026-11-17).
     static final String NEW_VERSION = "new_version";
@@ -241,6 +242,105 @@ class SourceTypeGroups {
                     .keySet()), List.of()));
         }
         return Optional.empty();
+    }
+
+    /// What a draft of a build's source type group starts from for the parts the feed's common module already holds
+    /// (decided by the user 2026-12-11, seen in chat 220: a redraft wrote 'TODO generator' and no Device, and the
+    /// feed's Generator and Device, saved with the first draft as changes, were lost): the module's Generator (else
+    /// the feed's own the registry keeps, where the module's is the placeholder or it has none) and its Device.
+    ///
+    /// @param build A build, or null.
+    /// @return The seeds; empty outside a build of an aggregated feed, or where neither the module nor the registry
+    /// holds either part.
+    Optional<CommonSeeds> commonSeeds(final String build) {
+        if (build == null) {
+            return Optional.empty();
+        }
+        final Optional<Registry> registry = buildRegistry(build);
+        if (registry.isEmpty()) {
+            return Optional.empty();
+        }
+        final Map<String, Object> state = registry.get().found().state();
+        final String feed = registry.get().feed();
+        TranslationMapping common = null;
+        try {
+            final Module doc = modules(build, state, scopedGroup(build, state).orElse(""), feed).common();
+            if (doc != null) {
+                common = keptCommon(doc);
+            }
+        } catch (final ToolRefusal e) {
+            LOGGER.debug(() -> LogUtil.message("No common module of feed {} read for build {}'s draft: {}", feed,
+                    build, e.getMessage()));
+        }
+        final List<Map<String, Object>> generator = new ArrayList<>();
+        final List<Map<String, Object>> device = new ArrayList<>();
+        if (common != null) {
+            for (final FieldMapping entry : common.common()) {
+                final String part = SourceTypeModule.partOf(entry.strippedPath());
+                if (GENERATOR.equals(part) && !FeedGenerators.isPlaceholder(generatorValue(common))) {
+                    generator.add(new LinkedHashMap<>(entry.toJson(DumpMode.COMPACT)));
+                } else if (DEVICE.equals(part)) {
+                    device.add(new LinkedHashMap<>(entry.toJson(DumpMode.COMPACT)));
+                }
+            }
+        }
+        final String kept = FeedGenerators.kept(state);
+        if (generator.isEmpty() && kept != null) {
+            final Map<String, Object> entry = new LinkedHashMap<>();
+            entry.put("path", GENERATOR);
+            entry.put("value", kept);
+            generator.add(entry);
+        }
+        return generator.isEmpty() && device.isEmpty()
+                ? Optional.empty()
+                : Optional.of(new CommonSeeds(feed, generator, device));
+    }
+
+    /// Seeds a draft's mapping from the feed's common module ([#commonSeeds]): its Generator in place of the
+    /// placeholder (a Generator the draft read from the records, or took from the source's name, is the group's
+    /// own, kept), and its Device where the draft maps none.
+    ///
+    /// @param mapping The draft's mapping, its `common` entries replaced where seeded.
+    /// @param seeds   The seeds.
+    /// @return The parts seeded ([#GENERATOR], `EventSource/Device`), in that order; none for none.
+    static List<String> seed(final Map<String, Object> mapping, final CommonSeeds seeds) {
+        final List<Map<String, Object>> entries = new ArrayList<>(JsonValues.maps(mapping.get("common")));
+        final List<String> seeded = new ArrayList<>();
+        final boolean placeholder = entries.stream()
+                .filter(entry -> GENERATOR.equals(SourceTypeModule.partOf(JsonValues.text(entry.get("path")))))
+                .anyMatch(entry -> entry.get("value") instanceof final String value
+                                   && FeedGenerators.isPlaceholder(value));
+        final boolean noGenerator = entries.stream()
+                .noneMatch(entry -> GENERATOR.equals(SourceTypeModule.partOf(JsonValues.text(entry.get("path")))));
+        if (!seeds.generator().isEmpty() && (placeholder || noGenerator)) {
+            final int at = placeholder
+                    ? indexOfPart(entries, GENERATOR)
+                    : entries.size();
+            entries.removeIf(entry -> GENERATOR.equals(SourceTypeModule.partOf(JsonValues.text(entry.get("path")))));
+            final List<Map<String, Object>> copies = seeds.generator().stream().map(JsonValues::deepCopy).toList();
+            entries.addAll(Math.min(at, entries.size()), copies);
+            seeded.add(GENERATOR);
+        }
+        final boolean noDevice = entries.stream()
+                .noneMatch(entry -> DEVICE.equals(SourceTypeModule.partOf(JsonValues.text(entry.get("path")))));
+        if (!seeds.device().isEmpty() && noDevice) {
+            seeds.device().stream().map(JsonValues::deepCopy).forEach(entries::add);
+            seeded.add(DEVICE);
+        }
+        if (!seeded.isEmpty()) {
+            mapping.put("common", entries);
+        }
+        return seeded;
+    }
+
+    // The index of the first entry of the part; -1 for none.
+    private static int indexOfPart(final List<Map<String, Object>> entries, final String part) {
+        for (int i = 0; i < entries.size(); i++) {
+            if (part.equals(SourceTypeModule.partOf(JsonValues.text(entries.get(i).get("path"))))) {
+                return i;
+            }
+        }
+        return -1;
     }
 
     /// The registry of the build's aggregated feed.
@@ -2552,6 +2652,15 @@ class SourceTypeGroups {
     /// @param helpersHref The helpers module's href.
     /// @param saved       What was saved: `helpers` and `common`.
     record Imports(TranslationMapping group, String helpersHref, Map<String, Object> saved) {
+
+    }
+
+    /// The parts of a feed's common module a draft of one of its groups starts from ([#commonSeeds]).
+    ///
+    /// @param feed      The aggregated feed.
+    /// @param generator The module's Generator entries (else the feed's own, kept with its registry), or none.
+    /// @param device    The module's Device entries, or none.
+    record CommonSeeds(String feed, List<Map<String, Object>> generator, List<Map<String, Object>> device) {
 
     }
 

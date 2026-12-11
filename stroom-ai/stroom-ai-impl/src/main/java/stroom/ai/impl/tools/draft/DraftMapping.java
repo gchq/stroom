@@ -90,6 +90,8 @@ public final class DraftMapping {
     public static final String SYSTEM_NAME_PLACEHOLDER = "TODO system name";
     /// What a draft's EventSource/System/Environment says until the user gives it.
     public static final String ENVIRONMENT_PLACEHOLDER = "TODO e.g. Prod";
+    /// The Generator a draft writes where neither its records nor the source's name give one.
+    public static final String GENERATOR_PLACEHOLDER = "TODO generator";
 
     private static final Pattern NAMING = ignoringCase("^(event_?type|eventtype|type|event|event_?name|event_?id|"
                                                        + "event_?code|eventid|action|activity|category|subtype|"
@@ -335,7 +337,8 @@ public final class DraftMapping {
                + "service); or a constant; stroom:meta('RemoteAddress'), the sender's address, only when the record "
                + "names none. The user's answer goes to build_translation_xslt in changes= as a common entry, e.g. "
                + "{\"common\":[{\"path\":\"EventSource/Device/Name\",\"value\":\"<it>\"}]}: a redraft "
-               + "doesn't keep it." + (said.isEmpty()
+               + "keeps it only where the feed's common module holds it (a group of an aggregated feed); otherwise "
+               + "send it again." + (said.isEmpty()
                 ? ""
                 : " The schema says " + String.join("; ", said) + ".");
     }
@@ -3200,7 +3203,7 @@ public final class DraftMapping {
             eventId();
             descriptionNote();
             if (common.stream().noneMatch(e -> GENERATOR.equals(e.get(PATH)))) {
-                common.add(dict(PATH, GENERATOR, VALUE, firstText(sourceName, null, "TODO generator")));
+                common.add(dict(PATH, GENERATOR, VALUE, firstText(sourceName, null, GENERATOR_PLACEHOLDER)));
             }
             if (common.stream().noneMatch(e -> ((String) e.get(PATH)).startsWith("EventSource/Device/"))) {
                 // Required by the schema (seen in chat 182: the agent offered the user "Leave it empty", which

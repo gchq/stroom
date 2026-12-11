@@ -17,6 +17,7 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.JsonValues;
+import stroom.ai.impl.tools.draft.DraftMapping;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -42,7 +43,7 @@ final class FeedGenerators {
     /// The registry's key for the feed's own Generator, as the user gave it: `value`, `by` and `at`.
     static final String REGISTRY_KEY = "generator";
     /// The value the common module's Generator part takes where the feed's own isn't known yet: the draft's default.
-    static final String PLACEHOLDER = "TODO generator";
+    static final String PLACEHOLDER = DraftMapping.GENERATOR_PLACEHOLDER;
 
     // Where a name splits into words: between a lower case letter or digit and an upper case one, before the last
     // upper case letter of a run followed by a lower case one, and at anything but a letter or digit.
