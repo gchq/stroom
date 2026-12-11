@@ -87,6 +87,15 @@ final class BuildToolCalls {
         return new FormUser(new ElicitResult(ElicitResult.Action.ACCEPT, answer));
     }
 
+    /// @param answers What the user answers each form with, in order (accepting it); the last answers every form
+    ///                after it.
+    /// @return A user of an MCP client that shows forms, who answers them so, and keeps what they were shown.
+    static FormUser answeringInTurn(final List<Map<String, Object>> answers) {
+        return new FormUser(answers.stream()
+                .map(answer -> new ElicitResult(ElicitResult.Action.ACCEPT, answer))
+                .toList());
+    }
+
     /// @return A user of an MCP client that shows forms, who declines every form.
     static FormUser declining() {
         return new FormUser(new ElicitResult(ElicitResult.Action.DECLINE, null));
@@ -107,16 +116,21 @@ final class BuildToolCalls {
     // --------------------------------------------------------------------------------
 
 
-    /// A user of an MCP client that shows forms: answers every form the same, and keeps the forms' messages.
+    /// A user of an MCP client that shows forms: answers every form the same (or each in turn), and keeps the forms'
+    /// messages.
     static final class FormUser implements UserQuestions {
 
-        private final ElicitResult answer;
+        private final List<ElicitResult> answers;
         private final List<String> shown = new ArrayList<>();
         private final List<String> callIds = new ArrayList<>();
         private final List<Map<String, Object>> schemas = new ArrayList<>();
 
         private FormUser(final ElicitResult answer) {
-            this.answer = answer;
+            this(List.of(answer));
+        }
+
+        private FormUser(final List<ElicitResult> answers) {
+            this.answers = List.copyOf(answers);
         }
 
         /// @return The context of a call in a Stroom AI chat, with no workspace, whose forms this user answers.
@@ -216,7 +230,7 @@ final class BuildToolCalls {
             shown.add(intro);
             callIds.add(callId);
             schemas.add(form);
-            return answer;
+            return answers.get(Math.min(shown.size(), answers.size()) - 1);
         }
     }
 }

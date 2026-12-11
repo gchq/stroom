@@ -171,8 +171,13 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     // The set's timeline roles question (decided by the user 2026-12-07; in a form of its own, after the set's, since
     // 2026-12-08), its form's message, its answers, and the no-forms argument's.
     private static final String ROLES_QUESTION = "Timeline roles for the event types above?";
-    private static final String ROLES_SUMMARY = "The timeline roles proposed in the table above";
     private static final String ACCEPT_ROLES = "Accept the proposed roles";
+    // The roles form's message says its answers, as the set's form says its acceptance (eval case 66 on Haiku,
+    // 2026-12-12: a client showing no buttons, the message only named the roles, and the user typed "Unknown").
+    private static final String ROLES_SUMMARY = ACCEPT_ROLES + " in the table above, leave them for the timeline to "
+                                                + "decide, or type your changes";
+    // The longest answer quoted back in the roles form asked again.
+    private static final int QUOTED_ANSWER = 60;
     private static final String LEAVE_ROLES = "Leave them for the timeline to decide";
     private static final String CHANGE_ROLES = "Change them";
     // The roles form's answers, as buttons with a box under them for the user's own words, their role changes
@@ -2057,33 +2062,30 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                     whyShownAgain(mark, rolesDigest, calling));
         }
         asked(calling, catalogue, confirming, ROLES_SHOWN, rolesDigest);
-        // The answers as buttons, a box under them for the user's own words (decided by the user 2026-12-08: as a
-        // drop-down, Stroom AI's chat showed a plain form).
-        final Consent.Request request = Consent.Request.confirmation(NAME, ROLES_SUMMARY, Map.of())
-                .withSuggested(ROLES_ARG, ROLES_QUESTION, ROLES_ANSWERS)
-                .boundTo(rolesBinding(digest, set));
-        try {
-            consent.require(calling.call(), calling.context(), request);
-        } catch (final Consent.SentInstead e) {
-            throw new ToolRefusal(sentInstead(calling.build(), ROLES_SUMMARY, e.sent()));
+        final String first = askRoles(calling, ROLES_SUMMARY, rolesBinding(digest, set));
+        String said = first;
+        if (!said.isEmpty() && rolesAnswer(said) == null && !TimelineRoles.saysARoleChange(said, set)) {
+            // Words that neither answer nor say a change (eval case 66 on Haiku, 2026-12-12: "Unknown", then the
+            // roles asked again and again): asked once more in this call, saying why (decided by the user
+            // 2026-12-12), its own form, as it is bound to the answer it follows.
+            said = askRoles(calling, quoted(first) + " doesn't say which roles to change. " + ROLES_SUMMARY,
+                    rolesBinding(digest, set) + "\nasked again after: " + first);
+            if (!said.isEmpty() && rolesAnswer(said) == null && !TimelineRoles.saysARoleChange(said, set)) {
+                // Never a third form: the agent asks them in the chat.
+                return amendedSet(calling, catalogue, set, digest, confirming, "Their answers to the timeline "
+                                                                               + "roles form, " + quoted(first)
+                                                                               + " then " + quoted(said)
+                                                                               + ", say no change: ask them in the "
+                                                                               + "chat", true);
+            }
         }
-        final String said = consent.edited(calling.context(), ROLES_ARG, "").strip();
         if (said.isEmpty()) {
             // No default (decided by the user 2026-12-07): a form answered empty (a client not keeping to its
             // required field) accepts nothing for them.
             return amendedSet(calling, catalogue, set, digest, confirming, "They didn't answer the timeline roles "
                                                                            + "question: ask them", false);
         }
-        final String roles = ROLES_ANSWERS.stream()
-                .filter(answer -> answer.equalsIgnoreCase(said))
-                .findFirst()
-                // Their acceptance in their own words (eval case 109 on Haiku, 2026-12-09: a client showing no
-                // buttons, "As proposed in the table above." was taken for role changes and the roles asked again
-                // and again), read as the set's form reads one (decided by the user 2026-12-09).
-                .or(() -> Consent.acceptsAsProposed(said)
-                        ? Optional.of(ACCEPT_ROLES)
-                        : Optional.empty())
-                .orElse(null);
+        final String roles = rolesAnswer(said);
         if (roles == null) {
             // Their own words, typed in the box: their changes to the roles, as "Change them" with how said
             // (decided by the user 2026-12-08).
@@ -2098,6 +2100,42 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         final Catalogue now = TimelineRoles.answered(catalogue, typeIds(set), !LEAVE_ROLES.equals(roles))
                 .confirmedByUser(typeIds(set));
         return afterConfirming(calling, now, check, typeIds(set).stream().toList(), withoutMarks(confirming));
+    }
+
+    // The roles form, its message as given, bound so: the user's answer, stripped (empty for none).
+    private String askRoles(final Calling calling, final String message, final String binding) {
+        // The answers as buttons, a box under them for the user's own words (decided by the user 2026-12-08: as a
+        // drop-down, Stroom AI's chat showed a plain form).
+        final Consent.Request request = Consent.Request.confirmation(NAME, message, Map.of())
+                .withSuggested(ROLES_ARG, ROLES_QUESTION, ROLES_ANSWERS)
+                .boundTo(binding);
+        try {
+            consent.require(calling.call(), calling.context(), request);
+        } catch (final Consent.SentInstead e) {
+            throw new ToolRefusal(sentInstead(calling.build(), ROLES_SUMMARY, e.sent()));
+        }
+        return consent.edited(calling.context(), ROLES_ARG, "").strip();
+    }
+
+    // The roles form's answer the user gave, one of its answers, or null for their own words saying none.
+    private static String rolesAnswer(final String said) {
+        return ROLES_ANSWERS.stream()
+                .filter(answer -> answer.equalsIgnoreCase(said))
+                .findFirst()
+                // Their acceptance in their own words (eval case 109 on Haiku, 2026-12-09: a client showing no
+                // buttons, "As proposed in the table above." was taken for role changes and the roles asked again
+                // and again), read as the set's form reads one (decided by the user 2026-12-09).
+                .or(() -> Consent.acceptsAsProposed(said)
+                        ? Optional.of(ACCEPT_ROLES)
+                        : Optional.empty())
+                .orElse(null);
+    }
+
+    // The user's words quoted back to them, at most QUOTED_ANSWER characters.
+    private static String quoted(final String said) {
+        return "\"" + (said.length() > QUOTED_ANSWER
+                ? said.substring(0, QUOTED_ANSWER).strip() + "…"
+                : said) + "\"";
     }
 
     // The roles table of a set the user accepted, for the chat to show, as it is, marked as shown now: the roles

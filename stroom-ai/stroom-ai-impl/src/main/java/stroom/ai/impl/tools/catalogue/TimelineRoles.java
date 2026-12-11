@@ -16,6 +16,8 @@
 
 package stroom.ai.impl.tools.catalogue;
 
+import stroom.util.shared.NullSafe;
+
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -25,6 +27,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /// The timeline roles of a catalogue's event types (decided with the user 2026-11-25): where an event type's
@@ -68,6 +71,11 @@ public final class TimelineRoles {
     public static final Set<String> STARTS = Set.of("Execute", "Startup");
     /// The schema's Process Actions that end a process.
     public static final Set<String> ENDS = Set.of("Terminate", "Shutdown");
+
+    // The words a role is shown to the user in ([#plain]), or a change of one said, beside the roles' names.
+    private static final List<String> ROLE_WORDS = List.of("timeline", "shown", "hidden", "hide", "focus", "active",
+            "idle", "open", "opens", "opening", "close", "closes", "closing", "start", "starts", "starting", "end",
+            "ends", "ending", "period", "session", "ignore", "ignored");
 
     /// The roles the user is asked for, as the form lists them: a period's with its kind.
     public static final List<String> ASKED_ROLES = TimelineRole.NAMES.stream()
@@ -344,6 +352,36 @@ public final class TimelineRoles {
         return plainRoles + ", or " + TimelineRole.PERIOD_START.label() + "/" + TimelineRole.PERIOD_END.label()
                + " with a kind (" + String.join(", ", TimelinePeriod.KINDS) + ", or another), e.g. '"
                + TimelineRole.PERIOD_START.label() + " " + TimelinePeriod.CALL + "'.";
+    }
+
+    /// Whether the user's own words, typed in the roles form, say a change of the roles: they name an event type of
+    /// the set (its TypeId or title), a role, a period kind, or the words a role is shown in. Words saying none of
+    /// those, e.g. `Unknown` (eval case 66 on Haiku, 2026-12-12: the roles form looped on it), are asked again
+    /// once (decided by the user 2026-12-12).
+    ///
+    /// @param said The user's words.
+    /// @param set  The event types whose roles were asked.
+    /// @return True if the words name anything a role change is made of.
+    public static boolean saysARoleChange(final String said, final List<EventType> set) {
+        if (said == null || said.isBlank()) {
+            return false;
+        }
+        final String text = said.toLowerCase(Locale.ROOT);
+        final List<String> named = new ArrayList<>(ROLE_WORDS);
+        named.addAll(TimelineRole.NAMES);
+        TimelinePeriod.KINDS.forEach(kind -> {
+            named.add(kind);
+            named.add(kind.replace('_', ' '));
+        });
+        NullSafe.list(set).forEach(type -> {
+            named.add(type.typeId());
+            named.add(type.title());
+        });
+        return named.stream()
+                .filter(name -> name != null && !name.isBlank())
+                .map(name -> name.strip().toLowerCase(Locale.ROOT))
+                .anyMatch(name -> Pattern.compile("(?<![\\p{L}\\p{N}])" + Pattern.quote(name)
+                                                  + "(?![\\p{L}\\p{N}])").matcher(text).find());
     }
 
     // The start or end of a period in plain words, e.g. `start of a call`, `device plugged in`; a kind not well known
