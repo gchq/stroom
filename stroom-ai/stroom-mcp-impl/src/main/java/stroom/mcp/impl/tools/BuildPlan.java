@@ -609,6 +609,20 @@ public class BuildPlan {
                 .toList();
     }
 
+    /// @param build A build, or null.
+    /// @return The sentinel each field separator is read as in the build, by separator (code points), as its record
+    /// keeps them ([BuildFacts#separatorSentinels]); none when none is recorded, or it can't be read.
+    public Map<Integer, Integer> separatorSentinels(final String build) {
+        if (NullSafe.isBlankString(build)) {
+            return Map.of();
+        }
+        try {
+            return facts.separatorSentinels(build);
+        } catch (final RuntimeException e) {
+            return Map.of();
+        }
+    }
+
     /// @param build A build.
     /// @return The profiled format of the build's newest raw sample stream (its head): `stream_id`, `feed`,
     /// `format`, `namespace`, `root`, `suggested_parser` and `needs_text_converter`; for a build on an existing

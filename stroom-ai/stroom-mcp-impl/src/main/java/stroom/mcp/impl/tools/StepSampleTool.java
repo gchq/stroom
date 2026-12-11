@@ -85,6 +85,9 @@ class StepSampleTool extends AbstractBuiltInTool {
     private Provider<CatalogueNotes> catalogueNotesProvider;
     // The index plans kept with indexing XSLTs; none in tests that make the tool themselves.
     private Provider<IndexPlans> indexPlansProvider;
+    // Reads a pipeline's layout, for the readers its build's sample needs; none in tests that make the tool
+    // themselves.
+    private Provider<PipelineWrites> writesProvider;
 
     @Inject
     StepSampleTool(final PipelineStepping stepping) {
@@ -115,6 +118,16 @@ class StepSampleTool extends AbstractBuiltInTool {
     @Inject
     void setIndexPlans(final Provider<IndexPlans> indexPlans) {
         this.indexPlansProvider = indexPlans;
+    }
+
+    /// Where a pipeline's layout is read (set by injection; none in tests that make the tool themselves): with
+    /// one, a build's pipeline reading the sample's text without the readers its field separators need is refused
+    /// before it is stepped, as create_pipeline and update_pipeline refuse it.
+    ///
+    /// @param writes Reads pipelines' layouts.
+    @Inject
+    void setWrites(final Provider<PipelineWrites> writes) {
+        this.writesProvider = writes;
     }
 
     @Override
@@ -257,6 +270,13 @@ class StepSampleTool extends AbstractBuiltInTool {
         final SteppedPipeline pipeline = stepping.load(pipelineUuid);
         pipeline.refuseMistyped();
         stepping.refuseUnloadedReferences(pipeline);
+        // Stepped without the readers its splitter was built for, every record would read as fused fields (seen in
+        // a SAP onboarding test, 2026-12-11). stroom_check and sample_check apply the readers themselves (decided
+        // 2026-12-02), so only stepping, which runs the pipeline as it is, refuses.
+        if (writesProvider != null) {
+            writesProvider.get().refuseMissingReaders(stepping.buildOf(pipeline.ref()).orElse(null), pipelineUuid,
+                    List.of());
+        }
         final int cap = Math.min(maxRecords == null
                 ? maxSampleRecords
                 : maxRecords, maxSampleRecords);

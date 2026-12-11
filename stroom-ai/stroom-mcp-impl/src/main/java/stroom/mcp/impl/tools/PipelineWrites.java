@@ -26,6 +26,7 @@ import stroom.ai.impl.tools.generation.ModuleChecks;
 import stroom.ai.impl.tools.generation.SourceTypeModule;
 import stroom.ai.impl.tools.processing.MergedPipeline;
 import stroom.ai.impl.tools.processing.MergedPipeline.ElementProperty;
+import stroom.ai.impl.tools.sample.StroomInput;
 import stroom.ai.impl.tools.validation.EventsNamespaces;
 import stroom.ai.impl.tools.validation.XmlTrees;
 import stroom.ai.impl.tools.validation.XsltVersionHistory;
@@ -592,6 +593,52 @@ class PipelineWrites {
         }
     }
 
+    /// The readers a pipeline of the build needs for the control characters that separate its sample's fields: the
+    /// sample's own (profile_sample's `readers`), else, for a pipeline whose parser reads text with a Data Splitter,
+    /// one for each sentinel the build recorded (seen in a SAP onboarding test, 2026-12-11: a build on an existing
+    /// feed has no sample stream of its own, its format the survey's, which gives no readers, so the check was
+    /// skipped).
+    ///
+    /// @param build   The build, or null.
+    /// @param planned The pipeline as it will be.
+    /// @return The readers; none when the build needs none, or it can't be told.
+    List<Map<String, Object>> neededReaders(final String build, final Layout planned) {
+        final List<Map<String, Object>> own = sampleReaders(build);
+        if (!own.isEmpty() || !PipelineStructure.readsText(planned)) {
+            return own;
+        }
+        final List<Map<String, Object>> recorded = new ArrayList<>();
+        plan.separatorSentinels(build).forEach((separator, sentinel) -> recorded.add(
+                new StroomInput.Separator(separator, 0, 0, 0, sentinel, true).reader()));
+        return recorded;
+    }
+
+    /// Refuses stepping or updating a build's pipeline whose parser reads text with a Data Splitter when the
+    /// build's sample needs readers it lacks (or would lack, with the properties given), as create_pipeline refuses
+    /// making it so ([PipelineStructure#refuseMissingReaders]): its splitter was built from the text as the readers
+    /// give it.
+    ///
+    /// @param build        The pipeline's build, or null (nothing to check).
+    /// @param pipelineUuid The pipeline.
+    /// @param given        The properties a call sets, or none.
+    /// @throws ToolRefusal if it lacks them.
+    void refuseMissingReaders(final String build, final String pipelineUuid, final List<PropertyValue> given) {
+        if (NullSafe.isBlankString(build)) {
+            return;
+        }
+        final Layout layout;
+        try {
+            layout = layout(pipelineUuid);
+        } catch (final PipelineUnreadableException e) {
+            // Said by what reads it next.
+            return;
+        }
+        if (!PipelineStructure.readsText(layout)) {
+            return;
+        }
+        PipelineStructure.refuseMissingReaders(neededReaders(build, layout), layout.properties(), given, layout);
+    }
+
     /// @param build The build, or null.
     /// @return Where the build's sample's records sit for a SplitFilter (profile_sample's `split_depth`), if known.
     Optional<Integer> sampleSplitDepth(final String build) {
@@ -910,12 +957,14 @@ class PipelineWrites {
         final List<PropertyValue> properties = new ArrayList<>(added.properties());
         properties.addAll(splitting.properties());
         final Typed typed = typedProperties(planned.elements(), properties);
-        final List<Map<String, Object>> sampleReaders = sampleReaders(build);
+        final List<Map<String, Object>> sampleReaders = neededReaders(build, planned);
         final boolean hadReader = before.elements().values().stream()
                 .anyMatch(PipelineStructure.FIND_REPLACE::equals);
-        if (hadReader) {
-            // A reader the sample's separators need is not removed from under the splitter built for it.
-            PipelineStructure.refuseMissingReaders(sampleReaders, planned);
+        if (hadReader || PipelineStructure.readsText(planned)) {
+            // A reader the sample's separators need is not removed from under the splitter built for it, nor left
+            // out of a pipeline reading the sample's text (seen in a SAP onboarding test, 2026-12-11: checked only
+            // where the pipeline had a FindReplaceFilter already).
+            PipelineStructure.refuseMissingReaders(sampleReaders, before.properties(), typed.properties(), planned);
         }
         final List<String> warnings = PipelineStructure.separatorWarnings(sampleReaders, before.properties(),
                 typed.properties(), planned);

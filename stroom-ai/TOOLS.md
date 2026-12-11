@@ -7249,7 +7249,10 @@ Data; checks View on the pipeline · takes a run slot · Classes: `StepSampleToo
 The correctness check before processing. Steps every record of the sample streams, stream by stream, each stream
 walked in one session, and returns one verdict for the whole sample: error groups triaged with the records they
 affect, and per-record counts. A blocking group means fix and step again. A clean run of saved code is recorded for
-promotion and returns the plan's `next`.
+promotion and returns the plan's `next`. A build's pipeline whose parser reads text, lacking the readers its
+sample's field separators need, is refused before it is stepped, with create_pipeline's message
+(`PipelineWrites.refuseMissingReaders`, 2026-12-11): stepped so, every record reads as fused fields.
+stroom_check and sample_check apply the readers themselves (2026-12-02), so they don't refuse.
 
 * **Arguments**: `pipeline_uuid`, `stream_ids` (required, at least one); `draft_code` (unsaved code for an element,
   a source type group's draft among them, above); `max_records` (at least 1; at most 500, the default); `records_per_stream`
@@ -7863,8 +7866,12 @@ version's catalogue of event types starts from the promoted one (`source_notes` 
   and `split`; a new version carries the readers and SplitFilter its previous version added, unless given);
   `references`; `reuse_existing_docs`; `accept_parser_mismatch`; `standalone` (`kafka` | `events`); `version_of`;
   `keep_references` (only with `version_of`). A build sample whose fields a control character separates (its
-  profile's `readers`, through `BuildPlan.sampleFormat`) is refused without a FindReplaceFilter before the parser,
-  naming the readers to pass, unless the pipeline reads Events; the separator warnings above are given too.
+  profile's `readers`, through `BuildPlan.sampleFormat`) is refused without a FindReplaceFilter before the parser
+  writing each reader's sentinel (another replacement, noise made a space, is not the reader), naming the readers to
+  pass, unless the pipeline reads Events (or `accept_parser_mismatch`, which skips this check too). Where the sample
+  gives no readers (a build on an existing feed, its format the survey's), a pipeline whose parser reads text (a
+  DSParser or CombinedParser) needs one for each sentinel the build recorded (`PipelineWrites.neededReaders`,
+  `BuildRecords.separatorSentinels`; 2026-12-11, a SAP onboarding test); the separator warnings above are given too.
 * **Returns**: `type`, `uuid`, `name`, `template`, `group` and `source_types` (a source type group's pipeline: the
   group, and the registry rows now naming it; `name_note` where it was named for the group, not as passed),
   `version_of`, `set_in_<previous>_not_here`, `sets`,
@@ -8021,8 +8028,12 @@ either, over `/mcp` or on the chat's approval card.
   the pipeline lacks (a reader: use `readers`; a SplitFilter: `split`).
 * **Warnings** (`warnings`, and in the form): for a build sample whose fields a control character separates, a
   CombinedParser's `fixInvalidChars` true (it takes the separator out), a FindReplaceFilter replacement of white
-  space, or an InvalidXMLCharFilterReader (`PipelineStructure.separatorWarnings`). Removing the separator's reader
-  is refused (`refuseMissingReaders`).
+  space, or an InvalidXMLCharFilterReader (`PipelineStructure.separatorWarnings`). Every update of a build pipeline
+  whose parser reads text (or that had a FindReplaceFilter) is refused while it lacks a FindReplaceFilter before the
+  parser writing each sentinel the build's sample needs, as create_pipeline refuses (`refuseMissingReaders`):
+  removing the reader, replacing its sentinel, or setting properties on a pipeline made without it, put right with
+  `readers` in the same call (2026-12-11, a SAP onboarding test: checked only where the pipeline already had a
+  FindReplaceFilter).
 * **Returns**: `uuid`, `name`, `type`, `set` (each `element.name` set), `reference_data` (all the pipeline's
   references now, when references were given), and `note` when `addRootObject` was also set for a JSON array.
 * **Refuses**: no `pipeline_uuid`; neither argument; a pipeline that isn't the tools' own, or not in a build folder

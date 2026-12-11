@@ -61,6 +61,24 @@ class TestStepSampleTool {
     private final SteppingWorld world = new SteppingWorld();
 
     @Test
+    void aBuildPipelineLackingItsSamplesReadersIsRefusedBeforeItIsStepped() {
+        // Seen in a SAP onboarding test (2026-12-11): stepped without the reader its splitter was built for, every
+        // record read as fused fields.
+        Mockito.when(world.plan.buildOf(any())).thenReturn(Optional.of("acme"));
+        final PipelineWrites writes = Mockito.mock(PipelineWrites.class);
+        Mockito.doThrow(new ToolRefusal("The build's sample separates its fields with a control character"))
+                .when(writes).refuseMissingReaders("acme", "p-1", List.of());
+        final StepSampleTool tool = tool(50, 100);
+        tool.setWrites(() -> writes);
+
+        final ToolResult refused = tool.execute(BuildToolCalls.call(StepSampleTool.NAME,
+                "{\"pipeline_uuid\": \"p-1\", \"stream_ids\": [7]}"), world.context());
+
+        assertThat(refused.isError()).isTrue();
+        assertThat(refused.text()).startsWith("The build's sample separates its fields with a control character");
+    }
+
+    @Test
     void aStreamCutByTheCallsTimeIsSaidToCarryOnInItsKeptSession() {
         // Seen 2026-12-03: "Call again: each call has its own time, so there is nothing for the user to do", when
         // a call made again captured the stream from its start. The stream's stepping session is now kept for the

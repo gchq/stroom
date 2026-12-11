@@ -799,6 +799,41 @@ class TestCreatePipelineTool {
     }
 
     @Test
+    void aBuildWithNoSampleReadersOfItsOwnNeedsThoseOfTheSentinelsItRecorded() {
+        // Seen in a SAP onboarding test (2026-12-11): a build on an existing feed has no sample stream of its own,
+        // its format the survey's, which gives no readers, and the pipeline was made without them.
+        textTemplate();
+        pipelines.feeds.facts.separatorSentinels = Map.of(0x00, 0x2400);
+        pipelines.textConverter("tc", "ERP-Splitter");
+
+        final ToolResult refused = call("{\"build\": \"acme-v1\", \"name\": \"P\", \"template_uuid\": \""
+                                        + TEMPLATE + "\"}", BuildToolCalls.context());
+
+        assertThat(refused.isError()).isTrue();
+        assertThat(refused.text()).startsWith("The build's sample separates its fields with a control character")
+                .contains("(␀ (U+2400))", "readers=[{\"type\": \"FindReplaceFilter\"");
+        assertThat(pipelines.world.created).isEmpty();
+    }
+
+    @Test
+    void aReaderWritingAnotherReplacementIsNotTheSamplesReader() {
+        // Seen in a SAP onboarding test (2026-12-11): a FindReplaceFilter making noise a space passed as the reader.
+        textTemplate();
+        nulSeparatedSample();
+        pipelines.textConverter("tc", "ERP-Splitter");
+
+        final ToolResult refused = call("{\"build\": \"acme-v1\", \"name\": \"P\", \"template_uuid\": \""
+                                        + TEMPLATE + "\", \"readers\": [{\"type\": \"FindReplaceFilter\", \"find\": "
+                                        + "\"\\\\u0000\", \"replacement\": \"#\", \"why\": \"noise\"}]}",
+                BuildToolCalls.answering(Map.of()));
+
+        assertThat(refused.isError()).isTrue();
+        assertThat(refused.text()).startsWith("The build's sample separates its fields with a control character")
+                .contains("which findReplaceFilter doesn't write");
+        assertThat(pipelines.world.created).isEmpty();
+    }
+
+    @Test
     void fixInvalidCharsOnASeparatedSampleIsWarnedOf() {
         // The bug report's sibling pipeline set the CombinedParser's fixInvalidChars: it takes the NULs out too.
         pipelines.template(TEMPLATE, "Event Data (Combined)", PipelineLayers.layer(TEMPLATE).chain("Source",

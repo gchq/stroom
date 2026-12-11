@@ -87,6 +87,8 @@ final class PipelineStructure {
     private static final String PROPERTIES = "properties";
     private static final Pattern WHOLE = Pattern.compile("\\d+");
     // A Java escape a FindReplaceFilter decodes (escapeReplacement true, its default), e.g. \\u2400.
+    // The parsers that read text with a Data Splitter.
+    private static final Set<String> TEXT_PARSERS = Set.of("DSParser", "CombinedParser");
     private static final Pattern JAVA_ESCAPE = Pattern.compile("\\\\u([0-9a-fA-F]{4})");
 
     private PipelineStructure() {
@@ -336,27 +338,83 @@ final class PipelineStructure {
 
     /// Refuses a pipeline for a sample whose fields a control character separates when no FindReplaceFilter before
     /// its parser writes their sentinel: the splitter was built from the text as that reader gives it, and Stroom's
-    /// parser would run the fields together.
+    /// parser would run the fields together. A FindReplaceFilter writing anything else (noise made a space, say) is
+    /// not the reader (seen in a SAP onboarding test, 2026-12-11: any FindReplaceFilter passed the check).
     ///
     /// @param sampleReaders The readers the build's sample needs ([stroom.ai.impl.tools.sample.StroomInput#readers]).
+    /// @param inherited     The properties the pipeline has before the call.
+    /// @param given         The properties the call sets (the readers' among them).
     /// @param planned       The pipeline as it will be.
     /// @throws ToolRefusal if it lacks them.
-    static void refuseMissingReaders(final List<Map<String, Object>> sampleReaders, final Layout planned) {
+    static void refuseMissingReaders(final List<Map<String, Object>> sampleReaders,
+                                     final Map<ElementProperty, Object> inherited,
+                                     final List<PropertyValue> given,
+                                     final Layout planned) {
         if (sampleReaders.isEmpty()) {
             return;
         }
         final Map<String, String> types = planned.elements();
         final List<String> chain = planned.chain();
         final int parserAt = chain.indexOf(parser(types, chain));
-        final boolean hasReader = chain.subList(0, parserAt).stream()
-                .anyMatch(id -> FIND_REPLACE.equals(types.get(id)));
-        if (!hasReader) {
-            throw new ToolRefusal("The build's sample separates its fields with a control character that Stroom's "
-                                  + "parser takes out, so the fields would run together: the splitter was built from "
-                                  + "the text as a FindReplaceFilter before the parser gives it, writing a sentinel "
-                                  + "no value holds. Call again with readers=" + ToolJson.dumps(sampleReaders)
-                                  + " (as profile_sample gives them).");
+        final Map<String, String> replacements = new LinkedHashMap<>();
+        inherited.forEach((key, value) -> {
+            if ("replacement".equals(key.name())) {
+                replacements.put(key.element(), decoded(value));
+            }
+        });
+        given.forEach(property -> {
+            if ("replacement".equals(property.name())) {
+                replacements.put(property.element(), decoded(property.value()));
+            }
+        });
+        final List<String> readers = chain.subList(0, Math.max(0, parserAt)).stream()
+                .filter(id -> FIND_REPLACE.equals(types.get(id)))
+                .toList();
+        final Set<String> written = new HashSet<>();
+        readers.forEach(id -> written.add(replacements.getOrDefault(id, "")));
+        final List<String> missing = sampleReaders.stream()
+                .map(reader -> decoded(reader.get("replacement")))
+                .filter(sentinel -> !sentinel.isEmpty() && !written.contains(sentinel))
+                .map(sentinel -> sentinel + String.format(" (U+%04X)", sentinel.codePointAt(0)))
+                .toList();
+        if (missing.isEmpty()) {
+            return;
         }
+        throw new ToolRefusal("The build's sample separates its fields with a control character that Stroom's "
+                              + "parser takes out, so the fields would run together: the splitter was built from "
+                              + "the text as a FindReplaceFilter before the parser gives it, writing a sentinel no "
+                              + "value holds (" + String.join(", ", missing) + ")" + (readers.isEmpty()
+                ? ""
+                : ", which " + String.join(", ", readers) + " doesn't write") + ". Call again with readers="
+                              + ToolJson.dumps(sampleReaders) + " (as profile_sample gives them).");
+    }
+
+    /// @param planned A pipeline.
+    /// @return Whether its parser reads text with a Data Splitter (a DSParser or a CombinedParser), as a sample
+    /// whose fields a control character separates is read.
+    static boolean readsText(final Layout planned) {
+        return planned.chain().stream()
+                .map(id -> planned.elements().get(id))
+                .filter(PipelineWrites.PARSERS::contains)
+                .findFirst()
+                .filter(TEXT_PARSERS::contains)
+                .isPresent();
+    }
+
+    // A FindReplaceFilter's replacement as it writes it: its Java escapes (backslash, u, four hex digits) decoded, as
+    // the filter decodes them.
+    private static String decoded(final Object value) {
+        if (value == null) {
+            return "";
+        }
+        final Matcher escape = JAVA_ESCAPE.matcher(String.valueOf(value));
+        final StringBuilder out = new StringBuilder();
+        while (escape.find()) {
+            escape.appendReplacement(out, Matcher.quoteReplacement(new String(Character.toChars(
+                    Integer.parseInt(escape.group(1), 16)))));
+        }
+        escape.appendTail(out);
+        return out.toString();
     }
 
     /// What would take a field separator out after all, for a sample whose fields a control character separates:

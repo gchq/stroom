@@ -17,6 +17,7 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.ToolRefusal;
+import stroom.ai.impl.tools.processing.MergedPipeline.ElementProperty;
 import stroom.ai.impl.tools.sample.StroomInput;
 import stroom.mcp.impl.tools.PipelineStructure.Change;
 import stroom.mcp.impl.tools.PipelineStructure.Delta;
@@ -264,6 +265,34 @@ class TestPipelineStructure {
                 List.of("RecordOutputFilter"), Map.of(), "pipeline 'P'"))
                 .hasMessageStartingWith("This needs a RecordOutputFilter element (recordOutputFilter), which "
                                         + "create_pipeline and update_pipeline can't build");
+    }
+
+    @Test
+    void onlyAFindReplaceFilterWritingTheSentinelBeforeTheParserIsTheSamplesReader() {
+        // Seen in a SAP onboarding test (2026-12-11): any FindReplaceFilter passed the check, whatever it wrote.
+        final List<Map<String, Object>> needed = StroomInput.readers(List.of(NUL_LINE + "\n" + NUL_LINE));
+        final String sentinel = String.valueOf(needed.getFirst().get("replacement"));
+        assertThat(sentinel).isEqualTo("\\u2400");
+        final Layout withReader = Layout.of(List.of(PipelineLayers.layer("t").chain("Source", "Source",
+                "findReplaceFilter", "FindReplaceFilter", "dsParser", "DSParser", "translationFilter",
+                "XSLTFilter").build()));
+
+        assertThatThrownBy(() -> PipelineStructure.refuseMissingReaders(needed, Map.of(), List.of(
+                PropertyValue.plain("findReplaceFilter", "replacement", " ")), withReader))
+                .hasMessageStartingWith("The build's sample separates its fields with a control character")
+                .hasMessageContaining("writing a sentinel no value holds (␀ (U+2400)), which findReplaceFilter "
+                                      + "doesn't write");
+        assertThatThrownBy(() -> PipelineStructure.refuseMissingReaders(needed, Map.of(), List.of(), textTemplate()))
+                .hasMessageContaining("(␀ (U+2400)). Call again with readers=");
+        // The sentinel, as an escape or as written, inherited or given.
+        PipelineStructure.refuseMissingReaders(needed, Map.of(), List.of(PropertyValue.plain("findReplaceFilter",
+                "replacement", sentinel)), withReader);
+        PipelineStructure.refuseMissingReaders(needed, Map.of(new ElementProperty("findReplaceFilter",
+                "replacement"), "␀"), List.of(), withReader);
+        // A Data Splitter's parser reads text; a JSON parser doesn't.
+        assertThat(PipelineStructure.readsText(withReader)).isTrue();
+        assertThat(PipelineStructure.readsText(Layout.of(List.of(PipelineLayers.layer("j").chain("Source",
+                "Source", "jsonParser", "JSONParser").build())))).isFalse();
     }
 
     @Test

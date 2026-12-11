@@ -186,6 +186,30 @@ class TestUpdatePipelineTool {
     }
 
     @Test
+    void anUpdateOfAPipelineLackingItsSamplesReadersIsRefused() {
+        // Seen in a SAP onboarding test (2026-12-11): update_pipeline checked the readers only where the pipeline
+        // had a FindReplaceFilter already.
+        pipelines.feeds.facts.separatorSentinels = Map.of(0x00, 0x2400);
+        pipelines.buildPipeline("p", "ERP-Events", null, PipelineLayers.layer("p").chain("Source", "Source",
+                "dsParser", "DSParser", "translationFilter", "XSLTFilter"));
+        pipelines.xslt(XSLT_UUID, "ERP-Events", null);
+
+        final ToolResult refused = call("{\"pipeline_uuid\": \"p\", \"set_properties\": \"translationFilter.xslt="
+                                        + XSLT_UUID + "\"}");
+
+        assertThat(refused.isError()).isTrue();
+        assertThat(refused.text()).startsWith("The build's sample separates its fields with a control character");
+        assertThat(PipelineDocs.addedProperties(pipelines.pipelineDoc("p"))).isEmpty();
+        // Given with the readers, the pipeline is put right.
+        final ToolResult added = call("{\"pipeline_uuid\": \"p\", \"readers\": [{\"type\": \"FindReplaceFilter\", "
+                                      + "\"find\": \"\\\\u0000\", \"replacement\": \"\\\\u2400\", \"why\": \"NUL "
+                                      + "separates the fields\"}]}", BuildToolCalls.answering(Map.of("value", true)));
+        assertThat(added.isError()).as(added.text()).isFalse();
+        assertThat(call("{\"pipeline_uuid\": \"p\", \"set_properties\": \"translationFilter.xslt=" + XSLT_UUID
+                        + "\"}").isError()).isFalse();
+    }
+
+    @Test
     void theSplitFilterIsSetAndAnElementsPropertiesMayBeGivenTogether() {
         pipelines.buildPipeline("p", "Acme-Events", null, PipelineLayers.layer("p").chain("Source", "Source",
                 "jsonParser", "JSONParser", "splitFilter", "SplitFilter", "translationFilter", "XSLTFilter"));

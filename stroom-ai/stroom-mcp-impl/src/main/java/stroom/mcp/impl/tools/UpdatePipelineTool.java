@@ -156,6 +156,13 @@ class UpdatePipelineTool extends AbstractBuiltInTool {
         if (properties.isEmpty() && references.isEmpty() && !structure) {
             throw new ToolRefusal("Give set_properties, references, or both (or readers, remove_readers, split)");
         }
+        if (!structure) {
+            // Every update of a pipeline reading the build's sample text: one lacking the readers its separators
+            // need (seen in a SAP onboarding test, 2026-12-11: checked only on a change of its readers) is put
+            // right first, readers= in this call (changeStructure checks those).
+            writes.refuseMissingReaders(plan.buildOf(new DocRef(PipelineDoc.TYPE, pipelineUuid, null)).orElse(null),
+                    pipelineUuid, properties);
+        }
         final Map<String, Object> result = new LinkedHashMap<>();
         result.put("uuid", pipelineUuid);
         final List<String> set = new ArrayList<>();
