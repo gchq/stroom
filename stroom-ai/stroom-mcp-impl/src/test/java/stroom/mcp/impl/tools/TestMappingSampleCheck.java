@@ -120,9 +120,10 @@ class TestMappingSampleCheck {
     }
 
     @Test
-    void aRuleWhoseConditionsCanNeverHoldTogetherIsAProblem() {
+    void aRuleWhoseConditionsCanNeverHoldTogetherIsWarnedOfNotRefused() {
         // Seen in a SAP onboarding test (2026-12-11): a rule's two conditions on one field with different values,
-        // meant as either, took no record. Told from the mapping, whatever the sample holds.
+        // meant as either, took no record. Told from the mapping, whatever the sample holds; a warning, as a field
+        // holding several values (a repeated element, an array, a duplicated key) can meet both.
         final String sample = "{\"time\": \"2026-10-01T00:00:00.000Z\", \"action\": \"login\"}\n";
         final Map<String, Object> json = JsonUtil.readValue("""
                 {"input": "json", "json_layout": "lines",
@@ -136,11 +137,14 @@ class TestMappingSampleCheck {
                                         {"path": "EventDetail/Unknown/Data", "data_name": "action",
                                          "field": "action"}]}]}""", Map.class);
 
-        assertThat(strings(MappingSampleCheck.check(TranslationMapping.fromJson(json), List.of(sample), null,
-                TranslationWorld.SCHEMA, false, Clock.systemUTC()).get("problems")))
-                .contains("[either] never matches: action can't both be 'login' and be 'logon'. A rule's conditions "
-                          + "(when) must all hold: for records with either, give each its own rule, or one condition "
-                          + "(one_of for several values).");
+        final Map<String, Object> checked = MappingSampleCheck.check(TranslationMapping.fromJson(json),
+                List.of(sample), null, TranslationWorld.SCHEMA, false, Clock.systemUTC());
+
+        assertThat(strings(checked.get("problems"))).noneMatch(problem -> problem.contains("can never match"));
+        assertThat(strings(checked.get("warnings")))
+                .contains("rule 'either' can never match while action holds one value: it can't both be 'login' and "
+                          + "be 'logon'. A rule's conditions (when) must all hold: for records with either, give "
+                          + "each its own rule, or one condition (one_of for several values).");
     }
 
     @Test

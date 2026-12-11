@@ -63,6 +63,8 @@ public record Condition(String field,
     public static final List<String> KEYS = List.of("field", "xpath", "equals", "one_of", "matches", "present",
             "in_dictionary", "starts_with", "contains", "not", "scope");
 
+    // How [#neverTogether] joins the input to its two tests.
+    private static final String CANT_BOTH = " can't both ";
     private static final List<String> TESTS = List.of("equals", "one_of", "matches", "in_dictionary", "starts_with",
             "contains");
 
@@ -131,8 +133,9 @@ public record Condition(String field,
         return condition;
     }
 
-    /// Two of the conditions on the same input that can never hold together, as all of one rule's `when` (or one
-    /// catalogue way's) must: two different equals, two starts_with neither of which starts with the other, an
+    /// Two of the conditions on the same input that can never hold together while it holds one value, as all of one
+    /// rule's `when` (or one catalogue way's) must (a field holding several values can meet two equals at once, so
+    /// callers warn, never refuse): two different equals, two starts_with neither of which starts with the other, an
     /// equals (or one_of) whose values another test on the input rules out, a test with a value beside `present:
     /// false`. Only these plain pairs are told; a matches or in_dictionary test is never judged. Seen in a SAP
     /// onboarding test (2026-12-11): a rule's two conditions on one field with different values, meant as either,
@@ -146,11 +149,22 @@ public record Condition(String field,
                 final Condition one = when.get(first);
                 final Condition other = when.get(second);
                 if (one.sameInput(other) && (one.excludes(other) || other.excludes(one))) {
-                    return Optional.of(one.input() + " can't both " + one.test() + " and " + other.test());
+                    return Optional.of(one.input() + CANT_BOTH + one.test() + " and " + other.test());
                 }
             }
         }
         return Optional.empty();
+    }
+
+    /// @param neverTogether What [#neverTogether] says, e.g. `col1 can't both be 'A' and be 'B'`.
+    /// @return It as said of a rule or way that can never match, e.g. `while col1 holds one value: it can't both be
+    /// 'A' and be 'B'`: a field holding several values (a repeated element, an array, a duplicated key) can meet
+    /// both.
+    public static String whileOneValue(final String neverTogether) {
+        final int at = neverTogether.indexOf(CANT_BOTH);
+        return at < 0
+                ? "while each field holds one value: " + neverTogether
+                : "while " + neverTogether.substring(0, at) + " holds one value: it" + neverTogether.substring(at);
     }
 
     // Whether the other condition tests the same input as this one: the same field (or xpath), in the same scope.

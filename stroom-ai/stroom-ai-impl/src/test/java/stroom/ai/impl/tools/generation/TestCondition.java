@@ -63,6 +63,9 @@ class TestCondition {
         assertThat(Condition.neverTogether(List.of(condition("col1", "present", false), equalsTo("col1", "A"))))
                 .contains("col1 can't both be empty and be 'A'");
 
+        assertThat(Condition.whileOneValue("col1 can't both be 'A' and be 'B'"))
+                .isEqualTo("while col1 holds one value: it can't both be 'A' and be 'B'");
+
         // What can hold together, or isn't judged, is not told.
         assertThat(Condition.neverTogether(List.of(equalsTo("col1", "A"), equalsTo("col2", "B")))).isEmpty();
         assertThat(Condition.neverTogether(List.of(condition("col1", "starts_with", "AB"),

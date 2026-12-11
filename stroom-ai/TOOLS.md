@@ -6157,14 +6157,16 @@ again) is checked once, kept with the reading:
 * `not_checked`: conditions the check can't evaluate here (an `xpath`, a dictionary, a record-scope test, a field an
   extraction gives), and placements whose values it doesn't read (an `xpath`'s, a `lookup`'s; 2026-11-22): said, not
   refused, never skipped silently.
+* A way whose conditions can never hold together while each field holds one value (`Condition.neverTogether`: on
+  one input, two different `equals`, two `starts_with` neither starting with the other, an `equals` or `one_of`
+  another test rules out, a value beside `present: false`; a way's conditions are ANDed) is said in `worth_a_look`,
+  never refused, as "this way can never match while <field> holds one value: it can't both ... and ..." (2026-12-11:
+  a field holding several values, a repeated element, an array or a duplicated key, can meet two `equals` at once).
 * `problems`: the catalogue's own (`CatalogueValidation`): a TypeId not Verb-Object
   (`^[A-Z][A-Za-z0-9]*-[A-Z][A-Za-z0-9]*(?:-[A-Z][A-Za-z0-9]*)*$`, at most 100 characters; a drop rule's not a short
   label) or given twice; a title
   given twice, ignoring case; a way with no conditions, but for a sole event type of its source type or line format,
-  never a drop rule (2026-12-03: a lone drop rule with no conditions drops every record); a way whose conditions
-  can never hold together (`Condition.neverTogether`: on one input, two different `equals`, two `starts_with` neither
-  starting with the other, an `equals` or `one_of` another test rules out, a value beside `present: false`; a
-  way's conditions are ANDed, 2026-12-11), as "this way never matches: <field> can't both ... and ..."; a
+  never a drop rule (2026-12-03: a lone drop rule with no conditions drops every record); a
   condition on the build's source type field, in any spelling (naming the field the survey recorded, and
   `survey_feed source_type_field=` to change it), but in a group of several source types, where it is allowed and
   said in `worth_a_look` (2026-12-04), as needed (its way's other conditions alone recognising more of the group's
@@ -8802,7 +8804,9 @@ through the model. A call runs in this order:
    sample's records are named in a warning with, for each, how many sample records each of its conditions holds for
    alone (`not told here` for one the check can't run, an xpath), how many all of them hold for together, and the
    rules before it that took those, so a condition testing a value no record has shows (2026-12-11, a SAP
-   onboarding test: the warning only said to step a record or give a bigger sample).
+   onboarding test: the warning only said to step a record or give a bigger sample). A rule whose conditions can never hold together
+   while each field holds one value is warned of from the mapping alone (`rule 'X' can never match while <field>
+   holds one value: it can't both ... and ...`), never refused, as a field holding several values can meet both.
 5. **The user's choices** (only when saving): a user's Id whose values carry a domain (`DomainSplits`: split into
    Id and Domain, or keep whole; one question for all fields not answered before), and values that stand for none
    (`PlaceholderChoices`: leave each out, as `nil_values`, or keep as written; one form, at most 20 questions, 19

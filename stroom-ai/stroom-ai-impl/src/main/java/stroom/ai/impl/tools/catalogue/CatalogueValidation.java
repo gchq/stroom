@@ -124,11 +124,6 @@ public final class CatalogueValidation {
                         : "this way of recognising it has no conditions: only a sole event type is recognised by "
                           + "every record"));
             }
-            // Seen in a SAP onboarding test (2026-12-11): two conditions on one field with different values,
-            // meant as either, recognised no record.
-            Condition.neverTogether(way.when()).ifPresent(why -> problems.add(new Problem(id, n, "this way never "
-                    + "matches: " + why + ". A way's conditions must all hold: for records with either, give each "
-                    + "its own way, or one condition (one_of for several values)")));
             final List<Condition> regexes = new ArrayList<>();
             for (final Condition condition : way.when()) {
                 if (onSourceTypeField(catalogue.scope().sourceTypeField(), condition.field())
@@ -144,6 +139,27 @@ public final class CatalogueValidation {
             }
             names(id, n, way, regexes, names, problems);
         }
+    }
+
+    /// The ways whose conditions can never hold together while each field holds one value
+    /// ([Condition#neverTogether]): said, never refused, as a field holding several values (a repeated element, an
+    /// array, a duplicated key) can meet two equals at once. Seen in a SAP onboarding test (2026-12-11): two
+    /// conditions on one field with different values, meant as either, recognised no record.
+    ///
+    /// @param catalogue The catalogue.
+    /// @return A note for each such way, worth the user's look.
+    public static List<Problem> neverTogether(final Catalogue catalogue) {
+        final List<Problem> out = new ArrayList<>();
+        for (final EventType type : catalogue.eventTypes()) {
+            for (int n = 0; n < type.recognisedBy().size(); n++) {
+                final int at = n;
+                Condition.neverTogether(type.recognisedBy().get(n).when()).ifPresent(why -> out.add(new Problem(
+                        type.typeId(), at, "this way can never match " + Condition.whileOneValue(why)
+                                           + ". A way's conditions must all hold: for records with either, give "
+                                           + "each its own way, or one condition (one_of for several values)")));
+            }
+        }
+        return out;
     }
 
     // Whether the scope is a group of several source types, in which a condition may test the source type field.

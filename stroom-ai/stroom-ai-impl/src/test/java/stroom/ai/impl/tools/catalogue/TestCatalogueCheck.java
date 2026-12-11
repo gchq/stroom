@@ -115,6 +115,30 @@ class TestCatalogueCheck {
         assertThat(check.problems()).isEmpty();
     }
 
+    // Seen in a SAP onboarding test (2026-12-11): a way's two conditions on one field with different values, meant
+    // as either, recognised no record. Said, never refused: a field holding several values (a repeated element, an
+    // array, a duplicated key) can meet both.
+    @Test
+    void aWayWhoseConditionsCanNeverHoldTogetherIsWorthALookNotAProblem() {
+        final SplitterSpec converter = SplitterSpec.ofConverter(SplitterXml.converter(SplitterSpec
+                .builder("delimited").delimiter("|").positional(true).build()));
+        final TranslationMapping reading = CatalogueSample.reading("data_splitter", null, null, null, null,
+                List.of("user", "action"), null, null);
+        final Catalogue catalogue = catalogue(
+                type("Authenticate-Logon", "Logon", EventType.AGENT_KNOWLEDGE, way(equalsTo("action", "login"),
+                        equalsTo("action", "logon"))),
+                type("Authenticate-Logoff", "Logoff", EventType.AGENT_KNOWLEDGE, way(equalsTo("action", "logout"))));
+
+        final CatalogueCheckResult check = CatalogueCheck.check(catalogue, CatalogueSample.read(reading,
+                "alice|login\nbob|logout\n", converter, 0, null), null);
+
+        assertThat(check.problems()).isEmpty();
+        assertThat(check.worthALookOf("Authenticate-Logon")).singleElement().asString()
+                .isEqualTo("this way can never match while action holds one value: it can't both be 'login' and be "
+                           + "'logon'. A way's conditions must all hold: for records with either, give each its own "
+                           + "way, or one condition (one_of for several values)");
+    }
+
     // Seen in testing: the catch-all said every uncatalogued record would become Unknown, whatever drops the build's
     // mapping held.
     @Test
