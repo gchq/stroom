@@ -28,25 +28,25 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 class TestFullTranslationTaskAndStepping extends TranslationTest {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(TestFullTranslationTaskAndStepping.class);
 
-    // A ThreadLocal where every sibling uses a static AtomicBoolean: this is the only setup flag shared
-    // across two classes (TestSkeletonSweptStepping extends this one). It relies on the harness running
-    // each class on its own worker thread; if both ever shared a thread the subclass would skip setup and
-    // fail loudly on missing data (StroomIntegrationTest also throws on an uncleaned test change).
-    private static final ThreadLocal<Boolean> DONE_SETUP = ThreadLocal.withInitial(() -> false);
+    // The classes whose setup has been done in this JVM. Keyed by class because TestSkeletonSweptStepping
+    // extends this one: each class gets its own database (StroomIntegrationTest clears it after the class),
+    // so each must set up for itself, even when both run one after the other in the same test fork.
+    private static final Set<Class<?>> SET_UP_CLASSES = ConcurrentHashMap.newKeySet();
 
     @BeforeEach
     void setup() {
-        if (!DONE_SETUP.get()) {
+        if (SET_UP_CLASSES.add(getClass())) {
             // Import all the schemas/pipes/xslts/etc.
             importConfig();
             // Some of the tests rely on ref data lookups so ensure all ref data is loaded first
             loadAllRefData();
-            DONE_SETUP.set(true);
         }
     }
 
