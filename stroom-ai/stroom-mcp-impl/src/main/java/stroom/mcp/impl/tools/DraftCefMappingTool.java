@@ -188,12 +188,6 @@ class DraftCefMappingTool extends AbstractBuiltInTool {
     }
 
     @Override
-    public boolean asksConsent() {
-        // Its calls may ask the user's consent (Consent), so its definition offers shown_id.
-        return true;
-    }
-
-    @Override
     public ToolDefinition definition() {
         return ToolDefinition.builder()
                 .name(NAME)

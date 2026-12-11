@@ -46,7 +46,7 @@ final class McpToolSchemas {
     /// @param tool One of Stroom's tools.
     /// @return It, as an MCP tool.
     static Tool toMcpTool(final StroomTool tool) {
-        final ToolDefinition general = tool.offeredDefinition().general();
+        final ToolDefinition general = tool.definition().general();
         final boolean readOnly = tool.isReadOnly();
         return Tool.builder()
                 .name(general.name())

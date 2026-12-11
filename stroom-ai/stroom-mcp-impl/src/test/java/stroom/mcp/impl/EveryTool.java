@@ -63,11 +63,6 @@ final class EveryTool {
         return tools;
     }
 
-    /// @return The classes of every tool bound by the two modules.
-    static List<Class<?>> toolClasses() {
-        return toolClasses(new BuiltInToolsModule(), new BuildToolsModule());
-    }
-
     // The tool classes the modules add to the StroomTool multibinder.
     private static List<Class<?>> toolClasses(final Module... modules) {
         final List<Class<?>> classes = new ArrayList<>();

@@ -101,12 +101,6 @@ class StepRecordsTool extends AbstractBuiltInTool {
     }
 
     @Override
-    public boolean asksConsent() {
-        // Its calls may ask the user's consent (Consent), so its definition offers shown_id.
-        return true;
-    }
-
-    @Override
     public ToolDefinition definition() {
         final ObjectSchema location = ObjectSchema.builder()
                 .addProperty("stream", new IntegerSchema(ToolDescription.of("The stream.")))

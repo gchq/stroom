@@ -90,7 +90,7 @@ public class BuiltInTools {
         final Map<String, StroomTool> byName = new HashMap<>();
         final Map<String, AiToolCategory> categoriesByName = new HashMap<>();
         for (final StroomTool tool : tools) {
-            final ToolSpecification specification = LangChain4jTools.specification(tool.offeredDefinition());
+            final ToolSpecification specification = LangChain4jTools.specification(tool.definition());
             if (tool.isReadOnly()) {
                 readOnly.add(specification.name());
             }

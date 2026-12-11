@@ -11065,11 +11065,8 @@ onboarding test: create_processor_filter's form said "the rest is in the chat" o
 approval and confirmation goes through `require`). A confirmation that still can't be shown
 (or that the client couldn't show) is refused, saying why its form wasn't shown: a confirmation is given only in a
 form, never said in the chat, so the agent can't approve for the user (decided by the user, 2026-11-18). `shown_id` is
-taken by every tool (`UserQuestions.RESERVED_ARGS`, kept by the call guard), and declared ("Only as a refusal
-says: the id of the details shown in the chat.") in the offered schema of every tool whose calls can ask consent
-(`StroomTool.asksConsent`, added by `offeredDefinition` for the chat and `/mcp`; 2026-12-12, the Haiku eval: a
-refusal asked for `shown_id`, no schema listed it, and the model called create_processor_filter seven times without
-it). `TestShownIdArgument` checks every tool that can reach `Consent` declares it. `Consent.reviewId(shown)` and `wasReviewed`
+taken by every tool
+though none declares them (`UserQuestions.RESERVED_ARGS`, kept by the call guard). `Consent.reviewId(shown)` and `wasReviewed`
 bind a `needs_review` reply to what it showed (promotion layouts, index templates, records kept as Unknown). Every
 ask and answer is audited.
 
