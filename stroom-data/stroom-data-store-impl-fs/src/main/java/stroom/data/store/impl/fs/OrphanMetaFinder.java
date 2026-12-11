@@ -80,9 +80,10 @@ class OrphanMetaFinder {
                 maxId,
                 batchSize);
 
+        // Process vol types in consistent order
         final List<OrphanMetaTracker> trackers = dataVolumeService.getOrphanedMetaTrackerValues()
                 .stream()
-                .sorted(Comparator.comparingLong(OrphanMetaTracker::minId).reversed())
+                .sorted(Comparator.comparingInt(tracker -> tracker.volumeType().getId()))
                 .toList();
 
         // Scan each volume type in turn.
