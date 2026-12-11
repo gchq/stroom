@@ -1468,6 +1468,12 @@ class TestCreateProcessorFilterTool {
             final int asked = user.forms().size();
             final ToolResult called = call(given, user.context());
             gates.addAll(user.forms().subList(asked, user.forms().size()));
+            final String shownId = BuildToolCalls.shownId(called);
+            if (shownId != null) {
+                // The approval's details shown in the chat first.
+                given.put(UserQuestions.SHOWN_ARG, shownId);
+                continue;
+            }
             assertThat(called.isError()).as(called.text()).isFalse();
             final Map<String, Object> result = ProcessingWorld.json(called);
             final String status = String.valueOf(result.get("status"));

@@ -968,7 +968,7 @@ class TestCreatePipelineTool {
     }
 
     private ToolResult call(final String arguments, final ToolCallContext context) {
-        return tool.execute(BuildToolCalls.call(CreatePipelineTool.NAME, arguments), context);
+        return BuildToolCalls.callShowingDetails(tool, arguments, context);
     }
 
     @Test

@@ -162,6 +162,10 @@ public class Consent {
             audit(context.session(), request.kind().word(), request, "refused: no form can be shown", false);
             throw new ToolRefusal(FormsRequired.cannotAsk(context.session(), call.name(), request.summary()));
         }
+        if (fit(request.summary(), request.details(), request.documents()).cut()) {
+            detailsShown(call, context, request, state);
+            return;
+        }
         final String message = formMessage(request.summary(), request.details(), request.documents());
         final Map<String, Object> schema = schema(request);
         final String problem = ElicitationSchema.check(message, schema);
@@ -172,6 +176,80 @@ public class Consent {
         } else {
             refuseUnshown(context, request, problem);
         }
+    }
+
+    // The details are more than the form holds: none is dropped from what the user agrees to (decided by the user,
+    // 2026-12-11; seen in a colleague's onboarding test, an approval's form ended "- … (the rest is in the chat)"
+    // where the rest had never been shown, and the user approved what they couldn't see). The agent shows every
+    // detail, whole, in the chat first, and the call after, passing back what was shown (shown_id), asks in a form
+    // bound to it, of the details that fit and a line saying the others were shown in the chat. Values to edit
+    // too many for the form are shown in the same list, then confirmed as confirmShown confirms them.
+    private void detailsShown(final ToolCall call,
+                              final ToolCallContext context,
+                              final Request request,
+                              final CallState state) {
+        final List<String> lines = new ArrayList<>();
+        request.details().forEach((key, value) -> lines.add(key + ": " + wholeDetail(value)));
+        final Request fitted = restShown(request);
+        final boolean valuesToo = !fitted.editable().isEmpty() && ElicitationSchema.check(formMessage(
+                fitted.summary(), fitted.details(), fitted.documents()), schema(fitted)) != null;
+        final List<String> values = new ArrayList<>();
+        if (valuesToo) {
+            fitted.editable().values().forEach(value -> values.add(value.title() + ": " + value.proposed()));
+        }
+        final List<String> shown = new ArrayList<>(lines);
+        shown.addAll(values);
+        final String shownId = reviewId(String.join("\n", shown));
+        if (!shownId.equals(argText(call, UserQuestions.SHOWN_ARG))) {
+            audit(context.session(), request.kind().word(), request, "not asked yet: its " + lines.size()
+                                                                     + " details to be shown in the chat first",
+                    false);
+            throw new ToolRefusal("Nothing was done yet: " + request.summary() + " has " + lines.size()
+                                  + " details, more than its form holds" + (valuesToo
+                    ? ", and " + values.size() + " values, too many to edit in one form"
+                    : "") + ". Show the user them in the chat, as a list, as they are, whole:\n- "
+                                  + String.join("\n- ", shown) + "\nThen call " + request.action() + " again with "
+                                  + "the same arguments and " + UserQuestions.SHOWN_ARG + "='" + shownId + "': the "
+                                  + "user agrees in a short form that refers to them." + (valuesToo
+                    ? " If they want a value changed, call with it changed instead (its argument), which shows them "
+                      + "again."
+                    : ""));
+        }
+        Request asking = new Request(fitted.kind(), fitted.action(), fitted.summary(), fitted.details(),
+                fitted.editable(), fitted.documents(), NullSafe.string(fitted.binding()) + "\nshown " + shownId,
+                fitted.options(), fitted.questions());
+        if (valuesToo) {
+            final Map<String, Object> details = new LinkedHashMap<>(asking.details());
+            details.put("values", "the " + values.size() + " shown in the chat, as they are");
+            asking = new Request(asking.kind(), asking.action(), asking.summary(), details, Map.of(),
+                    asking.documents(), asking.binding(), asking.options(), asking.questions());
+        }
+        final String message = formMessage(asking.summary(), asking.details(), asking.documents());
+        final Map<String, Object> schema = schema(asking);
+        final String problem = ElicitationSchema.check(message, schema);
+        if (problem != null) {
+            refuseUnshown(context, request, problem);
+            return;
+        }
+        ask(call, context, asking, message, schema, state);
+    }
+
+    // The request with the details its form holds, the first ones, and in place of the others a line saying they
+    // were shown in the chat; at least the line itself fits, whatever the summary.
+    private static Request restShown(final Request request) {
+        final List<Map.Entry<String, Object>> all = new ArrayList<>(request.details().entrySet());
+        for (int kept = fit(request.summary(), request.details(), request.documents()).shown(); kept >= 0; kept--) {
+            final Map<String, Object> details = new LinkedHashMap<>();
+            all.subList(0, kept).forEach(entry -> details.put(entry.getKey(), entry.getValue()));
+            details.put(kept == 0
+                    ? "details"
+                    : "other details", "the " + (all.size() - kept) + " shown in the chat, as they are");
+            if (!fit(request.summary(), details, request.documents()).cut() || kept == 0) {
+                return new Request(request.kind(), request.action(), request.summary(), details, request.editable(),
+                        request.documents(), request.binding(), request.options(), request.questions());
+            }
+        }
+        return request;
     }
 
     /// Whether a tool takes the user's answer to one of its questions as said in the chat (an argument the agent
@@ -1105,8 +1183,8 @@ public class Consent {
     /// reviews at length (a template, a layout) is shown in the chat first. Seen in testing: an index template's
     /// confirmation ran to 2,000 characters (every field, every note, the component templates), the client declined
     /// the form as too long, and the user could never agree the template. Each detail is cut short, and details
-    /// past [#FORM_MESSAGE_LIMIT] are left to the chat; a form cut so is logged, as its caller's details should be
-    /// shorter.
+    /// past [#FORM_MESSAGE_LIMIT] are left out, the message ending "(the rest is in the chat)": [#require] never
+    /// asks such a form, but has every detail shown in the chat first (decided by the user, 2026-12-11).
     ///
     /// @param summary What the user is asked to agree to.
     /// @param details Its details.
@@ -1125,6 +1203,13 @@ public class Consent {
     public static String formMessage(final String summary,
                                      final Map<String, Object> details,
                                      final List<DocRef> documents) {
+        return fit(summary, details, documents).message();
+    }
+
+    // The form's message, and how many of the details it shows: all, unless it is cut.
+    private static Fitted fit(final String summary,
+                              final Map<String, Object> details,
+                              final List<DocRef> documents) {
         final String text = NullSafe.string(summary).strip();
         final String head = text.length() <= 300
                 ? text
@@ -1167,12 +1252,12 @@ public class Consent {
                     : FORM_MESSAGE_LIMIT)
                 || message.length() + line.length() + 30 > LINKED_MESSAGE_LIMIT) {
                 final int shown = i;
-                LOGGER.warn(() -> LogUtil.message(
+                LOGGER.debug(() -> LogUtil.message(
                         "Form for '{}' cut: {} of its {} details shown",
                         heading(text, 80),
                         shown,
                         lines.size()));
-                return within(withLinks, message, "\n- … (the rest is in the chat)");
+                return new Fitted(within(withLinks, message, "\n- … (the rest is in the chat)"), i, lines.size());
             }
             final String gap = i == 0
                     ? "\n\n"
@@ -1183,7 +1268,7 @@ public class Consent {
                 full += gap.length() + line.length();
             }
         }
-        return within(withLinks, message, "");
+        return new Fitted(within(withLinks, message, ""), lines.size(), lines.size());
     }
 
     // The message with its links, unless they make it longer than a form can show; then without them.
@@ -1609,6 +1694,17 @@ public class Consent {
         return "[" + name + "](?action=open-doc&docType=" + docRef.getType() + "&docUuid=" + docRef.getUuid() + ")";
     }
 
+    // A detail's value whole, as the chat shows it before a form that can't hold it: a list one item a line.
+    private static String wholeDetail(final Object value) {
+        if (value instanceof final Listed listed) {
+            return String.join("", listed.stream().map(item -> "\n  - " + item).toList());
+        }
+        if (value instanceof final Collection<?> collection) {
+            return String.join(", ", collection.stream().map(ToolText::str).toList());
+        }
+        return ToolText.str(value).strip();
+    }
+
     private static String shortDetail(final Object value) {
         final String raw;
         if (value instanceof final Collection<?> collection) {
@@ -1963,6 +2059,15 @@ public class Consent {
         @Override
         public int size() {
             return values.size();
+        }
+    }
+
+    // A form's message, and how many of its details it shows.
+    private record Fitted(String message, int shown, int of) {
+
+        // True if details were left out.
+        private boolean cut() {
+            return shown < of;
         }
     }
 

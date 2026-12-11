@@ -46,6 +46,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Function;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /// An MCP client of Stroom's REAL tools, as a session of `/mcp` has them ([McpTools]): its calls are made as its
 /// user, under the user's real tool policies and permissions. Only the transport is left out: the client's
@@ -54,6 +56,11 @@ import java.util.function.Function;
 public final class McpTestClient {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(McpTestClient.class);
+    // The argument an approval's details shown in the chat are passed back by (UserQuestions.SHOWN_ARG), and the
+    // refusal asking for it.
+    private static final String SHOWN_ID = "shown_id";
+    private static final Pattern DETAILS_SHOWN = Pattern.compile("(?s)^Nothing was done yet: .* more than its form "
+                                                                 + "holds.*shown_id='([0-9a-f]+)'");
 
     private final McpTools mcpTools;
     private final SecurityContext securityContext;
@@ -162,6 +169,16 @@ public final class McpTestClient {
                 () -> mcpTools.call(session, exchange, request));
         LOGGER.info(() -> LogUtil.message("{} {} -> {}", tool, arguments, abbreviated(text(result))));
         called.add(new Called(tool, arguments, result, System.currentTimeMillis()));
+        final Matcher shown = DETAILS_SHOWN.matcher(Boolean.TRUE.equals(result.isError())
+                ? text(result)
+                : "");
+        if (shown.find() && !arguments.containsKey(SHOWN_ID)) {
+            // An approval's details more than its form holds: shown in the chat first, as an agent following the
+            // refusal does, then the same call again with the shown_id it gave.
+            final Map<String, Object> again = new LinkedHashMap<>(arguments);
+            again.put(SHOWN_ID, shown.group(1));
+            return call(tool, again);
+        }
         return result;
     }
 

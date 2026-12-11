@@ -17,9 +17,11 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.ChatPlace;
+import stroom.ai.impl.tools.StroomTool;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolCaller;
+import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.UserQuestions;
 import stroom.query.api.UserTimeZone;
@@ -34,9 +36,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Supplier;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /// Calls of the build tools for their tests, as an MCP client makes them.
 final class BuildToolCalls {
+
+    private static final Pattern SHOWN_ID = Pattern.compile(UserQuestions.SHOWN_ARG + "='([0-9a-f]+)'");
 
     private BuildToolCalls() {
         // Static methods only.
@@ -45,6 +51,39 @@ final class BuildToolCalls {
     /// @return A call of the tool with the arguments, as JSON.
     static ToolCall call(final String name, final String arguments) {
         return new ToolCall("1", name, arguments);
+    }
+
+    /// Makes a call as an agent does where its approval's details were more than the form holds: the details shown
+    /// in the chat first ([Consent#require]), then the same call again with the `shown_id` the refusal gave.
+    ///
+    /// @param tool      The tool.
+    /// @param arguments The arguments, as JSON.
+    /// @param context   The call's context.
+    /// @return The result of the call, or of the call again with `shown_id` where the first was refused so.
+    static ToolResult callShowingDetails(final StroomTool tool,
+                                         final String arguments,
+                                         final ToolCallContext context) {
+        final ToolResult first = tool.execute(call(tool.definition().name(), arguments), context);
+        final String id = shownId(first);
+        if (id == null) {
+            return first;
+        }
+        final Map<String, Object> again = new LinkedHashMap<>(json(arguments));
+        again.put(UserQuestions.SHOWN_ARG, id);
+        return tool.execute(call(tool.definition().name(), JsonUtil.writeValueAsString(again, false)), context);
+    }
+
+    /// @param result A tool's result.
+    /// @return The `shown_id` its refusal asks the call to be made again with once the details it lists are shown,
+    /// or null where it isn't such a refusal.
+    static String shownId(final ToolResult result) {
+        if (!result.isError()) {
+            return null;
+        }
+        final Matcher matcher = SHOWN_ID.matcher(result.text());
+        return matcher.find()
+                ? matcher.group(1)
+                : null;
     }
 
     /// A call as Stroom's /mcp endpoint makes it: a new random id every call (McpTools), so a tool can never tell

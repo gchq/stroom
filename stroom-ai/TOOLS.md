@@ -11045,7 +11045,13 @@ the whole list in the chat, and questions past `MAX_FIELDS` are asked the first 
 others (stand-ins, index clashes). `require` checks its form first: a yes/no field's description is cut to 300
 characters (the message carries the summary); values to edit too many for one form are shown in the chat first (a
 refusal listing them, with a `shown_id`), and the call made again with `shown_id` asks one short confirmation bound
-to what was shown (a value to change is changed by the call's arguments). A confirmation that still can't be shown
+to what was shown (a value to change is changed by the call's arguments). Details more than the form holds (its
+message's 600 characters) are never dropped: the call is refused first with every detail listed whole ("Nothing was
+done yet: ... has N details, more than its form holds. Show the user them in the chat ..." and a `shown_id`; values
+too many to edit in the same list), and the call again with `shown_id` asks a form of the details that fit and
+`other details: the K shown in the chat, as they are`, bound to what was shown (2026-12-11, a colleague's SAP
+onboarding test: create_processor_filter's form said "the rest is in the chat" of details never shown; every
+approval and confirmation goes through `require`). A confirmation that still can't be shown
 (or that the client couldn't show) is refused, saying why its form wasn't shown: a confirmation is given only in a
 form, never said in the chat, so the agent can't approve for the user (decided by the user, 2026-11-18). `shown_id` is
 taken by every tool
