@@ -5644,7 +5644,10 @@ Built in phase 3 (where the design was silent):
   module's part is called. A value the user never gave (the first group's, naming no source type, or a later group's
   module value with no `generator` kept in the registry and no hand edit) is asked once in the same form, proposed;
   without forms the module keeps it and the notes say to confirm it (`feed_generator`). Only an answer is recorded
-  in the registry. The answer replaces the module's value, and a group's own value equal to the one replaced is left
+  in the registry. The form asks for the product or service writing the logs, "not the feed's name"; with no value
+  to start from it proposes the feed's System Name, not the feed's name. An answer (form or `feed_generator`) that
+  is only the feed's name is refused unless it is also the proposal or the System Name, as for a feed named after
+  its product (a Haiku eval, 2026-12-11: case 56's form was answered with the feed's name, saved for every group). The answer replaces the module's value, and a group's own value equal to the one replaced is left
   to the module. A redraft of a group (`draft_translation_mapping build=`) takes the module's Generator (else the
   registry's) in place of the placeholder, and its Device where it maps none (`SourceTypeGroups.commonSeeds`).
   `build_translation_xslt uuid= changes=` is refused, nothing saved, when the catalogue was confirmed again since the
