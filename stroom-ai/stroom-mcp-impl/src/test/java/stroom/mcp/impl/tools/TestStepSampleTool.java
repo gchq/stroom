@@ -978,6 +978,22 @@ class TestStepSampleTool {
     }
 
     @Test
+    void recordsPerStreamGivenStepsNoSurveyExampleAndNeverMakesThePartialVerdict() {
+        // Seen in TestE2eExistingFeed (2026-12-12): records_per_stream=2 asked for each stream's head alone.
+        world.keepsACatalogue("Logon-User", "Delete-File");
+        world.records(5, SteppingWorld.eventOf("Logon-User"));
+        final StepSampleTool tool = tool(2, 500);
+        examplesAt(tool, Map.of("Delete-File", List.of(new StepLocation(7L, 0L, 40L))));
+
+        final Map<String, Object> result = stepSample(tool, "{\"pipeline_uuid\": \"p-1\", \"stream_ids\": [7], "
+                                                            + "\"records_per_stream\": 2}");
+
+        assertThat(result.get("records_stepped")).isEqualTo(2);
+        assertThat(result.get("verdict")).isEqualTo("clean");
+        assertThat(world.steps).noneMatch(step -> step.startsWith("REFRESH"));
+    }
+
+    @Test
     void anEventTypeWithNoSurveyExampleInTheSampleDoesntBlockTheVerdict() {
         // Drafted from the user's description, or found by the survey in another stream: not in this sample, so
         // reported in not_stepped and left to processing, as before.

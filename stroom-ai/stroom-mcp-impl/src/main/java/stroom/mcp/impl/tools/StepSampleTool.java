@@ -386,7 +386,9 @@ class StepSampleTool extends AbstractBuiltInTool {
                         final EmptyFields emptyFields) {
         final Walked walked = new Walked(keepOutputs, stepping.unvalidatedOutput(pipeline),
                 stepping.finalEvents(pipeline), stepping.passedOver(pipeline), eventTypes, search, emptyFields);
-        walked.examples = eventTypes == null || childType != null
+        // Only with the default limits, as the search (seen in TestE2eExistingFeed, 2026-12-12: records_per_stream=2
+        // asked for the heads alone).
+        walked.examples = eventTypes == null || childType != null || !search
                 ? ExampleSteps.none()
                 : exampleSteps(pipeline, streamIds);
         final CallProgress progress = CallProgress.of(context);
