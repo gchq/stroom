@@ -80,6 +80,8 @@ class TestModuleEdits {
 
     @BeforeEach
     void setUp() {
+        // Where forms are shown, the feed's Generator the mapping gives, confirmed by the user as it is.
+        world.answers.put("EventSource/Generator names what produced the events. 'Pega'", "Pega");
         world.facts.ownRaw = List.of(1L);
         Mockito.when(world.sampleStreamTexts.read(List.of(1L))).thenAnswer(inv -> new SampleStreamTexts.Texts(
                 Map.of("stream 1", SAMPLE), List.of()));

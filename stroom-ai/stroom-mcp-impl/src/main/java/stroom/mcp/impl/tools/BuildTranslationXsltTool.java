@@ -962,16 +962,9 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         final String proposed = b.group.generator().proposed();
         if (proposed != null) {
             // The feed's own Generator, asked once for the feed (decided by the user 2026-11-23): the group's own
-            // names its source types, and the common module every group calls needs one naming none.
-            final Optional<String> answered = consent.answer(call, context, NAME, "The Generator this group gives "
-                                                                                + "names its source types, so it is "
-                                                                                + "the group's own. The feed's "
-                                                                                + "common module, which every "
-                                                                                + "group of " + registry.feed()
-                                                                                + " calls, writes the feed's own, "
-                                                                                + "naming no source type. It is "
-                                                                                + "kept for the feed's later "
-                                                                                + "builds.",
+            // names its source types, and the common module every group calls needs one naming none; or the value
+            // the module would write is a placeholder, or one the user never gave (decided by the user 2026-12-11).
+            final Optional<String> answered = consent.answer(call, context, NAME, b.group.generator().intro(),
                     "EventSource/Generator for every source type group of " + registry.feed(), proposed);
             if (answered.isPresent()) {
                 UnsavedChoices.remember(context, target, GENERATOR_CHOSEN, Map.of(registry.feed(), answered.get()));

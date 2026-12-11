@@ -547,7 +547,8 @@ class SourceTypeGroups {
         final Split split = commonDoc == null
                 ? firstSplit(given, state, feed, naming, helpersHref, feedGenerator)
                 : leftToCommon(given, moduleMapping, helpersHref, commonSaid(commonDoc), state, feed,
-                        feedGenerator);
+                        feedGenerator, commonEdit.isPresent() && !commonDiscarded
+                                       && !Objects.equals(generatorValue(moduleMapping), generatorValue(keptCommon)));
         final TranslationMapping common = split.common();
         final TranslationMapping groupMapping = split.group();
         notes.addAll(split.notes());
@@ -570,7 +571,8 @@ class SourceTypeGroups {
         }
         return new Plan(feed, group, mode, types, field, systemName, registry, helpersDoc, commonDoc, common,
                 commonChanged, groupMapping.withModule(module), effective(groupMapping, common, systemName, field),
-                notes, unsaved, problems, new FeedGenerator(split.generatorAsk(), generator), moduleEdits);
+                notes, unsaved, problems, new FeedGenerator(split.generatorAsk(), generator,
+                split.askIntro()), moduleEdits);
     }
 
     // The feed's modules' edits made by hand, and those of modules the save writes still to be asked about (what the
@@ -2115,6 +2117,7 @@ class SourceTypeGroups {
         }
         final List<String> notes = new ArrayList<>();
         String generatorAsk = null;
+        String askIntro = null;
         if (placeholder) {
             final Map<String, Object> shared = new LinkedHashMap<>();
             shared.put("path", GENERATOR);
@@ -2122,6 +2125,7 @@ class SourceTypeGroups {
             commonEntries.add(shared);
             if (feedGenerator == null) {
                 generatorAsk = feed;
+                askIntro = "This group's mapping gives no Generator of its own (the placeholder). " + sharedSaid(feed);
                 notes.add(placeholderNote(feed));
             } else {
                 notes.add(GENERATOR + ": the mapping's is the placeholder; the feed's common module writes the "
@@ -2136,11 +2140,27 @@ class SourceTypeGroups {
             if (feedGenerator == null) {
                 generatorAsk = FeedGenerators.withoutSourceTypes(own, FeedGenerators.sourceTypeNames(state), feed,
                         feed);
+                askIntro = "The Generator this group gives names its source types, so it is the group's own. "
+                           + sharedSaid(feed);
                 notes.add(generatorNote(own, named, generatorAsk));
             } else {
                 notes.add(GENERATOR + ": this group writes its own ('" + own + "', naming " + ToolText.list(named)
                           + "); the feed's common module writes the feed's, '" + feedGenerator + "', for every "
                           + "group that writes none of its own");
+            }
+        } else if (moving.contains(GENERATOR) && generatorValue(given) != null) {
+            // A value naming no source type is a proposal for the feed's own until the user gives it (decided by the
+            // user 2026-12-11, seen in chat 220: the agent's own value was saved as the feed's, then asked in prose):
+            // asked once; without forms the module writes it meanwhile, and the result says to confirm it.
+            final String own = generatorValue(given);
+            if (feedGenerator == null) {
+                generatorAsk = own;
+                askIntro = unconfirmedIntro(own, feed);
+                notes.add(unconfirmedNote(own, "this mapping's"));
+            } else if (!own.equals(feedGenerator)) {
+                replaceValue(commonEntries, GENERATOR, feedGenerator);
+                notes.add(GENERATOR + ": the feed's own, '" + feedGenerator + "', in the feed's common module in "
+                          + "place of the mapping's '" + own + "'");
             }
         }
         if (moving.contains("EventSource/System")) {
@@ -2180,7 +2200,7 @@ class SourceTypeGroups {
                     : " and its shared calls") + ": every group of the feed calls them, and a rule mapping one of "
                       + "those elements itself writes its own");
         }
-        return new Split(common, given.withCommonAndShared(kept, List.of()), notes, true, generatorAsk);
+        return new Split(common, given.withCommonAndShared(kept, List.of()), notes, true, generatorAsk, askIntro);
     }
 
     // The source types (by the registry's names for them) the mapping's Generator value names; none for one naming
@@ -2211,6 +2231,26 @@ class SourceTypeGroups {
                + "for its later builds.";
     }
 
+    // What the form says of the feed's Generator, whatever it is asked for.
+    private static String sharedSaid(final String feed) {
+        return "The feed's common module, which every group of " + feed + " calls, writes the feed's own, naming no "
+               + "source type. It is kept for the feed's later builds.";
+    }
+
+    // Why a Generator the user hasn't given is asked, as the form says it.
+    private static String unconfirmedIntro(final String value, final String feed) {
+        return "EventSource/Generator names what produced the events. '" + value + "' was not given by you: confirm "
+               + "it, or give the feed's own. " + sharedSaid(feed);
+    }
+
+    // What is said where a Generator the user hasn't given would be the feed's.
+    private static String unconfirmedNote(final String value, final String whose) {
+        return GENERATOR + ": " + whose + " '" + value + "' is not one the user gave, and the feed's common module "
+               + "writes it for every group: the feed's own Generator is the user's to confirm. Ask them (propose '"
+               + value + "') and call again with " + BuildTranslationXsltTool.FEED_GENERATOR_ARG + "=<their "
+               + "answer>: it is kept with the feed's registry for its later builds.";
+    }
+
     // What is said where the mapping's Generator is the placeholder and the feed's own isn't known: the common
     // module says the placeholder until the user gives the feed's.
     private static String placeholderNote(final String proposed) {
@@ -2230,29 +2270,43 @@ class SourceTypeGroups {
                                       final String commonSaid,
                                       final Map<String, Object> state,
                                       final String feed,
-                                      final String feedGenerator) {
+                                      final String feedGenerator,
+                                      final boolean generatorEdited) {
         final List<String> notes = new ArrayList<>();
         // The common module's Generator a placeholder (the feed's own not given when it was made): the feed's own
         // replaces it once given, the one change to it a group makes (no group relies on a placeholder). Else asked,
-        // the group's own proposing it.
-        final boolean placeholder = FeedGenerators.isPlaceholder(generatorValue(kept));
-        final TranslationMapping common = placeholder && feedGenerator != null
+        // the group's own proposing it. A value the user never gave (none kept with the registry, none edited into
+        // the module by hand) is asked too, proposed, and replaced by their answer (decided by the user 2026-12-11).
+        final String moduleValue = generatorValue(kept);
+        final boolean placeholder = FeedGenerators.isPlaceholder(moduleValue);
+        final boolean unconfirmed = moduleValue != null && !placeholder && FeedGenerators.kept(state) == null
+                                    && !generatorEdited;
+        final TranslationMapping common = (placeholder || unconfirmed) && feedGenerator != null
+                                          && !feedGenerator.equals(moduleValue)
                 ? withGenerator(kept, feedGenerator)
                 : kept;
         final boolean generatorGiven = common != kept;
         String generatorAsk = null;
+        String askIntro = null;
         if (generatorGiven) {
-            notes.add(GENERATOR + ": the feed's own, '" + feedGenerator + "', replaces the placeholder in the "
-                      + "feed's common module " + commonSaid);
+            notes.add(GENERATOR + ": the feed's own, '" + feedGenerator + "', replaces " + (placeholder
+                    ? "the placeholder"
+                    : "'" + moduleValue + "', which the user hadn't given,") + " in the feed's common module "
+                      + commonSaid);
         } else if (placeholder) {
             final String own = generatorValue(given);
             generatorAsk = FeedGenerators.isPlaceholder(own)
                     ? feed
                     : FeedGenerators.withoutSourceTypes(own, FeedGenerators.sourceTypeNames(state), feed, feed);
+            askIntro = "The feed's common module says the placeholder as its Generator. " + sharedSaid(feed);
             notes.add("The feed's common module " + commonSaid + " says '" + FeedGenerators.PLACEHOLDER + "' as its "
                       + "Generator: ask the user for the feed's own, naming no source type (propose '"
                       + generatorAsk + "'), and call again with " + BuildTranslationXsltTool.FEED_GENERATOR_ARG
                       + "=<their answer>");
+        } else if (unconfirmed && feedGenerator == null) {
+            generatorAsk = moduleValue;
+            askIntro = unconfirmedIntro(moduleValue, feed);
+            notes.add(unconfirmedNote(moduleValue, "the feed's common module " + commonSaid + " says"));
         }
         final List<FieldMapping> own = new ArrayList<>(given.common());
         for (final SourceTypeModule.CommonPart part : SourceTypeModule.commonParts(common)) {
@@ -2262,9 +2316,12 @@ class SourceTypeGroups {
             if (theirs.isEmpty()) {
                 continue;
             }
-            if (GENERATOR.equals(part.at()) && FeedGenerators.isPlaceholder(generatorValue(given))) {
-                // The group's placeholder is no Generator of its own: the module's part is called (seen in chat 220:
-                // a redraft's placeholder was saved as the group's override of the feed's Generator).
+            final String theirValue = generatorValue(given);
+            if (GENERATOR.equals(part.at()) && (FeedGenerators.isPlaceholder(theirValue)
+                                                || generatorGiven && Objects.equals(theirValue, moduleValue))) {
+                // The group's placeholder is no Generator of its own, nor the module's value the user's answer
+                // replaced: the module's part is called (seen in chat 220: a redraft's placeholder was saved as the
+                // group's override of the feed's Generator).
                 own.removeAll(theirs);
                 continue;
             }
@@ -2301,7 +2358,7 @@ class SourceTypeGroups {
                 .toList();
         if (added.isEmpty()) {
             return new Split(common, given.withCommonAndShared(own, List.of()), notes, generatorGiven,
-                    generatorAsk);
+                    generatorAsk, askIntro);
         }
         final List<SharedTemplate> shared = new ArrayList<>(common.shared());
         shared.addAll(added);
@@ -2310,7 +2367,8 @@ class SourceTypeGroups {
         notes.add("Shared call(s) " + ToolText.list(added.stream().map(SharedTemplate::template).toList())
                   + " added to the feed's common module " + commonSaid + ", which imports their libraries: a group "
                   + "imports only the common module, and calls them through it");
-        return new Split(withCalls, given.withCommonAndShared(own, List.of()), notes, true, generatorAsk);
+        return new Split(withCalls, given.withCommonAndShared(own, List.of()), notes, true, generatorAsk,
+                askIntro);
     }
 
     // The common module's mapping with its Generator the value given.
@@ -2547,7 +2605,8 @@ class SourceTypeGroups {
     /// @param proposed The value proposed to the user where the common module needs it (the group's own with its
     ///                 source types' names taken out), or null where it doesn't.
     /// @param given    The value the user gave now, kept with the feed's registry once the group is saved; or null.
-    record FeedGenerator(String proposed, String given) {
+    /// @param intro    Why it is asked, as the form says it; null where it isn't.
+    record FeedGenerator(String proposed, String given, String intro) {
 
     }
 
@@ -2665,11 +2724,13 @@ class SourceTypeGroups {
     }
 
     // generatorAsk: the feed's own Generator proposed to the user, where the common module needs it; else null.
+    // askIntro: why it is asked, as the form says it; null where nothing is asked.
     private record Split(TranslationMapping common,
                          TranslationMapping group,
                          List<String> notes,
                          boolean commonChanged,
-                         String generatorAsk) {
+                         String generatorAsk,
+                         String askIntro) {
 
     }
 }

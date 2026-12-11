@@ -98,6 +98,9 @@ class TestSourceTypeGroups {
             {"timestamp": "2026-09-28T10:01:00.000Z", "sourcetype": "PegaSecurityEvent", "user": "bob"}
             """;
 
+    // The start of the form asking for the feed's Generator where the value the module would write isn't the user's.
+    private static final String GENERATOR_FORM = "EventSource/Generator names what produced the events. ";
+
     private final TranslationWorld world = new TranslationWorld();
     private final BuildTranslationXsltTool tool = world.buildTool();
     private final List<String> written = new ArrayList<>();
@@ -106,6 +109,10 @@ class TestSourceTypeGroups {
 
     @BeforeEach
     void setUp() {
+        // Where forms are shown, the feed's Generator the agent gave, confirmed by the user as it is.
+        for (final String generator : List.of("Pega", "Microsoft 365 audit")) {
+            world.answers.put(GENERATOR_FORM + "'" + generator + "'", generator);
+        }
         // The build's own sample stream: a save given neither sample nor stream_ids is checked against it.
         world.facts.ownRaw = List.of(1L);
         Mockito.when(world.sampleStreamTexts.read(List.of(1L))).thenAnswer(inv -> new SampleStreamTexts.Texts(
@@ -611,6 +618,79 @@ class TestSourceTypeGroups {
         assertThat(xsltsInBuild().get("PEGA - Common")).isEqualTo(common);
         assertThat(world.xslt(common).getData()).contains("PEGA audit trail")
                 .doesNotContain(FeedGenerators.PLACEHOLDER);
+        assertThat(JsonValues.mapOrEmpty(SourceTypeRegistry.read(written.getLast()).get("generator")))
+                .containsEntry("value", "PEGA audit trail");
+    }
+
+    @Test
+    void aGeneratorTheUserDidntGiveIsAskedOnceAndTheirAnswerIsTheFeedsOwn() {
+        // Decided by the user 2026-12-11, seen in chat 220: the agent's own Generator was saved as the feed's, then
+        // asked in prose.
+        world.forms = true;
+        world.answers.put("Source type group 'PEGA security'", "Into the same feed (PEGA)");
+        world.answers.remove(GENERATOR_FORM + "'Pega'");
+        world.answers.put(GENERATOR_FORM + "'Pega'", "PEGA audit trail");
+
+        final Map<String, Object> saved = world.call(tool, args(security(), "PEGA security",
+                List.of("PegaSecurityEvent")));
+
+        assertThat(saved.get("problems")).as("%s", saved).isEqualTo(List.of());
+        final int asked = world.asked.indexOf(world.asked.stream()
+                .filter(intro -> intro.startsWith(GENERATOR_FORM)).findFirst().orElseThrow());
+        assertThat(world.asked.get(asked)).contains("'Pega' was not given by you");
+        assertThat(ToolJson.dumps(world.formsShown.get(asked))).contains("\"examples\": [\"Pega\"]");
+        final Map<String, String> docs = xsltsInBuild();
+        assertThat(world.xslt(docs.get("PEGA - Common")).getData()).contains("PEGA audit trail");
+        assertThat(keptMapping(world.xslt(docs.get("PEGA - Common"))).common())
+                .noneSatisfy(entry -> assertThat(entry.value()).isEqualTo("Pega"));
+        assertThat(keptMapping(world.xslt(docs.get("PEGA PEGA security V1.0"))).common())
+                .noneSatisfy(entry -> assertThat(entry.strippedPath()).isEqualTo("EventSource/Generator"));
+        assertThat(JsonValues.mapOrEmpty(SourceTypeRegistry.read(written.getLast()).get("generator")))
+                .containsEntry("value", "PEGA audit trail").containsEntry("by", "user");
+
+        // Not asked again, for this group or the next.
+        world.asked.clear();
+        assertThat(world.call(tool, args(security(), "PEGA security", List.of("PegaSecurityEvent")))
+                .get("problems")).isEqualTo(List.of());
+        world.answers.put("Source type group 'PEGA integration'", "Into the same feed (PEGA)");
+        assertThat(world.call(tool, args(integration(), "PEGA integration", List.of("PegaIntegration")))
+                .get("problems")).isEqualTo(List.of());
+        assertThat(world.asked).noneSatisfy(intro -> assertThat(intro).startsWith(GENERATOR_FORM));
+    }
+
+    @Test
+    void withoutFormsAGeneratorTheUserDidntGiveIsSaidToBeConfirmedAndNotKeptAsTheFeedsOwn() {
+        final Map<String, Object> saved = world.call(tool, args(security(), "PEGA security",
+                List.of("PegaSecurityEvent")));
+
+        assertThat(saved.get("problems")).as("%s", saved).isEqualTo(List.of());
+        assertThat(JsonValues.strings(JsonValues.mapOrEmpty(saved.get("group")).get("notes")))
+                .anySatisfy(note -> assertThat(note).contains("'Pega' is not one the user gave", "propose 'Pega'",
+                        "feed_generator="));
+        assertThat(SourceTypeRegistry.read(written.getLast())).doesNotContainKey(FeedGenerators.REGISTRY_KEY);
+    }
+
+    @Test
+    void aLaterGroupAsksForTheFeedsGeneratorTheModuleWritesUnconfirmedAndTheAnswerReplacesIt() {
+        world.call(tool, args(security(), "PEGA security", List.of("PegaSecurityEvent")));
+        final String common = xsltsInBuild().get("PEGA - Common");
+        assertThat(world.xslt(common).getData()).contains("Pega");
+        world.forms = true;
+        world.answers.put("Source type group 'PEGA integration'", "Into the same feed (PEGA)");
+        world.answers.remove(GENERATOR_FORM + "'Pega'");
+        world.answers.put(GENERATOR_FORM + "'Pega'", "PEGA audit trail");
+
+        final Map<String, Object> saved = world.call(tool, args(integration(), "PEGA integration",
+                List.of("PegaIntegration")));
+
+        assertThat(saved.get("problems")).as("%s", saved).isEqualTo(List.of());
+        assertThat(world.asked).anySatisfy(intro -> assertThat(intro).startsWith(GENERATOR_FORM + "'Pega'"));
+        assertThat(world.xslt(xsltsInBuild().get("PEGA - Common")).getData()).contains("PEGA audit trail");
+        // The group's own 'Pega' was the value replaced: the module's part is called for it.
+        final XsltDoc group = world.xslt(xsltsInBuild().get("PEGA PEGA integration V1.0"));
+        assertThat(group.getData()).contains("pega_common_generator");
+        assertThat(keptMapping(group).common()).noneSatisfy(entry -> assertThat(entry.strippedPath())
+                .isEqualTo("EventSource/Generator"));
         assertThat(JsonValues.mapOrEmpty(SourceTypeRegistry.read(written.getLast()).get("generator")))
                 .containsEntry("value", "PEGA audit trail");
     }
