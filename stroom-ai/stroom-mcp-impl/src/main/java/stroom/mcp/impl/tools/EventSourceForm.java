@@ -177,7 +177,8 @@ final class EventSourceForm {
         final List<Map<String, Object>> common = JsonValues.maps(mapping.get("common"));
         final boolean deviceMatched = matched.values().stream().anyMatch(element -> element.startsWith(DEVICE));
         final boolean deviceMapped = common.stream()
-                .anyMatch(entry -> element(JsonValues.text(entry.get("path"))).startsWith(DEVICE));
+                .anyMatch(entry -> element(JsonValues.text(entry.get("path"))).startsWith(DEVICE))
+                                     || kept.keySet().stream().anyMatch(element -> element.startsWith(DEVICE));
         final List<Row> rows = new ArrayList<>();
         final Map<String, Answer> settled = new LinkedHashMap<>();
         final List<String> fromRecords = new ArrayList<>();

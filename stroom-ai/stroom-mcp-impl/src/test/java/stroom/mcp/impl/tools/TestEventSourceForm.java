@@ -127,6 +127,16 @@ class TestEventSourceForm {
     }
 
     @Test
+    void aDeviceElementAnsweredBeforeLeavesNoHostNameRow() {
+        final EventSourceForm.Plan plan = EventSourceForm.plan(mapping(), CANDIDATES, HEADERS, Map.of(),
+                Map.of("System/Name", "Shop", "System/Environment", "Prod", "Generator", "app"),
+                Map.of("Device/Name", EventSourceForm.Answer.parse("Front door")), Set.of());
+
+        assertThat(plan.rows()).isEmpty();
+        assertThat(plan.settled()).containsOnlyKeys("Device/Name");
+    }
+
+    @Test
     void theAnswersAreTheOptionsTheTypedTextAFallbackBesideAHeaderOtherwiseTheValue() {
         final EventSourceForm.Plan plan = EventSourceForm.plan(mapping(Map.of("path",
                         "EventSource/Device/HostName", "field", "host")), CANDIDATES, HEADERS,

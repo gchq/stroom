@@ -6098,7 +6098,15 @@ its fallback, otherwise the value).
   become just the fallback (`default`) of a header read.
 
 An accepted header replaces the feed-wide fixed value for its element (Environment, System Name, Generator); a value
-the user typed becomes only the fallback. The time-zone form stays separate and unchanged.
+the user typed becomes only the fallback. The time-zone form stays separate and unchanged. The save's sample check
+no longer warns that a required element's field is empty where a header is read in its place (`meta_fallback`): the
+header's value isn't known from the records (seen in eval case 154's reference).
+
+Eval case 154 (`154_jsonl_event_source_from_meta_headers`) holds it: a web shop's JSON lines in four parts with
+Hostname and Environment headers overlapping the records' host and env fields, Generator and
+MySecurityClassification headers the records lack, and Environment disagreeing across parts (Production, Test);
+its checks need the values only each source gives (Staging from a record's env, Test and web03 from a part's
+header), and never the relay's RemoteHost as the Device.
 
 **The Generator form moves here.** build_translation_xslt no longer asks the feed's Generator in a form: it takes
 the build's recorded Generator answer as the feed's (as `feed_generator` is taken), and where none is recorded keeps

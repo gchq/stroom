@@ -127,6 +127,7 @@ final class EventSourceStep {
             // The agent proposes what each header fills first; the form follows on the next draft.
             result.put("meta_headers", headers.toJson());
             EventSourceForm.apply(mapping, kept);
+            keep(build, buildKept, chosen);
             notes.add("The sample's parts carry stream meta headers (meta_headers) the records may not hold. "
                       + "Propose which EventSource element each fills, and draft again with "
                       + EventSourceForm.HEADERS_ARG + "={\"<header>\": \"<element below EventSource>\"} ({} where "

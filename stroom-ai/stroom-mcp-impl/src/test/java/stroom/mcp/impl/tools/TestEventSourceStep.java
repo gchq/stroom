@@ -146,6 +146,16 @@ class TestEventSourceStep {
     }
 
     @Test
+    void choicesGivenBeforeTheHeadersAreMatchedAreKept() {
+        final Map<String, Object> draft = world.call(tool, Map.of("stream_ids", List.of(7), "build", BUILD,
+                EventSourceForm.CHOICES_ARG, Map.of("System/Name", "Web shop")));
+
+        assertThat(draft).containsKey("meta_headers");
+        assertThat(world.world.records().draftChoice(BUILD, EventSourceForm.KEPT_KEY).orElseThrow())
+                .isEqualTo(Map.of("System/Name", "Web shop"));
+    }
+
+    @Test
     void aMatchingNamingAHeaderNoPartCarriesOrAnElementNoHeaderCanFillIsRefused() {
         assertThat(String.valueOf(world.call(tool, Map.of("stream_ids", List.of(7), "build", BUILD,
                 EventSourceForm.HEADERS_ARG, Map.of("RemoteHost", "Device/HostName"))).get("error")))
