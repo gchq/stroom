@@ -8787,7 +8787,11 @@ through the model. A call runs in this order:
    note), so nothing is saved: a check over no records says nothing of the mapping. Seen in the agent eval (case 36
    on Haiku): saved with `"sample": []` and no `stream_ids`, 0 records were checked, the save returned ok, and every
    form the check drives (domain split, placeholders, confirmed event types, rules kept as Unknown) was skipped. An
-   XSLT in no build is never saved (WriteGuard refuses it), so it takes no fallback.
+   XSLT in no build is never saved (WriteGuard refuses it), so it takes no fallback. Rules that took none of the
+   sample's records are named in a warning with, for each, how many sample records each of its conditions holds for
+   alone (`not told here` for one the check can't run, an xpath), how many all of them hold for together, and the
+   rules before it that took those, so a condition testing a value no record has shows (2026-12-11, a SAP
+   onboarding test: the warning only said to step a record or give a bigger sample).
 5. **The user's choices** (only when saving): a user's Id whose values carry a domain (`DomainSplits`: split into
    Id and Domain, or keep whole; one question for all fields not answered before), and values that stand for none
    (`PlaceholderChoices`: leave each out, as `nil_values`, or keep as written; one form, at most 20 questions, 19

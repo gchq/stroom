@@ -268,7 +268,7 @@
 "problems": [],
 "warnings": [
 "fields in the sample that nothing reads (1 of 3): ['received']: map each to the element that means it (a Data entry if nothing else fits), or leave it out on purpose.",
-"Rules [logon, logoff] took none of the 3 sample records, so this check says nothing of them: before relying on them, step a record of each (step_records at the survey's locations), or give a sample that holds them"
+"Rules [logon, logoff] took none of the 3 sample records, so this check says nothing of them. Sample records each condition holds for alone: 'logon' (json-to-xml(*[@key='message'])/*/*[@key='event'] = login: not told here), 'logoff' (json-to-xml(*[@key='message'])/*/*[@key='event'] = logout: not told here). A condition holding for none tests a value no sample record has: check it against the field's values (the survey's); records all its conditions hold for were taken by the rules named, before it. Where each holds for some (or isn't told here), give a sample that holds such records, or step one"
 ]
 },
 {
@@ -744,7 +744,7 @@
 "problems": [],
 "warnings": [
 "fields in the sample that nothing reads (1 of 3): ['received']: map each to the element that means it (a Data entry if nothing else fits), or leave it out on purpose.",
-"Rules [logon, logoff] took none of the 3 sample records, so this check says nothing of them: before relying on them, step a record of each (step_records at the survey's locations), or give a sample that holds them"
+"Rules [logon, logoff] took none of the 3 sample records, so this check says nothing of them. Sample records each condition holds for alone: 'logon' (action = LOGIN: not told here), 'logoff' (action = LOGOUT: not told here). A condition holding for none tests a value no sample record has: check it against the field's values (the survey's); records all its conditions hold for were taken by the rules named, before it. Where each holds for some (or isn't told here), give a sample that holds such records, or step one"
 ]
 },
 {
@@ -1252,7 +1252,7 @@
 "problems": [],
 "warnings": [
 "fields in the sample that nothing reads (1 of 3): ['received']: map each to the element that means it (a Data entry if nothing else fits), or leave it out on purpose.",
-"Rules [logon, logoff, password change, view, delete] took none of the 6 sample records, so this check says nothing of them: before relying on them, step a record of each (step_records at the survey's locations), or give a sample that holds them"
+"Rules [logon, logoff, password change, view, delete] took none of the 6 sample records, so this check says nothing of them. Sample records each condition holds for alone: 'logon' (json-to-xml(*[@key='event'])/*/*[@key='event_type'] in LOGIN_SUCCESS, LOGIN_FAILURE: not told here), 'logoff' (json-to-xml(*[@key='event'])/*/*[@key='event_type'] = LOGOUT: not told here), 'password change' (json-to-xml(*[@key='event'])/*/*[@key='event_type'] = PASSWORD_CHANGE: not told here), 'view' (json-to-xml(*[@key='event'])/*/*[@key='event_type'] = DOCUMENT_VIEW: not told here), 'delete' (json-to-xml(*[@key='event'])/*/*[@key='event_type'] = DOCUMENT_DELETE: not told here). A condition holding for none tests a value no sample record has: check it against the field's values (the survey's); records all its conditions hold for were taken by the rules named, before it. Where each holds for some (or isn't told here), give a sample that holds such records, or step one"
 ]
 },
 {

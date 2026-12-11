@@ -120,6 +120,45 @@ class TestMappingSampleCheck {
     }
 
     @Test
+    void aRuleThatTookNoRecordSaysWhatEachOfItsConditionsHoldsForAlone() {
+        // Seen in a SAP onboarding test (2026-12-11): the warning said to step a record or give a bigger sample,
+        // where a condition testing a value no record had was why the rule took none.
+        final String sample = "{\"time\": \"2026-10-01T00:00:00.000Z\", \"action\": \"login\", \"user\": \"pat\"}\n"
+                              + "{\"time\": \"2026-10-01T00:00:01.000Z\", \"action\": \"logout\", \"user\": \"pat\"}\n"
+                              + "{\"time\": \"2026-10-01T00:00:02.000Z\", \"action\": \"usb\"}\n";
+        final Map<String, Object> json = JsonUtil.readValue("""
+                {"input": "json", "json_layout": "lines",
+                 "common": [{"path": "EventTime/TimeCreated", "field": "time"}],
+                 "events": [{"name": "logon", "when": [{"field": "action", "equals": "login"},
+                                                       {"field": "user", "equals": "bob"}],
+                             "fields": [{"path": "EventDetail/TypeId", "value": "Authenticate-Logon"},
+                                        {"path": "EventDetail/Authenticate/Action", "value": "Logon"}]},
+                            {"name": "early", "when": [{"field": "action", "equals": "logout"}],
+                             "fields": [{"path": "EventDetail/TypeId", "value": "Authenticate-Logoff"},
+                                        {"path": "EventDetail/Authenticate/Action", "value": "Logoff"}]},
+                            {"name": "logoff", "when": [{"field": "action", "equals": "logout"},
+                                                        {"field": "user", "present": true}],
+                             "fields": [{"path": "EventDetail/TypeId", "value": "Authenticate-Logoff"},
+                                        {"path": "EventDetail/Authenticate/Action", "value": "Logoff"}]},
+                            {"name": "rest", "allow_unknown": "the rest",
+                             "fields": [{"path": "EventDetail/TypeId", "value": "Unknown"},
+                                        {"path": "EventDetail/Unknown/Data", "data_name": "action",
+                                         "field": "action"}]}]}""", Map.class);
+
+        final Map<String, Object> checked = MappingSampleCheck.check(TranslationMapping.fromJson(json),
+                List.of(sample), null, TranslationWorld.SCHEMA, false, Clock.systemUTC(), null, null);
+
+        assertThat(strings(checked.get("warnings"))).filteredOn(warning -> warning.contains("took none"))
+                .singleElement().asString()
+                .startsWith("Rules [logon, logoff] took none of the 3 sample records, so this check says nothing of "
+                            + "them. Sample records each condition holds for alone: 'logon' (action = login: 1; "
+                            + "user = bob: 0; all together: 0), 'logoff' (action = logout: 1; user present: 2; all "
+                            + "together: 1, taken by 'early'). A condition holding for none tests a value no sample "
+                            + "record has")
+                .doesNotContain("step_records");
+    }
+
+    @Test
     void aCodeAMapSendsToItsDefaultIsCheckedAsTheXsltKeepsIt() {
         // Decided by the user 2026-12-02 (eval case 137: LogonType 5 written as Other, the 5 lost): the XSLT keeps
         // the code as Data too, and the check agrees, so the vendor's code isn't said to be lost.

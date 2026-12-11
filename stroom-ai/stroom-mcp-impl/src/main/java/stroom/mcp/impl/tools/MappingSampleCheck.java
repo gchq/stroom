@@ -47,6 +47,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -207,9 +208,7 @@ final class MappingSampleCheck {
         // Rules the sample never reached: this check says nothing of them.
         final List<String> unreached = LocalCheck.rulesUnreached(checked);
         if (!unreached.isEmpty()) {
-            warnings.add("Rules " + unreached + " took none of the " + found.records().size() + " sample records, "
-                         + "so this check says nothing of them: before relying on them, step a record of each "
-                         + "(step_records at the survey's locations), or give a sample that holds them");
+            warnings.add(unreachedWarning(checked, unreached));
         }
         // The required elements the sample's records leave out, counted.
         final Map<String, List<String>> requiredOnInput = XsltGenerator.generate(mapping, schema,
@@ -321,6 +320,66 @@ final class MappingSampleCheck {
         }
         return XPathChecks.severalValues(used, MappingFacts.mappingNamespaces(mapping),
                 recordDocuments(mapping, samples, splitter), MappingFacts.inputNamespace(mapping));
+    }
+
+    // Rules the sample never reached, with what each of their conditions holds for alone, so one holding for no
+    // record shows (seen in a SAP onboarding test, 2026-12-11: the warning said to step a record or give a bigger
+    // sample, where a condition testing a value no record had was why), and those all holding together for some
+    // records name the rules before them that took those.
+    private static String unreachedWarning(final CheckedRecords checked, final List<String> unreached) {
+        final int shown = 20;
+        final List<String> said = new ArrayList<>();
+        for (final EventRule rule : checked.mapping().events()) {
+            if (!unreached.contains(rule.name()) || said.size() >= shown) {
+                continue;
+            }
+            final List<String> alone = new ArrayList<>();
+            for (final Condition condition : rule.when()) {
+                int holds = 0;
+                int untold = 0;
+                for (int n = 0; n < checked.size(); n++) {
+                    final Boolean one = checked.conditions().holds(condition, checked.record(n),
+                            checked.extracted(n));
+                    if (one == null) {
+                        untold++;
+                    } else if (one) {
+                        holds++;
+                    }
+                }
+                // An xpath (say) the check can't run here is said as such, not as holding for none.
+                alone.add(MappingFacts.conditionWords(condition) + ": " + (untold == checked.size()
+                        ? "not told here"
+                        : holds + (untold > 0
+                                ? " (" + untold + " not told here)"
+                                : "")));
+            }
+            final Set<String> takenBy = new LinkedHashSet<>();
+            int together = 0;
+            for (int n = 0; n < checked.size(); n++) {
+                if (Boolean.TRUE.equals(checked.holds(rule.when(), n))) {
+                    together++;
+                    final String takenFirst = checked.ruleOf(n);
+                    if (NullSafe.isNonEmptyString(takenFirst)) {
+                        takenBy.add(takenFirst);
+                    }
+                }
+            }
+            said.add("'" + rule.name() + "' (" + String.join("; ", alone) + (rule.when().size() > 1
+                    ? "; all together: " + together
+                    : "") + (takenBy.isEmpty()
+                    ? ""
+                    : ", taken by " + String.join(", ", takenBy.stream().map(name -> "'" + name + "'").toList()))
+                     + ")");
+        }
+        return "Rules " + unreached + " took none of the " + checked.size() + " sample records, so this check says "
+               + "nothing of them. Sample records each condition holds for alone: " + String.join(", ", said)
+               + (unreached.size() > shown
+                ? " and " + (unreached.size() - shown) + " more"
+                : "")
+               + ". A condition holding for none tests a value no sample record has: check it against the field's "
+               + "values (the survey's); records all its conditions hold for were taken by the rules named, before "
+               + "it. Where each holds for some (or isn't told here), give a sample that holds such records, or "
+               + "step one";
     }
 
     // Whether the entry writes its xpath's values as one element, so several are written joined: not one with
