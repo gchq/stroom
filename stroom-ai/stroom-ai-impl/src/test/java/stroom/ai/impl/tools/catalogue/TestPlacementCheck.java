@@ -1415,16 +1415,16 @@ class TestPlacementCheck {
         final CatalogueCheckResult check = check(moved, rule, moveAsMove, notAnElement, network);
 
         assertThat(check.worthALookOf("move-maildeleteditems")).isEmpty();
-        assertThat(check.worthALookOf("Move-MailToDeletedItems")).containsExactly("its TypeId's verb Move is an "
-                                                                                + "action element of its own, but "
-                                                                                + "its records are written as Update");
+        assertThat(check.worthALookOf("Move-MailToDeletedItems")).containsExactly("named Move, written as Update: "
+                                                                                + "accept, or type "
+                                                                                + "'Move-MailToDeletedItems as Move'");
         // Read from the schema, not a list of verbs: Network is one of EventDetail's action elements too.
-        assertThat(check.worthALookOf("Network-Blocked")).singleElement().asString().contains("verb Network",
+        assertThat(check.worthALookOf("Network-Blocked")).singleElement().asString().contains("named Network",
                 "written as Alert");
         assertThat(check.worthALookOf("Update-InboxRule")).isEmpty();
         assertThat(check.worthALookOf("Move-Mail")).isEmpty();
         assertThat(check.worthALookOf("Unlock-Mailbox")).isEmpty();
-        assertThat(check.problems()).noneMatch(problem -> problem.problem().contains("verb"));
+        assertThat(check.problems()).noneMatch(problem -> CatalogueCheck.isNamedOtherwise(problem.problem()));
         assertThat(check.toJson()).containsKey("worth_a_look");
         // An action element written with a path below it (Network/Permit) is compared by its first step.
         assertThat(CatalogueCheck.verbsOtherThanWritten(List.of(type("Network-Allowed", "Network/Permit", "Allowed",
@@ -1446,12 +1446,12 @@ class TestPlacementCheck {
                 plain), SCHEMA);
 
         assertThat(notes).extracting(Problem::typeId).containsExactly("Account-Create", "Service-Install");
-        assertThat(notes.getFirst().problem()).isEqualTo("its TypeId's verb Create is an action element of its own, "
-                                                         + "but its records are written as Authorise");
-        assertThat(notes.get(1).problem()).contains("verb Install", "written as Process");
+        assertThat(notes.getFirst().problem()).isEqualTo("named Create, written as Authorise: accept, or type "
+                                                         + "'Account-Create as Create'");
+        assertThat(notes.get(1).problem()).contains("named Install", "written as Process");
         // A TypeId of one word is read too.
         assertThat(CatalogueCheck.verbsOtherThanWritten(List.of(type("Create", "Authorise", "Create", List.of())),
-                SCHEMA)).singleElement().extracting(Problem::problem).asString().contains("verb Create");
+                SCHEMA)).singleElement().extracting(Problem::problem).asString().contains("named Create");
     }
 
     // A logon naming its client application, and an inbox rule updated with its parameters (name/value objects).

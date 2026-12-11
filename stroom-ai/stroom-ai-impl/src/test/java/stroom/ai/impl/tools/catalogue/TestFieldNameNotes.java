@@ -108,11 +108,34 @@ class TestFieldNameNotes {
         final CatalogueCheckResult check = CatalogueCheck.check(catalogue(denied, verb), sample(List.of(
                 Map.of("kind", "deny", "user", "u1"), Map.of("kind", "allow", "user", "u2"))), SCHEMA);
 
-        assertThat(check.worthALookOf("Allow-Traffic")).singleElement().asString()
-                .contains("tests 'deny', named with Deny", "written as Network/Permit");
-        assertThat(check.worthALookOf("Deny-Traffic")).singleElement().asString()
-                .contains("its TypeId's verb Deny is an action element of its own", "written as Network/Permit");
-        assertThat(check.problems()).noneMatch(problem -> problem.problem().contains("action element"));
+        // A plain reason saying how to change it (decided by the user 2026-12-11).
+        assertThat(check.worthALookOf("Allow-Traffic")).containsExactly("recognised by kind 'deny', written as "
+                                                                        + "Network/Permit: accept, or type "
+                                                                        + "'Allow-Traffic as Deny'");
+        assertThat(check.worthALookOf("Deny-Traffic")).containsExactly("named Deny, written as Network/Permit: "
+                                                                       + "accept, or type 'Deny-Traffic as Deny'");
+        assertThat(check.problems()).noneMatch(problem -> problem.problem().contains("written as"));
+    }
+
+    @Test
+    void anEventTypeNamedAndRecognisedForAnotherActionElementHasOneReason() {
+        // Seen in chat 220: Move-MailItems written as Update, recognised by Operation 'MoveToDeletedItems', had both
+        // notes joined into one long cell (decided by the user 2026-12-11: one reason, saying how to change it).
+        final EventType moved = EventType.builder()
+                .typeId("Move-MailItems")
+                .title("Mail moved")
+                .eventDetail("Update")
+                .recognisedBy(List.of(way("Operation", "MoveToDeletedItems")))
+                .basis(EventType.AGENT_KNOWLEDGE)
+                .confidence("high")
+                .status(EventType.PROPOSED)
+                .build();
+
+        final CatalogueCheckResult check = CatalogueCheck.check(catalogue(moved), sample(List.of(
+                Map.of("Operation", "MoveToDeletedItems", "user", "u1"))), SCHEMA);
+
+        assertThat(check.worthALookOf("Move-MailItems")).filteredOn(CatalogueCheck::isNamedOtherwise)
+                .containsExactly("named Move, written as Update: accept, or type 'Move-MailItems as Move'");
     }
 
     // One event type, its records each holding the field (and a user, who acted).

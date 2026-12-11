@@ -98,10 +98,9 @@ final class FieldNameNotes {
                             .map(others::get)
                             .filter(Objects::nonNull)
                             .findFirst()
-                            .ifPresent(other -> out.add("its condition on " + NullSafe.string(condition.field())
-                                                        + " tests '" + value + "', named with " + other + ", an "
-                                                        + "action element of its own, but its records are written "
-                                                        + "as " + detail + ": worth a look"));
+                            .ifPresent(other -> out.add(CatalogueCheck.namedOtherwise(type.typeId(),
+                                    "recognised by " + NullSafe.string(condition.field()) + " '" + value + "'",
+                                    detail, other)));
                 }
             }
         }

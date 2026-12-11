@@ -108,6 +108,10 @@ public final class CatalogueCheck {
     /// by an `equals` or `one_of` to be refused ([#uniqueValues]): two may be two event types' own messages.
     static final int UNIQUE_WRITTEN_VALUES = 3;
 
+    // What a reason an event type is named otherwise says after where its records are written (namedOtherwise).
+    private static final String ACCEPT_OR_TYPE = ": accept, or type '";
+    // How such a reason starts when its TypeId names the other action element.
+    private static final String NAMED = "named ";
     // The most records of an event type read for whether it may be several, and of a shape for its examples.
     private static final int SEVERAL_READ = 2_000;
     private static final int EXAMPLES_READ = 200;
@@ -493,10 +497,55 @@ public final class CatalogueCheck {
                     .map(others::get)
                     .filter(Objects::nonNull)
                     .findFirst()
-                    .ifPresent(verb -> out.add(new Problem(type.typeId(), -1, "its TypeId's verb " + verb + " is an "
-                                                                              + "action element of its own, but its "
-                                                                              + "records are written as "
-                                                                              + written)));
+                    .ifPresent(verb -> out.add(new Problem(type.typeId(), -1, namedOtherwise(type.typeId(),
+                            "named " + verb, written, verb))));
+        }
+        return out;
+    }
+
+    /// The plain reason an event type named for one action element but written as another is worth a look, saying
+    /// how to change it (decided by the user 2026-12-11; chat 220: the TypeId's and a condition's notes joined into
+    /// one long cell, with no word on what to do). Accepting the set as it is settles it.
+    ///
+    /// @param typeId  The event type's TypeId.
+    /// @param said    What names the other action element: `named Move`, or `recognised by Operation
+    ///                'MoveToDeletedItems'`.
+    /// @param written The action element its records are written as (`Update`).
+    /// @param other   The action element named (`Move`).
+    /// @return The reason, e.g. `named Move, written as Update: accept, or type 'Move-MailItems as Move'`.
+    public static String namedOtherwise(final String typeId,
+                                        final String said,
+                                        final String written,
+                                        final String other) {
+        return said + ", written as " + written + ACCEPT_OR_TYPE + typeId + " as " + other + "'";
+    }
+
+    /// @param reason A reason an event type is worth a look.
+    /// @return True if it is one [#namedOtherwise] gave: named for one action element, written as another.
+    public static boolean isNamedOtherwise(final String reason) {
+        return reason != null && reason.contains(ACCEPT_OR_TYPE);
+    }
+
+    // One reason an event type is named otherwise per action element it is named for (decided by the user
+    // 2026-12-11): its TypeId's where both its TypeId and a condition's value name it, each in the first's place.
+    static List<Problem> oneNamedOtherwise(final List<Problem> worthALook) {
+        final Map<String, Integer> at = new HashMap<>();
+        final List<Problem> out = new ArrayList<>();
+        for (final Problem problem : worthALook) {
+            final String reason = problem.problem();
+            if (!isNamedOtherwise(reason)) {
+                out.add(problem);
+                continue;
+            }
+            final String key = NullSafe.string(problem.typeId()).toLowerCase(Locale.ROOT) + "\n"
+                               + reason.substring(reason.indexOf(ACCEPT_OR_TYPE));
+            final Integer earlier = at.get(key);
+            if (earlier == null) {
+                at.put(key, out.size());
+                out.add(problem);
+            } else if (reason.startsWith(NAMED)) {
+                out.set(earlier, problem);
+            }
         }
         return out;
     }
@@ -638,7 +687,7 @@ public final class CatalogueCheck {
             return new CatalogueCheckResult(counts, overlaps(), uncatalogued(unparsedRecords), unparsed, several(),
                     distinct(problems), distinct(notChecked),
                     CatalogueOrder.ordered(types).stream().map(EventType::typeId).toList(), distinct(unplaced),
-                    typing, distinct(worthALook), heldCuts);
+                    typing, distinct(oneNamedOtherwise(worthALook)), heldCuts);
         }
 
         // The conditions on the build's source type field in a group of several source types: allowed there (decided
