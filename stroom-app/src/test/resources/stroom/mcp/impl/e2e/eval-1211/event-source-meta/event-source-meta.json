@@ -1,0 +1,63 @@
+{
+ "streams": [
+  [
+   {
+    "meta": {
+     "RemoteHost": "relay01.example.net",
+     "Hostname": "web01",
+     "Environment": "Production",
+     "Generator": "logstash",
+     "MySecurityClassification": "OFFICIAL"
+    },
+    "lines": [
+     "{\"time\": \"2026-12-10T08:00:01.000Z\", \"host\": \"web01\", \"user\": \"alice\", \"action\": \"login\"}",
+     "{\"time\": \"2026-12-10T08:00:05.000Z\", \"host\": \"web01\", \"user\": \"alice\", \"action\": \"view\", \"path\": \"/orders/1001\"}",
+     "{\"time\": \"2026-12-10T08:00:09.000Z\", \"host\": \"web01\", \"user\": \"alice\", \"action\": \"logout\"}"
+    ]
+   },
+   {
+    "meta": {
+     "RemoteHost": "relay01.example.net",
+     "Hostname": "web02",
+     "Environment": "Production",
+     "Generator": "logstash",
+     "MySecurityClassification": "OFFICIAL"
+    },
+    "lines": [
+     "{\"time\": \"2026-12-10T08:01:01.000Z\", \"host\": \"web02\", \"env\": \"Staging\", \"user\": \"bob\", \"action\": \"login\"}",
+     "{\"time\": \"2026-12-10T08:01:04.000Z\", \"host\": \"web02\", \"env\": \"Staging\", \"user\": \"bob\", \"action\": \"view\", \"path\": \"/basket\"}",
+     "{\"time\": \"2026-12-10T08:01:08.000Z\", \"host\": \"web02\", \"user\": \"bob\", \"action\": \"logout\"}"
+    ]
+   }
+  ],
+  [
+   {
+    "meta": {
+     "RemoteHost": "relay01.example.net",
+     "Hostname": "web03",
+     "Environment": "Test",
+     "Generator": "logstash",
+     "MySecurityClassification": "OFFICIAL"
+    },
+    "lines": [
+     "{\"time\": \"2026-12-10T09:00:01.000Z\", \"user\": \"carol\", \"action\": \"login\"}",
+     "{\"time\": \"2026-12-10T09:00:03.000Z\", \"user\": \"carol\", \"action\": \"view\", \"path\": \"/admin/users\"}",
+     "{\"time\": \"2026-12-10T09:00:07.000Z\", \"user\": \"carol\", \"action\": \"logout\"}"
+    ]
+   },
+   {
+    "meta": {
+     "RemoteHost": "relay01.example.net",
+     "Hostname": "web04",
+     "Environment": "Production",
+     "Generator": "logstash",
+     "MySecurityClassification": "OFFICIAL"
+    },
+    "lines": [
+     "{\"time\": \"2026-12-10T09:01:01.000Z\", \"host\": \"web04\", \"user\": \"dave\", \"action\": \"login\"}",
+     "{\"time\": \"2026-12-10T09:01:02.000Z\", \"host\": \"web04\", \"user\": \"dave\", \"action\": \"view\", \"path\": \"/orders/1002\"}"
+    ]
+   }
+  ]
+ ]
+}

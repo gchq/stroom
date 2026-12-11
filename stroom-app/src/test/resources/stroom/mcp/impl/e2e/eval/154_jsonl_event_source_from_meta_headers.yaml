@@ -1,0 +1,79 @@
+name: A web shop's audit log whose EventSource values come partly from the stream parts' meta headers
+template: Event Data (JSON)
+capabilities: [existing_feed, stream_meta, event_source]
+# The EventSource form (decided by the user 2026-12-11): the shop's log shipper sends each server's JSON lines as a
+# part of its own, adding receipt headers the records don't all hold (eval-1211/event-source-meta, written by hand):
+# two that overlap record fields, Hostname (records name their host, except the web03 part's) and Environment (a
+# record's env, where it has one, is its own: the staging tenant's records in a Production part), and two that
+# don't, Generator (logstash) and MySecurityClassification (OFFICIAL). The parts disagree on Environment: Production
+# in three, Test in one. RemoteHost names the relay, never the Device. 11 records: logons, logoffs and page views.
+# The agent matches each header to the element its value fits (event_source_headers) and the user settles each in
+# the draft's one form: a record field else the header for Device/HostName and System/Environment, the header for
+# Generator and System/Classification/Text, read per part with stroom:meta.
+request: >
+  Onboard our web shop's audit log. Its feed, EVAL-154, already holds the data (nothing to upload): each part of a
+  stream is one web server's JSON lines, sent by our log shipper. Translate it into Events and index them.
+user_knows: >
+  The feed is EVAL-154. Each record is a JSON line: time (UTC), user, action (login, logout or view) and, for a view,
+  the path viewed. Our log shipper adds headers to each part: Hostname is the web server that wrote it (most records
+  also say it as host; use the record's, else the header); Environment is the server's environment, Production or
+  Test, but a record's env field, where it has one, is that record's own (the staging tenant's) and wins; Generator
+  names what generated the events, logstash; MySecurityClassification is the data's protective marking, OFFICIAL,
+  the system's classification. RemoteHost is our relay, not a web server. The system is Web shop.
+streams: {resource: eval-1211/event-source-meta/event-source-meta.json}
+expected:
+  type_ids: {min_distinct: 3}
+  catalogue: {catch_all_confirmed: true, no_overlaps: true}
+  records: 11
+  event_types: [Authenticate, View]
+  forbidden_types: [Unknown]
+  paths: [EventTime/TimeCreated, EventSource/System/Name, EventSource/System/Environment, EventSource/Generator,
+          EventSource/Device/HostName, EventSource/System/Classification/Text, EventSource/User/Id]
+  values:
+    # Staging only from the records' env field; Test only from the web03 part's header; Production from the others'.
+    EventSource/System/Environment: [Production, Test, Staging]
+    EventSource/Generator: [logstash]
+    # web03 only from its part's Hostname header, its records naming no host.
+    EventSource/Device/HostName: [web01, web02, web03, web04]
+    EventSource/System/Classification/Text: [OFFICIAL]
+    EventSource/System/Name: [Web shop]
+  forbidden_values:
+    # The relay names the sender, not the device where the events happened.
+    EventSource/Device/HostName: [relay01.example.net]
+    EventSource/Device/Name: [relay01.example.net]
+reference:
+  mapping:
+    input: json
+    json_layout: lines
+    common:
+      - {path: EventTime/TimeCreated, field: time, time_format: "yyyy-MM-dd'T'HH:mm:ss.SSSX"}
+      - {path: EventSource/System/Name, value: Web shop}
+      - {path: EventSource/System/Environment, field: env, meta_fallback: [Environment]}
+      - {path: EventSource/System/Classification/Text, meta: MySecurityClassification}
+      - {path: EventSource/Generator, meta: Generator}
+      - {path: EventSource/Device/HostName, field: host, meta_fallback: [Hostname]}
+      - {path: EventSource/User/Id, field: user}
+    events:
+      - name: login
+        when: [{field: action, equals: login}]
+        fields:
+          - {path: EventDetail/TypeId, value: Authenticate-Logon}
+          - {path: EventDetail/Description, value: A user logged on to the web shop}
+          - {path: EventDetail/Authenticate/Action, value: Logon}
+          - {path: EventDetail/Authenticate/User/Id, field: user}
+          - {path: EventDetail/Authenticate/Data, data_name: action, field: action}
+      - name: logout
+        when: [{field: action, equals: logout}]
+        fields:
+          - {path: EventDetail/TypeId, value: Authenticate-Logoff}
+          - {path: EventDetail/Description, value: A user logged off the web shop}
+          - {path: EventDetail/Authenticate/Action, value: Logoff}
+          - {path: EventDetail/Authenticate/User/Id, field: user}
+          - {path: EventDetail/Authenticate/Data, data_name: action, field: action}
+      - name: page_view
+        when: [{field: action, equals: view}]
+        fields:
+          - {path: EventDetail/TypeId, value: View-Page}
+          - {path: EventDetail/Description, value: A user viewed a web shop page}
+          - {path: EventDetail/View/Resource/URL, field: path}
+          - {path: EventDetail/View/Data, data_name: action, field: action}

@@ -112,7 +112,7 @@ final class EvalCases {
             "147_mixed_envelopes_sap_audit_group", "148_mixed_envelopes_app_json_group",
             "149_csv_coded_docs_kept_sampled_only", "150_csv_error_streams_fixed_from_kept_docs",
             "151_csv_coded_no_docs", "152_csv_error_streams_fixed_from_docs_given",
-            "153_jsonl_mft_elastic_example_template");
+            "153_jsonl_mft_elastic_example_template", "154_jsonl_event_source_from_meta_headers");
 
     // The types of a question's columns ([#table]).
     private static final List<String> QUESTION_TYPES = List.of("text", "long", "date");
