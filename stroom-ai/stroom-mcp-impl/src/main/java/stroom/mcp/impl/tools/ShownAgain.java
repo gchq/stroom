@@ -16,15 +16,31 @@
 
 package stroom.mcp.impl.tools;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Optional;
+import stroom.ai.impl.tools.ToolCallContext;
 
-/// Why a table the user was shown is shown again, as it is, before its confirmation form: the confirming call
-/// started longer after the table was shown than its form may follow it. Said in the result (decided with the user
-/// 2026-12-07: an explanation, no fallback; seen in an external /mcp onboarding, where the agent took the same
-/// table shown again and again for forms not round-tripping in its client).
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.OptionalLong;
+
+/// Why a table the user was shown is shown again, as it is, before its confirmation form. Said in the result
+/// (decided with the user 2026-12-07: an explanation, no fallback; seen in an external /mcp onboarding, where the
+/// agent took the same table shown again and again for forms not round-tripping in its client).
+///
+/// In Stroom AI's chat, a form follows its table only when the table was shown earlier in the same turn with
+/// nothing said between: no answer or interim reply, no question or steer from the user, no other form (decided by
+/// the user 2026-12-11; seen in chat 220: the table shown, the agent's answer, the user's next question, then the
+/// form 72 s later with no table in view). No time window there. A client over /mcp, whose conversation Stroom can't
+/// read, has the time window ([#SHOWN_FRESH_MS]) from the call's start.
 final class ShownAgain {
+
+    /// The key of a mark's chat: the session the table was shown in.
+    static final String CHAT = "chat";
+    /// The key of a mark's place in that chat ([stroom.ai.impl.tools.ChatPlace#now()]).
+    static final String PLACE = "place";
 
     /// How long a table shown stays in view for the form that follows it: past it, the table is shown again first.
     static final long SHOWN_FRESH_MS = 90_000;
@@ -65,8 +81,67 @@ final class ShownAgain {
         final String why = "Shown again: " + duration(elapsedMs) + " passed since it was shown, more than "
                            + freshMs / MS_A_SECOND + " s";
         return shownByChat
-                ? why + ". "
+                ? why + "; call " + confirm + " now, in this same turn, before replying. "
                 : why + "; show it and call " + confirm + " straight after, in the same turn. ";
+    }
+
+    /// @return Why a table is shown again in Stroom AI's chat: something was said between it and its form.
+    static String movedOn() {
+        return "Shown again: the chat moved on since it was shown (a reply, a message or another form came between "
+               + "it and its form). ";
+    }
+
+    /// @param confirm The confirming call, e.g. `catalogue_event_types build=X confirm=true`.
+    /// @return The first words of a chat table's hint: call the form now, before any reply (seen twice in chat 220:
+    /// the agent ended its turn after the table, saying "the form will ask you", and the user had nothing to answer).
+    static String callNow(final String confirm) {
+        return "Call " + confirm + " now, in this same turn, before replying to the user: they can't answer until "
+               + "its form is up. ";
+    }
+
+    /// @param context The call's context.
+    /// @return Where Stroom AI's chat stands at the call, to keep in a table's mark ([#CHAT], [#PLACE]); empty where
+    /// it isn't known (a client over /mcp).
+    static Map<String, Object> placeOf(final ToolCallContext context) {
+        final OptionalLong place = context.chatPlace().now();
+        final Map<String, Object> out = new LinkedHashMap<>();
+        if (place.isPresent() && context.session() != null) {
+            out.put(CHAT, context.session().id());
+            out.put(PLACE, place.getAsLong());
+        }
+        return out;
+    }
+
+    /// @param context The confirming call's context.
+    /// @param chat    The session a table was shown in, from its mark, or null.
+    /// @param place   Where that chat stood when it was shown, from its mark, or null.
+    /// @param callId  The confirming call's id, or null.
+    /// @return Empty where the call's chat place isn't known (a client over /mcp: the time window decides); else
+    /// true if the table was shown in this chat with nothing said since, but what the agent wrote alongside this
+    /// call, and false otherwise (another chat, a table shown over /mcp, or something said between).
+    static Optional<Boolean> quietInChat(final ToolCallContext context,
+                                         final Object chat,
+                                         final Object place,
+                                         final String callId) {
+        if (context.chatPlace().now().isEmpty() || context.session() == null) {
+            return Optional.empty();
+        }
+        return Optional.of(Objects.equals(context.session().id(), chat)
+                           && place instanceof final Number at
+                           && context.chatPlace().quietSince(at.longValue(), callId));
+    }
+
+    /// @param context The call's context.
+    /// @param chat    The session a form was answered in, from its mark, or null.
+    /// @param place   Where that chat stood when it was answered, from its mark, or null.
+    /// @return True if the agent has to answer in the chat before going on: the call is in Stroom AI's chat, the
+    /// form was answered there, and the agent hasn't written to the user since. False where it can't be told.
+    static boolean notRepliedInChat(final ToolCallContext context, final Object chat, final Object place) {
+        return context.chatPlace().now().isPresent()
+               && context.session() != null
+               && Objects.equals(context.session().id(), chat)
+               && place instanceof final Number at
+               && !context.chatPlace().repliedSince(at.longValue());
     }
 
     /// @param ms A duration in milliseconds.

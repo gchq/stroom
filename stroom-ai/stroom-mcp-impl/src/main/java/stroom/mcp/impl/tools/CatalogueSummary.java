@@ -87,6 +87,8 @@ final class CatalogueSummary {
     static final String UNUSUAL_HEADER = BY_ACTION_HEADER + " Worth a look because |";
     /// The most event types worth a look listed row by row; the rest counted.
     static final int MOST_LISTED = 10;
+    /// The most event types confirmed already named in the line saying them; the rest counted.
+    static final int MOST_CONFIRMED_NAMED = 10;
 
     private static final String HIGH = "high";
     private static final String NO_ELEMENT = "no action element";
@@ -119,6 +121,25 @@ final class CatalogueSummary {
                           final CatalogueCheckResult check,
                           final String notesDoc,
                           final Amendments amendments) {
+        return summary(set, check, notesDoc, amendments, List.of());
+    }
+
+    /// The summary the chat shows before a set's form, with the event types the catalogue holds confirmed already
+    /// said in one line, so the user knows the form doesn't ask about them again (decided by the user 2026-12-11;
+    /// chat 220: a set of 3 put to them after others were confirmed, the earlier ones unsaid).
+    ///
+    /// @param set              The event types put to the user, of one confidence, in the catalogue's order.
+    /// @param check            The check of their catalogue (for their records), or null.
+    /// @param notesDoc         Where every row is: a link to the source notes doc, or its name quoted.
+    /// @param amendments       What the user's amendments to this set changed, so far.
+    /// @param alreadyConfirmed The TypeIds of the catalogue's event types confirmed already, none of the set, in the
+    ///                         catalogue's order.
+    /// @return The summary, Markdown.
+    static String summary(final List<EventType> set,
+                          final CatalogueCheckResult check,
+                          final String notesDoc,
+                          final Amendments amendments,
+                          final List<String> alreadyConfirmed) {
         final String confidence = confidenceOf(set);
         final boolean doubtful = !HIGH.equals(confidence);
         final List<EventType> drops = set.stream().filter(EventType::drop).toList();
@@ -169,6 +190,10 @@ final class CatalogueSummary {
             lines.add("Removed since shown: " + String.join(", ", removed) + ".");
             lines.add("");
         }
+        if (!alreadyConfirmed.isEmpty()) {
+            lines.add(alreadyConfirmed(alreadyConfirmed));
+            lines.add("");
+        }
         if (types.isEmpty()) {
             return String.join("\n", lines).stripTrailing();
         }
@@ -196,6 +221,18 @@ final class CatalogueSummary {
                       + notesDoc + ".");
         }
         return String.join("\n", lines);
+    }
+
+    /// @param typeIds The TypeIds of event types confirmed already.
+    /// @return Them in one line, at most [#MOST_CONFIRMED_NAMED] named: `Already confirmed, not asked again: 2
+    /// (Authenticate-Logon, Authenticate-Logoff).`
+    static String alreadyConfirmed(final List<String> typeIds) {
+        final List<String> named = typeIds.subList(0, Math.min(MOST_CONFIRMED_NAMED, typeIds.size()));
+        final String more = typeIds.size() > named.size()
+                ? " and " + (typeIds.size() - named.size()) + " more"
+                : "";
+        return "Already confirmed, not asked again: " + typeIds.size() + " (" + String.join(", ", named) + more
+               + ").";
     }
 
     /// Event types and drop rules counted apart, in words: `2 event types and 1 drop rule`, `3 event types`,

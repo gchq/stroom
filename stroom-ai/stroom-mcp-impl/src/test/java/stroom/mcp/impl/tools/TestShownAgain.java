@@ -16,7 +16,13 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolCaller;
+import stroom.ai.impl.tools.ToolSession;
+
 import org.junit.jupiter.api.Test;
+
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -30,9 +36,47 @@ class TestShownAgain {
     }
 
     @Test
-    void inTheChatTheReasonLeavesTheShowingToTheChat() {
+    void inTheChatTheReasonLeavesTheShowingToTheChatAndSaysToCallNow() {
+        // Seen twice in chat 220: the agent ended its turn after the table (decided by the user 2026-12-11).
         assertThat(ShownAgain.why(250_000L, 90_000L, "tool confirm=true", true))
-                .isEqualTo("Shown again: 4 min 10 s passed since it was shown, more than 90 s. ");
+                .isEqualTo("Shown again: 4 min 10 s passed since it was shown, more than 90 s; call tool "
+                           + "confirm=true now, in this same turn, before replying. ");
+    }
+
+    @Test
+    void aChatThatKnowsWhereItStandsDecidesByWhatWasSaidAndAnMcpClientByTime() {
+        final ChatTalk talk = new ChatTalk();
+        final ToolCallContext chat = ToolCallContext.builder(ToolSession.chat(1)).chatPlace(talk).build();
+        final Map<String, Object> mark = ShownAgain.placeOf(chat);
+        assertThat(mark).containsEntry(ShownAgain.CHAT, "1").containsKey(ShownAgain.PLACE);
+
+        assertThat(ShownAgain.quietInChat(chat, mark.get(ShownAgain.CHAT), mark.get(ShownAgain.PLACE), "c"))
+                .contains(true);
+        // Shown in another chat, or with no place (over /mcp): not right above the form.
+        assertThat(ShownAgain.quietInChat(chat, "2", mark.get(ShownAgain.PLACE), "c")).contains(false);
+        assertThat(ShownAgain.quietInChat(chat, null, null, "c")).contains(false);
+        talk.userAsks();
+        assertThat(ShownAgain.quietInChat(chat, mark.get(ShownAgain.CHAT), mark.get(ShownAgain.PLACE), "c"))
+                .contains(false);
+
+        final ToolCallContext mcp = ToolCallContext.builder(new ToolSession(ToolSession.Kind.MCP, "s",
+                new ToolCaller(ToolCaller.Kind.EXTERNAL_CLIENT, "A test client"))).build();
+        assertThat(ShownAgain.placeOf(mcp)).isEmpty();
+        assertThat(ShownAgain.quietInChat(mcp, null, null, "c")).isEmpty();
+        assertThat(ShownAgain.notRepliedInChat(mcp, null, null)).isFalse();
+    }
+
+    @Test
+    void aFormAnsweredInTheChatWaitsForAReply() {
+        final ChatTalk talk = new ChatTalk();
+        final ToolCallContext chat = ToolCallContext.builder(ToolSession.chat(1)).chatPlace(talk).build();
+        final Map<String, Object> mark = ShownAgain.placeOf(chat);
+        talk.anotherCall();
+        assertThat(ShownAgain.notRepliedInChat(chat, mark.get(ShownAgain.CHAT), mark.get(ShownAgain.PLACE)))
+                .isTrue();
+        talk.agentReplies();
+        assertThat(ShownAgain.notRepliedInChat(chat, mark.get(ShownAgain.CHAT), mark.get(ShownAgain.PLACE)))
+                .isFalse();
     }
 
     // The rule every table shown before its form keeps: in view up to 90 s after it was shown, and late after.

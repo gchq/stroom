@@ -19,6 +19,7 @@ package stroom.mcp.impl.tools;
 import stroom.ai.impl.AiAuditLog;
 import stroom.ai.impl.AiConfig;
 import stroom.ai.impl.McpElicitations;
+import stroom.ai.impl.tools.ChatPlace;
 import stroom.ai.impl.tools.FeedDocNames;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolCallContext;
@@ -1560,8 +1561,10 @@ class TestCatalogueEventTypesTool {
         assertThat(String.valueOf(high.get("table")))
                 .contains("| Export | `Export-Report` Export Report | 8 | action is export | Test: unsure of "
                           + "Export-Report |")
-                .doesNotContain("Delete-Records", "Authenticate-Logon", "High-confidence event types",
-                        TABLE_HEADER + "\n");
+                .doesNotContain("Delete-Records", "`Authenticate-Logon`", "High-confidence event types",
+                        TABLE_HEADER + "\n")
+                // The high ones confirmed already, said in one line (decided by the user 2026-12-11).
+                .contains("Already confirmed, not asked again: 2 (Authenticate-Logon, Authenticate-Logoff).");
 
         call(Map.of("build", BUILD, "confirm", true), user.context());
         // The catch-all last: the uncatalogued records.
@@ -1983,6 +1986,166 @@ class TestCatalogueEventTypesTool {
 
         assertThat(changed).containsEntry("status", "needs_showing");
         assertThat(changed.get("hint").toString()).doesNotContain("Shown again");
+    }
+
+    @Test
+    void inTheChatTheFormFollowsItsTableInTheSameTurnWithNothingSaidBetweenHoweverLong() {
+        // Decided by the user 2026-12-11: no time window in Stroom AI's chat, only what was said since.
+        propose(List.of(type("Authenticate-Logon", "Authenticate", "high", "login")));
+        final ChatTalk talk = new ChatTalk();
+        final BuildToolCalls.FormUser user = user(McpAnswers.ACCEPT);
+        final Map<String, Object> shown = inChat(Map.of("build", BUILD, "confirm", true), user.chatContext(talk));
+        assertThat(shown).containsEntry("status", "needs_showing");
+        // The call first (chat 220: the agent ended its turn after the table, saying "the form will ask you").
+        assertThat(shown.get("hint").toString()).startsWith("Call catalogue_event_types build=" + BUILD
+                                                            + " confirm=true now, in this same turn, before "
+                                                            + "replying to the user");
+        talk.anotherCall();
+        now.addAndGet(5 * 60_000L);
+
+        assertThat(inChat(Map.of("build", BUILD, "confirm", true), user.chatContext(talk)))
+                .containsEntry("confirmed_now", List.of("Authenticate-Logon"));
+        assertThat(user.shown()).hasSize(1);
+    }
+
+    @Test
+    void inTheChatAnAnswerAndANewQuestionBetweenATableAndItsFormShowTheTableAgain() {
+        // Seen in chat 220: the table shown at the end of a turn, the agent's answer, the user's "show the form",
+        // then the form 72 s later with no table in view.
+        propose(List.of(type("Authenticate-Logon", "Authenticate", "high", "login")));
+        final ChatTalk talk = new ChatTalk();
+        final BuildToolCalls.FormUser user = user(McpAnswers.ACCEPT);
+        inChat(Map.of("build", BUILD, "confirm", true), user.chatContext(talk));
+        talk.agentReplies();
+        talk.userAsks();
+
+        final Map<String, Object> again = inChat(Map.of("build", BUILD, "confirm", true), user.chatContext(talk));
+
+        assertThat(again).containsEntry("status", "needs_showing");
+        assertThat(again.get("hint").toString()).contains("Shown again: the chat moved on since it was shown");
+        assertThat(user.shown()).isEmpty();
+        // Shown again right before it: the form follows.
+        assertThat(inChat(Map.of("build", BUILD, "confirm", true), user.chatContext(talk)))
+                .containsEntry("confirmed_now", List.of("Authenticate-Logon"));
+    }
+
+    @Test
+    void inTheChatANewQuestionAloneShowsTheTableAgain() {
+        propose(List.of(type("Authenticate-Logon", "Authenticate", "high", "login")));
+        final ChatTalk talk = new ChatTalk();
+        final BuildToolCalls.FormUser user = user(McpAnswers.ACCEPT);
+        inChat(Map.of("build", BUILD, "confirm", true), user.chatContext(talk));
+        talk.userAsks();
+
+        assertThat(inChat(Map.of("build", BUILD, "confirm", true), user.chatContext(talk)))
+                .containsEntry("status", "needs_showing");
+        assertThat(user.shown()).isEmpty();
+    }
+
+    @Test
+    void inTheChatAnInterimReplyBetweenShowsTheTableAgain() {
+        propose(List.of(type("Authenticate-Logon", "Authenticate", "high", "login")));
+        final ChatTalk talk = new ChatTalk();
+        final BuildToolCalls.FormUser user = user(McpAnswers.ACCEPT);
+        inChat(Map.of("build", BUILD, "confirm", true), user.chatContext(talk));
+        talk.agentReplies();
+        talk.anotherCall();
+
+        assertThat(inChat(Map.of("build", BUILD, "confirm", true), user.chatContext(talk)))
+                .containsEntry("status", "needs_showing");
+        assertThat(user.shown()).isEmpty();
+    }
+
+    @Test
+    void overMcpTheFormFollowsATableShownWithinTheWindow() {
+        // A client over /mcp keeps the time window: Stroom can't read its conversation.
+        propose(List.of(type("Authenticate-Logon", "Authenticate", "high", "login")));
+        final BuildToolCalls.FormUser user = user(McpAnswers.ACCEPT);
+        overMcp(Map.of("build", BUILD, "confirm", true), user.context());
+        now.addAndGet(60_000L);
+
+        assertThat(overMcp(Map.of("build", BUILD, "confirm", true), user.context()))
+                .containsEntry("confirmed_now", List.of("Authenticate-Logon"));
+    }
+
+    @Test
+    void aTypedPlacementsDefaultChangedAgainShowsTheTableAgain() {
+        // Decided by the user 2026-12-11: the form's binding is everything it accepts. A second change of the same
+        // event type's typed fields left its "changed since shown" note as it was, so the table bound was too.
+        propose(List.of(withKeys(type("Delete-Records", "Delete", "high", "purge"), "placements",
+                List.of(placedWithDefault("nobody")))));
+        final BuildToolCalls.FormUser user = user(McpAnswers.ACCEPT);
+        assertThat(overMcp(Map.of("build", BUILD, "confirm", true), user.context())).containsEntry("status",
+                "needs_showing");
+        propose(List.of(Map.of("op", "change", "type_id", "Delete-Records", "placements",
+                List.of(placedWithDefault("someone")))));
+        assertThat(overMcp(Map.of("build", BUILD, "confirm", true), user.context())).containsEntry("status",
+                "needs_showing");
+        propose(List.of(Map.of("op", "change", "type_id", "Delete-Records", "placements",
+                List.of(placedWithDefault("anyone")))));
+
+        assertThat(overMcp(Map.of("build", BUILD, "confirm", true), user.context())).containsEntry("status",
+                "needs_showing");
+        assertThat(user.shown()).isEmpty();
+    }
+
+    @Test
+    void inTheChatAQuestionWrittenInTheFormIsAnsweredInTheChatBeforeTheSetIsPutAgain() {
+        // Seen in chat 220: the agent explained, read files, then answered=true put the set again without ever
+        // answering the user.
+        propose(List.of(type("Authenticate-Logon", "Authenticate", "high", "login")));
+        final ChatTalk talk = new ChatTalk();
+        final List<String> answers = new ArrayList<>(List.of("how is a logon recognised?"));
+        final Answering user = new Answering(form -> form.contains("event types") && !answers.isEmpty()
+                ? Map.of("amendments", answers.removeFirst())
+                : Map.of("value", true));
+        inChat(Map.of("build", BUILD, "confirm", true), user.chatContext(talk));
+        assertThat(inChat(Map.of("build", BUILD, "confirm", true), user.chatContext(talk))).containsEntry("status",
+                "needs_confirmation");
+        talk.anotherCall();
+
+        final String refused = tool.execute(BuildToolCalls.mcpCall(CatalogueEventTypesTool.NAME,
+                JsonUtil.writeValueAsString(Map.of("build", BUILD, "confirm", true, "answered", true), false)),
+                user.chatContext(talk)).text();
+        assertThat(refused).contains("how is a logon recognised?", "nothing has been said to them since",
+                "Answer their question in the chat first");
+
+        talk.agentReplies();
+        assertThat(inChat(Map.of("build", BUILD, "confirm", true, "answered", true), user.chatContext(talk)))
+                .containsEntry("status", "needs_showing");
+    }
+
+    @Test
+    void aSetPutAfterOthersWereConfirmedSaysThemInOneLine() {
+        // Decided by the user 2026-12-11.
+        propose(List.of(type("Authenticate-Logon", "Authenticate", "high", "login"),
+                type("Authenticate-Logoff", "Authenticate", "medium", "logout")));
+        final BuildToolCalls.FormUser user = user(McpAnswers.ACCEPT);
+        assertThat(String.valueOf(overMcp(Map.of("build", BUILD, "confirm", true), user.context()).get("table")))
+                .doesNotContain("Already confirmed");
+
+        final Map<String, Object> next = overMcp(Map.of("build", BUILD, "confirm", true), user.context());
+
+        assertThat(next).containsEntry("confirmed_now", List.of("Authenticate-Logon"));
+        assertThat(String.valueOf(next.get("table"))).contains("Already confirmed, not asked again: 1 "
+                                                               + "(Authenticate-Logon).");
+    }
+
+    @Test
+    void anEventTypeNamedForAnotherActionElementIsSettledOnceAccepted() {
+        // Decided by the user 2026-12-11: the plain reason says how to change it; accepting the set settles it.
+        propose(List.of(type("Move-Records", "Update", "high", "export")));
+        final BuildToolCalls.FormUser user = user(McpAnswers.ACCEPT);
+        final Map<String, Object> shown = overMcp(Map.of("build", BUILD, "confirm", true), user.context());
+        assertThat(String.valueOf(shown.get("table"))).contains("named Move, written as Update: accept, or type "
+                                                                + "'Move-Records as Move'");
+
+        final Map<String, Object> accepted = overMcp(Map.of("build", BUILD, "confirm", true), user.context());
+
+        assertThat(accepted).containsEntry("confirmed_now", List.of("Move-Records"));
+        assertThat(accepted.get("hint").toString()).startsWith("The user accepted Move-Records as they are, named "
+                                                               + "for one action element but written as another: "
+                                                               + "that is their decision; don't raise it again.");
     }
 
     @Test
@@ -3174,6 +3337,17 @@ class TestCatalogueEventTypesTool {
         return BuildToolCalls.json(text);
     }
 
+    // As Stroom AI's chat makes a call: an id of its own each call (a call made again with a form's answer keeps
+    // its id, which these tests never do).
+    private Map<String, Object> inChat(final Map<String, Object> arguments, final ToolCallContext context) {
+        return overMcp(arguments, context);
+    }
+
+    // A typed placement of the records' user at the object's id, through a map with a default.
+    private static Map<String, Object> placedWithDefault(final String fallback) {
+        return Map.of("path", "Object/Id", "field", "user", "map", Map.of("user0", "admin"), "default", fallback);
+    }
+
     // confirm=true made again over /mcp (a new call id each time), nothing changed, until a form is asked or the
     // calls run out: each call's status (the form's call has none of its own).
     private List<Object> confirmedOverMcpUntilAsked(final BuildToolCalls.FormUser user, final int calls) {
@@ -3298,6 +3472,13 @@ class TestCatalogueEventTypesTool {
             return ToolCallContext.builder(new ToolSession(ToolSession.Kind.MCP, "mcp-session-2",
                             new ToolCaller(ToolCaller.Kind.EXTERNAL_CLIENT, "A test client")))
                     .userQuestions(this)
+                    .build();
+        }
+
+        private ToolCallContext chatContext(final ChatPlace talk) {
+            return ToolCallContext.builder(ToolSession.chat(1))
+                    .userQuestions(this)
+                    .chatPlace(talk)
                     .build();
         }
 

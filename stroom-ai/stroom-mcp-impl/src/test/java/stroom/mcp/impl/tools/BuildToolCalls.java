@@ -16,6 +16,7 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.impl.tools.ChatPlace;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolCaller;
@@ -122,6 +123,16 @@ final class BuildToolCalls {
         ToolCallContext chatContext() {
             return ToolCallContext.builder(ToolSession.chat(1))
                     .userQuestions(this)
+                    .build();
+        }
+
+        /// @param talk The chat's conversation, as the call reads it.
+        /// @return The context of a call in a Stroom AI chat, with no workspace, whose forms this user answers, that
+        /// knows where the chat stands.
+        ToolCallContext chatContext(final ChatPlace talk) {
+            return ToolCallContext.builder(ToolSession.chat(1))
+                    .userQuestions(this)
+                    .chatPlace(talk)
                     .build();
         }
 

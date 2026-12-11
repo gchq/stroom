@@ -29,6 +29,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -179,6 +180,23 @@ class TestCatalogueSummary {
 
         assertThat(check.refused()).isFalse();
         assertThat(CatalogueSummary.unusual(set, check)).isEmpty();
+    }
+
+    @Test
+    void theEventTypesConfirmedAlreadyAreSaidInOneLine() {
+        // Decided by the user 2026-12-11: the user knows the form doesn't ask about them again.
+        final List<EventType> set = List.of(type("Authenticate-Logon", "Authenticate", "Logon"));
+        final CatalogueCheckResult check = check(set, Map.of("Authenticate-Logon", 8));
+
+        assertThat(CatalogueSummary.summary(set, check, DOC, CatalogueSummary.Amendments.NONE,
+                List.of("Send-Mail", "View-Mail")))
+                .contains("\n\nAlready confirmed, not asked again: 2 (Send-Mail, View-Mail).\n\n");
+        assertThat(CatalogueSummary.summary(set, check, DOC)).doesNotContain("Already confirmed");
+        final List<String> many = IntStream.rangeClosed(1, 12).mapToObj(n -> "Type-" + n).toList();
+        assertThat(CatalogueSummary.alreadyConfirmed(many)).isEqualTo("Already confirmed, not asked again: 12 "
+                                                                      + "(Type-1, Type-2, Type-3, Type-4, Type-5, "
+                                                                      + "Type-6, Type-7, Type-8, Type-9, Type-10 "
+                                                                      + "and 2 more).");
     }
 
     @Test
