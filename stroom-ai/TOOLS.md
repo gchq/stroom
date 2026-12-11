@@ -8424,7 +8424,8 @@ shallowest path the schema has for it outside EventDetail where no other is as s
   kept with the build; given before a draft of the build returned `meta_headers`, refused once with the headers,
   the candidate elements and the matching hint, marked with the build so the proposal given again is taken); `event_source_choices` (only where no form can be shown: the user's answer for each EventSource
   row, by element, `field:<name>`, `meta:<Header>` or a fixed value, joined with `|` in the order tried, a last plain
-  value the fallback, e.g. `meta:Environment|Production`; kept with the build as a form's answers are);
+  value the fallback, e.g. `meta:Environment|Production`; kept with the build as a form's answers are; from
+  2026-12-12 also where the user answered in the chat, e.g. after putting the form aside with a message);
   `splitter` (a build_data_splitter spec, else inferred);
   `build` (for source notes, the chosen version, the current translation); `schema_version` (a version, or where
   this Stroom holds the version in more than one XML schema document, the UUID of the one the user chose);
@@ -8897,8 +8898,9 @@ made anew from its mapping. The shared Generator is the feed's, naming no source
 Generator naming the registry's source types (a row's name, matched value or System Name, any case or spacing, or a
 name's last word not the feed's; `FeedGenerators`) stays its own, and the module takes the feed's own, asked once in
 a form (proposed with the source types' wording taken out) or given as `feed_generator`, kept in the registry
-(`generator`) for later builds; with neither, the module says `TODO generator` (the draft's default), the notes say
-to ask, and a later call's `feed_generator` replaces it (the one change a group makes to the module);
+(`generator`) for later builds; with neither, the save asks it in the EventSource form, as every required
+EventSource value without one (below; 2026-12-12: the module never says `TODO generator`), and a later call's
+`feed_generator` replaces it (the one change a group makes to the module);
 a shared call of a later group's that the common module lacks is added to the common module, saved again (in place,
 or as a new version of a promoted one), never imported by the group. **One source type group a build**
 (decided 2026-11-13): `group` defaults to the one the build's scope names (`record_source_types`; a new translation in
@@ -9032,7 +9034,8 @@ rows' pipeline), `output_feed`, `registry` (`uuid`, `name`, `translated`) and `g
   `hand_edit_choices`; `group` and `source_types` (a source type group, above); with `group`, `own_output_feed`,
   `feed_generator` (the feed's own Generator as the user said it in the chat, where no form can be shown; from
   2026-12-11 the Generator is asked in draft_translation_mapping's EventSource form, and the build's recorded answer
-  is taken as the feed's, no form shown here) and
+  is taken as the feed's; from 2026-12-12 a save with none asks it in the same form); `event_source_choices` (as
+  draft_translation_mapping takes it: only where no form can be shown or the user answered in the chat) and
   `references`.
 * **Returns**: the generator's result (`ok`, `xslt` only with `include_xslt`: unsaved, `xslt_chars` and
   `xslt_path`, the code written to `/outputs/build_translation_xslt/<build or name>.xsl` in the session's workspace
@@ -9046,6 +9049,23 @@ rows' pipeline), `output_feed`, `registry` (`uuid`, `name`, `translated`) and `g
   `name`, `version`) with `next`, `follow_on` (on a replace: review_coverage reviews the pipelines reading its
   Events), `standing_instructions`, `hint`. Or `needs_review`, `needs_guidance` (version, hand edit) or
   `needs_mapping`.
+* **EventSource values** (decided by the user 2026-12-12; `EventSourceCheck`, `EventSourceAnswers`): a save (single
+  feed or a group) asks, in draft_translation_mapping's own EventSource form (same wording and rows, only these rows),
+  every EventSource element the build's schema requires a value at (read from the schema: System/Name,
+  System/Environment, Generator, and Device in the row of its first candidate, Device/HostName) that nothing gives
+  one (no entry in common or in every rule, no shared call writing it, no answer or `system_name`/`environment` kept
+  with the build) or that holds a `TODO` placeholder, in the mapping or the feed's common module; a group's
+  System/Name row takes each source type's as the draft's does; the feed's System Name is proposed for a group's
+  Generator. Asked before the generator's problems. Answers are kept with the build as the draft keeps them
+  (`event_source`), written into the mapping, and the save goes on (no redraft); a draft reuses them. Without a form
+  the save is refused naming the rows and `event_source_choices`, which a save takes as the draft does (also when
+  the user answered in the chat, e.g. after putting the form aside with a message). A declined form is refused with
+  one line ("the user declined to give ..., which the schema requires; not asked again until they say something
+  new"), and not asked again until the user writes in the chat; an answer refused (a group's Generator that is the
+  feed's name, also an answer kept from the draft) is asked again once with the reason in the form's message, and
+  refused plainly the second time. Where step_sample found a required EventSource element empty, its fallback is
+  asked once (below, step_sample). A save without `build` or `uuid` saves nothing: a required element's placeholder
+  is a problem there ("... still a placeholder: a save (build=, name=) asks the user for it in a form").
 * **Refuses**: a save (`build` or `uuid`) into a build whose plan has the catalogue to do (`BuildPlan.uncatalogued`,
   decided by the user 2026-12-01: a catalogue gate once a translation exists; seen in eval 140, the catalogue
   skipped after three prompts and a 28k-character mapping saved), naming catalogue_event_types and the plan's next

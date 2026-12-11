@@ -183,8 +183,19 @@ final class EventSourceForm {
     static List<Required> unfilled(final Map<String, Object> mapping, final List<Required> required) {
         final List<Map<String, Object>> common = JsonValues.maps(mapping.get("common"));
         final List<Map<String, Object>> rules = JsonValues.maps(mapping.get("events"));
+        // The shared templates called in an element's place (e.g. the site's own EventSource/Device), each where it
+        // writes.
+        final List<String> sharedAt = JsonValues.maps(mapping.get("shared")).stream()
+                .map(shared -> element(JsonValues.text(shared.get("at"))))
+                .filter(at -> !at.isEmpty())
+                .toList();
         final List<Required> out = new ArrayList<>();
         for (final Required one : required) {
+            if (sharedAt.stream().anyMatch(at -> "EventSource".equals(at) || "Event".equals(at)
+                                                 || at.equals(one.element()) || one.element().startsWith(at + "/")
+                                                 || !one.isLeaf() && at.startsWith(one.element() + "/"))) {
+                continue;
+            }
             final List<Map<String, Object>> commonAt = at(common, one);
             boolean placeholder = commonAt.stream().anyMatch(EventSourceForm::holdsPlaceholder);
             boolean everyRule = !rules.isEmpty();

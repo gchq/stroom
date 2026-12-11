@@ -583,29 +583,43 @@ class TestSourceTypeGroups {
     }
 
     @Test
-    void withoutFormsTheSharedGeneratorIsThePlaceholderUntilTheFeedsIsGiven() {
+    void withoutFormsTheSharedGeneratorIsAskedForAndNothingIsSavedUntilTheFeedsIsGiven() {
+        // Decided by the user 2026-12-12: a placeholder is never saved, the feed's own asked in the shared
+        // EventSource form, or without one said to ask in the chat.
         final Map<String, Object> mapping = withGenerator(security(), "Pega platform (PEGA Security)");
 
-        final Map<String, Object> saved = world.call(tool, args(mapping, "PEGA security",
+        final Map<String, Object> refused = world.call(tool, args(mapping, "PEGA security",
                 List.of("PegaSecurityEvent")));
 
-        assertThat(saved.get("problems")).as("%s", saved).isEqualTo(List.of());
-        final String common = xsltsInBuild().get("PEGA - Common");
-        assertThat(world.xslt(common).getData()).contains(FeedGenerators.PLACEHOLDER)
-                .doesNotContain("PEGA Security");
-        assertThat(world.xslt(xsltsInBuild().get("PEGA PEGA security V1.0")).getData())
-                .contains("Pega platform (PEGA Security)");
-        assertThat(JsonValues.strings(JsonValues.mapOrEmpty(saved.get("group")).get("notes")))
-                .anySatisfy(note -> assertThat(note).contains("propose 'Pega platform'", "feed_generator="));
+        assertThat(String.valueOf(refused.get("error"))).as("%s", refused)
+                .contains("Nothing was saved", "Generator", EventSourceForm.CHOICES_ARG);
+        assertThat(xsltsInBuild()).doesNotContainKey("PEGA - Common");
 
-        // The user's answer, said in the chat, replaces the placeholder in the build's module, and is kept.
+        // The user's answer, said in the chat, is the module's, and is kept.
         final Map<String, Object> given = args(mapping, "PEGA security", List.of("PegaSecurityEvent"));
         given.put("feed_generator", "PEGA audit trail");
         final Map<String, Object> again = world.call(tool, given);
 
         assertThat(again.get("problems")).as("%s", again).isEqualTo(List.of());
-        assertThat(xsltsInBuild().get("PEGA - Common")).isEqualTo(common);
+        final String common = xsltsInBuild().get("PEGA - Common");
         assertThat(world.xslt(common).getData()).contains("PEGA audit trail")
+                .doesNotContain(FeedGenerators.PLACEHOLDER);
+        assertThat(world.xslt(xsltsInBuild().get("PEGA PEGA security V1.0")).getData())
+                .contains("Pega platform (PEGA Security)");
+        assertThat(JsonValues.mapOrEmpty(SourceTypeRegistry.read(written.getLast()).get("generator")))
+                .containsEntry("value", "PEGA audit trail");
+    }
+
+    @Test
+    void theChatsAnswerAsEventSourceChoicesIsTheFeedsGenerator() {
+        final Map<String, Object> given = args(withGenerator(security(), FeedGenerators.PLACEHOLDER), "PEGA security",
+                List.of("PegaSecurityEvent"));
+        given.put(EventSourceForm.CHOICES_ARG, Map.of("Generator", "PEGA audit trail"));
+
+        final Map<String, Object> saved = world.call(tool, given);
+
+        assertThat(saved.get("problems")).as("%s", saved).isEqualTo(List.of());
+        assertThat(world.xslt(xsltsInBuild().get("PEGA - Common")).getData()).contains("PEGA audit trail")
                 .doesNotContain(FeedGenerators.PLACEHOLDER);
         assertThat(JsonValues.mapOrEmpty(SourceTypeRegistry.read(written.getLast()).get("generator")))
                 .containsEntry("value", "PEGA audit trail");
@@ -640,20 +654,47 @@ class TestSourceTypeGroups {
     }
 
     @Test
-    void aDraftFormAnswerThatIsTheFeedsNameIsRefusedAndNotKept() {
+    void aDraftFormAnswerThatIsTheFeedsNameIsAskedAgainWithWhyAndNotKept() {
         // Seen in a Haiku eval 2026-12-11: the Generator form was answered with the feed's name, saved for every group.
+        // Loop guard (b), decided by the user 2026-12-12: asked again once, the reason in the form.
         written.add(withState(registry().doc().text(), state -> state.put("system_name", "Pega Platform")));
         world.forms = true;
         world.answers.put("Source type group 'PEGA security'", "Into the same feed (PEGA)");
         draftAnswered("Generator", "pega");
 
-        final Map<String, Object> refused = world.call(tool, args(withGenerator(security(), "Microsoft 365 audit"),
+        final Map<String, Object> saved = world.call(tool, args(withGenerator(security(), "Microsoft 365 audit"),
                 "PEGA security", List.of("PegaSecurityEvent")));
 
-        assertThat(String.valueOf(refused.get("error"))).as("%s", refused)
-                .contains("'pega' is the feed's name", EventSourceForm.CHOICES_ARG);
-        assertThat(SourceTypeRegistry.read(written.getLast())).doesNotContainKey(FeedGenerators.REGISTRY_KEY);
+        assertThat(world.asked).anySatisfy(intro -> assertThat(intro).startsWith(EventSourceForm.INTRO)
+                .contains("Asked again: 'pega' is the feed's name"));
+        assertThat(saved.get("problems")).as("%s", saved).isEqualTo(List.of());
+        // The proposal taken: the feed's System Name.
+        assertThat(JsonValues.mapOrEmpty(SourceTypeRegistry.read(written.getLast()).get(FeedGenerators.REGISTRY_KEY)))
+                .containsEntry("value", "Pega Platform");
+        assertThat(world.xslt(xsltsInBuild().get("PEGA - Common")).getData()).contains("Pega Platform");
+    }
+
+    @Test
+    void aFeedsNameGivenAgainInTheFormIsRefusedPlainlyAndNotAskedAgain() {
+        written.add(withState(registry().doc().text(), state -> state.put("system_name", "Pega Platform")));
+        world.forms = true;
+        world.answers.put("Source type group 'PEGA security'", "Into the same feed (PEGA)");
+        world.answers.put("Generator: ", "PEGA");
+        draftAnswered("Generator", "pega");
+
+        final String refused = String.valueOf(world.call(tool, args(withGenerator(security(),
+                "Microsoft 365 audit"), "PEGA security", List.of("PegaSecurityEvent"))).get("error"));
+
+        assertThat(refused).contains("refused again", "'PEGA' is the feed's name", EventSourceForm.CHOICES_ARG);
         assertThat(xsltsInBuild()).doesNotContainKey("PEGA - Common");
+        // The next save isn't asked again: the refused answer is no longer kept, and the module writes the
+        // mapping's own Generator, to be confirmed (as without forms).
+        world.asked.clear();
+        final Map<String, Object> next = world.call(tool, args(withGenerator(security(), "Microsoft 365 audit"),
+                "PEGA security", List.of("PegaSecurityEvent")));
+        assertThat(world.asked).noneSatisfy(intro -> assertThat(intro).startsWith(EventSourceForm.INTRO));
+        assertThat(JsonValues.strings(JsonValues.mapOrEmpty(next.get("group")).get("notes")))
+                .anySatisfy(note -> assertThat(note).contains("'Microsoft 365 audit' is not one the user gave"));
     }
 
     @Test
@@ -674,13 +715,11 @@ class TestSourceTypeGroups {
     void aPlaceholderGeneratorProposesTheFeedsSystemNameNotTheFeedsName() {
         written.add(withState(registry().doc().text(), state -> state.put("system_name", "Pega Platform")));
 
-        final Map<String, Object> saved = world.call(tool, args(withGenerator(security(), FeedGenerators.PLACEHOLDER),
-                "PEGA security", List.of("PegaSecurityEvent")));
+        final Map<String, Object> refused = world.call(tool, args(withGenerator(security(),
+                FeedGenerators.PLACEHOLDER), "PEGA security", List.of("PegaSecurityEvent")));
 
-        assertThat(saved.get("problems")).as("%s", saved).isEqualTo(List.of());
-        assertThat(JsonValues.strings(JsonValues.mapOrEmpty(saved.get("group")).get("notes")))
-                .anySatisfy(note -> assertThat(note).contains("propose 'Pega Platform'", "feed_generator="))
-                .noneSatisfy(note -> assertThat(note).contains("propose 'PEGA'"));
+        assertThat(String.valueOf(refused.get("error"))).as("%s", refused)
+                .contains("Generator: 'Pega Platform' (proposed)").doesNotContain("'PEGA'");
     }
 
     @Test
@@ -739,29 +778,27 @@ class TestSourceTypeGroups {
 
     @Test
     void aFirstGroupsPlaceholderGeneratorIsAskedForNotMadeTheFeedsUnasked() {
-        // The placeholder never becomes the common module's Generator silently: the feed's own is asked for.
+        // The placeholder never becomes the common module's Generator: the feed's own is asked for in the form.
+        world.forms = true;
+        world.answers.put("Source type group 'PEGA security'", "Into the same feed (PEGA)");
+        world.answers.put("Generator: ", "PEGA audit trail");
         final Map<String, Object> mapping = withGenerator(security(), FeedGenerators.PLACEHOLDER);
 
         final Map<String, Object> saved = world.call(tool, args(mapping, "PEGA security",
                 List.of("PegaSecurityEvent")));
 
         assertThat(saved.get("problems")).as("%s", saved).isEqualTo(List.of());
-        assertThat(JsonValues.strings(JsonValues.mapOrEmpty(saved.get("group")).get("notes")))
-                .anySatisfy(note -> assertThat(note).contains("is the placeholder", "propose 'PEGA'",
-                        "feed_generator="));
-        final XsltDoc group = world.xslt(xsltsInBuild().get("PEGA PEGA security V1.0"));
-        assertThat(group.getData()).doesNotContain(FeedGenerators.PLACEHOLDER).contains("pega_common_generator");
-
-        // The feed's own, given, replaces it in the module; the group still writes none of its own.
-        final Map<String, Object> given = args(mapping, "PEGA security", List.of("PegaSecurityEvent"));
-        given.put("feed_generator", "PEGA audit trail");
-        final Map<String, Object> again = world.call(tool, given);
-
-        assertThat(again.get("problems")).as("%s", again).isEqualTo(List.of());
+        final String shown = String.valueOf(world.formsShown.get(world.asked.indexOf(EventSourceForm.INTRO)));
+        assertThat(shown).contains("title=Generator,").doesNotContain("title=System/Name");
         assertThat(world.xslt(xsltsInBuild().get("PEGA - Common")).getData()).contains("PEGA audit trail")
                 .doesNotContain(FeedGenerators.PLACEHOLDER);
-        assertThat(world.xslt(xsltsInBuild().get("PEGA PEGA security V1.0")).getData())
-                .doesNotContain(FeedGenerators.PLACEHOLDER);
+        final XsltDoc group = world.xslt(xsltsInBuild().get("PEGA PEGA security V1.0"));
+        assertThat(group.getData()).doesNotContain(FeedGenerators.PLACEHOLDER).contains("pega_common_generator");
+        // Kept with the build as the draft keeps it, and the feed's for its later groups.
+        assertThat(world.world.records().draftChoice(BUILD, EventSourceForm.KEPT_KEY).orElseThrow()).asString()
+                .contains("Generator=PEGA audit trail");
+        assertThat(JsonValues.mapOrEmpty(SourceTypeRegistry.read(written.getLast()).get("generator")))
+                .containsEntry("value", "PEGA audit trail");
     }
 
     @Test
@@ -780,22 +817,18 @@ class TestSourceTypeGroups {
     }
 
     @Test
-    void aPlaceholderInBothTheGroupAndTheCommonModuleIsAskedForOnceNotWrittenByTheGroup() {
-        world.call(tool, args(withGenerator(security(), FeedGenerators.PLACEHOLDER), "PEGA security",
-                List.of("PegaSecurityEvent")));
-        assertThat(world.xslt(xsltsInBuild().get("PEGA - Common")).getData()).contains(FeedGenerators.PLACEHOLDER);
+    void aLaterGroupsPlaceholderGeneratorIsNotAskedWhereTheModuleWritesTheFeeds() {
+        world.call(tool, args(security(), "PEGA security", List.of("PegaSecurityEvent")));
+        world.forms = true;
+        world.answers.put("Source type group 'PEGA integration'", "Into the same feed (PEGA)");
 
         final Map<String, Object> saved = world.call(tool, args(withGenerator(integration(),
                 FeedGenerators.PLACEHOLDER), "PEGA integration", List.of("PegaIntegration")));
 
         assertThat(saved.get("problems")).as("%s", saved).isEqualTo(List.of());
-        assertThat(JsonValues.strings(JsonValues.mapOrEmpty(saved.get("group")).get("notes")))
-                .anySatisfy(note -> assertThat(note).contains("propose 'PEGA'", "feed_generator="))
-                .noneSatisfy(note -> assertThat(note).contains("propose '" + FeedGenerators.PLACEHOLDER));
+        assertThat(world.asked).noneSatisfy(intro -> assertThat(intro).startsWith(EventSourceForm.INTRO));
         final XsltDoc group = world.xslt(xsltsInBuild().get("PEGA PEGA integration V1.0"));
-        assertThat(group.getData()).contains("pega_common_generator");
-        assertThat(keptMapping(group).common()).noneSatisfy(entry -> assertThat(entry.strippedPath())
-                .isEqualTo("EventSource/Generator"));
+        assertThat(group.getData()).contains("pega_common_generator").doesNotContain(FeedGenerators.PLACEHOLDER);
     }
 
     @Test

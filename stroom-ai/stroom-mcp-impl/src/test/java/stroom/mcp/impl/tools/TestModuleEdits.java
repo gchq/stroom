@@ -235,16 +235,16 @@ class TestModuleEdits {
     }
 
     @Test
-    void aHandReplacedGeneratorPlaceholderIsReadFromTheCodeAndNotAskedAgain() {
-        // The first group's Generator names its source types: the module says the placeholder until the feed's own
-        // is given (here, none given in the draft's form). The user replaces it by hand in Stroom.
-        world.world.records().rememberDraftChoice(BUILD, EventSourceForm.KEPT_KEY, Map.of());
-        world.call(tool, args(withGenerator(security(), "Pega platform (PEGA Security)"), "PEGA security",
-                List.of("PegaSecurityEvent")));
+    void aHandReplacedGeneratorIsReadFromTheCodeAndNotAskedAgain() {
+        // The first group's Generator names its source types: the module writes the feed's own, as the user gave it
+        // (a placeholder is never saved since 2026-12-12). The user replaces it by hand in Stroom.
+        final Map<String, Object> first = args(withGenerator(security(), "Pega platform (PEGA Security)"),
+                "PEGA security", List.of("PegaSecurityEvent"));
+        first.put("feed_generator", "Pega module");
+        world.call(tool, first);
         final String common = xsltsInBuild().get("PEGA - Common");
-        assertThat(world.xslt(common).getData()).contains(FeedGenerators.PLACEHOLDER);
-        final String edited = editByHand(common, code -> code.replace(FeedGenerators.PLACEHOLDER,
-                "PEGA audit trail"));
+        assertThat(world.xslt(common).getData()).contains("Pega module");
+        final String edited = editByHand(common, code -> code.replace("Pega module", "PEGA audit trail"));
 
         final Map<String, Object> saved = world.call(tool, args(withoutGenerator(integration()), "PEGA integration",
                 List.of("PegaIntegration")));

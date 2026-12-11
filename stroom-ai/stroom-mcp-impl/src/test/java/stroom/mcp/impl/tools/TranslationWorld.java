@@ -19,7 +19,9 @@ package stroom.mcp.impl.tools;
 import stroom.ai.impl.AiAuditLog;
 import stroom.ai.impl.AiChatRunManager;
 import stroom.ai.impl.ElicitationSchema;
+import stroom.ai.impl.McpElicitations;
 import stroom.ai.impl.tools.ChatModelNames;
+import stroom.ai.impl.tools.ChatPlace;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolCaller;
@@ -143,6 +145,13 @@ final class TranslationWorld {
     boolean forms;
     // The forms, by their message's start, that can't be shown, so fail the call as Stroom's chat does.
     final Set<String> unshowable = new HashSet<>();
+    // The forms, by their message's start, the user declines.
+    final Set<String> declined = new HashSet<>();
+    // The forms, by their message's start, the user puts aside by sending a message in the chat instead: what they
+    // sent.
+    final Map<String, String> sentInstead = new LinkedHashMap<>();
+    // Where the chat stands at each call: none known unless a test says.
+    ChatPlace chatPlace;
     // As in the chat: a form's first asking stops the call (the run waits for the user), and the same call, made
     // again, gets the answer.
     boolean waitsForUser;
@@ -251,6 +260,17 @@ final class TranslationWorld {
                         if (unshowable.stream().anyMatch(intro::startsWith)) {
                             throw new ToolRefusal("Stroom couldn't show this tool's form");
                         }
+                        if (declined.stream().anyMatch(intro::startsWith)) {
+                            return new ElicitResult(ElicitResult.Action.DECLINE, null);
+                        }
+                        final Optional<String> sent = sentInstead.entrySet().stream()
+                                .filter(entry -> intro.startsWith(entry.getKey()))
+                                .map(Map.Entry::getValue)
+                                .findFirst();
+                        if (sent.isPresent()) {
+                            return new ElicitResult(ElicitResult.Action.CANCEL, null,
+                                    Map.of(McpElicitations.SENT_INSTEAD, sent.get()));
+                        }
                         if (waitsForUser && waited.add(callId)) {
                             throw new AiChatRunManager.WaitingForUserException("Waiting for " + callId);
                         }
@@ -271,6 +291,7 @@ final class TranslationWorld {
                                 .orElse(new ElicitResult(ElicitResult.Action.DECLINE, null));
                     }
                 })
+                .chatPlace(chatPlace)
                 .workspace(new SessionWorkspace(chatWorkspace, 1))
                 .progress(progress::add)
                 .userWorkspace(userWorkspace

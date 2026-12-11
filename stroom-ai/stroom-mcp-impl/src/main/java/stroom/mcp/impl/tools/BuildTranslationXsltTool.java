@@ -182,6 +182,8 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
     private final LookupKeyCounts lookupKeyCounts;
     private final BuildPlan plan;
     private final Clock clock;
+    // Asks the required EventSource values the mapping leaves without one, in the draft's form.
+    private final EventSourceCheck eventSource;
     // The build records: the user's choice for long JSON string values (where processing cuts them); none in tests
     // that make the tool themselves.
     private Provider<BuildRecords> buildRecords;
@@ -239,6 +241,7 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         this.lookupKeyCounts = lookupKeyCounts;
         this.plan = plan;
         this.clock = clock;
+        this.eventSource = new EventSourceCheck(consent, groups::records);
     }
 
     /// The build records (set by injection; none in tests that make the tool themselves): where processing cuts a
@@ -489,6 +492,11 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
                                                                + "feed's own EventSource/Generator as the user "
                                                                + "gave it in the chat, when the result asks for "
                                                                + "it.")
+                        .addProperty(EventSourceForm.CHOICES_ARG, TranslationArgs.object("As "
+                                                                          + DraftTranslationMappingTool.NAME
+                                                                          + " takes it: only where no form can "
+                                                                          + "be shown or the user answered in "
+                                                                          + "the chat."))
                         .addEnumProperty(DOMAIN_SPLIT_ARG, List.of(DomainSplits.SPLIT, DomainSplits.KEEP),
                                 "Only on the user's word in the chat: split the domain off users' Ids, or keep them "
                                 + "whole. The latest word, over an answer kept with the XSLT or the feed's groups'.")
@@ -620,7 +628,11 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
             return question.get();
         }
         keepUnmappedLoggingOff(b);
+        final TranslationMapping asGiven = b.mapping;
         planGroup(call, context, b);
+        // The required EventSource values the user hasn't given: asked before the generator's problems, which would
+        // have the agent map a value of its own, then the group planned again with the answers.
+        settleEventSource(call, context, b, asGiven);
         unsplitDomains(b);
         generate(context, b);
         if (!TranslationBuilds.problems(b.result).isEmpty()) {
@@ -656,7 +668,7 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         }
         dropAnswered(b);
         checkAgainstNotes(b);
-        checkSystem(b);
+        checkPlaceholders(b);
         checkOtherSourceTypes(call, context, b);
         warnBrokenProduction(b);
         checkLookups(b);
@@ -957,13 +969,27 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         final String target = "feed:" + build + "/" + registry.feed();
         // The feed's Generator: given now (where no form can be shown), else the one the user gave in the draft's
         // EventSource form (decided by the user 2026-12-11: asked there, not here).
-        final String generator = NullSafe.isNonBlankString(request.feedGenerator())
-                ? request.feedGenerator().strip()
-                : EventSourceForm.fixedValue(groups.buildEventSource(build), EventSourceForm.GENERATOR);
         // The feed's System Name, a fair Generator where the feed is named after its product.
         final String systemName = HeldText.clean(JsonValues.text(NullSafe.get(registry.found(),
                 SourceTypeRegistries.Found::state, state -> state.get("system_name"))));
-        refuseFeedName(generator, registry.feed(), List.of(systemName));
+        String generator;
+        if (NullSafe.isNonBlankString(request.feedGenerator())) {
+            generator = request.feedGenerator().strip();
+            feedNameRefusal(generator, registry.feed(), systemName).ifPresent(why -> {
+                throw new ToolRefusal(why + " Tell the user so, ask them in the chat for the product or service that "
+                                      + "writes the logs, and give their answer as " + FEED_GENERATOR_ARG + " (or "
+                                      + EventSourceForm.CHOICES_ARG + "={\"Generator\": \"<their answer>\"}).");
+            });
+        } else {
+            // The answer the user gave the EventSource form: one that is the feed's name is asked again, with why.
+            generator = EventSourceForm.fixedValue(groups.buildEventSource(build), EventSourceForm.GENERATOR);
+            final Optional<String> refused = feedNameRefusal(generator, registry.feed(), systemName);
+            if (refused.isPresent()) {
+                b.refusedAnswers.put(EventSourceForm.GENERATOR, refused.get());
+                eventSource.answers().forget(build, EventSourceForm.GENERATOR);
+                generator = null;
+            }
+        }
         b.group = groups.plan(build, registry, group, request.sourceTypes(), keptTypes, given, b.schema, b.version,
                 generator);
         if (saves(request)) {
@@ -985,15 +1011,75 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
     // The feed's Generator given as the feed's own name is refused: the name says where the events are held, not what
     // wrote them (seen in a Haiku eval 2026-12-11: the form's answer was the feed's name, saved for every group).
     // Where the feed is named after its product, the name is also what was proposed or the System Name: kept.
-    private static void refuseFeedName(final String generator, final String feed, final List<String> fair) {
-        if (FeedGenerators.isFeedName(generator, feed)
-            && fair.stream().noneMatch(value -> FeedGenerators.isFeedName(value, generator))) {
-            throw new ToolRefusal("'" + generator + "' is the feed's name, not the product or service that writes "
-                                  + "its logs, so it isn't kept as the feed's EventSource/Generator. Tell the user "
-                                  + "so, ask them in the chat for the product or service that writes the logs, and "
-                                  + "draft again with " + EventSourceForm.CHOICES_ARG + "={\"Generator\": \"<their "
-                                  + "answer>\"} (or give it as " + FEED_GENERATOR_ARG + ").");
+    private static Optional<String> feedNameRefusal(final String generator,
+                                                    final String feed,
+                                                    final String systemName) {
+        if (FeedGenerators.isFeedName(generator, feed) && !FeedGenerators.isFeedName(systemName, generator)) {
+            return Optional.of("'" + generator.strip() + "' is the feed's name, not the product or service that "
+                               + "writes its logs, so it isn't kept as the feed's EventSource/Generator.");
         }
+        return Optional.empty();
+    }
+
+    // The required EventSource values the mapping leaves without one, or writes a placeholder at, asked in the draft's
+    // EventSource form and written in, the group planned again with them (decided by the user 2026-12-12). A save
+    // only: without a build there is nothing to keep the answers with (checkPlaceholders says them).
+    private boolean settleEventSource(final ToolCall call,
+                                      final ToolCallContext context,
+                                      final Build b,
+                                      final TranslationMapping asGiven) {
+        if (!saves(b.request)) {
+            return false;
+        }
+        final EventSchema schema;
+        try {
+            schema = schemaOf(context, b);
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("EventSource values not checked against the schema: {}",
+                    e.getMessage()));
+            return false;
+        }
+        final String build = buildOf(b.request);
+        final SourceTypeScope scope = build == null
+                ? null
+                : builds.scope(build).orElse(null);
+        final SourceTypeScope eachNamed = SourceTypeSystemNames.canNameEach(scope)
+                ? scope
+                : null;
+        final Map<String, String> proposals = new LinkedHashMap<>();
+        EventSourceAnswers.Validator validator = EventSourceAnswers.Validator.NONE;
+        if (b.group != null) {
+            final String feed = b.group.feed();
+            final String systemName = HeldText.clean(JsonValues.text(NullSafe.get(b.group.registry().found(),
+                    SourceTypeRegistries.Found::state, state -> state.get("system_name"))));
+            if (NullSafe.isNonBlankString(systemName)) {
+                proposals.put(EventSourceForm.GENERATOR, systemName);
+                proposals.put(EventSourceForm.SYSTEM_NAME, systemName);
+            }
+            validator = (element, answer) -> EventSourceForm.GENERATOR.equals(element) && answer.field() == null
+                                             && answer.header() == null
+                    ? feedNameRefusal(answer.value(), feed, systemName)
+                    : Optional.empty();
+        }
+        final Optional<TranslationMapping> answered = eventSource.settle(call, context, build, schema, asGiven,
+                checked(b), b.group == null
+                        ? null
+                        : b.group.common(), eachNamed, proposals, b.refusedAnswers, validator);
+        if (answered.isEmpty()) {
+            return false;
+        }
+        b.mapping = answered.get();
+        b.refusedAnswers.clear();
+        planGroup(call, context, b);
+        final List<String> left = EventSourceCheck.stillWithout(schema, checked(b), b.group == null
+                ? null
+                : b.group.common());
+        if (!left.isEmpty()) {
+            throw new ToolRefusal("Nothing was saved: " + String.join(", ", left) + " still has no value after the "
+                                  + "user's answers, and the schema requires one. Give it in the mapping (changes=), "
+                                  + "or the user's answer as " + EventSourceForm.CHOICES_ARG + ".");
+        }
+        return true;
     }
 
     // The user's answer about a module edited by hand: given in hand_edit_choices (by the module's name), kept from a
@@ -1385,24 +1471,20 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
                      + "them)");
     }
 
-    // EventSource/System/Name and Environment are the user's to give (or a standing instruction's): a draft's
-    // placeholder left in isn't saved. Seen in testing: the source's name went in as the System/Name, and the user
-    // was never asked for either.
-    private static void checkSystem(final Build b) {
-        final List<String> left = new ArrayList<>();
-        for (final FieldMapping entry : checked(b).allEntries()) {
-            final String path = entry.strippedPath();
-            if (("EventSource/System/Name".equals(path) || "EventSource/System/Environment".equals(path))
-                && entry.value() != null && entry.value().strip().startsWith("TODO")) {
-                left.add(path + " ('" + entry.value() + "')");
-            }
+    // A required EventSource element still holding the draft's placeholder, where nothing is saved (no build): never
+    // saved, said as a problem; a save asks the user for it (settleEventSource). Seen in testing: the source's name
+    // went in as the System/Name, and the user was never asked for either.
+    private void checkPlaceholders(final Build b) {
+        if (saves(b.request) || b.schema == null) {
+            return;
         }
+        final List<String> left = EventSourceCheck.placeholders(b.schema, checked(b));
         if (!left.isEmpty()) {
-            TranslationBuilds.problems(b.result).add(String.join(" and ", new LinkedHashSet<>(left))
-                                                     + " still a placeholder: ask the user for the system's name "
-                                                     + "and environment (unless the standing instructions give "
-                                                     + "them), then set the value; if they don't know, a value "
-                                                     + "they agree to, such as Unknown");
+            TranslationBuilds.problems(b.result).add(String.join(" and ", left) + " still a placeholder: a save "
+                                                     + "(build=, name=) asks the user for "
+                                                     + (left.size() == 1
+                    ? "it"
+                    : "them") + " in a form (unless the standing instructions give them)");
             b.result.put("ok", false);
             b.result.put("xslt", null);
         }
@@ -2778,6 +2860,8 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         private Map<String, Object> saved;
         // A source type group's: how it is built, and its build.
         private SourceTypeGroups.Plan group;
+        // Why an EventSource answer kept with the build was refused (the feed's name as its Generator), by element.
+        private final Map<String, String> refusedAnswers = new LinkedHashMap<>();
         // What placing a group said of the arguments it was given (one ignored, say).
         private final List<String> placementNotes = new ArrayList<>();
         // Said when the domain question was answered by the feed's groups, not asked.

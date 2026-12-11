@@ -110,12 +110,17 @@ class TestBuildTranslationXsltTool {
             "EventSource/Generator", "value", "Acme gateway"));
     private static final List<Map<String, Object>> SYSTEM = List.of(Map.of("path", "EventSource/System/Name",
             "value", "FortiOS"));
+    // The EventSource values the user gave in the chat, which a draft given no environment or source name lacks.
+    private static final Map<String, Object> CHOSEN = Map.of("System/Environment", "Test", "Generator", "FortiGate");
 
     // A sample's first records, read only part way into its stream.
     private static final String CUT_HEAD = """
             {"ts": "2026-09-28T10:00:00.000Z", "host": "ws01", "user": "alice"}
             {"ts": "2026-09-28T10:01:00.000Z", "host": "ws02", "user": "bob"}
             """;
+
+    // The sample with logins only: every record a rule's of the world's mapping.
+    private static final String LOGINS = SAMPLE.replace(",status,,,,", ",login,carol,ok,s3,");
 
     private static final String FORK_NS = "file://xml/schema/test-fork/events";
     private static final String FORK_SYSTEM_ID = "file://xml/schema/test-fork/events";
@@ -1454,19 +1459,147 @@ class TestBuildTranslationXsltTool {
     }
 
     @Test
-    void aSystemNameOrEnvironmentLeftAsAPlaceholderIsNotSaved() {
+    void aSystemNameOrEnvironmentLeftAsAPlaceholderIsAskedInTheEventSourceFormAndNeverSaved() {
         // Seen in testing: the source's name went in as the System/Name, and the user was never asked for either.
-        final Map<String, Object> mapping = JsonUtil.readValue(GOOD.replace("\"value\": \"Acme\"",
-                "\"value\": \"" + DraftMapping.SYSTEM_NAME_PLACEHOLDER + "\"").replace("\"value\": \"Test\"",
+        // Decided by the user 2026-12-12: asked in the draft's EventSource form, only those rows, and saved with the
+        // answers.
+        world.forms = true;
+        world.answers.put("System/Name: ", "Acme VPN");
+        world.answers.put("System/Environment: ", "Prod");
+
+        final Map<String, Object> result = world.call(tool, Map.of("mapping", placeholders(), "build", "acme-v1",
+                "name", "S", "sample", LOGINS));
+
+        assertThat(result).as(String.valueOf(result)).containsKey("saved");
+        final String shown = String.valueOf(world.formsShown.get(world.asked.indexOf(EventSourceForm.INTRO)));
+        assertThat(shown).contains("title=System/Name,", "title=System/Environment,")
+                .doesNotContain("title=Generator", "title=Device/HostName");
+        final String uuid = String.valueOf(map(result.get("saved")).get("uuid"));
+        assertThat(world.xslt(uuid).getData()).contains("Acme VPN", "Prod").doesNotContain("TODO");
+        // Kept with the build, as the draft keeps them: the next save isn't asked.
+        assertThat(world.world.records().draftChoice("acme-v1", EventSourceForm.KEPT_KEY).orElseThrow())
+                .asString().contains("System/Name=Acme VPN", "System/Environment=Prod");
+        world.asked.clear();
+        assertThat(world.call(tool, Map.of("mapping", placeholders(), "uuid", uuid, "sample", LOGINS)))
+                .containsKey("saved");
+        assertThat(world.asked).doesNotContain(EventSourceForm.INTRO);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void anAnswerGivenAtTheSaveSettlesItForTheDraftToo() {
+        // Loop guard (d): the draft and the save read and write the same answers, and a redraft reuses them.
+        world.forms = true;
+        world.answers.put("System/Name: ", "Acme VPN");
+        world.answers.put("System/Environment: ", "Prod");
+        assertThat(world.call(tool, Map.of("mapping", placeholders(), "build", "acme-v1", "name", "S", "sample",
+                LOGINS))).containsKey("saved");
+        world.asked.clear();
+        world.formsShown.clear();
+
+        final Map<String, Object> draft = world.call(world.draftTool(), Map.of("samples", Map.of("vpn.csv", LOGINS),
+                "build", "acme-v1"));
+
+        assertThat(String.valueOf(world.formsShown)).doesNotContain("title=System/Name,",
+                "title=System/Environment,");
+        assertThat(JsonValues.maps(((Map<String, Object>) draft.get("mapping")).get("common"))).contains(
+                Map.of("path", "EventSource/System/Name", "value", "Acme VPN"),
+                Map.of("path", "EventSource/System/Environment", "value", "Prod"));
+    }
+
+    @Test
+    void withoutFormsAPlaceholderIsRefusedNamingWhatToAskAndTheChatsAnswerSavesIt() {
+        final Map<String, Object> refused = world.call(tool, Map.of("mapping", placeholders(), "build", "acme-v1",
+                "name", "S", "sample", LOGINS));
+
+        assertThat(String.valueOf(refused.get("error"))).contains("Nothing was saved", "System/Name",
+                "System/Environment", EventSourceForm.CHOICES_ARG);
+        assertThat(world.xslt("S")).isNull();
+
+        // The user's answer in the chat (decided by the user 2026-12-12: the save takes event_source_choices).
+        final Map<String, Object> saved = world.call(tool, Map.of("mapping", placeholders(), "build", "acme-v1",
+                "name", "S", "sample", LOGINS, EventSourceForm.CHOICES_ARG, Map.of("System/Name", "Acme VPN",
+                        "System/Environment", "Prod")));
+        assertThat(saved).as(String.valueOf(saved)).containsKey("saved");
+        assertThat(world.xslt(String.valueOf(map(saved.get("saved")).get("uuid"))).getData())
+                .doesNotContain("TODO");
+    }
+
+    @Test
+    void aRequiredElementNothingFillsIsAskedThoughNoPlaceholderIsWritten() {
+        // Read from the schema: Generator and Device are required, whatever the draft wrote.
+        world.forms = true;
+        world.answers.put("Generator: ", "vpnd");
+        world.answers.put("Device/HostName: ", "vpn01");
+        final Map<String, Object> mapping = TranslationWorld.mapping();
+        final List<Map<String, Object>> common = new ArrayList<>(JsonValues.maps(mapping.get("common")));
+        common.removeIf(entry -> String.valueOf(entry.get("path")).matches("EventSource/(Generator|Device/.*)"));
+        mapping.put("common", common);
+        assertThat(String.valueOf(mapping)).doesNotContain("Generator", "Device");
+
+        final Map<String, Object> result = world.call(tool, Map.of("mapping", mapping, "build", "acme-v1", "name",
+                "S", "sample", LOGINS));
+
+        assertThat(result).as(String.valueOf(result)).containsKey("saved");
+        final String shown = String.valueOf(world.formsShown.get(world.asked.indexOf(EventSourceForm.INTRO)));
+        assertThat(shown).contains("title=Generator,", "title=Device/HostName,").doesNotContain("title=System/Name");
+        assertThat(world.xslt(String.valueOf(map(result.get("saved")).get("uuid"))).getData())
+                .contains("vpnd", "vpn01");
+    }
+
+    @Test
+    void aDeclinedFormIsRefusedPlainlyAndNotAskedAgainUntilTheUserSaysSomethingNew() {
+        // Loop guard (a): the flow ends in a fixed number of calls.
+        world.forms = true;
+        final ChatTalk talk = new ChatTalk();
+        world.chatPlace = talk;
+        world.declined.add(EventSourceForm.INTRO);
+
+        final String first = String.valueOf(world.call(tool, Map.of("mapping", placeholders(), "build", "acme-v1",
+                "name", "S", "sample", LOGINS)).get("error"));
+        assertThat(first).contains("the user declined to give System/Name, System/Environment");
+        assertThat(world.asked).filteredOn(EventSourceForm.INTRO::equals).hasSize(1);
+
+        // The agent tries again: refused, the form not shown.
+        talk.agentReplies();
+        final String again = String.valueOf(world.call(tool, Map.of("mapping", placeholders(), "build", "acme-v1",
+                "name", "S", "sample", LOGINS)).get("error"));
+        assertThat(again).isEqualTo(first);
+        assertThat(world.asked).filteredOn(EventSourceForm.INTRO::equals).hasSize(1);
+
+        // The user says something new: asked again.
+        talk.userAsks();
+        world.declined.clear();
+        world.answers.put("System/Name: ", "Acme VPN");
+        world.answers.put("System/Environment: ", "Prod");
+        assertThat(world.call(tool, Map.of("mapping", placeholders(), "build", "acme-v1", "name", "S", "sample",
+                LOGINS))).containsKey("saved");
+        assertThat(world.asked).filteredOn(EventSourceForm.INTRO::equals).hasSize(2);
+    }
+
+    @Test
+    void aFormPutAsideByAChatMessageIsNotADeclineAndTheChatsAnswerSettlesIt() {
+        // The user asks a question while the form waits: the form is put aside, the agent answers, then passes the
+        // user's answer from the chat.
+        world.forms = true;
+        world.sentInstead.put(EventSourceForm.INTRO, "What's a System Name?");
+
+        final String putAside = String.valueOf(world.call(tool, Map.of("mapping", placeholders(), "build",
+                "acme-v1", "name", "S", "sample", LOGINS)).get("error"));
+        assertThat(putAside).contains("sent a message instead", "What's a System Name?")
+                .doesNotContain("declined");
+
+        final Map<String, Object> saved = world.call(tool, Map.of("mapping", placeholders(), "build", "acme-v1",
+                "name", "S", "sample", LOGINS, EventSourceForm.CHOICES_ARG, Map.of("System/Name", "Acme VPN",
+                        "System/Environment", "Prod")));
+        assertThat(saved).as(String.valueOf(saved)).containsKey("saved");
+    }
+
+    // The world's mapping with the draft's placeholders for the System/Name and Environment.
+    private static Map<String, Object> placeholders() {
+        return JsonUtil.readValue(TranslationWorld.MAPPING.replace("\"value\": \"Acme VPN\"",
+                "\"value\": \"" + DraftMapping.SYSTEM_NAME_PLACEHOLDER + "\"").replace("\"value\": \"Dev\"",
                 "\"value\": \"" + DraftMapping.ENVIRONMENT_PLACEHOLDER + "\""), Map.class);
-
-        final Map<String, Object> result = world.call(tool, Map.of("mapping", mapping, "build", "acme-v1",
-                "name", "S", "sample", SAMPLE));
-
-        assertThat(result).containsEntry("ok", false).doesNotContainKey("saved");
-        assertThat(list(result.get("problems"))).anySatisfy(problem -> assertThat(String.valueOf(problem))
-                .contains("EventSource/System/Name ('TODO system name') and EventSource/System/Environment",
-                        "still a placeholder: ask the user"));
     }
 
     @Test
@@ -1878,7 +2011,7 @@ class TestBuildTranslationXsltTool {
         assertThat((String) draft.get("hint")).contains("changes= only the rules and entries you change");
 
         final Map<String, Object> result = world.call(tool, Map.of("changes", Map.of("common", SYSTEM),
-                "build", "fg-v1", "name", "FG-Events", "sample", fortigate()));
+                "build", "fg-v1", "name", "FG-Events", "sample", fortigate(), EventSourceForm.CHOICES_ARG, CHOSEN));
 
         assertThat(result.get("changes_applied_to")).isEqualTo("the draft draft_translation_mapping made");
         final Map<String, Object> sent = sent("fg-v1/FG-Events");
@@ -1904,17 +2037,17 @@ class TestBuildTranslationXsltTool {
 
         // The build's XSLT of that name, saved (from another session, say): its mapping, not the draft.
         Map<String, Object> result = world.call(tool, Map.of("changes", Map.of("description", "kept"),
-                "build", "fg-v1", "name", "FG-Events", "sample", fortigate()));
+                "build", "fg-v1", "name", "FG-Events", "sample", fortigate(), EventSourceForm.CHOICES_ARG, CHOSEN));
         assertThat(result).doesNotContainKey("changes_applied_to");
         assertThat(systemName(sent("fg-v1/FG-Events"))).isEqualTo("Saved");
         // A new name: the draft.
         result = world.call(tool, Map.of("changes", Map.of("common", SYSTEM), "build", "fg-v1", "name",
-                "FG-Events-V2", "sample", fortigate()));
+                "FG-Events-V2", "sample", fortigate(), EventSourceForm.CHOICES_ARG, CHOSEN));
         assertThat(result).containsKey("changes_applied_to");
         assertThat(systemName(sent("fg-v1/FG-Events-V2"))).isEqualTo("FortiOS");
         // Sent since (the draft changed once): changes go to that, not the draft again.
         result = world.call(tool, Map.of("changes", Map.of("description", "again"), "build", "fg-v1", "name",
-                "FG-Events-V2", "sample", fortigate()));
+                "FG-Events-V2", "sample", fortigate(), EventSourceForm.CHOICES_ARG, CHOSEN));
         assertThat(result).doesNotContainKey("changes_applied_to");
         assertThat(systemName(sent("fg-v1/FG-Events-V2"))).isEqualTo("FortiOS");
     }
@@ -1926,7 +2059,8 @@ class TestBuildTranslationXsltTool {
         broken.put("common", List.of(Map.of("path", "EventSource/Nonsense", "value", "x")));
 
         final Map<String, Object> named = world.call(tool, Map.of("mapping", broken, "build", "acme-v1", "name", "N",
-                "sample", SAMPLE));
+                "sample", SAMPLE, EventSourceForm.CHOICES_ARG, Map.of("System/Name", "Acme VPN",
+                        "System/Environment", "Dev", "Generator", "vpnd", "Device/HostName", "field:host")));
         final Map<String, Object> unnamed = world.call(tool, Map.of("mapping", broken, "sample", SAMPLE));
 
         assertThat(named.get("ok")).isEqualTo(false);
@@ -1983,7 +2117,7 @@ class TestBuildTranslationXsltTool {
         world.newSession("mcp-session-2");
 
         final Map<String, Object> result = world.call(tool, Map.of("changes", Map.of("common", SYSTEM),
-                "build", "fg-v1", "name", "FG-Events", "sample", fortigate()));
+                "build", "fg-v1", "name", "FG-Events", "sample", fortigate(), EventSourceForm.CHOICES_ARG, CHOSEN));
 
         assertThat(result).as(String.valueOf(result)).doesNotContainKey("error");
         assertThat(result.get("changes_applied_to")).isEqualTo("the draft draft_translation_mapping made");
@@ -2025,7 +2159,8 @@ class TestBuildTranslationXsltTool {
         savedByAnother(uuid, "Carols");
         result = world.call(tool, Map.of("changes", Map.of("description", "A's again"),
                 "build", "fg-v1", "name", "FG-Events", "sample", fortigate()));
-        assertThat(result).as(String.valueOf(result)).doesNotContainKey("error");
+        // Nor is a new XSLT of the name made beside it.
+        assertThat(String.valueOf(result.get("error"))).as(String.valueOf(result)).contains("already in build");
         assertThat(systemName(map(KeptMapping.readMapping(world.xslt(uuid).getDescription()).orElseThrow()
                 .payload().get("mapping")))).isEqualTo("Carols");
     }
@@ -2036,7 +2171,10 @@ class TestBuildTranslationXsltTool {
         final KeptMapping.Kept kept = KeptMapping.readMapping(xslt.getDescription()).orElseThrow();
         final Map<String, Object> payload = new LinkedHashMap<>(kept.payload());
         final Map<String, Object> mapping = new LinkedHashMap<>(map(payload.get("mapping")));
-        mapping.put("common", List.of(Map.of("path", "EventSource/System/Name", "value", systemName)));
+        final List<Object> common = new ArrayList<>(JsonValues.listOrEmpty(mapping.get("common")));
+        common.removeIf(entry -> "EventSource/System/Name".equals(map(entry).get("path")));
+        common.add(Map.of("path", "EventSource/System/Name", "value", systemName));
+        mapping.put("common", common);
         payload.put("mapping", mapping);
         world.world.docs.put(uuid, xslt.copy()
                 .description(KeptMapping.withMapping("Fortigate events", kept.kind(), payload))
@@ -2077,11 +2215,12 @@ class TestBuildTranslationXsltTool {
                 "build", "fg-v1"));
         final Map<String, Object> broken = world.call(tool, Map.of("changes", Map.of("common",
                 List.of(Map.of("path", "EventSource/Nonsense", "value", "x"))), "build", "fg-v1", "name",
-                "FG-Events", "sample", fortigate()));
+                "FG-Events", "sample", fortigate(), EventSourceForm.CHOICES_ARG, Map.of("System/Name", "FortiOS",
+                        "System/Environment", "Test", "Generator", "FortiGate")));
         assertThat(broken.get("ok")).as(String.valueOf(broken)).isEqualTo(false);
 
         final Map<String, Object> fixed = world.call(tool, Map.of("changes", Map.of("common", SYSTEM),
-                "build", "fg-v1", "name", "FG-Events", "sample", fortigate()));
+                "build", "fg-v1", "name", "FG-Events", "sample", fortigate(), EventSourceForm.CHOICES_ARG, CHOSEN));
 
         assertThat(fixed).as(String.valueOf(fixed)).doesNotContainKey("error");
         assertThat(systemName(sent("fg-v1/FG-Events"))).isEqualTo("FortiOS");
@@ -2290,7 +2429,8 @@ class TestBuildTranslationXsltTool {
         assertThat(list(unnamed.get("problems"))).singleElement().asString().contains("still a placeholder");
         final Map<String, Object> named = JsonUtil.readValue(JsonUtil.writeValueAsString(result.get("draft_mapping"),
                 false).replace(DraftMapping.SYSTEM_NAME_PLACEHOLDER, "FortiOS")
-                .replace(DraftMapping.ENVIRONMENT_PLACEHOLDER, "Test"), Map.class);
+                .replace(DraftMapping.ENVIRONMENT_PLACEHOLDER, "Test")
+                .replace(DraftMapping.GENERATOR_PLACEHOLDER, "FortiGate"), Map.class);
         final Map<String, Object> again = world.call(tool, Map.of("mapping", named, "sample", FW_JSON));
         assertThat(again.get("ok")).as(String.valueOf(again.get("problems"))).isEqualTo(true);
     }

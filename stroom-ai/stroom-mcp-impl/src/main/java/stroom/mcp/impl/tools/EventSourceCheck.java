@@ -1,0 +1,306 @@
+/*
+ * Copyright 2026 Crown Copyright
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package stroom.mcp.impl.tools;
+
+import stroom.ai.impl.tools.JsonValues;
+import stroom.ai.impl.tools.ToolArgs;
+import stroom.ai.impl.tools.ToolCall;
+import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolRefusal;
+import stroom.ai.impl.tools.ToolText;
+import stroom.ai.impl.tools.generation.DumpMode;
+import stroom.ai.impl.tools.generation.TranslationMapping;
+import stroom.ai.impl.tools.sample.SourceTypeScope;
+import stroom.ai.impl.tools.sample.ToolJson;
+import stroom.ai.impl.tools.validation.EventSchema;
+
+import jakarta.inject.Provider;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+
+/// build_translation_xslt's EventSource check (decided by the user 2026-12-12): every EventSource element the build's
+/// schema requires a value at that the mapping leaves without one (nothing in the mapping, the record fields, the
+/// headers or the answers kept with the build gives it one) or writes a placeholder at, is asked in the draft's own
+/// EventSource form ([EventSourceForm], [EventSourceAnswers]), only those rows. The answers are kept with the build as
+/// the draft keeps them and written into the mapping; the save then goes on (no redraft, which can lose `changes=`
+/// edits). A placeholder is never saved. It replaces the save's refusal of a System/Name or Environment placeholder
+/// and the Generator notes of an aggregated feed's common module.
+///
+/// Where step_sample found a required element empty ([EventSourceAnswers#EMPTY]), its fallback is asked once.
+final class EventSourceCheck {
+
+    private final EventSourceAnswers answers;
+
+    /// @param consent      Asks the form.
+    /// @param buildRecords Keeps the answers with the build.
+    EventSourceCheck(final Consent consent, final Provider<BuildRecords> buildRecords) {
+        this.answers = new EventSourceAnswers(consent, buildRecords);
+    }
+
+    /// Settles the save's required EventSource elements: answers kept or given in the chat written in, the rest
+    /// asked.
+    ///
+    /// @param call      The save's call.
+    /// @param context   Its context.
+    /// @param build     The build, or null.
+    /// @param schema    The build's schema, or null where it can't be read (nothing checked).
+    /// @param given     The mapping as given (for a group, before the feed's common module is split from it).
+    /// @param effective The mapping as it writes the Events (a group's with what the common module writes for it).
+    /// @param module    An aggregated feed's common module, or null.
+    /// @param eachNamed The scope of a group of several source types whose System/Name can be each one's, or null.
+    /// @param proposals A value to propose for an element, by element (e.g. the feed's System Name).
+    /// @param reasons   Why an answer kept for an element was refused, by element: asked again, with the reason.
+    /// @param validator Checks an answer.
+    /// @return The given mapping with the answers written in, to plan and generate again; empty where nothing
+    /// changed.
+    /// @throws ToolRefusal where a value is still to come from the user: no form could be shown, the user declined
+    /// it (or did before and has said nothing since), or an answer was refused twice.
+    @SuppressWarnings("checkstyle:ParameterNumber")
+    Optional<TranslationMapping> settle(final ToolCall call,
+                                        final ToolCallContext context,
+                                        final String build,
+                                        final EventSchema schema,
+                                        final TranslationMapping given,
+                                        final TranslationMapping effective,
+                                        final TranslationMapping module,
+                                        final SourceTypeScope eachNamed,
+                                        final Map<String, String> proposals,
+                                        final Map<String, String> reasons,
+                                        final EventSourceAnswers.Validator validator) {
+        final List<EventSourceForm.Required> required = EventSourceForm.required(schema);
+        if (required.isEmpty()) {
+            return Optional.empty();
+        }
+        final EventSourceAnswers.Validator checks = both(EventSourceStep.validator(eachNamed), validator);
+        final Map<String, Object> written = effective.toJson(DumpMode.COMPACT);
+        final List<EventSourceForm.Required> unfilled = EventSourceForm.unfilled(written, required);
+        final List<String> recordOnly = new ArrayList<>();
+        if (module != null) {
+            EventSourceForm.placeholders(module.toJson(DumpMode.COMPACT), required).stream()
+                    .filter(one -> !unfilled.contains(one))
+                    .forEach(one -> recordOnly.add(one.row()));
+        }
+        // An answer kept for an element and refused (the feed's name as its Generator): asked again.
+        reasons.keySet().stream().filter(element -> !recordOnly.contains(element)
+                                                    && unfilled.stream().noneMatch(one -> one.row().equals(element)))
+                .forEach(recordOnly::add);
+
+        // The user's answers given in the chat.
+        final Map<String, EventSourceForm.Answer> chosen = new LinkedHashMap<>(EventSourceForm.choices(
+                JsonValues.mapOrEmpty(ToolArgs.raw(call, EventSourceForm.CHOICES_ARG)),
+                EventSourceForm.candidates(schema)));
+        Map<String, String> namesEach = Map.of();
+        for (final Map.Entry<String, EventSourceForm.Answer> one : Map.copyOf(chosen).entrySet()) {
+            final Optional<String> why = checks.refusal(one.getKey(), one.getValue());
+            if (why.isPresent()) {
+                throw new ToolRefusal("Nothing was saved: " + why.get());
+            }
+            if (EventSourceForm.SYSTEM_NAME.equals(one.getKey())) {
+                final Optional<Map<String, String>> each = EventSourceAnswers.namesEach(one.getValue(), eachNamed);
+                if (each.isPresent()) {
+                    namesEach = each.get();
+                    chosen.remove(one.getKey());
+                }
+            }
+        }
+        answers.keep(build, chosen);
+        if (!namesEach.isEmpty()) {
+            answers.keepNamesEach(build, namesEach);
+        }
+        final Map<String, EventSourceForm.Answer> kept = kept(build);
+        reasons.keySet().forEach(kept::remove);
+        if (namesEach.isEmpty()) {
+            namesEach = keptNamesEach(build, eachNamed);
+        }
+
+        final Map<String, EventSourceForm.Answer> toApply = new LinkedHashMap<>();
+        final List<EventSourceForm.Row> rows = new ArrayList<>();
+        boolean namesToApply = false;
+        for (final EventSourceForm.Required one : unfilled) {
+            if (EventSourceForm.SYSTEM_NAME.equals(one.row()) && !namesEach.isEmpty()) {
+                namesToApply = true;
+            } else if (kept.containsKey(one.row())) {
+                toApply.put(one.row(), kept.get(one.row()));
+            } else {
+                rows.add(EventSourceForm.SYSTEM_NAME.equals(one.row()) && eachNamed != null
+                        ? EventSourceForm.groupNameRow(proposals.get(one.row()), eachNamed.names().stream()
+                        .sorted(ToolText::compare)
+                        .toList())
+                        : EventSourceForm.rowFor(one.row(), proposals.get(one.row())));
+            }
+        }
+        for (final String element : recordOnly) {
+            if (!kept.containsKey(element)) {
+                rows.add(EventSourceForm.rowFor(element, proposals.get(element)));
+            }
+        }
+        // Where step_sample found a required element empty: its fallback, asked once.
+        final Map<String, Integer> empty = answers.empty(build);
+        final Map<String, String> fallbacks = answers.fallbacks(build);
+        final Set<String> fallbackRows = new LinkedHashSet<>();
+        for (final EventSourceForm.Required one : required) {
+            final Integer records = empty.get(one.element());
+            if (records == null || unfilled.contains(one)) {
+                continue;
+            }
+            final String element = EventSourceForm.fallbackElement(written, one);
+            if (!fallbacks.containsKey(element) && fallbackRows.add(element)) {
+                rows.add(EventSourceForm.fallbackRow(element, records));
+            }
+        }
+
+        // Declined, and the user has said nothing since: refused plainly, not asked again.
+        final Set<String> declined = answers.stillDeclined(build, context);
+        final List<String> stillDeclined = rows.stream()
+                .map(EventSourceForm.Row::element)
+                .filter(declined::contains)
+                .toList();
+        if (!stillDeclined.isEmpty()) {
+            throw new ToolRefusal(EventSourceAnswers.declinedRefusal(stillDeclined));
+        }
+        final Map<String, EventSourceForm.Answer> recorded = new LinkedHashMap<>();
+        final Map<String, String> newFallbacks = new LinkedHashMap<>();
+        if (!rows.isEmpty()) {
+            final Map<String, String> askedAgain = new LinkedHashMap<>();
+            reasons.forEach((element, why) -> {
+                if (rows.stream().anyMatch(row -> row.element().equals(element))) {
+                    askedAgain.put(element, why);
+                }
+            });
+            final EventSourceAnswers.Asked asked = answers.ask(call, context, BuildTranslationXsltTool.NAME, build,
+                    rows, askedAgain, checks);
+            if (asked.declined()) {
+                throw new ToolRefusal(EventSourceAnswers.declinedRefusal(asked.left().stream()
+                        .map(EventSourceForm.Row::element)
+                        .toList()));
+            }
+            if (!asked.left().isEmpty()) {
+                throw new ToolRefusal("Nothing was saved: the schema requires a value the user hasn't given. "
+                                      + EventSourceForm.chatNote(asked.left()));
+            }
+            for (final Map.Entry<String, EventSourceForm.Answer> one : asked.answers().entrySet()) {
+                final String element = one.getKey();
+                final EventSourceForm.Answer answer = one.getValue();
+                final Optional<Map<String, String>> each = EventSourceForm.SYSTEM_NAME.equals(element)
+                        ? EventSourceAnswers.namesEach(answer, eachNamed)
+                        : Optional.empty();
+                if (fallbackRows.contains(element)) {
+                    newFallbacks.put(element, answer.value());
+                } else if (each.isPresent()) {
+                    namesEach = each.get();
+                    namesToApply = true;
+                    answers.keepNamesEach(build, namesEach);
+                } else {
+                    recorded.put(element, answer);
+                    if (!recordOnly.contains(element)) {
+                        toApply.put(element, answer);
+                    }
+                }
+            }
+            answers.keep(build, recorded);
+            answers.keepFallbacks(build, newFallbacks);
+        }
+
+        final Map<String, Object> json = JsonValues.deepCopy(given.toJson(DumpMode.COMPACT));
+        EventSourceForm.apply(json, toApply);
+        if (namesToApply) {
+            SourceTypeSystemNames.apply(json, eachNamed, namesEach);
+        }
+        final boolean fellBack = EventSourceForm.applyFallbacks(json, answers.fallbacks(build));
+        if (toApply.isEmpty() && !namesToApply && !fellBack && recorded.isEmpty()) {
+            return Optional.empty();
+        }
+        return Optional.of(TranslationMapping.parse(json));
+    }
+
+    /// @param schema    The build's schema, or null.
+    /// @param effective The mapping as it writes the Events.
+    /// @param module    An aggregated feed's common module, or null.
+    /// @return The required EventSource elements still without a value, or holding a placeholder, as said to the
+    /// user (`EventSource/...`).
+    static List<String> stillWithout(final EventSchema schema,
+                                     final TranslationMapping effective,
+                                     final TranslationMapping module) {
+        final List<EventSourceForm.Required> required = EventSourceForm.required(schema);
+        final Set<String> out = new LinkedHashSet<>();
+        EventSourceForm.unfilled(effective.toJson(DumpMode.COMPACT), required)
+                .forEach(one -> out.add("EventSource/" + one.element()));
+        if (module != null) {
+            EventSourceForm.placeholders(module.toJson(DumpMode.COMPACT), required)
+                    .forEach(one -> out.add("EventSource/" + one.element()));
+        }
+        return List.copyOf(out);
+    }
+
+    /// @param schema  The build's schema, or null.
+    /// @param mapping A mapping.
+    /// @return The required EventSource elements it writes a placeholder at, as said to the user.
+    static List<String> placeholders(final EventSchema schema, final TranslationMapping mapping) {
+        return EventSourceForm.placeholders(mapping.toJson(DumpMode.COMPACT), EventSourceForm.required(schema))
+                .stream()
+                .map(one -> "EventSource/" + one.element())
+                .toList();
+    }
+
+    /// @return The answers kept with builds.
+    EventSourceAnswers answers() {
+        return answers;
+    }
+
+    // The answers kept with the build, and its System/Name and Environment as given to the draft (system_name,
+    // environment), where no answer is kept for them.
+    private Map<String, EventSourceForm.Answer> kept(final String build) {
+        final Map<String, EventSourceForm.Answer> kept = new LinkedHashMap<>(answers.kept(build));
+        final Map<String, Object> system = answers.system(build);
+        final String name = JsonValues.text(system.get("system_name"));
+        if (!name.isBlank() && !name.strip().startsWith("{") && !EventSourceForm.isPlaceholder(name)) {
+            kept.putIfAbsent(EventSourceForm.SYSTEM_NAME, new EventSourceForm.Answer(null, null, name));
+        }
+        final String environment = JsonValues.text(system.get("environment"));
+        if (!environment.isBlank() && !EventSourceForm.isPlaceholder(environment)) {
+            kept.putIfAbsent(EventSourceForm.ENVIRONMENT, new EventSourceForm.Answer(null, null, environment));
+        }
+        return kept;
+    }
+
+    // The build's System/Name each source type's, as given to the draft (system_name as an object of them).
+    private Map<String, String> keptNamesEach(final String build, final SourceTypeScope eachNamed) {
+        final String name = JsonValues.text(answers.system(build).get("system_name")).strip();
+        if (eachNamed == null || !name.startsWith("{")) {
+            return Map.of();
+        }
+        try {
+            return SourceTypeSystemNames.of(ToolJson.loads(name), eachNamed);
+        } catch (final RuntimeException e) {
+            return Map.of();
+        }
+    }
+
+    private static EventSourceAnswers.Validator both(final EventSourceAnswers.Validator first,
+                                                     final EventSourceAnswers.Validator second) {
+        return (element, answer) -> first.refusal(element, answer)
+                .or(() -> Objects.requireNonNullElse(second, EventSourceAnswers.Validator.NONE)
+                        .refusal(element, answer));
+    }
+}

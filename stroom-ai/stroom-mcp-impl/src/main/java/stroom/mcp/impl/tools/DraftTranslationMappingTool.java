@@ -213,9 +213,10 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
                                                                           + "for it. "
                                                                           + EventSourceForm.MATCHING_HINT))
                         .addProperty(EventSourceForm.CHOICES_ARG, TranslationArgs.object("Only where no form "
-                                                                          + "can be shown: the user's answer for "
-                                                                          + "each EventSource value the notes "
-                                                                          + "list, by element, e.g. "
+                                                                          + "can be shown or the user answered in "
+                                                                          + "the chat: their answer for each "
+                                                                          + "EventSource value asked, by element, "
+                                                                          + "e.g. "
                                                                           + "{\"System/Environment\": "
                                                                           + "\"meta:Environment|Production\"}: "
                                                                           + "field:<name>, meta:<Header> or a "

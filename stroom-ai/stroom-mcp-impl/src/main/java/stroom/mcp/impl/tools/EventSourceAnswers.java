@@ -170,17 +170,7 @@ final class EventSourceAnswers {
         return out;
     }
 
-    /// @param build   The build, or null.
-    /// @param element An element declined.
-    /// @return Why its answer was refused, where it was (rather than the form declined); empty otherwise.
-    Optional<String> declinedBecause(final String build, final String element) {
-        final String why = JsonValues.text(JsonValues.mapOrEmpty(choice(build, DECLINED).get(element)).get("why"));
-        return why.isEmpty()
-                ? Optional.empty()
-                : Optional.of(why);
-    }
-
-    /// Forgets elements declined: answered now, or the user spoke since.
+    /// Forgets elements declined: answered now.
     ///
     /// @param build    The build, or null.
     /// @param elements The elements.
