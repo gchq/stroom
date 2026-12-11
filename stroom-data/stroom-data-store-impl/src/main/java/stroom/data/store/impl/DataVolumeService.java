@@ -21,6 +21,7 @@ import stroom.aws.s3.shared.S3Location;
 import stroom.data.store.impl.fs.shared.DataVolume;
 import stroom.data.store.impl.fs.shared.FindDataVolumeCriteria;
 import stroom.data.store.impl.fs.shared.FsVolume;
+import stroom.data.store.impl.fs.shared.OrphanMetaTracker;
 import stroom.data.store.impl.fs.shared.S3LocationDataVolume;
 import stroom.meta.shared.SimpleMeta;
 import stroom.util.shared.ResultPage;
@@ -35,7 +36,7 @@ public interface DataVolumeService {
 
     DataVolume findDataVolume(long metaId);
 
-    Set<S3Location> findS3Locations(SimpleMeta meta, DataVolume dataVolume);
+    Set<S3Location> findS3Locations(DataVolume dataVolume);
 
     List<DataVolume> findDataVolumes(Collection<Long> metaIds);
 
@@ -54,5 +55,5 @@ public interface DataVolumeService {
                                                     Set<S3Location> s3Locations,
                                                     boolean validateLocationsAgainstVolume);
 
-    long getOrphanedMetaTrackerValue();
+    List<OrphanMetaTracker> getOrphanedMetaTrackerValues();
 }

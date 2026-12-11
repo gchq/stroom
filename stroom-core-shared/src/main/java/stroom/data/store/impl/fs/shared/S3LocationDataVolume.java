@@ -20,6 +20,8 @@ package stroom.data.store.impl.fs.shared;
 import stroom.aws.s3.shared.S3Location;
 import stroom.util.shared.NullSafe;
 
+import org.jspecify.annotations.NonNull;
+
 import java.util.Objects;
 import java.util.Set;
 
@@ -45,17 +47,17 @@ public record S3LocationDataVolume(DataVolume dataVolume,
     }
 
     @Override
-    public FsVolume volume() {
+    public @NonNull FsVolume volume() {
         return dataVolume.volume();
     }
 
     @Override
-    public Integer getVolumeId() {
+    public int getVolumeId() {
         return dataVolume.getVolumeId();
     }
 
     @Override
-    public FsVolumeType getVolumeType() {
+    public @NonNull FsVolumeType getVolumeType() {
         return dataVolume.getVolumeType();
     }
 

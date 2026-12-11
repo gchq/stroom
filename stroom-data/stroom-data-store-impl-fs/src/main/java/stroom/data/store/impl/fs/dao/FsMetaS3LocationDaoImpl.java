@@ -36,7 +36,6 @@ import org.jooq.DSLContext;
 import org.jooq.Query;
 import org.jooq.Record5;
 import org.jspecify.annotations.NonNull;
-import org.jspecify.annotations.Nullable;
 
 import java.util.Arrays;
 import java.util.Collection;
@@ -133,7 +132,7 @@ public class FsMetaS3LocationDaoImpl implements FsMetaS3LocationDao {
     }
 
     @Override
-    public @Nullable Set<S3Location> getS3LocationDataVolume(final DataVolume dataVolume) {
+    public @NonNull Set<S3Location> getS3LocationDataVolume(final DataVolume dataVolume) {
         Objects.requireNonNull(dataVolume);
         final List<S3Location> list = JooqUtil.contextResult(
                         fsDataStoreDbConnProvider, context -> context

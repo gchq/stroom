@@ -22,6 +22,8 @@ import stroom.data.store.impl.DataVolumeService;
 import stroom.data.store.impl.fs.shared.DataVolume;
 import stroom.data.store.impl.fs.shared.FindDataVolumeCriteria;
 import stroom.data.store.impl.fs.shared.FsVolume;
+import stroom.data.store.impl.fs.shared.FsVolumeType;
+import stroom.data.store.impl.fs.shared.OrphanMetaTracker;
 import stroom.data.store.impl.fs.shared.S3LocationDataVolume;
 import stroom.meta.shared.SimpleMeta;
 import stroom.security.api.SecurityContext;
@@ -81,7 +83,7 @@ public class DataVolumeServiceImpl implements DataVolumeService {
      * Return the S3 location information for metaId
      */
     @Override
-    public Set<S3Location> findS3Locations(final SimpleMeta meta, final DataVolume dataVolume) {
+    public Set<S3Location> findS3Locations(final DataVolume dataVolume) {
         Objects.requireNonNull(dataVolume, "dataVolume must not be null");
         return securityContext.secureResult(() ->
                 fsMetaS3LocationDao.getS3LocationDataVolume(dataVolume));
@@ -145,6 +147,16 @@ public class DataVolumeServiceImpl implements DataVolumeService {
         });
     }
 
+
+    /// Gets a batch of data volumes between minId and maxId (inclusive) for a given volume type.
+    /// The returned list is in ascending order of metaId.
+    List<DataVolume> findBatch(final long minId,
+                               final Long maxId,
+                               final FsVolumeType volumeType,
+                               final int batchSize) {
+        return dataVolumeDao.findBatch(minId, maxId, volumeType, batchSize);
+    }
+
     private void validateS3Locations(final FsVolume fsVolume, final Set<S3Location> s3Locations) {
         if (NullSafe.hasItems(s3Locations)) {
             final S3ClientConfig s3ClientConfig = Objects.requireNonNull(fsVolume.getS3ClientConfig());
@@ -162,12 +174,12 @@ public class DataVolumeServiceImpl implements DataVolumeService {
     }
 
     @Override
-    public long getOrphanedMetaTrackerValue() {
-        return securityContext.secureResult(fsOrphanedMetaDao::getMetaIdTrackerValue);
+    public List<OrphanMetaTracker> getOrphanedMetaTrackerValues() {
+        return securityContext.secureResult(fsOrphanedMetaDao::getMetaIdTrackers);
     }
 
-    void updateOrphanedMetaTracker(final long metaId) {
+    void updateOrphanedMetaTracker(final FsVolumeType volumeType, final long metaId) {
         securityContext.secure(() ->
-                fsOrphanedMetaDao.updateMetaIdTracker(metaId));
+                fsOrphanedMetaDao.updateMetaIdTracker(volumeType, metaId));
     }
 }

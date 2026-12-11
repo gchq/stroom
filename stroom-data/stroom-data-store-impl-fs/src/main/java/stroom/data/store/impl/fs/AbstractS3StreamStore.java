@@ -20,9 +20,12 @@ package stroom.data.store.impl.fs;
 import stroom.aws.common.AwsIdentityRules;
 import stroom.aws.s3.shared.S3ClientConfig;
 import stroom.cache.api.TemplateCache;
+import stroom.data.store.impl.fs.shared.DataVolume;
 import stroom.data.store.impl.fs.shared.FsVolume;
 import stroom.data.store.impl.fs.shared.FsVolumeType;
 import stroom.data.store.impl.fs.shared.ValidationResult;
+import stroom.meta.shared.SimpleMeta;
+import stroom.task.api.TaskContext;
 import stroom.util.json.JsonUtil;
 import stroom.util.json.JsonUtil.JsonDeserialisationException;
 import stroom.util.logging.LambdaLogger;
@@ -33,6 +36,7 @@ import stroom.util.shared.Severity;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.function.BiConsumer;
 
 public abstract class AbstractS3StreamStore implements StreamStore {
 
@@ -42,6 +46,16 @@ public abstract class AbstractS3StreamStore implements StreamStore {
 
     protected AbstractS3StreamStore(final TemplateCache templateCache) {
         this.templateCache = templateCache;
+    }
+
+    @Override
+    public void findOrphanMeta(final List<DataVolume> dataVolumes,
+                               final BiConsumer<SimpleMeta, String> orphanConsumer,
+                               final OrphanMetaFinderProgress progress,
+                               final TaskContext taskContext) {
+
+        // no-op
+        progress.setId(-1);
     }
 
     @Override
@@ -100,6 +114,9 @@ public abstract class AbstractS3StreamStore implements StreamStore {
         return validationResult;
     }
 
+    protected boolean isTerminated(final TaskContext taskContext) {
+        return Thread.currentThread().isInterrupted() || taskContext.isTerminated();
+    }
 
     // A volume with an AWS identity may not also have the older inline credentials or role.
     private static ValidationResult validateOneFormOfCredentials(final FsVolume volume,

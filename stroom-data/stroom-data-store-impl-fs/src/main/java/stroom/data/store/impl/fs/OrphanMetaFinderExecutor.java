@@ -16,6 +16,7 @@
 
 package stroom.data.store.impl.fs;
 
+import stroom.data.store.impl.fs.shared.FsVolumeType;
 import stroom.meta.shared.SimpleMeta;
 import stroom.task.api.TaskContext;
 import stroom.task.api.TaskContextFactory;
@@ -24,28 +25,33 @@ import stroom.util.logging.DurationTimer;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
+import stroom.util.shared.NullSafe;
 
 import jakarta.inject.Inject;
 import jakarta.inject.Provider;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.Objects;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
-class FsOrphanMetaFinderExecutor {
+/// Job to scan over all meta records to find ones that are missing their associated data files.
+/// Keeps track of where it has got to using a DB table.
+class OrphanMetaFinderExecutor {
 
-    private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(FsOrphanMetaFinderExecutor.class);
+    private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(OrphanMetaFinderExecutor.class);
     private static final Logger ORPHAN_META_LOGGER = LoggerFactory.getLogger("orphan_meta");
     public static final String TASK_NAME = "Orphan Meta Finder";
 
-    private final Provider<FsOrphanMetaFinder> orphanFileFinderProvider;
+    private final Provider<OrphanMetaFinder> orphanMetaFinderProvider;
     private final TaskContextFactory taskContextFactory;
 
     @Inject
-    FsOrphanMetaFinderExecutor(final Provider<FsOrphanMetaFinder> orphanFileFinderProvider,
-                               final TaskContextFactory taskContextFactory) {
-        this.orphanFileFinderProvider = orphanFileFinderProvider;
+    OrphanMetaFinderExecutor(final Provider<OrphanMetaFinder> orphanMetaFinderProvider,
+                             final TaskContextFactory taskContextFactory) {
+        this.orphanMetaFinderProvider = orphanMetaFinderProvider;
         this.taskContextFactory = taskContextFactory;
     }
 
@@ -57,16 +63,25 @@ class FsOrphanMetaFinderExecutor {
         final DurationTimer durationTimer = DurationTimer.start();
 
         final AtomicLong counter = new AtomicLong();
-        final Consumer<SimpleMeta> orphanConsumer = meta -> {
-            LOGGER.debug(() -> "Orphan meta: " + meta.toString());
-            ORPHAN_META_LOGGER.info(String.valueOf(meta.getId()));
+        final OrphanMetaConsumer orphanConsumer = (volumeType, meta, description) -> {
+            final String desc = NullSafe.string(description);
+            LOGGER.debug("Orphan meta: {}, volumeType: {}, description: '{}'", meta, volumeType, desc);
+            ORPHAN_META_LOGGER.info("{},{},{}", meta.getId(), volumeType.name(), desc);
             counter.incrementAndGet();
+        };
+        final Consumer<Throwable> errorConsumer = e -> {
+            if (e != null) {
+                ORPHAN_META_LOGGER.info("--- {} task errored at {} due to: {} ---",
+                        TASK_NAME,
+                        DateUtil.createNormalDateTimeString(),
+                        LogUtil.exceptionMessage(e));
+            }
         };
 
         try {
             // Do the scan
-            final FsOrphanMetaFinderProgress progress = orphanFileFinderProvider.get()
-                    .scan(orphanConsumer, taskContext);
+            final OrphanMetaFinderProgress progress = orphanMetaFinderProvider.get()
+                    .scan(orphanConsumer, errorConsumer, taskContext);
 
             if (Thread.currentThread().isInterrupted() || taskContext.isTerminated()) {
                 final String state = Thread.currentThread().isInterrupted()
@@ -85,7 +100,7 @@ class FsOrphanMetaFinderExecutor {
                         progress.getMetaCount());
 
                 LOGGER.info(LogUtil.message("{} - Finished, in {}. " +
-                                "Orphan count: {}, metas checked: {}, cacheMissCount: {}",
+                                            "Orphan count: {}, metas checked: {}, cacheMissCount: {}",
                         TASK_NAME,
                         durationTimer,
                         progress.getOrphanCount(),
@@ -96,8 +111,26 @@ class FsOrphanMetaFinderExecutor {
             ORPHAN_META_LOGGER.info("--- {} task failed at {} due to: {} ---",
                     TASK_NAME,
                     DateUtil.createNormalDateTimeString(),
-                    e.getMessage());
+                    LogUtil.exceptionMessage(e));
             throw e;
+        }
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    public interface OrphanMetaConsumer {
+
+        void accept(final FsVolumeType volumeType, final SimpleMeta meta, final String description);
+
+        default void accept(final FsVolumeType volumeType, final SimpleMeta meta) {
+            accept(volumeType, meta, null);
+        }
+
+        default BiConsumer<SimpleMeta, String> asBiConsumer(final FsVolumeType volumeType) {
+            return (meta, description) ->
+                    accept(Objects.requireNonNull(volumeType), meta, description);
         }
     }
 }

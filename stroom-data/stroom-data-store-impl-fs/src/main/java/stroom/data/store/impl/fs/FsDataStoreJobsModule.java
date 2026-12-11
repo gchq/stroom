@@ -36,14 +36,14 @@ public class FsDataStoreJobsModule extends AbstractModule {
                                      "deleted based on age of delete (stroom.data.store.deletePurgeAge)")
                         .cronSchedule(CronExpressions.EVERY_DAY_AT_MIDNIGHT.getExpression())
                         .advanced(false))
-                .bindJobTo(OrphanFileFinder.class, builder -> builder
+                .bindJobTo(OrphanFileFinderWrapper.class, builder -> builder
                         .name(FsOrphanFileFinderExecutor.TASK_NAME)
                         .description("Job to find files that do not exist in the meta store")
                         .cronSchedule(CronExpressions.EVERY_DAY_AT_MIDNIGHT.getExpression())
                         .enabledOnBootstrap(false)
                         .enabled(false))
-                .bindJobTo(OrphanMetaFinder.class, builder -> builder
-                        .name(FsOrphanMetaFinderExecutor.TASK_NAME)
+                .bindJobTo(OrphanMetaFinderWrapper.class, builder -> builder
+                        .name(OrphanMetaFinderExecutor.TASK_NAME)
                         .description("Job to find items in the meta store that have no associated data")
                         .cronSchedule(CronExpressions.EVERY_DAY_AT_MIDNIGHT.getExpression())
                         .enabledOnBootstrap(false)
@@ -67,10 +67,11 @@ public class FsDataStoreJobsModule extends AbstractModule {
     // --------------------------------------------------------------------------------
 
 
-    private static class OrphanFileFinder extends RunnableWrapper {
+    private static class OrphanFileFinderWrapper extends RunnableWrapper {
 
         @Inject
-        OrphanFileFinder(final FsOrphanFileFinderExecutor executor, final ClusterLockService clusterLockService) {
+        OrphanFileFinderWrapper(final FsOrphanFileFinderExecutor executor,
+                                final ClusterLockService clusterLockService) {
             super(() -> clusterLockService.tryLock(FsOrphanFileFinderExecutor.TASK_NAME, executor::scan));
         }
     }
@@ -79,11 +80,11 @@ public class FsDataStoreJobsModule extends AbstractModule {
     // --------------------------------------------------------------------------------
 
 
-    private static class OrphanMetaFinder extends RunnableWrapper {
+    private static class OrphanMetaFinderWrapper extends RunnableWrapper {
 
         @Inject
-        OrphanMetaFinder(final FsOrphanMetaFinderExecutor executor, final ClusterLockService clusterLockService) {
-            super(() -> clusterLockService.tryLock(FsOrphanMetaFinderExecutor.TASK_NAME, executor::scan));
+        OrphanMetaFinderWrapper(final OrphanMetaFinderExecutor executor, final ClusterLockService clusterLockService) {
+            super(() -> clusterLockService.tryLock(OrphanMetaFinderExecutor.TASK_NAME, executor::scan));
         }
     }
 }

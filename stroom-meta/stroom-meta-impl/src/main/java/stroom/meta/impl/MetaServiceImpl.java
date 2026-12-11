@@ -823,6 +823,11 @@ public class MetaServiceImpl implements MetaService, StreamFeedProvider, Searcha
     }
 
     @Override
+    public Set<SimpleMeta> getSimpleMetas(final Collection<Long> metaIds) {
+        return metaDao.getSimpleMetas(metaIds);
+    }
+
+    @Override
     public Set<Long> exists(final Set<Long> ids) {
         return metaDao.exists(ids);
     }

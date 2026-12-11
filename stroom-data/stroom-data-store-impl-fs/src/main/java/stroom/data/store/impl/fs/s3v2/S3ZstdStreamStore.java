@@ -26,6 +26,7 @@ import stroom.data.store.api.Source;
 import stroom.data.store.api.Target;
 import stroom.data.store.impl.fs.AbstractS3StreamStore;
 import stroom.data.store.impl.fs.FsMetaS3LocationDao;
+import stroom.data.store.impl.fs.OrphanMetaFinderProgress;
 import stroom.data.store.impl.fs.PhysicalDeleteExecutor.Progress;
 import stroom.data.store.impl.fs.PhysicalDeleteOutcome;
 import stroom.data.store.impl.fs.S3VolumeClientKeys;
@@ -36,6 +37,7 @@ import stroom.meta.api.MetaService;
 import stroom.meta.shared.Meta;
 import stroom.meta.shared.SimpleMeta;
 import stroom.task.api.ExecutorProvider;
+import stroom.task.api.TaskContext;
 import stroom.util.io.FileUtil;
 import stroom.util.io.TempDirProvider;
 import stroom.util.logging.LambdaLogger;
@@ -45,6 +47,8 @@ import stroom.util.shared.NullSafe;
 import stroom.util.string.TemplateUtil.Template;
 import stroom.util.time.TimeBasis;
 
+import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
+import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 
@@ -63,6 +67,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BiConsumer;
 
 @Singleton
 public class S3ZstdStreamStore extends AbstractS3StreamStore {
@@ -261,6 +266,39 @@ public class S3ZstdStreamStore extends AbstractS3StreamStore {
                     () -> NullSafe.isBlankString(s3ClientConfig.getKeyPattern()));
         }
         return validationResult;
+    }
+
+    @Override
+    public void findOrphanMeta(final List<DataVolume> dataVolumes,
+                               final BiConsumer<SimpleMeta, String> orphanConsumer,
+                               final OrphanMetaFinderProgress progress,
+                               final TaskContext taskContext) {
+        final Int2ObjectMap<S3Manager> volIdToS3ManagerMap = new Int2ObjectOpenHashMap<>();
+        for (final DataVolume dataVolume : dataVolumes) {
+            if (!isTerminated(taskContext)) {
+                final int volumeId = dataVolume.getVolumeId();
+                final S3Manager s3Manager = volIdToS3ManagerMap.computeIfAbsent(volumeId,
+                        ignored -> s3ManagerFactory.createS3Manager(
+                                dataVolume.volume().getS3ClientConfig()));
+                final Set<S3Location> s3Locations = fsMetaS3LocationDao.getS3LocationDataVolume(dataVolume);
+
+                if (NullSafe.isEmptyCollection(s3Locations)) {
+                    final Meta meta = metaService.getMeta(dataVolume.metaId());
+                    orphanConsumer.accept(meta, "Missing S3 Location DB record");
+                } else {
+                    for (final S3Location s3Location : s3Locations) {
+                        final boolean exists = s3Manager.keyExists(s3Location, null);
+                        if (!exists) {
+                            final Meta meta = metaService.getMeta(dataVolume.metaId());
+                            orphanConsumer.accept(meta, "Missing S3 Object " + s3Location.getDisplayValue());
+                            break;
+                        }
+                    }
+                }
+                // Advance progress
+                progress.setId(dataVolume.metaId());
+            }
+        }
     }
 
     /**

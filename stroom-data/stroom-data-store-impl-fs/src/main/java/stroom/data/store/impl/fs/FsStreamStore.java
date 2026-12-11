@@ -32,13 +32,18 @@ import stroom.data.store.impl.fs.standard.FsTarget;
 import stroom.meta.api.MetaService;
 import stroom.meta.shared.Meta;
 import stroom.meta.shared.SimpleMeta;
+import stroom.task.api.TaskContext;
 import stroom.util.io.FileUtil;
 import stroom.util.io.PathCreator;
+import stroom.util.logging.DurationTimer;
+import stroom.util.logging.DurationTimer.IterationTimer;
+import stroom.util.logging.DurationTimer.TimedResult;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
 import stroom.util.shared.NullSafe;
 
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import jakarta.inject.Inject;
 import jakarta.inject.Provider;
 import jakarta.inject.Singleton;
@@ -47,13 +52,21 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BiConsumer;
+import java.util.stream.Collectors;
+
+// TODO - On master, move this class to stroom.data.store.impl.fs.standard
 
 /**
  * A file system stream store.
@@ -67,6 +80,7 @@ class FsStreamStore implements StreamStore {
 
     private final FsPathHelper fileSystemStreamPathHelper;
     private final MetaService metaService;
+    private final DataVolumeServiceImpl dataVolumeService;
     // Provider to avoid a circular ref in Guice bindings
     private final Provider<FsVolumeService> fsVolumeServiceProvider;
     private final PathCreator pathCreator;
@@ -78,6 +92,7 @@ class FsStreamStore implements StreamStore {
     @Inject
     FsStreamStore(final FsPathHelper fileSystemStreamPathHelper,
                   final MetaService metaService,
+                  final DataVolumeServiceImpl dataVolumeService,
                   final Provider<FsVolumeService> fsVolumeServiceProvider,
                   final PathCreator pathCreator,
                   final FsFileDeleter fsFileDeleter,
@@ -85,6 +100,7 @@ class FsStreamStore implements StreamStore {
 
         this.fileSystemStreamPathHelper = fileSystemStreamPathHelper;
         this.metaService = metaService;
+        this.dataVolumeService = dataVolumeService;
         this.fsVolumeServiceProvider = fsVolumeServiceProvider;
         this.pathCreator = pathCreator;
         this.fsFileDeleter = fsFileDeleter;
@@ -259,6 +275,81 @@ class FsStreamStore implements StreamStore {
     }
 
     @Override
+    public void findOrphanMeta(final List<DataVolume> dataVolumes,
+                               final BiConsumer<SimpleMeta, String> orphanConsumer,
+                               final OrphanMetaFinderProgress progress,
+                               final TaskContext taskContext) {
+        final Set<Long> metaIds = dataVolumes.stream()
+                .map(DataVolume::metaId)
+                .collect(Collectors.toCollection(() -> new HashSet<>(dataVolumes.size())));
+
+        final Set<SimpleMeta> metaSet = LOGGER.logDurationIfDebugEnabled(() ->
+                        metaService.getSimpleMetas(metaIds),
+                set -> LogUtil.message("Found {} meta records", set.size()));
+
+        final Long2ObjectOpenHashMap<SimpleMeta> idToMetaMap = new Long2ObjectOpenHashMap<>(metaSet.size());
+        metaSet.forEach(meta -> idToMetaMap.put(meta.getId(), meta));
+
+        final Map<String, Map<Path, Set<Path>>> localDirListingMap = new HashMap<>();
+        final IterationTimer getRootPathIterationTimer = DurationTimer.newIterationTimer();
+        for (final DataVolume dataVolume : dataVolumes) {
+            if (!isTerminated(taskContext)) {
+                final long metaId = dataVolume.metaId();
+                final SimpleMeta meta = idToMetaMap.get(metaId);
+                Objects.requireNonNull(meta, "Meta not found for data volume: " + dataVolume);
+                final String streamTypeName = meta.getTypeName();
+                final Path volumePath = pathCreator.toAppPath(dataVolume.volume().getPath());
+                final TimedResult<Path> rootFileResult = getRootPathIterationTimer.measureIf(
+                        LOGGER.isDebugEnabled(),
+                        () -> fileSystemStreamPathHelper.getRootPath(
+                                volumePath,
+                                meta,
+                                streamTypeName));
+
+                final Path rootFile = rootFileResult.getResult();
+                final Map<Path, Set<Path>> parentPathToRootFilesMap = localDirListingMap.computeIfAbsent(
+                        streamTypeName, ignored -> new HashMap<>(1_000));
+                final Path parent = rootFile.getParent();
+                if (parent != null) {
+                    final Set<Path> rootFilePaths = parentPathToRootFilesMap.computeIfAbsent(
+                            parent, parent2 -> progress.getCachedRootFiles(streamTypeName, parent2)
+                                    .orElseGet(() -> {
+                                        progress.recordCacheMiss();
+                                        final TimedResult<Set<Path>> rootFilesResult =
+                                                DurationTimer.measureIf(
+                                                        LOGGER.isDebugEnabled(),
+                                                        () -> fileSystemStreamPathHelper.findRootStreamFiles(
+                                                                streamTypeName, parent));
+                                        if (LOGGER.isDebugEnabled()) {
+                                            progress.recordFileListDuration(rootFilesResult.getDuration());
+                                        }
+                                        return rootFilesResult.getResult();
+                                    }));
+
+                    if (!rootFilePaths.contains(rootFile)) {
+                        LOGGER.trace("rootFilePath '{}' not found in parent '{}'", rootFile, parent);
+                        progress.foundOrphan();
+                        progress.log();
+                        orphanConsumer.accept(meta, "Missing root path " + rootFile);
+                    }
+                } else {
+                    LOGGER.error("Root stream file '{}' for meta ID {} has no parent", rootFile, metaId);
+                }
+
+                LOGGER.debug("getRootPath timings: {}", getRootPathIterationTimer);
+
+                // Finished our batch so update the passed in map to match what we found on this run.
+                // Can't hold for every batch as the number of paths involved is vast.
+                // At most, we are holding two batches worth in the hope that parent paths from the prev
+                // batch are useful in the next.
+                progress.updateCachedRootFiles(localDirListingMap);
+
+                progress.setId(metaId);
+            }
+        }
+    }
+
+    @Override
     public Source openSource(final Meta meta, final DataVolume dataVolume) throws DataException {
         final Path volumePath = pathCreator.toAppPath(dataVolume.volume().getPath());
         final FsSource fsSource = FsSource.create(fileSystemStreamPathHelper, meta, volumePath, meta.getTypeName());
@@ -269,6 +360,23 @@ class FsStreamStore implements StreamStore {
     @Override
     public FsVolumeType getVolumeType() {
         return FsVolumeType.STANDARD;
+    }
+
+    private static void logBatchToDebug(final List<SimpleMeta> metaList) {
+        LOGGER.debug("Metas in batch: {}, IDs: {} => {}",
+                metaList.size(),
+                metaList.stream()
+                        .mapToLong(SimpleMeta::getId)
+                        .min()
+                        .orElse(-1),
+                metaList.stream()
+                        .mapToLong(SimpleMeta::getId)
+                        .max()
+                        .orElse(-1));
+    }
+
+    private boolean isTerminated(final TaskContext taskContext) {
+        return Thread.currentThread().isInterrupted() || taskContext.isTerminated();
     }
 
     @Override

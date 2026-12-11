@@ -26,6 +26,7 @@ import stroom.data.store.api.Target;
 import stroom.data.store.impl.DataVolumeService;
 import stroom.data.store.impl.fs.AbstractS3StreamStore;
 import stroom.data.store.impl.fs.FsMetaS3LocationDao;
+import stroom.data.store.impl.fs.OrphanMetaFinderProgress;
 import stroom.data.store.impl.fs.PhysicalDeleteExecutor.Progress;
 import stroom.data.store.impl.fs.PhysicalDeleteOutcome;
 import stroom.data.store.impl.fs.shared.DataVolume;
@@ -33,6 +34,7 @@ import stroom.data.store.impl.fs.shared.FsVolumeType;
 import stroom.data.store.impl.fs.shared.ValidationResult;
 import stroom.meta.shared.Meta;
 import stroom.meta.shared.SimpleMeta;
+import stroom.task.api.TaskContext;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
@@ -45,6 +47,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.BiConsumer;
 
 public class S3ReadOnlyStreamStore extends AbstractS3StreamStore {
 
@@ -120,7 +123,7 @@ public class S3ReadOnlyStreamStore extends AbstractS3StreamStore {
         Objects.requireNonNull(meta);
         Objects.requireNonNull(dataVolume);
 
-        final Set<S3Location> s3Locations = dataVolumeService.findS3Locations(meta, dataVolume);
+        final Set<S3Location> s3Locations = dataVolumeService.findS3Locations(dataVolume);
         if (NullSafe.hasOneItem(s3Locations)) {
             final S3Location s3Location = NullSafe.first(s3Locations);
             return streamStore.openSource(meta, dataVolume, s3Location, FilePadStyle.TEN_DIGITS);
@@ -153,6 +156,14 @@ public class S3ReadOnlyStreamStore extends AbstractS3StreamStore {
         return validationResult;
     }
 
+    @Override
+    public void findOrphanMeta(final List<DataVolume> dataVolumes,
+                               final BiConsumer<SimpleMeta, String> orphanConsumer,
+                               final OrphanMetaFinderProgress progress,
+                               final TaskContext taskContext) {
+        // Delegate to the actual stream store
+        streamStore.findOrphanMeta(dataVolumes, orphanConsumer, progress, taskContext);
+    }
 
     // --------------------------------------------------------------------------------
 

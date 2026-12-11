@@ -21,6 +21,7 @@
     <inherits name='com.google.gwt.json.JSON'/>
     <inherits name="javax.validation.Validation"/>
 
+    <inherits name="org.jspecify.Annotations"/>
     <inherits name='io.swagger.Swagger'/>
 
     <inherits name="stroom.expression.Expression"/>
