@@ -5657,6 +5657,7 @@ Built in phase 3 (where the design was silent):
   element left out when its field is empty stays a warning, explained in plain words for the user
   (`required_left_out_explained`: the event type, the element, the sample's records of it, the default that avoids
   an invalid event).
+* The feed's Generator, Environment and other EventSource values are asked at the draft from 2026-12-11 (decided by the user; [EventSource values: one form at draft time](#eventsource-values-one-form-at-draft-time-decided-2026-12-11)): build_translation_xslt no longer shows the Generator form above, taking the build's recorded answer as the feed's Generator (`feed_generator` and the notes stay for clients without forms). The group's save copies the answers into the registry (`event_source`), and a later group's draft takes them from there. The common module takes a header read (`stroom:meta('Key')`, or a field with `meta_fallback`) as it takes a record's own field; the registry's Environment and System Name then fill only its fallback.
 * `<feed> - Helpers` holds `mcp:json-to-xml`, `mcp:parse-xml` and `mcp:zone`; group-specific functions stay in the group.
   A group logs (WARN) each record whose held XML or JSON field doesn't parse, and still writes the event.
 * The dispatcher reads the source type field once a record through `mcp:<mode>_source_type` (the registry's rows in
@@ -6019,6 +6020,96 @@ entries.
   when the catalogue is confirmed. A hand-written XSLT whose records come out as Unknown doesn't step clean.
 * **Domain-qualified user ids** (`DOMAIN\user`, `user@domain`) are put to the user in one form before saving
   (`DomainSplits`), and the answer is remembered with the XSLT (2026-10-25).
+
+### EventSource values: one form at draft time (decided 2026-12-11)
+
+**Why.** EventSource's values were settled in scattered ways: the feed's Generator in a form of
+build_translation_xslt (aggregated feeds only), System/Name and System/Environment by the agent asking in the chat
+(a save refused while either is a placeholder), and Device by a note telling the agent to ask where the records name
+no host. Stream part meta (the receipt headers a sender sets, read in XSLT with `stroom:meta('Key')`) was never
+looked at for EventSource, though senders often put values there that the records don't hold (`Generator:
+logstash`, `Environment: Production`, `MySecurityClassification: OFFICIAL`, `MyHostName: web01`). Decided by the
+user 2026-12-11: one form, at `draft_translation_mapping` (after the catalogue has placed the record fields), asks
+each EventSource element once, with every candidate for it in its row.
+
+**What is collected** (`EventSourceHeaders`). Every header of the sample streams' parts (at most
+`PartAttributes.MOST_PARTS` parts), with each value and how many parts carry it, and how many parts were read.
+Stroom's own receipt headers are skipped, named from Stroom's own constants (`StandardHeaderArguments`: Feed, GUID,
+ReceivedTime, Compression, RemoteFile, RemoteHost, RemoteAddress, ReceiptId, the upload user's, the format and
+encoding headers, and the other headers Stroom and its proxies set on receipt), never a hand list of a source's
+names. The sender's own descriptive headers that Stroom also names (System, Environment, Classification,
+Component) are kept: they are the sender's values. RemoteHost and RemoteAddress name the sender or a relay, so they
+are never candidates; they stay only in the last-resort wording of the Device row.
+
+**Matching is the agent's.** The tool matches no header to an element: no key word lists, no value-shape rules. The
+first draft that finds headers returns them (`meta_headers`: each header, its values with part counts, the parts
+carrying it of those read) and asks the agent to propose, on the next call, which element each fills:
+`event_source_headers={"<header>": "<element>"}` (`{}` when none fits). The hint says, as tested on Haiku: "Device
+is the device where the event happened: a header naming another party (a client, user or server) is not it. Pick
+the element its value fits, e.g. an IP address goes to IPAddress whatever the key says." The proposal is kept with
+the build, so a redraft doesn't ask again. A header given that the parts don't carry, or an element that isn't a
+candidate or that the build's schema version lacks, is refused, listing the candidates.
+
+**Candidate elements** (EventSource only, each one a single header or field can mean; no catch-alls: never
+System/Tags or a Tag, never EventSource Data for leftover headers): System/Name, System/Environment,
+System/Organisation, System/SecurityDomain, System/Version, System/Description, System/Classification/Text;
+Generator; Device/HostName, Device/IPAddress, Device/MACAddress, Device/Name, Device/Id, Device/Classification/Text
+and Device/Location's text children (Site, Building, Country, TimeZoneName and the others the schema gives). Each is
+kept only where the build's schema version has it (`EventSchema.resolve`). A header the agent matches to nothing is
+not mentioned again, and with nothing to ask there is no form.
+
+**Rows only for real choices** (`EventSourceForm`). An element gets a row where:
+
+* it has several candidates (record fields the drafted mapping writes at it in its common entries, headers matched
+  to it); both are shown in that row and the user picks one, never one silently dropped; or
+* its only candidate is a header (the header's value isn't the user's yet); or
+* it is System/Name, System/Environment or Generator, no record field fills it, and the user never gave its value
+  (`system_name`/`environment` given or kept for the build, the feed's Generator kept in its registry, or an earlier
+  answer); the draft's own value (Generator from `source_name`) is proposed, a placeholder is not; or
+* it is Device/HostName and nothing fills any Device element (it replaces `DraftMapping.noHostNote`'s ask; the
+  row's typed answer is the host's name, and the sender's own address, `stroom:meta('RemoteAddress')`, is only
+  named as a last resort in the no-forms note).
+
+An element with one record field and no other candidate is used as drafted and named in a note. System/Name for a
+group of several source types given no name keeps the existing offer of one name or each source type's own
+(`SourceTypeSystemNames.offerInNote`), as a map is no single answer.
+
+**The row's options**, the proposal first: a record field and a header for one element offer "record field, else
+the header" (`field` with `meta_fallback`), then each alone; a header alone shows each value with its part count
+("Header 'Environment': Production (12 parts), Test (3 parts)"); parts disagreeing is normal, as an accepted header
+is read per part with `stroom:meta('Key')`. Where some parts read lack the header, the row's typed box also takes the
+value for those parts (the fallback, the entry's `default`); a value the user gave before is proposed as it. The last
+option is another value, typed. Forms are plain short text (no Markdown), one row a field pair
+(`Consent.chooseAndTypeEach`: the choice and the typed text both returned, a typed text with a header choice being
+its fallback, otherwise the value).
+
+**Answers** are written into the draft's common entries at the element (a field, `meta`, `field` with
+`meta_fallback`, or a fixed `value`, any fallback as `default`), replacing what the draft had there, and kept:
+
+* For a feed of one source type, with the build (`BuildRecords.rememberDraftChoice`, `event_source`), each element
+  by its answer in `event_source_choices`' form; System/Name and System/Environment's fixed value (or fallback) also
+  as the build's system (`rememberSystem`), so the save guard and the registry's Environment read it as before.
+  Redrafts reuse them, never asking again.
+* For an aggregated feed, the answers are the feed's: build_translation_xslt's group save copies them into the
+  feed's registry (`event_source`, the Generator's fixed value or fallback also as the registry's `generator`, by
+  the user; Environment's as `environment`), the common module writes them, and later groups' drafts take them from
+  the registry, not asked again. The module takes a header read like any record-level entry (a `stroom:meta('Key')`
+  read, or a field with `meta_fallback`); the registry's Environment and System Name replace only a fixed value, and
+  become just the fallback (`default`) of a header read.
+
+An accepted header replaces the feed-wide fixed value for its element (Environment, System Name, Generator); a value
+the user typed becomes only the fallback. The time-zone form stays separate and unchanged.
+
+**The Generator form moves here.** build_translation_xslt no longer asks the feed's Generator in a form: it takes
+the build's recorded Generator answer as the feed's (as `feed_generator` is taken), and where none is recorded keeps
+its notes and `feed_generator`, the guard for clients that can't show forms. Its refusal of the feed's own name as
+a Generator applies to the recorded answer too.
+
+**Without forms** (an MCP client without elicitation), the draft's notes list each row's element and candidates and
+say to ask the user in the chat and pass `event_source_choices={"<element>": "<answer>"}`: `field:<name>`,
+`meta:<Header>` or a fixed value, joined with `|` in the order tried, a last plain value the fallback
+(`meta:Environment|Production`, `field:host|meta:Hostname`). They are kept as a form's answers are. The save still
+refuses a System/Name or Environment placeholder.
 
 ### Event type catalogue (built 2026-11-19)
 
@@ -8174,6 +8265,7 @@ behaviour; the settled ones are listed here with the section that records them.
 
 | Date | Decision | Section |
 | --- | --- | --- |
+| 2026-12-11 | EventSource values settled in one form at draft time (decided by the user). draft_translation_mapping collects the sample parts' stream meta headers (Stroom's own receipt headers skipped, from `StandardHeaderArguments`), the agent proposes which EventSource element each fills (`event_source_headers`; no matching in the tool), and one form asks each candidate element once (System/Name, Environment, Organisation, SecurityDomain, Version, Description, Classification/Text; Generator; Device/HostName, IPAddress, MACAddress, Name, Id, Classification/Text, Location's children; each only where the build's schema has it; no catch-alls), a row only for a real choice: several candidates, a header's value, or a System Name, Environment or Generator the user never gave, or no Device at all. Clashes are shown in one row; parts disagreeing are read per part (`stroom:meta`); a fallback is asked only where some parts lack the header; record field and header offered as "field, else header". An accepted header replaces the feed-wide fixed value; a typed value is its fallback. Kept with the build (one source type) or the feed's registry (aggregated: written in the common module, later groups not asked). It replaces build_translation_xslt's Generator form (its recorded answer used; `feed_generator` kept for clients without forms), the agent asking System Name and Environment, and the no-host Device note's ask; without forms the notes say to pass `event_source_choices`. The time-zone form is unchanged. No migration (nothing in production). | Translation (EventSource values: one form at draft time); Aggregated feeds; TOOLS.md (draft_translation_mapping, build_translation_xslt) |
 | 2026-12-11 | Stroom AI's chat shows what a review gives the user itself (decided by the user; seen in chat 220: record_source_types' source types table and build_translation_xslt's "Event types you confirmed that this mapping translates otherwise" were left for the agent to show, it showed neither, and their forms spoke of "the table shown in the chat"). A `needs_review` result's index template (`dev_tools`), else its `table`, else its `show_user` is drawn as Markdown after the call (`AiToolMessages.shown`), as a `needs_showing` result's `table` is, and replaced in the model's copy by the note that it was shown (`ToolOutputs.forModel`, the first of them, as the chat shows one); `review_id` and the rest stay. Hints in Stroom AI's chat say the chat shows it: build_translation_xslt's two show_user reviews (`TranslationBuilds.SHOW_USER_SHOWN`), catalogue_event_types' review table (reached in the chat only when the user goes away after a form); record_source_types' already did. Other clients' agents are told to show it as before. promote_build's `layout` stays the agent's to show (the only other `needs_review` field for the user). TestAiToolMessages, TestToolOutputs, TestBuildTranslationXsltTool, TestCatalogueEventTypesTool, TestRecordSourceTypesTool. | Ask Stroom AI; TOOLS.md (build_translation_xslt, record_source_types, catalogue_event_types) |
 | 2026-12-11 | A table's form follows it only while the table is still right above it (decided by the user; seen in chat 220: a set's table shown at the end of a turn, then the agent's answer, the user's "show the form", and the form 72 s later with no table in view). (1) In Stroom AI's chat there is no time window: the form follows its table only when nothing was said since it was shown (no answer or interim reply of an earlier step, no question or steer from the user, no other form); the interim reply of the confirming call's own step is shown right above the form and doesn't count. Otherwise the table is shown again first ("Shown again: the chat moved on since it was shown ..."). A call's context carries `ChatPlace` (stroom-ai-impl, `ToolCallContext.chatPlace()`), read from the chat's stored messages by `StoredChatPlaces` (heads only; a step told by its calls' `responseId`): a place is the chat's latest message id, kept in the table's mark (`ShownAgain.CHAT`, `PLACE`). A client over `/mcp` keeps the 90 s window. (2) The set's form is bound to everything it accepts: each event type whole (typed placements and their defaults among it; its timeline role aside, asked in its own form), the catch-all's translation and the event types removed since shown, besides the table shown; before, a second change of an event type's typed fields left the table bound as it was. (3) propose_annotation keeps the same freshness (its digest was already the whole proposal). (4) A set put to the user once others are confirmed says them in one line, "Already confirmed, not asked again: N (TypeId, ...)" (at most 10 named). (5) In the chat, a table's hint starts with the call to make now, in the same turn, before replying (chat 220: twice the agent ended its turn after the table, saying "the form will ask you"); `ShownAgain.why`'s chat branch says so too. (6) In the chat, `answered=true` after the user wrote a question in a form (catalogue set or roles, annotation proposal) is refused until the agent has written to the user since (chat 220: explain and file reads, then the set put again unanswered). (7) An event type named for one action element but written as another has one plain reason, saying how to change it: `named Move, written as Update: accept, or type 'Move-MailItems as Move'`, or `recognised by Operation 'MoveToDeletedItems', written as ...` where only a condition's value names it (`CatalogueCheck.namedOtherwise`; both rules firing for the same element give the TypeId's one); accepting the set settles it, the result's hint telling the agent not to raise it again. TestStoredChatPlaces, TestShownAgain, TestCatalogueEventTypesTool, TestProposeAnnotationTool, TestCatalogueSummary, TestFieldNameNotes, TestPlacementCheck. | Event type catalogue; Forms; TOOLS.md (catalogue_event_types, propose_annotation) |
 | 2026-12-10 | A choice's branch of several elements (decided by the user, the full fix; found in a colleague's local-model testing against event-logging 3.4.2: `Event/EventSource: ['Device', 'Client'] are alternatives` refused, and the model put the client's address and port in Data). `EventSchema` carries each choice member's branch (`Child.branch`: a member of its own, or a sequence's elements) and its required-ness within the branch (`Child.requiredInBranch`); only members of different branches of a one-of choice exclude each other (`Child.excludes`), so 3.0.0-3.4.2 EventSource's `[Device, Client, Server] \| [Door]` and Location's `Desk \| [Rack, Position]` (3.5.2 and 4.1.0 too) are read as the XSD has them; a repeating choice's members still mix (9762a1d1afc). `requiredChoices` lists each required choice's branches (`Branch`): taken by each member it requires (Client alone does not take Device's), or by any member when it requires none, kept as before rather than counting a branch that could be taken empty. The generator's check and the catalogue's `unplaced` say a begun branch's missing member by itself (`EventSource/Device is required by the schema beside ['Client']`) and a required choice with no member given by its branches (`needs one of [['Device', 'Client', 'Server'], 'Door']`); the catalogue's other-choices hint and read_document's `element` `one_of` list a branch of several as one (`[[Device, Client, Server], Door]`, with `required_in_branch`). A choice nested in a branch keeps its own id, as before. TestXsltGeneratorChoiceBranches (3.4.2 events validated against the official XSD), TestEventSchema, TestEventElements, TestPlacementCheck. | Translation; TOOLS.md (EventSchema, catalogue_event_types, read_document with `element`) |

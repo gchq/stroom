@@ -8377,6 +8377,11 @@ shallowest path the schema has for it outside EventDetail where no other is as s
   source types (`SourceTypeSystemNames.offerInNote`, `DraftMapping.systemNote`; 2026-11-22, chat 184: a note of its
   own after it, cut from the client's list of notes, and the agent asked for one name), a note of its own only where
   the draft has no System/Name note;
+  `event_source_headers` (the agent's proposal of which EventSource element each stream meta header of
+  `meta_headers` fills, `{"Environment": "System/Environment", "Hostname": "Device/HostName"}`, `{}` for none;
+  kept with the build); `event_source_choices` (only where no form can be shown: the user's answer for each EventSource
+  row, by element, `field:<name>`, `meta:<Header>` or a fixed value, joined with `|` in the order tried, a last plain
+  value the fallback, e.g. `meta:Environment|Production`; kept with the build as a form's answers are);
   `splitter` (a build_data_splitter spec, else inferred);
   `build` (for source notes, the chosen version, the current translation); `schema_version` (a version, or where
   this Stroom holds the version in more than one XML schema document, the UUID of the one the user chose);
@@ -8459,6 +8464,22 @@ records hold no object of is left out.
   each note cut to its start, the schema check's warnings in brief, `data_placement`'s rules grouped by Data and
   action, then `writes` dropped and rules cut, the rest saved to `/outputs/draft_translation_mapping/<build>.json`
   ([LargeResults](#build-tools)).
+* **EventSource values** (decided by the user 2026-12-11; `EventSourceHeaders`, `EventSourceForm`): the sample
+  streams' parts' meta headers, Stroom's own receipt headers skipped (`StandardHeaderArguments`), are returned as
+  `meta_headers` (`name`, `values` with each one's `parts`, `parts`, `of`) until the agent proposes what each fills
+  (`event_source_headers`); the hint says "Device is the device where the event happened: a header naming another
+  party (a client, user or server) is not it. Pick the element its value fits, e.g. an IP address goes to IPAddress
+  whatever the key says." Then one form asks each EventSource element with a real choice once (several candidates;
+  a header's value; a System Name, Environment or Generator the user never gave; no Device at all), each row a choice
+  of its candidates (proposed first: a record field else the header, where both fill it) and a typed box (another
+  value, or with a header the value for parts lacking it). E.g.
+  `Where each EventSource value comes from. Choose one for each (the first is proposed), or type another value. A
+  header is read from each part's metadata, so parts may differ.` with a row `System/Environment`: `Header
+  'Environment': Production (12 parts), Test (3 parts)` / `'Prod' (as given)` / `Another value (type it below)`.
+  Answers go into the common entries and are kept with the build (`event_source`), or for an aggregated feed's group
+  copied into the feed's registry at its save, so later groups aren't asked. `event_source` in the result lists each
+  element settled and how. It replaces the System Name and Environment note and the no-host Device note's ask;
+  without forms, a note lists the rows and says to pass `event_source_choices`. The time-zone form is unchanged.
 * **Refuses**: no samples and no stream_ids; a pattern of the agent's that took too long on the sample
   (`PatternTimeoutException`, returned as the refusal); with `build`, a catalogue whose event types or catch-all are
   still to confirm (`The catalogue's N event type(s) and the catch-all for uncatalogued records are still to confirm:
@@ -8953,7 +8974,9 @@ rows' pipeline), `output_feed`, `registry` (`uuid`, `name`, `translated`) and `g
   version history line); `include_xslt` (also return the code, saved or not); `reviewed` (a `review_id`);
   `field_mapping`, `pipeline_uuid`, `max_records` (1 to 1000, default 50); `discard_hand_edit`,
   `hand_edit_choices`; `group` and `source_types` (a source type group, above); with `group`, `own_output_feed`,
-  `feed_generator` (the feed's own Generator as the user said it in the chat, where no form can be shown) and
+  `feed_generator` (the feed's own Generator as the user said it in the chat, where no form can be shown; from
+  2026-12-11 the Generator is asked in draft_translation_mapping's EventSource form, and the build's recorded answer
+  is taken as the feed's, no form shown here) and
   `references`.
 * **Returns**: the generator's result (`ok`, `xslt` only with `include_xslt`: unsaved, `xslt_chars` and
   `xslt_path`, the code written to `/outputs/build_translation_xslt/<build or name>.xsl` in the session's workspace
