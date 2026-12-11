@@ -293,57 +293,59 @@ class FsStreamStore implements StreamStore {
         final Map<String, Map<Path, Set<Path>>> localDirListingMap = new HashMap<>();
         final IterationTimer getRootPathIterationTimer = DurationTimer.newIterationTimer();
         for (final DataVolume dataVolume : dataVolumes) {
-            final long metaId = dataVolume.metaId();
-            final SimpleMeta meta = idToMetaMap.get(metaId);
-            Objects.requireNonNull(meta, "Meta not found for data volume: " + dataVolume);
-            final String streamTypeName = meta.getTypeName();
-            final Path volumePath = pathCreator.toAppPath(dataVolume.volume().getPath());
-            final TimedResult<Path> rootFileResult = getRootPathIterationTimer.measureIf(
-                    LOGGER.isDebugEnabled(),
-                    () -> fileSystemStreamPathHelper.getRootPath(
-                            volumePath,
-                            meta,
-                            streamTypeName));
+            if (!isTerminated(taskContext)) {
+                final long metaId = dataVolume.metaId();
+                final SimpleMeta meta = idToMetaMap.get(metaId);
+                Objects.requireNonNull(meta, "Meta not found for data volume: " + dataVolume);
+                final String streamTypeName = meta.getTypeName();
+                final Path volumePath = pathCreator.toAppPath(dataVolume.volume().getPath());
+                final TimedResult<Path> rootFileResult = getRootPathIterationTimer.measureIf(
+                        LOGGER.isDebugEnabled(),
+                        () -> fileSystemStreamPathHelper.getRootPath(
+                                volumePath,
+                                meta,
+                                streamTypeName));
 
-            final Path rootFile = rootFileResult.getResult();
-            final Map<Path, Set<Path>> parentPathToRootFilesMap = localDirListingMap.computeIfAbsent(
-                    streamTypeName, ignored -> new HashMap<>(1_000));
-            final Path parent = rootFile.getParent();
-            if (parent != null) {
-                final Set<Path> rootFilePaths = parentPathToRootFilesMap.computeIfAbsent(
-                        parent, parent2 -> progress.getCachedRootFiles(streamTypeName, parent2)
-                                .orElseGet(() -> {
-                                    progress.recordCacheMiss();
-                                    final TimedResult<Set<Path>> rootFilesResult =
-                                            DurationTimer.measureIf(
-                                                    LOGGER.isDebugEnabled(),
-                                                    () -> fileSystemStreamPathHelper.findRootStreamFiles(
-                                                            streamTypeName, parent));
-                                    if (LOGGER.isDebugEnabled()) {
-                                        progress.recordFileListDuration(rootFilesResult.getDuration());
-                                    }
-                                    return rootFilesResult.getResult();
-                                }));
+                final Path rootFile = rootFileResult.getResult();
+                final Map<Path, Set<Path>> parentPathToRootFilesMap = localDirListingMap.computeIfAbsent(
+                        streamTypeName, ignored -> new HashMap<>(1_000));
+                final Path parent = rootFile.getParent();
+                if (parent != null) {
+                    final Set<Path> rootFilePaths = parentPathToRootFilesMap.computeIfAbsent(
+                            parent, parent2 -> progress.getCachedRootFiles(streamTypeName, parent2)
+                                    .orElseGet(() -> {
+                                        progress.recordCacheMiss();
+                                        final TimedResult<Set<Path>> rootFilesResult =
+                                                DurationTimer.measureIf(
+                                                        LOGGER.isDebugEnabled(),
+                                                        () -> fileSystemStreamPathHelper.findRootStreamFiles(
+                                                                streamTypeName, parent));
+                                        if (LOGGER.isDebugEnabled()) {
+                                            progress.recordFileListDuration(rootFilesResult.getDuration());
+                                        }
+                                        return rootFilesResult.getResult();
+                                    }));
 
-                if (!rootFilePaths.contains(rootFile)) {
-                    LOGGER.trace("rootFilePath '{}' not found in parent '{}'", rootFile, parent);
-                    progress.foundOrphan();
-                    progress.log();
-                    orphanConsumer.accept(meta, "Missing root path " + rootFile);
+                    if (!rootFilePaths.contains(rootFile)) {
+                        LOGGER.trace("rootFilePath '{}' not found in parent '{}'", rootFile, parent);
+                        progress.foundOrphan();
+                        progress.log();
+                        orphanConsumer.accept(meta, "Missing root path " + rootFile);
+                    }
+                } else {
+                    LOGGER.error("Root stream file '{}' for meta ID {} has no parent", rootFile, metaId);
                 }
-            } else {
-                LOGGER.error("Root stream file '{}' for meta ID {} has no parent", rootFile, metaId);
+
+                LOGGER.debug("getRootPath timings: {}", getRootPathIterationTimer);
+
+                // Finished our batch so update the passed in map to match what we found on this run.
+                // Can't hold for every batch as the number of paths involved is vast.
+                // At most, we are holding two batches worth in the hope that parent paths from the prev
+                // batch are useful in the next.
+                progress.updateCachedRootFiles(localDirListingMap);
+
+                progress.setId(metaId);
             }
-
-            LOGGER.debug("getRootPath timings: {}", getRootPathIterationTimer);
-
-            // Finished our batch so update the passed in map to match what we found on this run.
-            // Can't hold for every batch as the number of paths involved is vast.
-            // At most, we are holding two batches worth in the hope that parent paths from the prev
-            // batch are useful in the next.
-            progress.updateCachedRootFiles(localDirListingMap);
-
-            progress.setId(metaId);
         }
     }
 

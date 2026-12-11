@@ -275,27 +275,29 @@ public class S3ZstdStreamStore extends AbstractS3StreamStore {
                                final TaskContext taskContext) {
         final Int2ObjectMap<S3Manager> volIdToS3ManagerMap = new Int2ObjectOpenHashMap<>();
         for (final DataVolume dataVolume : dataVolumes) {
-            final int volumeId = dataVolume.getVolumeId();
-            final S3Manager s3Manager = volIdToS3ManagerMap.computeIfAbsent(volumeId,
-                    ignored -> s3ManagerFactory.createS3Manager(
-                            dataVolume.volume().getS3ClientConfig()));
-            final Set<S3Location> s3Locations = fsMetaS3LocationDao.getS3LocationDataVolume(dataVolume);
+            if (!isTerminated(taskContext)) {
+                final int volumeId = dataVolume.getVolumeId();
+                final S3Manager s3Manager = volIdToS3ManagerMap.computeIfAbsent(volumeId,
+                        ignored -> s3ManagerFactory.createS3Manager(
+                                dataVolume.volume().getS3ClientConfig()));
+                final Set<S3Location> s3Locations = fsMetaS3LocationDao.getS3LocationDataVolume(dataVolume);
 
-            if (NullSafe.isEmptyCollection(s3Locations)) {
-                final Meta meta = metaService.getMeta(dataVolume.metaId());
-                orphanConsumer.accept(meta, "Missing S3 Location DB record");
-            } else {
-                for (final S3Location s3Location : s3Locations) {
-                    final boolean exists = s3Manager.keyExists(s3Location, null);
-                    if (!exists) {
-                        final Meta meta = metaService.getMeta(dataVolume.metaId());
-                        orphanConsumer.accept(meta, "Missing S3 Object " + s3Location.getDisplayValue());
-                        break;
+                if (NullSafe.isEmptyCollection(s3Locations)) {
+                    final Meta meta = metaService.getMeta(dataVolume.metaId());
+                    orphanConsumer.accept(meta, "Missing S3 Location DB record");
+                } else {
+                    for (final S3Location s3Location : s3Locations) {
+                        final boolean exists = s3Manager.keyExists(s3Location, null);
+                        if (!exists) {
+                            final Meta meta = metaService.getMeta(dataVolume.metaId());
+                            orphanConsumer.accept(meta, "Missing S3 Object " + s3Location.getDisplayValue());
+                            break;
+                        }
                     }
                 }
+                // Advance progress
+                progress.setId(dataVolume.metaId());
             }
-            // Advance progress
-            progress.setId(dataVolume.metaId());
         }
     }
 

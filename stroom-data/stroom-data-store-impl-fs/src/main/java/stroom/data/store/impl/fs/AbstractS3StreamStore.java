@@ -111,6 +111,9 @@ public abstract class AbstractS3StreamStore implements StreamStore {
         return validationResult;
     }
 
+    protected boolean isTerminated(final TaskContext taskContext) {
+        return Thread.currentThread().isInterrupted() || taskContext.isTerminated();
+    }
 
     private ValidationResult validateForDupS3Config(final S3ClientConfig s3ClientConfig,
                                                     final List<FsVolume> allOtherVolumes) {

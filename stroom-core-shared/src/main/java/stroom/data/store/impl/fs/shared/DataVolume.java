@@ -17,25 +17,26 @@
 package stroom.data.store.impl.fs.shared;
 
 
-import stroom.util.shared.NullSafe;
+import org.jspecify.annotations.NonNull;
 
 public interface DataVolume {
 
     long metaId();
 
+    @NonNull
     FsVolume volume();
 
     default int getVolumeId() {
         return volume().getId();
     }
 
+    @NonNull
     default FsVolumeType getVolumeType() {
         return volume().getVolumeType();
     }
 
+    @NonNull
     default String getVolumeGroupName() {
-        return NullSafe.get(
-                volume().getVolumeGroup(),
-                FsVolumeGroup::getName);
+        return volume().getVolumeGroup().getName();
     }
 }

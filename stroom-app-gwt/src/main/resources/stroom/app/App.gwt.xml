@@ -31,6 +31,9 @@
 
     <inherits name='io.swagger.Swagger'/>
 
+    <!-- JSpecify -->
+    <inherits name="org.jspecify.Annotations"/>
+
     <!-- RestyGWT -->
     <inherits name="org.fusesource.restygwt.RestyGWT"/>
 
