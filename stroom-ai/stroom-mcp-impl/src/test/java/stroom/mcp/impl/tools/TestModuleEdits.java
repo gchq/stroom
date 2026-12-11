@@ -80,8 +80,8 @@ class TestModuleEdits {
 
     @BeforeEach
     void setUp() {
-        // Where forms are shown, the feed's Generator the mapping gives, confirmed by the user as it is.
-        world.answers.put("EventSource/Generator names what produced the events. 'Pega'", "Pega");
+        // The feed's Generator the mapping gives, confirmed by the user as it is in the draft's EventSource form.
+        world.world.records().rememberDraftChoice(BUILD, EventSourceForm.KEPT_KEY, Map.of("Generator", "Pega"));
         world.facts.ownRaw = List.of(1L);
         Mockito.when(world.sampleStreamTexts.read(List.of(1L))).thenAnswer(inv -> new SampleStreamTexts.Texts(
                 Map.of("stream 1", SAMPLE), List.of()));
@@ -237,7 +237,8 @@ class TestModuleEdits {
     @Test
     void aHandReplacedGeneratorPlaceholderIsReadFromTheCodeAndNotAskedAgain() {
         // The first group's Generator names its source types: the module says the placeholder until the feed's own
-        // is given. The user replaces it by hand in Stroom.
+        // is given (here, none given in the draft's form). The user replaces it by hand in Stroom.
+        world.world.records().rememberDraftChoice(BUILD, EventSourceForm.KEPT_KEY, Map.of());
         world.call(tool, args(withGenerator(security(), "Pega platform (PEGA Security)"), "PEGA security",
                 List.of("PegaSecurityEvent")));
         final String common = xsltsInBuild().get("PEGA - Common");

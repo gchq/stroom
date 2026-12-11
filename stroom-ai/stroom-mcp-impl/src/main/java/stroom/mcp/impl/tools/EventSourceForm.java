@@ -424,6 +424,16 @@ final class EventSourceForm {
         return out;
     }
 
+    /// @param kept    Answers as kept (each element's answer text).
+    /// @param element An element below EventSource.
+    /// @return The fixed value the user gave the element (no field or header read), or null.
+    static String fixedValue(final Map<String, Object> kept, final String element) {
+        final Answer answer = kept(kept).get(element);
+        return answer != null && answer.field() == null && answer.header() == null
+                ? answer.value()
+                : null;
+    }
+
     /// @param answers Each element's answer.
     /// @return Them as kept: each element's answer text.
     static Map<String, String> toKept(final Map<String, Answer> answers) {

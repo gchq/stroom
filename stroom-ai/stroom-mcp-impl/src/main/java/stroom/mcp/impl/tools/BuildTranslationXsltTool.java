@@ -151,8 +151,6 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
     static final String DOMAIN_SPLIT_ARG = "domain_split";
     /// The argument giving an aggregated feed's own Generator, as the user said it in the chat.
     static final String FEED_GENERATOR_ARG = "feed_generator";
-    // The block of UnsavedChoices that keeps the feed's own Generator the user gave in its form, by feed.
-    private static final String GENERATOR_CHOSEN = "feed generator chosen";
     // The user's answers about the feed's modules edited by hand, kept until the group is saved.
     private static final String MODULE_EDIT_CHOSEN = "module hand edit chosen";
 
@@ -957,29 +955,17 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
                 request.sourceTypes(), b);
         final TranslationMapping given = b.mapping.withModule(null).withSeenSourceTypes(null);
         final String target = "feed:" + build + "/" + registry.feed();
+        // The feed's Generator: given now (where no form can be shown), else the one the user gave in the draft's
+        // EventSource form (decided by the user 2026-12-11: asked there, not here).
         final String generator = NullSafe.isNonBlankString(request.feedGenerator())
                 ? request.feedGenerator().strip()
-                : UnsavedChoices.recalled(context, target, GENERATOR_CHOSEN).get(registry.feed());
+                : EventSourceForm.fixedValue(groups.buildEventSource(build), EventSourceForm.GENERATOR);
         // The feed's System Name, a fair Generator where the feed is named after its product.
         final String systemName = HeldText.clean(JsonValues.text(NullSafe.get(registry.found(),
                 SourceTypeRegistries.Found::state, state -> state.get("system_name"))));
         refuseFeedName(generator, registry.feed(), List.of(systemName));
         b.group = groups.plan(build, registry, group, request.sourceTypes(), keptTypes, given, b.schema, b.version,
                 generator);
-        final String proposed = b.group.generator().proposed();
-        if (proposed != null) {
-            // The feed's own Generator, asked once for the feed (decided by the user 2026-11-23): the group's own
-            // names its source types, and the common module every group calls needs one naming none; or the value
-            // the module would write is a placeholder, or one the user never gave (decided by the user 2026-12-11).
-            final Optional<String> answered = consent.answer(call, context, NAME, b.group.generator().intro(),
-                    "EventSource/Generator for every source type group of " + registry.feed(), proposed);
-            if (answered.isPresent()) {
-                refuseFeedName(answered.get(), registry.feed(), List.of(proposed, systemName));
-                UnsavedChoices.remember(context, target, GENERATOR_CHOSEN, Map.of(registry.feed(), answered.get()));
-                b.group = groups.plan(build, registry, group, request.sourceTypes(), keptTypes, given, b.schema,
-                        b.version, answered.get());
-            }
-        }
         if (saves(request)) {
             // A module the save writes, edited by hand since the tools saved it: the user decides first (keep the
             // edit, discard it, or stop), before the sample check and before anything is written (decided by the
@@ -1004,8 +990,9 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
             && fair.stream().noneMatch(value -> FeedGenerators.isFeedName(value, generator))) {
             throw new ToolRefusal("'" + generator + "' is the feed's name, not the product or service that writes "
                                   + "its logs, so it isn't kept as the feed's EventSource/Generator. Tell the user "
-                                  + "so, then call again: the form asks again (or, where no form can be shown, "
-                                  + "ask them in the chat and give their answer as " + FEED_GENERATOR_ARG + ").");
+                                  + "so, ask them in the chat for the product or service that writes the logs, and "
+                                  + "draft again with " + EventSourceForm.CHOICES_ARG + "={\"Generator\": \"<their "
+                                  + "answer>\"} (or give it as " + FEED_GENERATOR_ARG + ").");
         }
     }
 

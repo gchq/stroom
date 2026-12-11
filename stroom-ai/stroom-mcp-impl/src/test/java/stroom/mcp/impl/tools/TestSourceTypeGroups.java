@@ -98,9 +98,6 @@ class TestSourceTypeGroups {
             {"timestamp": "2026-09-28T10:01:00.000Z", "sourcetype": "PegaSecurityEvent", "user": "bob"}
             """;
 
-    // The start of the form asking for the feed's Generator where the value the module would write isn't the user's.
-    private static final String GENERATOR_FORM = "EventSource/Generator names what produced the events. ";
-
     private final TranslationWorld world = new TranslationWorld();
     private final BuildTranslationXsltTool tool = world.buildTool();
     private final List<String> written = new ArrayList<>();
@@ -109,10 +106,6 @@ class TestSourceTypeGroups {
 
     @BeforeEach
     void setUp() {
-        // Where forms are shown, the feed's Generator the agent gave, confirmed by the user as it is.
-        for (final String generator : List.of("Pega", "Microsoft 365 audit")) {
-            world.answers.put(GENERATOR_FORM + "'" + generator + "'", generator);
-        }
         // The build's own sample stream: a save given neither sample nor stream_ids is checked against it.
         world.facts.ownRaw = List.of(1L);
         Mockito.when(world.sampleStreamTexts.read(List.of(1L))).thenAnswer(inv -> new SampleStreamTexts.Texts(
@@ -562,35 +555,31 @@ class TestSourceTypeGroups {
     }
 
     @Test
-    void aGeneratorNamingTheGroupsSourceTypesIsItsOwnAndTheFeedsIsAskedOnce() {
+    void aGeneratorNamingTheGroupsSourceTypesIsItsOwnAndTheFeedsIsTheDraftFormsAnswer() {
         // Decided by the user 2026-11-23 (chat 188): the first group's source name, naming its source types, became
-        // the shared module's Generator. The group's stays its own; the feed's is asked, proposed without them.
+        // the shared module's Generator. The group's stays its own; the feed's is the user's answer in the draft's
+        // EventSource form (decided by the user 2026-12-11: asked there, not in a form of the save's).
         world.forms = true;
         world.answers.put("Source type group 'PEGA security'", "Into the same feed (PEGA)");
-        world.answers.put("The Generator this group gives", "PEGA audit trail");
+        draftAnswered("Generator", "PEGA audit trail");
         final Map<String, Object> mapping = withGenerator(security(), "Pega platform (PEGA Security)");
 
         final Map<String, Object> saved = world.call(tool, args(mapping, "PEGA security",
                 List.of("PegaSecurityEvent")));
 
         assertThat(saved.get("problems")).as("%s", saved).isEqualTo(List.of());
-        final int asked = world.asked.indexOf(world.asked.stream()
-                .filter(intro -> intro.startsWith("The Generator this group gives")).findFirst().orElseThrow());
-        assertThat(ToolJson.dumps(world.formsShown.get(asked))).contains("\"examples\": [\"Pega platform\"]");
+        assertThat(world.asked).noneSatisfy(intro -> assertThat(intro).contains("Generator"));
         final Map<String, String> docs = xsltsInBuild();
         final XsltDoc common = world.xslt(docs.get("PEGA - Common"));
         assertThat(common.getData()).contains("PEGA audit trail").doesNotContain("PEGA Security");
         final XsltDoc group = world.xslt(docs.get("PEGA PEGA security V1.0"));
         assertThat(group.getData()).contains("Pega platform (PEGA Security)").doesNotContain("pega_common_generator");
-        // Kept with the feed's registry for its later builds.
-        assertThat(JsonValues.mapOrEmpty(SourceTypeRegistry.read(written.getLast()).get("generator")))
+        // Kept with the feed's registry for its later builds, with the draft's answers.
+        final Map<String, Object> registry = SourceTypeRegistry.read(written.getLast());
+        assertThat(JsonValues.mapOrEmpty(registry.get("generator")))
                 .containsEntry("value", "PEGA audit trail").containsEntry("by", "user");
-
-        // Not asked again.
-        world.asked.clear();
-        assertThat(world.call(tool, args(mapping, "PEGA security", List.of("PegaSecurityEvent"))).get("problems"))
-                .isEqualTo(List.of());
-        assertThat(world.asked).noneSatisfy(intro -> assertThat(intro).startsWith("The Generator this group"));
+        assertThat(JsonValues.mapOrEmpty(registry.get(EventSourceForm.KEPT_KEY)))
+                .containsEntry("Generator", "PEGA audit trail");
     }
 
     @Test
@@ -623,22 +612,17 @@ class TestSourceTypeGroups {
     }
 
     @Test
-    void aGeneratorTheUserDidntGiveIsAskedOnceAndTheirAnswerIsTheFeedsOwn() {
+    void theGeneratorTheUserGaveInTheDraftFormIsTheFeedsOwnForEveryGroup() {
         // Decided by the user 2026-12-11, seen in chat 220: the agent's own Generator was saved as the feed's, then
-        // asked in prose.
+        // asked in prose. Asked once, in the draft's EventSource form; the save takes the answer.
         world.forms = true;
         world.answers.put("Source type group 'PEGA security'", "Into the same feed (PEGA)");
-        world.answers.remove(GENERATOR_FORM + "'Pega'");
-        world.answers.put(GENERATOR_FORM + "'Pega'", "PEGA audit trail");
+        draftAnswered("Generator", "PEGA audit trail");
 
         final Map<String, Object> saved = world.call(tool, args(security(), "PEGA security",
                 List.of("PegaSecurityEvent")));
 
         assertThat(saved.get("problems")).as("%s", saved).isEqualTo(List.of());
-        final int asked = world.asked.indexOf(world.asked.stream()
-                .filter(intro -> intro.startsWith(GENERATOR_FORM)).findFirst().orElseThrow());
-        assertThat(world.asked.get(asked)).contains("'Pega' was not given by you");
-        assertThat(ToolJson.dumps(world.formsShown.get(asked))).contains("\"examples\": [\"Pega\"]");
         final Map<String, String> docs = xsltsInBuild();
         assertThat(world.xslt(docs.get("PEGA - Common")).getData()).contains("PEGA audit trail");
         assertThat(keptMapping(world.xslt(docs.get("PEGA - Common"))).common())
@@ -648,31 +632,26 @@ class TestSourceTypeGroups {
         assertThat(JsonValues.mapOrEmpty(SourceTypeRegistry.read(written.getLast()).get("generator")))
                 .containsEntry("value", "PEGA audit trail").containsEntry("by", "user");
 
-        // Not asked again, for this group or the next.
-        world.asked.clear();
-        assertThat(world.call(tool, args(security(), "PEGA security", List.of("PegaSecurityEvent")))
-                .get("problems")).isEqualTo(List.of());
+        // Never asked by the save, for this group or the next.
         world.answers.put("Source type group 'PEGA integration'", "Into the same feed (PEGA)");
         assertThat(world.call(tool, args(integration(), "PEGA integration", List.of("PegaIntegration")))
                 .get("problems")).isEqualTo(List.of());
-        assertThat(world.asked).noneSatisfy(intro -> assertThat(intro).startsWith(GENERATOR_FORM));
+        assertThat(world.asked).noneSatisfy(intro -> assertThat(intro).contains("Generator"));
     }
 
     @Test
-    void aFormAnswerThatIsTheFeedsNameIsRefusedAndNotKept() {
+    void aDraftFormAnswerThatIsTheFeedsNameIsRefusedAndNotKept() {
         // Seen in a Haiku eval 2026-12-11: the Generator form was answered with the feed's name, saved for every group.
         written.add(withState(registry().doc().text(), state -> state.put("system_name", "Pega Platform")));
         world.forms = true;
         world.answers.put("Source type group 'PEGA security'", "Into the same feed (PEGA)");
-        world.answers.put(GENERATOR_FORM + "'Microsoft 365 audit'", "pega");
+        draftAnswered("Generator", "pega");
 
         final Map<String, Object> refused = world.call(tool, args(withGenerator(security(), "Microsoft 365 audit"),
                 "PEGA security", List.of("PegaSecurityEvent")));
 
         assertThat(String.valueOf(refused.get("error"))).as("%s", refused)
-                .contains("'pega' is the feed's name", "the form asks again");
-        assertThat(world.asked).anySatisfy(intro -> assertThat(intro)
-                .startsWith(GENERATOR_FORM + "'Microsoft 365 audit'").contains("not the feed's name"));
+                .contains("'pega' is the feed's name", EventSourceForm.CHOICES_ARG);
         assertThat(SourceTypeRegistry.read(written.getLast())).doesNotContainKey(FeedGenerators.REGISTRY_KEY);
         assertThat(xsltsInBuild()).doesNotContainKey("PEGA - Common");
     }
@@ -717,20 +696,18 @@ class TestSourceTypeGroups {
     }
 
     @Test
-    void aLaterGroupAsksForTheFeedsGeneratorTheModuleWritesUnconfirmedAndTheAnswerReplacesIt() {
+    void aLaterGroupsDraftFormAnswerReplacesTheGeneratorTheModuleWritesUnconfirmed() {
         world.call(tool, args(security(), "PEGA security", List.of("PegaSecurityEvent")));
         final String common = xsltsInBuild().get("PEGA - Common");
         assertThat(world.xslt(common).getData()).contains("Pega");
         world.forms = true;
         world.answers.put("Source type group 'PEGA integration'", "Into the same feed (PEGA)");
-        world.answers.remove(GENERATOR_FORM + "'Pega'");
-        world.answers.put(GENERATOR_FORM + "'Pega'", "PEGA audit trail");
+        draftAnswered("Generator", "PEGA audit trail");
 
         final Map<String, Object> saved = world.call(tool, args(integration(), "PEGA integration",
                 List.of("PegaIntegration")));
 
         assertThat(saved.get("problems")).as("%s", saved).isEqualTo(List.of());
-        assertThat(world.asked).anySatisfy(intro -> assertThat(intro).startsWith(GENERATOR_FORM + "'Pega'"));
         assertThat(world.xslt(xsltsInBuild().get("PEGA - Common")).getData()).contains("PEGA audit trail");
         // The group's own 'Pega' was the value replaced: the module's part is called for it.
         final XsltDoc group = world.xslt(xsltsInBuild().get("PEGA PEGA integration V1.0"));
@@ -852,6 +829,70 @@ class TestSourceTypeGroups {
 
         assertThat(JsonValues.maps(JsonValues.mapOrEmpty(draft.get("mapping")).get("common"))).as("%s", draft)
                 .contains(Map.of("path", "EventSource/Generator", "value", "PEGA audit trail"));
+    }
+
+    @Test
+    void aHeaderReadIsTheFeedsWrittenInTheCommonModuleTheRegistrysEnvironmentOnlyItsFallback() {
+        // Decided by the user 2026-12-11: an accepted header replaces the feed-wide fixed value; the value the user
+        // gave becomes its fallback, for parts without the header.
+        written.add(withState(registry().doc().text(), state -> state.put("environment", "Production")));
+        final Map<String, Object> mapping = new LinkedHashMap<>(security());
+        mapping.put("common", JsonValues.maps(mapping.get("common")).stream()
+                .map(entry -> switch (JsonValues.text(entry.get("path"))) {
+                    case "EventSource/System/Environment" -> Map.<String, Object>of("path",
+                            "EventSource/System/Environment", "meta", "Environment");
+                    case "EventSource/Generator" -> Map.<String, Object>of("path", "EventSource/Generator", "meta",
+                            "Generator", "default", "Pega");
+                    default -> entry;
+                })
+                .toList());
+
+        final Map<String, Object> saved = world.call(tool, args(mapping, "PEGA security",
+                List.of("PegaSecurityEvent")));
+
+        assertThat(saved.get("problems")).as("%s", saved).isEqualTo(List.of());
+        final Map<String, String> docs = xsltsInBuild();
+        final XsltDoc common = world.xslt(docs.get("PEGA - Common"));
+        assertThat(common.getData()).contains("stroom:meta('Environment')", "Production",
+                "stroom:meta('Generator')");
+        assertThat(keptMapping(common).common()).anySatisfy(entry -> {
+            assertThat(entry.strippedPath()).isEqualTo("EventSource/System/Environment");
+            assertThat(entry.defaultValue()).isEqualTo("Production");
+        });
+        // The group calls the module's parts: none of its own.
+        final XsltDoc group = world.xslt(docs.get("PEGA PEGA security V1.0"));
+        assertThat(group.getData()).doesNotContain("stroom:meta('Environment')", "stroom:meta('Generator')")
+                .contains("pega_common_system", "pega_common_generator");
+
+        // A later group's save reads the module back as the tools wrote it: no hand edit, nothing changed.
+        final String before = common.getData();
+        final Map<String, Object> later = world.call(tool, args(integration(), "PEGA integration",
+                List.of("PegaIntegration")));
+        assertThat(later.get("problems")).as("%s", later).isEqualTo(List.of());
+        assertThat(String.valueOf(later)).doesNotContain("changed in Stroom", "edited by hand");
+        assertThat(world.xslt(xsltsInBuild().get("PEGA - Common")).getData()).isEqualTo(before);
+    }
+
+    @Test
+    void aLaterGroupsDraftTakesTheFeedsEventSourceAnswersNotAskedAgain() {
+        final Map<String, Object> answers = new LinkedHashMap<>();
+        answers.put("System/Environment", "meta:Environment|Production");
+        answers.put("Generator", "meta:Generator");
+        written.add(withState(registry().doc().text(), state -> state.put(EventSourceForm.KEPT_KEY, answers)));
+        world.forms = true;
+
+        final Map<String, Object> draft = world.call(world.draftTool(), Map.of("build", BUILD, "samples",
+                List.of(NO_HOST_RECORDS), "schema_version", TranslationWorld.VERSION));
+
+        assertThat(JsonValues.maps(JsonValues.mapOrEmpty(draft.get("mapping")).get("common"))).as("%s", draft)
+                .contains(Map.of("path", "EventSource/System/Environment", "meta", "Environment", "default",
+                                "Production"),
+                        Map.of("path", "EventSource/Generator", "meta", "Generator"));
+        final int form = world.asked.indexOf(EventSourceForm.INTRO);
+        if (form >= 0) {
+            assertThat(String.valueOf(world.formsShown.get(form))).doesNotContain("title=System/Environment",
+                    "title=Generator");
+        }
     }
 
     @Test
@@ -2021,5 +2062,13 @@ class TestSourceTypeGroups {
                 return Instant.now();
             }
         };
+    }
+
+    // An EventSource value the user gave in the build's draft form, kept with the build as the draft keeps it.
+    private void draftAnswered(final String element, final String answer) {
+        final Map<String, Object> kept = new LinkedHashMap<>(JsonValues.mapOrEmpty(world.world.records()
+                .draftChoice(BUILD, EventSourceForm.KEPT_KEY).orElse(Map.of())));
+        kept.put(element, answer);
+        world.world.records().rememberDraftChoice(BUILD, EventSourceForm.KEPT_KEY, kept);
     }
 }
