@@ -94,9 +94,10 @@ class OrphanMetaFinder {
             }
 
             final FsVolumeType volumeType = tracker.volumeType();
-            LOGGER.info("{} - Starting scan of volume type {}",
+            LOGGER.info("{} - Starting scan of volume type {} from id: {}",
                     OrphanMetaFinderExecutor.TASK_NAME,
-                    volumeType.name());
+                    volumeType.name(),
+                    tracker.minId());
             try {
                 scanVolumeType(orphanConsumer, taskContext, tracker, maxId, batchSize, progress);
                 LOGGER.info("{} - Completed scan of volume type {}",
