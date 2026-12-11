@@ -257,6 +257,32 @@ class SteppedSamples {
         return sample;
     }
 
+    /// The survey's example records of each event type of the catalogue of the pipeline's build, as the
+    /// documentation's records are chosen from ([SurveyEventTypes]): step_sample steps them where a stream's head
+    /// didn't step the event type ([ExampleSteps]).
+    ///
+    /// @param pipeline The pipeline stepped: its build's survey and catalogue, and its source type group's scope.
+    /// @return The example records by TypeId, in the order the survey judged them; none without a build, a survey or
+    /// a catalogue, or where they can't be told.
+    Map<String, List<StepLocation>> exampleLocations(final SteppedPipeline pipeline) {
+        final String build = stepping.buildOf(pipeline.ref()).orElse(null);
+        final List<Map<String, Object>> states = surveyStates(build);
+        final SurveyEventTypes.Typed typed = typed(build, states, stepping.groupScope(pipeline).orElse(null));
+        if (typed == null) {
+            return Map.of();
+        }
+        final Map<String, List<StepLocation>> out = new LinkedHashMap<>();
+        typed.byType().forEach((typeId, examples) -> {
+            if (!examples.isEmpty()) {
+                out.put(typeId, examples.stream()
+                        .map(SurveyEventTypes.Example::location)
+                        .map(location -> new StepLocation(location.get(0), location.get(1), location.get(2)))
+                        .toList());
+            }
+        });
+        return out;
+    }
+
     // The survey's examples each event type of the build's catalogue recognises; null without a survey, a catalogue
     // or anything told (then the records are chosen by shape alone, as before).
     private SurveyEventTypes.Typed typed(final String build,

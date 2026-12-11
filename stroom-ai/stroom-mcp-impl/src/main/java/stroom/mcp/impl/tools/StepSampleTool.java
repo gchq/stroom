@@ -25,7 +25,9 @@ import stroom.ai.impl.tools.ToolDefinition;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
+import stroom.ai.impl.tools.ToolSchema.ArraySchema;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
+import stroom.ai.impl.tools.ToolSchema.StringSchema;
 import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.catalogue.Catalogue;
 import stroom.ai.impl.tools.processing.ErrorTriage;
@@ -47,9 +49,11 @@ import jakarta.inject.Inject;
 import jakarta.inject.Provider;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.BooleanSupplier;
 
@@ -75,6 +79,7 @@ class StepSampleTool extends AbstractBuiltInTool {
     static final String DRAFT_CODE_ARG = "draft_code";
     static final String MAX_RECORDS_ARG = "max_records";
     static final String RECORDS_PER_STREAM_ARG = "records_per_stream";
+    static final String ACCEPT_NOT_STEPPED_ARG = "accept_not_stepped";
     /// Records stepped from the head of each sample stream unless told otherwise.
     static final int PER_STREAM = 50;
 
@@ -88,6 +93,10 @@ class StepSampleTool extends AbstractBuiltInTool {
     // Reads a pipeline's layout, for the readers its build's sample needs; none in tests that make the tool
     // themselves.
     private Provider<PipelineWrites> writesProvider;
+
+    // Where the survey's example records of each catalogued event type are; none in tests that make the tool
+    // themselves.
+    private Provider<SteppedSamples> steppedSamplesProvider;
 
     @Inject
     StepSampleTool(final PipelineStepping stepping) {
@@ -130,6 +139,15 @@ class StepSampleTool extends AbstractBuiltInTool {
         this.writesProvider = writes;
     }
 
+    /// Where the survey's example records of each event type of the build's catalogue are read (set by injection;
+    /// none in tests that make the tool themselves): an event type a stream's head didn't step is stepped at them.
+    ///
+    /// @param steppedSamples Reads the build's survey and catalogue ([SteppedSamples#exampleLocations]).
+    @Inject
+    void setSteppedSamples(final Provider<SteppedSamples> steppedSamples) {
+        this.steppedSamplesProvider = steppedSamples;
+    }
+
     @Override
     public ToolDefinition definition() {
         return ToolDefinition.builder()
@@ -141,7 +159,8 @@ class StepSampleTool extends AbstractBuiltInTool {
                              + "processing; a blocking group means fix and step again. Large samples are stepped "
                              + "from the head of each stream (records_per_stream); processing covers the rest. "
                              + "With the build's event type catalogue it steps on until each event type is "
-                             + "stepped (stepped_by_event_type, not_stepped).")
+                             + "stepped (stepped_by_event_type, not_stepped), at the survey's example records "
+                             + "first; one of those not stepped makes the verdict partial.")
                 .parameters(ObjectSchema.builder()
                         .addStringProperty(PIPELINE_UUID_ARG, PipelineStepping.PIPELINE_UUID_DESCRIPTION)
                         .addProperty(STREAM_IDS_ARG, nonEmptyStreamIdsSchema("Sample streams to step through, every "
@@ -158,6 +177,12 @@ class StepSampleTool extends AbstractBuiltInTool {
                                                                     + "then checks every record).")
                         .addEnumProperty(PipelineStepping.CHILD_TYPE_ARG, PipelineStepping.CHILD_TYPES,
                                 PipelineStepping.CHILD_TYPE_DESCRIPTION)
+                        .addProperty(ACCEPT_NOT_STEPPED_ARG, ArraySchema.builder()
+                                .items(StringSchema.builder().build())
+                                .description("Only after telling the user: TypeIds of a partial verdict's "
+                                             + "not_stepped event types, so the step is recorded clean without "
+                                             + "them.")
+                                .build())
                         .required(PIPELINE_UUID_ARG, STREAM_IDS_ARG)
                         .build())
                 .build();
@@ -299,8 +324,8 @@ class StepSampleTool extends AbstractBuiltInTool {
             stepping.audit(context, streamIds, "Stepped stream(s) through " + pipeline.name() + " with the " + NAME
                                                + " tool");
         }
-        return new Sampled(verdict(context, pipeline, streamIds, draftCode, maxRecords, perStreamLimit, cap, walked),
-                List.copyOf(walked.outputs));
+        return new Sampled(verdict(context, pipeline, streamIds, draftCode, maxRecords, perStreamLimit, cap, walked,
+                Set.copyOf(stringListArg(call, ACCEPT_NOT_STEPPED_ARG))), List.copyOf(walked.outputs));
     }
 
     // What counts the fields of an indexing pipeline's kept plan that its documents fill, or null for a pipeline with
@@ -354,6 +379,9 @@ class StepSampleTool extends AbstractBuiltInTool {
                         final EmptyFields emptyFields) {
         final Walked walked = new Walked(keepOutputs, stepping.unvalidatedOutput(pipeline),
                 stepping.finalEvents(pipeline), stepping.passedOver(pipeline), eventTypes, search, emptyFields);
+        walked.examples = eventTypes == null || childType != null
+                ? ExampleSteps.none()
+                : exampleSteps(pipeline, streamIds);
         final CallProgress progress = CallProgress.of(context);
         final int share = ceilDiv(cap, Math.max(1, streamIds.size()));
         int n = 0;
@@ -389,10 +417,86 @@ class StepSampleTool extends AbstractBuiltInTool {
                 return walked;
             }
         }
+        if (walked.wroteEvents > 0 && !walked.examples.isEmpty()) {
+            stepExamples(context, progress, pipeline, draftCode, walked);
+        }
         if (search && walked.wroteEvents > 0) {
             searchOn(context, progress, pipeline, streamIds, draftCode, childType, cap, walked);
         }
         return walked;
+    }
+
+    // The survey's example records of the catalogued event types in the sample streams; none where they can't be
+    // read.
+    private ExampleSteps exampleSteps(final SteppedPipeline pipeline, final List<Long> streamIds) {
+        if (steppedSamplesProvider == null) {
+            return ExampleSteps.none();
+        }
+        try {
+            return ExampleSteps.of(steppedSamplesProvider.get().exampleLocations(pipeline), streamIds);
+        } catch (final RuntimeException e) {
+            // Only the examples go unstepped: never fail the step over it.
+            LOGGER.debug(() -> LogUtil.message("Couldn't read the survey's examples of pipeline {}'s build: {}",
+                    pipeline.ref().getUuid(), e.getMessage()));
+            return ExampleSteps.none();
+        }
+    }
+
+    // The survey's example records of each catalogued event type the heads didn't step, stepped directly in each
+    // stream's session (decided by the user, 2026-12-11), a round at a time, until each is stepped or tried at
+    // ExampleSteps.MOST_TRIED records; past the cap for one call (bounded by the catalogue), within the call's time.
+    private void stepExamples(final ToolCallContext context,
+                              final CallProgress progress,
+                              final SteppedPipeline pipeline,
+                              final Map<String, String> draftCode,
+                              final Walked walked) {
+        final String outputElement = pipeline.outputElement();
+        for (int round = 0; round < ExampleSteps.MOST_TRIED && !walked.eventTypes.allStepped(); round++) {
+            final Set<String> stepped = new HashSet<>();
+            walked.records.forEach(one -> stepped.add(one.record()));
+            final List<StepLocation> locations = walked.examples.round(round, walked.eventTypes.notStepped(),
+                    stepped);
+            if (locations.isEmpty()) {
+                continue;
+            }
+            progress.say("Stepping the survey's example records of the event types not stepped yet: "
+                         + String.join(", ", walked.eventTypes.notStepped()));
+            int at = 0;
+            while (at < locations.size()) {
+                final long streamId = locations.get(at).getMetaId();
+                int end = at;
+                while (end < locations.size() && locations.get(end).getMetaId() == streamId) {
+                    end++;
+                }
+                try (final Walk walk = stepping.open(context, pipeline, streamId, draftCode, null)) {
+                    for (int i = at; i < end; i++) {
+                        if (PipelineStepping.timeIsUp()) {
+                            walked.examples.stopped();
+                            return;
+                        }
+                        final StepLocation location = locations.get(i);
+                        final SteppingResult result = walk.refresh(location);
+                        final boolean found = PipelineStepping.isFound(result);
+                        walked.examples.reached(location, found);
+                        final String key = found
+                                ? SteppingWalks.recordKey(streamId, result.getFoundLocation())
+                                : null;
+                        if (found && walked.atExamples.add(key)) {
+                            walked.perStream.merge(streamId, 1, Integer::sum);
+                            record(walked, pipeline, outputElement, result, key, result.getFoundLocation());
+                        }
+                    }
+                } catch (final ToolTimeoutException e) {
+                    if (Thread.currentThread().isInterrupted()) {
+                        throw e;
+                    }
+                    // A step outlasted the call's time.
+                    walked.examples.stopped();
+                    return;
+                }
+                at = end;
+            }
+        }
     }
 
     // The streams not yet ended stepped on, in turn, until every catalogued event type has been stepped, the cap is
@@ -482,12 +586,15 @@ class StepSampleTool extends AbstractBuiltInTool {
             walked.markers.addAll(SteppingWalks.markers(result, String.valueOf(streamId)));
         }
         while (PipelineStepping.isFound(result) && walked.records.size() < cap && more.getAsBoolean()) {
-            walked.perStream.merge(streamId, 1, Integer::sum);
             final StepLocation location = result.getFoundLocation();
             final String key = SteppingWalks.recordKey(streamId, location);
             state.stepped++;
-            if (!record(walked, pipeline, outputElement, result, key, location)) {
-                state.judged++;
+            // A record stepped already at its event type's survey example isn't counted twice.
+            if (!walked.atExamples.contains(key)) {
+                walked.perStream.merge(streamId, 1, Integer::sum);
+                if (!record(walked, pipeline, outputElement, result, key, location)) {
+                    state.judged++;
+                }
             }
             state.last = result;
             progress.nowAndThen("Stepping stream " + streamId + " " + which + ": " + (state.stepped - start)
@@ -584,7 +691,8 @@ class StepSampleTool extends AbstractBuiltInTool {
                                         final Integer maxRecords,
                                         final Integer perStreamLimit,
                                         final int cap,
-                                        final Walked walked) {
+                                        final Walked walked,
+                                        final Set<String> acceptedNotStepped) {
         final String outputElement = pipeline.outputElement();
         final List<String> keys = walked.records.stream().map(Stepped::record).toList();
         // The records the group's pipeline translates: those it didn't pass over.
@@ -663,6 +771,7 @@ class StepSampleTool extends AbstractBuiltInTool {
         }
         if (toldEventTypes) {
             addToHint(result, walked.eventTypes.said());
+            partial(result, walked, acceptedNotStepped);
         }
         if (!alwaysEmpty.isEmpty()) {
             addToHint(result, "fields_always_empty: planned fields none of the " + walked.emptyFields.documents()
@@ -699,6 +808,31 @@ class StepSampleTool extends AbstractBuiltInTool {
                               + "else save_xslt uuid=) and step the saved code once more.");
         }
         return result;
+    }
+
+    // A clean verdict made partial by the catalogued event types with an example record in the sample that still
+    // weren't stepped (decided by the user, 2026-12-11), unless the agent accepts them once the user is told.
+    private static void partial(final Map<String, Object> result,
+                                final Walked walked,
+                                final Set<String> acceptedNotStepped) {
+        final List<String> unproven = walked.examples.unproven(walked.eventTypes);
+        if (unproven.isEmpty()) {
+            return;
+        }
+        walked.examples.explain(result, unproven);
+        final List<String> accepted = unproven.stream().filter(acceptedNotStepped::contains).toList();
+        if (!accepted.isEmpty()) {
+            result.put("accepted_not_stepped", accepted);
+        }
+        final List<String> open = unproven.stream().filter(typeId -> !acceptedNotStepped.contains(typeId)).toList();
+        if (open.isEmpty() || !"clean".equals(result.get("verdict"))) {
+            return;
+        }
+        result.put("verdict", "partial");
+        addToHint(result, "Verdict partial, not recorded: " + String.join(", ", open) + " had an example record "
+                          + "in the sample from the survey, and wasn't stepped (not_stepped says why). Fix the "
+                          + "translation and step again; or tell the user which event types and why, and once they "
+                          + "agree call again with " + ACCEPT_NOT_STEPPED_ARG + "=[those TypeIds].");
     }
 
     // Why the catalogued event types not stepped weren't: not in the sample, or not found within the limit.
@@ -829,6 +963,10 @@ class StepSampleTool extends AbstractBuiltInTool {
         private final SteppedEventTypes eventTypes;
         // Whether the streams are stepped until every catalogued event type has been.
         private final boolean search;
+        // The survey's example records of the catalogued event types, in the sample streams.
+        private ExampleSteps examples = ExampleSteps.none();
+        // The keys of the records stepped at their survey examples.
+        private final Set<String> atExamples = new HashSet<>();
         // Counts the planned fields an indexing pipeline's documents fill; null for any other pipeline.
         private final EmptyFields emptyFields;
 

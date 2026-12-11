@@ -457,6 +457,32 @@ class TestSteppedSamples {
                 .contains("No sample record of: Never");
     }
 
+    @Test
+    void eachEventTypesSurveyExamplesAreGivenForStepSampleToStep() {
+        // Decided by the user (2026-12-11): step_sample steps an event type's survey example where a stream's head
+        // didn't step it.
+        final Map<String, Map<String, Object>> shapes = new LinkedHashMap<>();
+        shapes.put("json:a", shape("json:a", "{\"action\": \"common\"}", 0));
+        shapes.put("json:b", shape("json:b", "{\"action\": \"rare\"}", 812));
+        keepsASurvey(shapes);
+        Mockito.when(stepping.buildOf(any())).thenReturn(Optional.of(BUILD));
+        Mockito.when(stepping.groupScope(any())).thenReturn(Optional.empty());
+        final InputDigests digests = Mockito.mock(InputDigests.class);
+        final Catalogue catalogue = Catalogue.fromJson(Map.of("event_types", List.of(eventType("Common", "common"),
+                eventType("Rare", "rare"), eventType("Never", "none"))));
+        Mockito.when(digests.catalogueRead(BUILD)).thenReturn(Optional.of(new InputDigests.CatalogueRead(catalogue,
+                null, null, null, 0)));
+        samples.setInputDigests(() -> digests);
+
+        assertThat(samples.exampleLocations(pipeline)).isEqualTo(Map.of(
+                "Common", List.of(new StepLocation(7L, 0L, 0L)),
+                "Rare", List.of(new StepLocation(7L, 0L, 812L))));
+
+        // Outside a build: none.
+        Mockito.when(stepping.buildOf(any())).thenReturn(Optional.empty());
+        assertThat(samples.exampleLocations(pipeline)).isEmpty();
+    }
+
     // An event type recognised by action = the value given.
     private static Map<String, Object> eventType(final String typeId, final String action) {
         return Map.of("type_id", typeId, "title", typeId, "description", "An event", "event_detail", "Authenticate",

@@ -7246,7 +7246,7 @@ record is `first`, `last`, or an index within a part. With `draft_code`, it trie
 
 Processing · read-only (records a clean verdict in the build record) · requires Stepping; unlocked further by View
 Data; checks View on the pipeline · takes a run slot · Classes: `StepSampleTool`, `PipelineStepping`,
-`SteppingVerdicts`, `PassedOverRecords`, `SteppedEventTypes`, `FinalEvents`, `BuildRecords`
+`SteppingVerdicts`, `PassedOverRecords`, `SteppedEventTypes`, `ExampleSteps`, `FinalEvents`, `BuildRecords`
 
 The correctness check before processing. Steps every record of the sample streams, stream by stream, each stream
 walked in one session, and returns one verdict for the whole sample: error groups triaged with the records they
@@ -7266,7 +7266,8 @@ stroom_check and sample_check apply the readers themselves (2026-12-02), so they
   eval cases 134 to 136: an aggregated stream a table a part, the group's in the later parts, and the first 50
   records of each stream, every one passed over, blocked "No record of the group's source types was stepped"
   with no catalogue). With the build's event type catalogue, those defaults step on until every catalogued event
-  type is stepped (below).
+  type is stepped (below). `accept_not_stepped` (TypeIds): only after telling the user, the event types of a
+  `partial` verdict's `not_stepped` to record the step clean without.
 * **Returns**: `pipeline`, `records_stepped`, `records_with_errors`, `draft_code_used`, the triage (`verdict`,
   `groups_by_class`, `groups`, each group with up to 20 `records`, keys such as `7:3` or `7:1:3` past the first
   part), `first_record_output` (each default output element's output for the first record, up to 5,000
@@ -7277,7 +7278,12 @@ stroom_check and sample_check apply the readers themselves (2026-12-02), so they
   `name <- source` (`EmptyFields`; seen in eval 142: "clean" while every document left each Data field empty). With a catalogue, for an events
   pipeline: `stepped_by_event_type` (records stepped of each event type stepped, by TypeId, in the catalogue's
   order) and `not_stepped` (`type_id`, `title`, `why`: `not in the sample: ...` when every stream was stepped to its
-  end, else `not found within the limit: ...` with the limit met); a group of fields no rule reads has `unread_in`, a
+  end, else `not found within the limit: ...` with the limit met). Each event type not stepped by the heads that has
+  a survey example record in the sample streams is stepped there first, up to 3 examples a type, past the 500 and
+  within the call's time (`ExampleSteps`; 2026-12-11, a colleague's SAP onboarding test: rare types the survey found
+  never stepped, the verdict recorded clean); one still not stepped gets `why` from its examples and
+  `example_records`, and turns a clean verdict `partial` (not recorded) unless named in `accept_not_stepped`
+  (`accepted_not_stepped`). Types with no example in the sample don't block. A group of fields no rule reads has `unread_in`, a
   line a field: the records stepped holding it, by event type (`uncatalogued records` for the catch-all's), to map it
   in those rules, not every one (`SteppedEventTypes.addUnreadIn`; chat 194: `app`, held by the focus events, added to
   all 12 rules).

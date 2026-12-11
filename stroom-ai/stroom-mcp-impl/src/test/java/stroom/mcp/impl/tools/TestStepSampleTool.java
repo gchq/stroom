@@ -33,6 +33,7 @@ import stroom.pipeline.shared.data.PipelineDataBuilder;
 import stroom.pipeline.shared.data.PipelineElement;
 import stroom.pipeline.shared.data.PipelineProperty;
 import stroom.pipeline.shared.data.PipelinePropertyValue;
+import stroom.pipeline.shared.stepping.StepLocation;
 import stroom.security.shared.AppPermission;
 import stroom.util.shared.ResultPage;
 
@@ -897,6 +898,86 @@ class TestStepSampleTool {
         assertThat(result.get("records_stepped")).isEqualTo(2);
         assertThat(notStepped(result)).singleElement().satisfies(one -> assertThat(one.get("why"))
                 .isEqualTo("not found within the limit: the first 2 records of each stream (records_per_stream)"));
+    }
+
+    @Test
+    void anEventTypesSurveyExampleIsSteppedWhereTheSearchDoesntReachIt() {
+        // Seen in a colleague's onboarding test of a large feed (2026-12-11): a rare event type the survey had found
+        // was never stepped within the limit, and the verdict was recorded clean all the same. Here Delete-File is
+        // record 700 of stream 8, far past the 10 records one call steps; the survey's example says where it is.
+        world.keepsACatalogue("Logon-User", "Delete-File");
+        world.stepper = (stream, at) -> at.getRecordIndex() < 1000
+                ? SteppingWorld.step(stream, 0, at.getRecordIndex(), SteppingWorld.eventOf(
+                stream == 8L && at.getRecordIndex() == 700
+                        ? "Delete-File"
+                        : "Logon-User"))
+                : null;
+        final StepSampleTool tool = tool(2, 10);
+        examplesAt(tool, Map.of("Delete-File", List.of(new StepLocation(8L, 0L, 700L)),
+                "Logon-User", List.of(new StepLocation(7L, 0L, 3L))));
+
+        final Map<String, Object> result = stepSample(tool, "{\"pipeline_uuid\": \"p-1\", \"stream_ids\": [7, 8]}");
+
+        assertThat(world.steps).contains("REFRESH 0:700");
+        assertThat(result.get(SteppedEventTypes.STEPPED_BY_EVENT_TYPE)).isEqualTo(Map.of("Logon-User", 4,
+                "Delete-File", 1));
+        assertThat(result).doesNotContainKey(SteppedEventTypes.NOT_STEPPED);
+        // Found at its example: no search past the heads.
+        assertThat(result.get("records_stepped")).isEqualTo(5);
+        assertThat(result.get("verdict")).isEqualTo("clean");
+        Mockito.verify(world.buildRecords).recordPassed(any(), anyString(), any(), any());
+    }
+
+    @Test
+    void anEventTypeWhoseSurveyExampleWontStepItMakesThePartialVerdictUntilAccepted() {
+        // The example record steps, but the translation writes another TypeId for it: the build's event type is
+        // unproven, so the verdict isn't the clean one promotion relies on.
+        world.keepsACatalogue("Logon-User", "Delete-File");
+        world.records(5, SteppingWorld.eventOf("Logon-User"));
+        final StepSampleTool tool = tool(2, 500);
+        examplesAt(tool, Map.of("Delete-File", List.of(new StepLocation(7L, 0L, 4L), new StepLocation(9L, 0L, 1L))));
+
+        final Map<String, Object> result = stepSample(tool, "{\"pipeline_uuid\": \"p-1\", \"stream_ids\": [7]}");
+
+        assertThat(result.get("verdict")).isEqualTo("partial");
+        assertThat(notStepped(result)).singleElement().satisfies(one -> {
+            assertThat(one.get("why")).isEqualTo("its example record(s) from the survey were stepped but wrote no "
+                                                 + "event of it: the translation gives them another TypeId, or "
+                                                 + "passes them over");
+            // The example in a stream not in the sample isn't tried.
+            assertThat(one.get(ExampleSteps.EXAMPLE_RECORDS)).isEqualTo(List.of("7:4"));
+        });
+        assertThat(String.valueOf(result.get("hint"))).contains("Verdict partial, not recorded: Delete-File");
+        Mockito.verify(world.buildRecords, Mockito.never()).recordPassed(any(), anyString(), any(), any());
+
+        final Map<String, Object> accepted = stepSample(tool, "{\"pipeline_uuid\": \"p-1\", \"stream_ids\": [7], "
+                                                              + "\"accept_not_stepped\": [\"Delete-File\"]}");
+
+        assertThat(accepted.get("verdict")).isEqualTo("clean");
+        assertThat(accepted.get("accepted_not_stepped")).isEqualTo(List.of("Delete-File"));
+        Mockito.verify(world.buildRecords).recordPassed(any(), anyString(), any(), any());
+    }
+
+    @Test
+    void anEventTypeWithNoSurveyExampleInTheSampleDoesntBlockTheVerdict() {
+        // Drafted from the user's description, or found by the survey in another stream: not in this sample, so
+        // reported in not_stepped and left to processing, as before.
+        world.keepsACatalogue("Logon-User", "Delete-File");
+        world.records(5, SteppingWorld.eventOf("Logon-User"));
+        final StepSampleTool tool = tool(2, 500);
+        examplesAt(tool, Map.of("Delete-File", List.of(new StepLocation(9L, 0L, 1L))));
+
+        final Map<String, Object> result = stepSample(tool, "{\"pipeline_uuid\": \"p-1\", \"stream_ids\": [7]}");
+
+        assertThat(result.get("verdict")).isEqualTo("clean");
+        assertThat(notStepped(result)).singleElement().satisfies(one -> assertThat(one)
+                .doesNotContainKey(ExampleSteps.EXAMPLE_RECORDS));
+    }
+
+    private void examplesAt(final StepSampleTool tool, final Map<String, List<StepLocation>> examples) {
+        final SteppedSamples samples = Mockito.mock(SteppedSamples.class);
+        Mockito.when(samples.exampleLocations(any())).thenReturn(examples);
+        tool.setSteppedSamples(() -> samples);
     }
 
     private StepSampleTool tool(final int perStream, final int cap) {
