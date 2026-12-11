@@ -118,8 +118,11 @@ final class DraftOutline {
                                   final Catalogue catalogue,
                                   final int limit) {
         final Map<String, Object> mapping = JsonValues.map(result.get(MAPPING));
-        if (!caller.takesOutlines() || mapping == null || workspace.isEmpty()
-            || length(result) <= limit) {
+        if (!caller.takesOutlines() || mapping == null || workspace.isEmpty()) {
+            return false;
+        }
+        fitRuleFill(result, limit);
+        if (length(result) <= limit) {
             return false;
         }
         final String path = savedPath(build);
@@ -167,6 +170,27 @@ final class DraftOutline {
             }
         }
         return true;
+    }
+
+    // The rules' fill never makes a draft that fits without it outlined (seen in the e2e tests, 2026-12-12: a draft
+    // of 15 kinds put past the limit by its rule_fill alone, its mapping then outlined): its examples dropped first,
+    // then its last rules counted, then the fill dropped, until the result fits or the fill is gone.
+    private static void fitRuleFill(final Map<String, Object> result, final int limit) {
+        if (!(result.get(RuleFill.KEY) instanceof final List<?> given) || length(result) <= limit) {
+            return;
+        }
+        final List<String> all = RuleFill.withoutExamples(JsonValues.strings(given));
+        result.put(RuleFill.KEY, all);
+        final List<String> kept = new ArrayList<>(all);
+        while (length(result) > limit && !kept.isEmpty()) {
+            kept.removeLast();
+            final List<String> said = new ArrayList<>(kept);
+            said.add((all.size() - kept.size()) + " more rules (cut to fit the result)");
+            result.put(RuleFill.KEY, said);
+        }
+        if (length(result) > limit) {
+            result.remove(RuleFill.KEY);
+        }
     }
 
     /// @param build The build, or null.

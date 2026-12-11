@@ -7285,8 +7285,8 @@ stroom_check and sample_check apply the readers themselves (2026-12-02), so they
   pipeline: `stepped_by_event_type` (records stepped of each event type stepped, by TypeId, in the catalogue's
   order) and `not_stepped` (`type_id`, `title`, `why`: `not in the sample: ...` when every stream was stepped to its
   end, else `not found within the limit: ...` with the limit met). Each event type not stepped by the heads that has
-  a survey example record in the sample streams is stepped there first, up to 3 examples a type, past the 500 and
-  within the call's time (`ExampleSteps`; 2026-12-11, a colleague's SAP onboarding test: rare types the survey found
+  a survey example record in the sample streams is stepped there first (with the default limits only: not with
+  `records_per_stream` or `max_records`), up to 3 examples a type, past the 500 and within the call's time (`ExampleSteps`; 2026-12-11, a colleague's SAP onboarding test: rare types the survey found
   never stepped, the verdict recorded clean). A type whose example record was stepped is covered whatever it
   wrote (its errors count in the verdict): it leaves `not_stepped` for `stepped_at_example` (`type_id`, `title`,
   `records`: each example record and what it wrote, e.g. `TypeId login`, `no event`, `passed over (...)`), and the
@@ -8490,7 +8490,8 @@ records hold no object of is left out.
   (and `(common)` first) over the sample records it takes: `name (N records): path <- field filled/N e.g. 'v1',
   'v2'; ...`, each entry read from a record field (positional `col15` too; constants, xpaths, lookups, groups and
   pairs left out; `?` where an extraction can't be run; none for `for_each`), at most 6,000 characters (examples
-  dropped first, then the last rules counted; examples also dropped when the result is outlined);
+  dropped first, then the last rules counted; for a client outside Stroom, cut the same way, or dropped, before it
+  would put a draft past the outline limit, and its examples dropped when the result is outlined);
   `schema_version` and `schema_version_settled`;
   `current_translation` when the build's feed is already translated by a pipeline whose XSLT looks values up; for
   XML fragments, `xml_namespace` set to the namespace of the environment's wrapper; `hint`. Or the version question

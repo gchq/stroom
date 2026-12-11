@@ -21,6 +21,7 @@ import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.LargeResults;
 import stroom.ai.impl.tools.ToolCaller;
 import stroom.ai.impl.tools.catalogue.Catalogue;
+import stroom.ai.impl.tools.draft.RuleFill;
 import stroom.ai.impl.workspace.ChatWorkspace;
 import stroom.ai.impl.workspace.SessionWorkspace;
 import stroom.ai.impl.workspace.WorkspacePath;
@@ -72,6 +73,30 @@ class TestDraftOutline {
         DraftOutline.outlineIfLarge(CLIENT, result, Optional.empty(), "acme-v1", 1_000_000);
 
         assertThat(result).isEqualTo(before);
+    }
+
+    @Test
+    void theRulesFillNeverPutsADraftThatFitsWithoutItIntoOutline() {
+        // Seen in the e2e tests (2026-12-12): a draft put past the limit by its rule_fill alone had its mapping
+        // outlined. The fill is cut instead: examples first, then the last rules counted.
+        final ChatWorkspace chats = Mockito.mock(ChatWorkspace.class);
+        final Map<String, Object> result = drafted();
+        final int whole = JsonUtil.writeValueAsString(result, false).length();
+        final List<String> fill = new ArrayList<>();
+        for (int n = 0; n < 40; n++) {
+            fill.add("rule" + n + " (5 records): EventSource/User/Id <- user 5/5 e.g. 'alice', 'bob'");
+        }
+        result.put(RuleFill.KEY, fill);
+
+        final boolean outlined = DraftOutline.outlineIfLarge(CLIENT, result,
+                Optional.of(new SessionWorkspace(chats, 1)), "acme-v1", whole + 1_000);
+
+        assertThat(outlined).isFalse();
+        assertThat(result).containsKey("mapping");
+        final List<String> cut = JsonValues.strings(result.get(RuleFill.KEY));
+        assertThat(cut.getFirst()).isEqualTo("rule0 (5 records): EventSource/User/Id <- user 5/5");
+        assertThat(cut.getLast()).endsWith("more rules (cut to fit the result)");
+        Mockito.verifyNoInteractions(chats);
     }
 
     @Test
