@@ -610,14 +610,15 @@ public class BuildPlan {
     }
 
     /// @param build A build, or null.
-    /// @return The sentinel each field separator is read as in the build, by separator (code points), as its record
-    /// keeps them ([BuildFacts#separatorSentinels]); none when none is recorded, or it can't be read.
-    public Map<Integer, Integer> separatorSentinels(final String build) {
+    /// @return The sentinels recorded for each feed's field separators, by feed and then separator (code points), as
+    /// its record keeps them ([BuildFacts#separatorSentinelsByFeed]); none when none is recorded, or it can't be
+    /// read.
+    public Map<String, Map<Integer, Integer>> separatorSentinelsByFeed(final String build) {
         if (NullSafe.isBlankString(build)) {
             return Map.of();
         }
         try {
-            return facts.separatorSentinels(build);
+            return facts.separatorSentinelsByFeed(build);
         } catch (final RuntimeException e) {
             return Map.of();
         }

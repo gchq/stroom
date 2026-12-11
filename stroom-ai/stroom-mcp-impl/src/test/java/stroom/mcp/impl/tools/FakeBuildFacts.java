@@ -118,6 +118,7 @@ final class FakeBuildFacts implements BuildFacts {
     Function<Long, String> heads = streamId -> "head of " + streamId;
     // The sentinel each field separator is read as, as the build's record keeps them (none by default).
     Map<Integer, Integer> separatorSentinels = Map.of();
+    Map<String, Map<Integer, Integer>> separatorSentinelsByFeed = Map.of();
     RuntimeException docsFail;
     // Each feed whose survey read nothing, with why, as the build's record keeps them.
     Map<String, String> unreadableSurveys = new LinkedHashMap<>();
@@ -234,6 +235,11 @@ final class FakeBuildFacts implements BuildFacts {
     @Override
     public Map<Integer, Integer> separatorSentinels(final String build) {
         return separatorSentinels;
+    }
+
+    @Override
+    public Map<String, Map<Integer, Integer>> separatorSentinelsByFeed(final String build) {
+        return separatorSentinelsByFeed;
     }
 
     @Override

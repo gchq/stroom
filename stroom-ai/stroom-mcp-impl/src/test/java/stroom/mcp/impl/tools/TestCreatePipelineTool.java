@@ -25,6 +25,7 @@ import stroom.ai.impl.tools.sample.StroomInput;
 import stroom.ai.impl.tools.sample.ToolJson;
 import stroom.docref.DocRef;
 import stroom.pipeline.shared.PipelineDoc;
+import stroom.pipeline.shared.TextConverterDoc;
 import stroom.pipeline.shared.XsltDoc;
 import stroom.pipeline.shared.data.PipelineDataBuilder;
 import stroom.pipeline.shared.data.PipelineElement;
@@ -51,6 +52,8 @@ class TestCreatePipelineTool {
     private static final String TEMPLATE = PipelineWorld.TEMPLATE_UUID;
 
     // NUL-separated fields, values holding spaces.
+    private static final String NUL_CONVERTER = "6a1f0c2e-1b3d-4c5e-8f70-9a0b1c2d3e4f";
+    private static final String CSV_CONVERTER = "7b2e1d3f-2c4e-4d6f-9a81-0b1c2d3e4f50";
     private static final String NUL_FIELDS = "2026-11-30 10:00\u0000alice smith\u0000LOGIN\n"
                                              + "2026-11-30 10:05\u0000bob jones\u0000PAY RUN\n";
 
@@ -803,7 +806,7 @@ class TestCreatePipelineTool {
         // Seen in a SAP onboarding test (2026-12-11): a build on an existing feed has no sample stream of its own,
         // its format the survey's, which gives no readers, and the pipeline was made without them.
         textTemplate();
-        pipelines.feeds.facts.separatorSentinels = Map.of(0x00, 0x2400);
+        pipelines.feeds.facts.separatorSentinelsByFeed = Map.of("ERP", Map.of(0x00, 0x2400));
         pipelines.textConverter("tc", "ERP-Splitter");
 
         final ToolResult refused = call("{\"build\": \"acme-v1\", \"name\": \"P\", \"template_uuid\": \""
@@ -813,6 +816,34 @@ class TestCreatePipelineTool {
         assertThat(refused.text()).startsWith("The build's sample separates its fields with a control character")
                 .contains("(␀ (U+2400))", "readers=[{\"type\": \"FindReplaceFilter\"");
         assertThat(pipelines.world.created).isEmpty();
+    }
+
+    @Test
+    void inABuildOfSeveralFeedsOnlyAPipelineWhoseSplitterReadsTheSentinelNeedsItsReader() {
+        // The lead's review (2026-12-11): the sentinels are recorded by feed, so a plain CSV feed's pipeline in a
+        // build with a NUL-separated feed is never held to the other feed's reader.
+        textTemplate();
+        pipelines.feeds.facts.sources = List.of("ERP", "CSV");
+        pipelines.feeds.facts.separatorSentinelsByFeed = Map.of("ERP", Map.of(0x00, 0x2400));
+        converter(NUL_CONVERTER, "ERP-Splitter", "<dataSplitter><split delimiter=\"␀\"/></dataSplitter>");
+        converter(CSV_CONVERTER, "CSV-Splitter", "<dataSplitter><split delimiter=\",\"/></dataSplitter>");
+
+        final ToolResult nul = call("{\"build\": \"acme-v1\", \"name\": \"ERP-Events\", \"template_uuid\": \""
+                                    + TEMPLATE + "\", \"set_properties\": \"dsParser.textConverter="
+                                    + NUL_CONVERTER + "\"}", BuildToolCalls.answering(Map.of()));
+        final ToolResult csv = call("{\"build\": \"acme-v1\", \"name\": \"CSV-Events\", \"template_uuid\": \""
+                                    + TEMPLATE + "\", \"set_properties\": \"dsParser.textConverter="
+                                    + CSV_CONVERTER + "\"}", BuildToolCalls.answering(Map.of()));
+
+        assertThat(nul.isError()).isTrue();
+        assertThat(nul.text()).startsWith("The build's sample separates its fields with a control character");
+        assertThat(csv.isError()).as(csv.text()).isFalse();
+    }
+
+    private void converter(final String uuid, final String name, final String data) {
+        pipelines.textConverter(uuid, name);
+        pipelines.world.docs.put(uuid, TextConverterDoc.builder().uuid(uuid).name(name).version("v0").data(data)
+                .build());
     }
 
     @Test

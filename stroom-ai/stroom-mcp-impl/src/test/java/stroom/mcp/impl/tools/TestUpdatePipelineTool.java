@@ -189,7 +189,7 @@ class TestUpdatePipelineTool {
     void anUpdateOfAPipelineLackingItsSamplesReadersIsRefused() {
         // Seen in a SAP onboarding test (2026-12-11): update_pipeline checked the readers only where the pipeline
         // had a FindReplaceFilter already.
-        pipelines.feeds.facts.separatorSentinels = Map.of(0x00, 0x2400);
+        pipelines.feeds.facts.separatorSentinelsByFeed = Map.of("ERP", Map.of(0x00, 0x2400));
         pipelines.buildPipeline("p", "ERP-Events", null, PipelineLayers.layer("p").chain("Source", "Source",
                 "dsParser", "DSParser", "translationFilter", "XSLTFilter"));
         pipelines.xslt(XSLT_UUID, "ERP-Events", null);

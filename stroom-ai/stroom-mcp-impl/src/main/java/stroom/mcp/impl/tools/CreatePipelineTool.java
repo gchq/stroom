@@ -446,7 +446,8 @@ class CreatePipelineTool extends AbstractBuiltInTool {
         // as that reads it); warned of what would take the separator out instead.
         final List<String> warnings = new ArrayList<>();
         if (!writes.readsEvents(typed.properties(), eventVersions.eventsNamespaces())) {
-            final List<Map<String, Object>> sampleReaders = writes.neededReaders(build, planned);
+            final List<Map<String, Object>> sampleReaders = writes.neededReaders(build, planned,
+                    merged.properties(), typed.properties());
             if (!request.acceptParserMismatch()) {
                 // Not for a pipeline said not to read the sample (an indexing pipeline reads Events).
                 PipelineStructure.refuseMissingReaders(sampleReaders, merged.properties(), typed.properties(),

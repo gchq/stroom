@@ -791,18 +791,32 @@ public class BuildRecords {
     /// @return The sentinel each field separator is read as in the build, by separator (code points): the first
     /// recorded for it, whichever feed it was chosen for; none when none was recorded (or `build` is null).
     public Map<Integer, Integer> separatorSentinels(final String build) {
+        final Map<Integer, Integer> out = new LinkedHashMap<>();
+        separatorSentinelsByFeed(build).values().forEach(byFeed -> byFeed.forEach(out::putIfAbsent));
+        return out;
+    }
+
+    /// @param build A build's name, or null.
+    /// @return The sentinels recorded for each feed's field separators (or [#SAMPLE_TEXT]'s), by feed and then
+    /// separator (code points); none when none was recorded (or `build` is null).
+    public Map<String, Map<Integer, Integer>> separatorSentinelsByFeed(final String build) {
         if (NullSafe.isBlankString(build)) {
             return Map.of();
         }
-        final Map<Integer, Integer> out = new LinkedHashMap<>();
-        JsonValues.mapOrEmpty(load(build).get(SEPARATOR_SENTINELS)).values().forEach(byFeed ->
-                JsonValues.mapOrEmpty(byFeed).forEach((separator, sentinel) -> {
-                    final Optional<Integer> from = codePoint(separator);
-                    final Optional<Integer> to = codePoint(String.valueOf(sentinel));
-                    if (from.isPresent() && to.isPresent()) {
-                        out.putIfAbsent(from.get(), to.get());
-                    }
-                }));
+        final Map<String, Map<Integer, Integer>> out = new LinkedHashMap<>();
+        JsonValues.mapOrEmpty(load(build).get(SEPARATOR_SENTINELS)).forEach((feed, byFeed) -> {
+            final Map<Integer, Integer> forFeed = new LinkedHashMap<>();
+            JsonValues.mapOrEmpty(byFeed).forEach((separator, sentinel) -> {
+                final Optional<Integer> from = codePoint(String.valueOf(separator));
+                final Optional<Integer> to = codePoint(String.valueOf(sentinel));
+                if (from.isPresent() && to.isPresent()) {
+                    forFeed.putIfAbsent(from.get(), to.get());
+                }
+            });
+            if (!forFeed.isEmpty()) {
+                out.put(String.valueOf(feed), forFeed);
+            }
+        });
         return out;
     }
 

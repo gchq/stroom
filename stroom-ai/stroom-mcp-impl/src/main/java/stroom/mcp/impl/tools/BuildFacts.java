@@ -147,6 +147,14 @@ interface BuildFacts {
         return Map.of();
     }
 
+    /// @param build A build.
+    /// @return The sentinels recorded for each feed's field separators, by feed ([BuildRecords#SAMPLE_TEXT] for
+    /// sample text) and then separator, as its record keeps them ([BuildRecords#separatorSentinelsByFeed]); none
+    /// when none is recorded.
+    default Map<String, Map<Integer, Integer>> separatorSentinelsByFeed(final String build) {
+        return Map.of();
+    }
+
     /// @param pipeline An events pipeline of the build.
     /// @return The Events streams of the last check_events that reported `ok: false` for its current code
     /// ([BuildRecords#checkFailed]); empty when none is recorded.

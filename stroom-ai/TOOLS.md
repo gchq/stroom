@@ -7872,8 +7872,10 @@ version's catalogue of event types starts from the promoted one (`source_notes` 
   writing each reader's sentinel (another replacement, noise made a space, is not the reader), naming the readers to
   pass, unless the pipeline reads Events (or `accept_parser_mismatch`, which skips this check too). Where the sample
   gives no readers (a build on an existing feed, its format the survey's), a pipeline whose parser reads text (a
-  DSParser or CombinedParser) needs one for each sentinel the build recorded (`PipelineWrites.neededReaders`,
-  `BuildRecords.separatorSentinels`; 2026-12-11, a SAP onboarding test); the separator warnings above are given too.
+  DSParser or CombinedParser) needs one for each sentinel recorded for its input (`PipelineWrites.neededReaders`,
+  `BuildRecords.separatorSentinelsByFeed`; 2026-12-11, a SAP onboarding test): in a build of one feed, that feed's;
+  in a build of several, those its text converter was built to read (it holds the sentinel), so a plain CSV feed's
+  pipeline is never held to a NUL-separated feed's reader; the separator warnings above are given too.
 * **Returns**: `type`, `uuid`, `name`, `template`, `group` and `source_types` (a source type group's pipeline: the
   group, and the registry rows now naming it; `name_note` where it was named for the group, not as passed),
   `version_of`, `set_in_<previous>_not_here`, `sets`,

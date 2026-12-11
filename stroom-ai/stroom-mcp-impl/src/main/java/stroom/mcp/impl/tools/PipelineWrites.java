@@ -595,22 +595,80 @@ class PipelineWrites {
 
     /// The readers a pipeline of the build needs for the control characters that separate its sample's fields: the
     /// sample's own (profile_sample's `readers`), else, for a pipeline whose parser reads text with a Data Splitter,
-    /// one for each sentinel the build recorded (seen in a SAP onboarding test, 2026-12-11: a build on an existing
-    /// feed has no sample stream of its own, its format the survey's, which gives no readers, so the check was
-    /// skipped).
+    /// one for each sentinel recorded for the pipeline's input (seen in a SAP onboarding test, 2026-12-11: a build on
+    /// an existing feed has no sample stream of its own, its format the survey's, which gives no readers, so the
+    /// check was skipped). The sentinels are kept by feed: a build of one feed (or none) needs its own; in a build of
+    /// several, a pipeline needs those its Data Splitter was built to read (its text converter holds the sentinel),
+    /// so a plain CSV feed's pipeline is never held to another feed's.
     ///
-    /// @param build   The build, or null.
-    /// @param planned The pipeline as it will be.
-    /// @return The readers; none when the build needs none, or it can't be told.
-    List<Map<String, Object>> neededReaders(final String build, final Layout planned) {
+    /// @param build     The build, or null.
+    /// @param planned   The pipeline as it will be.
+    /// @param inherited The properties the pipeline has before the call.
+    /// @param given     The properties the call sets.
+    /// @return The readers; none when the pipeline needs none, or it can't be told.
+    List<Map<String, Object>> neededReaders(final String build,
+                                            final Layout planned,
+                                            final Map<ElementProperty, Object> inherited,
+                                            final List<PropertyValue> given) {
         final List<Map<String, Object>> own = sampleReaders(build);
         if (!own.isEmpty() || !PipelineStructure.readsText(planned)) {
             return own;
         }
+        final Map<String, Map<Integer, Integer>> byFeed = plan.separatorSentinelsByFeed(build);
+        if (byFeed.isEmpty()) {
+            return List.of();
+        }
+        final List<String> feeds = plan.inputFeeds(build);
+        final Map<Integer, Integer> sentinels = new LinkedHashMap<>();
+        if (feeds.size() <= 1) {
+            byFeed.values().forEach(forFeed -> forFeed.forEach(sentinels::putIfAbsent));
+        } else {
+            final String converter = converterText(inherited, given);
+            byFeed.values().forEach(forFeed -> forFeed.forEach((separator, sentinel) -> {
+                if (holdsSentinel(converter, sentinel)) {
+                    sentinels.putIfAbsent(separator, sentinel);
+                }
+            }));
+        }
         final List<Map<String, Object>> recorded = new ArrayList<>();
-        plan.separatorSentinels(build).forEach((separator, sentinel) -> recorded.add(
+        sentinels.forEach((separator, sentinel) -> recorded.add(
                 new StroomInput.Separator(separator, 0, 0, 0, sentinel, true).reader()));
         return recorded;
+    }
+
+    // The text of the pipeline's text converter, given or inherited; "" when it has none (or it can't be read).
+    private String converterText(final Map<ElementProperty, Object> inherited, final List<PropertyValue> given) {
+        String uuid = null;
+        for (final Map.Entry<ElementProperty, Object> entry : inherited.entrySet()) {
+            if ("textConverter".equals(entry.getKey().name()) && entry.getValue() instanceof final Map<?, ?> doc
+                && doc.get("uuid") != null) {
+                uuid = String.valueOf(doc.get("uuid"));
+            }
+        }
+        for (final PropertyValue property : given) {
+            if ("textConverter".equals(property.name()) && property.docUuid() != null) {
+                uuid = property.docUuid();
+            }
+        }
+        if (uuid == null) {
+            return "";
+        }
+        try {
+            return documentAccess.read(new DocRef(TextConverterDoc.TYPE, uuid), TextConverterDoc.class)
+                    .map(TextConverterDoc::getData)
+                    .map(NullSafe::string)
+                    .orElse("");
+        } catch (final RuntimeException e) {
+            return "";
+        }
+    }
+
+    // Whether a Data Splitter's text holds the sentinel: as written, or as an XML character reference.
+    private static boolean holdsSentinel(final String converter, final int sentinel) {
+        final String lower = converter.toLowerCase(Locale.ROOT);
+        return converter.contains(new String(Character.toChars(sentinel)))
+               || lower.contains("&#x" + Integer.toHexString(sentinel) + ";")
+               || lower.contains("&#" + sentinel + ";");
     }
 
     /// Refuses stepping or updating a build's pipeline whose parser reads text with a Data Splitter when the
@@ -636,7 +694,8 @@ class PipelineWrites {
         if (!PipelineStructure.readsText(layout)) {
             return;
         }
-        PipelineStructure.refuseMissingReaders(neededReaders(build, layout), layout.properties(), given, layout);
+        PipelineStructure.refuseMissingReaders(neededReaders(build, layout, layout.properties(), given),
+                layout.properties(), given, layout);
     }
 
     /// @param build The build, or null.
@@ -957,7 +1016,8 @@ class PipelineWrites {
         final List<PropertyValue> properties = new ArrayList<>(added.properties());
         properties.addAll(splitting.properties());
         final Typed typed = typedProperties(planned.elements(), properties);
-        final List<Map<String, Object>> sampleReaders = neededReaders(build, planned);
+        final List<Map<String, Object>> sampleReaders = neededReaders(build, planned, before.properties(),
+                typed.properties());
         final boolean hadReader = before.elements().values().stream()
                 .anyMatch(PipelineStructure.FIND_REPLACE::equals);
         if (hadReader || PipelineStructure.readsText(planned)) {

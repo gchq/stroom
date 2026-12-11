@@ -391,6 +391,10 @@ class TestBuildRecords {
                 "\"U+0000\": \"U+2401\"");
         assertThat(records.separatorSentinels(null)).isEmpty();
         assertThat(records.separatorSentinels("another-build")).isEmpty();
+        // By feed, for the readers of a pipeline of one feed's input (2026-12-11).
+        assertThat(records.separatorSentinelsByFeed(BUILD)).containsExactly(
+                Map.entry("ACME-ERP", Map.of(0x00, 0x2401, 0x1f, 0x241F)), Map.entry("ACME-HR", Map.of(0x00, 0x2402)));
+        assertThat(records.separatorSentinelsByFeed(null)).isEmpty();
     }
 
     @Test
