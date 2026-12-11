@@ -70,7 +70,8 @@ Start with `draft_translation_mapping` on the sample files: it returns a valid m
 obvious homes for fields by name (time and its pattern, host, client and server addresses and ports, user, event
 type, message), a rule per way of recognising each event type of the catalogue (catalogue_event_types; before
 there is one, the draft's own rules) and every other field as `Data`, with notes on what is still to decide
-(System Name and Environment, a time zone). Edit that; never send the field
+(EventSource values: System Name, Environment, Generator, Device, from the records or the streams' meta headers,
+asked in one form; a time zone). Edit that; never send the field
 inventory as the mapping. `build_translation_xslt` then writes the translation from the mapping, so the XSLT
 itself need not be written by hand:
 
