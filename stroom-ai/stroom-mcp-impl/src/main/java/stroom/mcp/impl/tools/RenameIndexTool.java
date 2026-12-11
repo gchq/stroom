@@ -26,6 +26,7 @@ import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
 import stroom.ai.impl.tools.documents.DocumentAccess;
 import stroom.ai.impl.tools.documents.KeptMapping;
+import stroom.ai.impl.tools.indexing.FieldPlan;
 import stroom.ai.impl.tools.indexing.IndexingHelpers;
 import stroom.ai.impl.tools.indexing.IndexingHelpers.Destination;
 import stroom.ai.impl.tools.processing.ProcessorFilterAccess;
@@ -38,11 +39,13 @@ import stroom.security.shared.DocumentPermission;
 import stroom.util.shared.NullSafe;
 
 import jakarta.inject.Inject;
+import jakarta.inject.Provider;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.regex.Pattern;
 
 /// `rename_index` - another Elasticsearch index name wherever the build uses one, when the user asks for it: the
@@ -63,6 +66,10 @@ class RenameIndexTool extends AbstractBuiltInTool {
     private final ProcessorFilterAccess processorFilterAccess;
     private final Consent consent;
     private final BuildPlan plan;
+    // Each build's index plans, carried to the new name; none in tests that make the tool themselves.
+    private Provider<IndexPlans> plansProvider;
+    // Each build's index examples, carried to the new name; none in tests that make the tool themselves.
+    private Provider<IndexExamples> examplesProvider;
 
     @Inject
     RenameIndexTool(final DocumentAccess documentAccess,
@@ -79,6 +86,17 @@ class RenameIndexTool extends AbstractBuiltInTool {
         this.processorFilterAccess = processorFilterAccess;
         this.consent = consent;
         this.plan = plan;
+    }
+
+    /// The builds' index plans and examples, carried over to the new index name with the rename (set by
+    /// injection; none in tests that make the tool themselves).
+    ///
+    /// @param plans    Keeps each build's index plans.
+    /// @param examples Keeps each build's index examples.
+    @Inject
+    void setPlans(final Provider<IndexPlans> plans, final Provider<IndexExamples> examples) {
+        this.plansProvider = plans;
+        this.examplesProvider = examples;
     }
 
     @Override
@@ -117,9 +135,9 @@ class RenameIndexTool extends AbstractBuiltInTool {
                              + "for it: the Elastic Index doc's index name and that of each of the build's indexing "
                              + "pipelines writing to it, together. Only in a build. The template agreed for the old "
                              + "name doesn't apply to the new one: propose_index_template again (its name and index "
-                             + "pattern follow the new name). The user confirms in a form; the reply gives what the "
-                             + "cluster admin removes for the old name (its index template, and an index this build "
-                             + "wrote to).")
+                             + "pattern follow the new name). The build's index plan goes with the name. The user "
+                             + "confirms in a form; the reply gives what the cluster admin removes for the old name "
+                             + "(its index template, and an index this build wrote to).")
                 .parameters(ObjectSchema.builder()
                         .addStringProperty(INDEX_UUID_ARG, "The build's Elastic Index doc.")
                         .addStringProperty(INDEX_NAME_ARG, "The index or data stream name the user wants instead.")
@@ -185,6 +203,7 @@ class RenameIndexTool extends AbstractBuiltInTool {
         for (final Destination pipeline : pipelines) {
             buildIndexes.renameIndex(context.session(), pipeline, old, newName);
         }
+        final Optional<String> planCarried = carryPlan(build, old, newName);
         // Each names the pipeline that wrote to the old name, which keeps it, so a client checking an MCP server's
         // requests against Stroom (as the eval scorer, or Stroom AI's chat reading another Stroom) shows it too.
         final List<Map<String, Object>> buttons = new ArrayList<>();
@@ -204,6 +223,7 @@ class RenameIndexTool extends AbstractBuiltInTool {
         if (!removals.isEmpty()) {
             result.put("for_the_cluster_admin", List.copyOf(removals.keySet()));
         }
+        planCarried.ifPresent(said -> result.put("plan", said));
         UserActionEntries.withEntries(result, buttons);
         result.put("hint", "The build now uses '" + newName + "'. propose_index_template again for it (its name and "
                            + "index pattern follow the new name), with the user's example, and have them confirm it; "
@@ -211,6 +231,34 @@ class RenameIndexTool extends AbstractBuiltInTool {
                 ? ""
                 : " Give the user for_the_cluster_admin: what the old name left on the cluster."));
         return plan.withNext(context, build, result);
+    }
+
+    // The build's plan for the old index name, under the new one (seen in a SAP onboarding test, 2026-12-11: after
+    // the rename, save_xslt refused "No plan for index" for the new name, as plans are kept by index name), with
+    // every change made to it, its confirmation where only the name changed, and its example (IndexPlans#carryOver,
+    // as draft_index_mapping carries a plan to a new name). What is said of it; empty when the build has no plan
+    // for the old name.
+    private Optional<String> carryPlan(final String build, final String old, final String newName) {
+        if (plansProvider == null || old.isEmpty()) {
+            return Optional.empty();
+        }
+        final IndexPlans plans = plansProvider.get();
+        final Optional<FieldPlan> from = plans.latest(build, old)
+                .or(() -> Optional.ofNullable(plans.drafted().get(old)));
+        if (from.isEmpty()) {
+            return Optional.empty();
+        }
+        final FieldPlan to = from.get().withIndexName(newName);
+        final boolean confirmed = plans.carryOver(build, from.get(), to);
+        plans.keepInSession(to);
+        plans.keepForBuild(build, to);
+        if (examplesProvider != null) {
+            examplesProvider.get().carryExample(build, old, newName);
+        }
+        return Optional.of("The plan for '" + old + "', with every change made to it, is now the plan for '"
+                           + newName + "'" + (confirmed
+                ? ", confirmed as before (only the name changed)"
+                : "") + ".");
     }
 
     // What the old name left on the cluster: the template agreed for it (one the tools proposed), and an index this

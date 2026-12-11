@@ -38,6 +38,7 @@ import jakarta.inject.Inject;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -134,6 +135,23 @@ class BuildIndexes {
             }
         }
         return named;
+    }
+
+    /// The names an index had before rename_index, as the build's indexing pipelines writing to it now keep them
+    /// (`KeptMapping.readFormerIndexNames`), latest last.
+    ///
+    /// @param build     A build.
+    /// @param indexName The index name now.
+    /// @return Its former names; empty when no pipeline of the build writes to it, or it was never renamed.
+    List<String> formerIndexNames(final String build, final String indexName) {
+        final Set<String> former = new LinkedHashSet<>();
+        for (final Destination pipeline : destinations(build)) {
+            if (IndexingHelpers.writesToIndex(pipeline.indexName(), indexName)) {
+                former.addAll(KeptMapping.readFormerIndexNames(pipelineDocs.read(pipeline.uuid()).getDescription()));
+            }
+        }
+        former.remove(indexName);
+        return List.copyOf(former);
     }
 
     /// Why a pipeline's index name isn't the one meant: the build has an Elastic Index doc no other indexing

@@ -119,8 +119,11 @@ final class IndexingWorld {
 
     /// @return rename_index, on this world.
     RenameIndexTool renameTool() {
-        return new RenameIndexTool(world.documentAccess, world.guard(), buildIndexes, processing.pipelineDocs,
-                processing.processorFilterAccess, processing.feeds.consent, processing.feeds.plan);
+        final RenameIndexTool tool = new RenameIndexTool(world.documentAccess, world.guard(), buildIndexes,
+                processing.pipelineDocs, processing.processorFilterAccess, processing.feeds.consent,
+                processing.feeds.plan);
+        tool.setPlans(() -> plans, () -> examples);
+        return tool;
     }
 
     /// Adds an Elastic Index doc, in the build or elsewhere.

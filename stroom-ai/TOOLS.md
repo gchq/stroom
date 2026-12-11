@@ -9303,6 +9303,8 @@ The checks every XSLT save makes (`TranslationDocs.createXslt` / `updateXslt`), 
   the build's latest plan for it, else the session's draft; with none of those, the latest drafted or amended in the
   session (`IndexingMemory` keeps them in that order). Seen in chat 211: two drafts in the session (the agent's first
   index name and the user's), and some 45 calls refused as "drafted several, or none".
+  An `index_name` with no plan is refused naming the index's former name where the build keeps a plan under it
+  (renamed by `rename_index`, as its pipelines record), else the index the build planned last (2026-12-11).
 * **Refuses**: no code and no plan to take ("draft_index_mapping drafted none in this session or the build"); an
   `index_name` with no plan (naming those drafted); an index plan kept
   with the XSLT that no longer reads; an `index_plan` that isn't one; a new XSLT without `build` and `name`; any
@@ -10643,6 +10645,8 @@ against Stroom shows them too (decided by the user, 2026-12-03).
 * **Arguments**: `index_uuid` (the build's Elastic Index doc), `index_name` (the new name); both required.
 * **Returns**: `type`, `uuid`, `name`, `index name`, `was`, `pipelines`, `for_the_cluster_admin`, user actions
   (`remove-old-N` buttons), `hint`, and the build's `next`. The same name again changes nothing and says so.
+  `plan` says the build's index plan for the old name was carried to the new one (`IndexPlans.carryOver`: its
+  changes, its confirmation where only the name changed, and its example), so save_xslt finds it (2026-12-11).
 * **Refuses**: a uuid that isn't an Elastic Index doc (a Lucene index is named by its doc: nothing to rename); a doc
   outside a build (`WriteGuard.checkInBuild`); a name Elasticsearch won't take (`lowercase letters, digits, '-',
   '_' and '.', not starting with '-', '_' or '+'; no wildcard, space or comma`); a pipeline whose index name is

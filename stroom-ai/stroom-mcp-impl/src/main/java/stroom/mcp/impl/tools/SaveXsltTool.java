@@ -365,13 +365,41 @@ class SaveXsltTool extends AbstractBuiltInTool {
                                   + (drafted.isEmpty()
                     ? ""
                     : " (drafted in this session: " + ToolText.list(List.copyOf(drafted.keySet())) + ")")
-                                  + ": draft_index_mapping it first, or give index_name one of those.");
+                                  + formerNames(build, indexName.strip(), plans));
         }
         // The latest drafted: the session's drafts are kept in the order last drafted or amended.
         final List<FieldPlan> all = List.copyOf(drafted.values());
         return all.isEmpty()
                 ? null
                 : all.getLast();
+    }
+
+    // The names the index had before rename_index, where the build keeps a plan under one (seen in a SAP onboarding
+    // test, 2026-12-11: a plan left under the old name read as "No plan for index" for the new one). Else the index
+    // the build planned last, where another. Ends with what to do.
+    private String formerNames(final String build, final String indexName, final IndexPlans plans) {
+        final String toDo = ": draft_index_mapping it first, or give index_name one of those.";
+        if (build == null || plans == null) {
+            return toDo;
+        }
+        final List<String> former = new ArrayList<>();
+        try {
+            if (indexesProvider != null) {
+                indexesProvider.get().formerIndexNames(build, indexName).stream()
+                        .filter(name -> plans.latest(build, name).isPresent())
+                        .forEach(former::add);
+            }
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("Former names of {} not read: {}", indexName, e.getMessage()), e);
+        }
+        if (!former.isEmpty()) {
+            return ". The index was renamed from '" + String.join("', '", former) + "', whose plan the build "
+                   + "keeps: draft_index_mapping with index_name '" + indexName + "' carries it over.";
+        }
+        return plans.latestIndexName(build)
+                .filter(last -> !last.equals(indexName))
+                .map(last -> ". The build's latest plan is for '" + last + "'" + toDo)
+                .orElse(toDo);
     }
 
     // The index names the build's index docs were created with: an Elastic Index doc's index name, a Lucene index

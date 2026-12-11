@@ -328,6 +328,14 @@ class IndexPlans {
         return confirmedBefore;
     }
 
+    /// Keeps a plan as this user's latest for its index name in the session's memory, as a draft is kept, for the
+    /// tools that take a plan (a plan carried to a new index name by rename_index, which drafts nothing).
+    ///
+    /// @param plan The plan.
+    void keepInSession(final FieldPlan plan) {
+        memory.keepPlan(plan);
+    }
+
     /// Where the pipeline's saved indexing XSLT was made from an earlier plan than the build's latest for its index
     /// (amended since by draft_index_mapping changes=, or drafted again).
     ///

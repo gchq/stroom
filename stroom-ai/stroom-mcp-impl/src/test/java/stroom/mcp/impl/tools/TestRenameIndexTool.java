@@ -22,6 +22,7 @@ import stroom.ai.impl.UserActions;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.documents.KeptMapping;
+import stroom.ai.impl.tools.indexing.FieldPlan;
 import stroom.ai.impl.tools.sample.ToolJson;
 import stroom.docref.DocRef;
 import stroom.pipeline.shared.PipelineDoc;
@@ -107,6 +108,27 @@ class TestRenameIndexTool {
         assertThat(userActions.check(List.of(another("PUT _index_template/acme-v1\n{}"),
                 another("DELETE other-v1")), NOW)).isEmpty();
         assertThat(userActions.check(List.of(another("PUT _index_template/acme-v3\n{}")), NOW)).hasSize(1);
+    }
+
+    // Seen in a SAP onboarding test (2026-12-11): plans are kept by index name, and after the rename save_xslt found
+    // no plan for the new name.
+    @Test
+    void theBuildsPlanGoesToTheNewName() {
+        setUp("acme-v1", "acme-v1", "");
+        final Map<String, Object> plan = new LinkedHashMap<>();
+        plan.put("backend", "elasticsearch");
+        plan.put("index_name", "acme-v1");
+        plan.put("time_field", "@timestamp");
+        plan.put("fields", List.of(Map.of("name", "@timestamp", "type", "date", "source", "EventTime/TimeCreated")));
+        world.memory.keepPlan(FieldPlan.fromJson(plan));
+
+        final Map<String, Object> result = rename("acme-v2", world.forms(question -> Map.of("value", true)));
+
+        assertThat(world.plans.drafted()).containsKey("acme-v2");
+        assertThat(world.plans.drafted().get("acme-v2").fields())
+                .isEqualTo(world.plans.drafted().get("acme-v1").fields());
+        assertThat(String.valueOf(result.get("plan"))).contains("The plan for 'acme-v1'",
+                "is now the plan for 'acme-v2'");
     }
 
     @Test

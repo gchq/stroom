@@ -36,6 +36,7 @@ import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 
 /// save_xslt, the tool.
@@ -259,6 +260,30 @@ class TestSaveXsltTool {
         final Map<String, Object> latest = world.call(world.saveXsltTool(drafted), Map.of("build", BUILD, "name",
                 "X5"));
         assertThat(world.xslt(String.valueOf(latest.get("uuid"))).getData()).isEqualTo(last.xslt());
+    }
+
+    // Seen in a SAP onboarding test (2026-12-11): after rename_index the build's plan was left under the index's
+    // old name, and "No plan for index" for the new one said nothing of it.
+    @Test
+    void noPlanForARenamedIndexNamesItsFormerName() {
+        final FieldPlan old = FieldPlan.fromJson(lucenePlan()).withIndexName("acme-v1");
+        final SaveXsltTool tool = world.saveXsltTool(Map.of());
+        final IndexPlans plans = Mockito.mock(IndexPlans.class);
+        Mockito.when(plans.latest(eq(BUILD), anyString())).thenReturn(Optional.empty());
+        Mockito.when(plans.latest(BUILD, "acme-v1")).thenReturn(Optional.of(old));
+        Mockito.when(plans.latestIndexName(BUILD)).thenReturn(Optional.of("acme-v1"));
+        tool.setPlans(() -> plans);
+        final BuildIndexes indexes = Mockito.mock(BuildIndexes.class);
+        Mockito.when(indexes.formerIndexNames(BUILD, "acme-v2")).thenReturn(List.of("acme-v1"));
+        tool.setIndexes(() -> indexes);
+
+        assertThat(String.valueOf(world.call(tool, Map.of("build", BUILD, "name", "X1", "index_name", "acme-v2"))
+                .get("error"))).contains("No plan for index 'acme-v2'", "renamed from 'acme-v1'");
+
+        // Not known as a former name: the build's latest plan is named.
+        Mockito.when(indexes.formerIndexNames(BUILD, "acme-v2")).thenReturn(List.of());
+        assertThat(String.valueOf(world.call(tool, Map.of("build", BUILD, "name", "X2", "index_name", "acme-v2"))
+                .get("error"))).contains("The build's latest plan is for 'acme-v1'");
     }
 
     @Test
