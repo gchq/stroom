@@ -886,6 +886,27 @@ class TestCreatePipelineTool {
     }
 
     @Test
+    void acceptingAParserMismatchStillNeedsTheSamplesReader() {
+        // Decided by the user 2026-12-12: accept_parser_mismatch overrides only the parser's fit; without the reader
+        // a NUL-separated sample's text all lands in its first column.
+        pipelines.template(TEMPLATE, "Event Data (Combined)", PipelineLayers.layer(TEMPLATE).chain("Source",
+                        "Source", "combinedParser", "CombinedParser", "translationFilter", "XSLTFilter",
+                        "streamAppender", "StreamAppender")
+                .property("streamAppender", "streamType", "Events"));
+        nulSeparatedSample();
+        pipelines.textConverter("tc", "ERP-Splitter");
+
+        final ToolResult refused = call("{\"build\": \"acme-v1\", \"name\": \"P\", \"template_uuid\": \""
+                                        + TEMPLATE + "\", \"accept_parser_mismatch\": true}",
+                BuildToolCalls.answering(Map.of()));
+
+        assertThat(refused.isError()).isTrue();
+        assertThat(refused.text()).startsWith("The build's sample separates its fields with a control character")
+                .contains("readers=[{\"type\": \"FindReplaceFilter\"");
+        assertThat(pipelines.world.created).isEmpty();
+    }
+
+    @Test
     void aSplitFilterIsAddedWhereTheTemplateHasNoneAndAnUnknownElementSaysHow() {
         pipelines.template(TEMPLATE, "Event Data (JSON)", PipelineLayers.layer(TEMPLATE).chain("Source", "Source",
                         "jsonParser", "JSONParser", "translationFilter", "XSLTFilter", "streamAppender",

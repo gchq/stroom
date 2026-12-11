@@ -448,11 +448,9 @@ class CreatePipelineTool extends AbstractBuiltInTool {
         if (!writes.readsEvents(typed.properties(), eventVersions.eventsNamespaces())) {
             final List<Map<String, Object>> sampleReaders = writes.neededReaders(build, planned,
                     merged.properties(), typed.properties());
-            if (!request.acceptParserMismatch()) {
-                // Not for a pipeline said not to read the sample (an indexing pipeline reads Events).
-                PipelineStructure.refuseMissingReaders(sampleReaders, merged.properties(), typed.properties(),
-                        planned);
-            }
+            // Whatever the parser: accept_parser_mismatch overrides only the parser's fit, never the readers the
+            // sample's separators need (decided by the user 2026-12-12).
+            PipelineStructure.refuseMissingReaders(sampleReaders, merged.properties(), typed.properties(), planned);
             warnings.addAll(PipelineStructure.separatorWarnings(sampleReaders, merged.properties(),
                     typed.properties(), planned));
         }

@@ -7811,7 +7811,8 @@ Making it, in order (`fromTemplate`):
    with `replace_parser='XMLFragmentParser'`, as the general advice was passed over in testing. A DSParser is never
    refused where an XSLT the call sets keeps a mapping whose input is `data_splitter` (2026-12-04: a group of a feed
    of line envelopes, its JSON lines kept whole by the Data Splitter, was refused for the sample's JSON lines).
-   Overridden by `accept_parser_mismatch=true` when the user insists.
+   Overridden by `accept_parser_mismatch=true` when the user insists (the parser's fit only: the separator reader
+   check below still runs, 2026-12-12).
 4. **Open slots filled from the build** (`PipelineWrites.openSlots`, `fillOpenSlots`): the parser's text converter
    (DSParser, XMLFragmentParser, CombinedParser) and the first XSLT step's `xslt`, where the template leaves them
    unset. Each is filled with the build's only document of that type (XSLTs with a kept mapping); several candidates
@@ -7886,7 +7887,7 @@ version's catalogue of event types starts from the promoted one (`source_notes` 
   `keep_references` (only with `version_of`). A build sample whose fields a control character separates (its
   profile's `readers`, through `BuildPlan.sampleFormat`) is refused without a FindReplaceFilter before the parser
   writing each reader's sentinel (another replacement, noise made a space, is not the reader), naming the readers to
-  pass, unless the pipeline reads Events (or `accept_parser_mismatch`, which skips this check too). Where the sample
+  pass, unless the pipeline reads Events (`accept_parser_mismatch` doesn't skip it, 2026-12-12). Where the sample
   gives no readers (a build on an existing feed, its format the survey's), a pipeline whose parser reads text (a
   DSParser or CombinedParser) needs one for each sentinel recorded for its input (`PipelineWrites.neededReaders`,
   `BuildRecords.separatorSentinelsByFeed`; 2026-12-11, a SAP onboarding test): in a build of one feed, that feed's;
