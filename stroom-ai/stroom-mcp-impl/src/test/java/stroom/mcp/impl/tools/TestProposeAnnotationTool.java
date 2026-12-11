@@ -326,6 +326,53 @@ class TestProposeAnnotationTool {
     }
 
     @Test
+    void inTheChatTheFormFollowsItsSummaryOnlyWithNothingSaidBetween() {
+        // Decided by the user 2026-12-11, as for the catalogue's sets: no time window in Stroom AI's chat.
+        world.annotation(3L, "Case", AnnotationWorld.OPEN);
+        final String arguments = "{\"annotation\": 3, \"comment\": \"One thing.\"}";
+        final ChatTalk talk = new ChatTalk();
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of(ProposeAnnotationTool.CHANGES,
+                ProposeAnnotationTool.APPROVE));
+        final Map<String, Object> shown = json(overMcp(arguments, world.chat(user, talk)));
+        assertThat((String) shown.get("hint")).startsWith("Call propose_annotation (the same arguments, "
+                                                          + "confirm=true) now, in this same turn, before replying "
+                                                          + "to the user");
+        talk.agentReplies();
+        talk.userAsks();
+
+        final Map<String, Object> again = json(overMcp(confirmed(arguments), world.chat(user, talk)));
+        assertThat(again).containsEntry("status", ProposeAnnotationTool.NEEDS_SHOWING);
+        assertThat((String) again.get("hint")).contains("Shown again: the chat moved on since it was shown");
+        assertThat(user.shown()).isEmpty();
+
+        talk.anotherCall();
+        now.addAndGet(5 * 60_000L);
+        json(overMcp(confirmed(arguments), world.chat(user, talk)));
+        assertThat(user.shown()).hasSize(1);
+    }
+
+    @Test
+    void inTheChatAQuestionTypedInTheFormIsAnsweredBeforeTheProposalIsPutAgain() {
+        world.annotation(3L, "Case", AnnotationWorld.OPEN);
+        final String arguments = "{\"annotation\": 3, \"comment\": \"Draft summary.\"}";
+        final ChatTalk talk = new ChatTalk();
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of(ProposeAnnotationTool.CHANGES,
+                "why this case?"));
+        json(overMcp(arguments, world.chat(user, talk)));
+        assertThat(json(overMcp(confirmed(arguments), world.chat(user, talk)))).containsEntry("status",
+                ProposeAnnotationTool.CHANGES_ASKED);
+        final String answered = "{\"annotation\": 3, \"comment\": \"Draft summary.\", \"confirm\": true, "
+                                + "\"answered\": true}";
+
+        assertThat(overMcp(answered, world.chat(user, talk)).text()).contains("why this case?",
+                "nothing has been said to them since", "Answer their question in the chat first");
+
+        talk.agentReplies();
+        assertThat(json(overMcp(answered, world.chat(user, talk)))).containsEntry("status",
+                ProposeAnnotationTool.NEEDS_SHOWING);
+    }
+
+    @Test
     void aSlowCallStillReachesTheFormOverMcp() {
         // As catalogue_event_types was seen doing in external testing (2026-12-07): the proposal is built (the
         // annotation read, its linked events and the table's rows) before the summary's freshness is checked, so
@@ -368,7 +415,8 @@ class TestProposeAnnotationTool {
         world.annotation(3L, "Case", AnnotationWorld.OPEN);
         final Map<String, Object> shown = json(call("{\"annotation\": 3, \"comment\": \"x\"}",
                 world.chat(BuildToolCalls.user(Map.of()))));
-        assertThat((String) shown.get("hint")).startsWith("The chat shows the user this summary itself");
+        assertThat((String) shown.get("hint")).startsWith("Call propose_annotation").contains("The chat shows the user "
+                                                                                     + "this summary itself");
 
         final ToolCallContext away = ToolCallContext.builder(ToolSession.chat(1)).build();
         assertThat(refusal("{\"annotation\": 3, \"comment\": \"x\", \"confirm\": true}", away))

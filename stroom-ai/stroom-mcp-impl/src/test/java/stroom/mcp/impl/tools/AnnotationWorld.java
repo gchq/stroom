@@ -16,6 +16,7 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.impl.tools.ChatPlace;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolCaller;
 import stroom.ai.impl.tools.ToolSession;
@@ -145,6 +146,18 @@ final class AnnotationWorld {
         return ToolCallContext.builder(ToolSession.chat(1))
                 .userQuestions(user)
                 .workspace(new SessionWorkspace(chats, 1))
+                .build();
+    }
+
+    /// @param user Who answers the forms.
+    /// @param talk The chat's conversation, as the call reads it.
+    /// @return The context of a call in a Stroom AI chat whose forms the user answers, with the workspace, that
+    /// knows where the chat stands.
+    ToolCallContext chat(final UserQuestions user, final ChatPlace talk) {
+        return ToolCallContext.builder(ToolSession.chat(1))
+                .userQuestions(user)
+                .workspace(new SessionWorkspace(chats, 1))
+                .chatPlace(talk)
                 .build();
     }
 

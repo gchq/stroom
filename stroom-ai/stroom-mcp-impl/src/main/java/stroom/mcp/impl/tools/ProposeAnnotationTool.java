@@ -90,6 +90,8 @@ class ProposeAnnotationTool extends AbstractBuiltInTool {
     static final String ADD_TAGS_ARG = "addTags";
     static final String REMOVE_TAGS_ARG = "removeTags";
     static final String CONFIRM_ARG = "confirm";
+    // The confirming call, as a table's hint says it.
+    private static final String CONFIRM_SAID = NAME + " (the same arguments, " + CONFIRM_ARG + "=true)";
     static final String ANSWERED_ARG = "answered";
     /// The form's field the user approves in, or types their changes in.
     static final String CHANGES = "changes";
@@ -244,11 +246,18 @@ class ProposeAnnotationTool extends AbstractBuiltInTool {
                                       + "(the summary is shown again); if it was a question, answer it in the chat, "
                                       + "then call again with " + ANSWERED_ARG + "=true.");
             }
+            if (proposals.notAnswered(context, digest)) {
+                // Nothing written to the user since they typed in the form (decided by the user 2026-12-11, as for
+                // the catalogue's sets; seen in chat 220).
+                throw new ToolRefusal("The user typed in this proposal's form: \"" + changes.get() + "\", and "
+                                      + "nothing has been said to them since. Answer their question in the chat "
+                                      + "first, then call " + NAME + " again with " + ANSWERED_ARG + "=true.");
+            }
             proposals.forget(context.session(), digest);
         }
         if (!isTrue(argsMap(call).get(CONFIRM_ARG))) {
             final Map<String, Object> result = showing(context, shown, "");
-            proposals.shown(context.session(), digest);
+            proposals.shown(context, digest);
             return result;
         }
         if (!context.userQuestions().canAsk()) {
@@ -256,15 +265,13 @@ class ProposeAnnotationTool extends AbstractBuiltInTool {
             // client that can't show forms, or a chat the user is away from, changes nothing.
             throw new ToolRefusal(FormsRequired.cannotAsk(context.session(), NAME, proposal.what()));
         }
-        if (!proposals.freshlyShown(context.session(), digest, call.id(), startedMs)) {
-            // Shown long ago, or not this one: shown again right before its form, marked as shown as late as can be.
-            final boolean shownByChat = context.session() != null && context.session().isChat();
-            final String confirm = NAME + " (the same arguments, " + CONFIRM_ARG + "=true)";
-            final String why = proposals.shownAgo(context.session(), digest, startedMs)
-                    .map(elapsed -> ShownAgain.why(elapsed, AnnotationProposals.SHOWN_FRESH_MS, confirm, shownByChat))
+        if (!proposals.freshlyShown(context, digest, call.id(), startedMs)) {
+            // Not right above its form (in the chat, something said since; over /mcp, shown long ago), or not this
+            // one: shown again right before its form, marked as shown as late as can be.
+            final String why = proposals.whyShownAgain(context, digest, call.id(), startedMs, CONFIRM_SAID)
                     .orElse("The summary is shown again, as the one the form would ask about isn't in view. ");
             final Map<String, Object> result = showing(context, shown, why);
-            proposals.shown(context.session(), digest);
+            proposals.shown(context, digest);
             return result;
         }
         proposals.asked(context.session(), digest, call.id());
@@ -294,7 +301,7 @@ class ProposeAnnotationTool extends AbstractBuiltInTool {
         final Consent.Change typed = consent.changes(context).get(CHANGES);
         if (typed != null && NullSafe.isNonBlankString(typed.theirs())
             && !APPROVE.equalsIgnoreCase(typed.theirs().strip())) {
-            proposals.changesAsked(context.session(), digest, typed.theirs().strip());
+            proposals.changesAsked(context, digest, typed.theirs().strip());
             final Map<String, Object> result = new LinkedHashMap<>();
             result.put("status", CHANGES_ASKED);
             result.put(CHANGES, typed.theirs().strip());
@@ -314,10 +321,12 @@ class ProposeAnnotationTool extends AbstractBuiltInTool {
         final Map<String, Object> result = new LinkedHashMap<>();
         result.put("status", NEEDS_SHOWING);
         result.put("table", shown);
-        result.put("hint", why + (context.session() != null && context.session().isChat()
-                ? "The chat shows the user this summary itself, as it is: don't repeat or restyle it. Now " + form
-                : "Show the user this summary in your reply, as it is, whole, then, in the same turn and without "
-                  + "waiting for a reply (the form is what asks the user), " + form));
+        // The call first in the chat (decided by the user 2026-12-11, as for the catalogue's sets).
+        result.put("hint", context.session() != null && context.session().isChat()
+                ? ShownAgain.callNow(CONFIRM_SAID) + why + "The chat shows the user this summary itself, as it is: "
+                  + "don't repeat or restyle it. The form asks them to approve it, discard it or type changes."
+                : why + "Show the user this summary in your reply, as it is, whole, then, in the same turn and without "
+                  + "waiting for a reply (the form is what asks the user), " + form);
         return result;
     }
 
