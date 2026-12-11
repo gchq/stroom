@@ -18,6 +18,7 @@ package stroom.app.guice;
 
 import stroom.app.HttpClientProviderCacheImpl;
 import stroom.app.errors.NodeCallExceptionMapper;
+import stroom.cluster.api.ClusterConfig;
 import stroom.dropwizard.common.PermissionExceptionMapper;
 import stroom.dropwizard.common.TokenExceptionMapper;
 import stroom.security.api.SecurityContext;
@@ -28,6 +29,7 @@ import stroom.util.guice.GuiceUtil;
 import stroom.util.jersey.HttpClientProviderCache;
 import stroom.util.jersey.JerseyClientFactory;
 import stroom.util.jersey.JerseyClientName;
+import stroom.util.jersey.JerseyTimeouts;
 import stroom.util.jersey.WebTargetFactory;
 import stroom.util.jersey.WebTargetProxy;
 import stroom.util.logging.LambdaLogger;
@@ -66,17 +68,25 @@ public class JerseyModule extends AbstractModule {
      * user's access token.
      * Only use this when you want {@link WebTarget} with the Authorization header already added to it,
      * else just get a Client and create a {@link WebTarget} from that.
+     * Every target it creates waits no longer than {@link ClusterConfig#getClusterCallReadTimeout()}
+     * for a reply, unless the request sets its own read timeout.
      */
     @SuppressWarnings("unused") // Guice injected
     @Provides
     @Singleton
     WebTargetFactory provideJerseyRequestBuilder(final JerseyClientFactoryImpl jerseyClientFactory,
                                                  final SecurityContext securityContext,
-                                                 final Provider<UserIdentityFactory> userIdentityFactoryProvider) {
+                                                 final Provider<UserIdentityFactory> userIdentityFactoryProvider,
+                                                 final Provider<ClusterConfig> clusterConfigProvider) {
         return url -> {
             final JerseyClientName clientName = JerseyClientName.STROOM;
             final Client client = jerseyClientFactory.getNamedClient(clientName);
             final WebTarget delegateWebTarget = client.target(url);
+            // Read on each call so a change applies to the next call. A request can still set
+            // its own, e.g. a short one for ping or a long one for a Plan B merge.
+            JerseyTimeouts.setReadTimeout(
+                    delegateWebTarget,
+                    clusterConfigProvider.get().getClusterCallReadTimeout());
             LOGGER.debug("Building WebTarget for client: '{}', url: '{}'", clientName, url);
 
             return (WebTarget) new WebTargetProxy(delegateWebTarget) {

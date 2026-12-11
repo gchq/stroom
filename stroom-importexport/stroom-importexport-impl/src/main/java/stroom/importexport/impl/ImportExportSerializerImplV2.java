@@ -42,6 +42,7 @@ import stroom.importexport.shared.ImportState.State;
 import stroom.processor.api.ProcessorFilterService;
 import stroom.processor.shared.ProcessorFilter;
 import stroom.security.api.SecurityContext;
+import stroom.security.shared.AppPermission;
 import stroom.security.shared.DocumentPermission;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
@@ -1225,8 +1226,6 @@ public class ImportExportSerializerImplV2 implements ImportExportSerializer {
                                @Nullable final Set<String> includedTypes,
                                final boolean omitAuditFields,
                                final ImportExportVersion version) {
-        LOGGER.debug("---- Exporting {} with refs {}, includedTypes {}", rootNodePath, docRefs, includedTypes);
-
         if (version != ImportExportVersion.V2) {
             return this.importExportSerializerV1.write(
                     rootNodePath,
@@ -1236,33 +1235,85 @@ public class ImportExportSerializerImplV2 implements ImportExportSerializer {
                     includedTypes,
                     omitAuditFields);
         } else {
-            try {
-                final ExplorerNode rootNode;
-                if (rootNodePath == null || rootNodePath.isEmpty()) {
-                    rootNode = ExplorerConstants.SYSTEM_NODE;
-                } else {
-                    rootNode = rootNodePath.getLast();
-                }
+            return writeV2(rootNodePath, dir, docRefs, typesToIgnore, includedTypes, omitAuditFields, true);
+        }
+    }
 
-                final Set<DocRef> surrogateDocRefs = findSurrogateDocRefs(docRefs);
-                final Deque<ExplorerNode> pathToCurrentNode = new ArrayDeque<>();
-                final ExportInfo exportInfo =
-                        new ExportInfo(dir, docRefs, surrogateDocRefs, typesToIgnore, includedTypes, omitAuditFields);
+    /// Writes data out in the latest export format, without logging an
+    /// ExportDocument audit event for each item exported.
+    ///
+    /// @param rootNodePath    Path to root node of the export. If null then
+    ///                        starts at the System node.
+    ///                        Otherwise, removes these path elements from the start of
+    ///                        the exported path. Normally this should be the path to the
+    ///                        GitRepo node, including that node.
+    /// @param dir             Where to serialize the DocRef items to on disk.
+    /// @param docRefs         Set of the DocRefs to serialize.
+    /// @param typesToIgnore   Set of the Doc types that shouldn't be exported, nor
+    ///                        their children. Must not be null.
+    /// @param omitAuditFields Do not export audit fields.
+    /// @return The summary of the export.
+    @Override
+    public ExportSummary writeWithoutDocumentEvents(@Nullable final List<ExplorerNode> rootNodePath,
+                                                    final Path dir,
+                                                    @Nullable final Set<DocRef> docRefs,
+                                                    final Set<String> typesToIgnore,
+                                                    final boolean omitAuditFields) {
+        return writeV2(rootNodePath, dir, docRefs, typesToIgnore, null, omitAuditFields, false);
+    }
 
-                LOGGER.debug("Searching for nodes to export below {}/{}", pathToCurrentNode, rootNode);
-                searchForNodesToExport(exportInfo, pathToCurrentNode, rootNode);
-
-                // Deal with any docRefs that were not exported by the tree.
-                // Note that this may include Folders where the UUID didn't match
-                // the previous import's random UUID generation.
-                final Set<DocRef> unexportedDocRefs = exportInfo.getUnexportedDocRefs();
-                LOGGER.debug("Unexported docRefs: {}", unexportedDocRefs);
-
-                return exportInfo.toExportSummary();
-
-            } catch (final IOException e) {
-                throw new RuntimeException("Error exporting: " + e.getMessage(), e);
+    /// Writes data out in version 2 structure.
+    ///
+    /// @param rootNodePath      Path to root node of the export, or null to
+    ///                          start at the System node.
+    /// @param dir               Where to serialize the DocRef items to on disk.
+    /// @param docRefs           Set of the DocRefs to serialize, or null for everything.
+    /// @param typesToIgnore     Set of the Doc types that shouldn't be exported, nor
+    ///                          their children.
+    /// @param includedTypes     Set of the Doc types to export, or null for all types.
+    /// @param omitAuditFields   Do not export audit fields.
+    /// @param logDocumentEvents Log an ExportDocument audit event for each item exported.
+    /// @return The summary of the export.
+    private ExportSummary writeV2(@Nullable final List<ExplorerNode> rootNodePath,
+                                  final Path dir,
+                                  @Nullable final Set<DocRef> docRefs,
+                                  final Set<String> typesToIgnore,
+                                  @Nullable final Set<String> includedTypes,
+                                  final boolean omitAuditFields,
+                                  final boolean logDocumentEvents) {
+        LOGGER.debug("---- Exporting {} with refs {}, includedTypes {}", rootNodePath, docRefs, includedTypes);
+        try {
+            final ExplorerNode rootNode;
+            if (rootNodePath == null || rootNodePath.isEmpty()) {
+                rootNode = ExplorerConstants.SYSTEM_NODE;
+            } else {
+                rootNode = rootNodePath.getLast();
             }
+
+            final Set<DocRef> surrogateDocRefs = findSurrogateDocRefs(docRefs);
+            final Deque<ExplorerNode> pathToCurrentNode = new ArrayDeque<>();
+            final ExportInfo exportInfo =
+                    new ExportInfo(dir,
+                            docRefs,
+                            surrogateDocRefs,
+                            typesToIgnore,
+                            includedTypes,
+                            omitAuditFields,
+                            logDocumentEvents);
+
+            LOGGER.debug("Searching for nodes to export below {}/{}", pathToCurrentNode, rootNode);
+            searchForNodesToExport(exportInfo, pathToCurrentNode, rootNode);
+
+            // Deal with any docRefs that were not exported by the tree.
+            // Note that this may include Folders where the UUID didn't match
+            // the previous import's random UUID generation.
+            final Set<DocRef> unexportedDocRefs = exportInfo.getUnexportedDocRefs();
+            LOGGER.debug("Unexported docRefs: {}", unexportedDocRefs);
+
+            return exportInfo.toExportSummary();
+
+        } catch (final IOException e) {
+            throw new RuntimeException("Error exporting: " + e.getMessage(), e);
         }
     }
 
@@ -1426,6 +1477,8 @@ public class ImportExportSerializerImplV2 implements ImportExportSerializer {
             if (!pathToIter.isEmpty()) {
                 final ExplorerNode currentNode = pathToIter.getLast();
                 final Path nodeParentPathOnDisk = getNodeParentPathOnDisk(exportInfo, pathToIter);
+                // Folders above the chosen items are written but not audited as exported
+                final boolean chosen = isChosen(exportInfo, pathToIter);
 
                 if (ExplorerConstants.isFolder(currentNode)) {
 
@@ -1444,19 +1497,18 @@ public class ImportExportSerializerImplV2 implements ImportExportSerializer {
 
                             try {
                                 // Create the associated .node file for the folder
-                                writeNodeFile(
+                                // and any other files associated with the Doc e.g. GitRepo stuff
+                                final boolean written = writeItemFiles(
+                                        exportInfo,
                                         pathToIter,
                                         currentNode.getDocRef(),
                                         currentNode.getTags(),
-                                        nodeParentPathOnDisk);
-
-                                // Create any other files associated with the Doc e.g. GitRepo stuff
-                                writeHandlerFiles(
-                                        exportInfo,
-                                        currentNode.getDocRef(),
-                                        nodeParentPathOnDisk);
-                                exportInfo.successfullyExported(currentNode);
-                            } catch (final IOException e) {
+                                        nodeParentPathOnDisk,
+                                        chosen);
+                                if (written) {
+                                    exportInfo.successfullyExported(currentNode);
+                                }
+                            } catch (final IOException | RuntimeException e) {
                                 exportInfo.failedToExport(currentNode, e);
                             }
                         }
@@ -1469,16 +1521,15 @@ public class ImportExportSerializerImplV2 implements ImportExportSerializer {
                     try {
                         // Don't write surrogates out - their job is to provide
                         // a location for the associated nodes
+                        boolean written = true;
                         if (!exportInfo.isSurrogate(currentNode.getDocRef())) {
-                            writeNodeFile(
+                            written = writeItemFiles(
+                                    exportInfo,
                                     pathToIter,
                                     currentNode.getDocRef(),
                                     currentNode.getTags(),
-                                    nodeParentPathOnDisk);
-                            writeHandlerFiles(
-                                    exportInfo,
-                                    currentNode.getDocRef(),
-                                    nodeParentPathOnDisk);
+                                    nodeParentPathOnDisk,
+                                    chosen);
                         }
 
                         // Write any non-explorer nodes in the same place as
@@ -1487,15 +1538,33 @@ public class ImportExportSerializerImplV2 implements ImportExportSerializer {
                                 exportInfo,
                                 pathToIter,
                                 currentNode,
-                                nodeParentPathOnDisk);
+                                nodeParentPathOnDisk,
+                                chosen);
 
-                        exportInfo.successfullyExported(currentNode);
-                    } catch (final IOException e) {
+                        // A Doc the user can't see is skipped without an event,
+                        // and mustn't be reported as exported
+                        if (written) {
+                            exportInfo.successfullyExported(currentNode);
+                        }
+                    } catch (final IOException | RuntimeException e) {
                         exportInfo.failedToExport(currentNode, e);
                     }
                 }
             }
         }
+    }
+
+    /// Whether the node at the end of the path was chosen for export, either
+    /// itself or through a folder above it. Folders above the chosen items are
+    /// written to give them a place, but aren't audited as exported, as in version 1.
+    ///
+    /// @param exportInfo Information about this export.
+    /// @param pathToNode Path from the root to the node.
+    /// @return true if the node was chosen for export.
+    private static boolean isChosen(final ExportInfo exportInfo,
+                                    final List<ExplorerNode> pathToNode) {
+        return pathToNode.stream()
+                .anyMatch(node -> exportInfo.shouldExportDocRef(node.getDocRef()));
     }
 
     /**
@@ -1588,97 +1657,206 @@ public class ImportExportSerializerImplV2 implements ImportExportSerializer {
         }
     }
 
-    /**
-     * Writes all the files associated with the Handler for the Doc.
-     *
-     * @param exportInfo    Static info associated with the export
-     * @param currentDocRef Current DocRef to export
-     * @param parentDirPath Where to export the currentNode
-     * @throws IOException if something goes wrong.
-     */
-    private void writeHandlerFiles(final ExportInfo exportInfo,
-                                   final DocRef currentDocRef,
-                                   final Path parentDirPath)
+    /// Writes the .node file for the Doc and all the files associated with
+    /// the Handler for the Doc. Logs an ExportDocument audit event for the Doc,
+    /// unless this export doesn't log them, and adds any errors from the
+    /// Handler to the messages returned to the user.
+    ///
+    /// @param exportInfo        Static info associated with the export.
+    /// @param pathToCurrentNode Where the Doc is within the ExplorerNode
+    ///                          structure, including the Doc at the end.
+    /// @param currentDocRef     Current DocRef to export.
+    /// @param tags              The tags of the Doc's node, or null if none.
+    /// @param parentDirPath     Where to export the Doc.
+    /// @param chosen            Whether the Doc was chosen for export, so gets an
+    ///                          audit event, rather than being a folder above one.
+    /// @return false if the user can't VIEW the Doc, so nothing was written.
+    /// @throws IOException if something goes wrong.
+    private boolean writeItemFiles(final ExportInfo exportInfo,
+                                final SequencedCollection<ExplorerNode> pathToCurrentNode,
+                                final DocRef currentDocRef,
+                                @Nullable final Set<String> tags,
+                                final Path parentDirPath,
+                                final boolean chosen)
             throws IOException {
 
         // TODO May get security exceptions which should be ignored?
         if (securityContext.hasDocumentPermission(currentDocRef, DocumentPermission.VIEW)) {
             final ImportExportActionHandler handler = importExportActionHandlers.getHandler(currentDocRef.getType());
-            if (handler != null) {
-
-                final List<Message> messages = new ArrayList<>();
-                final ImportExportDocument importExportDocument =
-                        handler.exportDocument(currentDocRef, exportInfo.isOmitAuditFields(), messages);
-
-                final String filePrefix = ImportExportFileNameUtil.createFilePrefix(currentDocRef);
-                for (final ImportExportAsset asset : importExportDocument.getExtAssets()) {
-                    final String fileName = filePrefix + "." + asset.getKey();
-                    LOGGER.info("Writing file '{}'", fileName);
-                    try (final OutputStream handlerStream =
-                            new EndsWithNewlineOutputStream(
-                                    new BufferedOutputStream(
-                                            Files.newOutputStream(parentDirPath.resolve(fileName))))) {
-                        try (final InputStream assetStream = asset.getInputStream()) {
-                            if (assetStream != null) {
-                                assetStream.transferTo(handlerStream);
-                            }
-                        }
-                        LOGGER.debug("Wrote file '{}/{}'", parentDirPath, fileName);
+            try {
+                writeNodeFile(pathToCurrentNode, currentDocRef, tags, parentDirPath);
+                // A Doc without a Handler has nothing more to export, and no event, as in version 1
+                if (handler != null) {
+                    final List<Message> errors = writeHandlerAssets(exportInfo, handler, currentDocRef, parentDirPath);
+                    errors.forEach(exportInfo::addMessage);
+                    if (chosen) {
+                        logExportEvent(exportInfo, handler, currentDocRef, toExportException(errors));
                     }
                 }
-
-                // Putting path assets under a <filename>-path-assets/ directory
-                final Path pathAssetRoot = parentDirPath.resolve(filePrefix + PATH_ASSETS_DIRECTORY_SUFFIX);
-                for (final ImportExportAsset asset : importExportDocument.getPathAssets()) {
-                    try {
-                        // The asset key is the relative path plus the filename
-                        // Need to make sure the key doesn't start with / as otherwise it will be put in root
-                        String assetKey = asset.getKey();
-                        if (assetKey.startsWith(File.separator)) {
-                            assetKey = assetKey.substring(1);
-                        }
-                        final Path pathToAsset = pathAssetRoot.resolve(assetKey);
-                        LOGGER.info("Path to asset: sep {}, key {}, assetKey {}, pathToAsset {}",
-                                File.pathSeparator, asset.getKey(), assetKey, pathToAsset);
-
-                        // Create the directories to provide a parent directory for the new file
-                        Files.createDirectories(pathToAsset.getParent());
-                        try (final InputStream assetStream = asset.getInputStream()) {
-                            if (assetStream != null) {
-                                LOGGER.info("Writing to asset path '{}' within parent '{}' and root '{}'",
-                                        pathToAsset, pathToAsset.getParent(), pathAssetRoot);
-                                try (final OutputStream handlerStream =
-                                        new BufferedOutputStream(Files.newOutputStream(pathToAsset))) {
-                                    assetStream.transferTo(handlerStream);
-                                }
-                            } else {
-                                // assetStream == null => no content, just a directory
-                                Files.createDirectories(pathToAsset);
-                                // Git ignores directories so create a .gitkeep file
-                                try {
-                                    Files.createFile(pathToAsset.resolve(GIT_KEEP_FILENAME));
-                                } catch (final FileAlreadyExistsException e) {
-                                    // Ignore this exception
-                                }
-                            }
-                        }
-                    } catch (final PermissionException e) {
-                        LOGGER.error("Permission exception exporting asset '{}': {}",
-                                asset.getKey(), e.getMessage(), e);
-                        throw e;
-                    } catch (final IOException e) {
-                        LOGGER.error("Error exporting asset '{}': {}",
-                                asset.getKey(), e.getMessage(), e);
-                        throw e;
-                    } catch (final NullPointerException e) {
-                        LOGGER.error("NullPointerException exporting asset '{}': {}",
-                                asset.getKey(), e.getMessage(), e);
-                        throw e;
-                    }
-
+            } catch (final IOException | RuntimeException e) {
+                if (handler != null && chosen) {
+                    logExportEvent(exportInfo, handler, currentDocRef, e);
                 }
+                throw e;
+            }
+            return true;
+        }
+        LOGGER.debug("Not exporting '{}' as the user can't VIEW it", currentDocRef);
+        if (chosen && exportInfo.isReportHiddenItems()) {
+            // Named by type and UUID only, as the user can't see its name
+            exportInfo.addMessage(new Message(Severity.ERROR,
+                    "You can't view the " + currentDocRef.getType() + " '" + currentDocRef.getUuid()
+                    + "', so it can't be exported"));
+        }
+        return false;
+    }
+
+    /// Exports the Doc through its Handler and writes the resulting assets to disk.
+    ///
+    /// @param exportInfo    Static info associated with the export.
+    /// @param handler       The Handler for the Doc's type.
+    /// @param currentDocRef The Doc to export.
+    /// @param parentDirPath Where to write the assets.
+    /// @return The ERROR and FATAL_ERROR messages the Handler returned, if any.
+    /// @throws IOException if an asset can't be written.
+    private List<Message> writeHandlerAssets(final ExportInfo exportInfo,
+                                             final ImportExportActionHandler handler,
+                                             final DocRef currentDocRef,
+                                             final Path parentDirPath)
+            throws IOException {
+
+        final List<Message> messages = new ArrayList<>();
+        final ImportExportDocument importExportDocument =
+                handler.exportDocument(currentDocRef, exportInfo.isOmitAuditFields(), messages);
+
+        final String filePrefix = ImportExportFileNameUtil.createFilePrefix(currentDocRef);
+        for (final ImportExportAsset asset : importExportDocument.getExtAssets()) {
+            final String fileName = filePrefix + "." + asset.getKey();
+            LOGGER.info("Writing file '{}'", fileName);
+            try (final OutputStream handlerStream =
+                    new EndsWithNewlineOutputStream(
+                            new BufferedOutputStream(
+                                    Files.newOutputStream(parentDirPath.resolve(fileName))))) {
+                try (final InputStream assetStream = asset.getInputStream()) {
+                    if (assetStream != null) {
+                        assetStream.transferTo(handlerStream);
+                    }
+                }
+                LOGGER.debug("Wrote file '{}/{}'", parentDirPath, fileName);
             }
         }
+
+        // Putting path assets under a <filename>-path-assets/ directory
+        final Path pathAssetRoot = parentDirPath.resolve(filePrefix + PATH_ASSETS_DIRECTORY_SUFFIX);
+        for (final ImportExportAsset asset : importExportDocument.getPathAssets()) {
+            try {
+                // The asset key is the relative path plus the filename
+                // Need to make sure the key doesn't start with / as otherwise it will be put in root
+                String assetKey = asset.getKey();
+                if (assetKey.startsWith(File.separator)) {
+                    assetKey = assetKey.substring(1);
+                }
+                final Path pathToAsset = pathAssetRoot.resolve(assetKey);
+                LOGGER.info("Path to asset: sep {}, key {}, assetKey {}, pathToAsset {}",
+                        File.pathSeparator, asset.getKey(), assetKey, pathToAsset);
+
+                // Create the directories to provide a parent directory for the new file
+                Files.createDirectories(pathToAsset.getParent());
+                try (final InputStream assetStream = asset.getInputStream()) {
+                    if (assetStream != null) {
+                        LOGGER.info("Writing to asset path '{}' within parent '{}' and root '{}'",
+                                pathToAsset, pathToAsset.getParent(), pathAssetRoot);
+                        try (final OutputStream handlerStream =
+                                new BufferedOutputStream(Files.newOutputStream(pathToAsset))) {
+                            assetStream.transferTo(handlerStream);
+                        }
+                    } else {
+                        // assetStream == null => no content, just a directory
+                        Files.createDirectories(pathToAsset);
+                        // Git ignores directories so create a .gitkeep file
+                        try {
+                            Files.createFile(pathToAsset.resolve(GIT_KEEP_FILENAME));
+                        } catch (final FileAlreadyExistsException e) {
+                            // Ignore this exception
+                        }
+                    }
+                }
+            } catch (final PermissionException e) {
+                LOGGER.error("Permission exception exporting asset '{}': {}",
+                        asset.getKey(), e.getMessage(), e);
+                throw e;
+            } catch (final IOException e) {
+                LOGGER.error("Error exporting asset '{}': {}",
+                        asset.getKey(), e.getMessage(), e);
+                throw e;
+            } catch (final NullPointerException e) {
+                LOGGER.error("NullPointerException exporting asset '{}': {}",
+                        asset.getKey(), e.getMessage(), e);
+                throw e;
+            }
+
+        }
+
+        return messages.stream()
+                .filter(message -> Severity.ERROR.equals(message.getSeverity())
+                                   || Severity.FATAL_ERROR.equals(message.getSeverity()))
+                .toList();
+    }
+
+    /// Turns the Handler's error messages into an exception for the audit event,
+    /// as the version 1 serialiser did.
+    ///
+    /// @param errors The ERROR and FATAL_ERROR messages from the Handler.
+    /// @return null if there are no errors, otherwise an exception holding them all.
+    private static @Nullable Exception toExportException(final List<Message> errors) {
+        if (errors.isEmpty()) {
+            return null;
+        } else {
+            final String errorText = errors.stream()
+                    .map(error -> error.getSeverity() + ": " + error.getMessage())
+                    .collect(Collectors.joining(", "));
+            return new RuntimeException(errorText);
+        }
+    }
+
+    /// Logs an ExportDocument audit event for the Doc, unless this export
+    /// doesn't log them.
+    ///
+    /// @param exportInfo Static info associated with the export.
+    /// @param handler    The Handler for the Doc's type.
+    /// @param docRef     The Doc that was exported.
+    /// @param e          Why the export of the Doc failed, or null if it succeeded.
+    private void logExportEvent(final ExportInfo exportInfo,
+                                final ImportExportActionHandler handler,
+                                final DocRef docRef,
+                                @Nullable final Exception e) {
+        if (exportInfo.isLogDocumentEvents()) {
+            importExportDocumentEventLog.exportDocument(withName(handler, docRef), e);
+        }
+    }
+
+    /// Items outside the Explorer Tree, such as Processor Filters, may have no
+    /// name in their DocRef, so ask their Handler for one, as the version 1
+    /// serialiser did.
+    ///
+    /// @param handler The Handler for the Doc's type.
+    /// @param docRef  The DocRef that may lack a name.
+    /// @return The DocRef with a name if one can be found.
+    private static DocRef withName(final ImportExportActionHandler handler,
+                                   final DocRef docRef) {
+        if (docRef.getName() == null
+            && handler instanceof final NonExplorerDocRefProvider docRefProvider) {
+            try {
+                final String name = docRefProvider.findNameOfDocRef(docRef);
+                if (name != null) {
+                    return docRef.copy().name(name).build();
+                }
+            } catch (final RuntimeException e) {
+                LOGGER.debug(() -> LogUtil.message("Couldn't find the name of '{}' for the audit event: {}",
+                        docRef, e.getMessage()), e);
+            }
+        }
+        return docRef;
     }
 
     /**
@@ -1688,13 +1866,14 @@ public class ImportExportSerializerImplV2 implements ImportExportSerializer {
      * @param pathToCurrentNode Node path to this node.
      * @param currentNode       The node we are exporting and want associated docRefs for
      * @param parentDirPath     Where we're going to write stuff on disk
-     * @throws IOException if something goes wrong.
+     * @param chosen            Whether currentNode was chosen for export, so its
+     *                          associated docRefs get audit events.
      */
     private void writeAssociatedNonExplorerNodes(final ExportInfo exportInfo,
                                                  final SequencedCollection<ExplorerNode> pathToCurrentNode,
                                                  final ExplorerNode currentNode,
-                                                 final Path parentDirPath)
-            throws IOException {
+                                                 final Path parentDirPath,
+                                                 final boolean chosen) {
         LOGGER.debug("Checking for associated docRefs");
         final ImportExportActionHandler handler = importExportActionHandlers.getHandler(currentNode.getType());
         if (handler != null) {
@@ -1712,50 +1891,102 @@ public class ImportExportSerializerImplV2 implements ImportExportSerializer {
             if (associatedNonExplorerDocRefs != null) {
                 LOGGER.debug("Writing associated docRefs");
                 for (final DocRef docRef : associatedNonExplorerDocRefs) {
-
-                    // What kind of thing have we got?
-                    if (docRef.getType().equals(ProcessorFilter.ENTITY_TYPE)) {
-                        final Optional<ProcessorFilter> optProcessorFilter =
-                                processorFilterService.fetchByUuid(docRef.getUuid());
-                        if (optProcessorFilter.isEmpty()) {
-                            throw new IOException("No Processor Filter found for document reference '"
-                                                  + docRef + "'");
-                        } else {
-                            if (optProcessorFilter.get().isExport()) {
-                                LOGGER.debug("Writing associated docRef '{}'", docRef);
-                                writeNodeFile(
-                                        pathToCurrentNode,
-                                        docRef,
-                                        null,
-                                        parentDirPath);
-                                writeHandlerFiles(
-                                        exportInfo,
-                                        docRef,
-                                        parentDirPath);
-                            } else {
-                                LOGGER.info("DocRef '{}' is not marked for export", docRef);
-                            }
-                        }
-                    } else {
-                        LOGGER.debug("Writing associated docRef '{}'", docRef);
-                        writeNodeFile(
-                                pathToCurrentNode,
-                                docRef,
-                                null,
-                                parentDirPath);
-                        writeHandlerFiles(
-                                exportInfo,
-                                docRef,
-                                parentDirPath);
+                    try {
+                        writeAssociatedDocRef(exportInfo, pathToCurrentNode, docRef, parentDirPath, chosen);
+                    } catch (final PermissionException e) {
+                        // Count the failure against the associated item, not currentNode
+                        exportInfo.failedToExport(toExplorerNode(docRef), explainRefusal(docRef, e));
+                    } catch (final IOException | RuntimeException e) {
+                        // Count the failure against the associated item, not currentNode
+                        exportInfo.failedToExport(toExplorerNode(docRef), e);
                     }
                 }
             }
         }
     }
 
+    /// Writes out one DocRef associated with an ExplorerNode.
+    ///
+    /// @param exportInfo        Info about this export.
+    /// @param pathToCurrentNode Node path to the node the DocRef is associated with.
+    /// @param docRef            The associated DocRef.
+    /// @param parentDirPath     Where we're going to write stuff on disk.
+    /// @param chosen            Whether the DocRef gets an audit event.
+    /// @throws IOException if something goes wrong.
+    private void writeAssociatedDocRef(final ExportInfo exportInfo,
+                                       final SequencedCollection<ExplorerNode> pathToCurrentNode,
+                                       final DocRef docRef,
+                                       final Path parentDirPath,
+                                       final boolean chosen)
+            throws IOException {
+        // What kind of thing have we got?
+        if (docRef.getType().equals(ProcessorFilter.ENTITY_TYPE)) {
+            final Optional<ProcessorFilter> optProcessorFilter =
+                    processorFilterService.fetchByUuid(docRef.getUuid());
+            if (optProcessorFilter.isEmpty()) {
+                final IOException e = new IOException("No Processor Filter found for document reference '"
+                                                      + docRef + "'");
+                // It fails before writeItemFiles() would log its event
+                final ImportExportActionHandler handler = importExportActionHandlers.getHandler(docRef.getType());
+                if (chosen && handler != null) {
+                    logExportEvent(exportInfo, handler, docRef, e);
+                }
+                throw e;
+            } else {
+                if (optProcessorFilter.get().isExport()) {
+                    LOGGER.debug("Writing associated docRef '{}'", docRef);
+                    writeItemFiles(
+                            exportInfo,
+                            pathToCurrentNode,
+                            docRef,
+                            null,
+                            parentDirPath,
+                            chosen);
+                } else {
+                    LOGGER.info("DocRef '{}' is not marked for export", docRef);
+                }
+            }
+        } else {
+            LOGGER.debug("Writing associated docRef '{}'", docRef);
+            writeItemFiles(
+                    exportInfo,
+                    pathToCurrentNode,
+                    docRef,
+                    null,
+                    parentDirPath,
+                    chosen);
+        }
+    }
 
-    // --------------------------------------------------------------------------------
+    /// Says which permission a user needs to export a processor filter, as the
+    /// refusal from the processor filter service doesn't.
+    ///
+    /// @param docRef The DocRef that couldn't be exported.
+    /// @param e      Why it couldn't be.
+    /// @return The reason to report.
+    private static Exception explainRefusal(final DocRef docRef, final PermissionException e) {
+        if (ProcessorFilter.ENTITY_TYPE.equals(docRef.getType())) {
+            return new PermissionException(e.getUser(),
+                    "You need the " + AppPermission.MANAGE_PROCESSORS_PERMISSION.getDisplayValue()
+                    + " permission to export processor filters");
+        }
+        return e;
+    }
 
+    /// Makes an ExplorerNode for a DocRef outside the Explorer Tree, named by
+    /// its Handler if it has no name, to report it in the export summary.
+    ///
+    /// @param docRef The DocRef.
+    /// @return An ExplorerNode for the DocRef.
+    private ExplorerNode toExplorerNode(final DocRef docRef) {
+        final ImportExportActionHandler handler = importExportActionHandlers.getHandler(docRef.getType());
+        final DocRef namedDocRef = handler == null
+                ? docRef
+                : withName(handler, docRef);
+        return ExplorerNode.builder()
+                .docRef(namedDocRef)
+                .build();
+    }
 
     /**
      * Class to wrap all the static & state info about an export to avoid
@@ -1791,6 +2022,9 @@ public class ImportExportSerializerImplV2 implements ImportExportSerializer {
          */
         private final boolean omitAuditFields;
 
+        // Whether to log an ExportDocument audit event for each item exported
+        private final boolean logDocumentEvents;
+
         /**
          * Whether the folder has already been created on disk
          */
@@ -1816,26 +2050,27 @@ public class ImportExportSerializerImplV2 implements ImportExportSerializer {
          */
         private final List<String> failedTypes = new ArrayList<>();
 
-        /**
-         * Constructor.
-         *
-         * @param diskDirectory    Location on disk where we're going to export to.
-         * @param docRefsToExport  The document references that we want to export.
-         *                         Defensively copied. If null then everything
-         *                         gets exported.
-         * @param surrogateDocRefs DocRefs that act as a placeholder for docRefs that
-         *                         aren't in the Explorer Tree.
-         * @param typesToIgnore    Ignore these types. Defensively copied.
-         * @param includedTypes    Only export these types. If null then all types
-         *                         are exported. Defensively copied.
-         * @param omitAuditFields  Whether to omit the audit fields.
-         */
+        /// Constructor.
+        ///
+        /// @param diskDirectory     Location on disk where we're going to export to.
+        /// @param docRefsToExport   The document references that we want to export.
+        ///                          Defensively copied. If null then everything
+        ///                          gets exported.
+        /// @param surrogateDocRefs  DocRefs that act as a placeholder for docRefs that
+        ///                          aren't in the Explorer Tree.
+        /// @param typesToIgnore     Ignore these types. Defensively copied.
+        /// @param includedTypes     Only export these types. If null then all types
+        ///                          are exported. Defensively copied.
+        /// @param omitAuditFields   Whether to omit the audit fields.
+        /// @param logDocumentEvents Whether to log an ExportDocument audit event
+        ///                          for each item exported.
         public ExportInfo(final Path diskDirectory,
                           @Nullable final Set<DocRef> docRefsToExport,
                           final Set<DocRef> surrogateDocRefs,
                           final Set<String> typesToIgnore,
                           @Nullable final Set<String> includedTypes,
-                          final boolean omitAuditFields) {
+                          final boolean omitAuditFields,
+                          final boolean logDocumentEvents) {
             this.diskDirectory = diskDirectory;
             if (docRefsToExport == null) {
                 this.docRefsToExport = null;
@@ -1849,6 +2084,7 @@ public class ImportExportSerializerImplV2 implements ImportExportSerializer {
                     ? null
                     : new HashSet<>(includedTypes);
             this.omitAuditFields = omitAuditFields;
+            this.logDocumentEvents = logDocumentEvents;
             this.surrogateDocRefs.addAll(surrogateDocRefs);
         }
 
@@ -1902,6 +2138,27 @@ public class ImportExportSerializerImplV2 implements ImportExportSerializer {
          */
         public boolean isOmitAuditFields() {
             return omitAuditFields;
+        }
+
+        /// @return true if an ExportDocument audit event is logged for each item exported.
+        public boolean isLogDocumentEvents() {
+            return logDocumentEvents;
+        }
+
+        /// Whether an item the user can't VIEW is reported as an error. Exports
+        /// without document events are Git pushes, which would delete a missing
+        /// item from the remote.
+        ///
+        /// @return true if hidden items are errors.
+        public boolean isReportHiddenItems() {
+            return !logDocumentEvents;
+        }
+
+        /// Adds a message to return to the user.
+        ///
+        /// @param message The message to add.
+        public void addMessage(final Message message) {
+            messages.add(message);
         }
 
         /**
