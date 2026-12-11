@@ -42,11 +42,13 @@ class TestFullTranslationTaskAndStepping extends TranslationTest {
 
     @BeforeEach
     void setup() {
-        if (SET_UP_CLASSES.add(getClass())) {
+        if (!SET_UP_CLASSES.contains(getClass())) {
             // Import all the schemas/pipes/xslts/etc.
             importConfig();
             // Some of the tests rely on ref data lookups so ensure all ref data is loaded first
             loadAllRefData();
+            // Only once it has succeeded, so a failed setup is retried, and reported, by the next test.
+            SET_UP_CLASSES.add(getClass());
         }
     }
 
