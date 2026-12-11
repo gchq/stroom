@@ -1,0 +1,235 @@
+/*
+ * Copyright 2026 Crown Copyright
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package stroom.mcp.impl.tools;
+
+import stroom.ai.impl.tools.JsonValues;
+import stroom.ai.impl.tools.ToolRefusal;
+import stroom.ai.impl.tools.generation.FieldMapping;
+import stroom.ai.impl.tools.validation.EventSchema;
+
+import org.junit.jupiter.api.Test;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+/// The EventSource form's rows, answers and the entries they write (decided by the user 2026-12-11).
+class TestEventSourceForm {
+
+    private static final EventSchema SCHEMA = EventSchema.parse(TranslationWorld.resource("event-logging-v4.1.0.xsd"));
+    private static final List<String> CANDIDATES = EventSourceForm.candidates(SCHEMA);
+
+    // Fifteen parts: Environment in twelve as Production and three as Test; Hostname in thirteen; Generator in all.
+    private static final EventSourceHeaders.Headers HEADERS = EventSourceHeaders.of(parts());
+
+    @Test
+    void theCandidatesAreLeavesTheSchemaHasAndNoCatchAll() {
+        assertThat(CANDIDATES).contains("System/Name", "System/Environment", "Generator", "Device/HostName",
+                        "Device/IPAddress", "Device/Location/Site", "Device/Location/TimeZoneName")
+                .noneSatisfy(element -> assertThat(element).contains("Tag", "Data"))
+                .doesNotContain("Device/Location");
+        // Without a schema to read, the fixed list.
+        assertThat(EventSourceForm.candidates(null)).contains("System/Name", "Device/HostName")
+                .noneSatisfy(element -> assertThat(element).startsWith("Device/Location/"));
+    }
+
+    @Test
+    void theAgentsMatchingIsCheckedNotMade() {
+        final Map<String, Object> given = new LinkedHashMap<>();
+        given.put("environment", "EventSource/System/Environment");
+        // A header the agent matches to nothing.
+        given.put("Generator", "");
+
+        assertThat(EventSourceForm.matched(given, HEADERS, CANDIDATES))
+                .containsExactly(Map.entry("Environment", "System/Environment"));
+        assertThatThrownBy(() -> EventSourceForm.matched(Map.of("RemoteHost", "Device/HostName"), HEADERS,
+                CANDIDATES)).isInstanceOf(ToolRefusal.class).hasMessageContaining("no sample part carries",
+                "'Environment'");
+        assertThatThrownBy(() -> EventSourceForm.matched(Map.of("Generator", "System/Tags"), HEADERS, CANDIDATES))
+                .isInstanceOf(ToolRefusal.class).hasMessageContaining("not an EventSource element");
+    }
+
+    @Test
+    void aRowOnlyForARealChoice() {
+        final Map<String, Object> mapping = mapping(
+                Map.of("path", "EventSource/System/Name", "value", "Web shop"),
+                Map.of("path", "EventSource/System/Environment", "value", "TODO e.g. Prod"),
+                Map.of("path", "EventSource/Generator", "value", "Web shop app"),
+                Map.of("path", "EventSource/Device/HostName", "field", "host"),
+                Map.of("path", "EventSource/Device/IPAddress", "field", "ip"));
+        final Map<String, String> matched = new LinkedHashMap<>();
+        matched.put("Hostname", "Device/HostName");
+        matched.put("Generator", "Generator");
+
+        final EventSourceForm.Plan plan = EventSourceForm.plan(mapping, CANDIDATES, HEADERS, matched,
+                Map.of("System/Name", "Web shop"), Map.of(), Set.of());
+
+        assertThat(plan.rows()).extracting(EventSourceForm.Row::element)
+                // System/Name the user gave, IPAddress one record field alone: no row.
+                .containsExactly("System/Environment", "Generator", "Device/HostName");
+        assertThat(plan.fromRecords()).containsExactly("Device/IPAddress from 'ip'");
+        final EventSourceForm.Row host = row(plan, "Device/HostName");
+        // A record field and a header for one element: field, else the header, proposed; then each alone.
+        assertThat(host.options()).extracting(EventSourceForm.Option::label).containsExactly(
+                "Record field 'host', else header 'Hostname'", "Record field 'host'",
+                "Header 'Hostname': web01 (13 parts); 2 of 15 parts lack it");
+        assertThat(host.typedTitle()).contains("the value for parts without the header");
+        // The draft's own Generator isn't the user's: proposed, the header first.
+        assertThat(row(plan, "Generator").options()).extracting(EventSourceForm.Option::label).containsExactly(
+                "Header 'Generator': logstash (15 parts)", "'Web shop app' (proposed)");
+        // A placeholder is never proposed: only another value.
+        assertThat(row(plan, "System/Environment").options()).isEmpty();
+    }
+
+    @Test
+    void partsDisagreeingAreShownWithTheirCountsAndAValueGivenIsTheFallback() {
+        final EventSourceForm.Plan plan = EventSourceForm.plan(mapping(Map.of("path",
+                        "EventSource/System/Environment", "value", "Prod")), CANDIDATES, HEADERS,
+                Map.of("Environment", "System/Environment"), Map.of("System/Environment", "Prod"), Map.of(),
+                Set.of());
+
+        assertThat(row(plan, "System/Environment").options()).extracting(EventSourceForm.Option::label)
+                .containsExactly("Header 'Environment': Production (12 parts), Test (3 parts)", "'Prod' (as given)");
+        // Every part carries it: no fallback.
+        assertThat(row(plan, "System/Environment").options().getFirst().answer())
+                .isEqualTo(new EventSourceForm.Answer(null, "Environment", null));
+    }
+
+    @Test
+    void anAnswerKeptOrGivenIsSettledAndASkippedElementNotAsked() {
+        final EventSourceForm.Plan plan = EventSourceForm.plan(mapping(), CANDIDATES, HEADERS, Map.of(),
+                Map.of(), Map.of("Generator", EventSourceForm.Answer.parse("meta:Generator")), Set.of("System/Name"));
+
+        assertThat(plan.settled()).containsOnlyKeys("Generator");
+        // No Device at all: a row of its own, its typed box the host's name.
+        assertThat(plan.rows()).extracting(EventSourceForm.Row::element)
+                .containsExactly("System/Environment", "Device/HostName");
+        assertThat(row(plan, "Device/HostName").typedTitle()).contains("the host name of the device");
+    }
+
+    @Test
+    void theAnswersAreTheOptionsTheTypedTextAFallbackBesideAHeaderOtherwiseTheValue() {
+        final EventSourceForm.Plan plan = EventSourceForm.plan(mapping(Map.of("path",
+                        "EventSource/Device/HostName", "field", "host")), CANDIDATES, HEADERS,
+                Map.of("Hostname", "Device/HostName"), Map.of(), Map.of(), Set.of());
+        final EventSourceForm.Row host = row(plan, "Device/HostName");
+
+        assertThat(EventSourceForm.answered(host, "Record field 'host', else header 'Hostname'", ""))
+                .isEqualTo(new EventSourceForm.Answer("host", "Hostname", null));
+        assertThat(EventSourceForm.answered(host, "Record field 'host', else header 'Hostname'", "unknown"))
+                .isEqualTo(new EventSourceForm.Answer("host", "Hostname", "unknown"));
+        assertThat(EventSourceForm.answered(host, "Record field 'host'", "web99"))
+                .isEqualTo(new EventSourceForm.Answer(null, null, "web99"));
+        assertThat(EventSourceForm.answered(host, EventSourceForm.OTHER, "web99"))
+                .isEqualTo(new EventSourceForm.Answer(null, null, "web99"));
+        assertThat(EventSourceForm.answered(host, EventSourceForm.OTHER, " ")).isNull();
+    }
+
+    @Test
+    void theChoicesArgumentIsReadAndInvalidOnesRefused() {
+        assertThat(EventSourceForm.Answer.parse("field:host|meta:Hostname|unknown"))
+                .isEqualTo(new EventSourceForm.Answer("host", "Hostname", "unknown"));
+        assertThat(EventSourceForm.Answer.parse("meta:Environment")).isEqualTo(
+                new EventSourceForm.Answer(null, "Environment", null));
+        // A value holding the separator is kept whole.
+        assertThat(EventSourceForm.Answer.parse("Web | shop")).isEqualTo(
+                new EventSourceForm.Answer(null, null, "Web | shop"));
+        assertThat(EventSourceForm.Answer.parse("field:host|meta:Hostname|unknown").text())
+                .isEqualTo("field:host|meta:Hostname|unknown");
+        for (final String wrong : List.of("", "meta:A|field:b", "field:", "meta:a'b", "field:a|field:b")) {
+            assertThatThrownBy(() -> EventSourceForm.Answer.parse(wrong)).as(wrong)
+                    .isInstanceOf(ToolRefusal.class);
+        }
+        assertThat(EventSourceForm.choices(Map.of("EventSource/Generator", "logstash"), CANDIDATES))
+                .containsEntry("Generator", new EventSourceForm.Answer(null, null, "logstash"));
+        assertThatThrownBy(() -> EventSourceForm.choices(Map.of("System/Tags", "a"), CANDIDATES))
+                .isInstanceOf(ToolRefusal.class).hasMessageContaining("not an EventSource element");
+        // Kept answers that can't be read are asked again rather than failing.
+        assertThat(EventSourceForm.kept(Map.of("Generator", "", "System/Name", "Shop")))
+                .containsOnlyKeys("System/Name");
+    }
+
+    @Test
+    void eachAnswerWritesAValidEntryInPlaceOfTheDrafts() {
+        final Map<String, Object> mapping = mapping(
+                Map.of("path", "EventTime/TimeCreated", "field", "time"),
+                Map.of("path", "EventSource/System/Environment", "value", "TODO e.g. Prod"),
+                Map.of("path", "EventSource/Device/HostName", "field", "host"));
+        final Map<String, EventSourceForm.Answer> answers = new LinkedHashMap<>();
+        answers.put("System/Environment", EventSourceForm.Answer.parse("meta:Environment|Production"));
+        answers.put("Device/HostName", EventSourceForm.Answer.parse("field:host|meta:Hostname"));
+        answers.put("Generator", EventSourceForm.Answer.parse("meta:Generator"));
+        answers.put("System/Classification/Text", EventSourceForm.Answer.parse("OFFICIAL"));
+
+        EventSourceForm.apply(mapping, answers);
+
+        final List<Map<String, Object>> common = JsonValues.maps(mapping.get("common"));
+        assertThat(common.get(1)).isEqualTo(Map.of("path", "EventSource/System/Environment", "meta", "Environment",
+                "default", "Production"));
+        assertThat(common.get(2)).isEqualTo(Map.of("path", "EventSource/Device/HostName", "field", "host",
+                "meta_fallback", List.of("Hostname")));
+        assertThat(common).hasSize(5);
+        // Each a valid entry.
+        common.forEach(FieldMapping::fromJson);
+        assertThat(EventSourceForm.toKept(answers)).containsEntry("System/Environment",
+                "meta:Environment|Production");
+    }
+
+    @Test
+    void theChatNoteListsEachRowAndTheArgument() {
+        final EventSourceForm.Plan plan = EventSourceForm.plan(mapping(), CANDIDATES, HEADERS,
+                Map.of("Environment", "System/Environment"), Map.of(), Map.of(), Set.of());
+
+        assertThat(EventSourceForm.chatNote(plan.rows())).contains(
+                "System/Environment: Header 'Environment': Production (12 parts), Test (3 parts)",
+                "Device/HostName: nothing in the records or headers", EventSourceForm.CHOICES_ARG,
+                "meta:Environment|Production", "stroom:meta('RemoteAddress')");
+    }
+
+    private static EventSourceForm.Row row(final EventSourceForm.Plan plan, final String element) {
+        return plan.rows().stream().filter(row -> row.element().equals(element)).findFirst().orElseThrow();
+    }
+
+    @SafeVarargs
+    private static Map<String, Object> mapping(final Map<String, Object>... common) {
+        final Map<String, Object> mapping = new LinkedHashMap<>();
+        mapping.put("input", "json");
+        mapping.put("common", new ArrayList<>(List.of(common)));
+        return mapping;
+    }
+
+    private static List<Map<String, String>> parts() {
+        final List<Map<String, String>> parts = new ArrayList<>();
+        for (int i = 0; i < 15; i++) {
+            final Map<String, String> part = new LinkedHashMap<>();
+            part.put("Environment", i < 12
+                    ? "Production"
+                    : "Test");
+            if (i < 13) {
+                part.put("Hostname", "web01");
+            }
+            part.put("Generator", "logstash");
+            parts.add(part);
+        }
+        return parts;
+    }
+}
