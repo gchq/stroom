@@ -929,9 +929,10 @@ class TestStepSampleTool {
     }
 
     @Test
-    void anEventTypeWhoseSurveyExampleWontStepItMakesThePartialVerdictUntilAccepted() {
-        // The example record steps, but the translation writes another TypeId for it: the build's event type is
-        // unproven, so the verdict isn't the clean one promotion relies on.
+    void anEventTypeWhoseSurveyExampleWritesAnotherTypeIdIsCoveredAndSaid() {
+        // Seen on the combined tip (2026-12-12): an existing feed's own pipeline writes TypeId 'login' for the
+        // catalogue's 'Authenticate-Login'; its example records were stepped, yet the verdict was partial. A record
+        // stepped went through the pipeline (its errors count in the verdict): covered, what it wrote said.
         world.keepsACatalogue("Logon-User", "Delete-File");
         world.records(5, SteppingWorld.eventOf("Logon-User"));
         final StepSampleTool tool = tool(2, 500);
@@ -939,13 +940,31 @@ class TestStepSampleTool {
 
         final Map<String, Object> result = stepSample(tool, "{\"pipeline_uuid\": \"p-1\", \"stream_ids\": [7]}");
 
+        assertThat(result.get("verdict")).isEqualTo("clean");
+        assertThat(result).doesNotContainKey(SteppedEventTypes.NOT_STEPPED);
+        // The example in a stream not in the sample isn't tried.
+        assertThat(result.get(ExampleSteps.STEPPED_AT_EXAMPLE)).isEqualTo(List.of(Map.of("type_id", "Delete-File",
+                "title", "Delete-File title", "records", Map.of("7:4", "TypeId Logon-User"))));
+        assertThat(String.valueOf(result.get("hint"))).contains("Delete-File: their survey example records were "
+                                                                + "stepped").doesNotContain("partial");
+        Mockito.verify(world.buildRecords).recordPassed(any(), anyString(), any(), any());
+    }
+
+    @Test
+    void anEventTypeWhoseSurveyExampleCantBeSteppedMakesThePartialVerdictUntilAccepted() {
+        // The example record isn't in its stream (the stream holds 5 records): the event type was never exercised.
+        world.keepsACatalogue("Logon-User", "Delete-File");
+        world.records(5, SteppingWorld.eventOf("Logon-User"));
+        final StepSampleTool tool = tool(2, 500);
+        examplesAt(tool, Map.of("Delete-File", List.of(new StepLocation(7L, 0L, 40L))));
+
+        final Map<String, Object> result = stepSample(tool, "{\"pipeline_uuid\": \"p-1\", \"stream_ids\": [7]}");
+
         assertThat(result.get("verdict")).isEqualTo("partial");
         assertThat(notStepped(result)).singleElement().satisfies(one -> {
-            assertThat(one.get("why")).isEqualTo("its example record(s) from the survey were stepped but wrote no "
-                                                 + "event of it: the translation gives them another TypeId, or "
-                                                 + "passes them over");
-            // The example in a stream not in the sample isn't tried.
-            assertThat(one.get(ExampleSteps.EXAMPLE_RECORDS)).isEqualTo(List.of("7:4"));
+            assertThat(one.get("why")).isEqualTo("its example record(s) from the survey weren't found in their "
+                                                 + "stream");
+            assertThat(one.get(ExampleSteps.EXAMPLE_RECORDS)).isEqualTo(List.of("7:40"));
         });
         assertThat(String.valueOf(result.get("hint"))).contains("Verdict partial, not recorded: Delete-File");
         Mockito.verify(world.buildRecords, Mockito.never()).recordPassed(any(), anyString(), any(), any());

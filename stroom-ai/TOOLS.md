@@ -7287,9 +7287,13 @@ stroom_check and sample_check apply the readers themselves (2026-12-02), so they
   end, else `not found within the limit: ...` with the limit met). Each event type not stepped by the heads that has
   a survey example record in the sample streams is stepped there first, up to 3 examples a type, past the 500 and
   within the call's time (`ExampleSteps`; 2026-12-11, a colleague's SAP onboarding test: rare types the survey found
-  never stepped, the verdict recorded clean); one still not stepped gets `why` from its examples and
-  `example_records`, and turns a clean verdict `partial` (not recorded) unless named in `accept_not_stepped`
-  (`accepted_not_stepped`). Types with no example in the sample don't block. A group of fields no rule reads has `unread_in`, a
+  never stepped, the verdict recorded clean). A type whose example record was stepped is covered whatever it
+  wrote (its errors count in the verdict): it leaves `not_stepped` for `stepped_at_example` (`type_id`, `title`,
+  `records`: each example record and what it wrote, e.g. `TypeId login`, `no event`, `passed over (...)`), and the
+  hint says so, not blocking (2026-12-12: an existing feed's own pipeline writes its own TypeIds). Only a type none
+  of whose example records could be stepped (time ran out, or not found in its stream) keeps its `not_stepped`
+  entry, with `why` and `example_records`, and turns a clean verdict `partial` (not recorded) unless named in
+  `accept_not_stepped` (`accepted_not_stepped`). Types with no example in the sample don't block. A group of fields no rule reads has `unread_in`, a
   line a field: the records stepped holding it, by event type (`uncatalogued records` for the catch-all's), to map it
   in those rules, not every one (`SteppedEventTypes.addUnreadIn`; chat 194: `app`, held by the focus events, added to
   all 12 rules).

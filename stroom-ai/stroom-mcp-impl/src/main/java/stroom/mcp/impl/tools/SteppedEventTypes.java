@@ -206,6 +206,21 @@ final class SteppedEventTypes {
         }
     }
 
+    /// @param atExample The event types not stepped whose survey example records were stepped (their records went
+    ///                  through the pipeline, writing another TypeId or none): said apart, not as not stepped.
+    /// @return What the hint says of the event types stepped: that every one was, or which weren't.
+    String said(final Set<String> atExample) {
+        final List<String> missing = new ArrayList<>(notStepped());
+        missing.removeAll(atExample);
+        if (missing.isEmpty() || allStepped()) {
+            return said();
+        }
+        return missing.size() + " of the build's " + size() + " catalogued event types were not stepped ("
+               + String.join(", ", missing) + "; not_stepped says why): this verdict doesn't cover them. "
+               + "Processing reads every record: wait_for_processing reports any that fail, and check_events reads "
+               + "their Events.";
+    }
+
     /// @return What the hint says of the event types stepped: that every one was, or which weren't.
     String said() {
         if (allStepped()) {
