@@ -81,6 +81,7 @@ class TestEventSourceStep {
         // The typed boxes' titles start with their row's: theirs first.
         world.answers.put("System/Name: ", "Web shop");
         world.answers.put("System/Classification/Text: ", "");
+        listHeaders();
 
         final Map<String, Object> draft = world.call(tool, Map.of("stream_ids", List.of(7), "build", BUILD,
                 EventSourceForm.HEADERS_ARG, matching()));
@@ -119,6 +120,7 @@ class TestEventSourceStep {
 
     @Test
     void withoutFormsTheNotesSayWhatToAskAndTheChoicesArgumentAnswersThem() {
+        listHeaders();
         final Map<String, Object> asked = world.call(tool, Map.of("stream_ids", List.of(7), "build", BUILD,
                 EventSourceForm.HEADERS_ARG, matching()));
 
@@ -157,6 +159,7 @@ class TestEventSourceStep {
 
     @Test
     void aMatchingNamingAHeaderNoPartCarriesOrAnElementNoHeaderCanFillIsRefused() {
+        listHeaders();
         assertThat(String.valueOf(world.call(tool, Map.of("stream_ids", List.of(7), "build", BUILD,
                 EventSourceForm.HEADERS_ARG, Map.of("RemoteHost", "Device/HostName"))).get("error")))
                 .contains("no sample part carries");
@@ -169,6 +172,7 @@ class TestEventSourceStep {
 
     @Test
     void anElementOneRecordFieldFillsIsUsedAndNamedNotAsked() {
+        listHeaders();
         world.forms = true;
 
         final Map<String, Object> draft = world.call(tool, Map.of("stream_ids", List.of(7), "build", BUILD,
@@ -181,6 +185,44 @@ class TestEventSourceStep {
         final String shown = String.valueOf(world.formsShown.get(world.asked.indexOf(EventSourceForm.INTRO)));
         assertThat(shown).contains("title=Generator", "'Web shop app' (proposed)")
                 .doesNotContain("title=System/Name", "title=Device/HostName");
+    }
+
+    @Test
+    void aProposalBeforeTheDraftListedTheHeadersIsRefusedOnceWithThem() {
+        // Seen in eval case 154: Haiku read the headers itself and proposed on its first draft, never seeing the
+        // candidates or the matching hint, and left MySecurityClassification unmatched.
+        world.forms = true;
+        final Map<String, Object> early = Map.of("Environment", "System/Environment", "Generator", "Generator");
+
+        final String refused = String.valueOf(world.call(tool, Map.of("stream_ids", List.of(7), "build", BUILD,
+                EventSourceForm.HEADERS_ARG, early)).get("error"));
+
+        assertThat(refused).contains(EventSourceForm.HEADERS_ARG + " came before", "MySecurityClassification",
+                "OFFICIAL", "System/Classification/Text", EventSourceForm.MATCHING_HINT);
+        assertThat(world.asked).doesNotContain(EventSourceForm.INTRO);
+
+        // Refused once: the proposal given again is taken, and the form follows.
+        final Map<String, Object> taken = world.call(tool, Map.of("stream_ids", List.of(7), "build", BUILD,
+                EventSourceForm.HEADERS_ARG, matching()));
+        assertThat(taken).doesNotContainKey("error").doesNotContainKey("meta_headers");
+        assertThat(world.asked).contains(EventSourceForm.INTRO);
+    }
+
+    @Test
+    void aProposalAfterTheDraftListedTheHeadersIsTaken() {
+        final Map<String, Object> listed = world.call(tool, Map.of("stream_ids", List.of(7), "build", BUILD));
+        assertThat(listed).containsKey("meta_headers");
+
+        assertThat(world.call(tool, Map.of("stream_ids", List.of(7), "build", BUILD, EventSourceForm.HEADERS_ARG,
+                matching()))).doesNotContainKey("error");
+    }
+
+    // The draft without a proposal, as an agent's first: the headers listed for it to match.
+    private void listHeaders() {
+        final boolean forms = world.forms;
+        world.forms = false;
+        assertThat(world.call(tool, Map.of("stream_ids", List.of(7), "build", BUILD))).containsKey("meta_headers");
+        world.forms = forms;
     }
 
     // The agent's proposal: each header to the element its value fits.

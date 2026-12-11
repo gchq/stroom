@@ -22,6 +22,7 @@ import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.draft.DraftMapping;
+import stroom.ai.impl.tools.sample.ToolJson;
 import stroom.ai.impl.tools.validation.EventSchema;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
@@ -48,6 +49,10 @@ final class EventSourceStep {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(EventSourceStep.class);
 
+    /// The build record's mark that a draft returned the sample parts' headers for the agent to match
+    /// ([#refuseEarlyProposal]).
+    static final String HEADERS_LISTED = "event_source_headers_listed";
+
     // The start of DraftMapping's note asking for System/Name and Environment.
     private static final String SYSTEM_NOTE = DraftMapping.systemNote(null).substring(0, 40);
 
@@ -68,6 +73,44 @@ final class EventSourceStep {
         this.buildRecords = buildRecords;
         this.sampleStreamTexts = sampleStreamTexts;
         this.groups = groups;
+    }
+
+    /// Refuses, once a build, the agent's header proposal ([EventSourceForm#HEADERS_ARG]) given before a draft of the
+    /// build returned the headers to match: seen in eval case 154, Haiku read the headers itself (stream_meta) and
+    /// proposed on its first draft, so never saw the candidate elements or the matching hint, and left a header
+    /// unmatched. The refusal carries what the draft would have returned, and is marked with the build
+    /// ([#HEADERS_LISTED]), so the proposal given again is taken.
+    ///
+    /// @param call      The draft's call.
+    /// @param build     The build, or null (no refusal outside a build: it couldn't be marked).
+    /// @param streamIds The sample streams.
+    /// @param schema    The build's schema, or null where it can't be read.
+    /// @throws ToolRefusal the first time a proposal comes before the headers were listed.
+    void refuseEarlyProposal(final ToolCall call,
+                             final String build,
+                             final List<Long> streamIds,
+                             final EventSchema schema) {
+        if (ToolArgs.raw(call, EventSourceForm.HEADERS_ARG) == null || NullSafe.isBlankString(build)
+            || streamIds.isEmpty() || keptChoiceOf(build, HEADERS_LISTED).isPresent()
+            || keptChoiceOf(build, EventSourceForm.HEADERS_ARG).isPresent()) {
+            return;
+        }
+        final EventSourceHeaders.Headers headers = EventSourceHeaders.of(sampleStreamTexts.partHeaders(streamIds));
+        if (headers.headers().isEmpty()) {
+            return;
+        }
+        remember(build, HEADERS_LISTED, true);
+        throw new ToolRefusal(EventSourceForm.HEADERS_ARG + " came before this build's draft listed the sample "
+                              + "parts' stream meta headers, so it wasn't taken. The headers (meta_headers): "
+                              + ToolJson.dumps(headers.toJson()) + ". " + proposalAsk(EventSourceForm.candidates(
+                schema)));
+    }
+
+    // What the agent is asked for the headers: its proposal, the candidates and how to match.
+    private static String proposalAsk(final List<String> candidates) {
+        return "Propose which EventSource element each fills, and draft again with " + EventSourceForm.HEADERS_ARG
+               + "={\"<header>\": \"<element below EventSource>\"} ({} where none fits; one of "
+               + String.join(", ", candidates) + "). " + EventSourceForm.MATCHING_HINT;
     }
 
     /// Settles the draft's EventSource values: asks the form, or says what is left to ask.
@@ -126,13 +169,11 @@ final class EventSourceStep {
         if (!headers.headers().isEmpty() && matched == null) {
             // The agent proposes what each header fills first; the form follows on the next draft.
             result.put("meta_headers", headers.toJson());
+            remember(build, HEADERS_LISTED, true);
             EventSourceForm.apply(mapping, kept);
             keep(build, buildKept, chosen);
             notes.add("The sample's parts carry stream meta headers (meta_headers) the records may not hold. "
-                      + "Propose which EventSource element each fills, and draft again with "
-                      + EventSourceForm.HEADERS_ARG + "={\"<header>\": \"<element below EventSource>\"} ({} where "
-                      + "none fits; one of " + String.join(", ", candidates) + "). "
-                      + EventSourceForm.MATCHING_HINT + " The EventSource values are then asked in one form.");
+                      + proposalAsk(candidates) + " The EventSource values are then asked in one form.");
             return true;
         }
         final EventSourceForm.Plan plan = EventSourceForm.plan(mapping, candidates, headers,

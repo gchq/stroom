@@ -8420,7 +8420,8 @@ shallowest path the schema has for it outside EventDetail where no other is as s
   the draft has no System/Name note;
   `event_source_headers` (the agent's proposal of which EventSource element each stream meta header of
   `meta_headers` fills, `{"Environment": "System/Environment", "Hostname": "Device/HostName"}`, `{}` for none;
-  kept with the build); `event_source_choices` (only where no form can be shown: the user's answer for each EventSource
+  kept with the build; given before a draft of the build returned `meta_headers`, refused once with the headers,
+  the candidate elements and the matching hint, marked with the build so the proposal given again is taken); `event_source_choices` (only where no form can be shown: the user's answer for each EventSource
   row, by element, `field:<name>`, `meta:<Header>` or a fixed value, joined with `|` in the order tried, a last plain
   value the fallback, e.g. `meta:Environment|Production`; kept with the build as a form's answers are);
   `splitter` (a build_data_splitter spec, else inferred);

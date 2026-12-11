@@ -333,6 +333,8 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
             return JsonResults.of(target.question());
         }
         final String version = target.version();
+        // A header proposal before the draft listed the headers: refused once, with them (eval case 154).
+        eventSource.refuseEarlyProposal(call, build, streamIds, eventSchemaOrNull(context, build, version));
         // An aggregated feed's build with a scope: its source types, which the System/Name may be given for each.
         final SourceTypeScope groupScope = build == null
                 ? null
@@ -568,14 +570,7 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
                                    final Map<String, Object> mapping,
                                    final List<Object> notes,
                                    final Map<String, Object> result) {
-        EventSchema schema;
-        try {
-            schema = eventVersions.eventSchema(context, build, version);
-        } catch (final RuntimeException e) {
-            LOGGER.debug(() -> LogUtil.message("EventSource candidates not checked against the schema: {}",
-                    e.getMessage()));
-            schema = null;
-        }
+        final EventSchema schema = eventSchemaOrNull(context, build, version);
         final String single = SystemNames.single(system.systemName());
         final Map<String, String> given = new LinkedHashMap<>();
         if (single != null) {
@@ -595,6 +590,17 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
         final int noteAt = notes.indexOf(DraftMapping.systemNote(offer.orElse(null)));
         eventSource.apply(call, context, build, streamIds, schema, given, skipped, mapping, notes, result);
         offer.ifPresent(said -> notes.add(Math.max(0, Math.min(noteAt, notes.size())), said));
+    }
+
+    // The build's schema, or null where it can't be read: the EventSource candidates are then not checked against it.
+    private EventSchema eventSchemaOrNull(final ToolCallContext context, final String build, final String version) {
+        try {
+            return eventVersions.eventSchema(context, build, version);
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("EventSource candidates not checked against the schema: {}",
+                    e.getMessage()));
+            return null;
+        }
     }
 
     // Records with stack traces: how much of each the Events keep, as the user chooses (asked for by the user,
