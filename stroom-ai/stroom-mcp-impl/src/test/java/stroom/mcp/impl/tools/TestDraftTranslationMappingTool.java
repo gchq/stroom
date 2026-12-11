@@ -19,6 +19,7 @@ package stroom.mcp.impl.tools;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.draft.DraftMapping;
+import stroom.ai.impl.tools.draft.RuleFill;
 import stroom.ai.impl.tools.instructions.InstructionRules.RequiredImport;
 import stroom.ai.impl.tools.processing.AcceptedErrors;
 import stroom.ai.impl.tools.sample.SourceTypeRows;
@@ -143,6 +144,22 @@ class TestDraftTranslationMappingTool {
 
         assertThat(((Map<?, ?>) draft.get("mapping")).get("input")).isEqualTo("data_splitter");
         Mockito.verify(world.sampleStreamTexts).read(List.of(7L));
+    }
+
+    @Test
+    void theDraftSaysEachRulesFillOfItsPositionalColumns() {
+        // Seen in a colleague's onboarding test of a positional feed (2026-12-11): the draft gave no per-rule fill or
+        // example values, so a rule's empty columns were found only after processing.
+        Mockito.when(world.sampleStreamTexts.read(List.of(7L))).thenReturn(new SampleStreamTexts.Texts(
+                Map.of("stream 7", "2026-10-01T10:00:00Z|alice|login|T1\n2026-10-01T10:05:00Z|bob|logout|\n"
+                                   + "2026-10-01T10:06:00Z|carol|login|\n"), List.of()));
+
+        final Map<String, Object> draft = world.call(tool, Map.of("stream_ids", List.of(7)));
+
+        final List<String> fill = JsonValues.strings(draft.get(RuleFill.KEY));
+        assertThat(fill).isNotEmpty();
+        assertThat(String.join("\n", fill)).contains("<- col2 ", "e.g. 'alice'").containsPattern(
+                "<- col4 1/\\d e\\.g\\. 'T1'");
     }
 
     @Test

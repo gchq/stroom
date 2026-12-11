@@ -8481,7 +8481,13 @@ records hold no object of is left out.
   sample, each with `binary` (`image/png, 4.6 MB`) where its longest value is binary data) and `long_values` (the
   user's choice: `choice`, `json_parser_stringTruncateLength` when kept whole or left out, `left_out` (the binary
   fields) when left out, and where it is kept); `time_candidates` (when two times could each be the event's); `schema_check` (`ok`, each problem's first sentence, never cut, with a list of over four rules leading it shortened to three and "and N more" (chat 212, 2026-12-07), at most 6 warnings;
-  `ok: null` and `note` when the schema can't be read); `schema_version` and `schema_version_settled`;
+  `ok: null` and `note` when the schema can't be read); `rule_fill` (`RuleFill`, 2026-12-11, a colleague's SAP
+  onboarding test of a positional feed: no per-rule fill, empty columns found after processing), a line a rule
+  (and `(common)` first) over the sample records it takes: `name (N records): path <- field filled/N e.g. 'v1',
+  'v2'; ...`, each entry read from a record field (positional `col15` too; constants, xpaths, lookups, groups and
+  pairs left out; `?` where an extraction can't be run; none for `for_each`), at most 6,000 characters (examples
+  dropped first, then the last rules counted; examples also dropped when the result is outlined);
+  `schema_version` and `schema_version_settled`;
   `current_translation` when the build's feed is already translated by a pipeline whose XSLT looks values up; for
   XML fragments, `xml_namespace` set to the namespace of the environment's wrapper; `hint`. Or the version question
   (`needs_guidance`).

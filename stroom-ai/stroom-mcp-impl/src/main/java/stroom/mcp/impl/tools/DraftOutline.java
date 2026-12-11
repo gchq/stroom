@@ -22,6 +22,7 @@ import stroom.ai.impl.tools.ToolCaller;
 import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.catalogue.Catalogue;
 import stroom.ai.impl.tools.catalogue.Way;
+import stroom.ai.impl.tools.draft.RuleFill;
 import stroom.ai.impl.tools.draft.VendorCode;
 import stroom.ai.impl.tools.generation.Condition;
 import stroom.ai.impl.tools.generation.MappingFacts;
@@ -150,6 +151,7 @@ final class DraftOutline {
                     .outline("source_notes", (value, room) -> sourceNotes(value))
                     .outline("notes", (value, room) -> notes(value))
                     .outline("schema_check", (value, room) -> schemaCheck(value))
+                    .outline(RuleFill.KEY, (value, room) -> RuleFill.withoutExamples(JsonValues.strings(value)))
                     .outline(PLACEMENT, (value, room) -> placementGrouped(value))
                     .step(OUTLINE, (said, room) -> {
                         said.put(OUTLINE, outline(mapping, false, catalogue));

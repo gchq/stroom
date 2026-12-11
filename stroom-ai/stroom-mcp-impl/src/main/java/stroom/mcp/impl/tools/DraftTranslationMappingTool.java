@@ -29,9 +29,12 @@ import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
 import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.catalogue.Catalogue;
+import stroom.ai.impl.tools.draft.CheckedRecords;
 import stroom.ai.impl.tools.draft.DetailCheck;
 import stroom.ai.impl.tools.draft.DraftMapping;
+import stroom.ai.impl.tools.draft.LocalCheck;
 import stroom.ai.impl.tools.draft.PairMatches;
+import stroom.ai.impl.tools.draft.RuleFill;
 import stroom.ai.impl.tools.draft.SourceNotes;
 import stroom.ai.impl.tools.generation.DataNameJoin;
 import stroom.ai.impl.tools.generation.MappingCompaction;
@@ -515,6 +518,7 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
         eventSourceValues(call, context, build, streamIds, version, system, bySourceType, groupScope, mapping,
                 systemNotes, result);
         result.put("notes", systemNotes);
+        ruleFill(samples, splitter, result, mapping);
         result.put("schema_check", schemaCheck(context, build, mapping, version));
         dataPlacement(context, build, mapping, version, result);
         result.put("schema_version", version);
@@ -1159,6 +1163,31 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
             check.put("note", e.getMessage());
         }
         return check;
+    }
+
+    // Each rule's fill over the sample records it takes ([RuleFill], decided by the user 2026-12-11), as the mapping
+    // reads them: the build's Data Splitter, else the draft's.
+    private static void ruleFill(final Map<String, String> samples,
+                                 final SplitterSpec splitter,
+                                 final Map<String, Object> result,
+                                 final Map<String, Object> mapping) {
+        try {
+            final TranslationMapping parsed = TranslationMapping.parse(withoutChoices(mapping));
+            @SuppressWarnings("unchecked") final SplitterSpec spec = splitter != null
+                    ? splitter
+                    : result.get("splitter") instanceof final Map<?, ?> drafted
+                            ? SplitterSpec.fromMap((Map<String, ?>) drafted)
+                            : null;
+            final LocalCheck.SampleRecords found = LocalCheck.sampleRecords(parsed, List.copyOf(samples.values()),
+                    spec);
+            final List<String> lines = RuleFill.lines(CheckedRecords.of(parsed, found.records()));
+            if (!lines.isEmpty()) {
+                result.put(RuleFill.KEY, lines);
+            }
+        } catch (final RuntimeException e) {
+            // Only the fill goes unsaid: never fail the draft over it.
+            LOGGER.debug(() -> LogUtil.message("Rule fill not counted: {}", e.getMessage()));
+        }
     }
 
     /// The problem's own first sentence is never cut: in chat 212 eight rules' names filled the old 200-character cut,
