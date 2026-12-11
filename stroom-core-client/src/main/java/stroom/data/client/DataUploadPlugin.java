@@ -60,7 +60,7 @@ public class DataUploadPlugin extends Plugin {
                             .priority(203)
                             .icon(SvgImage.UPLOAD)
                             .text("Upload Data")
-                            .command(() -> dataUploadPresenterProvider.get().show(null, null))
+                            .command(() -> dataUploadPresenterProvider.get().show(null))
                             .build());
         }
     }

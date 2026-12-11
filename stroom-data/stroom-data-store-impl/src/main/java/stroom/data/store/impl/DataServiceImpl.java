@@ -219,7 +219,7 @@ class DataServiceImpl implements DataService {
     }
 
     @Override
-    public ResourceKey upload(final UploadDataRequest request) {
+    public List<Meta> upload(final UploadDataRequest request) {
 
         final DocRef feedDocRef = findFeed(request.getFeedName())
                 .orElseThrow(() ->
@@ -242,22 +242,38 @@ class DataServiceImpl implements DataService {
                     checkZipFeeds(tempFile, request.getFeedName());
                 }
 
-                dataUploadTaskHandlerProvider.uploadData(
+                // The checks above cover what the zip says. This one stops anything being written
+                // to a feed they didn't cover, whatever decided that feed.
+                return dataUploadTaskHandlerProvider.uploadData(
                         request.getFileName(),
                         tempFile,
                         request.getFeedName(),
                         request.getStreamTypeName(),
                         request.getEffectiveMs(),
                         request.getMetaData(),
-                        request.getFeedSource());
+                        request.getFeedSource(),
+                        this::checkCanUploadToFeed);
 
             } finally {
                 // Delete the import if it was successful
                 resourceStore.deleteTempFile(request.getKey());
             }
-
-            return request.getKey();
         });
+    }
+
+    /// Checks that a feed exists and that the current user can edit it. Feeds the user can't
+    /// see are reported as not existing.
+    ///
+    /// @throws EntityServiceException If the feed doesn't exist.
+    /// @throws PermissionException    If the user can't edit the feed.
+    private void checkCanUploadToFeed(final String feedName) {
+        final DocRef feedDocRef = findFeed(feedName)
+                .orElseThrow(() -> new EntityServiceException(
+                        "Unable to upload to feed '" + feedName + "' as it doesn't exist on this system"));
+        if (!securityContext.hasDocumentPermission(feedDocRef, DocumentPermission.EDIT)) {
+            throw new PermissionException(securityContext.getUserRef(),
+                    "You do not have permission to update feed '" + feedName + "'");
+        }
     }
 
     private Optional<DocRef> findFeed(final String feedName) {

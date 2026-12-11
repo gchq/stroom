@@ -22,6 +22,7 @@ import stroom.data.shared.UploadFeedSource;
 import stroom.docref.DocRef;
 import stroom.docstore.api.DocFinder;
 import stroom.feed.shared.FeedDoc;
+import stroom.meta.shared.Meta;
 import stroom.resource.api.ResourceStore;
 import stroom.security.api.SecurityContext;
 import stroom.security.shared.AppPermission;
@@ -34,6 +35,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -47,10 +49,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -207,6 +212,75 @@ class TestDataServiceImpl {
         Mockito.verifyNoInteractions(dataUploadTaskHandler);
     }
 
+    @Test
+    void testUploadReturnsStreams() throws IOException {
+        givenFeeds(Set.of(SELECTED_FEED, FEED_A), Set.of());
+        final UploadDataRequest request = givenUpload("test.zip", createZip(FEED_A),
+                UploadFeedSource.ZIP_FEEDS);
+        final List<Meta> streams = List.of(
+                Meta.builder().id(1).feedName(FEED_A).build(),
+                Meta.builder().id(2).feedName(FEED_A).build());
+        Mockito.when(dataUploadTaskHandler.uploadData(
+                        anyString(), any(Path.class), anyString(), anyString(), any(), any(), any(), any()))
+                .thenReturn(streams);
+
+        assertThat(dataService.upload(request))
+                .isEqualTo(streams);
+    }
+
+    /// The feed check given to the upload handler is applied to every feed it writes to,
+    /// whatever chose the feed, so it must pass a feed that exists and can be edited.
+    @Test
+    void testFeedCheck_allowed() throws IOException {
+        final Consumer<String> feedCheck = captureFeedCheck(Set.of(SELECTED_FEED, FEED_A), Set.of());
+
+        assertThatCode(() -> feedCheck.accept(FEED_A))
+                .doesNotThrowAnyException();
+        assertThatCode(() -> feedCheck.accept(SELECTED_FEED))
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    void testFeedCheck_missingFeed() throws IOException {
+        final Consumer<String> feedCheck = captureFeedCheck(Set.of(SELECTED_FEED), Set.of());
+
+        assertThatThrownBy(() -> feedCheck.accept(FEED_A))
+                .isInstanceOf(EntityServiceException.class)
+                .isNotInstanceOf(PermissionException.class)
+                .hasMessage("Unable to upload to feed 'FEED_A' as it doesn't exist on this system");
+    }
+
+    @Test
+    void testFeedCheck_noPermission() throws IOException {
+        final Consumer<String> feedCheck = captureFeedCheck(Set.of(SELECTED_FEED, FEED_A), Set.of(FEED_A));
+
+        assertThatThrownBy(() -> feedCheck.accept(FEED_A))
+                .isInstanceOf(PermissionException.class)
+                .hasMessageContaining("permission to update feed 'FEED_A'");
+    }
+
+    /// Uploads a file to the selected feed and returns the feed check given to the upload handler.
+    private Consumer<String> captureFeedCheck(final Set<String> existingFeedNames,
+                                              final Set<String> noPermissionFeedNames) throws IOException {
+        givenFeeds(existingFeedNames, noPermissionFeedNames);
+        final Path file = tempDir.resolve("test.dat");
+        Files.writeString(file, "DATA");
+        dataService.upload(givenUpload("test.dat", file, UploadFeedSource.SELECTED_FEED));
+
+        @SuppressWarnings("unchecked")
+        final ArgumentCaptor<Consumer<String>> feedCheckCaptor = ArgumentCaptor.forClass(Consumer.class);
+        Mockito.verify(dataUploadTaskHandler).uploadData(
+                anyString(),
+                any(Path.class),
+                eq(SELECTED_FEED),
+                eq(StreamTypeNames.RAW_EVENTS),
+                any(),
+                any(),
+                eq(UploadFeedSource.SELECTED_FEED),
+                feedCheckCaptor.capture());
+        return feedCheckCaptor.getValue();
+    }
+
     /// Sets up the feeds that exist and the feeds that the user can't edit.
     private void givenFeeds(final Set<String> existingFeedNames,
                             final Set<String> noPermissionFeedNames) {
@@ -251,7 +325,8 @@ class TestDataServiceImpl {
                 eq(StreamTypeNames.RAW_EVENTS),
                 any(),
                 any(),
-                eq(feedSource));
+                eq(feedSource),
+                any());
     }
 
     private void verifyNotUploaded(final UploadDataRequest request) {

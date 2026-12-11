@@ -24,7 +24,9 @@ public enum UploadFeedSource implements HasDisplayValue {
     /// `.meta` or `.manifest` entries in the uploaded file say.
     SELECTED_FEED("The feed I'm uploading to"),
     /// Each stream goes into the feed named in its own `.meta` or `.manifest` entry.
-    /// Streams that don't name a feed go into the feed selected in the upload dialog.
+    /// A stream whose `.meta` or `.manifest` entry doesn't name a feed goes into the feed selected
+    /// in the upload dialog. A stream with no `.meta` or `.manifest` entry goes into the same feed
+    /// as the stream before it, or the selected feed if it is the first stream.
     ZIP_FEEDS("The feeds named in the zip");
 
     private final String displayValue;

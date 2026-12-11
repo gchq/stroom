@@ -58,7 +58,6 @@ public class DataUploadPresenter
     private final DocSelectionBoxPresenter feedSelectionPresenter;
     private final List<String> streamTypes = new ArrayList<>();
     private DocRef initialFeedRef;
-    private Runnable onUploaded;
     private HidePopupRequestEvent currentHideRequest;
 
     @Inject
@@ -99,7 +98,8 @@ public class DataUploadPresenter
                             .onSuccess(result ->
                                     AlertEvent.fireInfo(DataUploadPresenter.this, "Uploaded file",
                                             () -> {
-                                                NullSafe.run(onUploaded);
+                                                // Let any open lists of streams show the new ones.
+                                                DataUploadedEvent.fire(DataUploadPresenter.this);
                                                 currentHideRequest.hide();
                                             }))
                             .onFailure(throwable -> error("Error uploading file: " + throwable.getMessage()))
@@ -151,12 +151,12 @@ public class DataUploadPresenter
 
     /// Shows the upload dialog.
     ///
-    /// @param feedRef    The feed to select when the dialog opens, or null to let the user
-    ///                   pick one, e.g. when uploading from the main menu.
-    /// @param onUploaded Called after a successful upload, or null if nothing needs to happen.
-    public void show(final DocRef feedRef, final Runnable onUploaded) {
+    /// A [DataUploadedEvent] is fired after a successful upload.
+    ///
+    /// @param feedRef The feed to select when the dialog opens, or null to let the user
+    ///                pick one, e.g. when uploading from the main menu.
+    public void show(final DocRef feedRef) {
         this.initialFeedRef = feedRef;
-        this.onUploaded = onUploaded;
         feedSelectionPresenter.setSelectedEntityReference(feedRef, true);
         fireShowPopup();
     }

@@ -20,6 +20,7 @@ import stroom.data.shared.UploadFeedSource;
 import stroom.meta.api.AttributeMap;
 import stroom.meta.api.AttributeMapUtil;
 import stroom.meta.api.StandardHeaderArguments;
+import stroom.meta.shared.Meta;
 import stroom.receive.common.ReceiptIdGenerator;
 import stroom.receive.common.StreamTargetStreamHandlers;
 import stroom.receive.common.StroomStreamProcessor;
@@ -42,6 +43,9 @@ import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Set;
 import java.util.function.Consumer;
 
 public class DataUploadTaskHandler {
@@ -50,6 +54,20 @@ public class DataUploadTaskHandler {
 
     private static final String FILE_SEPARATOR = ".";
     private static final String GZ = "GZ";
+    private static final String UPLOADED_BY = "UploadedBy";
+
+    // Attributes that the server sets on every upload. They always replace the values in the
+    // zip's .meta/.manifest entries, even when the zip's feeds are used, so that the zip can't
+    // claim to come from another user or another source.
+    private static final Set<String> SERVER_OWNED_KEYS = Set.of(
+            UPLOADED_BY,
+            StandardHeaderArguments.USER_AGENT,
+            StandardHeaderArguments.REMOTE_FILE,
+            StandardHeaderArguments.RECEIPT_ID,
+            StandardHeaderArguments.RECEIPT_ID_PATH,
+            StandardHeaderArguments.RECEIVED_TIME,
+            StandardHeaderArguments.RECEIVED_TIME_HISTORY,
+            StandardHeaderArguments.RECEIVED_PATH);
 
     private final TaskContextFactory taskContextFactory;
     private final SecurityContext securityContext;
@@ -78,14 +96,18 @@ public class DataUploadTaskHandler {
     /// @param metaData       Extra meta data entered in the upload dialog, or null.
     /// @param feedSource     Whether every stream goes into `feedName` or into the feed named in its
     ///                       own `.meta`/`.manifest` entry.
-    public void uploadData(final String fileName,
-                           final Path file,
-                           final String feedName,
-                           final String streamTypeName,
-                           final Long effectiveMs,
-                           final String metaData,
-                           final UploadFeedSource feedSource) {
-        taskContextFactory.context("Upload Data", taskContext ->
+    /// @param feedValidator  Called with the name of each feed before anything is written to it.
+    ///                       It throws to reject the feed, which stops the upload.
+    /// @return The streams that were written, in ID order.
+    public List<Meta> uploadData(final String fileName,
+                                 final Path file,
+                                 final String feedName,
+                                 final String streamTypeName,
+                                 final Long effectiveMs,
+                                 final String metaData,
+                                 final UploadFeedSource feedSource,
+                                 final Consumer<String> feedValidator) {
+        return taskContextFactory.contextResult("Upload Data", taskContext ->
                 uploadData(taskContext,
                         fileName,
                         file,
@@ -93,7 +115,8 @@ public class DataUploadTaskHandler {
                         streamTypeName,
                         effectiveMs,
                         metaData,
-                        feedSource)).run();
+                        feedSource,
+                        feedValidator)).get();
     }
 
     /// @param fileName The name of an uploaded file.
@@ -104,15 +127,16 @@ public class DataUploadTaskHandler {
                && fileName.toUpperCase().endsWith(FILE_SEPARATOR + StandardHeaderArguments.COMPRESSION_ZIP);
     }
 
-    private void uploadData(final TaskContext taskContext,
-                            final String fileName,
-                            final Path file,
-                            final String feedName,
-                            final String typeName,
-                            final Long effectiveMs,
-                            final String metaData,
-                            final UploadFeedSource feedSource) {
-        securityContext.secure(() -> {
+    private List<Meta> uploadData(final TaskContext taskContext,
+                                  final String fileName,
+                                  final Path file,
+                                  final String feedName,
+                                  final String typeName,
+                                  final Long effectiveMs,
+                                  final String metaData,
+                                  final UploadFeedSource feedSource,
+                                  final Consumer<String> feedValidator) {
+        return securityContext.secureResult(() -> {
             taskContext.info(() -> fileName);
             if (feedName == null) {
                 throw new EntityServiceException("Feed not set!");
@@ -129,7 +153,8 @@ public class DataUploadTaskHandler {
 
             // When the selected feed wins, create an attribute map that will override all
             // other attributes. Otherwise, the values in the zip's .meta/.manifest entries win
-            // and the values here are only used where the zip doesn't set them.
+            // and the values here are only used where the zip doesn't set them, apart from
+            // SERVER_OWNED_KEYS, which always win.
             final boolean overrideEmbeddedMeta = feedSource != UploadFeedSource.ZIP_FEEDS;
             final AttributeMap attributeMap = new AttributeMap(overrideEmbeddedMeta);
             if (NullSafe.isNonBlankString(metaData)) {
@@ -138,6 +163,10 @@ public class DataUploadTaskHandler {
                 } catch (final IOException e) {
                     LOGGER.error("uploadData()", e);
                 }
+                // Only the file name decides how the file is read. Otherwise, a file that
+                // isn't named as a zip could be read as one, so its .meta entries would choose
+                // the feeds without the zip's feeds being checked first.
+                attributeMap.remove(StandardHeaderArguments.COMPRESSION);
             }
 
             if (effectiveMs != null) {
@@ -147,7 +176,7 @@ public class DataUploadTaskHandler {
             attributeMap.put(StandardHeaderArguments.FEED, feedName);
             attributeMap.put(StandardHeaderArguments.TYPE, typeName);
             attributeMap.put(StandardHeaderArguments.USER_AGENT, "STROOM-UI");
-            attributeMap.put("UploadedBy", securityContext.getUserIdentityForAudit());
+            attributeMap.put(UPLOADED_BY, securityContext.getUserIdentityForAudit());
             // Create a new receiptId for the request, so we can track progress and report back the
             // receiptId to the sender
             final UniqueId receiptId = receiptIdGenerator.generateId();
@@ -155,48 +184,57 @@ public class DataUploadTaskHandler {
 
             final Consumer<Long> progressHandler = new TaskProgressHandler(taskContext, "Uploading");
 
+            final Set<Meta> streams;
             if (isZipFile(fileName)) {
                 attributeMap.put(StandardHeaderArguments.COMPRESSION, StandardHeaderArguments.COMPRESSION_ZIP);
-                uploadZipFile(file, feedName, typeName, attributeMap, progressHandler);
+                streams = uploadZipFile(file, feedName, typeName, attributeMap, feedValidator, progressHandler);
 
             } else if (name.endsWith(FILE_SEPARATOR + StandardHeaderArguments.COMPRESSION_GZIP) ||
                        name.endsWith(FILE_SEPARATOR + GZ)) {
                 attributeMap.put(StandardHeaderArguments.COMPRESSION, StandardHeaderArguments.COMPRESSION_GZIP);
-                uploadStreamFile(file, feedName, typeName, attributeMap, progressHandler);
+                streams = uploadStreamFile(file, feedName, typeName, attributeMap, feedValidator, progressHandler);
 
             } else {
-                uploadStreamFile(file, feedName, typeName, attributeMap, progressHandler);
+                streams = uploadStreamFile(file, feedName, typeName, attributeMap, feedValidator, progressHandler);
             }
+
+            return streams.stream()
+                    .sorted(Comparator.comparingLong(Meta::getId))
+                    .toList();
         });
     }
 
-    private void uploadZipFile(final Path zipFile,
-                               final String feedName,
-                               final String typeName,
-                               final AttributeMap attributeMap,
-                               final Consumer<Long> progressHandler) {
-        streamHandlers.handle(feedName, typeName, attributeMap, handler -> {
-            final StroomStreamProcessor stroomStreamProcessor = new StroomStreamProcessor(
-                    attributeMap,
-                    handler,
-                    progressHandler);
-            stroomStreamProcessor.processZipFile(zipFile);
-        });
+    private Set<Meta> uploadZipFile(final Path zipFile,
+                                    final String feedName,
+                                    final String typeName,
+                                    final AttributeMap attributeMap,
+                                    final Consumer<String> feedValidator,
+                                    final Consumer<Long> progressHandler) {
+        return streamHandlers.handle(feedName, typeName, attributeMap, feedValidator, SERVER_OWNED_KEYS,
+                handler -> {
+                    final StroomStreamProcessor stroomStreamProcessor = new StroomStreamProcessor(
+                            attributeMap,
+                            handler,
+                            progressHandler);
+                    stroomStreamProcessor.processZipFile(zipFile);
+                });
     }
 
-    private void uploadStreamFile(final Path file,
-                                  final String feedName,
-                                  final String typeName,
-                                  final AttributeMap attributeMap,
-                                  final Consumer<Long> progressHandler) {
+    private Set<Meta> uploadStreamFile(final Path file,
+                                       final String feedName,
+                                       final String typeName,
+                                       final AttributeMap attributeMap,
+                                       final Consumer<String> feedValidator,
+                                       final Consumer<Long> progressHandler) {
         try (final InputStream inputStream = Files.newInputStream(file)) {
-            streamHandlers.handle(feedName, typeName, attributeMap, handler -> {
-                final StroomStreamProcessor stroomStreamProcessor = new StroomStreamProcessor(
-                        attributeMap,
-                        handler,
-                        progressHandler);
-                stroomStreamProcessor.processInputStream(inputStream, "Upload");
-            });
+            return streamHandlers.handle(feedName, typeName, attributeMap, feedValidator, SERVER_OWNED_KEYS,
+                    handler -> {
+                        final StroomStreamProcessor stroomStreamProcessor = new StroomStreamProcessor(
+                                attributeMap,
+                                handler,
+                                progressHandler);
+                        stroomStreamProcessor.processInputStream(inputStream, "Upload");
+                    });
         } catch (final RuntimeException | IOException e) {
             throw EntityServiceExceptionUtil.create(e);
         }
