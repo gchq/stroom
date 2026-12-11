@@ -269,11 +269,13 @@ class TestE2eSourceTypeGroups extends AbstractE2eTest {
                 "reviewed", shown.get("review_id"), "group", "PEGA app"));
         json("survey_feed", args("feed", NAMES_FEED, "build", NAMES_BUILD));
 
-        // Unnamed: one name for the group, or each source type's own, offered.
+        // Unnamed: one name for the group, or each source type's own, is a row of the EventSource form (decided by
+        // the user 2026-12-12), asked once the parts' headers are matched; here the user names them in the chat.
         final Map<String, Object> unnamed = json("draft_translation_mapping", args("build", NAMES_BUILD,
                 "stream_ids", List.of(stream), "schema_version", VERSION));
         dump("draft_translation_mapping unnamed", unnamed);
-        assertThat(jsonOf(unnamed.get("notes"))).contains("each source type's own", "PegaDB, PegaSecurityEvent");
+        assertThat(jsonOf(unnamed.get("notes"))).contains("event_source_headers")
+                .doesNotContain("Ask the user which; give system_name");
         final Map<String, Object> named = json("draft_translation_mapping", args("build", NAMES_BUILD,
                 "stream_ids", List.of(stream), "schema_version", VERSION, "system_name",
                 Map.of("PegaSecurityEvent", "PEGA Security", "PegaDB", "PEGA DB")));

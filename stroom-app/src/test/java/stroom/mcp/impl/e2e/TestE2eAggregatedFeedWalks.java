@@ -79,6 +79,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SuppressWarnings("unchecked")
 class TestE2eAggregatedFeedWalks extends AbstractE2eTest {
 
+    // The feed's Generator, as the user gives it in the chat: the draft has none of its own (no source_name), and a
+    // save asks it (decided by the user 2026-12-12; this client shows no form for it).
+    private static final Map<String, Object> GENERATOR_CHOSEN = Map.of("Generator", "Microsoft 365 audit");
+
     private static final String STROOM_FLAT = "Stroom flat convention";
     private static final int RECORDS = 1000;
     private static final int LATER_RECORDS = 300;
@@ -194,7 +198,7 @@ class TestE2eAggregatedFeedWalks extends AbstractE2eTest {
         final Map<String, Object> mapping = withSystem(withRules(map(draft, "mapping"), rules));
         final Map<String, Object> saved = agreed("build_translation_xslt", args("build", build, "feeds",
                 List.of(feed), "name", feed + "-XSLT", "schema_version", VERSION, "stream_ids", List.of(stream),
-                "mapping", mapping));
+                "mapping", mapping, "event_source_choices", GENERATOR_CHOSEN));
         dump("build_translation_xslt whole", saved);
         assertThat(saved).as("saved: %s", saved.get("problems")).containsEntry("ok", true).doesNotContainKey(
                 "group");
@@ -282,7 +286,8 @@ class TestE2eAggregatedFeedWalks extends AbstractE2eTest {
                 "build", build));
         final Map<String, Object> saved = agreed("build_translation_xslt", args("build", build, "feeds",
                 List.of(feed), "name", feed + "-XSLT", "schema_version", VERSION, "stream_ids", List.of(stream),
-                "mapping", withSystem(withRules(map(draft, "mapping"), rules))));
+                "mapping", withSystem(withRules(map(draft, "mapping"), rules)), "event_source_choices",
+                GENERATOR_CHOSEN));
         dump("build_translation_xslt newrow", saved);
         assertThat(saved).as("saved: %s", saved.get("problems")).containsEntry("ok", true).doesNotContainKey(
                 "group");
