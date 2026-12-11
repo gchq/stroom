@@ -49,6 +49,9 @@ final class EventTrees {
 
     /// Example child paths for elements agents found hard to fill: (parent, element) -> paths below the element.
     static final Map<List<String>, List<String>> SHAPES = shapes();
+    // What holds a written-twice warning's place among the warnings until it is said (the rules writing it are
+    // known only once every rule's tree is made), so it comes where the first rule's would.
+    private static final String PLACE_HELD = "(place held) written twice: ";
     private static final Pattern LOOKAROUND = Pattern.compile("\\(\\?(P?<[A-Za-z_]|<?[=!])");
 
     private final XsltGenerator generator;
@@ -578,8 +581,11 @@ final class EventTrees {
         final String prefix = "[" + rule.name() + "] ";
         for (final String warning : WrittenTwice.warnings(m.common(), rule)) {
             if (warning.startsWith(prefix)) {
-                sameInputByWarning.computeIfAbsent(warning.substring(prefix.length()), ignored -> new ArrayList<>())
-                        .add(rule.name());
+                final String alike = warning.substring(prefix.length());
+                if (!sameInputByWarning.containsKey(alike)) {
+                    note(warnings, PLACE_HELD + alike);
+                }
+                sameInputByWarning.computeIfAbsent(alike, ignored -> new ArrayList<>()).add(rule.name());
             } else {
                 note(warnings, warning);
             }
@@ -625,6 +631,9 @@ final class EventTrees {
             final String read = plainRead(entry);
             if (isSet(entry.dataName()) && read != null && !MappingFacts.keepsOriginal(entry)
                 && elements.containsKey(read) && (!commonData || byRule.contains(read))) {
+                if (!writtenTwiceByField.containsKey(read)) {
+                    note(warnings, PLACE_HELD + "'" + read + "'");
+                }
                 final List<String> rules = writtenTwiceByField.computeIfAbsent(read, ignored -> new LinkedHashMap<>())
                         .computeIfAbsent(elements.get(read) + " and as Data '" + entry.dataKey() + "' ("
                                          + entry.strippedPath() + (commonData
@@ -638,7 +647,8 @@ final class EventTrees {
     }
 
     /// Notes the inputs the rules' trees ([#tree]) found written twice: one warning an input field, naming every
-    /// rule writing it so, and one a warning of the same input alike in several rules (a common entry's). Seen in
+    /// rule writing it so, and one a warning of the same input alike in several rules (a common entry's), each
+    /// where the first rule's would have been. Seen in
     /// a SAP onboarding test (2026-12-11): a field written as an element and as a common Data was warned of once
     /// per rule, 77 times alike. Called once every rule's tree is made.
     void writtenTwiceWarnings() {
@@ -650,13 +660,28 @@ final class EventTrees {
                     : " is written " + written.entrySet().stream()
                             .map(entry -> "as " + entry.getKey() + " in " + rulesSaid(entry.getValue()))
                             .collect(Collectors.joining("; "));
-            note(warnings, rulesSaid(rules) + " '" + read + "'" + how + ": the element holds it, so the Data entry "
-                           + "says it again. Remove the Data entry, unless it is kept on purpose (the same Data "
-                           + "across event types that don't all have the element).");
+            placed(PLACE_HELD + "'" + read + "'", rulesSaid(rules) + " '" + read + "'" + how + ": the element "
+                                                   + "holds it, so the Data entry says it again. Remove the Data "
+                                                   + "entry, unless it is kept on purpose (the same Data across "
+                                                   + "event types that don't all have the element).");
         });
-        sameInputByWarning.forEach((warning, rules) -> note(warnings, rulesSaid(rules) + " " + warning));
+        sameInputByWarning.forEach((warning, rules) -> placed(PLACE_HELD + warning, rulesSaid(rules) + " "
+                                                                                  + warning));
         writtenTwiceByField.clear();
         sameInputByWarning.clear();
+    }
+
+    // A warning said where its place was held, when the first rule found it; dropped where the same text is
+    // already said.
+    private void placed(final String held, final String warning) {
+        final int at = warnings.indexOf(held);
+        if (warnings.contains(warning)) {
+            warnings.remove(held);
+        } else if (at >= 0) {
+            warnings.set(at, warning);
+        } else {
+            note(warnings, warning);
+        }
     }
 
     // The rules a warning is of, as its prefix: [a, b, c], the first few of many with how many more.
