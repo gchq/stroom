@@ -18,6 +18,7 @@ package stroom.ai.impl.tools;
 
 import stroom.ai.impl.AiChatRunManager;
 import stroom.ai.impl.McpElicitations;
+import stroom.ai.impl.StoredChatPlaces;
 import stroom.ai.impl.tools.time.ChatBrowserZones;
 import stroom.ai.impl.tools.time.PreferredTimeZones;
 import stroom.ai.impl.tools.time.ToolTimeZone;
@@ -41,6 +42,7 @@ public class ChatToolCallContexts {
     private ChatBrowserZones browserZones;
     private PreferredTimeZones preferredTimeZones;
     private ModelSideCalls.ForChat sideCalls;
+    private StoredChatPlaces chatPlaces;
 
     /// @param workspace            The workspaces of the chats.
     /// @param elicitationsProvider Shows forms in the chat and waits for the answers.
@@ -77,6 +79,14 @@ public class ChatToolCallContexts {
         this.sideCalls = sideCalls;
     }
 
+    /// @param chatPlaces Reads where a chat stands at a call from its stored messages (see [ChatPlace]). Optional:
+    ///                   it needs the chats' store, which a module of the tools alone (e.g. in a test) doesn't
+    ///                   have, so its chats' tools have [ChatPlace#NONE].
+    @com.google.inject.Inject(optional = true)
+    public void setChatPlaces(final StoredChatPlaces chatPlaces) {
+        this.chatPlaces = chatPlaces;
+    }
+
     /// @param chatId The chat the call is made in.
     /// @return The context of a call in the chat, part of the agent run this thread is working on, if any (see
     /// [ToolRunContext#current()]).
@@ -103,6 +113,9 @@ public class ChatToolCallContexts {
                 .preferredTimeZone(preferredTimeZones == null
                         ? null
                         : preferredTimeZones.forCurrentUser())
+                .chatPlace(chatPlaces == null
+                        ? null
+                        : chatPlaces.forChat(chatId))
                 .build();
     }
 

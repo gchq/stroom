@@ -47,6 +47,7 @@ public final class ToolCallContext {
     private final String localZoneId;
     private final Supplier<Optional<UserTimeZone>> preferredTimeZone;
     private final ModelSideCalls sideCalls;
+    private final ChatPlace chatPlace;
     // The thread the call is served on (the context is made on it): an MCP client's cancel interrupts it.
     private final Thread callThread;
 
@@ -63,6 +64,7 @@ public final class ToolCallContext {
         this.localZoneId = builder.localZoneId;
         this.preferredTimeZone = once(builder.preferredTimeZone);
         this.sideCalls = Objects.requireNonNullElse(builder.sideCalls, ModelSideCalls.NONE);
+        this.chatPlace = Objects.requireNonNullElse(builder.chatPlace, ChatPlace.NONE);
         this.callThread = Thread.currentThread();
     }
 
@@ -193,6 +195,12 @@ public final class ToolCallContext {
         return sideCalls;
     }
 
+    /// @return Where Stroom AI's chat stands at this call and what was said in it since an earlier place (see
+    /// [ChatPlace]); [ChatPlace#NONE] outside a chat whose messages can be read.
+    public ChatPlace chatPlace() {
+        return chatPlace;
+    }
+
     @Override
     public String toString() {
         return "ToolCallContext{session=" + session.kind() + " " + session.id() + ", caller=" + caller().name()
@@ -248,6 +256,7 @@ public final class ToolCallContext {
         private String localZoneId;
         private Supplier<UserTimeZone> preferredTimeZone;
         private ModelSideCalls sideCalls;
+        private ChatPlace chatPlace;
 
         private Builder(final ToolSession session) {
             this.session = session;
@@ -332,6 +341,13 @@ public final class ToolCallContext {
         /// @return This builder.
         public Builder sideCalls(final ModelSideCalls sideCalls) {
             this.sideCalls = sideCalls;
+            return this;
+        }
+
+        /// @param chatPlace Where the chat stands at the call ([ChatPlace]); [ChatPlace#NONE] if not given.
+        /// @return This builder.
+        public Builder chatPlace(final ChatPlace chatPlace) {
+            this.chatPlace = chatPlace;
             return this;
         }
 
