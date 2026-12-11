@@ -521,6 +521,43 @@ public class Consent {
                                                           final String intro,
                                                           final Map<String, OpenQuestion> questions,
                                                           final int round) {
+        return askOpen(call, context, action, intro, questions, round).map(answered -> {
+            final Map<String, String> answers = new LinkedHashMap<>();
+            answered.forEach((key, answer) -> answers.put(key, NullSafe.isNonBlankString(answer.typed())
+                    ? answer.typed()
+                    : answer.chosen()));
+            return answers;
+        });
+    }
+
+    /// As [#chooseOrTypeEach(ToolCall, ToolCallContext, String, String, Map)], each question's choice and typed text
+    /// both given back, for a question whose typed text adds to the choice rather than replacing it: e.g. an
+    /// EventSource value read from a header, the typed text the value for parts without it.
+    ///
+    /// @param call      The call asking.
+    /// @param context   The call's context.
+    /// @param action    The tool asking, e.g. `draft_translation_mapping`.
+    /// @param intro     What the questions are about, the form's message.
+    /// @param questions The questions by key, in the order asked.
+    /// @return The answer to each, by its key: the option chosen (the proposal when they chose none) and what the
+    /// user typed (trimmed, blank when nothing); empty when the session can't show a form now, or the form would be
+    /// too large to show (the agent then asks the user).
+    /// @throws ToolRefusal if the user declined the form or closed it unanswered.
+    public Optional<Map<String, OpenAnswer>> chooseAndTypeEach(final ToolCall call,
+                                                               final ToolCallContext context,
+                                                               final String action,
+                                                               final String intro,
+                                                               final Map<String, OpenQuestion> questions) {
+        return askOpen(call, context, action, intro, questions, 1);
+    }
+
+    // The open questions asked in one form: each one's choice and typed text.
+    private Optional<Map<String, OpenAnswer>> askOpen(final ToolCall call,
+                                                      final ToolCallContext context,
+                                                      final String action,
+                                                      final String intro,
+                                                      final Map<String, OpenQuestion> questions,
+                                                      final int round) {
         if (NullSafe.isEmptyMap(questions) || !context.userQuestions().canAsk()) {
             return Optional.empty();
         }
@@ -566,18 +603,24 @@ public class Consent {
             throw new Declined("The user declined: " + heading(intro));
         }
         final Map<String, Object> content = NullSafe.map(answer.content());
-        final Map<String, String> answers = new LinkedHashMap<>();
+        final Map<String, OpenAnswer> answers = new LinkedHashMap<>();
         fieldKeys.forEach((fieldKey, key) -> {
             final String typed = NullSafe.trim(NullSafe.get(content.get(fieldKey + TYPED_SUFFIX), String::valueOf));
             final String chosen = NullSafe.trim(NullSafe.get(content.get(fieldKey), String::valueOf));
             // A client showing the choice as a text box may send the user's own words in it.
-            answers.put(key, NullSafe.isNonBlankString(typed)
-                    ? typed
-                    : NullSafe.nonBlankStringElse(chosen, questions.get(key).options().getFirst()));
+            answers.put(key, new OpenAnswer(NullSafe.nonBlankStringElse(chosen, firstOption(questions.get(key))),
+                    NullSafe.string(typed)));
         });
         auditLogProvider.get().processed(context.session(), null, "answer", action + ": " + heading(intro),
                 "answered: " + answers, true);
         return Optional.of(answers);
+    }
+
+    // What an open question's answer is when the user chose none: its proposal, else its other answer.
+    private static String firstOption(final OpenQuestion question) {
+        return question.options().isEmpty()
+                ? question.other()
+                : question.options().getFirst();
     }
 
     /// Proposals put to the user in one form: a yes/no for each item (its title, and a description that may hold a
@@ -1707,6 +1750,15 @@ public class Consent {
     ///                   (type it)`.
     /// @param typedTitle The text field's title, saying what to type there.
     public record OpenQuestion(String text, List<String> options, String other, String typedTitle) {
+
+    }
+
+
+    /// The answer to an [OpenQuestion] ([#chooseAndTypeEach]).
+    ///
+    /// @param chosen The option chosen: one of its options, or its [OpenQuestion#other].
+    /// @param typed  What the user typed, trimmed; blank when nothing.
+    public record OpenAnswer(String chosen, String typed) {
 
     }
 

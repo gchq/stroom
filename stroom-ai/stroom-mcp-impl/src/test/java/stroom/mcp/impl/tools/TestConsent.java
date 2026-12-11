@@ -821,6 +821,34 @@ class TestConsent {
     }
 
     @Test
+    void openQuestionsGiveBackTheChoiceAndTheTypedTextBoth() {
+        final Map<String, Object> content = new LinkedHashMap<>();
+        content.put("a1", "Header 'Environment'");
+        content.put("a1" + Consent.TYPED_SUFFIX, " Production ");
+        content.put("a2" + Consent.TYPED_SUFFIX, "web01");
+        final Questions questions = new Questions(new ElicitResult(ElicitResult.Action.ACCEPT, content));
+        final Map<String, Consent.OpenQuestion> asked = new LinkedHashMap<>();
+        asked.put("System/Environment", new Consent.OpenQuestion("System/Environment",
+                List.of("Header 'Environment'"), "Another value", "Another value, or for parts without it"));
+        // A question with no option of its own: only another value, typed.
+        asked.put("Device/HostName", new Consent.OpenQuestion("Device/HostName", List.of(), "Another value",
+                "The device's host name"));
+
+        final Map<String, Consent.OpenAnswer> answers = consent.chooseAndTypeEach(CALL, questions.context(),
+                "a_tool", "Where each value comes from.", asked).orElseThrow();
+
+        assertThat(answers).containsEntry("System/Environment",
+                        new Consent.OpenAnswer("Header 'Environment'", "Production"))
+                .containsEntry("Device/HostName", new Consent.OpenAnswer("Another value", "web01"));
+        // chooseOrTypeEach gives the typed text where there is one, as before.
+        assertThat(consent.chooseOrTypeEach(CALL, questions.context(), "a_tool", "Where each value comes from.",
+                asked).orElseThrow()).containsEntry("System/Environment", "Production");
+        // Without forms, nothing.
+        assertThat(consent.chooseAndTypeEach(CALL, textOnly(), "a_tool", "Where each value comes from.", asked))
+                .isEmpty();
+    }
+
+    @Test
     void valuesToEditTooManyForAFormAreShownInTheChatThenConfirmedInOneShortForm() {
         // A new version's names, a field each: past what a form holds, the form was never shown and the call could
         // never go on.
