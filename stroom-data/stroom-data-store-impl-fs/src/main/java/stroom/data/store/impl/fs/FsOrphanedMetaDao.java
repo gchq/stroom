@@ -16,9 +16,14 @@
 
 package stroom.data.store.impl.fs;
 
+import stroom.data.store.impl.fs.shared.FsVolumeType;
+import stroom.data.store.impl.fs.shared.OrphanMetaTracker;
+
+import java.util.List;
+
 public interface FsOrphanedMetaDao {
 
-    long getMetaIdTrackerValue();
+    List<OrphanMetaTracker> getMetaIdTrackers();
 
-    void updateMetaIdTracker(final long lastMinMetaId);
+    void updateMetaIdTracker(final FsVolumeType volumeType, final long lastMinMetaId);
 }

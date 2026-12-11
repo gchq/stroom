@@ -25,18 +25,17 @@ public interface DataVolume {
 
     FsVolume volume();
 
-    default Integer getVolumeId() {
-        return NullSafe.get(volume(), FsVolume::getId);
+    default int getVolumeId() {
+        return volume().getId();
     }
 
     default FsVolumeType getVolumeType() {
-        return NullSafe.get(volume(), FsVolume::getVolumeType);
+        return volume().getVolumeType();
     }
 
     default String getVolumeGroupName() {
         return NullSafe.get(
-                volume(),
-                FsVolume::getVolumeGroup,
+                volume().getVolumeGroup(),
                 FsVolumeGroup::getName);
     }
 }

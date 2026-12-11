@@ -43,7 +43,7 @@ public class FsDataStoreJobsModule extends AbstractModule {
                         .enabledOnBootstrap(false)
                         .enabled(false))
                 .bindJobTo(OrphanMetaFinder.class, builder -> builder
-                        .name(FsOrphanMetaFinderExecutor.TASK_NAME)
+                        .name(OrphanMetaFinderExecutor.TASK_NAME)
                         .description("Job to find items in the meta store that have no associated data")
                         .cronSchedule(CronExpressions.EVERY_DAY_AT_MIDNIGHT.getExpression())
                         .enabledOnBootstrap(false)
@@ -82,8 +82,8 @@ public class FsDataStoreJobsModule extends AbstractModule {
     private static class OrphanMetaFinder extends RunnableWrapper {
 
         @Inject
-        OrphanMetaFinder(final FsOrphanMetaFinderExecutor executor, final ClusterLockService clusterLockService) {
-            super(() -> clusterLockService.tryLock(FsOrphanMetaFinderExecutor.TASK_NAME, executor::scan));
+        OrphanMetaFinder(final OrphanMetaFinderExecutor executor, final ClusterLockService clusterLockService) {
+            super(() -> clusterLockService.tryLock(OrphanMetaFinderExecutor.TASK_NAME, executor::scan));
         }
     }
 }

@@ -136,6 +136,48 @@ public class DataVolumeDaoImpl implements DataVolumeDao {
         }
     }
 
+    @Override
+    public List<DataVolume> findBatch(final long minId,
+                                      final Long maxId,
+                                      final FsVolumeType volumeType,
+                                      final int batchSize) {
+
+        if ((maxId != null && maxId < minId)
+            || batchSize <= 0) {
+            return Collections.emptyList();
+        } else {
+            Objects.requireNonNull(volumeType);
+            if (minId < 0) {
+                throw new IllegalArgumentException("minId must be >= 0");
+            }
+
+            final List<DataVolume> dataVolumes = JooqUtil.contextResult(
+                    fsDataStoreDbConnProvider, context -> {
+                        @SuppressWarnings("VariableTypeCanBeExplicit")
+                        var selectStep = context
+                                .select(FS_META_VOLUME.META_ID, FS_META_VOLUME.FS_VOLUME_ID)
+                                .from(FS_META_VOLUME)
+                                .innerJoin(FS_VOLUME)
+                                .on(FS_META_VOLUME.FS_VOLUME_ID.eq(FS_VOLUME.ID))
+                                .where(FS_VOLUME.VOLUME_TYPE.eq(volumeType.getId()))
+                                .and(FS_META_VOLUME.META_ID.greaterOrEqual(minId));
+
+                        if (maxId != null) {
+                            selectStep = selectStep.and(FS_META_VOLUME.META_ID.lessOrEqual(maxId));
+                        }
+                        return selectStep
+                                .orderBy(FS_META_VOLUME.META_ID)
+                                .limit(batchSize)
+                                .fetch()
+                                .map((Record2<Long, Integer> rec) ->
+                                        mapRecordToDataVolume(context, rec));
+                    });
+            LOGGER.debug("findBatch - minId: {}, maxId: {}, volumeType: {}, batchSize: {}",
+                    minId, maxId, volumeType, batchSize);
+            return dataVolumes;
+        }
+    }
+
     private DataVolume mapRecordToDataVolume(final DSLContext context,
                                              final Record2<Long, Integer> rec) {
         final long metaId = rec.get(FS_META_VOLUME.META_ID); // NOT_NULL

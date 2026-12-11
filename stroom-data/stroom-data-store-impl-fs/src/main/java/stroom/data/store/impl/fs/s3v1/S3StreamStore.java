@@ -28,6 +28,7 @@ import stroom.data.store.api.Target;
 import stroom.data.store.impl.DataVolumeService;
 import stroom.data.store.impl.fs.AbstractS3StreamStore;
 import stroom.data.store.impl.fs.FsMetaS3LocationDao;
+import stroom.data.store.impl.fs.OrphanMetaFinderProgress;
 import stroom.data.store.impl.fs.PhysicalDeleteExecutor.Progress;
 import stroom.data.store.impl.fs.PhysicalDeleteOutcome;
 import stroom.data.store.impl.fs.shared.DataVolume;
@@ -38,6 +39,7 @@ import stroom.meta.api.AttributeMap;
 import stroom.meta.api.MetaService;
 import stroom.meta.shared.Meta;
 import stroom.meta.shared.SimpleMeta;
+import stroom.task.api.TaskContext;
 import stroom.util.io.FileUtil;
 import stroom.util.io.TempDirProvider;
 import stroom.util.logging.LambdaLogger;
@@ -51,6 +53,8 @@ import stroom.util.string.TemplateUtil.Template;
 import stroom.util.time.TimeBasis;
 import stroom.util.zip.ZipUtil;
 
+import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
+import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 import org.jspecify.annotations.NonNull;
@@ -74,6 +78,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BiConsumer;
 import java.util.function.Supplier;
 
 @Singleton
@@ -128,7 +133,7 @@ public class S3StreamStore extends AbstractS3StreamStore {
                                      final boolean storeLocation) {
         Objects.requireNonNull(meta);
         Objects.requireNonNull(dataVolume);
-        final Set<S3Location> s3Locations = dataVolumeService.findS3Locations(meta, dataVolume);
+        final Set<S3Location> s3Locations = dataVolumeService.findS3Locations(dataVolume);
         final S3Location s3Location;
         if (NullSafe.isEmptyCollection(s3Locations)) {
             // Legacy streams may still exist with no record in the s3Locations table,
@@ -306,6 +311,50 @@ public class S3StreamStore extends AbstractS3StreamStore {
                                            final List<FsVolume> otherVolumesInGroup,
                                            final List<FsVolume> allOtherVolumes) {
         return super.validateVolume(volume, otherVolumesInGroup, allOtherVolumes);
+    }
+
+    @Override
+    public void findOrphanMeta(final List<DataVolume> dataVolumes,
+                               final BiConsumer<SimpleMeta, String> orphanConsumer,
+                               final OrphanMetaFinderProgress progress,
+                               final TaskContext taskContext) {
+        final Int2ObjectMap<S3Manager> volIdToS3ManagerMap = new Int2ObjectOpenHashMap<>();
+        for (final DataVolume dataVolume : dataVolumes) {
+            final int volumeId = dataVolume.getVolumeId();
+            final S3Manager s3Manager = volIdToS3ManagerMap.computeIfAbsent(volumeId,
+                    ignored -> s3ManagerFactory.createS3Manager(
+                            dataVolume.volume().getS3ClientConfig()));
+
+            final Set<S3Location> s3Locations = dataVolumeService.findS3Locations(dataVolume);
+            if (NullSafe.isEmptyCollection(s3Locations)) {
+                final Meta meta = metaService.getMeta(dataVolume.metaId());
+                orphanConsumer.accept(meta, "Missing S3 Location DB record");
+            } else {
+                for (final S3Location s3Location : s3Locations) {
+                    final boolean exists = s3Manager.keyExists(s3Location, null);
+                    if (!exists) {
+                        final Meta meta = metaService.getMeta(dataVolume.metaId());
+                        orphanConsumer.accept(meta, "Missing S3 Object " + s3Location.getDisplayValue());
+                        break;
+                    }
+                }
+            }
+            // Advance progress
+            progress.setId(dataVolume.metaId());
+        }
+    }
+
+    private static void logBatchToDebug(final List<SimpleMeta> metaList) {
+        LOGGER.debug("Metas in batch: {}, IDs: {} => {}",
+                metaList.size(),
+                metaList.stream()
+                        .mapToLong(SimpleMeta::getId)
+                        .min()
+                        .orElse(-1),
+                metaList.stream()
+                        .mapToLong(SimpleMeta::getId)
+                        .max()
+                        .orElse(-1));
     }
 
     private S3Location deriveS3Location(final DataVolume dataVolume,

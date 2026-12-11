@@ -50,7 +50,7 @@ public record S3LocationDataVolume(DataVolume dataVolume,
     }
 
     @Override
-    public Integer getVolumeId() {
+    public int getVolumeId() {
         return dataVolume.getVolumeId();
     }
 

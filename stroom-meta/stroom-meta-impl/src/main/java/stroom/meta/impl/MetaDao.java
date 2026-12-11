@@ -158,4 +158,7 @@ public interface MetaDao {
      * @return The sub-set of ids that exist in the database
      */
     Set<Long> exists(Set<Long> ids);
+
+    /// Gets the [SimpleMeta}] objects associated with the given meta IDs in no particular order.
+    Set<SimpleMeta> getSimpleMetas(Collection<Long> metaIds);
 }

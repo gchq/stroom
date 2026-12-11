@@ -347,6 +347,38 @@ public class S3ClientHelper {
         }
     }
 
+    public boolean keyExists(final String regionName,
+                             final String bucketName,
+                             final String key,
+                             final String expectedETag) {
+        NullSafe.requireNonBlankString(key, () -> "key must not be blank");
+        NullSafe.requireNonBlankString(bucketName, () -> "bucketName must not be blank");
+
+        final HeadObjectRequest.Builder builder = HeadObjectRequest.builder()
+                .bucket(bucketName)
+                .key(key);
+        NullSafe.consume(expectedETag, builder::ifMatch);
+
+        final HeadObjectRequest request = builder.build();
+
+        logRequest("HEAD: ", bucketName, key, request);
+
+        try (final PooledClient<S3Client> pooledClient = getSyncClient()) {
+            LOGGER.logDurationIfDebugEnabled(
+                    () -> pooledClient.getClient().headObject(request),
+                    () -> LogUtil.message("keyExists() - bucket: '{}', key: '{}'", bucketName, key));
+
+            return true;
+        } catch (final NoSuchKeyException e) {
+            return false;
+        } catch (final RuntimeException e) {
+            error("Error checking if key exists: ", bucketName, key, e);
+            throw new RuntimeException(LogUtil.message(
+                    "Error checking if key exists for key: {} in bucket: {} and region: {}.",
+                    key, bucketName, regionName), e);
+        }
+    }
+
     public S3ObjectInfo getObjectInfo(final String regionName,
                                       final String bucketName,
                                       final String key,

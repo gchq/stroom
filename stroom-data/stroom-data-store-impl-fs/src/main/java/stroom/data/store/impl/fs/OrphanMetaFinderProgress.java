@@ -28,7 +28,7 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.LongAdder;
 
-class FsOrphanMetaFinderProgress {
+public class OrphanMetaFinderProgress {
 
     private final TaskContext taskContext;
     private final AtomicLong minId = new AtomicLong();
@@ -45,15 +45,15 @@ class FsOrphanMetaFinderProgress {
     // streamType => Map(parentPath => Set<rootFilePath>)
     private final Map<String, Map<Path, Set<Path>>> dirListingMap = new HashMap<>();
 
-    public FsOrphanMetaFinderProgress(final TaskContext taskContext,
-                                      final long maxId,
-                                      final int batchSize) {
+    public OrphanMetaFinderProgress(final TaskContext taskContext,
+                                    final long maxId,
+                                    final int batchSize) {
         this.taskContext = taskContext;
         this.maxId = maxId;
         this.batchSize = batchSize;
     }
 
-    void setMinId(final long minId) {
+    public void setMinId(final long minId) {
         this.minId.set(minId);
     }
 
@@ -64,7 +64,7 @@ class FsOrphanMetaFinderProgress {
     /**
      * Only call this once per meta
      */
-    void setId(final long id) {
+    public void setId(final long id) {
         this.id.set(id);
         metaCount.increment();
     }
@@ -77,7 +77,7 @@ class FsOrphanMetaFinderProgress {
         return maxId;
     }
 
-    void foundOrphan() {
+    public void foundOrphan() {
         orphanCount.increment();
     }
 
@@ -109,31 +109,40 @@ class FsOrphanMetaFinderProgress {
     /**
      * Call once per meta
      */
-    void recordCacheMiss() {
+    public void recordCacheMiss() {
         cacheMissCount.increment();
     }
 
-    void recordFileListDuration(final Duration duration) {
+    public void recordFileListDuration(final Duration duration) {
         if (duration != null) {
             this.fileListDuration = this.fileListDuration.plus(duration);
         }
     }
 
-    Optional<Set<Path>> getCachedRootFiles(final String streamTypeName,
-                                           final Path parentPath) {
+    ///
+    /// @param streamTypeName the stream type name
+    /// @param parentPath     the parent directory of the root files
+    /// @return the root files cached from the previous batch, if present
+    ///
+    public Optional<Set<Path>> getCachedRootFiles(final String streamTypeName,
+                                                  final Path parentPath) {
         return NullSafe.getAsOptional(
                 dirListingMap.get(streamTypeName),
                 map -> map.get(parentPath));
     }
 
-    void updateCachedRootFiles(final Map<String, Map<Path, Set<Path>>> map) {
+    /// Replaces the previous-batch cache with the current batch's cache.
+    ///
+    /// @param map the current batch's directory listing cache
+    public void updateCachedRootFiles(final Map<String, Map<Path, Set<Path>>> map) {
         dirListingMap.clear();
         if (map != null) {
             dirListingMap.putAll(map);
         }
     }
 
-    void log() {
+    /// Logs the current scan progress.
+    public void log() {
         taskContext.info(() -> "Checking meta id " +
                                id.get() +
                                ", batch (" +
