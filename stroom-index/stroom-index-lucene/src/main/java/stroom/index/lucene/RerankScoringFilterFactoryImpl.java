@@ -233,7 +233,10 @@ public class RerankScoringFilterFactoryImpl implements RerankScoringFilterFactor
         } else if (item instanceof final ExpressionTerm term
                    && denseVectorFieldName.equals(NullSafe.trim(term.getField()))) {
             if (Condition.EQUALS.equals(term.getCondition())) {
-                addRerankText(term.getValue(), rerankTexts);
+                // `= *` only asks whether a row has a vector, so it has no text to rank against.
+                if (!"*".equals(NullSafe.trim(term.getValue()))) {
+                    addRerankText(term.getValue(), rerankTexts);
+                }
             } else if (Condition.IN_DICTIONARY.equals(term.getCondition()) && term.getDocRef() != null) {
                 final String[] lines = wordListProvider.getWords(term.getDocRef());
                 if (lines != null) {

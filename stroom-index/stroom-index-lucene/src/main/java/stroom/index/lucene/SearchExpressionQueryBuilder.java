@@ -54,6 +54,7 @@ import org.apache.lucene.search.BooleanClause;
 import org.apache.lucene.search.BooleanClause.Occur;
 import org.apache.lucene.search.BooleanQuery;
 import org.apache.lucene.search.BooleanQuery.Builder;
+import org.apache.lucene.search.FieldExistsQuery;
 import org.apache.lucene.search.IndexSearcher;
 import org.apache.lucene.search.KnnFloatVectorQuery;
 import org.apache.lucene.search.MatchAllDocsQuery;
@@ -290,8 +291,10 @@ class SearchExpressionQueryBuilder {
         if (item.enabled()) {
             if (item instanceof final ExpressionTerm term) {
                 final String field = NullSafe.trim(term.getField());
+                final String value = NullSafe.trim(term.getValue());
+                // `= *` and `!= *` only ask whether a document has a vector, so they are not vector searches.
                 final boolean hasValue = Condition.IN_DICTIONARY.equals(term.getCondition())
-                                         || !NullSafe.trim(term.getValue()).isEmpty();
+                                         || (!value.isEmpty() && !"*".equals(value));
                 if (!field.isEmpty() && hasValue) {
                     final IndexField indexField = indexFieldCache.get(indexDocRef, field);
                     return indexField != null && FieldType.DENSE_VECTOR.equals(indexField.getFldType());
@@ -691,12 +694,20 @@ class SearchExpressionQueryBuilder {
     /// Builds the query for a term on a vector field. `=` finds the nearest neighbours of the term's
     /// text, and `in dictionary` is an OR of that for each line of the dictionary. A term inside a NOT is
     /// refused, as a vector search finds the nearest matches and cannot find everything except them.
+    /// `= *` finds the documents that have a vector, and `!= *` those that do not, as on Elasticsearch.
     private Query getVectorQuery(final ExpressionTerm term,
                                  final IndexField indexField,
                                  final Query filter,
                                  final boolean underNot) {
         final String field = term.getField().trim();
         final Condition condition = term.getCondition();
+        if ("*".equals(NullSafe.trim(term.getValue()))) {
+            if (Condition.EQUALS.equals(condition)) {
+                return new FieldExistsQuery(indexField.getFldName());
+            } else if (Condition.NOT_EQUALS.equals(condition)) {
+                return negate(new FieldExistsQuery(indexField.getFldName()));
+            }
+        }
         if (underNot || Condition.NOT_EQUALS.equals(condition)) {
             throw new SearchException("Vector field '" + field + "' cannot be negated. A vector search finds "
                                       + "the nearest matches; it cannot find everything except them.");

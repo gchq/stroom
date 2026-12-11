@@ -99,6 +99,13 @@ class TestLuceneShardSearcher {
             "x2", new float[]{0.4F, 0.9F},
             "x3", new float[]{0F, 1F});
 
+    // An empty vector means the row has none.
+    private static final Map<String, float[]> ROWS_WITH_AND_WITHOUT_VECTORS = Map.of(
+            "x1", new float[]{1F, 0F},
+            "x2", new float[]{},
+            "y1", new float[]{0F, 1F},
+            "y2", new float[]{});
+
     private ExecutorService executorService;
 
     @BeforeEach
@@ -257,6 +264,56 @@ class TestLuceneShardSearcher {
     }
 
     @Test
+    void testEqualsStarFindsRowsThatHaveAVector() throws IOException {
+        final ExpressionOperator expression = ExpressionOperator.builder()
+                .addTerm(VECTOR_FIELD, Condition.EQUALS, "*")
+                .build();
+
+        assertThat(search(ROWS_WITH_AND_WITHOUT_VECTORS, expression, new ErrorConsumerImpl()))
+                .containsExactlyInAnyOrder("x1", "y1");
+    }
+
+    @Test
+    void testNotEqualsStarFindsRowsWithoutAVector() throws IOException {
+        final ExpressionOperator expression = ExpressionOperator.builder()
+                .addTerm(VECTOR_FIELD, Condition.NOT_EQUALS, "*")
+                .build();
+
+        assertThat(search(ROWS_WITH_AND_WITHOUT_VECTORS, expression, new ErrorConsumerImpl()))
+                .containsExactlyInAnyOrder("x2", "y2");
+    }
+
+    @Test
+    void testNotOfEqualsStarFindsRowsWithoutAVector() throws IOException {
+        // Unlike a vector search, a test for having a vector can be negated.
+        final ExpressionOperator expression = ExpressionOperator.builder()
+                .op(Op.NOT)
+                .addTerm(VECTOR_FIELD, Condition.EQUALS, "*")
+                .build();
+
+        final ErrorConsumerImpl errorConsumer = new ErrorConsumerImpl();
+        assertThat(search(ROWS_WITH_AND_WITHOUT_VECTORS, expression, errorConsumer))
+                .containsExactlyInAnyOrder("x2", "y2");
+        assertThat(errorConsumer.getErrorMessages())
+                .isEmpty();
+    }
+
+    @Test
+    void testEqualsStarCanBeAndedWithAVectorTerm() throws IOException {
+        // `= *` is not a vector search, so the AND does not hold two of them.
+        final ExpressionOperator expression = ExpressionOperator.builder()
+                .addTerm(VECTOR_FIELD, Condition.EQUALS, "a")
+                .addTerm(VECTOR_FIELD, Condition.EQUALS, "*")
+                .build();
+
+        final ErrorConsumerImpl errorConsumer = new ErrorConsumerImpl();
+        assertThat(search(FEED_ROWS, expression, errorConsumer))
+                .containsExactlyInAnyOrder("y1", "y2");
+        assertThat(errorConsumer.getErrorMessages())
+                .isEmpty();
+    }
+
+    @Test
     void testErrorDuringSearchIsReported() throws IOException {
         // The query vectors have 2 dimensions, so Lucene refuses the search of a field with 3.
         final Map<String, float[]> rows = Map.of(
@@ -328,10 +385,12 @@ class TestLuceneShardSearcher {
                     final Document document = new Document();
                     document.add(new StringField(ID_FIELD, entry.getKey(), Store.YES));
                     document.add(new StringField(FEED_FIELD, entry.getKey().substring(0, 1), Store.NO));
-                    document.add(new KnnFloatVectorField(
-                            VECTOR_FIELD,
-                            entry.getValue(),
-                            VectorSimilarityFunction.EUCLIDEAN));
+                    if (entry.getValue().length > 0) {
+                        document.add(new KnnFloatVectorField(
+                                VECTOR_FIELD,
+                                entry.getValue(),
+                                VectorSimilarityFunction.EUCLIDEAN));
+                    }
                     indexWriter.addDocument(document);
                 }
             }

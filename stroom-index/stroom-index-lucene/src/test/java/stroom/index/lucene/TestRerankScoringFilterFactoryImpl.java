@@ -324,6 +324,54 @@ class TestRerankScoringFilterFactoryImpl {
                 .contains("Unable to get vector query term value");
     }
 
+    @Test
+    void testEqualsStarAloneHasNoTextToRankAgainst() {
+        // `= *` finds every row with a vector, so ranking against "*" would send them all to the model.
+        final ScoringModel scoringModel = mockScoringModel(Map.of());
+        final ExpressionOperator expression = ExpressionOperator.builder()
+                .addTerm(VECTOR_FIELD, Condition.EQUALS, "*")
+                .build();
+
+        final Optional<RerankScoringFilter> result = factory.create(INDEX_DOC_REF,
+                expression,
+                fieldIndex(VECTOR_FIELD + VALUE_FIELD_SUFFIX, VECTOR_FIELD + SCORE_FIELD_SUFFIX),
+                mockValuesConsumer,
+                errorConsumer);
+
+        assertThat(result)
+                .isEmpty();
+        assertThat(errorMessages())
+                .singleElement()
+                .asString()
+                .contains("Unable to get vector query term value");
+        verifyNoInteractions(scoringModel);
+    }
+
+    @Test
+    void testEqualsStarBesideAVectorTermIsNotARerankText() {
+        final ExpressionOperator expression = ExpressionOperator.builder()
+                .addTerm(VECTOR_FIELD, Condition.EQUALS, "cats")
+                .addTerm(VECTOR_FIELD, Condition.EQUALS, "*")
+                .build();
+        final ScoringModel scoringModel = mockScoringModel(Map.of(
+                "cats", Map.of("cat pic", 0.9)));
+
+        final List<Val[]> output = new ArrayList<>();
+        final RerankScoringFilter filter = factory.create(INDEX_DOC_REF,
+                expression,
+                fieldIndex(VECTOR_FIELD + VALUE_FIELD_SUFFIX, VECTOR_FIELD + SCORE_FIELD_SUFFIX),
+                output::add,
+                errorConsumer).orElseThrow();
+        filter.accept(new Val[]{ValString.create("cat pic"), null});
+        filter.close();
+
+        assertThat(output)
+                .extracting(values -> values[1])
+                .containsExactly(ValDouble.create(0.9));
+        verify(scoringModel, times(1)).scoreAll(anyList(), anyString());
+        verify(scoringModel).scoreAll(anyList(), eq("cats"));
+    }
+
     /// Sets up the vector field with a Jina rerank model whose scores come from the map, of query
     /// text to row text to score.
     private ScoringModel mockScoringModel(final Map<String, Map<String, Double>> scores) {
