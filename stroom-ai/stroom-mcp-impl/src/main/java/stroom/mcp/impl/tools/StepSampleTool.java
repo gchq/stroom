@@ -660,6 +660,7 @@ class StepSampleTool extends AbstractBuiltInTool {
             if (walked.eventTypes != null) {
                 walked.eventTypes.count(key, output);
             }
+            walked.quality.add(key, output);
         }
         if (SteppingVerdicts.writesReferenceData(output)) {
             walked.wroteReference++;
@@ -712,6 +713,7 @@ class StepSampleTool extends AbstractBuiltInTool {
             SteppingVerdicts.block(summary, SteppingVerdicts.noEvents(outputElement, judged));
         }
         SteppingVerdicts.block(summary, walked.finalEvents.noEvents());
+        SteppingVerdicts.block(summary, walked.quality.blocking(outputElement));
         if (judged.isEmpty() && !keys.isEmpty()) {
             SteppingVerdicts.block(summary, SteppingVerdicts.allPassedOver(outputElement, keys,
                     walked.passedOver));
@@ -733,6 +735,7 @@ class StepSampleTool extends AbstractBuiltInTool {
         result.putAll(summary);
         walked.unvalidated.eventsSaid().ifPresent(said -> result.put("events_schema_check", said));
         walked.finalEvents.said().ifPresent(said -> result.put("final_events_check", said));
+        walked.quality.addTo(result);
         final List<String> alwaysEmpty = walked.emptyFields == null
                 ? List.of()
                 : walked.emptyFields.alwaysEmpty();
@@ -965,6 +968,8 @@ class StepSampleTool extends AbstractBuiltInTool {
         private final boolean search;
         // The survey's example records of the catalogued event types, in the sample streams.
         private ExampleSteps examples = ExampleSteps.none();
+        // check_events' quality rules over the Events each record wrote.
+        private final SteppedQuality quality = new SteppedQuality();
         // The keys of the records stepped at their survey examples.
         private final Set<String> atExamples = new HashSet<>();
         // Counts the planned fields an indexing pipeline's documents fill; null for any other pipeline.

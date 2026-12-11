@@ -7246,7 +7246,7 @@ record is `first`, `last`, or an index within a part. With `draft_code`, it trie
 
 Processing · read-only (records a clean verdict in the build record) · requires Stepping; unlocked further by View
 Data; checks View on the pipeline · takes a run slot · Classes: `StepSampleTool`, `PipelineStepping`,
-`SteppingVerdicts`, `PassedOverRecords`, `SteppedEventTypes`, `ExampleSteps`, `FinalEvents`, `BuildRecords`
+`SteppingVerdicts`, `PassedOverRecords`, `SteppedEventTypes`, `ExampleSteps`, `SteppedQuality`, `FinalEvents`, `BuildRecords`
 
 The correctness check before processing. Steps every record of the sample streams, stream by stream, each stream
 walked in one session, and returns one verdict for the whole sample: error groups triaged with the records they
@@ -7275,7 +7275,13 @@ stroom_check and sample_check apply the readers themselves (2026-12-02), so they
   with code set follows the translation (a template's decoration step): the stages judged and how many records lost
   or broke their Events there. For an indexing pipeline with an
   index plan kept with its XSLT: `fields_always_empty`, the planned fields no document written held a value for, as
-  `name <- source` (`EmptyFields`; seen in eval 142: "clean" while every document left each Data field empty). With a catalogue, for an events
+  `name <- source` (`EmptyFields`; seen in eval 142: "clean" while every document left each Data field empty).
+  For records that wrote Events: `event_quality`, check_events' quality rules over them, a line each (at most 8,
+  blocking first): `<element>: <rule> in N of M records (TypeId n, ...)` (`SteppedQuality`); an empty element the
+  schema requires a value of (below EventTime, or EventSource's System, Generator or Device; a Device with no
+  value said once as `EventSource/Device: no value`) is the blocking group `Required EventSource or EventTime
+  elements are empty` (2026-12-11, a colleague's SAP onboarding test: every Device of empty leaves, said only by
+  check_events after processing); the rest are reported only. With a catalogue, for an events
   pipeline: `stepped_by_event_type` (records stepped of each event type stepped, by TypeId, in the catalogue's
   order) and `not_stepped` (`type_id`, `title`, `why`: `not in the sample: ...` when every stream was stepped to its
   end, else `not found within the limit: ...` with the limit met). Each event type not stepped by the heads that has

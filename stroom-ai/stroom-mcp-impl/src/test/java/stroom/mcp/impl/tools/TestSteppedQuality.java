@@ -1,0 +1,97 @@
+/*
+ * Copyright 2026 Crown Copyright
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package stroom.mcp.impl.tools;
+
+import org.junit.jupiter.api.Test;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/// The quality rules over step_sample's stepped Events: seen in a colleague's onboarding test (2026-12-11), every
+/// record's Device held only empty elements, and nothing said so before processing.
+class TestSteppedQuality {
+
+    @Test
+    void aDeviceOfEmptyLeavesBlocksWithCountsByEventType() {
+        final SteppedQuality quality = new SteppedQuality();
+        for (int i = 0; i < 3; i++) {
+            quality.add("7:" + i, event(i < 2
+                    ? "Logon"
+                    : "Logoff", "<Device><HostName/><IPAddress/></Device>", "2026-01-01T00:00:00.000Z"));
+        }
+        quality.add("7:3", event("Logon", "<Device><HostName>h1</HostName></Device>", "2026-01-01T00:00:00.000Z"));
+
+        final Map<String, Object> group = quality.blocking("translationFilter");
+
+        assertThat(group).isNotNull();
+        assertThat(group.get("reason")).isEqualTo(SteppedQuality.REASON);
+        assertThat(group.get("records")).isEqualTo(List.of("7:0", "7:1", "7:2"));
+        final Map<String, Object> result = new LinkedHashMap<>();
+        quality.addTo(result);
+        assertThat(result.get(SteppedQuality.EVENT_QUALITY)).isEqualTo(List.of(
+                "EventSource/Device: no value in 3 of 4 records (Logon 2, Logoff 1)"));
+    }
+
+    @Test
+    void anEmptyTimeOrSystemNameBlocksAndOtherFindingsAreReportedOnly() {
+        final SteppedQuality quality = new SteppedQuality();
+        quality.add("7:0", "<Events xmlns=\"event-logging:3\"><Event><EventTime><TimeCreated/></EventTime>"
+                           + "<EventSource><System><Name/><Environment>Prod</Environment></System>"
+                           + "<Generator>g</Generator><Device><HostName>h</HostName></Device>"
+                           + "<User><Id/></User></EventSource><EventDetail><TypeId>Logon</TypeId>"
+                           + "<Authenticate/></EventDetail></Event></Events>");
+
+        final Map<String, Object> result = new LinkedHashMap<>();
+        quality.addTo(result);
+
+        assertThat(String.valueOf(quality.blocking("x").get("examples")))
+                .contains("EventTime/TimeCreated: empty_element in 1 of 1 records (Logon 1)")
+                .contains("EventSource/System/Name: empty_element in 1 of 1 records (Logon 1)")
+                .doesNotContain("User/Id");
+        // Blocking first; an optional element's empty value reported, not blocking; an empty TimeCreated or
+        // System/Name said once, as empty.
+        assertThat(result.get(SteppedQuality.EVENT_QUALITY)).isEqualTo(List.of(
+                "EventTime/TimeCreated: empty_element in 1 of 1 records (Logon 1)",
+                "EventSource/System/Name: empty_element in 1 of 1 records (Logon 1)",
+                "EventSource/User/Id: empty_element in 1 of 1 records (Logon 1)",
+                "EventDetail/Authenticate: empty_element in 1 of 1 records (Logon 1)"));
+    }
+
+    @Test
+    void wellFilledEventsOrNoEventsSayNothing() {
+        final SteppedQuality quality = new SteppedQuality();
+        quality.add("7:0", event("Logon", "<Device><HostName>h1</HostName></Device>", "2026-01-01T00:00:00.000Z"));
+        quality.add("7:1", "<Events xmlns=\"event-logging:3\"/>");
+        quality.add("7:2", "not xml <");
+
+        final Map<String, Object> result = new LinkedHashMap<>();
+        quality.addTo(result);
+
+        assertThat(quality.blocking("x")).isNull();
+        assertThat(result).isEmpty();
+    }
+
+    private static String event(final String typeId, final String device, final String time) {
+        return "<Events xmlns=\"event-logging:3\"><Event><EventTime><TimeCreated>" + time + "</TimeCreated>"
+               + "</EventTime><EventSource><System><Name>S</Name><Environment>Prod</Environment></System>"
+               + "<Generator>g</Generator>" + device + "</EventSource><EventDetail><TypeId>" + typeId
+               + "</TypeId><Authenticate><Action>Logon</Action></Authenticate></EventDetail></Event></Events>";
+    }
+}
