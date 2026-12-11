@@ -38,9 +38,10 @@ import java.util.Optional;
 import java.util.Set;
 
 /// draft_translation_mapping's EventSource step (decided by the user 2026-12-11): the sample parts' stream meta
-/// headers collected ([EventSourceHeaders]), the agent's proposal of what each fills taken ([EventSourceForm#HEADERS_ARG]),
-/// one form asking each element with a real choice once ([EventSourceForm]), and the answers written into the draft
-/// and kept with the build (and, for an aggregated feed, copied into the feed's registry when its group is saved).
+/// headers collected ([EventSourceHeaders]), the agent's proposal of what each fills taken
+/// ([EventSourceForm#HEADERS_ARG]), one form asking each element with a real choice once ([EventSourceForm]), and the
+/// answers written into the draft and kept with the build (and, for an aggregated feed, copied into the feed's
+/// registry when its group is saved).
 /// It replaces the draft's notes asking the agent to ask for System/Name and Environment, and for a Device where the
 /// records name no host.
 final class EventSourceStep {
