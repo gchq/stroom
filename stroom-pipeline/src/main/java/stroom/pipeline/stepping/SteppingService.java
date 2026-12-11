@@ -491,6 +491,16 @@ public class SteppingService {
                                 return producer;
                             }
                         }
+                        // A step naming a record no running producer makes launches its own window, but only
+                        // the part of it no running producer is already making: one making records 5..14 is
+                        // left to make them, and a step to record 0 launches 0..4.
+                        if (target != null) {
+                            for (final StreamSweep producer : running) {
+                                if (producer.isOnDemand()) {
+                                    range = gapBeside(range, target, producer.getDemand());
+                                }
+                            }
+                        }
                     }
                     reprocessLaunches.incrementAndGet();
                     final StreamSweep sweep = launchReprocess(request, metaId, decision.startElementId(),
@@ -776,6 +786,30 @@ public class SteppingService {
                    && demand.lastRecord() >= target.getRecordIndex();
         }
         return overlaps(demand, asked);
+    }
+
+    /// Trim a step's window so it stops short of the records a running producer is already making.
+    ///
+    /// The window keeps the step's own record, which the producer does not make, and loses everything on the
+    /// far side of the producer's nearest edge.
+    ///
+    /// @param window the range the step would launch; it holds `target`.
+    /// @param target the record the step lands on, which `demand` does not hold.
+    /// @param demand the records a running producer was launched to make, or null if it was not given a range.
+    /// @return the window, trimmed if the producer makes any of it.
+    static RecordRange gapBeside(final RecordRange window, final StepLocation target, final RecordRange demand) {
+        if (demand == null || !overlaps(demand, window)) {
+            return window;
+        }
+        if (demand.firstRecord() > target.getRecordIndex()) {
+            return new RecordRange(window.partIndex(), window.firstRecord(),
+                    Math.min(window.lastRecord(), demand.firstRecord() - 1));
+        }
+        if (demand.lastRecord() < target.getRecordIndex()) {
+            return new RecordRange(window.partIndex(),
+                    Math.max(window.firstRecord(), demand.lastRecord() + 1), window.lastRecord());
+        }
+        return window;
     }
 
     /**

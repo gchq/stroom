@@ -294,6 +294,31 @@ class TestSteppingService {
     }
 
     @Test
+    void testAStepLaunchesOnlyTheRecordsNoRunningProducerIsMaking() {
+        final RecordRange producing = new RecordRange(0L, 5L, 14L);
+
+        assertThat(SteppingService.gapBeside(
+                new RecordRange(0L, 0L, 9L), new StepLocation(META_ID, 0L, 0L), producing))
+                .as("a forward window running into the producer stops before it")
+                .isEqualTo(new RecordRange(0L, 0L, 4L));
+        assertThat(SteppingService.gapBeside(
+                new RecordRange(0L, 10L, 19L), new StepLocation(META_ID, 0L, 19L), producing))
+                .as("a backward window running into the producer starts after it")
+                .isEqualTo(new RecordRange(0L, 15L, 19L));
+        assertThat(SteppingService.gapBeside(
+                new RecordRange(0L, 20L, 29L), new StepLocation(META_ID, 0L, 20L), producing))
+                .as("a window clear of the producer is unchanged")
+                .isEqualTo(new RecordRange(0L, 20L, 29L));
+        assertThat(SteppingService.gapBeside(
+                new RecordRange(1L, 0L, 9L), new StepLocation(META_ID, 1L, 0L), producing))
+                .as("a producer in another part is no concern")
+                .isEqualTo(new RecordRange(1L, 0L, 9L));
+        assertThat(SteppingService.gapBeside(
+                new RecordRange(0L, 0L, 9L), new StepLocation(META_ID, 0L, 0L), null))
+                .isEqualTo(new RecordRange(0L, 0L, 9L));
+    }
+
+    @Test
     void testAStepNamingNoRecordWaitsOnAnyOverlappingProducer() {
         // A filtered scan cannot name its record, and its window slides past the running producer's demand
         // on every poll; it waits on any producer making some of its window.

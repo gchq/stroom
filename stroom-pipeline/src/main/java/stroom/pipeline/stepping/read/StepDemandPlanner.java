@@ -239,32 +239,32 @@ public class StepDemandPlanner {
         return demandedRecordFor(request, metaId, store, extentFinal);
     }
 
-    /**
-     * The single record this step is about, if that can be worked out from what has already been captured.
-     * <p>
-     * A REFRESH names its record outright. Navigation does not - it has to be derived - but deriving it is
-     * simple arithmetic on the captured record coverage, and that arithmetic is just as valid against a
-     * capture still in flight as against a finished one: the record after the one the user is looking at is
-     * the record after it, whether or not the stream beyond has been captured yet. That is what lets an edit
-     * followed by a step (rather than a refresh) be answered by materialising one record instead of capturing
-     * the stream a second time.
-     * <p>
-     * Two kinds of step cannot be answered this way:
-     * <ul>
-     *   <li><b>Filtered</b> - a filter makes "the next record" mean "the next one that <i>matches</i>", which
-     *   cannot be known without running records to find out. The windowed scan (see {@link #filteredWindowFor})
-     *   answers those, and it needs the whole-stream path first.</li>
-     *   <li><b>LAST against a capture still running</b> - it asks where the stream <i>ends</i>, and the last
-     *   record captured so far is merely the last so far. Answering from it would land mid-stream.</li>
-     * </ul>
-     * <p>
-     * A FORWARD or BACKWARD with no reference in this stream - none at all, or one in another stream - has
-     * no record to step from, so it is the stream's FIRST or LAST, and a BACKWARD then needs the final
-     * extent just as LAST does.
-     *
-     * @param extentFinal whether the captured extent is the whole stream, which is what LAST needs.
-     * @return the record, or null if this step's demand cannot be named yet.
-     */
+    /// The single record this step is about, if that can be worked out from what has already been captured.
+    ///
+    /// A REFRESH names its record outright. Navigation does not - it has to be derived - but deriving it is
+    /// simple arithmetic on the captured record coverage, and that arithmetic is just as valid against a
+    /// capture still in flight as against a finished one: the record after the one the user is looking at is
+    /// the record after it, whether or not the stream beyond has been captured yet. That is what lets an edit
+    /// followed by a step (rather than a refresh) be answered by materialising one record instead of capturing
+    /// the stream a second time.
+    ///
+    /// Two kinds of step cannot be answered this way:
+    ///
+    /// - **Filtered** - a filter makes "the next record" mean "the next one that _matches_", which cannot be
+    ///   known without running records to find out. The windowed scan (see [#filteredWindowFor]) answers
+    ///   those, and it needs the whole-stream path first.
+    /// - **LAST against a capture still running** - it asks where the stream _ends_, and the last record
+    ///   captured so far is merely the last so far. Answering from it would land mid-stream.
+    ///
+    /// A FORWARD or BACKWARD with no reference in this stream - none at all, or one in another stream - has
+    /// no record to step from, so it is the stream's FIRST or LAST, and a BACKWARD then needs the final
+    /// extent just as LAST does.
+    ///
+    /// @param request     the step.
+    /// @param metaId      the stream the step is resolved in.
+    /// @param store       the stream's store, whose record coverage the record is derived from.
+    /// @param extentFinal whether the captured extent is the whole stream, which is what LAST needs.
+    /// @return the record, or null if this step's demand cannot be named yet.
     public StepLocation demandedRecordFor(final PipelineStepRequest request,
                                            final long metaId,
                                            final StepDataStore store,

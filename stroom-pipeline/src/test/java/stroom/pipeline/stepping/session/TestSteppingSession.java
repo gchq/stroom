@@ -783,7 +783,8 @@ class TestSteppingSession {
     }
 
     @Test
-    void testBackwardWithNoReferenceLandsOnTheLastRecordOnceTheStreamEnds(@TempDir final Path dir) {
+    void testBackwardWithNoReferenceLandsOnTheLastRecordOnceTheStreamEnds(@TempDir final Path dir)
+            throws InterruptedException {
         final StreamSweep s20 = sweptStream(dir, 20L, 2, false);
         final Map<Long, StreamSweep> sweeps = Map.of(
                 10L, sweptStream(dir, 10L, 3, true),
@@ -805,9 +806,15 @@ class TestSteppingSession {
         });
 
         finisher.start();
-        final SessionStepResult result = resolver.resolve(
-                session, req(StepType.BACKWARD, null), FINGERPRINTS, 5_000);
+        final SessionStepResult result;
+        try {
+            result = resolver.resolve(session, req(StepType.BACKWARD, null), FINGERPRINTS, 5_000);
+        } finally {
+            // Never leave the thread writing to the store after the test (and its temp dir) is gone.
+            finisher.join(5_000);
+        }
 
+        assertThat(finisher.isAlive()).isFalse();
         assertThat(result.foundLocation()).isEqualTo(new StepLocation(20L, 0L, 2L));
     }
 
