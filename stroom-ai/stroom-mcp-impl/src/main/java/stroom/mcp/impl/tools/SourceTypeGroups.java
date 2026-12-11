@@ -1997,10 +1997,16 @@ class SourceTypeGroups {
         final List<String> named = moving.contains(GENERATOR)
                 ? generatorNames(given, state, feed)
                 : List.of();
+        // The placeholder is no Generator at all: never the module's value unasked, nor the group's own (seen in
+        // chat 220: a redraft's placeholder was saved over the feed's Generator).
+        final boolean placeholder = moving.contains(GENERATOR) && FeedGenerators.isPlaceholder(generatorValue(given));
         final List<Map<String, Object>> commonEntries = new ArrayList<>();
         final List<FieldMapping> kept = new ArrayList<>();
         for (final FieldMapping entry : given.common()) {
             final String part = SourceTypeModule.partOf(entry.strippedPath());
+            if (GENERATOR.equals(part) && placeholder) {
+                continue;
+            }
             if (moving.contains(part) && !(GENERATOR.equals(part) && !named.isEmpty())) {
                 commonEntries.add(new LinkedHashMap<>(entry.toJson(DumpMode.COMPACT)));
             } else {
@@ -2009,7 +2015,19 @@ class SourceTypeGroups {
         }
         final List<String> notes = new ArrayList<>();
         String generatorAsk = null;
-        if (!named.isEmpty()) {
+        if (placeholder) {
+            final Map<String, Object> shared = new LinkedHashMap<>();
+            shared.put("path", GENERATOR);
+            shared.put("value", NullSafe.nonBlankStringElse(feedGenerator, FeedGenerators.PLACEHOLDER));
+            commonEntries.add(shared);
+            if (feedGenerator == null) {
+                generatorAsk = feed;
+                notes.add(placeholderNote(feed));
+            } else {
+                notes.add(GENERATOR + ": the mapping's is the placeholder; the feed's common module writes the "
+                          + "feed's own, '" + feedGenerator + "', for every group that writes none of its own");
+            }
+        } else if (!named.isEmpty()) {
             final String own = generatorValue(given);
             final Map<String, Object> shared = new LinkedHashMap<>();
             shared.put("path", GENERATOR);
@@ -2093,6 +2111,16 @@ class SourceTypeGroups {
                + "for its later builds.";
     }
 
+    // What is said where the mapping's Generator is the placeholder and the feed's own isn't known: the common
+    // module says the placeholder until the user gives the feed's.
+    private static String placeholderNote(final String proposed) {
+        return GENERATOR + ": the mapping's is the placeholder '" + FeedGenerators.PLACEHOLDER + "', no Generator. "
+               + "The feed's common module, called by every group that writes none of its own, needs the feed's own "
+               + "Generator, naming no source type, and says the placeholder until it is given. Ask the user for it "
+               + "(propose '" + proposed + "') and call again with " + BuildTranslationXsltTool.FEED_GENERATOR_ARG
+               + "=<their answer>: it is kept with the feed's registry for its later builds.";
+    }
+
     // The group's entries the build's common module writes the same way left to it; different ones are the group's.
     // The group's shared calls the module lacks are added to it: a group imports only the common module, which
     // imports the site's libraries, so none is imported twice in the group's stylesheet.
@@ -2107,8 +2135,7 @@ class SourceTypeGroups {
         // The common module's Generator a placeholder (the feed's own not given when it was made): the feed's own
         // replaces it once given, the one change to it a group makes (no group relies on a placeholder). Else asked,
         // the group's own proposing it.
-        final boolean placeholder = generatorValue(kept) != null
-                                    && generatorValue(kept).strip().startsWith(FeedGenerators.PLACEHOLDER);
+        final boolean placeholder = FeedGenerators.isPlaceholder(generatorValue(kept));
         final TranslationMapping common = placeholder && feedGenerator != null
                 ? withGenerator(kept, feedGenerator)
                 : kept;
@@ -2119,8 +2146,9 @@ class SourceTypeGroups {
                       + "feed's common module " + commonSaid);
         } else if (placeholder) {
             final String own = generatorValue(given);
-            generatorAsk = FeedGenerators.withoutSourceTypes(own, FeedGenerators.sourceTypeNames(state), feed,
-                    feed);
+            generatorAsk = FeedGenerators.isPlaceholder(own)
+                    ? feed
+                    : FeedGenerators.withoutSourceTypes(own, FeedGenerators.sourceTypeNames(state), feed, feed);
             notes.add("The feed's common module " + commonSaid + " says '" + FeedGenerators.PLACEHOLDER + "' as its "
                       + "Generator: ask the user for the feed's own, naming no source type (propose '"
                       + generatorAsk + "'), and call again with " + BuildTranslationXsltTool.FEED_GENERATOR_ARG
@@ -2132,6 +2160,12 @@ class SourceTypeGroups {
                     .filter(entry -> part.at().equals(SourceTypeModule.partOf(entry.strippedPath())))
                     .toList();
             if (theirs.isEmpty()) {
+                continue;
+            }
+            if (GENERATOR.equals(part.at()) && FeedGenerators.isPlaceholder(generatorValue(given))) {
+                // The group's placeholder is no Generator of its own: the module's part is called (seen in chat 220:
+                // a redraft's placeholder was saved as the group's override of the feed's Generator).
+                own.removeAll(theirs);
                 continue;
             }
             final List<FieldMapping> commons = common.common().stream()

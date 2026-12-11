@@ -609,6 +609,86 @@ class TestSourceTypeGroups {
     }
 
     @Test
+    void aLaterGroupsPlaceholderGeneratorLeavesTheGeneratorToTheCommonModule() {
+        // Seen in chat 220: a redraft's 'TODO generator', saved whole, became the group's own Generator in place of
+        // the feed's, written by the common module.
+        world.call(tool, args(security(), "PEGA security", List.of("PegaSecurityEvent")));
+        final String common = xsltsInBuild().get("PEGA - Common");
+        final String commonCode = world.xslt(common).getData();
+
+        final Map<String, Object> saved = world.call(tool, args(withGenerator(integration(),
+                FeedGenerators.PLACEHOLDER), "PEGA integration", List.of("PegaIntegration")));
+
+        assertThat(saved.get("problems")).as("%s", saved).isEqualTo(List.of());
+        final XsltDoc group = world.xslt(xsltsInBuild().get("PEGA PEGA integration V1.0"));
+        assertThat(group.getData()).contains("pega_common_generator").doesNotContain(FeedGenerators.PLACEHOLDER);
+        assertThat(keptMapping(group).common()).noneSatisfy(entry -> assertThat(entry.strippedPath())
+                .isEqualTo("EventSource/Generator"));
+        assertThat(world.xslt(common).getData()).isEqualTo(commonCode);
+    }
+
+    @Test
+    void aFirstGroupsPlaceholderGeneratorIsAskedForNotMadeTheFeedsUnasked() {
+        // The placeholder never becomes the common module's Generator silently: the feed's own is asked for.
+        final Map<String, Object> mapping = withGenerator(security(), FeedGenerators.PLACEHOLDER);
+
+        final Map<String, Object> saved = world.call(tool, args(mapping, "PEGA security",
+                List.of("PegaSecurityEvent")));
+
+        assertThat(saved.get("problems")).as("%s", saved).isEqualTo(List.of());
+        assertThat(JsonValues.strings(JsonValues.mapOrEmpty(saved.get("group")).get("notes")))
+                .anySatisfy(note -> assertThat(note).contains("is the placeholder", "propose 'PEGA'",
+                        "feed_generator="));
+        final XsltDoc group = world.xslt(xsltsInBuild().get("PEGA PEGA security V1.0"));
+        assertThat(group.getData()).doesNotContain(FeedGenerators.PLACEHOLDER).contains("pega_common_generator");
+
+        // The feed's own, given, replaces it in the module; the group still writes none of its own.
+        final Map<String, Object> given = args(mapping, "PEGA security", List.of("PegaSecurityEvent"));
+        given.put("feed_generator", "PEGA audit trail");
+        final Map<String, Object> again = world.call(tool, given);
+
+        assertThat(again.get("problems")).as("%s", again).isEqualTo(List.of());
+        assertThat(world.xslt(xsltsInBuild().get("PEGA - Common")).getData()).contains("PEGA audit trail")
+                .doesNotContain(FeedGenerators.PLACEHOLDER);
+        assertThat(world.xslt(xsltsInBuild().get("PEGA PEGA security V1.0")).getData())
+                .doesNotContain(FeedGenerators.PLACEHOLDER);
+    }
+
+    @Test
+    void aFirstGroupsPlaceholderGeneratorTakesTheFeedsKeptOne() {
+        written.add(withState(registry().doc().text(), state -> state.put(FeedGenerators.REGISTRY_KEY,
+                Map.of("value", "PEGA audit trail", "by", "user"))));
+
+        final Map<String, Object> saved = world.call(tool, args(withGenerator(security(), FeedGenerators.PLACEHOLDER),
+                "PEGA security", List.of("PegaSecurityEvent")));
+
+        assertThat(saved.get("problems")).as("%s", saved).isEqualTo(List.of());
+        assertThat(world.xslt(xsltsInBuild().get("PEGA - Common")).getData()).contains("PEGA audit trail")
+                .doesNotContain(FeedGenerators.PLACEHOLDER);
+        assertThat(world.xslt(xsltsInBuild().get("PEGA PEGA security V1.0")).getData())
+                .doesNotContain(FeedGenerators.PLACEHOLDER);
+    }
+
+    @Test
+    void aPlaceholderInBothTheGroupAndTheCommonModuleIsAskedForOnceNotWrittenByTheGroup() {
+        world.call(tool, args(withGenerator(security(), FeedGenerators.PLACEHOLDER), "PEGA security",
+                List.of("PegaSecurityEvent")));
+        assertThat(world.xslt(xsltsInBuild().get("PEGA - Common")).getData()).contains(FeedGenerators.PLACEHOLDER);
+
+        final Map<String, Object> saved = world.call(tool, args(withGenerator(integration(),
+                FeedGenerators.PLACEHOLDER), "PEGA integration", List.of("PegaIntegration")));
+
+        assertThat(saved.get("problems")).as("%s", saved).isEqualTo(List.of());
+        assertThat(JsonValues.strings(JsonValues.mapOrEmpty(saved.get("group")).get("notes")))
+                .anySatisfy(note -> assertThat(note).contains("propose 'PEGA'", "feed_generator="))
+                .noneSatisfy(note -> assertThat(note).contains("propose '" + FeedGenerators.PLACEHOLDER));
+        final XsltDoc group = world.xslt(xsltsInBuild().get("PEGA PEGA integration V1.0"));
+        assertThat(group.getData()).contains("pega_common_generator");
+        assertThat(keptMapping(group).common()).noneSatisfy(entry -> assertThat(entry.strippedPath())
+                .isEqualTo("EventSource/Generator"));
+    }
+
+    @Test
     void aSharedCallOfALaterGroupIsAddedToTheCommonModuleNotImportedByTheGroup() {
         world.world.add(XsltDoc.TYPE, "Event Meta", world.world.folder("System/Shared").uuid, "u-meta");
         world.world.docs.put("u-meta", XsltDoc.builder().uuid("u-meta").name("Event Meta")
@@ -1477,6 +1557,13 @@ class TestSourceTypeGroups {
     }
 
     // A build document as promotion lists it.
+    // The registry's text with its state changed as given.
+    private static String withState(final String registry, final Consumer<Map<String, Object>> change) {
+        final Map<String, Object> state = new LinkedHashMap<>(SourceTypeRegistry.read(registry));
+        change.accept(state);
+        return SourceTypeRegistry.render(state);
+    }
+
     private static Map<String, Object> doc(final String uuid, final String name, final String copyOf) {
         final Map<String, Object> doc = new LinkedHashMap<>();
         doc.put("type", XsltDoc.TYPE);

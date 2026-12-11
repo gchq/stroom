@@ -89,6 +89,13 @@ final class FeedGenerators {
     }
 
     /// @param value A Generator's value, or null.
+    /// @return True where it is the placeholder ([#PLACEHOLDER], with or without anything after it): no value at
+    /// all, never one a group writes over the common module's.
+    static boolean isPlaceholder(final String value) {
+        return value != null && value.strip().startsWith(PLACEHOLDER);
+    }
+
+    /// @param value A Generator's value, or null.
     /// @param names The registry's names for its source types ([#sourceTypeNames]).
     /// @param feed  The feed's name, whose own words name no source type alone.
     /// @return The names it names, in the order given; none for a value naming none.
