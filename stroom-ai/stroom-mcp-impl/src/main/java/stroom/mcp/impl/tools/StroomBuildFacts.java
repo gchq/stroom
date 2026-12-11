@@ -249,7 +249,8 @@ class StroomBuildFacts implements BuildFacts {
             if (changed.isPresent()) {
                 return Optional.of("The translation XSLT " + uuid + " was saved before " + changed.get().said()
                                    + ": draft_translation_mapping build=" + build + " follows the catalogue now; "
-                                   + "save its mapping with build_translation_xslt uuid=" + uuid);
+                                   + "save the redraft whole: build_translation_xslt uuid=" + uuid
+                                   + " mapping=<the draft>");
             }
         }
         return Optional.empty();

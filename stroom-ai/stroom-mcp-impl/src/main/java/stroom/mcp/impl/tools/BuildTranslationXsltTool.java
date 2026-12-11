@@ -87,6 +87,7 @@ import jakarta.inject.Inject;
 import jakarta.inject.Provider;
 
 import java.time.Clock;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -698,6 +699,8 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
                                                                          + MappingProblems.ESCAPING);
                 }
             }
+            refuseStaleBase(context, request);
+            b.baseUnsaved = SentMappings.unsaved(context, request.target()).isPresent();
             final TranslationBuilds.Base base = builds.mappingToChange(context, request.target(), keptFrom(request),
                     request.build(), savedName(request));
             b.basedOn = base.basedOn();
@@ -753,6 +756,38 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
             return Optional.empty();
         } catch (final MappingValidationException e) {
             return Optional.of(refusedMapping(given, e, unknownKeys, request));
+        }
+    }
+
+    // Changes to a saved XSLT whose mapping predates the build's catalogue or its latest draft: refused, nothing
+    // saved (decided by the user 2026-12-11, seen in chat 220: changes merged into the mapping saved before the
+    // catalogue was confirmed again, the redraft never sent, and the user's Generator and Device then lost).
+    private void refuseStaleBase(final ToolCallContext context, final Request request) {
+        final String uuid = request.uuid();
+        final String build = uuid == null
+                ? null
+                : buildOf(request);
+        if (build == null) {
+            return;
+        }
+        String why = inputDigests == null
+                ? null
+                : inputDigests.get().changed(build, InputDigests.translation(uuid), null)
+                        .map(changed -> "it was saved before " + changed.said())
+                        .orElse(null);
+        if (why == null) {
+            final Optional<Instant> drafted = SentMappings.sentAt(context, SentMappings.DRAFT + build);
+            final Optional<Instant> saved = builds.savedAt(uuid);
+            if (drafted.isPresent() && saved.isPresent() && drafted.get().isAfter(saved.get())) {
+                why = "draft_translation_mapping drafted the build's mapping again after it was saved";
+            }
+        }
+        if (why != null) {
+            throw new ToolRefusal("Nothing was saved: XSLT " + uuid + "'s mapping is out of date (" + why + "), so "
+                                  + "changes= would go into the mapping saved before. Save the redraft whole: "
+                                  + NAME + " uuid=" + uuid + " mapping=<the draft> (draft_translation_mapping build="
+                                  + build + " makes it), with your changes carried into it or sent as changes= "
+                                  + "after it is saved.");
         }
     }
 
@@ -1673,6 +1708,14 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
             // Saved over the catalogue as it is now: confirmed again with other content, the translation reopens.
             inputDigests.get().record(buildOf(request), InputDigests.translation(uuid), null,
                     List.of(InputDigests.CATALOGUE_CONTENT));
+            if (saved.containsKey("next")) {
+                // The plan's next step read again over what was just recorded: read before it, a save of the redraft
+                // was still said to predate the catalogue (seen in chat 220).
+                final Map<String, Object> withoutNext = new LinkedHashMap<>(saved);
+                withoutNext.remove("next");
+                withoutNext.remove("done");
+                saved = plan.withNext(context, buildOf(request), withoutNext);
+            }
         }
         SentMappings.remember(context, uuid, b.mapping.toJson(DumpMode.COMPACT));
         if (uuid.equals(request.target())) {
@@ -1872,7 +1915,7 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         final String earlier = UnsavedChoices.recalled(context, b.choicesTarget(), CONFIRMED_ANSWERED).get(formId);
         final Optional<String> answer;
         if (earlier != null) {
-            answer = answeredBefore(call, context, asking, earlier);
+            answer = answeredBefore(call, context, b, asking, earlier);
         } else if (!Consent.wasReviewed(request.reviewed(), shown)) {
             final Map<String, Object> review = new LinkedHashMap<>();
             review.put("status", "needs_review");
@@ -1903,7 +1946,42 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
             return Optional.empty();
         }
         UnsavedChoices.remember(context, b.choicesTarget(), CONFIRMED_ANSWERED, Map.of(formId, given));
-        return Optional.of(followOrTheirWords(asking, given));
+        final Map<String, Object> result = followOrTheirWords(asking, given);
+        final String held = heldChanges(b);
+        if (!held.isEmpty()) {
+            result.put("unsaved_changes", NullSafe.list(b.applied));
+            result.put("hint", result.get("hint") + " " + held);
+            result.put("next_changes_apply_to", nextChangesBase(request,
+                    TranslationBuilds.ON_THE_DRAFT.equals(b.basedOn)));
+        }
+        return Optional.of(result);
+    }
+
+    // The changes held for the call's XSLT, as a refusal says them: listed, as it has no unsaved_changes; "" for none.
+    private static String heldSaid(final Build b) {
+        final String held = heldChanges(b);
+        if (held.isEmpty()) {
+            return "";
+        }
+        return " " + held.replace(" (unsaved_changes)", "") + (b.applied == null || b.applied.isEmpty()
+                ? ""
+                : " This call's: " + String.join("; ", b.applied) + ".");
+    }
+
+    // What is said of the changes held for the call's XSLT and not saved (this call's, listed in unsaved_changes,
+    // and any an earlier call left unsaved), where there are some: a whole mapping replaces them (seen in chat 220:
+    // the user's Generator and Device, held as changes, were lost when the redraft was sent whole). "" for none.
+    private static String heldChanges(final Build b) {
+        final boolean now = b.applied != null && !b.applied.isEmpty();
+        if (!now && !b.baseUnsaved) {
+            return "";
+        }
+        return "Changes not saved are held for this XSLT: " + (now
+                ? "this call's (unsaved_changes)" + (b.baseUnsaved
+                        ? " and those an earlier call left unsaved"
+                        : "")
+                : "those an earlier call left unsaved") + ". A whole mapping= replaces them: carry them into it, "
+               + "or send them again as changes= once it is saved.";
     }
 
     // The same form answered before, the mapping translating its kinds as it did then: not asked again. Words that
@@ -1911,6 +1989,7 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
     // answer that chose to follow what they confirmed is refused, saying to act on it.
     private Optional<String> answeredBefore(final ToolCall call,
                                             final ToolCallContext context,
+                                            final Build b,
                                             final List<ConfirmedEventTypes.Lost> asking,
                                             final String earlier) {
         if (!startsWith(earlier, FOLLOW_CONFIRMED)) {
@@ -1929,7 +2008,7 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
                               + earlier + "\". Act on it: change the mapping so each event type's rule writes what "
                               + "they confirmed, or, where their answer leaves an event type out of this build (e.g. "
                               + "a source type parked for a later build), drop it; then call again. A changed mapping "
-                              + "is checked afresh.");
+                              + "is checked afresh." + heldSaid(b));
     }
 
     // What the agent is told when the user chose to follow what they confirmed, or answered in their own words.
@@ -2637,6 +2716,8 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         // What the sample check read and worked out, for its check again once the user's answers change the mapping.
         private MappingSampleCheck.Earlier earlierCheck;
         private List<String> applied;
+        // True where the mapping changes= went into was one an earlier call left unsaved.
+        private boolean baseUnsaved;
         private String basedOn;
         // Where a new group's Events go, when asked before the sample check (placementAsked).
         private SourceTypeGroups.Placement placement;

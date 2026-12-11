@@ -190,6 +190,14 @@ class TranslationBuilds {
         throw new ToolRefusal(noMappingToChange(target, build, name));
     }
 
+    /// @param uuid An XSLT's UUID.
+    /// @return When it was last saved, where it can be read and the time is known.
+    Optional<Instant> savedAt(final String uuid) {
+        return documentAccess.read(new DocRef(XsltDoc.TYPE, uuid), XsltDoc.class)
+                .map(XsltDoc::getUpdateTimeMs)
+                .map(Instant::ofEpochMilli);
+    }
+
     // The saved XSLT a call names: its uuid, else the build's XSLT of that name; null for neither.
     private String xsltOf(final String uuid, final String build, final String name) {
         if (uuid != null) {

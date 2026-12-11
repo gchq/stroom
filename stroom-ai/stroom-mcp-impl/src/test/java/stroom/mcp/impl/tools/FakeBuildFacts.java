@@ -69,6 +69,8 @@ final class FakeBuildFacts implements BuildFacts {
     List<Long> documentedStreams = List.of();
     // Why a translation is out of date (InputDigests), or null; the XSLTs it was asked about.
     String translationStale;
+    // Where set, a translation's staleness is judged by the digests kept with it, as StroomBuildFacts judges it.
+    InputDigests inputs;
     final List<String> translationsJudged = new ArrayList<>();
     Map<String, List<Long>> unmapped = new LinkedHashMap<>();
     // Whether the source is catalogued (catalogued unless a test says not).
@@ -176,6 +178,13 @@ final class FakeBuildFacts implements BuildFacts {
     @Override
     public Optional<String> translationStale(final String build, final List<String> xsltUuids) {
         translationsJudged.addAll(xsltUuids);
+        if (inputs != null) {
+            // Judged as StroomBuildFacts judges it: by the digests kept with each translation.
+            return xsltUuids.stream()
+                    .flatMap(uuid -> inputs.changed(build, InputDigests.translation(uuid), null).stream()
+                            .map(changed -> "The translation XSLT " + uuid + " was saved before " + changed.said()))
+                    .findFirst();
+        }
         return Optional.ofNullable(translationStale);
     }
 

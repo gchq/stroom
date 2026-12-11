@@ -105,6 +105,9 @@ class TestBuildTranslationXsltTool {
                                           + "\"bytes_sent\":0,"
                                           + "\"bytes_received\":0,\"username\":\"alice\","
                                           + "\"message\":\"Admin login\"}\n";
+    // A change of the mapping's Generator, as the user gave it.
+    private static final List<Map<String, Object>> GENERATOR_CHANGE = List.of(Map.of("path",
+            "EventSource/Generator", "value", "Acme gateway"));
     private static final List<Map<String, Object>> SYSTEM = List.of(Map.of("path", "EventSource/System/Name",
             "value", "FortiOS"));
 
@@ -844,6 +847,114 @@ class TestBuildTranslationXsltTool {
         confirmedNotes(confirmedType("Logon", "new session", "A session began", "login", "Other"));
         assertThat(inputs.changed("acme-v1", InputDigests.translation(uuid), null))
                 .map(InputDigests.Changed::input).contains(InputDigests.CATALOGUE_CONTENT);
+    }
+
+    @Test
+    void changesToATranslationSavedBeforeTheCatalogueChangedAreRefusedAndTheRedraftIsSavedWhole() {
+        // Seen in chat 220: changes merged into the mapping saved before the catalogue was confirmed again, the
+        // redraft never sent; then the redraft, saved whole, lost the user's Generator and Device.
+        final InputDigests inputs = new InputDigests(world.world::records, world.world::guard,
+                world.world.documentAccess, () -> Mockito.mock(EventsFreshness.class));
+        tool.setInputDigests(() -> inputs);
+        world.facts.inputs = inputs;
+        confirmedNotes(confirmedType("Logon", "new session", "A session began", "login", "Logon"));
+        final Map<String, Object> saved = world.call(tool, Map.of("mapping", TranslationWorld.mapping(), "build",
+                "acme-v1", "name", "N", "sample", LOGONS));
+        final String uuid = String.valueOf(map(saved.get("saved")).get("uuid"));
+        final String code = world.xslt(uuid).getData();
+        confirmedNotes(confirmedType("Logon", "new session", "A session started", "login", "Logon"));
+        assertThat(inputs.changed("acme-v1", InputDigests.translation(uuid), null)).isPresent();
+
+        final Map<String, Object> refused = world.call(tool, Map.of("uuid", uuid, "changes", Map.of("common",
+                GENERATOR_CHANGE), "sample", LOGONS));
+
+        assertThat(String.valueOf(refused.get("error"))).contains("Nothing was saved", "catalogue was confirmed again",
+                "uuid=" + uuid + " mapping=<the draft>");
+        assertThat(world.xslt(uuid).getData()).isEqualTo(code);
+
+        // Saved whole: the result's next step read over the save (its inputs recorded), so it no longer says the
+        // translation predates the catalogue; and changes go on from it.
+        final BuildPlan plan = Mockito.spy(world.plan);
+        final List<Boolean> staleWhenRead = new ArrayList<>();
+        Mockito.doAnswer(inv -> {
+            staleWhenRead.add(inputs.changed("acme-v1", InputDigests.translation(uuid), null).isPresent());
+            return inv.callRealMethod();
+        }).when(plan).withNext(Mockito.any(), Mockito.any(), Mockito.any());
+        final BuildTranslationXsltTool saving = new BuildTranslationXsltTool(world.docs, world.builds,
+                world.eventVersions, world.requiredImports, world.consent, world.sampleStreamTexts, world.stepping,
+                world.agentInstructions, () -> world.auditLog, world.currentTranslations, world.groups,
+                Mockito.mock(LookupKeyCounts.class), plan, world.clock);
+        saving.setInputDigests(() -> inputs);
+        final Map<String, Object> whole = world.call(saving, Map.of("uuid", uuid, "mapping",
+                TranslationWorld.mapping(), "sample", LOGONS));
+        assertThat(whole).as("%s", whole).containsKey("saved");
+        assertThat(staleWhenRead).isNotEmpty().last().isEqualTo(false);
+        assertThat(world.call(tool, Map.of("uuid", uuid, "changes", Map.of("common", GENERATOR_CHANGE), "sample",
+                LOGONS))).containsKey("saved");
+    }
+
+    @Test
+    void changesToATranslationSavedBeforeTheBuildWasDraftedAgainAreRefused() {
+        final Map<String, Object> saved = world.call(tool, Map.of("mapping", TranslationWorld.mapping(), "build",
+                "acme-v1", "name", "N", "sample", LOGONS));
+        final String uuid = String.valueOf(map(saved.get("saved")).get("uuid"));
+        assertThat(world.call(tool, Map.of("uuid", uuid, "changes", Map.of("common", GENERATOR_CHANGE), "sample",
+                LOGONS))).containsKey("saved");
+        // Saved a minute ago, as Stroom stamps a save (the test's store doesn't).
+        world.world.docs.put(uuid, world.xslt(uuid).copy().updateTimeMs(System.currentTimeMillis() - 60_000L)
+                .build());
+        final Map<String, Object> draft = world.call(world.draftTool(), Map.of("build", "acme-v1", "samples",
+                List.of(LOGONS), "schema_version", TranslationWorld.VERSION));
+        assertThat(draft).as("%s", draft).containsKey("mapping");
+
+        final Map<String, Object> refused = world.call(tool, Map.of("uuid", uuid, "changes", Map.of("common",
+                GENERATOR_CHANGE), "sample", LOGONS));
+
+        assertThat(String.valueOf(refused.get("error"))).contains("Nothing was saved",
+                "drafted the build's mapping again", "mapping=<the draft>");
+    }
+
+    @Test
+    void whatTheUserConfirmedFollowedSaysTheChangesHeldUnsavedThatAWholeMappingReplaces() {
+        // Seen in chat 220: the user's Generator and Device, sent as changes and held unsaved on "Follow what I
+        // confirmed", were lost when the agent sent the redraft whole.
+        confirmedStatusAsLogoff();
+        final Map<String, Object> kept = keptAsUnknown();
+        final Map<String, Object> shown = world.call(tool, Map.of("mapping", kept, "build", "acme-v1", "name", "N",
+                "sample", SAMPLE));
+        world.forms = true;
+        world.answers.put("This mapping translates event types you confirmed otherwise", "Follow what I confirmed");
+
+        final Map<String, Object> followed = world.call(tool, Map.of("changes", Map.of("common", GENERATOR_CHANGE),
+                "build", "acme-v1", "name", "N", "sample", SAMPLE, "reviewed", shown.get("review_id")));
+
+        assertThat(followed).as("%s", followed).containsEntry("ok", false).containsKey("next_changes_apply_to");
+        assertThat(JsonValues.strings(followed.get("unsaved_changes"))).isNotEmpty()
+                .anySatisfy(change -> assertThat(change).contains("EventSource/Generator"));
+        assertThat((String) followed.get("hint")).contains("Changes not saved are held for this XSLT",
+                "A whole mapping= replaces them", "carry them into it");
+
+        // Called again unchanged: refused, not asked again, saying the same.
+        final Map<String, Object> refused = world.call(tool, Map.of("changes", Map.of(), "build", "acme-v1",
+                "name", "N", "sample", SAMPLE));
+        assertThat((String) refused.get("error")).contains("not asked again", "Changes not saved are held",
+                "A whole mapping= replaces them");
+    }
+
+    @Test
+    void whatTheUserConfirmedFollowedWithNoChangesHeldSaysNoneAreHeld() {
+        confirmedStatusAsLogoff();
+        final Map<String, Object> kept = keptAsUnknown();
+        final Map<String, Object> shown = world.call(tool, Map.of("mapping", kept, "build", "acme-v1", "name", "N",
+                "sample", SAMPLE));
+        world.forms = true;
+        world.answers.put("This mapping translates event types you confirmed otherwise", "Follow what I confirmed");
+
+        final Map<String, Object> followed = world.call(tool, Map.of("mapping", kept, "build", "acme-v1", "name",
+                "N", "sample", SAMPLE, "reviewed", shown.get("review_id")));
+
+        assertThat(followed).doesNotContainKey("unsaved_changes");
+        assertThat((String) followed.get("hint")).doesNotContain("Changes not saved");
     }
 
     @Test
