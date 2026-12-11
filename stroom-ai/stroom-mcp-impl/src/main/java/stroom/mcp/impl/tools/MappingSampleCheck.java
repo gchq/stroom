@@ -194,6 +194,7 @@ final class MappingSampleCheck {
         final Map<String, Object> check = new LinkedHashMap<>(LocalCheck.checkMapping(checked));
         final List<String> problems = new ArrayList<>(JsonValues.strings(check.get("problems")));
         final List<String> warnings = new ArrayList<>(JsonValues.strings(check.get("warnings")));
+        problems.addAll(neverMatching(mapping));
         problems.addAll(LocalCheck.checkSchemaValues(checked, schema));
         final List<LocalCheck.QualifiedIds> qualified = LocalCheck.domainQualifiedIds(checked, schema);
         warnings.addAll(LocalCheck.domainQualifiedWarnings(qualified));
@@ -320,6 +321,25 @@ final class MappingSampleCheck {
         }
         return XPathChecks.severalValues(used, MappingFacts.mappingNamespaces(mapping),
                 recordDocuments(mapping, samples, splitter), MappingFacts.inputNamespace(mapping));
+    }
+
+    // The rules whose conditions can never hold together (Condition.neverTogether), told from the mapping alone, as
+    // a rule's when is ANDed (seen in a SAP onboarding test, 2026-12-11: two conditions on one field with
+    // different values, meant as either, took no record). Here, not in the generator, which still writes such a
+    // rule (its parity tests test each condition as one rule's).
+    private static List<String> neverMatching(final TranslationMapping mapping) {
+        final String why = ". A rule's conditions (when) must all hold: for records with either, give each its own "
+                           + "rule, or one condition (one_of for several values).";
+        final List<String> problems = new ArrayList<>();
+        for (final DropRule drop : mapping.dropWhen()) {
+            Condition.neverTogether(drop.when()).ifPresent(never -> problems.add("[drop: " + drop.reason()
+                                                                                + "] never matches: " + never + why));
+        }
+        for (final EventRule rule : mapping.events()) {
+            Condition.neverTogether(rule.when()).ifPresent(never -> problems.add("[" + rule.name()
+                                                                                + "] never matches: " + never + why));
+        }
+        return problems;
     }
 
     // Rules the sample never reached, with what each of their conditions holds for alone, so one holding for no

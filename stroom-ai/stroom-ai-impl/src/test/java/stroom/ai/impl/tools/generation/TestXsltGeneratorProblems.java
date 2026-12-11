@@ -96,22 +96,6 @@ class TestXsltGeneratorProblems extends XsltRuns {
         assertThat(result.problems()).anySatisfy(p -> assertThat(p).contains(expected));
     }
 
-    // Seen in a SAP onboarding test (2026-12-11): a rule's two conditions on one field with different values, meant
-    // as either, took no record; told before any sample.
-    @Test
-    void aRuleWhoseConditionsCanNeverHoldTogetherIsAProblem() {
-        final Map<String, Object> json = baseJson();
-        json.put("events", List.of(
-                rule("either", List.of(equalsCondition("action", "Login"), equalsCondition("action", "Logon")),
-                        LOGON),
-                otherRule()));
-
-        assertThat(generate(TranslationMapping.fromJson(json)).problems())
-                .contains("[either] never matches: action can't both be 'Login' and be 'Logon'. A rule's conditions "
-                          + "(when) must all hold: for records with either, give each its own rule, or one condition "
-                          + "(one_of for several values).");
-    }
-
     @Test
     void aNotConditionNeverMakesALaterRuleUnreachableByItsValues() {
         // action isn't Login, then action = Login: the second takes what the first leaves.

@@ -120,6 +120,30 @@ class TestMappingSampleCheck {
     }
 
     @Test
+    void aRuleWhoseConditionsCanNeverHoldTogetherIsAProblem() {
+        // Seen in a SAP onboarding test (2026-12-11): a rule's two conditions on one field with different values,
+        // meant as either, took no record. Told from the mapping, whatever the sample holds.
+        final String sample = "{\"time\": \"2026-10-01T00:00:00.000Z\", \"action\": \"login\"}\n";
+        final Map<String, Object> json = JsonUtil.readValue("""
+                {"input": "json", "json_layout": "lines",
+                 "common": [{"path": "EventTime/TimeCreated", "field": "time"}],
+                 "events": [{"name": "either", "when": [{"field": "action", "equals": "login"},
+                                                        {"field": "action", "equals": "logon"}],
+                             "fields": [{"path": "EventDetail/TypeId", "value": "Authenticate-Logon"},
+                                        {"path": "EventDetail/Authenticate/Action", "value": "Logon"}]},
+                            {"name": "rest", "allow_unknown": "the rest",
+                             "fields": [{"path": "EventDetail/TypeId", "value": "Unknown"},
+                                        {"path": "EventDetail/Unknown/Data", "data_name": "action",
+                                         "field": "action"}]}]}""", Map.class);
+
+        assertThat(strings(MappingSampleCheck.check(TranslationMapping.fromJson(json), List.of(sample), null,
+                TranslationWorld.SCHEMA, false, Clock.systemUTC()).get("problems")))
+                .contains("[either] never matches: action can't both be 'login' and be 'logon'. A rule's conditions "
+                          + "(when) must all hold: for records with either, give each its own rule, or one condition "
+                          + "(one_of for several values).");
+    }
+
+    @Test
     void aRuleThatTookNoRecordSaysWhatEachOfItsConditionsHoldsForAlone() {
         // Seen in a SAP onboarding test (2026-12-11): the warning said to step a record or give a bigger sample,
         // where a condition testing a value no record had was why the rule took none.
