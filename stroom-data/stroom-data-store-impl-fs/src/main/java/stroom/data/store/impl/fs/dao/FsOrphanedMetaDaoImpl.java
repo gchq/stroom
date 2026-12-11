@@ -86,7 +86,7 @@ public class FsOrphanedMetaDaoImpl implements FsOrphanedMetaDao {
 
         if (typesInTracker.size() != FsVolumeType.values().length) {
             for (final FsVolumeType volumeType : FsVolumeType.values()) {
-                if (typesInTracker.contains(volumeType)) {
+                if (!typesInTracker.contains(volumeType)) {
                     final FsOrphanedMetaTrackerRecord record = new FsOrphanedMetaTrackerRecord(
                             TRACKER_ID,
                             0L,

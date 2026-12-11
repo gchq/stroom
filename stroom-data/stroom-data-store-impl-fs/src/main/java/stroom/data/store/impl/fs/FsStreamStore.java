@@ -334,6 +334,15 @@ class FsStreamStore implements StreamStore {
             } else {
                 LOGGER.error("Root stream file '{}' for meta ID {} has no parent", rootFile, metaId);
             }
+
+            LOGGER.debug("getRootPath timings: {}", getRootPathIterationTimer);
+
+            // Finished our batch so update the passed in map to match what we found on this run.
+            // Can't hold for every batch as the number of paths involved is vast.
+            // At most, we are holding two batches worth in the hope that parent paths from the prev
+            // batch are useful in the next.
+            progress.updateCachedRootFiles(localDirListingMap);
+
             progress.setId(metaId);
         }
     }
