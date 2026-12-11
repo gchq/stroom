@@ -43,8 +43,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.function.BiFunction;
 import java.util.function.Supplier;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
@@ -864,13 +862,16 @@ class TestConsent {
 
         assertThat(user.forms).as("nothing asked before the values are shown").isEmpty();
         assertThat(shown).contains("Nothing was done yet", "too many to edit in one form",
-                "Copy of XSLT 1: XSLT 1 V2.0", "Copy of XSLT 25: XSLT 25 V2.0", UserQuestions.SHOWN_ARG + "='");
-        final String shownId = idAfter(shown, UserQuestions.SHOWN_ARG);
-        // Another id (or none) is not what was shown: shown again.
-        assertThat(refusal(() -> consent.require(withArg(UserQuestions.SHOWN_ARG, "abc"), user.context(), many)))
-                .contains("too many to edit in one form");
+                "Copy of XSLT 1: XSLT 1 V2.0", "Copy of XSLT 25: XSLT 25 V2.0", "again with the same arguments")
+                .doesNotContain("shown_id");
+        // Other values are not what was shown: shown again, and nothing asked.
+        final Consent.Request other = many.withEditable("doc1", "Copy of XSLT 1", "XSLT 1 V3.0");
+        assertThat(refusal(() -> consent.require(CALL, user.context(), other)))
+                .contains("too many to edit in one form", "XSLT 1 V3.0");
+        assertThat(user.forms).isEmpty();
 
-        consent.require(withArg(UserQuestions.SHOWN_ARG, shownId), user.context(), many);
+        // The same call again, with the values shown: confirmed in one short form, no argument passed back.
+        consent.require(CALL, user.context(), many);
 
         assertThat(user.forms).singleElement().satisfies(form -> assertThat(asMap(form.get("properties")))
                 .containsOnlyKeys("value"));
@@ -1066,13 +1067,6 @@ class TestConsent {
             return e.getMessage();
         }
         throw new AssertionError("Not refused");
-    }
-
-    // The id a reply says to pass back as the argument.
-    private static String idAfter(final String text, final String argument) {
-        final Matcher matcher = Pattern.compile(argument + "='([0-9a-f]+)'").matcher(text);
-        assertThat(matcher.find()).as("%s in %s", argument, text).isTrue();
-        return matcher.group(1);
     }
 
     // What the agent is told by a call that asks the user: the refusal it is given (as the tool's result), else

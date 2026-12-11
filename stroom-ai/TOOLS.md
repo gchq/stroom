@@ -11055,12 +11055,11 @@ scope's source types), `firstLines` gives a list in a message as its first five 
 the whole list in the chat, and questions past `MAX_FIELDS` are asked the first 19 one by one and one for the
 others (stand-ins, index clashes). `require` checks its form first: a yes/no field's description is cut to 300
 characters (the message carries the summary); values to edit too many for one form are shown in the chat first (a
-refusal listing them, with a `shown_id`), and the call made again with `shown_id` asks one short confirmation bound
-to what was shown (a value to change is changed by the call's arguments). A confirmation that still can't be shown
+refusal listing them, the values remembered for the session), and the same call made again with the same values asks
+one short confirmation bound to what was shown (a value to change is changed by the call's arguments, which shows
+them again; no argument is passed back, decided by the user 2026-12-12). A confirmation that still can't be shown
 (or that the client couldn't show) is refused, saying why its form wasn't shown: a confirmation is given only in a
-form, never said in the chat, so the agent can't approve for the user (decided by the user, 2026-11-18). `shown_id` is
-taken by every tool
-though none declares them (`UserQuestions.RESERVED_ARGS`, kept by the call guard). `Consent.reviewId(shown)` and `wasReviewed`
+form, never said in the chat, so the agent can't approve for the user (decided by the user, 2026-11-18). `Consent.reviewId(shown)` and `wasReviewed`
 bind a `needs_review` reply to what it showed (promotion layouts, index templates, records kept as Unknown). Every
 ask and answer is audited.
 

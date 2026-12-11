@@ -341,7 +341,7 @@ public class ToolCallGuard {
         final List<String> ignored = properties.isEmpty()
                 ? List.of()
                 : arguments.keySet().stream()
-                        .filter(key -> !properties.containsKey(key) && !UserQuestions.RESERVED_ARGS.contains(key))
+                        .filter(key -> !properties.containsKey(key))
                         .sorted()
                         .toList();
         ignored.forEach(arguments::remove);

@@ -19,7 +19,6 @@ package stroom.mcp.impl.tools;
 import stroom.ai.impl.AiAuditLog;
 import stroom.ai.impl.ElicitationSchema;
 import stroom.ai.impl.McpElicitations;
-import stroom.ai.impl.tools.ToolArgs;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolRefusal;
@@ -120,6 +119,8 @@ public class Consent {
     private static final int SESSIONS_KEPT = 1_000;
     // What a question the agent was told to ask in the chat is kept under, after its topic.
     private static final String ASKED_IN_CHAT = "\nasked in the chat";
+    // The key part of values too many for a form, refused once to be shown in the chat first.
+    private static final String SHOWN_IN_CHAT = "\nshown in the chat\n";
     // Why a form that fits wasn't shown: the client answered it with an error.
     private static final String CLIENT_COULD_NOT_SHOW = "the client couldn't show it";
     // Why a question's form isn't shown: the user put it aside for a message in the chat, or wrote in it something
@@ -1314,9 +1315,11 @@ public class Consent {
     }
 
     // The values to edit are too many for one form (a field each): the agent shows them in the chat first, and the
-    // call after, passing back what was shown (shown_id), asks the user to confirm them in a short form, bound to
-    // what was shown. To change one, the user says so in the chat and the call is made with it changed (which shows
-    // them again). Asked for by the user, 2026-11-18: forms fit, and what they can't hold is shown in the chat.
+    // same call made again, with the same values, asks the user to confirm them in a short form, bound to what was
+    // shown. To change one, the user says so in the chat and the call is made with it changed (which shows them
+    // again). Asked for by the user, 2026-11-18: forms fit, and what they can't hold is shown in the chat. The
+    // values refused are remembered for the session, not passed back as an argument no tool declares (decided by
+    // the user, 2026-12-12: a model can drop an undeclared argument, and the call is then refused for ever).
     private void confirmShown(final ToolCall call,
                               final ToolCallContext context,
                               final Request request,
@@ -1325,17 +1328,18 @@ public class Consent {
         request.editable().values().forEach(value -> values.add(value.title() + ": " + value.proposed()));
         final String shown = String.join("\n", values);
         final String shownId = reviewId(shown);
-        if (!shownId.equals(argText(call, UserQuestions.SHOWN_ARG))) {
+        final String key = request.action() + SHOWN_IN_CHAT + shownId;
+        if (unshownFor(context.session(), key) == null) {
+            remember(context.session(), key, new Unshown("shown in the chat", Instant.now()));
             audit(context.session(), request.kind().word(), request, "not asked yet: its " + values.size()
                                                                      + " values to be shown in the chat first",
                     false);
             throw new ToolRefusal("Nothing was done yet: " + request.summary() + " proposes " + values.size()
                                   + " values, too many to edit in one form. Show the user them in the chat, as a "
                                   + "list, as they are:\n- " + String.join("\n- ", values) + "\nThen call "
-                                  + request.action() + " again with the same arguments and "
-                                  + UserQuestions.SHOWN_ARG + "='" + shownId + "': the user confirms them in a short "
-                                  + "form. If they want one changed, call with it changed instead (its argument), "
-                                  + "which shows them again.");
+                                  + request.action() + " again with the same arguments: the user confirms them in "
+                                  + "a short form. If they want one changed, call with it changed instead (its "
+                                  + "argument), which shows them again.");
         }
         final Map<String, Object> details = new LinkedHashMap<>(request.details());
         details.put("values", "the " + values.size() + " shown in the chat, as they are");
@@ -1375,13 +1379,6 @@ public class Consent {
         return CLIENT_COULD_NOT_SHOW.equals(problem)
                 ? "The client couldn't show the form"
                 : "The form was too large to show (" + problem + ")";
-    }
-
-    private static String argText(final ToolCall call, final String name) {
-        final Object value = ToolArgs.raw(call, name);
-        return value == null
-                ? ""
-                : String.valueOf(value).strip();
     }
 
     private static String topic(final String action, final String question) {
