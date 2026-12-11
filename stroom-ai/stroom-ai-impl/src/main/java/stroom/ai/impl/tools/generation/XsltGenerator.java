@@ -2568,6 +2568,7 @@ public final class XsltGenerator {
                     ? null
                     : eventTrees.tree(rule)));
         }
+        eventTrees.writtenTwiceWarnings();
         // Each event kind's template, named before the shared parts' templates are, which avoid these names.
         if (!"inline".equals(style.layout())) {
             final Set<String> taken = new HashSet<>();
@@ -3137,6 +3138,7 @@ public final class XsltGenerator {
         // element, a user) is the groups' to write, and not checked here.
         final int before = problems.size();
         final EventNode tree = eventTrees.tree(EventRule.of(COMMON_RULE, List.of(), false, List.of()));
+        eventTrees.writtenTwiceWarnings();
         final List<String> found = new ArrayList<>(problems.subList(before, problems.size()));
         problems.subList(before, problems.size()).clear();
         found.stream()

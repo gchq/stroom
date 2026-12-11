@@ -579,6 +579,30 @@ class TestXsltGenerator extends XsltRuns {
     }
 
     @Test
+    void aFieldWrittenToAnElementAndAsCommonDataIsWarnedOfOnceForEveryRule() {
+        // Seen in a SAP onboarding test (2026-12-11): a field written as an element by each rule and as a common
+        // Data was warned of once per rule, alike.
+        final List<Object> common = new ArrayList<>(BASE);
+        common.add(Map.of("path", "EventSource/Device/Data", "data_name", "RecordType", "field", "col1"));
+        final List<Object> rules = new ArrayList<>();
+        for (final String name : List.of("view_a", "view_b", "view_c")) {
+            rules.add(rule(name, List.of(equalsCondition("action", name)), List.of(
+                    Map.of("path", "EventDetail/TypeId", "value", name),
+                    Map.of("path", "EventDetail/View/Document/Id", "field", "col1"))));
+        }
+        rules.add(otherRule());
+
+        final List<String> warnings = generate(mapping(with("common", common, "events", rules))).warnings();
+
+        assertThat(warnings).filteredOn(warning -> warning.contains("'col1' is written as")).singleElement()
+                .isEqualTo("[view_a, view_b, view_c] 'col1' is written as EventDetail/View/Document/Id and as Data "
+                           + "'RecordType' (EventSource/Device/Data, a common entry, written in every rule's "
+                           + "events): the element holds it, so the Data entry says it again. Remove the Data "
+                           + "entry, unless it is kept on purpose (the same Data across event types that don't all "
+                           + "have the element).");
+    }
+
+    @Test
     void aFieldAnXpathWritesToAnElementAndAsDataIsWarnedOf() {
         // Seen in testing: a key of JSON held in a field placed by an xpath, and kept as Data too.
         final Map<String, Object> json = baseJson();

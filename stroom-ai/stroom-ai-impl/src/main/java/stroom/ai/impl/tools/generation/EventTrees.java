@@ -59,6 +59,11 @@ final class EventTrees {
     private List<String> conditional = new ArrayList<>();
     // Each rule's required elements written only when their inputs have a value.
     private final Map<String, List<String>> conditionalByRule = new LinkedHashMap<>();
+    // Each input field written as an element and as Data: by what is written, the rules writing it so; said once a
+    // field after every rule's tree ([#writtenTwiceWarnings]).
+    private final Map<String, Map<String, List<String>>> writtenTwiceByField = new LinkedHashMap<>();
+    // The same input written twice (WrittenTwice), by its warning but for the rule: the rules saying it.
+    private final Map<String, List<String>> sameInputByWarning = new LinkedHashMap<>();
     private EventNode root;
 
     /// @param generator The generator writing the XSLT, whose reading of inputs the checks use.
@@ -570,7 +575,15 @@ final class EventTrees {
         }
         conditionalByRule.put(rule.name(), List.copyOf(conditional));
         writtenTwice(rule);
-        WrittenTwice.warnings(m.common(), rule).forEach(warning -> note(warnings, warning));
+        final String prefix = "[" + rule.name() + "] ";
+        for (final String warning : WrittenTwice.warnings(m.common(), rule)) {
+            if (warning.startsWith(prefix)) {
+                sameInputByWarning.computeIfAbsent(warning.substring(prefix.length()), ignored -> new ArrayList<>())
+                        .add(rule.name());
+            } else {
+                note(warnings, warning);
+            }
+        }
         WrittenWhole.warnings(m, rule).forEach(warning -> note(warnings, warning));
         if (!conditional.isEmpty()) {
             note(warnings, "[" + rule.name() + "] required " + ToolText.list(conditional)
@@ -612,15 +625,46 @@ final class EventTrees {
             final String read = plainRead(entry);
             if (isSet(entry.dataName()) && read != null && !MappingFacts.keepsOriginal(entry)
                 && elements.containsKey(read) && (!commonData || byRule.contains(read))) {
-                note(warnings, "[" + rule.name() + "] '" + read + "' is written as "
-                               + elements.get(read) + " and as Data '" + entry.dataKey() + "' ("
-                               + entry.strippedPath() + (commonData
-                        ? ", a common entry, written in every rule's events"
-                        : "") + "): the element holds it, so the Data entry says it again. "
-                               + "Remove the Data entry, unless it is kept on purpose (the same Data across event "
-                               + "types that don't all have the element).");
+                final List<String> rules = writtenTwiceByField.computeIfAbsent(read, ignored -> new LinkedHashMap<>())
+                        .computeIfAbsent(elements.get(read) + " and as Data '" + entry.dataKey() + "' ("
+                                         + entry.strippedPath() + (commonData
+                                ? ", a common entry, written in every rule's events"
+                                : "") + ")", ignored -> new ArrayList<>());
+                if (!rules.contains(rule.name())) {
+                    rules.add(rule.name());
+                }
             }
         }
+    }
+
+    /// Notes the inputs the rules' trees ([#tree]) found written twice: one warning an input field, naming every
+    /// rule writing it so, and one a warning of the same input alike in several rules (a common entry's). Seen in
+    /// a SAP onboarding test (2026-12-11): a field written as an element and as a common Data was warned of once
+    /// per rule, 77 times alike. Called once every rule's tree is made.
+    void writtenTwiceWarnings() {
+        writtenTwiceByField.forEach((read, written) -> {
+            final List<String> rules = new ArrayList<>();
+            written.values().forEach(each -> each.stream().filter(name -> !rules.contains(name)).forEach(rules::add));
+            final String how = written.size() == 1
+                    ? " is written as " + written.keySet().iterator().next()
+                    : " is written " + written.entrySet().stream()
+                            .map(entry -> "as " + entry.getKey() + " in " + rulesSaid(entry.getValue()))
+                            .collect(Collectors.joining("; "));
+            note(warnings, rulesSaid(rules) + " '" + read + "'" + how + ": the element holds it, so the Data entry "
+                           + "says it again. Remove the Data entry, unless it is kept on purpose (the same Data "
+                           + "across event types that don't all have the element).");
+        });
+        sameInputByWarning.forEach((warning, rules) -> note(warnings, rulesSaid(rules) + " " + warning));
+        writtenTwiceByField.clear();
+        sameInputByWarning.clear();
+    }
+
+    // The rules a warning is of, as its prefix: [a, b, c], the first few of many with how many more.
+    private static String rulesSaid(final List<String> rules) {
+        final int shown = 10;
+        return "[" + (rules.size() <= shown
+                ? String.join(", ", rules)
+                : String.join(", ", rules.subList(0, shown)) + " and " + (rules.size() - shown) + " more rules") + "]";
     }
 
     // The field an entry reads as it is: its field, or the one its xpath gives as it is (a key of the JSON a field

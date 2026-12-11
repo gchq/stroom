@@ -171,6 +171,27 @@ class TestWrittenTwice {
     }
 
     @Test
+    void aCommonDataToRemoveIsWarnedOfOnceForEveryRule() {
+        // Seen in a SAP onboarding test (2026-12-11): the same warning once per rule, alike, where the common Data is
+        // the one to remove.
+        final List<Map<String, Object>> rules = new ArrayList<>();
+        for (final String name : List.of("send", "receive")) {
+            rules.add(rule(name,
+                    "{\"path\": \"EventDetail/Send/Source/User/Id\", \"field\": \"UserId\"}",
+                    "{\"path\": \"EventDetail/Send/Destination/User\", \"for_each\": {\"array\": \"To\"},"
+                    + " \"fields\": [{\"path\": \"Id\", \"field\": \"Address\"}]}"));
+        }
+        final List<String> warnings = warnings(List.of(
+                "{\"path\": \"EventSource/Device/Data\", \"data_name\": \"To\", \"for_each\": {\"array\": \"To\"}, "
+                + "\"fields\": [{\"path\": \"Data\", \"data_name\": \"Address\", \"field\": \"Address\"}]}"), rules);
+
+        assertThat(warnings).singleElement().asString()
+                .startsWith("[send, receive] the same input is written twice: 'Address'")
+                .endsWith("e.g. changes={\"common\": [{\"path\": \"EventSource/Device/Data\", \"data_name\": \"To\", "
+                          + "\"remove\": true}]}");
+    }
+
+    @Test
     void aRepeatedDataAndAGroupOverTheSameFieldAreTheSameInput() {
         // repeat writes each value of To, as the group over To does with its item.
         final List<String> warnings = warnings(List.of(rule("send",
