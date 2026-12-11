@@ -77,6 +77,12 @@ public class StoredChatPlaces {
                 return after(chatId, since).stream()
                         .anyMatch(message -> TO_THE_USER.contains(message.getMessageType()));
             }
+
+            @Override
+            public boolean userSpokeSince(final long since) {
+                return after(chatId, since).stream()
+                        .anyMatch(message -> FROM_THE_USER.contains(message.getMessageType()));
+            }
         };
     }
 

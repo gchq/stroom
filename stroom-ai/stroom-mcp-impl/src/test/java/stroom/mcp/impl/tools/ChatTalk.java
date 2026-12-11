@@ -29,6 +29,7 @@ final class ChatTalk implements ChatPlace {
     private long latest = 1;
     private final List<Long> said = new ArrayList<>();
     private final List<Long> replied = new ArrayList<>();
+    private final List<Long> fromTheUser = new ArrayList<>();
 
     /// The agent writes to the user: an answer, or an interim reply in an earlier step.
     void agentReplies() {
@@ -41,6 +42,7 @@ final class ChatTalk implements ChatPlace {
     void userAsks() {
         latest++;
         said.add(latest);
+        fromTheUser.add(latest);
     }
 
     /// A tool call and its result, nothing said.
@@ -61,5 +63,10 @@ final class ChatTalk implements ChatPlace {
     @Override
     public boolean repliedSince(final long since) {
         return replied.stream().anyMatch(at -> at > since);
+    }
+
+    @Override
+    public boolean userSpokeSince(final long since) {
+        return fromTheUser.stream().anyMatch(at -> at > since);
     }
 }

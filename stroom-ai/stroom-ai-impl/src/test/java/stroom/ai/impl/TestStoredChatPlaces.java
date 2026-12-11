@@ -113,6 +113,19 @@ class TestStoredChatPlaces {
     }
 
     @Test
+    void theUserSpeaksSinceOnlyWithAMessageOfTheirOwn() {
+        call("form", "r1");
+        final long asked = place.now().orElseThrow();
+        result();
+        store(AiMessageType.AI_RESPONSE, "You declined the form.");
+        assertThat(place.userSpokeSince(asked)).isFalse();
+
+        store(AiMessageType.STEER_MESSAGE, "Call it Web shop");
+        assertThat(place.userSpokeSince(asked)).isTrue();
+        assertThat(ChatPlace.NONE.userSpokeSince(asked)).isFalse();
+    }
+
+    @Test
     void aSteerOrAnotherFormIsSaidBetween() {
         call("table", "r1");
         final long shown = place.now().orElseThrow();

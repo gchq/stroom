@@ -60,4 +60,11 @@ public interface ChatPlace {
     /// @return True if the agent wrote to the user since that place (an answer, or an interim reply, the one
     /// alongside this call too). False where it can't be told.
     boolean repliedSince(long since);
+
+    /// @param since A place [#now] gave earlier in the same chat.
+    /// @return True if the user said something in the chat since that place (a question, or a message steering the
+    /// run, one that put a form aside too). False where it can't be told.
+    default boolean userSpokeSince(final long since) {
+        return false;
+    }
 }

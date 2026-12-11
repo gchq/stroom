@@ -8414,10 +8414,11 @@ shallowest path the schema has for it outside EventDetail where no other is as s
   the user gives (here, one `system_name`, each variant's, or a source type's on record_source_types) goes into the
   Event without control characters (`HeldText.clean`; user, 2026-11-22);
   build_translation_xslt puts them on the group's registry rows (`system_name`) when it saves the group, so the
-  draft stays read-only. Unnamed, the System/Name note itself offers one name or each source type's own, listing the
-  source types (`SourceTypeSystemNames.offerInNote`, `DraftMapping.systemNote`; 2026-11-22, chat 184: a note of its
-  own after it, cut from the client's list of notes, and the agent asked for one name), a note of its own only where
-  the draft has no System/Name note;
+  draft stays read-only. Unnamed, System/Name is a row of the EventSource form (2026-12-12, replacing the offer in
+  the System/Name note): one name for the group, the feed's System Name proposed, or each source type's typed as
+  `type=name, ...` (`SourceTypeSystemNames.typed`, checked as `system_name` is; refused, asked again once with the
+  reason), kept as the build's `system_name` per source type; without forms, the note's row says the same and
+  `event_source_choices={"System/Name": "db=Acme DB, web=Acme Web"}` takes it;
   `event_source_headers` (the agent's proposal of which EventSource element each stream meta header of
   `meta_headers` fills, `{"Environment": "System/Environment", "Hostname": "Device/HostName"}`, `{}` for none;
   kept with the build; given before a draft of the build returned `meta_headers`, refused once with the headers,

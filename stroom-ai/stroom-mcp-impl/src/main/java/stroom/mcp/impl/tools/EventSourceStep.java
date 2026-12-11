@@ -21,7 +21,9 @@ import stroom.ai.impl.tools.ToolArgs;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolRefusal;
+import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.draft.DraftMapping;
+import stroom.ai.impl.tools.sample.SourceTypeScope;
 import stroom.ai.impl.tools.sample.ToolJson;
 import stroom.ai.impl.tools.validation.EventSchema;
 import stroom.util.logging.LambdaLogger;
@@ -32,6 +34,7 @@ import stroom.util.shared.NullSafe;
 import jakarta.inject.Provider;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -56,8 +59,8 @@ final class EventSourceStep {
     // The start of DraftMapping's note asking for System/Name and Environment.
     private static final String SYSTEM_NOTE = DraftMapping.systemNote(null).substring(0, 40);
 
-    private final Consent consent;
     private final Provider<BuildRecords> buildRecords;
+    private final EventSourceAnswers answers;
     private final SampleStreamTexts sampleStreamTexts;
     private final SourceTypeGroups groups;
 
@@ -69,8 +72,8 @@ final class EventSourceStep {
                     final Provider<BuildRecords> buildRecords,
                     final SampleStreamTexts sampleStreamTexts,
                     final SourceTypeGroups groups) {
-        this.consent = consent;
         this.buildRecords = buildRecords;
+        this.answers = new EventSourceAnswers(consent, buildRecords);
         this.sampleStreamTexts = sampleStreamTexts;
         this.groups = groups;
     }
@@ -121,7 +124,9 @@ final class EventSourceStep {
     /// @param streamIds The sample streams (none for pasted samples).
     /// @param schema    The build's schema, or null where it can't be read.
     /// @param given     Each element's value as the user gave it (System/Name, Environment).
-    /// @param skipped   Elements not asked here (System/Name of a group of several source types given no name).
+    /// @param skipped   Elements not asked here (System/Name of a group named each source type's already).
+    /// @param eachNamed The scope of a group of several source types given no System/Name whose source types can each
+    ///                  be named, or null: its System/Name row takes one name or each source type's.
     /// @param mapping   The draft's mapping, its common entries changed in place.
     /// @param notes     The draft's notes, changed in place.
     /// @param result    The draft's result, given `meta_headers` and `event_source`.
@@ -135,6 +140,7 @@ final class EventSourceStep {
                   final EventSchema schema,
                   final Map<String, String> given,
                   final Set<String> skipped,
+                  final SourceTypeScope eachNamed,
                   final Map<String, Object> mapping,
                   final List<Object> notes,
                   final Map<String, Object> result) {
@@ -154,66 +160,134 @@ final class EventSourceStep {
         final Map<String, EventSourceForm.Answer> kept = new LinkedHashMap<>(EventSourceForm.kept(feed
                 .map(SourceTypeGroups.FeedEventSource::answers)
                 .orElse(Map.of())));
-        final Map<String, EventSourceForm.Answer> buildKept = EventSourceForm.kept(keptChoice(build,
-                EventSourceForm.KEPT_KEY));
-        kept.putAll(buildKept);
+        kept.putAll(answers.kept(build));
         // A System/Name or Environment given now as a value is the user's latest word for it.
         given.forEach((element, value) -> {
             if (ToolArgs.raw(call, argumentOf(element)) != null && NullSafe.isNonBlankString(value)) {
                 kept.remove(element);
             }
         });
-        final Map<String, EventSourceForm.Answer> chosen = EventSourceForm.choices(JsonValues.mapOrEmpty(
-                ToolArgs.raw(call, EventSourceForm.CHOICES_ARG)), candidates);
+        final Map<String, EventSourceForm.Answer> chosen = new LinkedHashMap<>(EventSourceForm.choices(
+                JsonValues.mapOrEmpty(ToolArgs.raw(call, EventSourceForm.CHOICES_ARG)), candidates));
+        // A group's System/Name given in the chat as each source type's.
+        Map<String, String> namesEach = Map.of();
+        if (eachNamed != null && chosen.containsKey(EventSourceForm.SYSTEM_NAME)) {
+            final Optional<Map<String, String>> each = EventSourceAnswers.namesEach(chosen.get(
+                    EventSourceForm.SYSTEM_NAME), eachNamed);
+            if (each.isPresent()) {
+                namesEach = each.get();
+                chosen.remove(EventSourceForm.SYSTEM_NAME);
+            }
+        }
         kept.putAll(chosen);
         if (!headers.headers().isEmpty() && matched == null) {
             // The agent proposes what each header fills first; the form follows on the next draft.
             result.put("meta_headers", headers.toJson());
             remember(build, HEADERS_LISTED, true);
             EventSourceForm.apply(mapping, kept);
-            keep(build, buildKept, chosen);
+            answers.keep(build, chosen);
+            namedEach(build, eachNamed, namesEach, mapping);
             notes.add("The sample's parts carry stream meta headers (meta_headers) the records may not hold. "
                       + proposalAsk(candidates) + " The EventSource values are then asked in one form.");
             return true;
         }
-        final EventSourceForm.Plan plan = EventSourceForm.plan(mapping, candidates, headers,
-                NullSafe.map(matched), givenValues, kept, skipped);
-        final Map<String, EventSourceForm.Answer> answers = new LinkedHashMap<>(plan.settled());
-        final List<EventSourceForm.Row> left = new ArrayList<>(plan.rows());
-        if (!left.isEmpty()) {
-            final Map<String, Consent.OpenQuestion> questions = new LinkedHashMap<>();
-            left.forEach(row -> questions.put(row.element(), new Consent.OpenQuestion(row.element(),
-                    row.options().stream().map(EventSourceForm.Option::label).toList(), EventSourceForm.OTHER,
-                    row.typedTitle())));
-            final Optional<Map<String, Consent.OpenAnswer>> asked = consent.chooseAndTypeEach(call, context,
-                    DraftTranslationMappingTool.NAME, EventSourceForm.INTRO, questions);
-            asked.ifPresent(form -> left.removeIf(row -> {
-                final Consent.OpenAnswer answer = form.get(row.element());
-                final EventSourceForm.Answer written = answer == null
-                        ? null
-                        : EventSourceForm.answered(row, answer.chosen(), answer.typed());
-                if (written != null) {
-                    answers.put(row.element(), written);
-                    chosen.put(row.element(), written);
-                }
-                return written != null;
-            }));
+        final Set<String> skip = new HashSet<>(skipped);
+        if (!namesEach.isEmpty()) {
+            skip.add(EventSourceForm.SYSTEM_NAME);
         }
-        EventSourceForm.apply(mapping, answers);
-        keep(build, buildKept, chosen);
+        final EventSourceForm.Plan plan = EventSourceForm.plan(mapping, candidates, headers,
+                NullSafe.map(matched), givenValues, kept, skip);
+        final Map<String, EventSourceForm.Answer> settled = new LinkedHashMap<>(plan.settled());
+        final List<EventSourceForm.Row> rows = new ArrayList<>();
+        for (final EventSourceForm.Row row : plan.rows()) {
+            // A group of several source types: one name, or each source type's own.
+            rows.add(eachNamed != null && EventSourceForm.SYSTEM_NAME.equals(row.element())
+                    ? EventSourceForm.groupNameRow(feed.map(SourceTypeGroups.FeedEventSource::systemName)
+                    .orElse(null), eachNamed.names().stream().sorted(ToolText::compare).toList())
+                    : row);
+        }
+        // Declined before, and the user has said nothing since: not asked again.
+        final Set<String> declined = answers.stillDeclined(build, context);
+        final List<String> notAsked = new ArrayList<>(rows.stream()
+                .map(EventSourceForm.Row::element)
+                .filter(declined::contains)
+                .toList());
+        rows.removeIf(row -> declined.contains(row.element()));
+        final List<EventSourceForm.Row> left = new ArrayList<>();
+        if (!rows.isEmpty()) {
+            final EventSourceAnswers.Asked asked = answers.ask(call, context, DraftTranslationMappingTool.NAME,
+                    build, rows, Map.of(), validator(eachNamed));
+            if (asked.declined()) {
+                asked.left().forEach(row -> notAsked.add(row.element()));
+            } else {
+                left.addAll(asked.left());
+            }
+            for (final Map.Entry<String, EventSourceForm.Answer> answer : asked.answers().entrySet()) {
+                final Optional<Map<String, String>> each = EventSourceForm.SYSTEM_NAME.equals(answer.getKey())
+                        ? EventSourceAnswers.namesEach(answer.getValue(), eachNamed)
+                        : Optional.empty();
+                if (each.isPresent()) {
+                    namesEach = each.get();
+                } else {
+                    settled.put(answer.getKey(), answer.getValue());
+                    chosen.put(answer.getKey(), answer.getValue());
+                }
+            }
+        }
+        EventSourceForm.apply(mapping, settled);
+        answers.keep(build, chosen);
+        namedEach(build, eachNamed, namesEach, mapping);
+        // The fallbacks the user gave where step_sample found a required element empty.
+        EventSourceForm.applyFallbacks(mapping, answers.fallbacks(build));
         if (!plan.fromRecords().isEmpty()) {
             notes.add("EventSource values from the records: " + String.join(", ", plan.fromRecords()) + ".");
         }
-        if (!answers.isEmpty()) {
-            final List<Map<String, Object>> settled = new ArrayList<>();
-            answers.forEach((element, answer) -> settled.add(Map.of("element", element, "from", answer.said())));
-            result.put(EventSourceForm.KEPT_KEY, settled);
+        if (!settled.isEmpty()) {
+            final List<Map<String, Object>> said = new ArrayList<>();
+            settled.forEach((element, answer) -> said.add(Map.of("element", element, "from", answer.said())));
+            result.put(EventSourceForm.KEPT_KEY, said);
+        }
+        if (!notAsked.isEmpty()) {
+            notes.add("The user declined to give " + String.join(", ", notAsked) + " in the EventSource form: left as "
+                      + "drafted.");
         }
         if (!left.isEmpty()) {
             notes.add(EventSourceForm.chatNote(left));
             return true;
         }
         return false;
+    }
+
+    /// @param eachNamed The scope of a build of a group of several source types whose System/Name can be each one's,
+    ///                  or null.
+    /// @return What refuses a System/Name typed as each source type's that doesn't fit the group.
+    static EventSourceAnswers.Validator validator(final SourceTypeScope eachNamed) {
+        if (eachNamed == null) {
+            return EventSourceAnswers.Validator.NONE;
+        }
+        return (element, answer) -> {
+            if (!EventSourceForm.SYSTEM_NAME.equals(element)) {
+                return Optional.empty();
+            }
+            try {
+                EventSourceAnswers.namesEach(answer, eachNamed);
+                return Optional.empty();
+            } catch (final ToolRefusal e) {
+                return Optional.of(e.getMessage() + ".");
+            }
+        };
+    }
+
+    // A group's System/Name given each source type's: written from the source type field, and kept as the build's.
+    private void namedEach(final String build,
+                           final SourceTypeScope scope,
+                           final Map<String, String> names,
+                           final Map<String, Object> mapping) {
+        if (names.isEmpty()) {
+            return;
+        }
+        SourceTypeSystemNames.apply(mapping, scope, names);
+        answers.keepNamesEach(build, names);
     }
 
     // The agent's proposal of what each header fills: given now (checked, and kept for the build), else kept from an
@@ -242,36 +316,6 @@ final class EventSourceStep {
         kept.forEach((header, element) -> headers.named(header).ifPresent(found ->
                 out.put(found.name(), EventSourceForm.element(JsonValues.text(element)))));
         return out;
-    }
-
-    // The answers given now (in the form or as event_source_choices) kept with the build, over those kept before;
-    // System/Name and Environment as fixed values (or fallbacks) kept as the build's system too, as the save's guard
-    // and an aggregated feed's registry read them.
-    private void keep(final String build,
-                      final Map<String, EventSourceForm.Answer> before,
-                      final Map<String, EventSourceForm.Answer> chosen) {
-        if (NullSafe.isBlankString(build) || chosen.isEmpty()) {
-            return;
-        }
-        final Map<String, EventSourceForm.Answer> all = new LinkedHashMap<>(before);
-        all.putAll(chosen);
-        remember(build, EventSourceForm.KEPT_KEY, EventSourceForm.toKept(all));
-        final EventSourceForm.Answer name = chosen.get(EventSourceForm.SYSTEM_NAME);
-        final EventSourceForm.Answer environment = chosen.get(EventSourceForm.ENVIRONMENT);
-        if ((name == null || name.value() == null) && (environment == null || environment.value() == null)) {
-            return;
-        }
-        try {
-            final Map<String, Object> system = buildRecords.get().system(build).orElse(Map.of());
-            buildRecords.get().rememberSystem(build, name != null && name.value() != null
-                    ? name.value()
-                    : (String) system.get("system_name"), environment != null && environment.value() != null
-                    ? environment.value()
-                    : (String) system.get("environment"));
-        } catch (final RuntimeException e) {
-            LOGGER.debug(() -> LogUtil.message("Couldn't keep the system in build {}'s record: {}", build,
-                    e.getMessage()), e);
-        }
     }
 
     // The draft argument a System value is given as.

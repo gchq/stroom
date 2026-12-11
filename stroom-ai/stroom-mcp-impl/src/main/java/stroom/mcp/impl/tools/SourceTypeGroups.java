@@ -312,8 +312,13 @@ class SourceTypeGroups {
         return buildRegistry(build).map(registry -> {
             final Map<String, Object> state = registry.found().state();
             return new FeedEventSource(registry.feed(), JsonValues.mapOrEmpty(state.get(EventSourceForm.KEPT_KEY)),
-                    FeedGenerators.kept(state));
+                    FeedGenerators.kept(state), HeldText.clean(JsonValues.text(state.get("system_name"))));
         });
+    }
+
+    /// @return The build records, where a build's EventSource answers are kept.
+    BuildRecords records() {
+        return records;
     }
 
     /// @param build A build, or null.
@@ -2777,8 +2782,9 @@ class SourceTypeGroups {
     ///
     /// @param feed      The feed.
     /// @param answers   Each element's answer text, as its registry keeps it.
-    /// @param generator The feed's own Generator the user gave, or null.
-    record FeedEventSource(String feed, Map<String, Object> answers, String generator) {
+    /// @param generator  The feed's own Generator the user gave, or null.
+    /// @param systemName The feed's System Name, blank where it has none.
+    record FeedEventSource(String feed, Map<String, Object> answers, String generator, String systemName) {
 
     }
 

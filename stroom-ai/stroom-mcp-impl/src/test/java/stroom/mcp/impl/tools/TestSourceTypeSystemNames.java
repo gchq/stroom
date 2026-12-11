@@ -96,9 +96,22 @@ class TestSourceTypeSystemNames {
         assertThatThrownBy(() -> SourceTypeSystemNames.of(both, scope("event>logger", ROWS)))
                 .isInstanceOf(ToolRefusal.class).hasMessageContaining("held values");
         // Nor offered when unnamed; offered where they can be.
-        assertThat(SourceTypeSystemNames.unnamedOffer(scope("Workload", pattern))).isEmpty();
-        assertThat(SourceTypeSystemNames.unnamedOffer(scope("Workload", ROWS))).hasValueSatisfying(note ->
-                assertThat(note).contains("chat, mail", "one name for the group or each source type's own"));
+        assertThat(SourceTypeSystemNames.canNameEach(scope("Workload", pattern))).isFalse();
+        assertThat(SourceTypeSystemNames.canNameEach(scope("Workload", ROWS))).isTrue();
+    }
+
+    @Test
+    void namesTypedAsEachSourceTypesAreReadAndCheckedAgainstTheGroup() {
+        // The EventSource form's group row (decided by the user 2026-12-12): one name, or `type=name, ...`.
+        assertThat(SourceTypeSystemNames.typed("chat=Teams, mail=Exchange", scope("Workload", ROWS)))
+                .hasValue(Map.of("chat", "Teams", "mail", "Exchange"));
+        assertThat(SourceTypeSystemNames.typed("Microsoft 365", scope("Workload", ROWS))).isEmpty();
+        // A name holding '=' among words that aren't pairs is one name.
+        assertThat(SourceTypeSystemNames.typed("Acme, a=b", scope("Workload", ROWS))).isEmpty();
+        assertThatThrownBy(() -> SourceTypeSystemNames.typed("chat=Teams", scope("Workload", ROWS)))
+                .isInstanceOf(ToolRefusal.class).hasMessageContaining("no name for ['mail']");
+        assertThatThrownBy(() -> SourceTypeSystemNames.typed("web=Shop, db=Store", scope("Workload", ROWS)))
+                .isInstanceOf(ToolRefusal.class).hasMessageContaining("aren't the build's source types");
     }
 
     @Test

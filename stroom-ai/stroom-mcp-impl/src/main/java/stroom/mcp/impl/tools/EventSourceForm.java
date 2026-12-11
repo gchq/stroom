@@ -22,6 +22,8 @@ import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.validation.EventSchema;
 import stroom.util.shared.NullSafe;
 
+import org.w3c.dom.Element;
+
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -53,6 +55,8 @@ final class EventSourceForm {
                                 + "so parts may differ.";
     /// The option taking the typed value.
     static final String OTHER = "Another value (type it below)";
+    /// The group System/Name row's option for a name per source type, typed.
+    static final String EACH_SOURCE_TYPE = "A name for each source type (type them below)";
     /// How an answer's sources are joined, tried in order.
     static final String OR = "|";
     static final String FIELD = "field:";
@@ -72,6 +76,8 @@ final class EventSourceForm {
             "Device/Classification/Text");
     // The elements whose value is the user's to give, asked where nothing in the records fills them.
     private static final Set<String> USERS_TO_GIVE = Set.of(SYSTEM_NAME, ENVIRONMENT, GENERATOR);
+    // How a placeholder value starts: the draft's, until the user gives the value.
+    private static final String PLACEHOLDER = "TODO";
     private static final int VALUES_SHOWN = 3;
     private static final int VALUE_CHARS = 30;
 
@@ -111,6 +117,185 @@ final class EventSourceForm {
         } catch (final IllegalArgumentException e) {
             return false;
         }
+    }
+
+    /// The EventSource elements the build's schema requires a value at, each with the row it is asked in: a required
+    /// leaf (e.g. `System/Name`) in a row of its own; a required element none of whose children is required (e.g.
+    /// `Device`, any one of whose values will do) in the row of its first candidate child (`Device/HostName`).
+    ///
+    /// @param schema The build's event-logging schema, or null where it can't be read.
+    /// @return The required elements a row can ask, in the schema's order; none where there is no schema.
+    static List<Required> required(final EventSchema schema) {
+        if (schema == null) {
+            return List.of();
+        }
+        final List<String> candidates = candidates(schema);
+        final List<Required> out = new ArrayList<>();
+        try {
+            requiredBelow(schema, schema.resolve("EventSource").getLast().decl(), "", candidates, out);
+        } catch (final IllegalArgumentException e) {
+            // No EventSource in this schema.
+        }
+        return List.copyOf(out);
+    }
+
+    // The required elements below an element, added to out where a row can ask them.
+    private static void requiredBelow(final EventSchema schema,
+                                      final Element decl,
+                                      final String at,
+                                      final List<String> candidates,
+                                      final List<Required> out) {
+        for (final EventSchema.Child child : schema.children(decl)) {
+            if (!child.required()) {
+                continue;
+            }
+            final String path = at + child.name();
+            if (schema.isLeaf(child.decl())) {
+                if (candidates.contains(path)) {
+                    out.add(new Required(path, path));
+                }
+                continue;
+            }
+            final int before = out.size();
+            final boolean anyRequired = schema.children(child.decl()).stream().anyMatch(EventSchema.Child::required);
+            if (anyRequired) {
+                requiredBelow(schema, child.decl(), path + "/", candidates, out);
+            }
+            if (!anyRequired || out.size() == before) {
+                candidates.stream()
+                        .filter(candidate -> candidate.startsWith(path + "/"))
+                        .findFirst()
+                        .ifPresent(row -> out.add(new Required(path, row)));
+            }
+        }
+    }
+
+    /// @param value A mapping entry's value, or null.
+    /// @return True where it is a placeholder the draft writes until the user gives the value (`TODO ...`).
+    static boolean isPlaceholder(final Object value) {
+        return value != null && String.valueOf(value).strip().startsWith(PLACEHOLDER);
+    }
+
+    /// @param mapping  A mapping, as JSON (its `common` entries and its rules' `fields` read).
+    /// @param required The required elements ([#required]).
+    /// @return Those the mapping leaves without a value (no common entry writing one, nor every rule) or writes a
+    /// placeholder at, anywhere.
+    static List<Required> unfilled(final Map<String, Object> mapping, final List<Required> required) {
+        final List<Map<String, Object>> common = JsonValues.maps(mapping.get("common"));
+        final List<Map<String, Object>> rules = JsonValues.maps(mapping.get("events"));
+        final List<Required> out = new ArrayList<>();
+        for (final Required one : required) {
+            final List<Map<String, Object>> commonAt = at(common, one);
+            boolean placeholder = commonAt.stream().anyMatch(EventSourceForm::holdsPlaceholder);
+            boolean everyRule = !rules.isEmpty();
+            for (final Map<String, Object> rule : rules) {
+                final List<Map<String, Object>> ruleAt = at(JsonValues.maps(rule.get("fields")), one);
+                placeholder = placeholder || ruleAt.stream().anyMatch(EventSourceForm::holdsPlaceholder);
+                everyRule = everyRule && !ruleAt.isEmpty();
+            }
+            if (placeholder || commonAt.isEmpty() && !everyRule) {
+                out.add(one);
+            }
+        }
+        return List.copyOf(out);
+    }
+
+    /// @param mapping  A mapping, as JSON (e.g. a feed's common module's).
+    /// @param required The required elements ([#required]).
+    /// @return Those it writes a placeholder at.
+    static List<Required> placeholders(final Map<String, Object> mapping, final List<Required> required) {
+        final List<Map<String, Object>> entries = new ArrayList<>(JsonValues.maps(mapping.get("common")));
+        JsonValues.maps(mapping.get("events")).forEach(rule -> entries.addAll(JsonValues.maps(rule.get("fields"))));
+        return required.stream()
+                .filter(one -> at(entries, one).stream().anyMatch(EventSourceForm::holdsPlaceholder))
+                .toList();
+    }
+
+    // The entries at a required element: at it, or below it for an element asked by one of its children.
+    private static List<Map<String, Object>> at(final List<Map<String, Object>> entries, final Required one) {
+        return entries.stream()
+                .filter(entry -> {
+                    final String element = element(JsonValues.text(entry.get("path")));
+                    return element.equals(one.element()) || !one.isLeaf() && element.startsWith(one.element() + "/");
+                })
+                .toList();
+    }
+
+    private static boolean holdsPlaceholder(final Map<String, Object> entry) {
+        return isPlaceholder(entry.get("value")) || isPlaceholder(entry.get("default"));
+    }
+
+    /// The row a save asks for a required element with no value ([#required]): as the draft's form asks it.
+    ///
+    /// @param element  The element below EventSource.
+    /// @param proposed A value to propose (not the user's), or null.
+    /// @return The row.
+    static Row rowFor(final String element, final String proposed) {
+        return row(element, List.of(), List.of(), 0, null, proposed);
+    }
+
+    /// The System/Name row of a build whose scope is a group of several source types: one name for the group, the
+    /// feed's System Name proposed, or each source type's own, typed as `type=name, ...`.
+    ///
+    /// @param proposed    The feed's System Name, or null.
+    /// @param sourceTypes The group's source types.
+    /// @return The row.
+    static Row groupNameRow(final String proposed, final List<String> sourceTypes) {
+        final List<Option> options = new ArrayList<>();
+        if (NullSafe.isNonBlankString(proposed) && !isPlaceholder(proposed)) {
+            options.add(new Option("'" + cut(proposed) + "' (the feed's System Name)", new Answer(null, null,
+                    proposed.strip())));
+        }
+        options.add(new Option(EACH_SOURCE_TYPE, null));
+        return new Row(SYSTEM_NAME, List.copyOf(options), SYSTEM_NAME + ": another name, or each source type's: "
+                                                          + String.join(", ", sourceTypes.stream()
+                .map(type -> type + "=...")
+                .toList()));
+    }
+
+    /// The row a save asks for a value where step_sample found a required element empty: the value written where
+    /// the records give none.
+    ///
+    /// @param element The element below EventSource.
+    /// @param records How many records stepped left it empty.
+    /// @return The row.
+    static Row fallbackRow(final String element, final int records) {
+        return new Row(element, List.of(), element + ": the value where the records give none (" + records
+                                           + " stepped record" + (records == 1
+                ? ""
+                : "s") + " left it empty)");
+    }
+
+    /// Gives each element's entries a fallback, the value written where their source gives none, where they have
+    /// none: the common entries at it, and the rules'.
+    ///
+    /// @param mapping   A mapping, as JSON, changed in place.
+    /// @param fallbacks Each element's fallback.
+    /// @return True where an entry was given one.
+    static boolean applyFallbacks(final Map<String, Object> mapping, final Map<String, String> fallbacks) {
+        boolean changed = false;
+        final List<Map<String, Object>> entries = new ArrayList<>(JsonValues.maps(mapping.get("common")));
+        JsonValues.maps(mapping.get("events")).forEach(rule -> entries.addAll(JsonValues.maps(rule.get("fields"))));
+        for (final Map<String, Object> entry : entries) {
+            final String fallback = fallbacks.get(element(JsonValues.text(entry.get("path"))));
+            if (fallback != null && entry.get("value") == null && entry.get("default") == null) {
+                entry.put("default", fallback);
+                changed = true;
+            }
+        }
+        return changed;
+    }
+
+    /// @param mapping  A mapping, as JSON.
+    /// @param required A required element ([#required]).
+    /// @return The element a fallback for it is given at: the first common entry at it that reads a source, else
+    /// its row.
+    static String fallbackElement(final Map<String, Object> mapping, final Required required) {
+        return at(JsonValues.maps(mapping.get("common")), required).stream()
+                .filter(entry -> entry.get("value") == null)
+                .map(entry -> element(JsonValues.text(entry.get("path"))))
+                .findFirst()
+                .orElse(required.row());
     }
 
     /// @param given An element as given: below EventSource, with or without `Event/EventSource/` before it.
@@ -339,8 +524,10 @@ final class EventSourceForm {
                     ? null
                     : new Answer(null, null, value);
         }
-        if (text.isEmpty()) {
-            return option.answer();
+        if (text.isEmpty() || option.answer() == null) {
+            return text.isEmpty()
+                    ? option.answer()
+                    : new Answer(null, null, text);
         }
         return option.answer().header() != null
                 ? new Answer(option.answer().field(), option.answer().header(), text)
@@ -359,6 +546,14 @@ final class EventSourceForm {
                 if (element.equals(element(JsonValues.text(common.get(i).get("path"))))) {
                     common.remove(i);
                     at = i;
+                }
+            }
+            // A rule's placeholder at the element (e.g. a variant's System/Name) gives way to the answer too.
+            for (final Map<String, Object> rule : JsonValues.maps(mapping.get("events"))) {
+                final List<Map<String, Object>> fields = new ArrayList<>(JsonValues.maps(rule.get("fields")));
+                if (fields.removeIf(field -> element.equals(element(JsonValues.text(field.get("path"))))
+                                             && holdsPlaceholder(field))) {
+                    rule.put("fields", fields);
                 }
             }
             final Map<String, Object> entry = answer.entry(EVENT_SOURCE + element);
@@ -569,6 +764,20 @@ final class EventSourceForm {
     /// @param answer What it writes.
     record Option(String label, Answer answer) {
 
+    }
+
+
+    /// An EventSource element the schema requires a value at.
+    ///
+    /// @param element The element below EventSource, e.g. `System/Name` or `Device`.
+    /// @param row     The element its row asks: itself, or for an element any one of whose children will do, its
+    ///                first candidate child.
+    record Required(String element, String row) {
+
+        /// @return True where it is asked in its own row (a leaf).
+        boolean isLeaf() {
+            return element.equals(row);
+        }
     }
 
 

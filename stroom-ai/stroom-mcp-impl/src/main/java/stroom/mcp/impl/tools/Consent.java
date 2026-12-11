@@ -552,6 +552,26 @@ public class Consent {
         return askOpen(call, context, action, intro, questions, 1);
     }
 
+    /// As [#chooseAndTypeEach(ToolCall, ToolCallContext, String, String, Map)], asked again in the same call: e.g.
+    /// with an answer refused, the reason in its message.
+    ///
+    /// @param call      The call asking.
+    /// @param context   The call's context.
+    /// @param action    The tool asking.
+    /// @param intro     What the questions are about, the form's message.
+    /// @param questions The questions by key, in the order asked.
+    /// @param round     Which time in the call the questions are asked, from 1: each round a form of its own.
+    /// @return The answer to each, as [#chooseAndTypeEach(ToolCall, ToolCallContext, String, String, Map)] gives it.
+    /// @throws ToolRefusal if the user declined the form or closed it unanswered.
+    public Optional<Map<String, OpenAnswer>> chooseAndTypeEach(final ToolCall call,
+                                                               final ToolCallContext context,
+                                                               final String action,
+                                                               final String intro,
+                                                               final Map<String, OpenQuestion> questions,
+                                                               final int round) {
+        return askOpen(call, context, action, intro, questions, round);
+    }
+
     // The open questions asked in one form: each one's choice and typed text.
     private Optional<Map<String, OpenAnswer>> askOpen(final ToolCall call,
                                                       final ToolCallContext context,

@@ -493,10 +493,6 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
         if (bySourceType.isEmpty()) {
             final String variantField = variantFieldOf(splitter, result.get("splitter"));
             SystemNames.apply(mapping, variantField, system.systemName(), systemNotes);
-            if (variantField == null && SystemNames.single(system.systemName()) == null) {
-                // A group of several source types: one name, or each source type's own (seen in chat 182).
-                SourceTypeSystemNames.offerInNote(groupScope, systemNotes);
-            }
         } else {
             // Kept on the registry's rows when the group is saved (build_translation_xslt): the draft writes nothing.
             SourceTypeSystemNames.apply(mapping, groupScope, bySourceType);
@@ -556,8 +552,8 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
 
     // EventSource's values in one form (decided by the user 2026-12-11): the sample parts' stream meta headers, the
     // record fields the draft writes, and the values the user gave, each element asked once ([EventSourceStep]).
-    // System/Name of a group of several source types given no name keeps its own offer (one name, or each source
-    // type's), as a name each is no single answer.
+    // System/Name of a group of several source types given no name is its row too: one name, or each source type's
+    // own (decided by the user 2026-12-12; seen in chat 182, "as per source type").
     @SuppressWarnings("checkstyle:ParameterNumber")
     private void eventSourceValues(final ToolCall call,
                                    final ToolCallContext context,
@@ -579,17 +575,14 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
         if (NullSafe.isNonBlankString(system.environment())) {
             given.put(EventSourceForm.ENVIRONMENT, system.environment());
         }
-        final Optional<String> offer = single == null && bySourceType.isEmpty()
-                ? SourceTypeSystemNames.unnamedOffer(groupScope)
-                : Optional.empty();
-        final Set<String> skipped = !bySourceType.isEmpty() || offer.isPresent()
-                ? Set.of(EventSourceForm.SYSTEM_NAME)
-                : Set.of();
-        // The offer stays where the System/Name note was, not cut from a client's list of notes after the rest (seen
-        // in chat 184).
-        final int noteAt = notes.indexOf(DraftMapping.systemNote(offer.orElse(null)));
-        eventSource.apply(call, context, build, streamIds, schema, given, skipped, mapping, notes, result);
-        offer.ifPresent(said -> notes.add(Math.max(0, Math.min(noteAt, notes.size())), said));
+        final SourceTypeScope eachNamed = single == null && bySourceType.isEmpty()
+                                          && SourceTypeSystemNames.canNameEach(groupScope)
+                ? groupScope
+                : null;
+        final Set<String> skipped = bySourceType.isEmpty()
+                ? Set.of()
+                : Set.of(EventSourceForm.SYSTEM_NAME);
+        eventSource.apply(call, context, build, streamIds, schema, given, skipped, eachNamed, mapping, notes, result);
     }
 
     // The build's schema, or null where it can't be read: the EventSource candidates are then not checked against it.

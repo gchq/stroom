@@ -19,7 +19,6 @@ package stroom.mcp.impl.tools;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolText;
-import stroom.ai.impl.tools.draft.DraftMapping;
 import stroom.ai.impl.tools.sample.HeldText;
 import stroom.ai.impl.tools.sample.SourceTypeMeta;
 import stroom.ai.impl.tools.sample.SourceTypeReading;
@@ -102,36 +101,40 @@ final class SourceTypeSystemNames {
         return out;
     }
 
+    /// A System/Name answer typed as each source type's, `type=name, ...` (the EventSource form's group row).
+    ///
+    /// @param text  The answer, as typed.
     /// @param scope The build's scope, or null.
-    /// @return What the System/Name note offers a group of several source types given no name: one name, or each
-    /// source type's own; empty where the scope isn't such a group, or its source types can't be named each.
-    static Optional<String> unnamedOffer(final SourceTypeScope scope) {
-        if (!severalTypes(scope) || unsupported(scope).isPresent()) {
+    /// @return Each source type's name ([#of]); empty for one name (no `=`, or a part without one), or a scope that
+    /// isn't a group of several source types.
+    /// @throws ToolRefusal where the names given aren't the group's source types, leave one out, or can't be written
+    /// per source type ([#of]).
+    static Optional<Map<String, String>> typed(final String text, final SourceTypeScope scope) {
+        if (!severalTypes(scope) || text == null || !text.contains("=")) {
             return Optional.empty();
         }
-        return Optional.of("The build's source type group holds " + scope.said() + ": its EventSource/System/Name "
-                           + "can be one name for the group or each source type's own. Ask the user which; give "
-                           + "system_name=\"<name>\", or system_name={\"<source type>\": \"<name>\"} for each.");
+        final Map<String, String> given = new LinkedHashMap<>();
+        for (final String part : text.split(",")) {
+            final int at = part.indexOf('=');
+            if (at < 0) {
+                return Optional.empty();
+            }
+            given.put(part.substring(0, at).strip(), part.substring(at + 1).strip());
+        }
+        final Map<String, String> names = of(given, scope);
+        if (names.isEmpty()) {
+            throw new ToolRefusal("System/Name names " + ToolText.list(List.copyOf(given.keySet())) + ", which "
+                                  + "aren't the build's source types: give one name, or a name for each of "
+                                  + scope.said());
+        }
+        return Optional.of(names);
     }
 
-    /// Offers a group of several source types given no name one name or each source type's own, in the draft's
-    /// System/Name note itself, not a note of its own (seen in chat 184: a client's cut list of notes dropped the
-    /// offer, which came last, and the agent asked for one name); a note of its own only where the draft has no
-    /// System/Name note.
-    ///
     /// @param scope The build's scope, or null.
-    /// @param notes The draft's notes, changed in place.
-    static void offerInNote(final SourceTypeScope scope, final List<Object> notes) {
-        final Optional<String> offer = unnamedOffer(scope);
-        if (offer.isEmpty()) {
-            return;
-        }
-        final int at = notes.indexOf(DraftMapping.systemNote(null));
-        if (at < 0) {
-            notes.add(offer.get());
-        } else {
-            notes.set(at, DraftMapping.systemNote(offer.get()));
-        }
+    /// @return True where the scope is a group of several source types that can each be named (each told by exact
+    /// values of a record's own field): its System/Name can be one name or each source type's own.
+    static boolean canNameEach(final SourceTypeScope scope) {
+        return severalTypes(scope) && unsupported(scope).isEmpty();
     }
 
     /// Writes EventSource/System/Name from the source type field's value: the common entry made a `field` and `map`
