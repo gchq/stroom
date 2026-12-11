@@ -41,6 +41,8 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
@@ -785,22 +787,37 @@ class TestSteppingSession {
     @Test
     void testBackwardWithNoReferenceLandsOnTheLastRecordOnceTheStreamEnds(@TempDir final Path dir)
             throws InterruptedException {
-        final StreamSweep s20 = sweptStream(dir, 20L, 2, false);
+        // The stream is finished only once the step is waiting for its end, so the step cannot pass by
+        // taking the last record captured so far.
+        final CountDownLatch waiting = new CountDownLatch(1);
+        final StepDataStore store = new StepDataStore(dir.resolve("20"), new SteppingConfig());
+        final StreamSweep s20 = new StreamSweep(20L, store) {
+            @Override
+            public boolean awaitEnd(final long timeoutMs) {
+                waiting.countDown();
+                return super.awaitEnd(timeoutMs);
+            }
+        };
+        for (long r = 0; r < 2; r++) {
+            final StepLocation loc = new StepLocation(20L, 0L, r);
+            store.putRecord(loc, List.of(new StepDataStore.ElementRecord(E1, FP, ed("m20r" + r))));
+            s20.recordCaptured(loc);
+        }
         final Map<Long, StreamSweep> sweeps = Map.of(
                 10L, sweptStream(dir, 10L, 3, true),
                 20L, s20);
         final SteppingSession session = session(List.of(10L, 20L), sweeps, new AtomicInteger());
-        // The stream ends a little after the step is asked, so the step has to wait for it.
         final Thread finisher = new Thread(() -> {
             try {
-                Thread.sleep(100);
+                if (!waiting.await(5, TimeUnit.SECONDS)) {
+                    return;
+                }
             } catch (final InterruptedException e) {
                 Thread.currentThread().interrupt();
                 return;
             }
             final StepLocation record2 = new StepLocation(20L, 0L, 2L);
-            s20.getStore().putRecord(record2,
-                    List.of(new StepDataStore.ElementRecord(E1, FP, ed("m20r2"))));
+            store.putRecord(record2, List.of(new StepDataStore.ElementRecord(E1, FP, ed("m20r2"))));
             s20.recordCaptured(record2);
             s20.markFullyCaptured();
         });
@@ -808,12 +825,15 @@ class TestSteppingSession {
         finisher.start();
         final SessionStepResult result;
         try {
-            result = resolver.resolve(session, req(StepType.BACKWARD, null), FINGERPRINTS, 5_000);
+            result = resolver.resolve(session, req(StepType.BACKWARD, null), FINGERPRINTS, 10_000);
         } finally {
             // Never leave the thread writing to the store after the test (and its temp dir) is gone.
-            finisher.join(5_000);
+            finisher.join(10_000);
         }
 
+        assertThat(waiting.getCount())
+                .as("the step waited for the stream to end")
+                .isZero();
         assertThat(finisher.isAlive()).isFalse();
         assertThat(result.foundLocation()).isEqualTo(new StepLocation(20L, 0L, 2L));
     }

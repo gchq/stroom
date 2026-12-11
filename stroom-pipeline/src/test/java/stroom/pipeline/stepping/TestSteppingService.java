@@ -319,6 +319,64 @@ class TestSteppingService {
     }
 
     @Test
+    void testAStepToARecordNoProducerMakesLaunchesTheGapBeforeIt() {
+        // A FIRST (target record 0, window 0..9) while a producer makes records 5..14: it must not wait on
+        // that producer, which would serve record 5, and must not make 5..9 a second time.
+        final StreamSweep making5to14 = onDemandProducer(new RecordRange(0L, 5L, 14L));
+
+        final SteppingService.RunningCheck check = SteppingService.checkRunning(
+                List.of(making5to14), new StepLocation(META_ID, 0L, 0L), new RecordRange(0L, 0L, 9L));
+
+        assertThat(check.waitOn()).isNull();
+        assertThat(check.launch()).isEqualTo(new RecordRange(0L, 0L, 4L));
+    }
+
+    @Test
+    void testAStepToARecordAProducerMakesWaitsOnIt() {
+        final StreamSweep making5to14 = onDemandProducer(new RecordRange(0L, 5L, 14L));
+
+        final SteppingService.RunningCheck check = SteppingService.checkRunning(
+                List.of(onDemandProducer(new RecordRange(0L, 20L, 29L)), making5to14),
+                new StepLocation(META_ID, 0L, 7L), new RecordRange(0L, 7L, 16L));
+
+        assertThat(check.waitOn()).isSameAs(making5to14);
+    }
+
+    @Test
+    void testAStepLaunchesBetweenTheProducersEitherSideOfIt() {
+        final SteppingService.RunningCheck check = SteppingService.checkRunning(
+                List.of(onDemandProducer(new RecordRange(0L, 0L, 3L)),
+                        onDemandProducer(new RecordRange(0L, 8L, 20L))),
+                new StepLocation(META_ID, 0L, 5L), new RecordRange(0L, 2L, 11L));
+
+        assertThat(check.waitOn()).isNull();
+        assertThat(check.launch()).isEqualTo(new RecordRange(0L, 4L, 7L));
+    }
+
+    @Test
+    void testAStepIgnoresAProducerThatIsNotOnDemand() {
+        // A whole-stream capture is not a bounded materialisation; waiting on it is the frontier's business.
+        final StreamSweep capture = new StreamSweep(META_ID, Mockito.mock(StepDataStore.class));
+        capture.setDemand(new RecordRange(0L, 0L, 9L));
+
+        final SteppingService.RunningCheck check = SteppingService.checkRunning(
+                List.of(capture), new StepLocation(META_ID, 0L, 0L), new RecordRange(0L, 0L, 9L));
+
+        assertThat(check.waitOn()).isNull();
+        assertThat(check.launch()).isEqualTo(new RecordRange(0L, 0L, 9L));
+    }
+
+    @Test
+    void testAFilteredScanWaitsOnAProducerOverlappingItsWindow() {
+        final StreamSweep making5to14 = onDemandProducer(new RecordRange(0L, 5L, 14L));
+
+        final SteppingService.RunningCheck check = SteppingService.checkRunning(
+                List.of(making5to14), null, new RecordRange(0L, 0L, 9L));
+
+        assertThat(check.waitOn()).isSameAs(making5to14);
+    }
+
+    @Test
     void testAStepNamingNoRecordWaitsOnAnyOverlappingProducer() {
         // A filtered scan cannot name its record, and its window slides past the running producer's demand
         // on every poll; it waits on any producer making some of its window.
@@ -329,6 +387,13 @@ class TestSteppingService {
         assertThat(SteppingService.answers(producing, null, new RecordRange(0L, 15L, 20L))).isFalse();
         assertThat(SteppingService.answers(producing, null, new RecordRange(1L, 5L, 14L))).isFalse();
         assertThat(SteppingService.answers(null, null, new RecordRange(0L, 0L, 9L))).isFalse();
+    }
+
+    private static StreamSweep onDemandProducer(final RecordRange demand) {
+        final StreamSweep producer = new StreamSweep(META_ID, Mockito.mock(StepDataStore.class));
+        producer.markOnDemand();
+        producer.setDemand(demand);
+        return producer;
     }
 
     // Let step() run as far as resolving the step against a mocked session.
