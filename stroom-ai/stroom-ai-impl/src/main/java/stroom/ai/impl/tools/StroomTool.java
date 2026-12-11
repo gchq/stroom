@@ -144,6 +144,24 @@ public interface StroomTool {
         return false;
     }
 
+    /// Whether a call of the tool can ask the user's consent in a form (the build layer's `Consent`), so its
+    /// definition offers `shown_id` ([UserQuestions#SHOWN_ARG]): what a consent asks for once what it shows has been
+    /// shown in the chat first. Seen in the Haiku eval (2026-12-12): a refusal asked for the call again with
+    /// `shown_id`, which no schema listed, and the model made the call seven times without it.
+    ///
+    /// @return True if a call may ask the user's consent. Defaults to [#confirmsItself()].
+    default boolean asksConsent() {
+        return confirmsItself();
+    }
+
+    /// @return The definition a model or client is offered: [#definition()], with `shown_id` where the tool asks
+    /// the user's consent ([#asksConsent()]).
+    default ToolDefinition offeredDefinition() {
+        return asksConsent()
+                ? definition().withShownId()
+                : definition();
+    }
+
     /// Whether, in the "Ask Stroom AI" chat, a call of the tool that changes something (see
     /// [#isReadOnly(ToolCall)]) and that the tool doesn't confirm itself (see [#confirmsItself()]) needs the
     /// user's approval on an approval card once the chat has read untrusted content (see

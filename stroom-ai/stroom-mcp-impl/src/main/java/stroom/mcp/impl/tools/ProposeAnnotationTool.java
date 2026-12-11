@@ -162,6 +162,12 @@ class ProposeAnnotationTool extends AbstractBuiltInTool {
     }
 
     @Override
+    public boolean asksConsent() {
+        // Its calls may ask the user's consent (Consent), so its definition offers shown_id.
+        return true;
+    }
+
+    @Override
     public ToolDefinition definition() {
         final ObjectSchema rows = ObjectSchema.builder()
                 .description("A table the chat has, added as a table entry (its columns as the table names them), "

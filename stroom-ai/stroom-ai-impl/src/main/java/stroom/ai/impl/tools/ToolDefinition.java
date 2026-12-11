@@ -30,6 +30,10 @@ import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
 /// @param parameters  The schema of its input, or null if it takes none.
 public record ToolDefinition(String name, ToolDescription about, ObjectSchema parameters) {
 
+    /// What `shown_id` is, as a tool that asks the user's consent offers it ([#withShownId()]).
+    public static final String SHOWN_ID_DESCRIPTION = "Only as a refusal says: the id of the details shown in the "
+                                                      + "chat.";
+
     /// @return A builder for a definition.
     public static Builder builder() {
         return new Builder();
@@ -54,6 +58,23 @@ public record ToolDefinition(String name, ToolDescription about, ObjectSchema pa
                 parameters == null
                         ? null
                         : parameters.withoutChatOnlyParts());
+    }
+
+    /// @return The definition with `shown_id` ([UserQuestions#SHOWN_ARG]) among its parameters: the id a refusal
+    /// gives once what a consent shows is to be shown in the chat first, passed back on the call after.
+    public ToolDefinition withShownId() {
+        final ToolSchema.ObjectSchema.Builder builder = ToolSchema.ObjectSchema.builder();
+        if (parameters != null) {
+            if (parameters.about() != null) {
+                builder.description(parameters.about());
+            }
+            parameters.properties().forEach(builder::addProperty);
+            if (parameters.required() != null) {
+                builder.required(parameters.required());
+            }
+        }
+        builder.addStringProperty(UserQuestions.SHOWN_ARG, SHOWN_ID_DESCRIPTION);
+        return new ToolDefinition(name, about, builder.build());
     }
 
     /// Builds a [ToolDefinition], as langchain4j's `ToolSpecification.builder()` does.
