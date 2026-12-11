@@ -168,6 +168,13 @@ public class StoreStepResolver {
             return first >= 0 && last >= 0 && recordIndex >= first && recordIndex <= last;
         }
 
+        /// @return True if nothing more will be added to this range, so its last record of a part is final.
+        /// False while its producer is still running. Defaults to true, which is right for a range read off a
+        /// store nothing is writing to.
+        default boolean isExtentFinal() {
+            return true;
+        }
+
         /**
          * The navigation view of a {@link Coverage}. This is the only bridge between the two: coverage is
          * what a producer has captured, a range is what a resolve may navigate, and every range in the
@@ -188,6 +195,11 @@ public class StoreStepResolver {
                 @Override
                 public boolean holds(final long partIndex, final long recordIndex) {
                     return coverage.holds(partIndex, recordIndex);
+                }
+
+                @Override
+                public boolean isExtentFinal() {
+                    return coverage.isExtentFinal();
                 }
             };
         }
@@ -473,9 +485,8 @@ public class StoreStepResolver {
             final int idx = parts.indexOf(part);
             if (idx >= 0 && record <= store.getFirstRecordIndex(part)) {
                 for (int i = idx - 1; i >= 0; i--) {
-                    final long candidateLast = range.last(parts.get(i));
-                    if (candidateLast >= 0) {
-                        return Optional.of(new StepLocation(metaId, parts.get(i), candidateLast));
+                    if (range.last(parts.get(i)) >= 0) {
+                        return lastOfPreviousPart(store, metaId, parts.get(i), range);
                     }
                 }
             }
@@ -495,11 +506,31 @@ public class StoreStepResolver {
         }
         final int idx = parts.indexOf(part);
         if (idx > 0) {
-            final long prevPart = parts.get(idx - 1);
-            final long prevLast = range.last(prevPart);
-            return prevLast < 0 ? Optional.empty() : Optional.of(new StepLocation(metaId, prevPart, prevLast));
+            return lastOfPreviousPart(store, metaId, parts.get(idx - 1), range);
         }
         return Optional.empty();
+    }
+
+    /// The record BACKWARD lands on when it crosses into an earlier part: that part's last record - or empty,
+    /// meaning wait, while the range has not reached it yet.
+    ///
+    /// The range's last record of the part is the part's last record only once its producer has got there.
+    /// A BACKWARD prefetch window replays its records in ascending order, so while it runs the range's last
+    /// record is wherever the replay has reached, and crossing onto it would land mid-part. The store says
+    /// where the part really ends (the boundary capture fills its extent); a finished producer adds nothing
+    /// more, so its own last record is the answer whatever the store holds.
+    private Optional<StepLocation> lastOfPreviousPart(final StepDataStore store,
+                                                      final long metaId,
+                                                      final long prevPart,
+                                                      final CapturedRange range) {
+        final long prevLast = range.last(prevPart);
+        if (prevLast < 0) {
+            return Optional.empty();
+        }
+        if (prevLast < store.getLastRecordIndex(prevPart) && !range.isExtentFinal()) {
+            return Optional.empty();
+        }
+        return Optional.of(new StepLocation(metaId, prevPart, prevLast));
     }
 
     private boolean exists(final List<Long> parts, final StepLocation loc, final CapturedRange range) {
