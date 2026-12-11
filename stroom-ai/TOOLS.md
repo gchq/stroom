@@ -343,7 +343,9 @@ outlines a copy for the chat against 10,000 characters (`LargeResults.CHAT_OUTLI
 `/outputs/<tool>/<key>.json` as for a client outside Stroom, and the stub gives that outline (less what it says above
 it) in place of the preview of the result's first 30 lines. A result the user must be shown as it is (`needs_review`,
 `needs_confirmation`, `needs_approval`, `needs_showing`, promote_build's final result among them) is given whole up
-to 64,000 characters and stubbed past that as before, with neither.
+to 64,000 characters and stubbed past that as before, with neither. Stroom AI's chat itself shows a `needs_showing`
+result's `table` and a `needs_review` result's `dev_tools`, else `table`, else `show_user`, and the model's copy says
+it was shown in its place (`ToolOutputs.forModel`; decided 2026-12-11, chat 220).
 
 ## Choosing between tools that overlap
 
@@ -5670,7 +5672,8 @@ object, an XML document, XML fragments written over several lines: `envelope_mul
 envelopes, is written with a `warning` (also leading the hint): one pipeline can't parse them together, as a
 pipeline's parser is fixed; make them separate groups, and where a stream holds both kinds, split the feed first (by
 stream, a processor filter on stream metadata, or upstream into separate feeds). The first call returns
-`needs_review` with the table, its `review_id` and the rows as confirmed; called again with `reviewed`, those rows
+`needs_review` with the table (shown by Stroom AI's chat itself; another client's agent shows it), its `review_id`
+and the rows as confirmed; called again with `reviewed`, those rows
 and `group` (the name the agent suggests), the user chooses in a form which source types go in the build's source type
 group and what it is called (decided 2026-11-13: one source type group a build, any number of source types). The form
 (plain text): "Which of feed 'x''s source types go in this build's source type group? A build makes one group,
@@ -9031,7 +9034,8 @@ rows' pipeline), `output_feed`, `registry` (`uuid`, `name`, `translated`) and `g
     kept for its uuid or build and name, not the draft or the saved XSLT; or nothing, without either.
   * **Unknown agreed per rule** (`agreeUnknown`). A rule kept as Unknown (`allow_unknown`) is put to the user with
     the sample records it catches: first `needs_review` with `show_user` (markdown, per rule: how many records,
-    what they hold, what their values suggest instead) and a `review_id`; the agent shows it and calls again with
+    what they hold, what their values suggest instead) and a `review_id`; Stroom AI's chat shows it itself (another
+    client's agent shows it, as it does the confirmed event types' table), and the agent calls again with
     `reviewed=<review_id>`, and a short confirmation form opens (`Consent.require`). The form was kept short because
     the detail in it was too much small text. What was agreed is kept with the XSLT by rule and by its conditions and
     reason (`TranslationBuilds.unknownKey`), so only a new or changed rule is asked about again (seen in production:
