@@ -1179,21 +1179,115 @@ public final class LocalCheck {
     }
 
     /// As [#requiredLeftEmpty(TranslationMapping, List, Map)], over records whose extracted values and rules are
-    /// worked out once for the check.
+    /// worked out once for the check. EventTime left empty is said once for every rule leaving it so, first, with
+    /// the fields of those records whose values look like a date or time, and that the stream's received or created
+    /// time is the user's choice only (`time_source`): never filled in silently.
     ///
     /// @param checked         The sample's records, as the mapping reads them.
     /// @param requiredOnInput Each rule's required elements written only when their inputs have a value, by rule.
     /// @return The warnings.
     public static List<String> requiredLeftEmpty(final CheckedRecords checked,
                                                  final Map<String, List<String>> requiredOnInput) {
-        return requiredCounts(checked, requiredOnInput).stream()
-                .filter(count -> count.empty() > 0)
+        final List<RequiredCount> counts = requiredCounts(checked, requiredOnInput);
+        final List<String> out = new ArrayList<>();
+        timeLeftEmpty(checked, counts).ifPresent(out::add);
+        counts.stream()
+                .filter(count -> count.empty() > 0 && !isTimePath(count.path()))
                 .map(count -> "[" + count.rule() + "] " + count.path() + " is required by the schema, but its input ("
                               + count.fields().stream().map(f -> "'" + f + "'").collect(Collectors.joining(", "))
                               + ") is empty in " + count.empty() + " of the " + count.taken() + " sample records "
                               + "this rule takes: those events fail the schema, which reports the element written "
                               + "after it (often Data) as unexpected. Give the entry a default, or any_of with a "
                               + "field that is filled.")
+                .forEach(out::add);
+        return out;
+    }
+
+    // EventTime left empty, said once for every rule leaving it so, loudly (decided by the user 2026-12-11, from a
+    // colleague's SAP onboarding test: never filled in silently; time_fallback stays for times that don't parse):
+    // how many records, which rules, the fields of those records whose values look like a date or time (as the
+    // profile reads one, TimePatterns), and that the stream's received or created time is the user's choice only.
+    private static Optional<String> timeLeftEmpty(final CheckedRecords checked, final List<RequiredCount> counts) {
+        final List<RequiredCount> empty = counts.stream()
+                .filter(count -> isTimePath(count.path()) && count.empty() > 0)
+                .toList();
+        if (empty.isEmpty()) {
+            return Optional.empty();
+        }
+        final Set<String> read = new LinkedHashSet<>();
+        final Set<String> rules = new LinkedHashSet<>();
+        final Set<Integer> records = new TreeSet<>();
+        final Set<String> taking = new HashSet<>();
+        int taken = 0;
+        for (final RequiredCount count : counts) {
+            if (isTimePath(count.path()) && taking.add(count.rule())) {
+                taken += count.taken();
+            }
+        }
+        int left = 0;
+        for (final RequiredCount count : empty) {
+            if (rules.add(count.rule() + " (" + count.empty() + ")")) {
+                left += count.empty();
+            }
+            read.addAll(count.fields());
+            records.addAll(count.emptyRecords());
+        }
+        final List<String> candidates = timeLikeFields(checked, records, read);
+        final String found = candidates.isEmpty()
+                ? "No field of those records holds what looks like a date or time."
+                : "Fields of those records holding what looks like a date or time: " + String.join(", ", candidates)
+                  + ". Where one is the event's time, read it too (any_of, or a rule of its own for those records).";
+        return Optional.of("EventTime is empty in " + left + " of the " + taken + " sample records its rules take "
+                           + "(rules " + String.join(", ", rules) + "): its input ("
+                           + read.stream().map(f -> "'" + f + "'").collect(Collectors.joining(", "))
+                           + ") is empty there, so those events have no time and fail the schema. " + found
+                           + " The stream's received or created time is only an approximation, and only the user's "
+                           + "choice: ask them, and run draft_translation_mapping again with "
+                           + "time_source=received|created (its question 'Some records have no time of their "
+                           + "own'); never fill it in unasked.");
+    }
+
+    // Whether a required path is the event's time.
+    private static boolean isTimePath(final String path) {
+        return "EventTime".equals(path) || path.startsWith("EventTime/");
+    }
+
+    // The fields of the records (the first 200) whose values look like a date or time, other than those read: each
+    // with how many of the records hold one and an example, the most held first, the first five.
+    private static List<String> timeLikeFields(final CheckedRecords checked,
+                                               final Set<Integer> records,
+                                               final Set<String> read) {
+        final int most = 200;
+        final Map<String, Integer> held = new LinkedHashMap<>();
+        final Map<String, String> examples = new HashMap<>();
+        int looked = 0;
+        for (final int n : records) {
+            if (looked++ >= most) {
+                break;
+            }
+            final Object record = checked.record(n);
+            final Map<?, ?> fields = record instanceof final Map<?, ?> map
+                    ? map
+                    : checked.xmlFlats().get(n);
+            if (fields == null) {
+                continue;
+            }
+            for (final Map.Entry<?, ?> field : fields.entrySet()) {
+                final String name = String.valueOf(field.getKey());
+                if (read.contains(name) || !(field.getValue() instanceof final String value) || !hasText(value)
+                    || TimePatterns.inferTimePattern(value) == null) {
+                    continue;
+                }
+                held.merge(name, 1, Integer::sum);
+                examples.putIfAbsent(name, value.strip());
+            }
+        }
+        final int shown = 5;
+        return held.entrySet().stream()
+                .sorted(Map.Entry.<String, Integer>comparingByValue().reversed())
+                .limit(shown)
+                .map(entry -> "'" + entry.getKey() + "' (in " + entry.getValue() + ", e.g. '"
+                              + examples.get(entry.getKey()) + "')")
                 .toList();
     }
 
@@ -1266,6 +1360,7 @@ public final class LocalCheck {
                 }
                 int taken = 0;
                 int empty = 0;
+                final List<Integer> emptyRecords = new ArrayList<>();
                 for (int n = 0; n < records.size(); n++) {
                     if (!rule.name().equals(rules.get(n))) {
                         continue;
@@ -1283,9 +1378,11 @@ public final class LocalCheck {
                         return !hasText(value) || mapping.nilValues().contains(value.strip());
                     })) {
                         empty++;
+                        emptyRecords.add(n);
                     }
                 }
-                out.add(new RequiredCount(rule.name(), path, List.copyOf(fields), taken, empty));
+                out.add(new RequiredCount(rule.name(), path, List.copyOf(fields), taken, empty,
+                        List.copyOf(emptyRecords)));
             }
         }
         return out;
@@ -2633,7 +2730,12 @@ public final class LocalCheck {
         }
     }
 
-    private record RequiredCount(String rule, String path, List<String> fields, int taken, int empty) {
+    private record RequiredCount(String rule,
+                                 String path,
+                                 List<String> fields,
+                                 int taken,
+                                 int empty,
+                                 List<Integer> emptyRecords) {
 
     }
 }

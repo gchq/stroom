@@ -11490,7 +11490,13 @@ pipeline would, in `stroom-ai-impl`:
     many);
   * required elements a rule writes only when their inputs have a value, whose inputs are empty in its records
     (`requiredLeftEmpty`; seen: the schema's error named the element after the one left out, read as Data in the
-    wrong place, two rounds of stepping before the Command entry got a default). The elements every record of their
+    wrong place, two rounds of stepping before the Command entry got a default). EventTime left empty is said once
+    for every rule leaving it so, first and loudly, never with the advice of a default (decided by the user
+    2026-12-11, a SAP onboarding test; `time_fallback` stays for times that don't parse): `EventTime is empty in N of
+    the M sample records its rules take (rules A (n), B (m))`, the fields of those records whose values look like a
+    date or time (`TimePatterns.inferTimePattern`, the first five, most held first), and that the stream's received
+    or created time is only the user's choice, through draft_translation_mapping's `time_source` (`TimeSources`,
+    its question 'Some records have no time of their own'). The elements every record of their
     rule fills (`requiredFilled`) are dropped from the generator's warning that they may be left out, which then names
     only what the sample says nothing of (seen in chat 185: kept, the agent asked the user and put 'Unknown' in
     each). Rules' warnings alike are merged, an element only some rules name followed by `(element: rule1, rule2

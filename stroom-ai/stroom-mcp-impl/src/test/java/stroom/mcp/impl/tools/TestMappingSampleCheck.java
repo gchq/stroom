@@ -567,6 +567,42 @@ class TestMappingSampleCheck {
     }
 
     @Test
+    void anEmptyEventTimeIsSaidOnceWithItsRulesAndTheFieldsHoldingTimes() {
+        // Decided by the user 2026-12-11 (a colleague's SAP onboarding test): EventTime left empty is never filled in
+        // silently; it is said, with counts, rules, the fields that look like times, and the user's choice.
+        final String sample = "{\"t\": \"2026-10-01T00:00:00.000Z\", \"action\": \"a\", \"col7\": \"x\"}\n"
+                              + "{\"t\": \"\", \"action\": \"a\", \"col7\": \"2026-11-01 12:00:01\"}\n"
+                              + "{\"t\": \"\", \"action\": \"b\", \"col7\": \"2026-11-01 12:00:02\"}\n"
+                              + "{\"t\": \"2026-10-01T00:00:03.000Z\", \"action\": \"b\", \"col7\": \"y\"}\n";
+        final Map<String, Object> json = new LinkedHashMap<>(Map.of("input", "json", "json_layout", "lines",
+                "common", List.of(
+                        Map.of("path", "EventTime/TimeCreated", "field", "t"),
+                        Map.of("path", "EventSource/System/Name", "value", "S"),
+                        Map.of("path", "EventSource/System/Environment", "value", "Dev"),
+                        Map.of("path", "EventSource/Generator", "value", "g"),
+                        Map.of("path", "EventSource/Device/HostName", "value", "h"))));
+        final List<Object> rules = new ArrayList<>();
+        for (final String action : List.of("a", "b")) {
+            rules.add(Map.of("name", "rule_" + action, "when", List.of(Map.of("field", "action", "equals", action)),
+                    "fields", List.of(Map.of("path", "EventDetail/TypeId", "value", "Launch-" + action),
+                            Map.of("path", "EventDetail/Process/Action", "value", "Execute"),
+                            Map.of("path", "EventDetail/Process/Command", "value", "run"))));
+        }
+        json.put("events", rules);
+
+        final List<String> warnings = strings(MappingSampleCheck.check(TranslationMapping.fromJson(json),
+                List.of(sample), null, TranslationWorld.SCHEMA, false, Clock.systemUTC()).get("warnings"));
+
+        assertThat(warnings).filteredOn(warning -> warning.contains("EventTime")).singleElement().asString()
+                .startsWith("EventTime is empty in 2 of the 4 sample records its rules take (rules rule_a (1), "
+                            + "rule_b (1)): its input ('t') is empty there, so those events have no time and fail "
+                            + "the schema. Fields of those records holding what looks like a date or time: 'col7' "
+                            + "(in 2, e.g. '2026-11-01 12:00:01').")
+                .contains("only the user's choice", "time_source=received|created")
+                .doesNotContain("Give the entry a default");
+    }
+
+    @Test
     void aTypeIdTheSameForDifferentKindsIsAProblemAndAJoinOfTheirFieldsIsNot() {
         // Seen: two runs that left TypeId the SecretServer category alone ('User' for logons and logoffs), the
         // warning one among many.
