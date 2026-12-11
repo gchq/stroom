@@ -20,6 +20,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -61,6 +62,17 @@ class TestFeedGenerators {
         // A source type's last word that is the feed's own names none alone.
         assertThat(FeedGenerators.named("Azure audit", List.of("TenantAudit"), FEED)).isEmpty();
         assertThat(FeedGenerators.named("Tenant Audit", List.of("TenantAudit"), FEED)).containsExactly("TenantAudit");
+    }
+
+    @Test
+    void theFeedsNameInAnyCaseOrPunctuationIsTheFeedsName() {
+        assertThat(FeedGenerators.isFeedName(FEED, FEED)).isTrue();
+        assertThat(FeedGenerators.isFeedName("  " + FEED.toLowerCase(Locale.ROOT) + " ", FEED)).isTrue();
+        assertThat(FeedGenerators.isFeedName("Microsoft 365 audit", FEED)).isFalse();
+        assertThat(FeedGenerators.isFeedName(null, FEED)).isFalse();
+        assertThat(FeedGenerators.isFeedName("", "")).isFalse();
+        assertThat(FeedGenerators.isFeedName("EVAL-56-201932", "eval 56 201932")).isTrue();
+        assertThat(FeedGenerators.isFeedName("EVAL-56-201932 logs", "EVAL-56-201932")).isFalse();
     }
 
     @Test

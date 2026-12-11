@@ -659,6 +659,52 @@ class TestSourceTypeGroups {
     }
 
     @Test
+    void aFormAnswerThatIsTheFeedsNameIsRefusedAndNotKept() {
+        // Seen in a Haiku eval 2026-12-11: the Generator form was answered with the feed's name, saved for every group.
+        written.add(withState(registry().doc().text(), state -> state.put("system_name", "Pega Platform")));
+        world.forms = true;
+        world.answers.put("Source type group 'PEGA security'", "Into the same feed (PEGA)");
+        world.answers.put(GENERATOR_FORM + "'Microsoft 365 audit'", "pega");
+
+        final Map<String, Object> refused = world.call(tool, args(withGenerator(security(), "Microsoft 365 audit"),
+                "PEGA security", List.of("PegaSecurityEvent")));
+
+        assertThat(String.valueOf(refused.get("error"))).as("%s", refused)
+                .contains("'pega' is the feed's name", "the form asks again");
+        assertThat(world.asked).anySatisfy(intro -> assertThat(intro)
+                .startsWith(GENERATOR_FORM + "'Microsoft 365 audit'").contains("not the feed's name"));
+        assertThat(SourceTypeRegistry.read(written.getLast())).doesNotContainKey(FeedGenerators.REGISTRY_KEY);
+        assertThat(xsltsInBuild()).doesNotContainKey("PEGA - Common");
+    }
+
+    @Test
+    void aFeedGeneratorArgumentThatIsTheFeedsNameIsRefused() {
+        written.add(withState(registry().doc().text(), state -> state.put("system_name", "Pega Platform")));
+        final Map<String, Object> given = args(withGenerator(security(), FeedGenerators.PLACEHOLDER),
+                "PEGA security", List.of("PegaSecurityEvent"));
+        given.put("feed_generator", " pega ");
+
+        final Map<String, Object> refused = world.call(tool, given);
+
+        assertThat(String.valueOf(refused.get("error"))).as("%s", refused)
+                .contains("'pega' is the feed's name", "feed_generator");
+        assertThat(xsltsInBuild()).doesNotContainKey("PEGA - Common");
+    }
+
+    @Test
+    void aPlaceholderGeneratorProposesTheFeedsSystemNameNotTheFeedsName() {
+        written.add(withState(registry().doc().text(), state -> state.put("system_name", "Pega Platform")));
+
+        final Map<String, Object> saved = world.call(tool, args(withGenerator(security(), FeedGenerators.PLACEHOLDER),
+                "PEGA security", List.of("PegaSecurityEvent")));
+
+        assertThat(saved.get("problems")).as("%s", saved).isEqualTo(List.of());
+        assertThat(JsonValues.strings(JsonValues.mapOrEmpty(saved.get("group")).get("notes")))
+                .anySatisfy(note -> assertThat(note).contains("propose 'Pega Platform'", "feed_generator="))
+                .noneSatisfy(note -> assertThat(note).contains("propose 'PEGA'"));
+    }
+
+    @Test
     void withoutFormsAGeneratorTheUserDidntGiveIsSaidToBeConfirmedAndNotKeptAsTheFeedsOwn() {
         final Map<String, Object> saved = world.call(tool, args(security(), "PEGA security",
                 List.of("PegaSecurityEvent")));

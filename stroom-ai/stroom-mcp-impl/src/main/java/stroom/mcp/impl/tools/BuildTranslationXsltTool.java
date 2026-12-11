@@ -62,6 +62,7 @@ import stroom.ai.impl.tools.generation.XsltGenerator;
 import stroom.ai.impl.tools.instructions.AgentInstructions;
 import stroom.ai.impl.tools.instructions.InstructionRules;
 import stroom.ai.impl.tools.instructions.InstructionRules.RequiredImport;
+import stroom.ai.impl.tools.sample.HeldText;
 import stroom.ai.impl.tools.sample.Placeholders;
 import stroom.ai.impl.tools.sample.SampleTexts;
 import stroom.ai.impl.tools.sample.SourceTypeRegistry;
@@ -959,6 +960,10 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         final String generator = NullSafe.isNonBlankString(request.feedGenerator())
                 ? request.feedGenerator().strip()
                 : UnsavedChoices.recalled(context, target, GENERATOR_CHOSEN).get(registry.feed());
+        // The feed's System Name, a fair Generator where the feed is named after its product.
+        final String systemName = HeldText.clean(JsonValues.text(NullSafe.get(registry.found(),
+                SourceTypeRegistries.Found::state, state -> state.get("system_name"))));
+        refuseFeedName(generator, registry.feed(), List.of(systemName));
         b.group = groups.plan(build, registry, group, request.sourceTypes(), keptTypes, given, b.schema, b.version,
                 generator);
         final String proposed = b.group.generator().proposed();
@@ -969,6 +974,7 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
             final Optional<String> answered = consent.answer(call, context, NAME, b.group.generator().intro(),
                     "EventSource/Generator for every source type group of " + registry.feed(), proposed);
             if (answered.isPresent()) {
+                refuseFeedName(answered.get(), registry.feed(), List.of(proposed, systemName));
                 UnsavedChoices.remember(context, target, GENERATOR_CHOSEN, Map.of(registry.feed(), answered.get()));
                 b.group = groups.plan(build, registry, group, request.sourceTypes(), keptTypes, given, b.schema,
                         b.version, answered.get());
@@ -988,6 +994,19 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
             }
         }
         b.mapping = b.group.groupMapping();
+    }
+
+    // The feed's Generator given as the feed's own name is refused: the name says where the events are held, not what
+    // wrote them (seen in a Haiku eval 2026-12-11: the form's answer was the feed's name, saved for every group).
+    // Where the feed is named after its product, the name is also what was proposed or the System Name: kept.
+    private static void refuseFeedName(final String generator, final String feed, final List<String> fair) {
+        if (FeedGenerators.isFeedName(generator, feed)
+            && fair.stream().noneMatch(value -> FeedGenerators.isFeedName(value, generator))) {
+            throw new ToolRefusal("'" + generator + "' is the feed's name, not the product or service that writes "
+                                  + "its logs, so it isn't kept as the feed's EventSource/Generator. Tell the user "
+                                  + "so, then call again: the form asks again (or, where no form can be shown, "
+                                  + "ask them in the chat and give their answer as " + FEED_GENERATOR_ARG + ").");
+        }
     }
 
     // The user's answer about a module edited by hand: given in hand_edit_choices (by the module's name), kept from a

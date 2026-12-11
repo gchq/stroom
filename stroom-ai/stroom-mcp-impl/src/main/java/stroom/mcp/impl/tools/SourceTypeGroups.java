@@ -2124,9 +2124,9 @@ class SourceTypeGroups {
             shared.put("value", NullSafe.nonBlankStringElse(feedGenerator, FeedGenerators.PLACEHOLDER));
             commonEntries.add(shared);
             if (feedGenerator == null) {
-                generatorAsk = feed;
+                generatorAsk = proposedGenerator(state, feed);
                 askIntro = "This group's mapping gives no Generator of its own (the placeholder). " + sharedSaid(feed);
-                notes.add(placeholderNote(feed));
+                notes.add(placeholderNote(generatorAsk));
             } else {
                 notes.add(GENERATOR + ": the mapping's is the placeholder; the feed's common module writes the "
                           + "feed's own, '" + feedGenerator + "', for every group that writes none of its own");
@@ -2139,7 +2139,7 @@ class SourceTypeGroups {
             commonEntries.add(shared);
             if (feedGenerator == null) {
                 generatorAsk = FeedGenerators.withoutSourceTypes(own, FeedGenerators.sourceTypeNames(state), feed,
-                        feed);
+                        proposedGenerator(state, feed));
                 askIntro = "The Generator this group gives names its source types, so it is the group's own. "
                            + sharedSaid(feed);
                 notes.add(generatorNote(own, named, generatorAsk));
@@ -2231,16 +2231,25 @@ class SourceTypeGroups {
                + "for its later builds.";
     }
 
-    // What the form says of the feed's Generator, whatever it is asked for.
+    // What the form says of the feed's Generator, whatever it is asked for. It names what is wanted, the product or
+    // service writing the logs, and what isn't, the feed's name (seen in a Haiku eval 2026-12-11: "give the feed's
+    // own" was answered with the feed's name).
     private static String sharedSaid(final String feed) {
-        return "The feed's common module, which every group of " + feed + " calls, writes the feed's own, naming no "
-               + "source type. It is kept for the feed's later builds.";
+        return "Give the product or service that writes these logs, not the feed's name. The feed's common module, "
+               + "which every group of " + feed + " calls, writes it for every group, naming no source type. It is "
+               + "kept for the feed's later builds.";
     }
 
     // Why a Generator the user hasn't given is asked, as the form says it.
     private static String unconfirmedIntro(final String value, final String feed) {
         return "EventSource/Generator names what produced the events. '" + value + "' was not given by you: confirm "
-               + "it, or give the feed's own. " + sharedSaid(feed);
+               + "it, or give another. " + sharedSaid(feed);
+    }
+
+    // What the form proposes for the feed's Generator where the mapping gives none to start from: the feed's System
+    // Name, never the feed's name, unless there is no System Name.
+    private static String proposedGenerator(final Map<String, Object> state, final String feed) {
+        return NullSafe.nonBlankStringElse(HeldText.clean(JsonValues.text(state.get("system_name"))), feed);
     }
 
     // What is said where a Generator the user hasn't given would be the feed's.
@@ -2296,8 +2305,9 @@ class SourceTypeGroups {
         } else if (placeholder) {
             final String own = generatorValue(given);
             generatorAsk = FeedGenerators.isPlaceholder(own)
-                    ? feed
-                    : FeedGenerators.withoutSourceTypes(own, FeedGenerators.sourceTypeNames(state), feed, feed);
+                    ? proposedGenerator(state, feed)
+                    : FeedGenerators.withoutSourceTypes(own, FeedGenerators.sourceTypeNames(state), feed,
+                            proposedGenerator(state, feed));
             askIntro = "The feed's common module says the placeholder as its Generator. " + sharedSaid(feed);
             notes.add("The feed's common module " + commonSaid + " says '" + FeedGenerators.PLACEHOLDER + "' as its "
                       + "Generator: ask the user for the feed's own, naming no source type (propose '"

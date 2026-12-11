@@ -97,6 +97,15 @@ final class FeedGenerators {
     }
 
     /// @param value A Generator's value, or null.
+    /// @param feed  The feed's name, or null.
+    /// @return True where the value is the feed's name, in any case and with or without spaces or punctuation: the
+    /// feed's name names no product, so is no Generator.
+    static boolean isFeedName(final String value, final String feed) {
+        final List<String> valueWords = words(value);
+        return !valueWords.isEmpty() && valueWords.equals(words(feed));
+    }
+
+    /// @param value A Generator's value, or null.
     /// @param names The registry's names for its source types ([#sourceTypeNames]).
     /// @param feed  The feed's name, whose own words name no source type alone.
     /// @return The names it names, in the order given; none for a value naming none.
