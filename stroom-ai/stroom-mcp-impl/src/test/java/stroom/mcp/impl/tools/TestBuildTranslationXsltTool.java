@@ -958,6 +958,32 @@ class TestBuildTranslationXsltTool {
     }
 
     @Test
+    void aRequiredElementLeftOutWhenEmptyIsExplainedForTheAgentToPassOnStillAWarning() {
+        final Map<String, Object> mapping = TranslationWorld.mapping();
+        final List<Object> events = new ArrayList<>(list(mapping.get("events")));
+        events.add(0, JsonUtil.readValue("{\"name\": \"launch\", \"when\": [{\"field\": \"action\", "
+                                         + "\"equals\": \"exec\"}], \"fields\": [{\"path\": "
+                                         + "\"EventDetail/TypeId\", \"value\": \"Launch\"}, {\"path\": "
+                                         + "\"EventDetail/Process/Action\", \"value\": \"Execute\"}, {\"path\": "
+                                         + "\"EventDetail/Process/Type\", \"value\": \"Application\"}, "
+                                         + "{\"path\": \"EventDetail/Process/Command\", \"field\": \"sid\"}]}",
+                Map.class));
+        mapping.put("events", events);
+
+        final Map<String, Object> built = world.call(tool, Map.of("mapping", mapping, "sample", LOGONS));
+
+        assertThat(JsonValues.strings(built.get("warnings"))).as("%s", built).anySatisfy(warning ->
+                assertThat(warning).contains("launch", "] required [", "'EventDetail/Process/Command'",
+                        "are left out when their input fields are empty"));
+        assertThat(JsonValues.strings(built.get(BuildTranslationXsltTool.REQUIRED_EXPLAINED))).anySatisfy(said ->
+                assertThat(said).contains("Event type 'launch'", "EventDetail/Process/Command",
+                        "The sample has no records of this event type"));
+        assertThat((String) built.get("hint")).contains(BuildTranslationXsltTool.REQUIRED_EXPLAINED,
+                "default value per element", "not a form");
+        assertThat(world.asked).isEmpty();
+    }
+
+    @Test
     void aDataFieldNamedWithAnotherActionElementIsWorthALookForTheAgentAtTheSave() {
         // Decided by the user (2026-12-02): a field added after the catalogue, named with another action element
         // (a SearchString on a View), is noted at the save, never refused.

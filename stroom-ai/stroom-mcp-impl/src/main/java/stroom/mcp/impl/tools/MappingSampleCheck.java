@@ -75,6 +75,9 @@ final class MappingSampleCheck {
     /// ([LocalCheck#requiredFilled]), for the caller to drop from the warning that they may be left out; taken out
     /// by the caller.
     static final String REQUIRED_FILLED = "required_filled";
+    /// The check's key (taken out by the caller) for how many sample records each rule takes
+    /// ([LocalCheck#recordsByRule]).
+    static final String RULE_RECORDS = "rule_records";
     /// The key what the check read and worked out goes under ([Earlier]), for the caller to take out and give the
     /// check of the same sample again, once the user's answers have changed the mapping.
     static final String EARLIER = "earlier";
@@ -244,6 +247,7 @@ final class MappingSampleCheck {
         check.put(DOMAIN_QUALIFIED, qualified);
         check.put(PLACEHOLDERS, placeholders);
         check.put(REQUIRED_FILLED, requiredFilled);
+        check.put(RULE_RECORDS, LocalCheck.recordsByRule(checked));
         check.put(CONFIRMED_LOST, ConfirmedEventTypes.lost(checked, catalogue, scope, schema));
         check.put(CATALOGUE_CONTRADICTIONS, SourceNotes.checkMapping(checked, catalogue));
         final List<String> notChecked = ConfirmedEventTypes.notChecked(checked, catalogue);

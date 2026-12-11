@@ -3943,6 +3943,26 @@ public final class XsltGenerator {
         warnings.addAll(out);
     }
 
+    /// The required elements each rule's warning says are left out when their inputs are empty
+    /// ([#REQUIRED_LEFT_OUT]), as the warnings stand (after [#withoutRequiredFilled], say).
+    ///
+    /// @param warnings The warnings.
+    /// @return The elements, by rule, in the order warned; none for no such warning.
+    public static Map<String, List<String>> requiredLeftOut(final List<String> warnings) {
+        final Map<String, List<String>> out = new LinkedHashMap<>();
+        for (final String warning : warnings) {
+            final Matcher found = REQUIRED_LEFT_OUT_WARNING.matcher(warning);
+            if (!found.matches()) {
+                continue;
+            }
+            final Matcher quoted = Pattern.compile("'([^']*)'").matcher(found.group(2));
+            while (quoted.find()) {
+                out.computeIfAbsent(found.group(1), ignored -> new ArrayList<>()).add(quoted.group(1));
+            }
+        }
+        return out;
+    }
+
     /// What [XsltGenerator#generate(TranslationMapping, EventSchema, String, boolean)] gives.
     ///
     /// @param ok            True if there are no problems.

@@ -1216,6 +1216,18 @@ public final class LocalCheck {
         return filled;
     }
 
+    /// @param checked The sample's records, as the mapping reads them.
+    /// @return How many of them each rule takes, by rule (a rule taking none is not in it).
+    public static Map<String, Integer> recordsByRule(final CheckedRecords checked) {
+        final Map<String, Integer> out = new LinkedHashMap<>();
+        for (final String rule : rulesOf(checked)) {
+            if (rule != null) {
+                out.merge(rule, 1, Integer::sum);
+            }
+        }
+        return out;
+    }
+
     // Each rule's required elements read only from fields, with how many sample records the rule takes and how many
     // of those leave the element's inputs empty.
     private static List<RequiredCount> requiredCounts(final CheckedRecords checked,

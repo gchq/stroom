@@ -158,6 +158,8 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
     // The answers suggested when the mapping translates event types the user confirmed otherwise.
     private static final String KEEP_CHANGE = "Keep the mapping's change";
     private static final String FOLLOW_CONFIRMED = "Follow what I confirmed";
+    // The result's key for the plain-words explanation of required elements left out when their fields are empty.
+    static final String REQUIRED_EXPLAINED = "required_left_out_explained";
     // The block the user's answer to that form is kept in for the session, by the form's id (its review_id).
     private static final String CONFIRMED_ANSWERED = "confirmed event types answered";
     // The most characters of the user's words quoted back to them in a form.
@@ -1285,6 +1287,13 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         // asked the user about each and put 'Unknown' in all of them).
         XsltGenerator.withoutRequiredFilled(warnings,
                 (Map<String, Set<String>>) check.remove(MappingSampleCheck.REQUIRED_FILLED));
+        // Still warned of: said in plain words for the agent to pass on when it asks the user (decided by the user
+        // 2026-12-11, seen in chat 220: the user had to ask why a live record could have gaps).
+        final List<String> explained = requiredExplained(warnings,
+                (Map<String, Integer>) check.remove(MappingSampleCheck.RULE_RECORDS));
+        if (!explained.isEmpty()) {
+            b.result.put(REQUIRED_EXPLAINED, explained);
+        }
         b.result.put("sample_check", check);
         JsonValues.strings(check.get("warnings")).forEach(warning -> warnings.add("sample: " + warning));
         final List<String> found = new ArrayList<>(JsonValues.strings(check.get("problems")));
@@ -2466,6 +2475,40 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
                         : "name")) + " start from it, not from the draft or the saved XSLT.";
     }
 
+    /// The plain-words explanation of each rule's required elements left out when their inputs are empty, for the
+    /// agent to give the user when it asks about defaults: the event type, the elements, how many sample records the
+    /// rule takes, what an empty input in a live record does, and the default that avoids it.
+    ///
+    /// @param warnings    The generator's warnings, as they stand after the sample check.
+    /// @param ruleRecords How many sample records each rule takes, or null where the check didn't count them.
+    /// @return One sentence or two per rule; none for no such warning.
+    static List<String> requiredExplained(final List<String> warnings, final Map<String, Integer> ruleRecords) {
+        final List<String> out = new ArrayList<>();
+        XsltGenerator.requiredLeftOut(warnings).forEach((rule, paths) -> {
+            final Integer taken = ruleRecords == null
+                    ? null
+                    : ruleRecords.getOrDefault(rule, 0);
+            final String fields = paths.size() == 1
+                    ? "that field is"
+                    : "those fields are";
+            final String sample = taken == null
+                    ? "The sample wasn't checked for it"
+                    : taken == 0
+                            ? "The sample has no records of this event type, so it can't show whether " + fields
+                              + " ever empty"
+                            : "The sample has " + taken + " record(s) of this event type";
+            out.add("Event type '" + rule + "': the schema requires " + String.join(", ", paths) + " in every "
+                    + "event, and this translation fills " + (paths.size() == 1
+                    ? "it"
+                    : "them") + " from fields of the record. " + sample + ". A live record whose field is empty "
+                    + "would give an event without " + (paths.size() == 1
+                    ? "it"
+                    : "them") + ", which fails the schema: Stroom reports an error for that record. A default value "
+                    + "for each element (written when the field is empty) avoids that.");
+        });
+        return out;
+    }
+
     private static void hint(final Build b) {
         final Request request = b.request;
         if (!ok(b)) {
@@ -2491,6 +2534,11 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
                                  + "Field mapping section from it and later changes start from the mapping, and the "
                                  + "XSLT need not pass through you. Then step_sample. To try code without saving it, "
                                  + "step_sample takes draft_code (the XSLT is at xslt_path in the workspace).");
+        }
+        if (b.result.containsKey(REQUIRED_EXPLAINED) && b.result.get("hint") instanceof final String hint) {
+            b.result.put("hint", hint + " If you ask the user about the required elements warned of as left out "
+                                 + "when their fields are empty, give them " + REQUIRED_EXPLAINED + " in plain words "
+                                 + "and offer a default value per element; it stays a warning, not a form.");
         }
     }
 

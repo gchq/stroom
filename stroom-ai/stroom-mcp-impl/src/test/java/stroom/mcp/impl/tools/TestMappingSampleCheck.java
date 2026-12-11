@@ -398,6 +398,61 @@ class TestMappingSampleCheck {
     }
 
     @Test
+    void aRequiredElementLeftOutWhenEmptyIsExplainedInPlainWordsForTheUser() {
+        // Decided by the user 2026-12-11, seen in chat 220: warned of EventDetail/Send/Destination from an empty
+        // recipient list, the user had to ask why a live record could have gaps.
+        final String sample = "<records><record><t>2022-01-15T14:52:23.000Z</t><kind>other</kind></record>"
+                              + "</records>";
+        final Map<String, Object> json = new LinkedHashMap<>(Map.of("input", "xml", "root", "records",
+                "record", "record", "common", List.of(
+                        Map.of("path", "EventTime/TimeCreated", "field", "t"),
+                        Map.of("path", "EventSource/System/Name", "value", "S"),
+                        Map.of("path", "EventSource/System/Environment", "value", "Dev"),
+                        Map.of("path", "EventSource/Generator", "value", "g"),
+                        Map.of("path", "EventSource/Device/HostName", "value", "h"))));
+        json.put("events", List.of(Map.of("name", "launch", "when", List.of(Map.of("field", "kind", "equals",
+                        "launch")), "fields", List.of(
+                        Map.of("path", "EventDetail/TypeId", "value", "Launch"),
+                        Map.of("path", "EventDetail/Process/Action", "value", "Execute"),
+                        Map.of("path", "EventDetail/Process/Command", "field", "cmd"))),
+                Map.of("name", "other", "allow_unknown", "other lines", "fields", List.of(
+                        Map.of("path", "EventDetail/TypeId", "value", "Other"),
+                        Map.of("path", "EventDetail/Unknown/Data", "data_name", "kind", "field", "kind")))));
+        final TranslationMapping mapping = TranslationMapping.fromJson(json);
+        final List<String> warnings = new ArrayList<>(XsltGenerator.generate(mapping, TranslationWorld.SCHEMA,
+                "4.1.0").warnings());
+        final Map<String, Object> checked = MappingSampleCheck.check(mapping, List.of(sample), null,
+                TranslationWorld.SCHEMA, false, Clock.systemUTC());
+        @SuppressWarnings("unchecked") final Map<String, Set<String>> filled =
+                (Map<String, Set<String>>) checked.get(MappingSampleCheck.REQUIRED_FILLED);
+        XsltGenerator.withoutRequiredFilled(warnings, filled);
+        @SuppressWarnings("unchecked") final Map<String, Integer> byRule =
+                (Map<String, Integer>) checked.get(MappingSampleCheck.RULE_RECORDS);
+
+        assertThat(byRule).containsEntry("other", 1).doesNotContainKey("launch");
+        assertThat(XsltGenerator.requiredLeftOut(warnings)).containsKey("launch");
+        assertThat(BuildTranslationXsltTool.requiredExplained(warnings, byRule)).anySatisfy(said -> assertThat(said)
+                .startsWith("Event type 'launch': the schema requires ")
+                .contains("EventDetail/Process/Command", "The sample has no records of this event type",
+                        "A live record whose field is empty", "fails the schema", "A default value for each element"));
+    }
+
+    @Test
+    void theExplanationOfARequiredElementLeftOutSaysHowManySampleRecordsTheRuleTakes() {
+        final List<String> warnings = List.of("[send] required ['EventDetail/Send/Destination'] are left out when "
+                                              + "their input fields are empty, which makes the event invalid. Fine.",
+                "something else");
+
+        assertThat(BuildTranslationXsltTool.requiredExplained(warnings, Map.of("send", 12))).singleElement()
+                .asString().contains("'send'", "EventDetail/Send/Destination", "The sample has 12 record(s) of this "
+                                                                              + "event type");
+        assertThat(BuildTranslationXsltTool.requiredExplained(List.of("something else"), Map.of())).isEmpty();
+        assertThat(XsltGenerator.requiredLeftOut(List.of("[a] required ['X', 'Y'] are left out when their input "
+                                                         + "fields are empty, which makes the event invalid.")))
+                .containsEntry("a", List.of("X", "Y"));
+    }
+
+    @Test
     void aRequiredElementWhoseInputIsEmptyInSampleRecordsIsCounted() {
         // Seen: "Invalid content was found starting with element '{Data}'. One of '{Command}' is expected" in 87
         // records, read as Data put in the wrong place: Command was left out where its field was empty.
