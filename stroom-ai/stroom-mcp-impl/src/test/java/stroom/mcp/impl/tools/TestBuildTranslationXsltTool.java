@@ -21,6 +21,7 @@ import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.LargeResults;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolResult;
+import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.documents.KeptMapping;
 import stroom.ai.impl.tools.draft.DraftMapping;
 import stroom.ai.impl.tools.draft.GroupCatalogues;
@@ -659,6 +660,29 @@ class TestBuildTranslationXsltTool {
         assertThat(shown.get("status")).isEqualTo("needs_review");
         assertThat((String) shown.get("show_user")).contains("**Records no other rule matches** (rule `other`)\n\n- 1 "
                                                              + "of the 2 sample records\n");
+    }
+
+    @Test
+    void inStroomsChatTheChatShowsWhatAReviewShows() {
+        // Seen in chat 220: told to show show_user itself, the agent didn't, and the form spoke of what was shown in
+        // the chat. Stroom AI's chat shows it; any other client's agent is told to.
+        confirmedStatusAsLogoff();
+        final Map<String, Object> kept = keptAsUnknown();
+        final Map<String, Object> args = Map.of("mapping", kept, "build", "acme-v1", "name", "N", "sample", SAMPLE);
+
+        final Map<String, Object> elsewhere = world.call(tool, args);
+        world.sessionKind = ToolSession.Kind.CHAT;
+        world.sessionId = "42";
+        final Map<String, Object> inChat = world.call(tool, args);
+
+        assertThat(elsewhere.get("status")).isEqualTo("needs_review");
+        assertThat(String.valueOf(elsewhere.get("hint"))).startsWith(TranslationBuilds.SHOW_USER_FIRST
+                                                                     + " call build_translation_xslt again");
+        assertThat(inChat.get("status")).isEqualTo("needs_review");
+        assertThat(inChat.get("show_user")).isEqualTo(elsewhere.get("show_user"));
+        assertThat(String.valueOf(inChat.get("hint"))).startsWith(TranslationBuilds.SHOW_USER_SHOWN
+                                                                  + " call build_translation_xslt again")
+                .doesNotContain("Show the user show_user");
     }
 
     @Test

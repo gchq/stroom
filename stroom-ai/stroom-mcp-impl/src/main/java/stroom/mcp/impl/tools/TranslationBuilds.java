@@ -85,6 +85,14 @@ class TranslationBuilds {
     /// removals and was refused, as the mapping no longer had those entries).
     static final String CHANGES_APPLIED = " but no changes= (the mapping holds them already: given again, they are "
                                           + "refused)";
+    /// How a review's hint starts in Stroom AI's chat, which shows the user show_user itself (seen in chat 220:
+    /// told to show it, the agent didn't, and the form after it spoke of what was shown in the chat).
+    static final String SHOW_USER_SHOWN = "The chat shows the user show_user itself, as it is: don't repeat, "
+                                          + "restyle or describe it. Now, in the same turn, without waiting for a "
+                                          + "reply,";
+    /// How a review's hint starts for any other client, whose agent shows the user show_user.
+    static final String SHOW_USER_FIRST = "Show the user show_user in the chat exactly as it is (markdown), then, in "
+                                          + "the same turn, without waiting for a reply,";
 
     private static final Pattern META_CALL = Pattern.compile("stroom:meta\\(\\s*'([^']+)'\\s*\\)");
 

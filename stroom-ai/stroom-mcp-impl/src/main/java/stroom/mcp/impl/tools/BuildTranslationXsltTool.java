@@ -1878,8 +1878,7 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
             review.put("status", "needs_review");
             review.put("show_user", shown);
             review.put("review_id", formId);
-            review.put("hint", "Show the user show_user in the chat exactly as it is (markdown), then, in the same "
-                               + "turn, without waiting for a reply, call build_translation_xslt again with the same "
+            review.put("hint", showUserFirst(context) + " call build_translation_xslt again with the same "
                                + "arguments" + TranslationBuilds.CHANGES_APPLIED + " plus reviewed='" + formId
                                + "' (its review_id): a short form asks them to keep the mapping's change or follow "
                                + "what they confirmed. Without forms, the review_id given back keeps the change as "
@@ -1978,6 +1977,13 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
                 .forEach(one -> warnings.remove(lostWarning(one)));
     }
 
+    // How a review's hint starts: Stroom AI's chat shows show_user itself; any other client's agent shows it.
+    private static String showUserFirst(final ToolCallContext context) {
+        return context.session() != null && context.session().isChat()
+                ? TranslationBuilds.SHOW_USER_SHOWN
+                : TranslationBuilds.SHOW_USER_FIRST;
+    }
+
     // Unknown says what happened is not known: the user agrees to that per rule, seeing what its records hold (a
     // form when the client has them, so the model cannot agree for them). Once per rule: what the user agreed to
     // for this XSLT is kept with it, and only a rule not agreed yet, or whose conditions or reason changed since,
@@ -2045,8 +2051,7 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
             review.put("status", "needs_review");
             review.put("show_user", shown);
             review.put("review_id", Consent.reviewId(shown));
-            review.put("hint", "Show the user show_user in the chat exactly as it is (markdown), then, in the same "
-                               + "turn, without waiting for a reply, call build_translation_xslt again with the same "
+            review.put("hint", showUserFirst(context) + " call build_translation_xslt again with the same "
                                + "arguments" + TranslationBuilds.CHANGES_APPLIED + " plus reviewed='"
                                + Consent.reviewId(shown) + "' (its review_id): a short form asks them to agree, "
                                + "or they say what to change (a rule's action instead of Unknown)."
