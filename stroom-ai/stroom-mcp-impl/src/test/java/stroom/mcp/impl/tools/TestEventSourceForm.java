@@ -53,6 +53,54 @@ class TestEventSourceForm {
     }
 
     @Test
+    void theRequiredElementsAreReadFromTheSchema() {
+        // Decided by the user 2026-12-12: read from the build's schema, never a list. Device requires none of its
+        // children, so any one will do: asked in its first candidate's row.
+        assertThat(EventSourceForm.required(SCHEMA)).containsExactly(
+                new EventSourceForm.Required("System/Name", "System/Name"),
+                new EventSourceForm.Required("System/Environment", "System/Environment"),
+                new EventSourceForm.Required("Generator", "Generator"),
+                new EventSourceForm.Required("Device", "Device/HostName"));
+        assertThat(EventSourceForm.required(null)).isEmpty();
+    }
+
+    @Test
+    void anElementIsUnfilledWithNoEntryInCommonOrEveryRuleOrWithAPlaceholderAnywhere() {
+        final List<EventSourceForm.Required> required = EventSourceForm.required(SCHEMA);
+        final Map<String, Object> mapping = new LinkedHashMap<>();
+        mapping.put("common", List.of(Map.of("path", "EventSource/System/Name", "value", "TODO system name"),
+                Map.of("path", "EventSource/Device/IPAddress", "field", "ip")));
+        mapping.put("events", List.of(
+                Map.of("name", "a", "fields", List.of(Map.of("path", "EventSource/Generator", "value", "g"),
+                        Map.of("path", "EventSource/System/Environment", "value", "Prod"))),
+                Map.of("name", "b", "fields", List.of(Map.of("path", "EventSource/Generator", "value", "g")))));
+
+        assertThat(EventSourceForm.unfilled(mapping, required)).extracting(EventSourceForm.Required::element)
+                .containsExactly("System/Name", "System/Environment");
+
+        // A shared template called in an element's place writes it.
+        mapping.put("shared", List.of(Map.of("href", "site.xsl", "template", "system", "at",
+                "EventSource/System")));
+        assertThat(EventSourceForm.unfilled(mapping, required)).isEmpty();
+    }
+
+    @Test
+    void aFallbackIsWrittenAsTheDefaultOfTheEntriesReadingTheElement() {
+        final Map<String, Object> mapping = new LinkedHashMap<>();
+        final List<Map<String, Object>> common = new ArrayList<>();
+        common.add(new LinkedHashMap<>(Map.of("path", "EventSource/Device/HostName", "field", "host")));
+        common.add(new LinkedHashMap<>(Map.of("path", "EventSource/Generator", "value", "g")));
+        mapping.put("common", common);
+
+        assertThat(EventSourceForm.fallbackElement(mapping, new EventSourceForm.Required("Device",
+                "Device/HostName"))).isEqualTo("Device/HostName");
+        assertThat(EventSourceForm.applyFallbacks(mapping, Map.of("Device/HostName", "gw", "Generator", "x")))
+                .isTrue();
+        assertThat(common).containsExactly(Map.of("path", "EventSource/Device/HostName", "field", "host", "default",
+                "gw"), Map.of("path", "EventSource/Generator", "value", "g"));
+    }
+
+    @Test
     void theAgentsMatchingIsCheckedNotMade() {
         final Map<String, Object> given = new LinkedHashMap<>();
         given.put("environment", "EventSource/System/Environment");

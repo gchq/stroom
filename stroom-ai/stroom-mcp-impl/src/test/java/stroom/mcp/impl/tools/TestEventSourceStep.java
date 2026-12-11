@@ -217,6 +217,36 @@ class TestEventSourceStep {
                 matching()))).doesNotContainKey("error");
     }
 
+    @Test
+    void aDeclinedDraftFormIsKeptAndNotAskedAgainUntilTheUserSaysSomethingNew() {
+        // Decided by the user 2026-12-12: kept with the build, as the save keeps it; the draft goes on.
+        listHeaders();
+        world.forms = true;
+        final ChatTalk talk = new ChatTalk();
+        world.chatPlace = talk;
+        world.declined.add(EventSourceForm.INTRO);
+
+        final Map<String, Object> declined = world.call(tool, Map.of("stream_ids", List.of(7), "build", BUILD,
+                EventSourceForm.HEADERS_ARG, matching()));
+
+        assertThat(declined).doesNotContainKey("error");
+        assertThat(JsonValues.strings(declined.get("notes"))).anySatisfy(note -> assertThat(note)
+                .startsWith("The user declined to give System/Name").contains("left as drafted"));
+        assertThat(world.world.records().draftChoice(BUILD, EventSourceAnswers.DECLINED)).isPresent();
+
+        // Drafted again with nothing new from the user: not asked.
+        talk.agentReplies();
+        world.asked.clear();
+        world.call(tool, Map.of("stream_ids", List.of(7), "build", BUILD));
+        assertThat(world.asked).doesNotContain(EventSourceForm.INTRO);
+
+        // The user speaks: asked again.
+        talk.userAsks();
+        world.declined.clear();
+        world.call(tool, Map.of("stream_ids", List.of(7), "build", BUILD));
+        assertThat(world.asked).contains(EventSourceForm.INTRO);
+    }
+
     // The draft without a proposal, as an agent's first: the headers listed for it to match.
     private void listHeaders() {
         final boolean forms = world.forms;
