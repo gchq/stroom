@@ -21,6 +21,7 @@ import stroom.ai.impl.ElicitationSchema;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolResult;
+import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.UserQuestions;
 import stroom.ai.impl.tools.sample.FeedSampling.SurveyRecord;
 import stroom.ai.impl.tools.sample.SourceTypeProfiles;
@@ -756,6 +757,26 @@ class TestRecordSourceTypesTool {
                 "PegaIntegration", "PegaDB");
         assertThat(rowNamed("PegaIntegration")).containsEntry("status", SourceTypeRegistry.PARKED);
         assertThat(rowNamed("PegaDB")).containsEntry("system_name", "Pega Database");
+    }
+
+    @Test
+    void inStroomsChatTheChatShowsTheTable() {
+        // Seen in chat 220: the chat drew no table, and the scope form spoke of "the table shown in the chat". The
+        // chat shows a review's table itself; any other client's agent is told to.
+        replayed(List.of("Alpha", "Bravo"));
+        final GroupUser user = new GroupUser(List.of("Bravo"), "Messaging");
+        final ToolCallContext chat = ToolCallContext.builder(ToolSession.chat(1))
+                .userQuestions(user)
+                .build();
+
+        final Map<String, Object> elsewhere = once(user.context(), Map.of());
+        final Map<String, Object> inChat = once(chat, Map.of());
+
+        assertThat(elsewhere).containsEntry("status", "needs_review");
+        assertThat(String.valueOf(elsewhere.get("hint"))).startsWith("Show the user this table in your reply");
+        assertThat(inChat).containsEntry("status", "needs_review").containsEntry("table", elsewhere.get("table"));
+        assertThat(String.valueOf(inChat.get("hint"))).startsWith("The chat shows the user this table itself, as it "
+                                                                  + "is: don't repeat or restyle it.");
     }
 
     @Test
