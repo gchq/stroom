@@ -356,12 +356,48 @@ public final class MappingChanges {
                     done.add("rule '" + str(name) + "' added after the others");
                 }
             } else if (JsonValues.truthy(named.get("replace"))) {
+                final Map<?, ?> before = (Map<?, ?>) rules.get(at);
                 rules.set(at, withoutReplace(named));
-                done.add("rule '" + str(name) + "' replaced whole");
+                done.add("rule '" + str(name) + "' replaced whole" + removed(entriesSaid(before),
+                        entriesSaid(named), "entries"));
             } else {
                 rules.set(at, changedRule((Map<?, ?>) rules.get(at), named, done, naming));
             }
         }
+    }
+
+    // What a replacement removed, for the change's report (seen in a SAP onboarding test, 2026-12-11: a rule replaced
+    // whole with one entry dropped its other 76, said only as "replaced whole"): how many of those before are gone
+    // and the first few; nothing where none is.
+    private static String removed(final List<String> before, final List<String> after, final String what) {
+        final Set<String> kept = new HashSet<>(after);
+        final List<String> gone = before.stream().filter(entry -> !kept.contains(entry)).distinct().toList();
+        if (gone.isEmpty()) {
+            return "";
+        }
+        final int shown = 5;
+        return ": " + gone.size() + " of " + before.stream().distinct().count() + " " + what + " removed ("
+               + String.join(", ", gone.subList(0, Math.min(shown, gone.size()))) + (gone.size() > shown
+                ? ", ..."
+                : "") + ")";
+    }
+
+    // A rule's entries as a change's report names them: each of its fields by path (and Data name), each name of its
+    // data list.
+    private static List<String> entriesSaid(final Map<?, ?> rule) {
+        final List<String> said = new ArrayList<>();
+        if (rule.get("fields") instanceof final Collection<?> fields) {
+            for (final Object entry : fields) {
+                if (entry instanceof final Map<?, ?> map) {
+                    final List<String> key = commonKey(map);
+                    said.add(key.get(1).isEmpty()
+                            ? key.get(0)
+                            : key.get(0) + " (Data '" + key.get(1) + "')");
+                }
+            }
+        }
+        JsonValues.strings(rule.get("data")).forEach(name -> said.add("data '" + name + "'"));
+        return said;
     }
 
     // Whether a rule takes every record the rules before it leave: one with no conditions (when), the catch-all.
@@ -398,7 +434,9 @@ public final class MappingChanges {
                 }
             } else {
                 changed.put(name, key.getValue());
-                done.add(said + ": '" + name + "' replaced");
+                done.add(said + ": '" + name + "' replaced" + ("data".equals(name)
+                        ? removed(JsonValues.strings(rule.get("data")), JsonValues.strings(key.getValue()), "names")
+                        : ""));
             }
         }
         return changed;

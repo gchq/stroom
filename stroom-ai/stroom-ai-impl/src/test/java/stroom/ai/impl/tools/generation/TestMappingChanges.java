@@ -27,6 +27,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -136,7 +137,39 @@ class TestMappingChanges {
         final Map<String, Object> whole = ((List<Map<String, Object>>) replaced.merged().get("events")).getFirst();
         assertThat(whole).doesNotContainKeys("when", "replace");
         assertThat((List<?>) whole.get("fields")).isEmpty();
-        assertThat(replaced.done()).containsExactly("rule 'allow' replaced whole");
+        assertThat(replaced.done()).containsExactly("rule 'allow' replaced whole: 1 of 1 entries removed "
+                                                    + "(EventDetail/TypeId)");
+    }
+
+    @Test
+    void aReplacementSaysWhatItRemoved() {
+        // Seen in a SAP onboarding test (2026-12-11): a rule replaced whole with one entry lost its other 76, and the
+        // change said only "replaced whole".
+        final List<Object> fields = new ArrayList<>();
+        fields.add(Map.of("path", "EventDetail/TypeId", "value", "Allow"));
+        for (int n = 1; n <= 7; n++) {
+            fields.add(Map.of("path", "EventDetail/Network/Permit/Data", "data_name", "d" + n, "field", "f" + n));
+        }
+        final Map<String, Object> rule = new LinkedHashMap<>();
+        rule.put("name", "allow");
+        rule.put("fields", fields);
+        rule.put("data", List.of("a", "b", "c"));
+        final Map<String, Object> base = Map.of("events", List.of(rule));
+
+        final MappingChanges.Applied replaced = MappingChanges.applyChanges(base, json("""
+                {"events": [{"name": "allow", "replace": true, "data": ["a", "b", "c"],
+                             "fields": [{"path": "EventDetail/TypeId", "value": "Allow"}]}]}
+                """));
+        final MappingChanges.Applied shrunk = MappingChanges.applyChanges(base, json(
+                "{\"events\": [{\"name\": \"allow\", \"data\": [\"b\"]}]}"));
+
+        assertThat(replaced.done()).containsExactly("rule 'allow' replaced whole: 7 of 11 entries removed "
+                                                    + "(EventDetail/Network/Permit/Data (Data 'd1'), "
+                                                    + "EventDetail/Network/Permit/Data (Data 'd2'), "
+                                                    + "EventDetail/Network/Permit/Data (Data 'd3'), "
+                                                    + "EventDetail/Network/Permit/Data (Data 'd4'), "
+                                                    + "EventDetail/Network/Permit/Data (Data 'd5'), ...)");
+        assertThat(shrunk.done()).containsExactly("rule 'allow': 'data' replaced: 2 of 3 names removed (a, c)");
     }
 
     @Test

@@ -11733,7 +11733,9 @@ in testing: `changes.extract` replaced the whole list, so the
 few new entries an agent sent wiped the rest (26 cut to 2), and every record fell to the rule for the rest. Seen: with
 rules replaced whole, changing one entry of a rule of about 140 meant resending them all, so the agent edited the
 mapping file by hand (a dozen calls) and lost the TypeId of a rule it resent. The result is an `Applied` (the merged mapping and what each
-change did); a change that can't apply is a `ToolRefusal`. Seen with a small local model at about 22 tokens a
+change did); a change that can't apply is a `ToolRefusal`. A rule replaced whole, or a rule's `data` list replaced
+by a shorter one, says what it removed: how many of the entries (or names) before are gone, and the first five
+(2026-12-11: a rule replaced whole with one entry lost its other 76, said only as "replaced whole"). Seen with a small local model at about 22 tokens a
 second: each fix resent the whole mapping, some 800 tokens and 40 seconds of writing, five times over.
 
 Tests: every mapping in the golden set is generated and compared with its golden XSLT, problems and warnings
