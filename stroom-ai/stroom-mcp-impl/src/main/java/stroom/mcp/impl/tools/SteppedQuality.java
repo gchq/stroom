@@ -53,6 +53,7 @@ final class SteppedQuality {
     private static final List<String> REQUIRED = List.of("EventTime/", "EventSource/System/",
             "EventSource/Generator", "EventSource/Device");
     private static final String DEVICE = "EventSource/Device";
+    private static final String EVENT_SOURCE = "EventSource/";
     private static final String EMPTY = "empty_element";
     private static final String NO_TYPE_ID = "(no TypeId)";
 
@@ -114,7 +115,24 @@ final class SteppedQuality {
                                                                           + "map one from the record (or a "
                                                                           + "constant the user gives), or leave "
                                                                           + "the element out where the schema "
-                                                                          + "allows.", List.copyOf(affected));
+                                                                          + "allows. For an EventSource element, "
+                                                                          + "the next build_translation_xslt save "
+                                                                          + "asks the user for the value where the "
+                                                                          + "records give none.",
+                List.copyOf(affected));
+    }
+
+    /// @return Each EventSource element below EventSource (e.g. `Device`, `System/Name`) that a record left empty where
+    /// the schema requires a value, with how many records did: what a save asks a fallback for.
+    Map<String, Integer> emptyEventSource() {
+        final Map<String, Integer> out = new LinkedHashMap<>();
+        found.forEach((label, one) -> {
+            final String path = label.substring(0, Math.max(0, label.indexOf(": ")));
+            if (one.blocking && path.startsWith(EVENT_SOURCE)) {
+                out.merge(path.substring(EVENT_SOURCE.length()), one.records.size(), Math::max);
+            }
+        });
+        return out;
     }
 
     /// Adds [#EVENT_QUALITY] to a result where any record's Events failed a rule: blocking lines first.

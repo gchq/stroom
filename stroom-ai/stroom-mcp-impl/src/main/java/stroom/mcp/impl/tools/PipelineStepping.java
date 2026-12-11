@@ -20,6 +20,7 @@ import stroom.ai.impl.AiAuditLog;
 import stroom.ai.impl.AiWorkspaceConfig;
 import stroom.ai.impl.tools.AbstractBuiltInTool;
 import stroom.ai.impl.tools.CallProgress;
+import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolRefusal;
@@ -992,6 +993,31 @@ class PipelineStepping {
         buildRecords.recordPassed(pipeline, BuildRecords.STEPPED, draftCode, extra)
                 .filter(outcome -> !"recorded".equals(outcome))
                 .ifPresent(outcome -> result.put("record", outcome));
+    }
+
+    /// Keeps with the pipeline's build the required EventSource elements the records stepped left empty (none clears
+    /// those kept before), so the build's next translation save asks the user for a fallback for each
+    /// ([EventSourceAnswers#EMPTY], decided by the user 2026-12-12).
+    ///
+    /// @param pipeline The pipeline stepped.
+    /// @param empty    Each element below EventSource, with how many records left it empty.
+    void rememberEmptyEventSource(final DocRef pipeline, final Map<String, Integer> empty) {
+        final String build = buildOf(pipeline).orElse(null);
+        if (build == null) {
+            return;
+        }
+        try {
+            final boolean kept = buildRecords.draftChoice(build, EventSourceAnswers.EMPTY)
+                    .map(JsonValues::mapOrEmpty)
+                    .filter(map -> !map.isEmpty())
+                    .isPresent();
+            if (!empty.isEmpty() || kept) {
+                buildRecords.rememberDraftChoice(build, EventSourceAnswers.EMPTY, new LinkedHashMap<>(empty));
+            }
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("Couldn't keep build {}'s empty EventSource elements: {}", build,
+                    e.getMessage()), e);
+        }
     }
 
     /// @param context  The call's context.

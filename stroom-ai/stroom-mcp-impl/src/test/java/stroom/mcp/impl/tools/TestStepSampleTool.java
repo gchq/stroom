@@ -1017,6 +1017,7 @@ class TestStepSampleTool {
 
     @Test
     void aDeviceOfEmptyElementsInEveryRecordBlocksTheVerdict() {
+        Mockito.when(world.plan.buildOf(any())).thenReturn(Optional.of("acme"));
         // Seen in a colleague's onboarding test (2026-12-11): the schema requires a Device, so stepping caught one
         // missing, but every record's Device held only empty elements, said first by check_events after processing.
         world.records(2, "<Events xmlns=\"event-logging:3\"><Event><EventTime><TimeCreated>2026-01-01T00:00:00.000Z"
@@ -1032,6 +1033,8 @@ class TestStepSampleTool {
         assertThat(result.get(SteppedQuality.EVENT_QUALITY)).isEqualTo(List.of(
                 "EventSource/Device: no value in 2 of 2 records (Logon 2)"));
         Mockito.verify(world.buildRecords, Mockito.never()).recordPassed(any(), anyString(), any(), any());
+        // Kept with the build: its next translation save asks the user for a fallback (decided 2026-12-12).
+        Mockito.verify(world.buildRecords).rememberDraftChoice("acme", EventSourceAnswers.EMPTY, Map.of("Device", 2));
     }
 
     private StepSampleTool tool(final int perStream, final int cap) {

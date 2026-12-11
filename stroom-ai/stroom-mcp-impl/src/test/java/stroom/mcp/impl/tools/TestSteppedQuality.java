@@ -47,6 +47,8 @@ class TestSteppedQuality {
         quality.addTo(result);
         assertThat(result.get(SteppedQuality.EVENT_QUALITY)).isEqualTo(List.of(
                 "EventSource/Device: no value in 3 of 4 records (Logon 2, Logoff 1)"));
+        // What the next save asks a fallback for (decided by the user 2026-12-12).
+        assertThat(quality.emptyEventSource()).isEqualTo(Map.of("Device", 3));
     }
 
     @Test
@@ -72,6 +74,8 @@ class TestSteppedQuality {
                 "EventSource/System/Name: empty_element in 1 of 1 records (Logon 1)",
                 "EventSource/User/Id: empty_element in 1 of 1 records (Logon 1)",
                 "EventDetail/Authenticate: empty_element in 1 of 1 records (Logon 1)"));
+        // Only the required EventSource elements: not EventTime's, nor an optional one's.
+        assertThat(quality.emptyEventSource()).isEqualTo(Map.of("System/Name", 1));
     }
 
     @Test

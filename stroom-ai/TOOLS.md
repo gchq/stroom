@@ -7286,7 +7286,10 @@ stroom_check and sample_check apply the readers themselves (2026-12-02), so they
   schema requires a value of (below EventTime, or EventSource's System, Generator or Device; a Device with no
   value said once as `EventSource/Device: no value`) is the blocking group `Required EventSource or EventTime
   elements are empty` (2026-12-11, a colleague's SAP onboarding test: every Device of empty leaves, said only by
-  check_events after processing); the rest are reported only. With a catalogue, for an events
+  check_events after processing); the rest are reported only. The EventSource elements so found empty are kept
+  with the pipeline's build (`event_source_empty`, each with its records; a step finding none clears them), and the
+  build's next build_translation_xslt save asks the user once for each one's fallback, the value written where the
+  records give none (2026-12-12; the blocking group's text says so). With a catalogue, for an events
   pipeline: `stepped_by_event_type` (records stepped of each event type stepped, by TypeId, in the catalogue's
   order) and `not_stepped` (`type_id`, `title`, `why`: `not in the sample: ...` when every stream was stepped to its
   end, else `not found within the limit: ...` with the limit met). Each event type not stepped by the heads that has

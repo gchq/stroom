@@ -740,6 +740,7 @@ class StepSampleTool extends AbstractBuiltInTool {
         walked.unvalidated.eventsSaid().ifPresent(said -> result.put("events_schema_check", said));
         walked.finalEvents.said().ifPresent(said -> result.put("final_events_check", said));
         walked.quality.addTo(result);
+        stepping.rememberEmptyEventSource(pipeline.ref(), walked.quality.emptyEventSource());
         final List<String> alwaysEmpty = walked.emptyFields == null
                 ? List.of()
                 : walked.emptyFields.alwaysEmpty();

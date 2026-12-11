@@ -159,16 +159,18 @@ final class EventSourceCheck {
         final Map<String, Integer> empty = answers.empty(build);
         final Map<String, String> fallbacks = answers.fallbacks(build);
         final Set<String> fallbackRows = new LinkedHashSet<>();
-        for (final EventSourceForm.Required one : required) {
-            final Integer records = empty.get(one.element());
-            if (records == null || unfilled.contains(one)) {
-                continue;
-            }
-            final String element = EventSourceForm.fallbackElement(written, one);
-            if (!fallbacks.containsKey(element) && fallbackRows.add(element)) {
-                rows.add(EventSourceForm.fallbackRow(element, records));
-            }
-        }
+        empty.forEach((found, records) -> required.stream()
+                .filter(one -> found.equals(one.element()) || !one.isLeaf() && found.startsWith(one.element() + "/"))
+                .filter(one -> !unfilled.contains(one))
+                .findFirst()
+                .ifPresent(one -> {
+                    final String element = found.equals(one.element())
+                            ? EventSourceForm.fallbackElement(written, one)
+                            : found;
+                    if (!fallbacks.containsKey(element) && fallbackRows.add(element)) {
+                        rows.add(EventSourceForm.fallbackRow(element, records));
+                    }
+                }));
 
         // Declined, and the user has said nothing since: refused plainly, not asked again.
         final Set<String> declined = answers.stillDeclined(build, context);

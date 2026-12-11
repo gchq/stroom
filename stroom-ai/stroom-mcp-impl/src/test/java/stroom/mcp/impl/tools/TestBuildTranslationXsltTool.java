@@ -1508,6 +1508,41 @@ class TestBuildTranslationXsltTool {
     }
 
     @Test
+    void anElementStepSampleFoundEmptyIsAskedAFallbackOnce() {
+        // Loop guard (c): step_sample blocked on an empty Device; the next save asks once for the value where the
+        // records give none, and with it the element can't be empty.
+        world.world.guard().buildFolder("acme-v1");
+        world.world.records().rememberDraftChoice("acme-v1", EventSourceAnswers.EMPTY, Map.of("Device", 3));
+        world.forms = true;
+        world.answers.put("Device/HostName: ", "vpn-gateway");
+        final Map<String, Object> mapping = TranslationWorld.mapping();
+        final List<Map<String, Object>> common = new ArrayList<>();
+        JsonValues.maps(mapping.get("common")).forEach(entry -> {
+            final Map<String, Object> copy = new LinkedHashMap<>(entry);
+            copy.remove("default");
+            common.add(copy);
+        });
+        mapping.put("common", common);
+
+        final Map<String, Object> saved = world.call(tool, Map.of("mapping", mapping, "build", "acme-v1", "name",
+                "S", "sample", LOGINS));
+
+        assertThat(saved).as(String.valueOf(saved)).containsKey("saved");
+        assertThat(world.asked).filteredOn(EventSourceForm.INTRO::equals).hasSize(1);
+        assertThat(String.valueOf(world.formsShown.get(world.asked.indexOf(EventSourceForm.INTRO))))
+                .contains("Device/HostName: the value where the records give none (3 stepped records left it "
+                          + "empty)").doesNotContain("title=System/Name");
+        final String uuid = String.valueOf(map(saved.get("saved")).get("uuid"));
+        assertThat(world.xslt(uuid).getData()).contains("vpn-gateway");
+        // Asked once: the next save takes the fallback kept with the build.
+        world.asked.clear();
+        assertThat(world.call(tool, Map.of("mapping", mapping, "uuid", uuid, "sample", LOGINS)))
+                .containsKey("saved");
+        assertThat(world.asked).doesNotContain(EventSourceForm.INTRO);
+        assertThat(world.xslt(uuid).getData()).contains("vpn-gateway");
+    }
+
+    @Test
     void withoutFormsAPlaceholderIsRefusedNamingWhatToAskAndTheChatsAnswerSavesIt() {
         final Map<String, Object> refused = world.call(tool, Map.of("mapping", placeholders(), "build", "acme-v1",
                 "name", "S", "sample", LOGINS));
