@@ -494,10 +494,43 @@ class TestToolOutputs {
 
         assertThat(forModel).doesNotContain("| 1 | Logon |").contains(ToolOutputs.SHOWN_TABLE)
                 .contains("Call confirm=true");
-        // Anything else as it is, a review's records too (the agent shows those).
-        final String review = "{\"status\": \"needs_review\", \"show_user\": \"records\", \"table\": \"t\"}";
-        assertThat(ToolOutputs.forModel(review)).isEqualTo(review);
+        // Anything else as it is.
+        final String other = "{\"status\": \"confirmed\", \"show_user\": \"records\", \"table\": \"t\"}";
+        assertThat(ToolOutputs.forModel(other)).isEqualTo(other);
         assertThat(ToolOutputs.forModel("plain text")).isEqualTo("plain text");
+    }
+
+    @Test
+    void aTableUnderReviewIsTheChatsToShow() {
+        // Seen in chat 220: record_source_types' table was left for the agent to show, and its form spoke of "the
+        // table shown in the chat" with none shown. The chat shows it itself.
+        final String review = "{\"status\": \"needs_review\", \"table\": \"| Source type |\\n| FW |\", "
+                              + "\"review_id\": \"r1\", \"rows\": [\"FW\"]}";
+
+        final String forModel = ToolOutputs.forModel(review);
+
+        assertThat(forModel).doesNotContain("| FW |").contains(ToolOutputs.SHOWN_TABLE)
+                .contains("\"review_id\":\"r1\"").contains("\"rows\":[\"FW\"]");
+    }
+
+    @Test
+    void whatAReviewShowsTheUserIsTheChatsToShow() {
+        // Seen in chat 220: build_translation_xslt's show_user was left for the agent to show, and it didn't.
+        final String review = "{\"status\": \"needs_review\", \"show_user\": \"**Event types you confirmed**\", "
+                              + "\"review_id\": \"r2\", \"hint\": \"Call again\"}";
+
+        final String forModel = ToolOutputs.forModel(review);
+
+        assertThat(forModel).doesNotContain("Event types you confirmed").contains(ToolOutputs.SHOWN_TABLE)
+                .contains("\"review_id\":\"r2\"").contains("Call again");
+        // Only the first the chat shows (it shows one), and a blank one isn't counted.
+        final String both = "{\"status\": \"needs_review\", \"table\": \" \", \"show_user\": \"records\", "
+                            + "\"layout\": \"tree\"}";
+        assertThat(ToolOutputs.forModel(both)).doesNotContain("records").contains("\"table\":\" \"")
+                .contains("\"layout\":\"tree\"");
+        // A promotion's layout is the agent's to show.
+        final String layout = "{\"status\": \"needs_review\", \"layout\": \"tree\", \"review_id\": \"r3\"}";
+        assertThat(ToolOutputs.forModel(layout)).isEqualTo(layout);
     }
 
     @Test
