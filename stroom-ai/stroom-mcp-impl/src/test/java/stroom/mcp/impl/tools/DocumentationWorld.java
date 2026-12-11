@@ -102,7 +102,7 @@ final class DocumentationWorld {
 
     /// @return The tool's result, as JSON, failing the test if it refused.
     Map<String, Object> call(final StroomTool tool, final ToolCallContext context, final String arguments) {
-        final ToolResult result = BuildToolCalls.callShowingDetails(tool, arguments, context);
+        final ToolResult result = tool.execute(BuildToolCalls.call(tool.definition().name(), arguments), context);
         if (result.isError()) {
             throw new AssertionError(result.text());
         }

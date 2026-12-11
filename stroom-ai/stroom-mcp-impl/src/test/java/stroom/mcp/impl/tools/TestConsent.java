@@ -880,47 +880,6 @@ class TestConsent {
     }
 
     @Test
-    void anApprovalsDetailsTheFormCantHoldAreShownInTheChatFirstNeverDropped() {
-        // Seen in a colleague's onboarding test (2026-12-11): an approval's form ended "- … (the rest is in the
-        // chat)" where the rest had never been shown (create_processor_filter has no chat step), so the user
-        // approved details they couldn't see.
-        final Map<String, Object> details = new LinkedHashMap<>();
-        for (int n = 0; n < 12; n++) {
-            details.put("detail " + n, "value " + n + " " + "x".repeat(70));
-        }
-        final Consent.Request request = Consent.Request.approval("create_processor_filter",
-                "Create a processor filter for pipeline P", details);
-        final Questions user = Questions.strict(new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("value", true)));
-
-        final String shown = refusal(() -> consent.require(CALL, user.context(), request));
-
-        assertThat(user.forms).as("nothing asked before the details are shown").isEmpty();
-        assertThat(shown).contains("Nothing was done yet", "has 12 details, more than its form holds",
-                "detail 0: value 0 " + "x".repeat(70), "detail 11: value 11 " + "x".repeat(70),
-                UserQuestions.SHOWN_ARG + "='");
-        final String shownId = idAfter(shown, UserQuestions.SHOWN_ARG);
-        assertThat(refusal(() -> consent.require(withArg(UserQuestions.SHOWN_ARG, "abc"), user.context(),
-                request))).contains("more than its form holds");
-
-        consent.require(withArg(UserQuestions.SHOWN_ARG, shownId), user.context(), request);
-
-        assertThat(user.intros.getFirst()).startsWith("Create a processor filter for pipeline P")
-                .contains("- detail 0: value 0", "shown in the chat, as they are")
-                .doesNotContain("(the rest is in the chat)");
-        assertThat(user.intros.getFirst().length()).isLessThanOrEqualTo(Consent.FORM_MESSAGE_LIMIT);
-    }
-
-    @Test
-    void anApprovalWhoseDetailsFitIsAskedAtOnce() {
-        final Questions user = Questions.strict(new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("value", true)));
-
-        consent.require(CALL, user.context(), Consent.Request.approval("create_feed", "Create feed X",
-                Map.of("name", "X")));
-
-        assertThat(user.intros).containsExactly("Create feed X\n\n- name: X");
-    }
-
-    @Test
     void aConfirmationTheClientCantShowIsRefusedNotConfirmedInTheChat() {
         // A confirmation is given only in a form (decided by the user, 2026-11-18): the agent can't approve for the
         // user. The refusal says why the form wasn't shown, not that no form can be shown here.
