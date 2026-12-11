@@ -43,7 +43,6 @@ import dev.langchain4j.model.output.Response;
 import org.apache.lucene.search.BooleanClause;
 import org.apache.lucene.search.BooleanClause.Occur;
 import org.apache.lucene.search.BooleanQuery;
-import org.apache.lucene.search.IndexSearcher;
 import org.apache.lucene.search.KnnFloatVectorQuery;
 import org.apache.lucene.search.MatchAllDocsQuery;
 import org.apache.lucene.search.MatchNoDocsQuery;
@@ -54,6 +53,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.mockito.invocation.InvocationOnMock;
 
+import java.io.IOException;
 import java.io.InterruptedIOException;
 import java.io.UncheckedIOException;
 import java.net.SocketTimeoutException;
@@ -367,10 +367,21 @@ public class TestSearchExpressionQueryBuilder {
     }
 
     @Test
-    void testDictionaryLongerThanClauseLimitIsRefusedBeforeEmbedding() {
-        final String[] lines = IntStream.rangeClosed(0, IndexSearcher.getMaxClauseCount())
-                .mapToObj(i -> "line " + i)
-                .toArray(String[]::new);
+    void testDictionaryAtTheLimitIsSearched() {
+        when(wordListProvider.getWords(DICTIONARY))
+                .thenReturn(lines("line ", SearchExpressionQueryBuilder.MAX_VECTOR_TEXTS));
+
+        final Query query = buildQuery(ExpressionOperator.builder()
+                .addDocRefTerm(VECTOR_FIELD, Condition.IN_DICTIONARY, DICTIONARY)
+                .build());
+
+        assertThat(((BooleanQuery) query).clauses())
+                .hasSize(SearchExpressionQueryBuilder.MAX_VECTOR_TEXTS);
+    }
+
+    @Test
+    void testDictionaryLongerThanTheLimitIsRefusedBeforeEmbedding() {
+        final String[] lines = lines("line ", SearchExpressionQueryBuilder.MAX_VECTOR_TEXTS + 1);
         when(wordListProvider.getWords(DICTIONARY)).thenReturn(lines);
 
         assertThatThrownBy(() -> buildQuery(ExpressionOperator.builder()
@@ -431,7 +442,7 @@ public class TestSearchExpressionQueryBuilder {
     @Test
     void testVectorTextsOverTheLimitAcrossTheQueryAreRefused() {
         // Each dictionary is under the limit, but together they are over it.
-        final int half = IndexSearcher.getMaxClauseCount() / 2 + 1;
+        final int half = SearchExpressionQueryBuilder.MAX_VECTOR_TEXTS / 2 + 1;
         when(wordListProvider.getWords(DICTIONARY)).thenReturn(lines("a", half));
         when(wordListProvider.getWords(BLANK_DICTIONARY)).thenReturn(lines("b", half));
 
@@ -442,7 +453,7 @@ public class TestSearchExpressionQueryBuilder {
                 .build()))
                 .isInstanceOf(SearchException.class)
                 .hasMessage("The query searches for " + (half * 2) + " vector texts. A vector search can use at most "
-                            + IndexSearcher.getMaxClauseCount() + ".");
+                            + SearchExpressionQueryBuilder.MAX_VECTOR_TEXTS + ".");
     }
 
     @Test
@@ -494,6 +505,25 @@ public class TestSearchExpressionQueryBuilder {
                     .addTerm(VECTOR_FIELD, Condition.EQUALS, "stop")
                     .build()))
                     .isInstanceOf(TaskTerminatedException.class);
+        } finally {
+            // Clear the flag so it does not reach other tests.
+            Thread.interrupted();
+        }
+    }
+
+    @Test
+    void testWrappedInterruptionKeepsTheThreadInterrupted() {
+        // The interruption was caught and wrapped, which cleared the thread's flag.
+        when(embeddingModel.embed("stop"))
+                .thenThrow(new UncheckedIOException(new IOException(new InterruptedException())));
+
+        try {
+            assertThatThrownBy(() -> buildQuery(ExpressionOperator.builder()
+                    .addTerm(VECTOR_FIELD, Condition.EQUALS, "stop")
+                    .build()))
+                    .isInstanceOf(TaskTerminatedException.class);
+            assertThat(Thread.currentThread().isInterrupted())
+                    .isTrue();
         } finally {
             // Clear the flag so it does not reach other tests.
             Thread.interrupted();

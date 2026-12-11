@@ -141,6 +141,7 @@ public class ElasticSearchTaskHandler {
         if (!taskContext.isTerminated()) {
             taskContext.reset();
             taskContext.info(() -> LogUtil.message("Searching Elasticsearch index {}", elasticIndex.getName()));
+            queryBuilder.getWarnings().forEach(warning -> errorConsumer.add(Severity.WARNING, () -> warning));
 
             final ElasticClusterDoc elasticCluster = elasticClusterStore.readDocument(elasticIndex.getClusterRef());
             final DocRef rerankModelRef = elasticIndex.getRerankModelRef();

@@ -26,6 +26,7 @@ import stroom.index.impl.LuceneShardSearcher;
 import stroom.index.shared.IndexShard;
 import stroom.index.shared.LuceneIndexDoc;
 import stroom.index.shared.LuceneIndexField;
+import stroom.index.shared.LuceneVersion;
 import stroom.index.shared.LuceneVersionUtil;
 import stroom.query.api.DateTimeSettings;
 import stroom.query.api.ExpressionOperator;
@@ -38,6 +39,7 @@ import stroom.search.extraction.StoredDataQueue;
 import stroom.task.api.ExecutorProvider;
 import stroom.task.api.SimpleTaskContext;
 import stroom.task.api.SimpleTaskContextFactory;
+import stroom.task.api.TaskContext;
 import stroom.task.api.TaskTerminatedException;
 import stroom.util.shared.ErrorMessage;
 
@@ -50,8 +52,10 @@ import org.mockito.stubbing.Answer;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.LongAdder;
 import java.util.stream.LongStream;
@@ -209,6 +213,61 @@ class TestLuceneSearcher {
                 .extracting(ErrorMessage::getMessage)
                 .singleElement()
                 .isEqualTo(LuceneSearcher.INTERRUPTED_MESSAGE);
+        // The other threads take the stop from the one build rather than build again.
+        verify(luceneProvider, times(1))
+                .createLuceneShardSearcher(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void testQueryIsBuiltOnceForEveryShardAndThread() throws Exception {
+        final LuceneShardSearcher luceneShardSearcher = Mockito.mock(LuceneShardSearcher.class);
+        final LuceneProvider luceneProvider = Mockito.mock(LuceneProvider.class);
+        when(luceneProvider.createLuceneShardSearcher(any(), any(), any(), any(), any()))
+                .thenReturn(luceneShardSearcher);
+        final List<Long> shards = LongStream.rangeClosed(1, 50).boxed().toList();
+
+        search(luceneProvider, mockIndexShardDao(), shards, Mockito.mock(StoredDataQueue.class),
+                new ErrorConsumerImpl());
+
+        verify(luceneProvider, times(1))
+                .createLuceneShardSearcher(any(), any(), any(), any(), any());
+        verify(luceneShardSearcher, times(shards.size()))
+                .searchShard(any(), any(), any(), any(), any(), Mockito.anyInt(), Mockito.anyInt(), any(), any());
+    }
+
+    @Test
+    void testWaitForAnotherThreadsBuildEndsWhenTheSearchIsStopped() throws Exception {
+        // The first thread's build waits, as for a slow embedding model, until the test lets it finish.
+        final CountDownLatch buildStarted = new CountDownLatch(1);
+        final CountDownLatch finishBuild = new CountDownLatch(1);
+        final LuceneProvider luceneProvider = Mockito.mock(LuceneProvider.class);
+        when(luceneProvider.createLuceneShardSearcher(any(), any(), any(), any(), any()))
+                .thenAnswer((final InvocationOnMock invocation) -> {
+                    buildStarted.countDown();
+                    finishBuild.await();
+                    return Mockito.mock(LuceneShardSearcher.class);
+                });
+        final LuceneSearcher luceneSearcher = newLuceneSearcher(luceneProvider, mockIndexShardDao());
+        final NodeSearchTask task = mockTask(SHARDS);
+        final LuceneVersion version = LuceneVersionUtil.getLuceneVersion(LuceneVersionUtil.getCurrentVersion());
+
+        final Future<Optional<LuceneShardSearcher>> builder = executorService.submit(() ->
+                luceneSearcher.getShardSearcher(version, task, ExpressionOperator.builder().build(),
+                        new SimpleTaskContext(), new ErrorConsumerImpl()));
+        try {
+            assertThat(buildStarted.await(10, TimeUnit.SECONDS))
+                    .isTrue();
+
+            final TaskContext stoppedContext = Mockito.mock(TaskContext.class);
+            when(stoppedContext.isTerminated()).thenReturn(true);
+            assertThatThrownBy(() -> luceneSearcher.getShardSearcher(version, task,
+                    ExpressionOperator.builder().build(), stoppedContext, new ErrorConsumerImpl()))
+                    .isInstanceOf(TaskTerminatedException.class);
+        } finally {
+            finishBuild.countDown();
+        }
+        assertThat(builder.get(10, TimeUnit.SECONDS))
+                .isPresent();
     }
 
     private IndexShardDao mockIndexShardDao() {
@@ -226,6 +285,25 @@ class TestLuceneSearcher {
                         final List<Long> shards,
                         final StoredDataQueue storedDataQueue,
                         final ErrorConsumerImpl errorConsumer) throws Exception {
+        final LuceneSearcher luceneSearcher = newLuceneSearcher(luceneProvider, indexShardDao);
+        final NodeSearchTask task = mockTask(shards);
+
+        final FieldIndex fieldIndex = new FieldIndex();
+        fieldIndex.create(FIELD);
+
+        luceneSearcher.search(
+                        task,
+                        ExpressionOperator.builder().build(),
+                        fieldIndex,
+                        new SimpleTaskContext(),
+                        new LongAdder(),
+                        storedDataQueue,
+                        errorConsumer)
+                .get(10, TimeUnit.SECONDS);
+    }
+
+    private LuceneSearcher newLuceneSearcher(final LuceneProvider luceneProvider,
+                                             final IndexShardDao indexShardDao) {
         final IndexStore indexStore = Mockito.mock(IndexStore.class);
         when(indexStore.readDocument(INDEX_DOC_REF)).thenReturn(Mockito.mock(LuceneIndexDoc.class));
 
@@ -241,16 +319,7 @@ class TestLuceneSearcher {
                 .stored(true)
                 .build());
 
-        final NodeSearchTask task = Mockito.mock(NodeSearchTask.class);
-        when(task.getQuery()).thenReturn(Query.builder().dataSource(INDEX_DOC_REF).build());
-        when(task.getKey()).thenReturn(new QueryKey("test"));
-        when(task.getDateTimeSettings()).thenReturn(DateTimeSettings.builder().build());
-        when(task.getShards()).thenReturn(shards);
-
-        final FieldIndex fieldIndex = new FieldIndex();
-        fieldIndex.create(FIELD);
-
-        final LuceneSearcher luceneSearcher = new LuceneSearcher(
+        return new LuceneSearcher(
                 indexStore,
                 executorProvider,
                 new IndexShardSearchConfig(),
@@ -258,15 +327,14 @@ class TestLuceneSearcher {
                 luceneProviderFactory,
                 indexFieldCache,
                 new SimpleTaskContextFactory());
+    }
 
-        luceneSearcher.search(
-                        task,
-                        ExpressionOperator.builder().build(),
-                        fieldIndex,
-                        new SimpleTaskContext(),
-                        new LongAdder(),
-                        storedDataQueue,
-                        errorConsumer)
-                .get(10, TimeUnit.SECONDS);
+    private NodeSearchTask mockTask(final List<Long> shards) {
+        final NodeSearchTask task = Mockito.mock(NodeSearchTask.class);
+        when(task.getQuery()).thenReturn(Query.builder().dataSource(INDEX_DOC_REF).build());
+        when(task.getKey()).thenReturn(new QueryKey("test"));
+        when(task.getDateTimeSettings()).thenReturn(DateTimeSettings.builder().build());
+        when(task.getShards()).thenReturn(shards);
+        return task;
     }
 }

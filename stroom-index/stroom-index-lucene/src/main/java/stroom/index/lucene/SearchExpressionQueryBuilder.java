@@ -84,13 +84,17 @@ class SearchExpressionQueryBuilder {
     private static final Pattern NON_WORD = Pattern.compile("[^a-zA-Z0-9]");
     private static final Pattern MULTIPLE_WILDCARD = Pattern.compile("[+]+");
     private static final Pattern MULTIPLE_SPACE = Pattern.compile("[ ]+");
+    /// The most vector texts one query may search for. Each text is embedded on every node that
+    /// searches the index and becomes its own nearest neighbour search, with its own pass over any
+    /// filter, so the cost grows with every text. Some embedding servers also refuse larger batches.
+    static final int MAX_VECTOR_TEXTS = 32;
     private final DocRef indexDocRef;
     private final IndexFieldCache indexFieldCache;
     private final WordListProvider wordListProvider;
     private final DateTimeSettings dateTimeSettings;
     // Null when only the highlight terms are needed, so vector terms make no embedding call.
     private final AiService aiService;
-    // The vector texts in the query so far, as Lucene limits the clauses in the whole query.
+    // The vector texts in the query so far, as their number is limited for the whole query.
     private int vectorTextCount;
 
     SearchExpressionQueryBuilder(final DocRef indexDocRef,
@@ -725,8 +729,10 @@ class SearchExpressionQueryBuilder {
             return new MatchNoDocsQuery();
         }
         // Refuse before embedding these texts, rather than make every call and then fail at search time.
+        // This is an early check on the vector texts only: the other clauses still count towards
+        // Lucene's limit on the clauses in a query, which is checked when the search runs.
         vectorTextCount += texts.size();
-        final int maxTexts = IndexSearcher.getMaxClauseCount();
+        final int maxTexts = maxVectorTexts();
         if (vectorTextCount > maxTexts) {
             throw new SearchException("The query searches for " + vectorTextCount + " vector texts. "
                                       + "A vector search can use at most " + maxTexts + ".");
@@ -773,7 +779,10 @@ class SearchExpressionQueryBuilder {
             throw e;
         } catch (final Exception e) {
             if (isInterruption(e)) {
-                // The HTTP client may wrap the interruption of a stopped search.
+                // The HTTP client may wrap the interruption of a stopped search. Whoever caught the
+                // interruption may have cleared the thread's flag, so set it again for the callers that
+                // check it.
+                Thread.currentThread().interrupt();
                 throw new TaskTerminatedException();
             }
             throw new RuntimeException("Failed to create vector embeddings for field " + fieldName + ". " +
@@ -808,7 +817,7 @@ class SearchExpressionQueryBuilder {
     }
 
     /// @return The non-blank lines of the dictionary without repeats, each a text to search for.
-    /// @throws SearchException if there are more lines than a Lucene query can OR together.
+    /// @throws SearchException if there are more lines than a vector search can use.
     private List<String> getDictionaryTexts(final String field,
                                             final DocRef docRef) {
         final List<String> texts = Arrays.stream(loadWords(docRef))
@@ -817,13 +826,19 @@ class SearchExpressionQueryBuilder {
                 .distinct()
                 .toList();
         // Refuse before any embedding call, rather than make them all and then fail at search time.
-        final int maxTexts = IndexSearcher.getMaxClauseCount();
+        final int maxTexts = maxVectorTexts();
         if (texts.size() > maxTexts) {
             throw new SearchException("Dictionary '" + docRef.getDisplayValue() + "' on vector field '" + field
                                       + "' has " + texts.size() + " lines. A vector search can use at most "
                                       + maxTexts + ".");
         }
         return texts;
+    }
+
+    /// @return The most vector texts a query may use, kept within Lucene's limit on the clauses in
+    /// a query in case that is set lower.
+    private static int maxVectorTexts() {
+        return Math.min(MAX_VECTOR_TEXTS, IndexSearcher.getMaxClauseCount());
     }
 
     private Query negate(final Query query) {

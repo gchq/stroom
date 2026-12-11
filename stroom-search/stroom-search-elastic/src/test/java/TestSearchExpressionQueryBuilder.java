@@ -47,6 +47,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.mockito.invocation.InvocationOnMock;
 
+import java.io.IOException;
 import java.io.InterruptedIOException;
 import java.io.UncheckedIOException;
 import java.net.SocketTimeoutException;
@@ -209,6 +210,21 @@ public class TestSearchExpressionQueryBuilder {
         assertThat(getKnnQueries(nested))
                 .singleElement()
                 .satisfies(knn -> assertThat(knn.filter()).isEmpty());
+        // The user is told, as the AND does not narrow the search as it does elsewhere.
+        assertThat(params.getWarnings())
+                .singleElement()
+                .asString()
+                .contains("Vector field '" + NESTED_VECTOR_FIELD + "' is inside a nested object");
+    }
+
+    @Test
+    void testVectorInNestedObjectAloneGivesNoWarning() {
+        final ElasticQueryParams params = buildQuery(ExpressionOperator.builder()
+                .addTerm(NESTED_VECTOR_FIELD, Condition.EQUALS, "a")
+                .build());
+
+        assertThat(params.getWarnings())
+                .isEmpty();
     }
 
     @Test
@@ -341,11 +357,38 @@ public class TestSearchExpressionQueryBuilder {
     }
 
     @Test
+    void testDictionaryAtTheLimitIsSearched() {
+        when(wordListProvider.getWords(DICTIONARY))
+                .thenReturn(lines("line ", SearchExpressionQueryBuilder.MAX_VECTOR_TEXTS));
+
+        final ElasticQueryParams params = buildQuery(ExpressionOperator.builder()
+                .addDocRefTerm(VECTOR_FIELD, Condition.IN_DICTIONARY, DICTIONARY)
+                .build());
+
+        assertThat(getKnnQueries(params.getQuery()))
+                .hasSize(SearchExpressionQueryBuilder.MAX_VECTOR_TEXTS);
+    }
+
+    @Test
+    void testDictionaryLongerThanTheLimitIsRefusedBeforeEmbedding() {
+        final String[] lines = lines("line ", SearchExpressionQueryBuilder.MAX_VECTOR_TEXTS + 1);
+        when(wordListProvider.getWords(DICTIONARY)).thenReturn(lines);
+
+        assertThatThrownBy(() -> buildQuery(ExpressionOperator.builder()
+                .addDocRefTerm(VECTOR_FIELD, Condition.IN_DICTIONARY, DICTIONARY)
+                .build()))
+                .isInstanceOf(SearchException.class)
+                .hasMessageContaining("has " + lines.length + " lines");
+        Mockito.verify(embeddingModel, Mockito.never()).embedAll(Mockito.anyList());
+    }
+
+    @Test
     void testVectorTextsOverTheLimitAcrossTheQueryAreRefused() {
-        // Each dictionary is under the limit of 1024, but together they are over it.
+        // Each dictionary is under the limit, but together they are over it.
         final DocRef otherDictionary = new DocRef("Dictionary", "other", "other");
-        when(wordListProvider.getWords(DICTIONARY)).thenReturn(lines("a", 513));
-        when(wordListProvider.getWords(otherDictionary)).thenReturn(lines("b", 513));
+        final int half = SearchExpressionQueryBuilder.MAX_VECTOR_TEXTS / 2 + 1;
+        when(wordListProvider.getWords(DICTIONARY)).thenReturn(lines("a", half));
+        when(wordListProvider.getWords(otherDictionary)).thenReturn(lines("b", half));
 
         assertThatThrownBy(() -> buildQuery(ExpressionOperator.builder()
                 .op(Op.OR)
@@ -353,7 +396,8 @@ public class TestSearchExpressionQueryBuilder {
                 .addDocRefTerm(VECTOR_FIELD, Condition.IN_DICTIONARY, otherDictionary)
                 .build()))
                 .isInstanceOf(SearchException.class)
-                .hasMessage("The query searches for 1026 vector texts. A vector search can use at most 1024.");
+                .hasMessage("The query searches for " + (half * 2) + " vector texts. A vector search can use at most "
+                            + SearchExpressionQueryBuilder.MAX_VECTOR_TEXTS + ".");
     }
 
     @Test
@@ -381,6 +425,25 @@ public class TestSearchExpressionQueryBuilder {
                     .addTerm(VECTOR_FIELD, Condition.EQUALS, "stop")
                     .build()))
                     .isInstanceOf(TaskTerminatedException.class);
+        } finally {
+            // Clear the flag so it does not reach other tests.
+            Thread.interrupted();
+        }
+    }
+
+    @Test
+    void testWrappedInterruptionKeepsTheThreadInterrupted() {
+        // The interruption was caught and wrapped, which cleared the thread's flag.
+        when(embeddingModel.embed("stop"))
+                .thenThrow(new UncheckedIOException(new IOException(new InterruptedException())));
+
+        try {
+            assertThatThrownBy(() -> buildQuery(ExpressionOperator.builder()
+                    .addTerm(VECTOR_FIELD, Condition.EQUALS, "stop")
+                    .build()))
+                    .isInstanceOf(TaskTerminatedException.class);
+            assertThat(Thread.currentThread().isInterrupted())
+                    .isTrue();
         } finally {
             // Clear the flag so it does not reach other tests.
             Thread.interrupted();

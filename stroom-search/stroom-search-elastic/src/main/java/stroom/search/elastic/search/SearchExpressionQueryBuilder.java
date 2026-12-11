@@ -67,8 +67,10 @@ import java.util.stream.Stream;
 public class SearchExpressionQueryBuilder {
 
     private static final String DELIMITER = ",";
-    // Elasticsearch's default limit on the clauses in a query.
-    private static final int MAX_DICTIONARY_TEXTS = 1024;
+    /// The most vector texts one query may search for. Each text is embedded and becomes its own
+    /// nearest neighbour search, so the cost grows with every text. Some embedding servers also refuse
+    /// larger batches.
+    public static final int MAX_VECTOR_TEXTS = 32;
     private static final String VECTOR_AND_MESSAGE = "Two vector terms cannot be ANDed together. Each finds "
                                                      + "its own nearest matches, so they rarely share any. "
                                                      + "Join them with OR, or put both texts in one term.";
@@ -457,11 +459,16 @@ public class SearchExpressionQueryBuilder {
         }
         // Refuse before embedding these texts, rather than make every call and then fail at search time.
         vectorTextCount += texts.size();
-        if (vectorTextCount > MAX_DICTIONARY_TEXTS) {
+        if (vectorTextCount > MAX_VECTOR_TEXTS) {
             throw new SearchException("The query searches for " + vectorTextCount + " vector texts. "
-                                      + "A vector search can use at most " + MAX_DICTIONARY_TEXTS + ".");
+                                      + "A vector search can use at most " + MAX_VECTOR_TEXTS + ".");
         }
 
+        if (NullSafe.hasItems(filter) && !nestedPaths.isEmpty()) {
+            elasticQueryParams.addWarning("Vector field '" + field + "' is inside a nested object, so the "
+                                          + "conditions ANDed with it are applied after its nearest matches "
+                                          + "are found, not before. It may return few or no rows.");
+        }
         final List<List<Float>> vectors = embed(fieldName, texts);
         final List<Query> queries = new ArrayList<>();
         for (int i = 0; i < texts.size(); i++) {
@@ -515,7 +522,10 @@ public class SearchExpressionQueryBuilder {
             throw e;
         } catch (final Exception e) {
             if (isInterruption(e)) {
-                // The HTTP client may wrap the interruption of a stopped search.
+                // The HTTP client may wrap the interruption of a stopped search. Whoever caught the
+                // interruption may have cleared the thread's flag, so set it again for the callers that
+                // check it.
+                Thread.currentThread().interrupt();
                 throw new TaskTerminatedException();
             }
             throw new RuntimeException("Failed to create vector embeddings for field " + fieldName + ". " +
@@ -557,10 +567,10 @@ public class SearchExpressionQueryBuilder {
                 .distinct()
                 .toList();
         // Refuse before any embedding call, rather than make them all and then fail at search time.
-        if (texts.size() > MAX_DICTIONARY_TEXTS) {
+        if (texts.size() > MAX_VECTOR_TEXTS) {
             throw new SearchException("Dictionary '" + docRef.getDisplayValue() + "' on vector field '" + field
                                       + "' has " + texts.size() + " lines. A vector search can use at most "
-                                      + MAX_DICTIONARY_TEXTS + ".");
+                                      + MAX_VECTOR_TEXTS + ".");
         }
         return texts;
     }
