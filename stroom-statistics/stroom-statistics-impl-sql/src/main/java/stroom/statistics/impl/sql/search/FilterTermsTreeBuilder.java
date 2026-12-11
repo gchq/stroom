@@ -108,7 +108,10 @@ public class FilterTermsTreeBuilder {
                 if (oldNode.getValue() == null) {
                     newNode = new TermNode(oldNode.getField(), Condition.EQUALS, null);
                 } else {
-                    final String[] values = oldNode.getValue().split(Condition.IN_CONDITION_DELIMITER);
+                    // A typed term's values may hold the delimiter, so are its own.
+                    final String[] values = oldNode.getLiteral() != null
+                            ? oldNode.getValues().toArray(new String[0])
+                            : oldNode.getValue().split(Condition.IN_CONDITION_DELIMITER);
 
                     if (values.length == 1) {
                         // only one value so just convert it like it is EQUALS

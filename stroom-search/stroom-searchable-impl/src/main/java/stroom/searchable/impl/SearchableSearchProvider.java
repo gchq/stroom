@@ -18,29 +18,22 @@ package stroom.searchable.impl;
 
 import stroom.docref.DocRef;
 import stroom.entity.shared.ExpressionCriteria;
-import stroom.query.api.DateTimeSettings;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionUtil;
 import stroom.query.api.SearchRequest;
 import stroom.query.api.SearchTaskProgress;
 import stroom.query.api.datasource.FindFieldCriteria;
 import stroom.query.api.datasource.QueryField;
-import stroom.query.common.v2.ConditionErrors;
-import stroom.query.common.v2.Coprocessors;
 import stroom.query.common.v2.CoprocessorsFactory;
 import stroom.query.common.v2.CoprocessorsImpl;
 import stroom.query.common.v2.DataStoreSettings;
-import stroom.query.common.v2.ExpressionPredicateFactory;
 import stroom.query.common.v2.IndexSearchPlan;
 import stroom.query.common.v2.ResultStore;
 import stroom.query.common.v2.ResultStoreFactory;
 import stroom.query.common.v2.SearchProcess;
 import stroom.query.common.v2.SearchProvider;
 import stroom.query.common.v2.Sizes;
-import stroom.query.common.v2.WhereCheck;
-import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValuesConsumer;
-import stroom.query.language.functions.ref.LeftOut;
 import stroom.searchable.api.Searchable;
 import stroom.security.api.SecurityContext;
 import stroom.task.api.TaskContext;
@@ -237,9 +230,8 @@ class SearchableSearchProvider implements SearchProvider {
                     // The store searches each term it can exactly, and Stroom checks each row it finds for the
                     // rest, which reports a condition it can't work out as an error of the search.
                     final IndexSearchPlan plan = IndexSearchPlan.exactTerms(resultPage.getValues());
-                    final ExpressionCriteria criteria = new ExpressionCriteria(searched(plan, expression));
-                    final ValuesConsumer consumer = checked(plan,
-                            expression,
+                    final ExpressionCriteria criteria = new ExpressionCriteria(plan.searchedOrEvery(expression));
+                    final ValuesConsumer consumer = plan.checking(expression,
                             coprocessors,
                             searchRequest.getDateTimeSettings());
 
@@ -269,57 +261,6 @@ class SearchableSearchProvider implements SearchProvider {
         CompletableFuture.runAsync(runnable, executor);
 
         return resultStore;
-    }
-
-    /// Gives what a store searches of a `where`, every row if it searches none of it.
-    ///
-    /// @param plan       What the store searches.
-    /// @param expression The `where`.
-    /// @return What it searches.
-    static ExpressionOperator searched(final IndexSearchPlan plan, final ExpressionOperator expression) {
-        if (expression == null) {
-            return null;
-        }
-        return plan.searched(expression).orElse(ExpressionOperator.builder().build());
-    }
-
-    /// Gives what takes the rows that a store finds, which checks each for the parts of the `where` that the store
-    /// doesn't search, whose fields are added to the field index, so that the store gives their values.
-    ///
-    /// @param plan             What the store searches.
-    /// @param expression       The `where`.
-    /// @param consumer         What takes the rows that pass.
-    /// @param dateTimeSettings The settings of the search's dates.
-    /// @return What takes the rows.
-    static ValuesConsumer checked(final IndexSearchPlan plan,
-                                  final ExpressionOperator expression,
-                                  final Coprocessors consumer,
-                                  final DateTimeSettings dateTimeSettings) {
-        if (expression == null) {
-            return consumer;
-        }
-        return WhereCheck.create(
-                        expression,
-                        plan::isChecked,
-                        consumer.getFieldIndex(),
-                        plan::fieldType,
-                        dateTimeSettings,
-                        new ExpressionPredicateFactory(),
-                        ConditionErrors.where(consumer, expression))
-                .map(check -> (ValuesConsumer) new ValuesConsumer() {
-                    @Override
-                    public void accept(final Val[] values) {
-                        if (check.test(values)) {
-                            consumer.accept(values);
-                        }
-                    }
-
-                    @Override
-                    public LeftOut getLeftOut() {
-                        return consumer.getLeftOut();
-                    }
-                })
-                .orElse(consumer);
     }
 
     private String getStoreName(final DocRef docRef) {

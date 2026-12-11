@@ -94,7 +94,7 @@ public class StatStoreCriteriaBuilder {
             // they have said user=* means it will use
             // the statistic name appropriate for that rollup, meaning the
             // filtering is built into the stat name.
-            if (term.getValue().equals(RollUpBitMask.ROLL_UP_TAG_VALUE)) {
+            if (RollUpBitMask.ROLL_UP_TAG_VALUE.equals(term.getValue())) {
                 rolledUpFieldNames.add(term.getField());
             }
         }
@@ -220,15 +220,17 @@ public class StatStoreCriteriaBuilder {
                 rangeTo = parseDateTime("to", dateArr[1], dateTimeSettings) + 1;
             } else if (Condition.EQUALS.equals(term.getCondition())) {
                 rangeFrom = parseDateTime("from", term.getValue(), dateTimeSettings);
-                rangeTo = rangeFrom;
+                // The end is exclusive.
+                rangeTo = rangeFrom + 1;
             } else if (Condition.GREATER_THAN.equals(term.getCondition())) {
                 rangeFrom = parseDateTime("from", term.getValue(), dateTimeSettings) + 1;
             } else if (Condition.GREATER_THAN_OR_EQUAL_TO.equals(term.getCondition())) {
                 rangeFrom = parseDateTime("from", term.getValue(), dateTimeSettings);
             } else if (Condition.LESS_THAN.equals(term.getCondition())) {
-                rangeTo = parseDateTime("to", term.getValue(), dateTimeSettings) - 1;
-            } else if (Condition.LESS_THAN_OR_EQUAL_TO.equals(term.getCondition())) {
+                // The end is exclusive.
                 rangeTo = parseDateTime("to", term.getValue(), dateTimeSettings);
+            } else if (Condition.LESS_THAN_OR_EQUAL_TO.equals(term.getCondition())) {
+                rangeTo = parseDateTime("to", term.getValue(), dateTimeSettings) + 1;
             } else {
                 throw RestUtil.badRequest("Unsupported condition for DateTime term: " + term);
             }

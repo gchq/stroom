@@ -41,6 +41,7 @@ import stroom.util.shared.NullSafe;
 
 import com.google.common.base.Preconditions;
 import jakarta.inject.Inject;
+import jakarta.inject.Provider;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -55,6 +56,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.LongSupplier;
 import java.util.stream.Collectors;
 
 @SuppressWarnings("unused")
@@ -82,14 +84,14 @@ class StatisticsSearchServiceImpl implements StatisticsSearchService {
 
     //defines how the entity fields relate to the table columns
     private final SQLStatisticsDbConnProvider sqlStatisticsDbConnProvider;
-    private final SearchConfig searchConfig;
+    private final Provider<SearchConfig> searchConfigProvider;
 
     @SuppressWarnings("unused") // Called by DI
     @Inject
     StatisticsSearchServiceImpl(final SQLStatisticsDbConnProvider sqlStatisticsDbConnProvider,
-                                final SearchConfig searchConfig) {
+                                final Provider<SearchConfig> searchConfigProvider) {
         this.sqlStatisticsDbConnProvider = sqlStatisticsDbConnProvider;
-        this.searchConfig = searchConfig;
+        this.searchConfigProvider = searchConfigProvider;
     }
 
     /**
@@ -129,10 +131,11 @@ class StatisticsSearchServiceImpl implements StatisticsSearchService {
                        final FindEventCriteria criteria,
                        final FieldIndex fieldIndex,
                        final ValuesConsumer valuesConsumer,
-                       final ErrorConsumer errorConsumer) {
+                       final ErrorConsumer errorConsumer,
+                       final LongSupplier kept) {
         try {
             final List<String> selectCols = getSelectColumns(statisticStoreEntity, fieldIndex);
-            final Optional<SqlBuilder> optSql = buildSql(statisticStoreEntity, criteria, fieldIndex);
+            final Optional<SqlBuilder> optSql = buildSql(statisticStoreEntity, criteria, fieldIndex, kept == null);
 
             // If there is nothing to select then there is nothing to pass to the value consumer
             optSql.ifPresent(sql -> {
@@ -142,7 +145,7 @@ class StatisticsSearchServiceImpl implements StatisticsSearchService {
                         fieldIndex, statisticStoreEntity);
 
                 // the query will not be executed until somebody subscribes to the flowable
-                getFlowableQueryResults(taskContext, sql, resultSetMapper, valuesConsumer);
+                getFlowableQueryResults(taskContext, sql, resultSetMapper, valuesConsumer, kept);
             });
         } catch (final RuntimeException e) {
             errorConsumer.add(e);
@@ -204,7 +207,8 @@ class StatisticsSearchServiceImpl implements StatisticsSearchService {
      */
     private Optional<SqlBuilder> buildSql(final StatisticStoreDoc statisticStoreEntity,
                                           final FindEventCriteria criteria,
-                                          final FieldIndex fieldIndex) {
+                                          final FieldIndex fieldIndex,
+                                          final boolean limited) {
         final RollUpBitMask rollUpBitMask = buildRollUpBitMaskFromCriteria(criteria, statisticStoreEntity);
 
         final String statNameWithMask = statisticStoreEntity.getName() + rollUpBitMask.asHexString();
@@ -242,8 +246,11 @@ class StatisticsSearchServiceImpl implements StatisticsSearchService {
             // now add the query terms
             SQLTagValueWhereClauseConverter.buildTagValueWhereClause(criteria.getFilterTermsTree(), sql);
 
-            final int maxResults = searchConfig.getMaxResults();
-            sql.append(" LIMIT " + maxResults);
+            // Rows that Stroom checks are counted as they are kept, so the database gives every one it finds.
+            if (limited) {
+                final int maxResults = searchConfigProvider.get().getMaxResults();
+                sql.append(" LIMIT " + maxResults);
+            }
 
             LOGGER.debug("Search query: {}", sql);
 
@@ -438,8 +445,10 @@ class StatisticsSearchServiceImpl implements StatisticsSearchService {
     private void getFlowableQueryResults(final TaskContext taskContext,
                                          final SqlBuilder sql,
                                          final Function<ResultSet, Val[]> resultSetMapper,
-                                         final ValuesConsumer valuesConsumer) {
+                                         final ValuesConsumer valuesConsumer,
+                                         final LongSupplier kept) {
         long count = 0;
+        final int maxResults = searchConfigProvider.get().getMaxResults();
 
         try (final Connection connection = sqlStatisticsDbConnProvider.getConnection()) {
             //settings ot prevent mysql from reading the whole resultset into memory
@@ -451,7 +460,7 @@ class StatisticsSearchServiceImpl implements StatisticsSearchService {
                     ResultSet.CONCUR_READ_ONLY,
                     ResultSet.CLOSE_CURSORS_AT_COMMIT)) {
 
-                final int fetchSize = searchConfig.getFetchSize();
+                final int fetchSize = searchConfigProvider.get().getFetchSize();
                 LOGGER.debug("Setting fetch size to {}", fetchSize);
                 preparedStatement.setFetchSize(fetchSize);
 
@@ -465,7 +474,8 @@ class StatisticsSearchServiceImpl implements StatisticsSearchService {
                 try (final ResultSet resultSet = preparedStatement.executeQuery()) {
 
                     // TODO prob needs to change in 6.1
-                    while (resultSet.next() &&
+                    while ((kept == null || kept.getAsLong() < maxResults) &&
+                           resultSet.next() &&
                            !Thread.currentThread().isInterrupted()) {
                         LOGGER.trace("Adding result");
                         final Val[] values = resultSetMapper.apply(resultSet);

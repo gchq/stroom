@@ -18,6 +18,7 @@ package stroom.statistics.impl.sql.search;
 
 import stroom.docref.DocRef;
 import stroom.docstore.api.DocFinder;
+import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionUtil;
 import stroom.query.api.SearchRequest;
 import stroom.query.api.SearchTaskProgress;
@@ -29,11 +30,13 @@ import stroom.query.common.v2.CoprocessorsFactory;
 import stroom.query.common.v2.CoprocessorsImpl;
 import stroom.query.common.v2.DataStoreSettings;
 import stroom.query.common.v2.FieldInfoResultPageFactory;
+import stroom.query.common.v2.IndexSearchPlan;
 import stroom.query.common.v2.ResultStore;
 import stroom.query.common.v2.ResultStoreFactory;
 import stroom.query.common.v2.SearchProcess;
 import stroom.query.common.v2.SearchProvider;
 import stroom.query.common.v2.Sizes;
+import stroom.query.language.functions.ValuesConsumer;
 import stroom.statistics.impl.sql.Statistics;
 import stroom.statistics.impl.sql.entity.StatisticStoreCache;
 import stroom.statistics.impl.sql.entity.StatisticStoreStore;
@@ -225,15 +228,20 @@ public class SqlStatisticSearchProvider implements SearchProvider {
 
         // convert the search into something stats understands
         final SearchRequest modifiedSearchRequest = ExpressionUtil.replaceExpressionParameters(searchRequest);
+        // The database searches the parts of the `where` that it can, and Stroom checks each row it finds for the
+        // rest.
+        final ExpressionOperator where = modifiedSearchRequest.getQuery().getExpression();
+        final IndexSearchPlan plan = StatisticSearchPlan.create(buildFields(statisticStoreDoc), where);
         final FindEventCriteria criteria = StatStoreCriteriaBuilder.buildCriteria(
                 statisticStoreDoc,
-                modifiedSearchRequest.getQuery().getExpression(),
+                plan.searchedOrEvery(where),
                 modifiedSearchRequest.getDateTimeSettings());
 
         // Create coprocessors.
         final CoprocessorsImpl coprocessors =
                 coprocessorsFactory.create(modifiedSearchRequest,
                         DataStoreSettings.createBasicSearchResultStoreSettings());
+        final ValuesConsumer consumer = plan.checking(where, coprocessors, modifiedSearchRequest.getDateTimeSettings());
         final ResultStore resultStore = resultStoreFactory.create(
                 searchRequest.getSearchRequestSource(),
                 coprocessors);
@@ -279,8 +287,11 @@ public class SqlStatisticSearchProvider implements SearchProvider {
                     // Execute the search asynchronously.
                     // We have to create a wrapped runnable so that the task context references a managed task.
                     statisticsSearchService.search(
-                            taskContext, statisticStoreDoc, criteria, coprocessors.getFieldIndex(), coprocessors,
-                            coprocessors.getErrorConsumer());
+                            taskContext, statisticStoreDoc, criteria, coprocessors.getFieldIndex(), consumer,
+                            coprocessors.getErrorConsumer(),
+                            consumer == coprocessors
+                                    ? null
+                                    : coprocessors::getValueCount);
                 }
 
                 coprocessors.getCompletionState().signalComplete();

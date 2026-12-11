@@ -30,6 +30,9 @@ import stroom.query.api.datasource.Field;
 import stroom.query.api.datasource.FieldType;
 import stroom.query.api.datasource.IndexField;
 import stroom.query.api.datasource.QueryField;
+import stroom.query.language.functions.Val;
+import stroom.query.language.functions.ValuesConsumer;
+import stroom.query.language.functions.ref.LeftOut;
 
 import java.util.Collection;
 import java.util.HashMap;
@@ -100,6 +103,18 @@ public final class IndexSearchPlan {
     /// @param fields The fields of the source.
     /// @return The plan.
     public static IndexSearchPlan exactTerms(final Collection<QueryField> fields) {
+        return exactTerms(fields, term -> null);
+    }
+
+    /// Makes the plan of a source that searches each term it can exactly, as a database does, other than some that
+    /// it searches its own way, as SQL Statistics finds the tags of a row by a regular expression.
+    ///
+    /// @param fields   The fields of the source.
+    /// @param ownKinds Says what the source does with a term that it searches its own way, or null for one that it
+    ///                 searches exactly if it can.
+    /// @return The plan.
+    public static IndexSearchPlan exactTerms(final Collection<QueryField> fields,
+                                             final Function<ExpressionTerm, Kind> ownKinds) {
         final Map<String, QueryField> byName = new HashMap<>();
         for (final QueryField field : fields) {
             byName.put(field.getFldName(), field);
@@ -112,7 +127,12 @@ public final class IndexSearchPlan {
                             : new StoredField(field);
                 },
                 (field, text) -> true,
-                term -> exactTermKind(term, byName));
+                term -> {
+                    final Kind own = ownKinds.apply(term);
+                    return own != null
+                            ? own
+                            : exactTermKind(term, byName);
+                });
     }
 
     // What a source that searches each term exactly does with a term.
@@ -176,6 +196,54 @@ public final class IndexSearchPlan {
         return searchedItem(where).map(item -> item instanceof final ExpressionOperator operator
                 ? operator
                 : ExpressionOperator.builder().addItem(item).build());
+    }
+
+    /// Gives what a source that is given a `where` searches of one, every row if it searches none of it.
+    ///
+    /// @param where The `where`, or null for none.
+    /// @return What it searches, or null if there is no `where`.
+    public ExpressionOperator searchedOrEvery(final ExpressionOperator where) {
+        if (where == null) {
+            return null;
+        }
+        return searched(where).orElse(ExpressionOperator.builder().build());
+    }
+
+    /// Gives what takes the rows that a source finds, which checks each for the parts of the `where` that the source
+    /// doesn't search exactly, whose fields are added to the field index, so that the source gives their values.
+    ///
+    /// @param where            The `where`, or null for none.
+    /// @param coprocessors     What takes the rows that pass.
+    /// @param dateTimeSettings The time zone of the query, which a condition is read in.
+    /// @return What takes the rows.
+    public ValuesConsumer checking(final ExpressionOperator where,
+                                   final Coprocessors coprocessors,
+                                   final DateTimeSettings dateTimeSettings) {
+        if (where == null) {
+            return coprocessors;
+        }
+        return WhereCheck.create(
+                        where,
+                        this::isChecked,
+                        coprocessors.getFieldIndex(),
+                        this::fieldType,
+                        dateTimeSettings,
+                        new ExpressionPredicateFactory(),
+                        ConditionErrors.where(coprocessors, where))
+                .map(check -> (ValuesConsumer) new ValuesConsumer() {
+                    @Override
+                    public void accept(final Val[] values) {
+                        if (check.test(values)) {
+                            coprocessors.accept(values);
+                        }
+                    }
+
+                    @Override
+                    public LeftOut getLeftOut() {
+                        return coprocessors.getLeftOut();
+                    }
+                })
+                .orElse(coprocessors);
     }
 
     /// Says whether Stroom must check an item, as the index only narrows it or leaves it to the check, for

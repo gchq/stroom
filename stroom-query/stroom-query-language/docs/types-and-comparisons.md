@@ -1461,6 +1461,29 @@ content can change its meaning, so the branch isn't run against real content unt
      - **What waits.** The name lookups of analytic execution schedules aren't exact, as StroomQL doesn't search
        them. On annotations, a typed `!=` on a status, label, collection, comment or history also finds an
        annotation that has none.
+   - **How 4h2 was built**, 2026-12-10:
+     - **The plan of a statistic.** SQL Statistics finds the tags of a row in the name of its key by a regular
+       expression, under a collation that ignores case and accents, so a typed `=` or `in` of a tag is narrowed and
+       Stroom checks it, and a typed `!=`, which a regular expression that ignores case can't narrow, is left to
+       Stroom's check. A typed term of the time is exact where every row must pass it, under `and`s from the top,
+       as it bounds the search; elsewhere, as under `or`, Stroom checks it. A typed term of the count, value or
+       precision, which the key doesn't hold, and a condition item are checked by Stroom, rather than refused or
+       searched as a tag. An untyped term is read as it always was: the terms of the time that are the top level's
+       own, whatever its operator, or under its `and`s bound the search, others are ignored, and a condition that
+       can't bound it is refused, as a term of the value is.
+     - **One check for every source that is given a `where`.** `IndexSearchPlan.searchedOrEvery` gives what a
+       source searches, and `IndexSearchPlan.checking` what checks each row it finds; the searchable stores and SQL
+       Statistics both use them. `exactTerms` takes a source's own kinds, which come before the exact ones.
+     - **The time bounds are exact.** `=`, `<` and `<=` of the time bound the search to exactly the times they are
+       true for, as the end of the range is exclusive: `=` found nothing, `<` left out the millisecond before its
+       time and `<=` its own.
+     - **A typed `in` of tags** splits its values as StroomQL wrote them, so a value may hold a comma.
+     - **The limit counts kept rows.** When Stroom checks the rows, the database gives every row it finds and the
+       search stops once the maximum number of rows have passed the check, so a check that leaves rows out doesn't
+       leave the search short. The search's configuration is read for each search.
+     - **What waits.** An untyped term of the time under a top-level `or` or `not` still bounds the search as if it
+       were under `and`. A rolled up tag is found only by `= '*'` alone, as the statistic of the
+       roll-up is chosen by it; a `*` in an `in` finds none.
    - **The test of the sources, 4a**, built 2026-12-08: the table `sources.md` has nine rows of a text, a long, a
      double and a datetime field, with case, accents, a blank, a `*`, words in another order and nulls, and 43
      conditions as StroomQL writes them, each with the rows it finds. `SourceCases`, in the test fixtures of

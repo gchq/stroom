@@ -29,15 +29,25 @@ import stroom.query.api.datasource.FieldType;
 import stroom.query.api.datasource.IndexField;
 import stroom.query.api.datasource.QueryField;
 import stroom.query.common.v2.IndexSearchPlan.Kind;
+import stroom.query.language.functions.ExpressionContext;
+import stroom.query.language.functions.FieldIndex;
+import stroom.query.language.functions.Val;
+import stroom.query.language.functions.ValString;
+import stroom.query.language.functions.ValuesConsumer;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 class TestIndexSearchPlan {
 
@@ -191,6 +201,79 @@ class TestIndexSearchPlan {
         assertThat(plan.kind(typed("Name", Condition.CONTAINS, "'e'"))).isEqualTo(Kind.NARROWED);
         assertThat(plan.kind(typed("Name", Condition.STARTS_WITH, "'e'"))).isEqualTo(Kind.NARROWED);
         assertThat(plan.kind(typed("Name", Condition.MATCHES_REGEX, "'ABC'"))).isEqualTo(Kind.CHECKED);
+    }
+
+    // A source is given only the parts it searches, every row if none.
+    @Test
+    void aSourceIsGivenOnlyWhatItSearches() {
+        final IndexSearchPlan plan = namesAndNodes();
+        final ExpressionTerm node = typed("Node", Condition.EQUALS, "'a'");
+        final ExpressionCondition item = ExpressionCondition.builder().expression("Name =~ 'APPLE'").build();
+
+        assertThat(plan.searchedOrEvery(and(node, item))).isEqualTo(and(node));
+        assertThat(plan.searchedOrEvery(and(item))).isEqualTo(ExpressionOperator.builder().build());
+        assertThat(plan.searchedOrEvery(null)).isNull();
+    }
+
+    // Each row the source finds is checked for the rest, whose fields are added to the field index.
+    @Test
+    void eachRowIsCheckedForTheRest() {
+        final IndexSearchPlan plan = namesAndNodes();
+        final FieldIndex fieldIndex = new FieldIndex();
+        final List<Val[]> rows = new ArrayList<>();
+        final Coprocessors coprocessors = coprocessors(fieldIndex, rows);
+
+        final ValuesConsumer consumer = plan.checking(and(typed("Node", Condition.EQUALS, "'a'"),
+                        ExpressionCondition.builder().expression("Name =~ 'APPLE'").build()),
+                coprocessors,
+                DTS);
+        final int name = fieldIndex.getPos("Name");
+        consumer.accept(row(fieldIndex.size(), name, "Apple"));
+        consumer.accept(row(fieldIndex.size(), name, "Pear"));
+
+        assertThat(rows).hasSize(1);
+        assertThat(rows.getFirst()[name]).isEqualTo(ValString.create("Apple"));
+    }
+
+    // A `where` that the source searches whole gives the rows straight on.
+    @Test
+    void noCheckForWhatTheSourceSearchesWhole() {
+        final Coprocessors coprocessors = coprocessors(new FieldIndex(), new ArrayList<>());
+
+        assertThat(namesAndNodes().checking(and(typed("Node", Condition.EQUALS, "'a'")), coprocessors, DTS))
+                .isSameAs(coprocessors);
+    }
+
+    // A source's own kinds come first, and the rest are exact if they can be.
+    @Test
+    void aSourceSearchesSomeTermsItsOwnWay() {
+        final IndexSearchPlan plan = IndexSearchPlan.exactTerms(List.of(QueryField.createText("Name")),
+                term -> "Name".equals(term.getField()) && Condition.EQUALS.equals(term.getCondition())
+                        ? Kind.NARROWED
+                        : null);
+
+        assertThat(plan.kind(typed("Name", Condition.EQUALS, "'a'"))).isEqualTo(Kind.NARROWED);
+        assertThat(plan.kind(typed("Name", Condition.IN, "('a')"))).isEqualTo(Kind.EXACT);
+    }
+
+    private static IndexSearchPlan namesAndNodes() {
+        return IndexSearchPlan.exactTerms(List.of(QueryField.createText("Name"), QueryField.createText("Node")));
+    }
+
+    private static Coprocessors coprocessors(final FieldIndex fieldIndex, final List<Val[]> rows) {
+        final Coprocessors coprocessors = mock(Coprocessors.class);
+        when(coprocessors.getFieldIndex()).thenReturn(fieldIndex);
+        when(coprocessors.getExpressionContext()).thenReturn(ExpressionContext.builder()
+                .dateTimeSettings(DTS)
+                .build());
+        doAnswer(invocation -> rows.add(invocation.getArgument(0))).when(coprocessors).accept(any());
+        return coprocessors;
+    }
+
+    private static Val[] row(final int size, final int pos, final String value) {
+        final Val[] values = new Val[size];
+        values[pos] = ValString.create(value);
+        return values;
     }
 
     private static ExpressionTerm typed(final String field, final Condition condition, final String literal) {
