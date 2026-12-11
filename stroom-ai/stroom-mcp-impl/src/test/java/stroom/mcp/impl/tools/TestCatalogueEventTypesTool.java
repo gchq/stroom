@@ -1104,48 +1104,6 @@ class TestCatalogueEventTypesTool {
                 .containsEntry("amendments", "Authenticate-Other is not shown");
     }
 
-    // Decided by the user 2026-12-12: words that neither answer the roles form nor say a change are asked once more,
-    // saying why, never a loop.
-    @Test
-    void wordsSayingNoRoleChangeAreAskedOnceMoreThenAccepted() {
-        proposeSwitchWithFocus();
-        final BuildToolCalls.FormUser user = BuildToolCalls.answeringInTurn(List.of(
-                Map.of(), Map.of("timeline_roles", "Unknown"),
-                Map.of("timeline_roles", "Accept the proposed roles")));
-        call(Map.of("build", BUILD, "confirm", true), user.context());
-        call(Map.of("build", BUILD, "confirm", true), user.context());
-
-        final Map<String, Object> confirmedNow = call(Map.of("build", BUILD, "confirm", true), user.context());
-
-        assertThat(user.shown()).hasSize(3);
-        assertThat(user.shown().get(2)).isEqualTo("\"Unknown\" doesn't say which roles to change. Accept the proposed "
-                                                  + "roles in the table above, leave them for the timeline to decide, "
-                                                  + "or type your changes");
-        assertThat(map(user.schemas().get(2).get("properties"))).containsOnlyKeys("timeline_roles");
-        assertThat(confirmedNow).containsEntry("confirmed_now", List.of("Authenticate-Logon", "Authenticate-Other"));
-        final Catalogue confirmed = SourceNotes.catalogue(notes());
-        assertThat(confirmed.eventType("Authenticate-Other").timelineRole()).isEqualTo("focus");
-        assertThat(confirmed.eventType("Authenticate-Other").timelineRoleFrom()).isEqualTo("given");
-    }
-
-    @Test
-    void wordsSayingNoRoleChangeTwiceGoToTheAgentToAskInTheChat() {
-        proposeSwitchWithFocus();
-        final BuildToolCalls.FormUser user = BuildToolCalls.answeringInTurn(List.of(
-                Map.of(), Map.of("timeline_roles", "Unknown"),
-                Map.of("timeline_roles", "Not sure")));
-        call(Map.of("build", BUILD, "confirm", true), user.context());
-        call(Map.of("build", BUILD, "confirm", true), user.context());
-
-        final Map<String, Object> amended = call(Map.of("build", BUILD, "confirm", true), user.context());
-
-        assertThat(user.shown()).hasSize(3);
-        assertThat(amended).containsEntry("status", "needs_confirmation")
-                .containsEntry("amendments", "Their answers to the timeline roles form, \"Unknown\" then \"Not "
-                                             + "sure\", say no change: ask them in the chat");
-        assertThat(SourceNotes.catalogue(notes()).eventType("Authenticate-Other").confirmed()).isFalse();
-    }
-
     // Decided by the user 2026-12-08: once the set is accepted, a change of its timeline roles alone asks only the
     // roles again; the set is recorded with their answer.
     @Test

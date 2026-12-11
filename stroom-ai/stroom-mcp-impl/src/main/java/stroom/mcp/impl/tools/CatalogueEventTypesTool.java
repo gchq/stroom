@@ -176,8 +176,6 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     // 2026-12-12: a client showing no buttons, the message only named the roles, and the user typed "Unknown").
     private static final String ROLES_SUMMARY = ACCEPT_ROLES + " in the table above, leave them for the timeline to "
                                                 + "decide, or type your changes";
-    // The longest answer quoted back in the roles form asked again.
-    private static final int QUOTED_ANSWER = 60;
     private static final String LEAVE_ROLES = "Leave them for the timeline to decide";
     private static final String CHANGE_ROLES = "Change them";
     // The roles form's answers, as buttons with a box under them for the user's own words, their role changes
@@ -2062,23 +2060,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                     whyShownAgain(mark, rolesDigest, calling));
         }
         asked(calling, catalogue, confirming, ROLES_SHOWN, rolesDigest);
-        final String first = askRoles(calling, ROLES_SUMMARY, rolesBinding(digest, set));
-        String said = first;
-        if (!said.isEmpty() && rolesAnswer(said) == null && !TimelineRoles.saysARoleChange(said, set)) {
-            // Words that neither answer nor say a change (eval case 66 on Haiku, 2026-12-12: "Unknown", then the
-            // roles asked again and again): asked once more in this call, saying why (decided by the user
-            // 2026-12-12), its own form, as it is bound to the answer it follows.
-            said = askRoles(calling, quoted(first) + " doesn't say which roles to change. " + ROLES_SUMMARY,
-                    rolesBinding(digest, set) + "\nasked again after: " + first);
-            if (!said.isEmpty() && rolesAnswer(said) == null && !TimelineRoles.saysARoleChange(said, set)) {
-                // Never a third form: the agent asks them in the chat.
-                return amendedSet(calling, catalogue, set, digest, confirming, "Their answers to the timeline "
-                                                                               + "roles form, " + quoted(first)
-                                                                               + " then " + quoted(said)
-                                                                               + ", say no change: ask them in the "
-                                                                               + "chat", true);
-            }
-        }
+        final String said = askRoles(calling, ROLES_SUMMARY, rolesBinding(digest, set));
         if (said.isEmpty()) {
             // No default (decided by the user 2026-12-07): a form answered empty (a client not keeping to its
             // required field) accepts nothing for them.
@@ -2129,13 +2111,6 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                         ? Optional.of(ACCEPT_ROLES)
                         : Optional.empty())
                 .orElse(null);
-    }
-
-    // The user's words quoted back to them, at most QUOTED_ANSWER characters.
-    private static String quoted(final String said) {
-        return "\"" + (said.length() > QUOTED_ANSWER
-                ? said.substring(0, QUOTED_ANSWER).strip() + "…"
-                : said) + "\"";
     }
 
     // The roles table of a set the user accepted, for the chat to show, as it is, marked as shown now: the roles

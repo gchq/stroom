@@ -6617,11 +6617,9 @@ count (counts of 10 or more; `1,444` read as 1444): proposals bringing it are re
   confirms the set, roles and all, in one write. The table not shown lately is shown again first.
   The form's message says its answers, as the set's says its acceptance (2026-12-12, eval case 66: a client showing
   no buttons, the message only "The timeline roles proposed in the table above", the user typed "Unknown"): "Accept
-  the proposed roles in the table above, leave them for the timeline to decide, or type your changes". Words that
-  are none of the answers and say no change (`TimelineRoles.saysARoleChange`: they name no event type of the set by
-  TypeId or title, no role, period kind or word a role is shown in) are asked once more in the same call, a form of
-  its own (bound to the answer it follows) whose message starts `"<their words>" doesn't say which roles to
-  change.`; the same again goes back as amendments telling the agent to ask them in the chat, never a third form.
+  the proposed roles in the table above, leave them for the timeline to decide, or type your changes". Other typed
+  words are role changes, as before (a re-ask of words saying no change was built and dropped by the user
+  2026-12-12: the clearer message is the fix).
 * A roles-only change keeps the acceptance (2026-12-08): while `set_accepted` matches the set's event types whole
   but their timeline role, period and where the role came from (`acceptedDigest`), proposals changing only roles
   show the roles table again and ask only the roles form (none left proposed, the set is confirmed); any other

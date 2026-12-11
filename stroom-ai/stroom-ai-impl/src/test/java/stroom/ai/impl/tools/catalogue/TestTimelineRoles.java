@@ -414,35 +414,6 @@ class TestTimelineRoles {
                 .containsExactly("ACME-A", "ACME-B");
     }
 
-    // Eval case 66 on Haiku (2026-12-12): "Unknown" typed in the roles form was taken for role changes, and the
-    // form looped. Decided by the user 2026-12-12: words saying no change are asked again once.
-    @Test
-    void wordsSayAChangeOnlyWhereTheyNameAnEventTypeARoleOrAPeriod() {
-        final List<EventType> set = List.of(type("Pega-Logon", "Authenticate", "Logon"),
-                EventType.builder()
-                        .typeId("Switch-Desk")
-                        .title("Desk switch")
-                        .eventDetail("Process")
-                        .action("Execute")
-                        .basis(EventType.AGENT_KNOWLEDGE)
-                        .confidence("high")
-                        .status(EventType.PROPOSED)
-                        .build());
-
-        assertThat(TimelineRoles.saysARoleChange("pega-logon starts a call", set)).isTrue();
-        assertThat(TimelineRoles.saysARoleChange("The desk switch should be hidden", set)).isTrue();
-        assertThat(TimelineRoles.saysARoleChange("The logon starts a remote session", set)).isTrue();
-        assertThat(TimelineRoles.saysARoleChange("make it period_start on_site", set)).isTrue();
-        assertThat(TimelineRoles.saysARoleChange("ignore the switches", set)).isTrue();
-
-        assertThat(TimelineRoles.saysARoleChange("Unknown", set)).isFalse();
-        assertThat(TimelineRoles.saysARoleChange("Not sure", set)).isFalse();
-        // A word inside another is no match.
-        assertThat(TimelineRoles.saysARoleChange("Pega-Logons are weekend activity", set)).isFalse();
-        assertThat(TimelineRoles.saysARoleChange("  ", set)).isFalse();
-        assertThat(TimelineRoles.saysARoleChange(null, set)).isFalse();
-    }
-
     // A role's plain words for an event type of the element.
     private static String plain(final String role, final String periodKind, final String element) {
         final EventType type = type("T-T", element, null).withTimelineRole(role, PROPOSED,
