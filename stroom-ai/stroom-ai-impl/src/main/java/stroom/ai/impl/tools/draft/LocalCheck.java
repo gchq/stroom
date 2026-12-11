@@ -1166,7 +1166,7 @@ public final class LocalCheck {
     /// the rule takes: those events fail the schema, which reports the element written after the one left out
     /// (seen: "Invalid content was found starting with element '{Data}'. One of '{Command}' is expected", read as
     /// Data put in the wrong place, two rounds of stepping before the Command entry was given a default). Only
-    /// entries read from fields are counted (an xpath's value isn't known here).
+    /// entries read from fields are counted (an xpath's value, or a stream meta header's, isn't known here).
     ///
     /// @param mapping         The mapping.
     /// @param records         The sample's records.
@@ -1256,7 +1256,9 @@ public final class LocalCheck {
                     inputs.addAll(Objects.requireNonNullElse(entry.anyOf(), List.of()));
                     readable = readable && !inputs.isEmpty() && entry.value() == null && !hasText(entry.xpath())
                                && entry.defaultValue() == null && entry.lookup() == null
-                               && !hasText(entry.dictionary());
+                               && !hasText(entry.dictionary())
+                               // A stream meta header read where the field is empty: its value isn't known here.
+                               && (entry.metaFallback() == null || entry.metaFallback().isEmpty());
                     fields.addAll(inputs);
                 }
                 if (!readable) {

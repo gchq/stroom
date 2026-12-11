@@ -493,6 +493,14 @@ class TestMappingSampleCheck {
         assertThat(strings(MappingSampleCheck.check(TranslationMapping.fromJson(json), List.of(sample), null,
                 TranslationWorld.SCHEMA, false, Clock.systemUTC()).get("warnings")))
                 .noneSatisfy(warning -> assertThat(warning).contains("is required by the schema, but its input"));
+
+        // Read else from a stream meta header (decided by the user 2026-12-11: a record field, else the header): the
+        // header's value isn't known from the records, so nothing to say (seen in eval case 154's reference).
+        command.remove("default");
+        command.put("meta_fallback", List.of("Command"));
+        assertThat(strings(MappingSampleCheck.check(TranslationMapping.fromJson(json), List.of(sample), null,
+                TranslationWorld.SCHEMA, false, Clock.systemUTC()).get("warnings")))
+                .noneSatisfy(warning -> assertThat(warning).contains("is required by the schema, but its input"));
     }
 
     @Test
