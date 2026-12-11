@@ -3800,9 +3800,10 @@ most 500 rows and 50 columns a table entry and 1,000 events linked a call, the r
   as it will be written) for the agent to show in the chat. Called again with `confirm: true`, the user is asked in
   a short form bound to that summary by its digest (`Consent.reviewId`): Approve, Discard, or changes typed in it
   (`changes_asked`: the agent revises and calls again, the summary shown again with a fresh form; `answered: true`
-  where what they typed was a question answered in the chat). A summary shown more than 90 seconds before the
-  confirming call started is shown again before its form (`AnnotationProposals`), its hint saying how long had
-  passed (`ShownAgain`). Approval is only ever given in a form: a client that can't show forms, or a chat
+  where what they typed was a question answered in the chat; in Stroom AI's chat refused until the agent has
+  written to the user since). A summary not right above its form is shown again first (`AnnotationProposals`): in
+  Stroom AI's chat, one with anything said since it was shown; over /mcp, one shown more than 90 seconds before the
+  confirming call started, its hint saying how long had passed (`ShownAgain`). Approval is only ever given in a form: a client that can't show forms, or a chat
   the user is away from, changes nothing (`FormsRequired`). Then `done`, with what was written.
 * **Arguments**: `annotation`, `title`, `subject`, `status` (one of Stroom's), `assignee`, `description`, `rows`
   (`path`, and `where`, `select`, `limit` as `table` takes them), `comment`, `editComments` (`entry`, `text`),
@@ -6347,11 +6348,19 @@ can ask about any of them in the chat, and the form links the notes too (`every 
 plainly, "the N event types in the chat, as they are", its confidence aside (2026-12-07).
 Each comes first with `status: needs_showing`: Stroom AI's chat
 shows it itself, as it is, and the agent is told not to repeat it; another client's agent is told to show it whole.
-The next call (one starting within 90 seconds of the summary, however long its own sample read takes, or the same
-call made again with the answer; another client's agent is told to make it in the same turn) asks one short plain
-form bound to that summary: "Accept all N event types, or type your amendments, or ask about any of them" (drop rules
+The next call asks one short plain form, if the summary is still right above it: in Stroom AI's chat, nothing said
+since it was shown (no answer or earlier interim reply, no question or steer, no other form; the hint's first words
+tell the agent to make the call now, before replying); over /mcp, a call starting within 90 seconds of the summary,
+however long its own sample read takes (another client's agent is told to make it in the same turn); or the same
+call made again with the answer. The form is bound to that summary: "Accept all N event types, or type your amendments, or ask about any of them" (drop rules
 counted apart: "Accept all 2 event types and 1 drop rule", and listed in the summary's own "Drop rules (not
-translated)" section). A summary shown longer ago is shown again before its form, its hint saying how long had passed (`ShownAgain`). Accepted, the set is `confirmed` (the seed's basis becoming `user_confirmed`; documentation's and the
+translated)" section). A summary not right above its form is shown again first, its hint saying why (`ShownAgain`).
+The form is bound to everything it accepts: each event type whole (typed placements and their defaults), the
+catch-all's translation and the removals since shown. Event types confirmed already are said in one line ("Already
+confirmed, not asked again: N (...)"). An event type named for another action element than it is written as has
+the plain reason "named Move, written as Update: accept, or type 'Move-MailItems as Move'"; accepted, the hint
+says not to raise it again. In the chat, `answered=true` is refused until the agent has written to the user since
+they wrote in the form. Accepted, the set is `confirmed` (the seed's basis becoming `user_confirmed`; documentation's and the
 agent's kept) and the next set's table comes back (`confirmed_now`). Amended, nothing of the set is confirmed:
 `status: needs_confirmation` with the user's `amendments` and the `amended` TypeIds; the agent proposes them
 (`op: change`, or add and remove; `drop: true` only where the user said so), and the set is put to the user again; a
