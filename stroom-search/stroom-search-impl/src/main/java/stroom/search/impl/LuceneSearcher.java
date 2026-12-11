@@ -59,6 +59,7 @@ import java.util.concurrent.atomic.LongAdder;
 public class LuceneSearcher {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(LuceneSearcher.class);
+    static final String INTERRUPTED_MESSAGE = "Index shard search was interrupted, so some shards were not searched";
 
     public static final ThreadPool INDEX_SHARD_SEARCH_THREAD_POOL = new ThreadPoolImpl("Search Index Shard");
 
@@ -196,6 +197,10 @@ public class LuceneSearcher {
                                             }
                                         } catch (final TaskTerminatedException
                                                        | UncheckedInterruptedException e) {
+                                            // Building the query can also be interrupted without a stop.
+                                            if (!taskContext.isTerminated()) {
+                                                errorConsumer.add(() -> INTERRUPTED_MESSAGE);
+                                            }
                                             throw e;
                                         } catch (final RuntimeException e) {
                                             // Report the error, as nothing reads the outcome of this
@@ -207,8 +212,7 @@ public class LuceneSearcher {
                                     // An interruption that is not a stop leaves shards unsearched,
                                     // so the results are not complete.
                                     if (!complete && !taskContext.isTerminated()) {
-                                        errorConsumer.add(() -> "Index shard search was interrupted, "
-                                                                + "so some shards were not searched");
+                                        errorConsumer.add(() -> INTERRUPTED_MESSAGE);
                                     }
                                 }).run(), executor);
             }

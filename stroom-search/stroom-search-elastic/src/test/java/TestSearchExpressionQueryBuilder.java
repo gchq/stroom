@@ -29,6 +29,7 @@ import stroom.search.elastic.search.SearchException;
 import stroom.search.elastic.search.SearchExpressionQueryBuilder;
 import stroom.search.elastic.shared.ElasticIndexDoc;
 import stroom.search.elastic.shared.ElasticIndexField;
+import stroom.task.api.TaskTerminatedException;
 
 import co.elastic.clients.elasticsearch._types.KnnQuery;
 import co.elastic.clients.elasticsearch._types.mapping.Property.Kind;
@@ -46,6 +47,8 @@ import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.mockito.invocation.InvocationOnMock;
 
+import java.io.UncheckedIOException;
+import java.net.SocketTimeoutException;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -64,6 +67,8 @@ import static org.mockito.Mockito.when;
 public class TestSearchExpressionQueryBuilder {
 
     private static final String VECTOR_FIELD = "vec";
+    private static final String NESTED_PATH = "chunks";
+    private static final String NESTED_VECTOR_FIELD = NESTED_PATH + ".vec";
     private static final String FEED_FIELD = "feed";
     private static final String STATUS_FIELD = "status";
     private static final String TYPE_FIELD = "type";
@@ -181,6 +186,28 @@ public class TestSearchExpressionQueryBuilder {
         assertThat(params.getQuery().bool().must())
                 .extracting(this::describe)
                 .contains("term:feed=x");
+    }
+
+    @Test
+    void testVectorInNestedObjectIsNotFilteredButTheAndKeepsItsOtherTerms() {
+        // The knn query searches the nested documents, where the filter's fields may not be.
+        final ElasticQueryParams params = buildQuery(ExpressionOperator.builder()
+                .addTerm(NESTED_VECTOR_FIELD, Condition.EQUALS, "a")
+                .addTerm(FEED_FIELD, Condition.EQUALS, "x")
+                .build());
+
+        assertThat(params.getQuery().bool().must())
+                .extracting(this::describe)
+                .contains("term:feed=x");
+        final Query nested = params.getQuery().bool().must().stream()
+                .filter(Query::isNested)
+                .findFirst()
+                .orElseThrow();
+        assertThat(nested.nested().path())
+                .isEqualTo(NESTED_PATH);
+        assertThat(getKnnQueries(nested))
+                .singleElement()
+                .satisfies(knn -> assertThat(knn.filter()).isEmpty());
     }
 
     @Test
@@ -340,6 +367,19 @@ public class TestSearchExpressionQueryBuilder {
                 .hasMessage("The embedding model returned 1 vectors for 2 texts");
     }
 
+    @Test
+    void testEmbeddingTimeoutIsReportedNotAStop() {
+        // A timeout is an InterruptedIOException, but nobody stopped the search.
+        when(embeddingModel.embed("slow"))
+                .thenThrow(new UncheckedIOException(new SocketTimeoutException("Read timed out")));
+
+        assertThatThrownBy(() -> buildQuery(ExpressionOperator.builder()
+                .addTerm(VECTOR_FIELD, Condition.EQUALS, "slow")
+                .build()))
+                .isNotInstanceOf(TaskTerminatedException.class)
+                .hasMessageStartingWith("Failed to create vector embeddings for field vec.");
+    }
+
     private static String[] lines(final String prefix, final int count) {
         return IntStream.range(0, count)
                 .mapToObj(i -> prefix + i)
@@ -369,6 +409,15 @@ public class TestSearchExpressionQueryBuilder {
         }
         indexFieldCache.put(VECTOR_FIELD, ElasticIndexField.builder()
                 .fldName(VECTOR_FIELD)
+                .nativeType(Kind.DenseVector.jsonValue())
+                .fldType(FieldType.DENSE_VECTOR)
+                .build());
+        indexFieldCache.put(NESTED_PATH, ElasticIndexField.builder()
+                .fldName(NESTED_PATH)
+                .nativeType(Kind.Nested.jsonValue())
+                .build());
+        indexFieldCache.put(NESTED_VECTOR_FIELD, ElasticIndexField.builder()
+                .fldName(NESTED_VECTOR_FIELD)
                 .nativeType(Kind.DenseVector.jsonValue())
                 .fldType(FieldType.DENSE_VECTOR)
                 .build());
@@ -414,6 +463,8 @@ public class TestSearchExpressionQueryBuilder {
         final List<KnnQuery> knnQueries = new ArrayList<>();
         if (query.isKnn()) {
             knnQueries.add(query.knn());
+        } else if (query.isNested()) {
+            knnQueries.addAll(getKnnQueries(query.nested().query()));
         } else if (query.isBool()) {
             final BoolQuery bool = query.bool();
             for (final List<Query> clauses : List.of(bool.must(), bool.should(), bool.mustNot(), bool.filter())) {

@@ -55,6 +55,8 @@ import org.mockito.Mockito;
 import org.mockito.invocation.InvocationOnMock;
 
 import java.io.InterruptedIOException;
+import java.io.UncheckedIOException;
+import java.net.SocketTimeoutException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -487,6 +489,19 @@ public class TestSearchExpressionQueryBuilder {
                 .addTerm(VECTOR_FIELD, Condition.EQUALS, "stop")
                 .build()))
                 .isInstanceOf(TaskTerminatedException.class);
+    }
+
+    @Test
+    void testEmbeddingTimeoutIsReportedNotAStop() {
+        // A timeout is an InterruptedIOException, but nobody stopped the search.
+        when(embeddingModel.embed("slow"))
+                .thenThrow(new UncheckedIOException(new SocketTimeoutException("Read timed out")));
+
+        assertThatThrownBy(() -> buildQuery(ExpressionOperator.builder()
+                .addTerm(VECTOR_FIELD, Condition.EQUALS, "slow")
+                .build()))
+                .isNotInstanceOf(TaskTerminatedException.class)
+                .hasMessageStartingWith("Failed to create vector embeddings for field vec.");
     }
 
     @Test

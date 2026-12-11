@@ -38,6 +38,7 @@ import stroom.search.extraction.StoredDataQueue;
 import stroom.task.api.ExecutorProvider;
 import stroom.task.api.SimpleTaskContext;
 import stroom.task.api.SimpleTaskContextFactory;
+import stroom.task.api.TaskTerminatedException;
 import stroom.util.shared.ErrorMessage;
 
 import org.junit.jupiter.api.AfterEach;
@@ -56,6 +57,7 @@ import java.util.concurrent.atomic.LongAdder;
 import java.util.stream.LongStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.times;
@@ -185,6 +187,28 @@ class TestLuceneSearcher {
                 .singleElement()
                 .asString()
                 .contains("some shards were not searched");
+    }
+
+    @Test
+    void testQueryBuildThatIsInterruptedWarnsThatShardsWereNotSearched() throws Exception {
+        // The query builder turns an interruption while embedding into a stop, but the search was
+        // not stopped, so the results are not complete.
+        final LuceneProvider luceneProvider = Mockito.mock(LuceneProvider.class);
+        when(luceneProvider.createLuceneShardSearcher(any(), any(), any(), any(), any()))
+                .thenThrow(new TaskTerminatedException());
+
+        final ErrorConsumerImpl errorConsumer = new ErrorConsumerImpl();
+        final StoredDataQueue storedDataQueue = Mockito.mock(StoredDataQueue.class);
+
+        // The worker ends as for a stop.
+        assertThatThrownBy(() -> search(luceneProvider, mockIndexShardDao(), SHARDS, storedDataQueue, errorConsumer))
+                .hasCauseInstanceOf(TaskTerminatedException.class);
+
+        verify(storedDataQueue).complete();
+        assertThat(errorConsumer.getErrorMessages())
+                .extracting(ErrorMessage::getMessage)
+                .singleElement()
+                .isEqualTo(LuceneSearcher.INTERRUPTED_MESSAGE);
     }
 
     private IndexShardDao mockIndexShardDao() {

@@ -64,6 +64,7 @@ import org.apache.lucene.search.TermQuery;
 import org.apache.lucene.search.WildcardQuery;
 
 import java.io.InterruptedIOException;
+import java.net.SocketTimeoutException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -791,14 +792,16 @@ class SearchExpressionQueryBuilder {
         return builder.build();
     }
 
-    /// @return `true` if the thread was interrupted, or the exception was caused by an interruption.
+    /// @return `true` if the thread was interrupted, or the exception was caused by an interruption. A
+    /// timeout is an [InterruptedIOException] too, but it is a fault to report, not a stop.
     private static boolean isInterruption(final Throwable throwable) {
         if (Thread.currentThread().isInterrupted()) {
             return true;
         }
         Throwable cause = throwable;
         while (cause != null) {
-            if (cause instanceof InterruptedException || cause instanceof InterruptedIOException) {
+            if (cause instanceof InterruptedException
+                || (cause instanceof InterruptedIOException && !(cause instanceof SocketTimeoutException))) {
                 return true;
             }
             cause = cause.getCause();
