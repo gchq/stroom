@@ -649,6 +649,34 @@ class SampleStreamTexts {
         }
     }
 
+    /// Each part's meta headers (what `stroom:meta('Key')` reads while the part is processed), the streams' parts in
+    /// order, at most [PartAttributes#MOST_PARTS] in all: a part whose headers can't be read is counted as carrying
+    /// none.
+    ///
+    /// @param streamIds Sample streams.
+    /// @return Each part's headers.
+    List<Map<String, String>> partHeaders(final List<Long> streamIds) {
+        final PartAttributes attributes = new PartAttributes(streamReader);
+        final List<Map<String, String>> out = new ArrayList<>();
+        for (final long streamId : NullSafe.list(streamIds)) {
+            final int parts = partCount(streamId);
+            for (int part = 0; part < parts && out.size() < PartAttributes.MOST_PARTS; part++) {
+                out.add(attributes.of(streamId, part));
+            }
+        }
+        return out;
+    }
+
+    // How many parts a stream has; one when that can't be told.
+    private int partCount(final long streamId) {
+        try {
+            return Math.max(1, streamReader.partCount(streamId));
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("Stream {}'s parts can't be counted: {}", streamId, e.getMessage()));
+            return 1;
+        }
+    }
+
 
     // --------------------------------------------------------------------------------
 
