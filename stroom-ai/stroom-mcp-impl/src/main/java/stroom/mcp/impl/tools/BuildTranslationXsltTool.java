@@ -574,6 +574,8 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
             // the mapping does not have", and the user's answer in the form lost with the call).
             b.sent = null;
             throw e;
+        } catch (final ToolRefusal e) {
+            throw withEventSourceSaid(e, b);
         } finally {
             // Only a mapping that parses: seen in testing, changes that left an entry with no source were refused,
             // yet kept as the mapping later changes merged into, so the agent's next changes (written against the
@@ -677,7 +679,7 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         fieldMapping(context, b);
         final Optional<Map<String, Object>> round = save(call, context, b);
         if (round.isPresent()) {
-            return round.get();
+            return withEventSourceSaid(round.get(), b);
         }
         withChanges(b);
         hint(b);
@@ -700,6 +702,33 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
     private static void sayEventSource(final Build b) {
         final List<String> warnings = TranslationBuilds.warnings(b.result);
         b.eventSourceSaid.stream().distinct().filter(line -> !warnings.contains(line)).forEach(warnings::add);
+    }
+
+    // A refusal after the EventSource check, with what it said of the user's answers (decided by the user
+    // 2026-12-12: never dropped silently): lost with the call otherwise, where it was the call that gave them, or
+    // a form's.
+    private static ToolRefusal withEventSourceSaid(final ToolRefusal refusal, final Build b) {
+        final List<String> lines = b.eventSourceSaid.stream()
+                .distinct()
+                .filter(line -> !NullSafe.string(refusal.getMessage()).contains(line))
+                .toList();
+        if (lines.isEmpty()) {
+            return refusal;
+        }
+        return new ToolRefusal(refusal.getMessage() + " Of the EventSource answers: " + String.join(" ", lines));
+    }
+
+    // A question round after the EventSource check (a review, the user's answer to follow): what the check said of
+    // the user's answers, in its warnings, as a result that saves says it.
+    private static Map<String, Object> withEventSourceSaid(final Map<String, Object> round, final Build b) {
+        if (b.eventSourceSaid.isEmpty()) {
+            return round;
+        }
+        final List<String> warnings = new ArrayList<>(JsonValues.strings(round.get("warnings")));
+        b.eventSourceSaid.stream().distinct().filter(line -> !warnings.contains(line)).forEach(warnings::add);
+        final Map<String, Object> out = new LinkedHashMap<>(round);
+        out.put("warnings", warnings);
+        return out;
     }
 
     // The mapping to generate from: given whole, changes merged into the one sent or kept, or the one kept with

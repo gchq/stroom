@@ -327,6 +327,35 @@ class TestEventSourceCheck {
                                       + "goes in " + EventSourceForm.CHOICES_ARG + ".");
     }
 
+    @Test
+    void whatTheCheckSaidOfTheAnswersComesWithARefusal() {
+        final String refused = String.valueOf(world.call(save, Map.of("mapping", withoutEnvironment(), "build", VPN,
+                "name", "S", "sample", LOGINS, EventSourceForm.CHOICES_ARG, Map.of("System/Organisation", "Acme")))
+                .get("error"));
+
+        assertThat(refused).startsWith("Nothing was saved").contains("Nothing in the mapping writes "
+                                                                     + "EventSource/System/Organisation, so the "
+                                                                     + "answer 'Acme' wasn't used");
+    }
+
+    @Test
+    void whatTheCheckSaidOfTheAnswersComesWithAReviewRound() {
+        final Map<String, Object> mapping = TranslationWorld.mapping();
+        final List<Object> events = new ArrayList<>(JsonValues.listOrEmpty(mapping.get("events")));
+        final Map<String, Object> rest = new LinkedHashMap<>(JsonValues.mapOrEmpty(events.get(1)));
+        rest.put("allow_unknown", "status lines carry no activity");
+        events.set(1, rest);
+        mapping.put("events", events);
+
+        final Map<String, Object> shown = world.call(save, Map.of("mapping", mapping, "build", VPN, "name", "N",
+                "sample", LOGINS + "2026-09-28T10:04:00.000Z,status,,,,ws01,0\n", EventSourceForm.CHOICES_ARG,
+                Map.of("System/Organisation", "Acme")));
+
+        assertThat(shown.get("status")).as(String.valueOf(shown)).isEqualTo("needs_review");
+        assertThat(JsonValues.strings(shown.get("warnings"))).anySatisfy(warning -> assertThat(warning)
+                .startsWith("Nothing in the mapping writes EventSource/System/Organisation"));
+    }
+
     // The site's Device template, in the build's folder; its href.
     private String siteDevice() {
         world.world.guard().buildFolder(VPN);
