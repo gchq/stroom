@@ -9072,7 +9072,8 @@ rows' pipeline), `output_feed`, `registry` (`uuid`, `name`, `translated`) and `g
   refused plainly the second time. Where step_sample found a required EventSource element empty, its fallback is
   asked once (below, step_sample). In a group whose feed's common module writes the element (2026-12-12), the
   fallback is the default of the module's entry, and an answer (a header read, say) for an element where the module
-  holds a placeholder replaces it there: the module is saved again, not the group's own entry. A save without `build` or `uuid` saves nothing: a required element's placeholder
+  holds a placeholder replaces it there: the module is saved again, not the group's own entry. Without a form, a
+  plain value passed in `event_source_choices` for an element whose fallback is wanted is that fallback. A save without `build` or `uuid` saves nothing: a required element's placeholder
   is a problem there ("... still a placeholder: a save (build=, name=) asks the user for it in a form").
 * **Refuses**: a save (`build` or `uuid`) into a build whose plan has the catalogue to do (`BuildPlan.uncatalogued`,
   decided by the user 2026-12-01: a catalogue gate once a translation exists; seen in eval 140, the catalogue

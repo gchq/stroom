@@ -106,10 +106,22 @@ final class EventSourceCheck {
                                                     && unfilled.stream().noneMatch(one -> one.row().equals(element)))
                 .forEach(recordOnly::add);
 
-        // The user's answers given in the chat.
+        // Where step_sample found a required element empty and no fallback is kept: its fallback, asked once.
+        final Map<String, Integer> fallbackWanted = fallbackWanted(build, written, required, unfilled);
+
+        // The user's answers given in the chat: a plain value for an element whose fallback is wanted is its
+        // fallback (as the form's row takes it), not an answer for the element.
         final Map<String, EventSourceForm.Answer> chosen = new LinkedHashMap<>(EventSourceForm.choices(
                 JsonValues.mapOrEmpty(ToolArgs.raw(call, EventSourceForm.CHOICES_ARG)),
                 EventSourceForm.candidates(schema)));
+        final Map<String, String> chosenFallbacks = new LinkedHashMap<>();
+        chosen.forEach((element, answer) -> {
+            if (fallbackWanted.containsKey(element) && answer.field() == null && answer.header() == null) {
+                chosenFallbacks.put(element, answer.value());
+            }
+        });
+        chosen.keySet().removeAll(chosenFallbacks.keySet());
+        answers.keepFallbacks(build, chosenFallbacks);
         Map<String, String> namesEach = Map.of();
         for (final Map.Entry<String, EventSourceForm.Answer> one : Map.copyOf(chosen).entrySet()) {
             final Optional<String> why = checks.refusal(one.getKey(), one.getValue());
@@ -155,22 +167,13 @@ final class EventSourceCheck {
                 rows.add(EventSourceForm.rowFor(element, proposals.get(element)));
             }
         }
-        // Where step_sample found a required element empty: its fallback, asked once.
-        final Map<String, Integer> empty = answers.empty(build);
-        final Map<String, String> fallbacks = answers.fallbacks(build);
         final Set<String> fallbackRows = new LinkedHashSet<>();
-        empty.forEach((found, records) -> required.stream()
-                .filter(one -> found.equals(one.element()) || !one.isLeaf() && found.startsWith(one.element() + "/"))
-                .filter(one -> !unfilled.contains(one))
-                .findFirst()
-                .ifPresent(one -> {
-                    final String element = found.equals(one.element())
-                            ? EventSourceForm.fallbackElement(written, one)
-                            : found;
-                    if (!fallbacks.containsKey(element) && fallbackRows.add(element)) {
-                        rows.add(EventSourceForm.fallbackRow(element, records));
-                    }
-                }));
+        fallbackWanted.forEach((element, records) -> {
+            if (!chosenFallbacks.containsKey(element)) {
+                fallbackRows.add(element);
+                rows.add(EventSourceForm.fallbackRow(element, records));
+            }
+        });
 
         // Declined, and the user has said nothing since: refused plainly, not asked again.
         final Set<String> declined = answers.stillDeclined(build, context);
@@ -232,7 +235,8 @@ final class EventSourceCheck {
         final boolean fellBack = EventSourceForm.applyFallbacks(json, answers.fallbacks(build));
         // A fallback given now is planned again too: one for an element the feed's common module writes goes into
         // the module, the given mapping having no entry of its own to hold it.
-        if (toApply.isEmpty() && !namesToApply && !fellBack && recorded.isEmpty() && newFallbacks.isEmpty()) {
+        if (toApply.isEmpty() && !namesToApply && !fellBack && recorded.isEmpty() && newFallbacks.isEmpty()
+            && chosenFallbacks.isEmpty()) {
             return Optional.empty();
         }
         return Optional.of(TranslationMapping.parse(json));
@@ -265,6 +269,30 @@ final class EventSourceCheck {
                 .stream()
                 .map(one -> "EventSource/" + one.element())
                 .toList();
+    }
+
+    // The elements step_sample found empty (EventSourceAnswers.EMPTY) whose fallback is still to be given, each with
+    // the records that left it so: at the first common entry reading a source at it, else its row. An element nothing
+    // fills is asked as such, not a fallback.
+    private Map<String, Integer> fallbackWanted(final String build,
+                                                final Map<String, Object> written,
+                                                final List<EventSourceForm.Required> required,
+                                                final List<EventSourceForm.Required> unfilled) {
+        final Map<String, String> fallbacks = answers.fallbacks(build);
+        final Map<String, Integer> out = new LinkedHashMap<>();
+        answers.empty(build).forEach((found, records) -> required.stream()
+                .filter(one -> found.equals(one.element()) || !one.isLeaf() && found.startsWith(one.element() + "/"))
+                .filter(one -> !unfilled.contains(one))
+                .findFirst()
+                .ifPresent(one -> {
+                    final String element = found.equals(one.element())
+                            ? EventSourceForm.fallbackElement(written, one)
+                            : found;
+                    if (!fallbacks.containsKey(element)) {
+                        out.putIfAbsent(element, records);
+                    }
+                }));
+        return out;
     }
 
     /// @return The answers kept with builds.

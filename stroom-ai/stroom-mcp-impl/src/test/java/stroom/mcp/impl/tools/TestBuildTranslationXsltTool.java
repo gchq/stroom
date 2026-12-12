@@ -1543,6 +1543,39 @@ class TestBuildTranslationXsltTool {
     }
 
     @Test
+    void withoutFormsAFallbackTheUserGaveInTheChatIsTakenAsTheFallback() {
+        // The chat's answer to the fallback row, a plain value, was kept as the element's answer, never as its
+        // fallback: the row was asked again at every save, and the value written nowhere.
+        world.world.guard().buildFolder("acme-v1");
+        world.world.records().rememberDraftChoice("acme-v1", EventSourceAnswers.EMPTY, Map.of("Device", 3));
+        final Map<String, Object> mapping = TranslationWorld.mapping();
+        final List<Map<String, Object>> common = new ArrayList<>();
+        JsonValues.maps(mapping.get("common")).forEach(entry -> {
+            final Map<String, Object> copy = new LinkedHashMap<>(entry);
+            copy.remove("default");
+            common.add(copy);
+        });
+        mapping.put("common", common);
+        final Map<String, Object> refused = world.call(tool, Map.of("mapping", mapping, "build", "acme-v1",
+                "name", "S", "sample", LOGINS));
+        assertThat(String.valueOf(refused.get("error"))).contains("Nothing was saved", "Device/HostName",
+                EventSourceForm.CHOICES_ARG);
+
+        final Map<String, Object> saved = world.call(tool, Map.of("mapping", mapping, "build", "acme-v1", "name",
+                "S", "sample", LOGINS, EventSourceForm.CHOICES_ARG, Map.of("Device/HostName", "vpn-gateway")));
+
+        assertThat(saved).as(String.valueOf(saved)).containsKey("saved");
+        final String uuid = String.valueOf(map(saved.get("saved")).get("uuid"));
+        assertThat(world.xslt(uuid).getData()).contains("vpn-gateway");
+        assertThat(world.world.records().draftChoice("acme-v1", EventSourceAnswers.FALLBACKS).orElseThrow())
+                .isEqualTo(Map.of("Device/HostName", "vpn-gateway"));
+        // Taken once: the next save is neither refused nor asks it.
+        assertThat(world.call(tool, Map.of("mapping", mapping, "uuid", uuid, "sample", LOGINS)))
+                .containsKey("saved");
+        assertThat(world.xslt(uuid).getData()).contains("vpn-gateway");
+    }
+
+    @Test
     void withoutFormsAPlaceholderIsRefusedNamingWhatToAskAndTheChatsAnswerSavesIt() {
         final Map<String, Object> refused = world.call(tool, Map.of("mapping", placeholders(), "build", "acme-v1",
                 "name", "S", "sample", LOGINS));
