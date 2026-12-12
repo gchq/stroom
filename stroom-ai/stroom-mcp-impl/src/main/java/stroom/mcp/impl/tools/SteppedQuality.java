@@ -17,6 +17,7 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.validation.EventChecks;
+import stroom.ai.impl.tools.validation.EventSchema;
 import stroom.ai.impl.tools.validation.EventsNamespaces;
 import stroom.ai.impl.tools.validation.XmlTrees;
 
@@ -29,6 +30,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /// check_events' quality rules ([EventChecks#eventFindings(Element)]) run over the Events each record step_sample
 /// stepped wrote, counted by rule and element, and by event type (decided by the user, 2026-12-11: seen in a
@@ -39,6 +43,11 @@ import java.util.Set;
 /// An empty element where the schema requires a value (below EventTime, or EventSource's System, Generator or
 /// Device) blocks the verdict, a Device with no value at all said once; every other finding is reported, not
 /// blocking (missing elements are the schema check's to block).
+///
+/// A required EventSource element the generator left out (it writes no empty element, so the schema check blocks on
+/// it, e.g. "One of '{Device}' is expected", rather than this check finding it empty) is kept as missing, read from
+/// the schema validation's message against the schema the Events are written to: what a save asks a fallback for, as
+/// for an empty one (decided by the user 2026-12-12).
 final class SteppedQuality {
 
     /// The result's key for the findings, a line each.
@@ -56,16 +65,45 @@ final class SteppedQuality {
     private static final String EVENT_SOURCE = "EventSource/";
     private static final String EMPTY = "empty_element";
     private static final String NO_TYPE_ID = "(no TypeId)";
+    // A schema validation's message naming the elements it expected, e.g. "One of '{Device}' is expected" (a
+    // namespace may be left before each name, as `"event-logging:3":Device`).
+    private static final Pattern EXPECTED = Pattern.compile("One of '\\{([^}]*)}' is expected");
 
+    // The model of the schema an output's Events are written to, where it can be read.
+    private final Function<String, Optional<EventSchema>> schemas;
+    // The required EventSource elements, read from the first schema found; null before.
+    private List<EventSourceForm.Required> required;
+    // The records that left out each required EventSource element (below EventSource), in the order first met.
+    private final Map<String, Set<String>> missing = new LinkedHashMap<>();
     // The records that wrote an Event, and each finding, by its line's label, in the order first met.
     private int records;
     private final Map<String, Found> found = new LinkedHashMap<>();
+
+    /// No schema read: a required element left out isn't kept.
+    SteppedQuality() {
+        this(output -> Optional.empty());
+    }
+
+    /// @param schemas The model of the schema an output's Events are written to, where it can be read.
+    SteppedQuality(final Function<String, Optional<EventSchema>> schemas) {
+        this.schemas = schemas;
+    }
 
     /// Checks the Events one record wrote.
     ///
     /// @param record The record's key, e.g. `7:3`.
     /// @param output What its step wrote at the pipeline's output element.
     void add(final String record, final String output) {
+        add(record, output, List.of());
+    }
+
+    /// Checks the Events one record wrote, and keeps the required EventSource elements the schema validation's
+    /// messages say are missing.
+    ///
+    /// @param record   The record's key, e.g. `7:3`.
+    /// @param output   What its step wrote at the pipeline's output element.
+    /// @param messages The messages of the errors its step met.
+    void add(final String record, final String output, final List<String> messages) {
         final Optional<Element> root = XmlTrees.tryParse(output);
         if (root.isEmpty()) {
             return;
@@ -100,6 +138,62 @@ final class SteppedQuality {
                         typeId);
             }
         }
+        final Set<String> expected = expected(messages);
+        if (!expected.isEmpty()) {
+            for (final Element event : events) {
+                missingIn(event, expected, output).forEach(element ->
+                        missing.computeIfAbsent(element, ignored -> new LinkedHashSet<>()).add(record));
+            }
+        }
+    }
+
+    // The element names the messages say were expected, without their namespaces.
+    private static Set<String> expected(final List<String> messages) {
+        final Set<String> out = new LinkedHashSet<>();
+        for (final String message : messages) {
+            final Matcher matcher = EXPECTED.matcher(String.valueOf(message));
+            while (matcher.find()) {
+                for (final String each : matcher.group(1).split(",")) {
+                    final String name = each.strip();
+                    final int colon = name.lastIndexOf(':');
+                    out.add(colon >= 0
+                            ? name.substring(colon + 1).strip()
+                            : name);
+                }
+            }
+        }
+        return out;
+    }
+
+    // The required EventSource elements (below EventSource) the event leaves out where an expected element would
+    // stand: the first of its path the event lacks is one the schema validation expected.
+    private List<String> missingIn(final Element event, final Set<String> expected, final String output) {
+        final Element eventSource = child(event, "EventSource");
+        if (eventSource == null) {
+            return List.of();
+        }
+        if (required == null) {
+            final Optional<EventSchema> schema = schemas.apply(output);
+            if (schema.isEmpty()) {
+                return List.of();
+            }
+            required = EventSourceForm.required(schema.get());
+        }
+        final List<String> out = new ArrayList<>();
+        for (final EventSourceForm.Required one : required) {
+            Element at = eventSource;
+            for (final String name : one.element().split("/")) {
+                final Element next = child(at, name);
+                if (next == null) {
+                    if (expected.contains(name)) {
+                        out.add(one.element());
+                    }
+                    break;
+                }
+                at = next;
+            }
+        }
+        return out;
     }
 
     /// @param element The pipeline's output element.
@@ -123,7 +217,8 @@ final class SteppedQuality {
     }
 
     /// @return Each EventSource element below EventSource (e.g. `Device`, `System/Name`) that a record left empty where
-    /// the schema requires a value, with how many records did: what a save asks a fallback for.
+    /// the schema requires a value, or left out where the schema requires it, with how many records did: what a save
+    /// asks a fallback for.
     Map<String, Integer> emptyEventSource() {
         final Map<String, Integer> out = new LinkedHashMap<>();
         found.forEach((label, one) -> {
@@ -132,6 +227,7 @@ final class SteppedQuality {
                 out.merge(path.substring(EVENT_SOURCE.length()), one.records.size(), Math::max);
             }
         });
+        missing.forEach((element, records) -> out.merge(element, records.size(), Math::max));
         return out;
     }
 

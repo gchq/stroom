@@ -1037,6 +1037,29 @@ class TestStepSampleTool {
         Mockito.verify(world.buildRecords).rememberDraftChoice("acme", EventSourceAnswers.EMPTY, Map.of("Device", 2));
     }
 
+    @Test
+    void aRequiredDeviceTheSchemaSaysIsMissingIsKeptWithTheBuildForAFallback() {
+        // Decided by the user 2026-12-12: the generator leaves an empty Device out, so the schema filter's error,
+        // not an empty element, blocks; the element is kept as an empty one is, for the next save's fallback.
+        Mockito.when(world.plan.buildOf(any())).thenReturn(Optional.of("acme"));
+        Mockito.when(world.outputSchemas.eventSchemaOf(any())).thenReturn(Optional.of(TranslationWorld.SCHEMA));
+        final String noDevice = "<Events xmlns=\"event-logging:3\"><Event><EventTime><TimeCreated>"
+                                + "2026-01-01T00:00:00.000Z</TimeCreated></EventTime><EventSource><System><Name>S"
+                                + "</Name></System><Generator>g</Generator></EventSource><EventDetail><TypeId>Logon"
+                                + "</TypeId><Authenticate><Action>Logon</Action></Authenticate></EventDetail></Event>"
+                                + "</Events>";
+        world.stepper = (stream, at) -> at.getRecordIndex() < 2
+                ? SteppingWorld.step(stream, 0, at.getRecordIndex(), noDevice, "The content of element "
+                                                                             + "'EventSource' is not complete. One "
+                                                                             + "of '{Device}' is expected.")
+                : null;
+
+        final Map<String, Object> result = stepSample("{\"pipeline_uuid\": \"p-1\", \"stream_ids\": [7]}");
+
+        assertThat(result.get("verdict")).isEqualTo("blocking");
+        Mockito.verify(world.buildRecords).rememberDraftChoice("acme", EventSourceAnswers.EMPTY, Map.of("Device", 2));
+    }
+
     private StepSampleTool tool(final int perStream, final int cap) {
         final StepSampleTool tool = new StepSampleTool(world.stepping(), perStream, cap);
         tool.setCatalogueNotes(() -> world.catalogueNotes);

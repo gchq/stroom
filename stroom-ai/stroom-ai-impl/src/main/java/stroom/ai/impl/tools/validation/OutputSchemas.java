@@ -117,6 +117,34 @@ public class OutputSchemas {
         }
     }
 
+    /// The model of the event-logging schema a translation's Events are written to, chosen as [#checkEvents] chooses
+    /// it: the version their xsi:schemaLocation names, where that is held for their namespace, else the newest held
+    /// for it.
+    ///
+    /// @param output An XSLT's output for one record.
+    /// @return The schema's model; empty when it isn't Events in an event-logging namespace (or a fork's), Stroom
+    /// holds no schema for it (the user may view), or it can't be read.
+    public Optional<EventSchema> eventSchemaOf(final String output) {
+        final QName root = root(output);
+        if (root == null || !EVENTS.equals(root.getLocalPart())) {
+            return Optional.empty();
+        }
+        final String namespace = root.getNamespaceURI();
+        if (!HeldSchemas.EVENT_LOGGING_NS.equals(namespace) && heldSchemas.forksIn(namespace).isEmpty()) {
+            return Optional.empty();
+        }
+        final String systemId = systemIdFor(namespace, HeldSchemas.declaredSystemId(output));
+        if (systemId == null) {
+            return Optional.empty();
+        }
+        try {
+            return Optional.of(heldSchemas.eventSchema(heldSchemas.document(systemId)));
+        } catch (final RuntimeException e) {
+            LOGGER.debug("No model of {} for Events in {}: {}", systemId, namespace, e.getMessage());
+            return Optional.empty();
+        }
+    }
+
     /// @param output XML, or null.
     /// @return The namespace of its root element, or null if it has none or isn't XML.
     static String rootNamespace(final String output) {

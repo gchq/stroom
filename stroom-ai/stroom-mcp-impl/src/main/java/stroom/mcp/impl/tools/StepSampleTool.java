@@ -379,7 +379,8 @@ class StepSampleTool extends AbstractBuiltInTool {
                         final boolean search,
                         final EmptyFields emptyFields) {
         final Walked walked = new Walked(keepOutputs, stepping.unvalidatedOutput(pipeline),
-                stepping.finalEvents(pipeline), stepping.passedOver(pipeline), eventTypes, search, emptyFields);
+                stepping.finalEvents(pipeline), stepping.passedOver(pipeline), eventTypes, search, emptyFields,
+                new SteppedQuality(stepping::eventSchemaOf));
         // Only with the default limits, as the search (seen in TestE2eExistingFeed, 2026-12-12: records_per_stream=2
         // asked for the heads alone).
         walked.examples = eventTypes == null || childType != null || !search
@@ -664,7 +665,7 @@ class StepSampleTool extends AbstractBuiltInTool {
             if (walked.eventTypes != null) {
                 walked.eventTypes.count(key, output);
             }
-            walked.quality.add(key, output);
+            walked.quality.add(key, output, found.stream().map(ErrorTriage.Marker::message).toList());
         }
         if (SteppingVerdicts.writesReferenceData(output)) {
             walked.wroteReference++;
@@ -983,7 +984,7 @@ class StepSampleTool extends AbstractBuiltInTool {
         // The survey's example records of the catalogued event types, in the sample streams.
         private ExampleSteps examples = ExampleSteps.none();
         // check_events' quality rules over the Events each record wrote.
-        private final SteppedQuality quality = new SteppedQuality();
+        private final SteppedQuality quality;
         // The keys of the records stepped at their survey examples.
         private final Set<String> atExamples = new HashSet<>();
         // What each record stepped wrote, by its key ([ExampleSteps#wrote]).
@@ -1006,8 +1007,10 @@ class StepSampleTool extends AbstractBuiltInTool {
                        final PassedOverRecords passedOver,
                        final SteppedEventTypes eventTypes,
                        final boolean search,
-                       final EmptyFields emptyFields) {
+                       final EmptyFields emptyFields,
+                       final SteppedQuality quality) {
             this.keepOutputs = keepOutputs;
+            this.quality = quality;
             this.unvalidated = unvalidated;
             this.finalEvents = finalEvents;
             this.passedOver = passedOver;

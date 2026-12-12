@@ -39,6 +39,7 @@ import stroom.ai.impl.tools.streams.SteppingWalks;
 import stroom.ai.impl.tools.streams.SteppingWalks.Walk;
 import stroom.ai.impl.tools.streams.StreamReader;
 import stroom.ai.impl.tools.streams.StreamSummaries;
+import stroom.ai.impl.tools.validation.EventSchema;
 import stroom.ai.impl.tools.validation.OutputSchemas;
 import stroom.ai.impl.tools.validation.XmlTrees;
 import stroom.ai.impl.tools.validation.XsltChecks;
@@ -862,6 +863,13 @@ class PipelineStepping {
     /// in it checks that output.
     UnvalidatedOutput unvalidatedOutput(final SteppedPipeline pipeline) {
         return UnvalidatedOutput.of(outputSchemas, pipeline);
+    }
+
+    /// @param output A record's output.
+    /// @return The model of the event-logging schema its Events are written to; empty for any other output, or where
+    /// it can't be read.
+    Optional<EventSchema> eventSchemaOf(final String output) {
+        return outputSchemas.eventSchemaOf(output);
     }
 
     /// @param pipeline The pipeline about to be walked.

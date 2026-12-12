@@ -136,6 +136,21 @@ class TestOutputSchemas {
     }
 
     @Test
+    void theModelOfTheSchemaEventsAreWrittenToIsTheOneTheyAreCheckedAgainst() {
+        // For step_sample's reading of a required EventSource element the schema says is missing (2026-12-12).
+        final OutputSchemas events = new OutputSchemas(new HeldSchemasWorld()
+                .hold("file://event-logging-v4.1.0.xsd", "event-logging:3", HeldSchemasWorld.XSD_4_1_0, "EVENTS")
+                .heldSchemas());
+
+        assertThat(events.eventSchemaOf("<Events xmlns=\"event-logging:3\"><Event/></Events>"))
+                .hasValueSatisfying(schema -> assertThat(schema.resolve("EventSource/Device")).isNotEmpty());
+        // Not Events (an indexing XSLT's records), not XML, or no schema held: none.
+        assertThat(events.eventSchemaOf("<records xmlns=\"records:2\"><record/></records>")).isEmpty();
+        assertThat(events.eventSchemaOf("not xml <")).isEmpty();
+        assertThat(outputSchemas.eventSchemaOf("<Events xmlns=\"event-logging:3\"><Event/></Events>")).isEmpty();
+    }
+
+    @Test
     void outputThatIsNotWellFormedOrEmptyIsLeftToStepping() {
         assertThat(outputSchemas.check("<records xmlns=\"records:2\"><record>")).isEmpty();
         assertThat(outputSchemas.check("")).isEmpty();
