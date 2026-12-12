@@ -5483,7 +5483,8 @@ coordinating build is either recorded beside it or derived from it.
   abandoned), naming it: finish or abandon it first. So the registry, the dispatcher and the feed's documents are
   only ever changed by one build, and promotion needs no merging.
 * **The feed's shared decisions**: the Environment, a default System Name (each source type's own in its registry
-  row: Azure's ExchangeOnline, SharePoint and AzureActiveDirectory are different systems), field conventions, the
+  row: Azure's ExchangeOnline, SharePoint and AzureActiveDirectory are different systems; both asked once, in the
+  first group's draft EventSource form, never by record_source_types, from 2026-12-13), field conventions, the
   site's shared calls, the indexing backend and each output feed's index, recorded beside the registry (in its
   machine block). The first scoped build makes them with the user;
   later builds inherit them, and the tools refuse a change the user hasn't asked for, saying where they are kept.
@@ -5596,9 +5597,11 @@ Built in phase 3 (where the design was silent):
   prefixed with its mode.
 * The first group of a feed makes `<feed> - Common` from the mapping's EventTime, System, Generator and Device entries
   that read only the record's own fields or constants, plus its shared calls; the registry's Environment and default
-  System Name replace the mapping's. A later group drops entries matching the common module and keeps the ones that
+  System Name replace the mapping's, except where the user answered them in the build's form or gave them to its
+  draft (their answer is written, and becomes the registry's; 2026-12-13). A later group drops entries matching the common module and keeps the ones that
   differ as its own override (said in `group.notes`); a rule mapping anything under a common part writes the whole
-  part itself. A group's System Name is its rows' if they all agree, else its mapping's. A group of several source
+  part itself. A group's System Name is its rows' if they all agree, else its mapping's (the mapping's alone where the
+user gave the build its System/Name). A group of several source
   types may name each its own (draft_translation_mapping `system_name` keyed by source type): System/Name is then read
   from the source type field (`field` and `map`), the names put on the group's registry rows when it is saved, and the
   group keeps its System part, never put in the common module (seen in chat 182: a map there left later groups with
@@ -6069,8 +6072,8 @@ not mentioned again, and with nothing to ask there is no form.
   to it); both are shown in that row and the user picks one, never one silently dropped; or
 * its only candidate is a header (the header's value isn't the user's yet); or
 * it is System/Name, System/Environment or Generator, no record field fills it, and the user never gave its value
-  (`system_name`/`environment` given or kept for the build, the feed's Generator kept in its registry, or an earlier
-  answer); the draft's own value (Generator from `source_name`) is proposed, a placeholder is not; or
+  (`system_name`/`environment` given or kept for the build, the feed's Generator, Environment or System Name kept in
+  its registry, or an earlier answer); the draft's own value (Generator from `source_name`) is proposed, a placeholder is not; or
 * it is Device/HostName and nothing fills any Device element (it replaces `DraftMapping.noHostNote`'s ask; the
   row's typed answer is the host's name, and the sender's own address, `stroom:meta('RemoteAddress')`, is only
   named as a last resort in the no-forms note).
@@ -6101,7 +6104,9 @@ its fallback, otherwise the value).
 * For an aggregated feed, the answers are the feed's: build_translation_xslt's group save copies them into the
   feed's registry (`event_source`, the Generator's fixed value or fallback also as the registry's `generator`, by
   the user; Environment's as `environment`), the common module writes them, and later groups' drafts take them from
-  the registry, not asked again. The module takes a header read like any record-level entry (a `stroom:meta('Key')`
+  the registry, not asked again (`SourceTypeGroups.FeedEventSource.settled`: the kept answers, else the registry's
+  own `environment` and `system_name`, as a registry from before 2026-12-13 holds them alone; the build's own value
+  for either wins, and a group whose System/Name is its own row takes none from the feed). The module takes a header read like any record-level entry (a `stroom:meta('Key')`
   read, or a field with `meta_fallback`); the registry's Environment and System Name replace only a fixed value, and
   become just the fallback (`default`) of a header read.
 
@@ -8314,6 +8319,7 @@ behaviour; the settled ones are listed here with the section that records them.
 
 | Date | Decision | Section |
 | --- | --- | --- |
+| 2026-12-13 | EventSource System/Name and System/Environment are asked once, in the draft's EventSource form (decided by the user). record_source_types no longer takes `system_name`, `system_names` or `environment` (an agent's copy is ignored): they invited the agent to collect them a second time, the registry's Environment then wasn't counted as given by the draft's form (asked again), and the first group's save replaced the form's answer with the registry's. The registry's Environment and System Name come from the build's recorded system (the user's form answer or draft value): record_source_types takes the build's over an older registry's; the group save does too where it makes the feed's common module, else fills only a blank. A later group's draft (and the save's form) takes the feed's kept answers, else the registry's own values (a registry from earlier calls), as settled (`FeedEventSource.settled`); the build's own value wins, and a group whose System/Name is its group name row takes none from the feed. A first group's save no longer replaces an Environment or System Name the user answered in the build's form or gave its draft, and the group's System Name is then its mapping's, not a registry row's. Eval cases lose `source_types.system_name` (their reference mappings write it). TestRecordSourceTypesTool, TestSourceTypeGroups. | Aggregated feeds; Translation (EventSource values); TOOLS.md (record_source_types) |
 | 2026-12-12 | The colleague's SAP testing notes (2026-12-11) closed (decided by the user): note 1 (the reader wiring check skipped in some cases) was fixed from the code, without the colleague's evidence tying it to their "all text in the first column" notes; note 12 (no restore) was a misreading, most likely a whole `mapping=` given in place of `changes=`. Either is reopened only if the colleague sees it again on the new build. The other notes are fixed, kept as they are (8, DELETE requests), excluded (10, core logging) or reverted (9) in the rows above. | Process |
 | 2026-12-12 | A new version of a translation the tools wrote as code is read back as an existing pipeline's again (found by the e2e suite: TestE2eTranslation's CSV build promoted then fixed in a new version, and TestE2eElasticNewVersion, failing since the 2026-12-08 copy guard change). That change gave copy_pipeline's guard and the copy's start the start question's test (`ExistingTranslations.builtByTools`), which also counts an XSLT tagged `mcp-generated` as the tools': every XSLT the tools write is, including one written as code by `onboard` or `save_xslt`, which keeps no mapping. A copy of such a translation no longer started the build from it, so the catalogue's read-back event types stayed the user's and their production TypeIds (`Logon`) were refused as not Verb-Object. `BuildPlan.handWrittenTranslation` and `handWrittenToOffer` now ask the narrower test, a translation keeping no mapping it was generated from (`ExistingTranslations.keepsGeneratedMapping`, `BuildFacts.translationKeepsGeneratedMapping`): the tag aside, a mapping read back from the XSLT itself when it was described in place still leaving it hand-written, as decided 2026-12-08. `builtByTools` itself is unchanged, still telling the start question and promote_build's held catalogue. TestBuildPlanStartFromExisting, TestCopyPipelineTool, TestExistingTranslations. | Builds and onboarding |
 | 2026-12-12 | promote_build's hold for a translation copy's catalogue (`PromoteBuildTool.translationCopy`) asks the narrower test too, `BuildFacts.translationKeepsGeneratedMapping` (decided by the user: one test judges a copy everywhere), so a copy of a translation the tools wrote as code (tagged `mcp-generated`, keeping no mapping), made with no start recorded, is held for its catalogue's confirmation at promotion like a hand-written one's; the start question still asks `ExistingTranslations.builtByTools`. `BuildFacts.translationBuiltByTools`, left with no caller, is removed. TestPromoteBuildTool. | Builds and onboarding; TOOLS.md (promote_build) |

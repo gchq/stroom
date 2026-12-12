@@ -5722,11 +5722,11 @@ translated group with no index recorded yet that its index is recorded when its 
 211). build_translation_xslt fills a registry with no Environment from the one the user gave the build
 (`BuildRecords.system`). The review is bound to the table (`Consent.wasReviewed`): other rows, or changed profiles, show it again.
 Once the build's scope is recorded, a call that leaves it as it is shows neither the table nor the scope form, but
-writes the call's settings (System Names, Environment) and says the scope stands: its rows come to the registry's
+writes the registry again and says the scope stands: its rows come to the registry's
 (rows it leaves out kept; exact-value rows in any order, as their order matches no record differently), it names the
 recorded group or none (any case: no rename to confirm), no `remove`, `dropped` naming only source types dropped
 already, and `scope`, if given, coming to the same source types (seen in chats 178 and 182: the scope form asked again
-and answered the same, for calls recording the System Names and Environment). Another group name is a rename the user
+and answered the same, for repeated calls). Another group name is a rename the user
 confirms; other rows, or pattern and list rows in another order, are reviewed again; other source types ask the
 scope form again.
 
@@ -5734,7 +5734,9 @@ scope form again.
   the user says), `remove` (rows to remove, by name, on the user's word), `patterns` (no forms, or its form couldn't
   be shown: `use` or `exact`), `group` (the group's name: the suggestion the form shows, or, without forms, the
   user's), `scope` and `reason` (no forms, or the scope form couldn't be shown; `scope=[]` with an existing group's
-  name changes that group alone), `dropped`, `drop_reason`, `system_name`, `system_names` (by source type), `environment`.
+  name changes that group alone), `dropped`, `drop_reason`. No System Name or Environment (from 2026-12-13): they
+  are asked once in the draft's EventSource form, and the registry takes them from the build's answers (an older
+  registry's kept where the build gave none).
 * **Returns**: `status: needs_review` (`feed`, `field`, `table`, `review_id`, `rows`, `to_confirm`, `hint`); `status: needs_user`
   with `proposed_rows` (each `name`, `match`, `values`, `records`: the patterns, without forms) or `offered` and
   `groups` (the source types for the scope and the registry's groups, without forms); or `feed`, `field`, `registry`
@@ -8421,7 +8423,7 @@ shallowest path the schema has for it outside EventDetail where no other is as s
   control characters out, then trimmed, as the group strips the value to tell its source type, and `map`, each
   row's value, cleaned alike, to its source type's name; read with `trim` alone, a value with a bell or an ANSI
   colour code's escapes matched its row but missed its name, and an Event with no System/Name isn't valid). A name
-  the user gives (here, one `system_name`, each variant's, or a source type's on record_source_types) goes into the
+  the user gives (here, one `system_name`, each variant's, or each source type's) goes into the
   Event without control characters (`HeldText.clean`; user, 2026-11-22);
   build_translation_xslt puts them on the group's registry rows (`system_name`) when it saves the group, so the
   draft stays read-only. Unnamed, System/Name is a row of the EventSource form (2026-12-12, replacing the offer in
