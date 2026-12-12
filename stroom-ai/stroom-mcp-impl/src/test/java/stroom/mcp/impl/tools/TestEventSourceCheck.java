@@ -17,11 +17,13 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.JsonValues;
+import stroom.pipeline.shared.XsltDoc;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -29,13 +31,20 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /// build_translation_xslt's EventSource check: the draft's form asked at the save where no draft of the build
-/// finished its EventSource step (decided by the user 2026-12-12).
+/// finished its EventSource step, and the user's answers that can't take effect said, never dropped silently (decided
+/// by the user 2026-12-12).
 class TestEventSourceCheck {
 
     private static final String BUILD = "web-v1";
     private static final String RECORDS = """
             {"time": "2026-10-01T10:00:00Z", "host": "web01", "user": "alice", "action": "login"}
             {"time": "2026-10-01T10:01:00Z", "host": "web02", "user": "bob", "action": "logout"}
+            """;
+    private static final String VPN = "acme-v1";
+    private static final String LOGINS = """
+            time,action,user,result,sid,host,port
+            2026-09-28T10:00:00.000Z,login,alice,ok,s1,ws01,22
+            2026-09-28T10:03:00.000Z,login,bob,fail,s2,ws03,22
             """;
 
     private final TranslationWorld world = new TranslationWorld();
@@ -172,10 +181,70 @@ class TestEventSourceCheck {
         assertThat(answered).as(String.valueOf(answered)).containsKey("saved");
         final String uuid = String.valueOf(JsonValues.mapOrEmpty(answered.get("saved")).get("uuid"));
         assertThat(JsonValues.strings(answered.get("warnings")))
-                .noneSatisfy(warning -> assertThat(warning).startsWith("EventSource values for the user to settle"));
+                .noneSatisfy(warning -> assertThat(warning).startsWith("EventSource values for the user to settle"))
+                .noneSatisfy(warning -> assertThat(warning).contains("wasn't used"));
         assertThat(world.xslt(uuid).getData()).contains("stroom:meta('Environment')", "stroom:meta('Generator')");
         assertThat(world.world.records().draftChoice(BUILD, EventSourceAnswers.STEP).orElseThrow())
                 .isEqualTo(Map.of("done", true));
+    }
+
+    @Test
+    void anAnswerForAnElementAlreadyWrittenOrWrittenByNothingIsSaidNotUsed() {
+        final Map<String, Object> saved = world.call(save, Map.of("mapping", TranslationWorld.mapping(), "build",
+                VPN, "name", "S", "sample", LOGINS, EventSourceForm.CHOICES_ARG, Map.of("Generator", "acme",
+                        "System/Organisation", "Acme")));
+
+        assertThat(saved).as(String.valueOf(saved)).containsKey("saved");
+        assertThat(JsonValues.strings(saved.get("warnings"))).contains(
+                "EventSource/Generator is already written as 'vpnd': the answer 'acme' wasn't used (change it with "
+                + "changes=).",
+                "Nothing in the mapping writes EventSource/System/Organisation, so the answer 'Acme' wasn't used (add "
+                + "it with changes=).");
+        // Kept with the build, as given.
+        assertThat(world.world.records().draftChoice(VPN, EventSourceForm.KEPT_KEY).orElseThrow()).asString()
+                .contains("Generator=acme");
+    }
+
+    @Test
+    void aFallbackForEntriesKeepingTheirOwnDefaultIsSaidNotUsed() {
+        world.world.guard().buildFolder(VPN);
+        world.world.records().rememberDraftChoice(VPN, EventSourceAnswers.EMPTY, Map.of("Device", 3));
+
+        final Map<String, Object> saved = world.call(save, Map.of("mapping", TranslationWorld.mapping(), "build",
+                VPN, "name", "S", "sample", LOGINS, EventSourceForm.CHOICES_ARG, Map.of("Device/HostName",
+                        "vpn-gateway")));
+
+        assertThat(saved).as(String.valueOf(saved)).containsKey("saved");
+        assertThat(JsonValues.strings(saved.get("warnings"))).contains("EventSource/Device/HostName keeps its own "
+                                                                       + "default 'unknown': the fallback "
+                                                                       + "'vpn-gateway' wasn't used.");
+    }
+
+    @Test
+    void anAnswerForAnElementTheSitesSharedTemplateWritesIsSaidNotUsed() {
+        // The generator writes no entry of the mapping's below a shared call's element (it would be written twice),
+        // so there is nothing to hold the answer.
+        world.world.guard().buildFolder(VPN);
+        world.world.records().rememberDraftChoice(VPN, EventSourceAnswers.FALLBACKS,
+                Map.of("Device/HostName", "vpn-gateway"));
+        world.world.add(XsltDoc.TYPE, "Site Device", world.world.folder("System/Shared").uuid, "u-device");
+        world.world.docs.put("u-device", XsltDoc.builder().uuid("u-device").name("Site Device")
+                .data("<xsl:stylesheet xmlns:xsl=\"http://www.w3.org/1999/XSL/Transform\" version=\"3.0\">"
+                      + "<xsl:template name=\"device\"><Device><HostName>h</HostName></Device></xsl:template>"
+                      + "</xsl:stylesheet>").build());
+        final Map<String, Object> mapping = TranslationWorld.mapping();
+        final List<Map<String, Object>> common = new ArrayList<>(JsonValues.maps(mapping.get("common")));
+        common.removeIf(entry -> String.valueOf(entry.get("path")).startsWith("EventSource/Device/"));
+        mapping.put("common", common);
+        final String href = SourceTypeGroups.href("u-device", "Site Device");
+        mapping.put("shared", List.of(Map.of("href", href, "template", "device", "at", "EventSource/Device")));
+
+        final Map<String, Object> saved = world.call(save, Map.of("mapping", mapping, "build", VPN, "name", "S",
+                "sample", LOGINS));
+
+        assertThat(JsonValues.strings(saved.get("warnings"))).as(String.valueOf(saved)).contains(
+                "The site's shared template device (" + href + ") writes EventSource/Device/HostName, so the user's "
+                + "answer for it wasn't used (no entry of the mapping is written there).");
     }
 
     // The draft without a proposal, as Haiku's was: the headers listed for the agent to match, its EventSource step

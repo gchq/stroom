@@ -19,6 +19,8 @@ package stroom.mcp.impl.tools;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolText;
+import stroom.ai.impl.tools.generation.DumpMode;
+import stroom.ai.impl.tools.generation.FieldMapping;
 import stroom.ai.impl.tools.validation.EventSchema;
 import stroom.util.shared.NullSafe;
 
@@ -32,6 +34,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /// The EventSource values asked in one form at draft time (decided by the user 2026-12-11): each element below
 /// EventSource that a single header or record field can mean, asked once, its row holding every candidate for it
@@ -83,6 +87,8 @@ final class EventSourceForm {
     // How a placeholder value starts: the draft's, until the user gives the value.
     private static final String PLACEHOLDER = "TODO";
     private static final int VALUES_SHOWN = 3;
+    // A stream meta header's read, as a mapping keeps a `meta` entry.
+    private static final Pattern HEADER_READ = Pattern.compile("stroom:meta\\('([^']+)'\\)");
     private static final int VALUE_CHARS = 30;
 
     private EventSourceForm() {
@@ -236,6 +242,85 @@ final class EventSourceForm {
                 .findFirst();
     }
 
+    /// @param mapping A mapping, as JSON (its `common` entries and its rules' `fields` read).
+    /// @param element An element below EventSource.
+    /// @return How the mapping writes the element, in plain words: its first common entry at it as an answer says
+    /// it (`record field 'host'`, `'Prod'`), else `the mapping's own entry` (an xpath, say), else `its rules` where a
+    /// rule writes it; empty where nothing writes it.
+    static Optional<String> writtenAs(final Map<String, Object> mapping, final String element) {
+        final Optional<Map<String, Object>> entry = JsonValues.maps(mapping.get("common")).stream()
+                .filter(one -> element.equals(element(JsonValues.text(one.get("path")))))
+                .findFirst();
+        if (entry.isPresent()) {
+            return Optional.of(asAnswer(entry.get()).map(Answer::said).orElse("the mapping's own entry"));
+        }
+        final boolean byRules = JsonValues.maps(mapping.get("events")).stream()
+                .anyMatch(rule -> JsonValues.maps(rule.get("fields")).stream()
+                        .anyMatch(one -> element.equals(element(JsonValues.text(one.get("path"))))));
+        return byRules
+                ? Optional.of("its rules")
+                : Optional.empty();
+    }
+
+    /// @param mapping A mapping, as JSON.
+    /// @param element An element below EventSource.
+    /// @param answer  An answer.
+    /// @return True where a common entry at the element writes just what the answer does.
+    static boolean writes(final Map<String, Object> mapping, final String element, final Answer answer) {
+        final Map<String, Object> wanted = normalised(answer.entry(EVENT_SOURCE + element));
+        return JsonValues.maps(mapping.get("common")).stream()
+                .filter(one -> element.equals(element(JsonValues.text(one.get("path")))))
+                .anyMatch(one -> wanted.equals(normalised(one)));
+    }
+
+    // An entry as a parsed mapping keeps it (a header read written as its xpath, say), without its path.
+    private static Map<String, Object> normalised(final Map<String, Object> entry) {
+        Map<String, Object> out;
+        try {
+            out = new LinkedHashMap<>(FieldMapping.fromJson(entry).toJson(DumpMode.COMPACT));
+        } catch (final RuntimeException e) {
+            out = new LinkedHashMap<>(entry);
+        }
+        out.remove("path");
+        return out;
+    }
+
+    // A common entry read as the answer that writes it: a field (with a header after it), a header, a value, a
+    // fallback; empty for an entry written otherwise (an xpath of its own, a join, a transform).
+    private static Optional<Answer> asAnswer(final Map<String, Object> entry) {
+        final Set<String> keys = new LinkedHashSet<>(entry.keySet());
+        keys.removeAll(Set.of("path", "field", "meta", "meta_fallback", "value", "default"));
+        // A header read is kept as its xpath.
+        final Matcher headerRead = HEADER_READ.matcher(JsonValues.text(entry.get("xpath")).strip());
+        final boolean readsHeader = headerRead.matches();
+        if (readsHeader) {
+            keys.remove("xpath");
+        }
+        if (!keys.isEmpty()) {
+            return Optional.empty();
+        }
+        final String field = blankToNull(JsonValues.text(entry.get("field")));
+        final List<String> fallbackHeaders = JsonValues.strings(entry.get("meta_fallback"));
+        final String header = blankToNull(field != null && !fallbackHeaders.isEmpty()
+                ? fallbackHeaders.getFirst()
+                : readsHeader
+                        ? headerRead.group(1)
+                        : JsonValues.text(entry.get("meta")));
+        final String value = blankToNull(JsonValues.text(entry.get("value") != null
+                ? entry.get("value")
+                : entry.get("default")));
+        if (field == null && header == null && value == null) {
+            return Optional.empty();
+        }
+        return Optional.of(new Answer(field, header, value));
+    }
+
+    private static String blankToNull(final String text) {
+        return NullSafe.isBlankString(text)
+                ? null
+                : text.strip();
+    }
+
     /// @param mapping  A mapping, as JSON (e.g. a feed's common module's).
     /// @param required The required elements ([#required]).
     /// @return Those it writes a placeholder at.
@@ -320,6 +405,26 @@ final class EventSourceForm {
             }
         }
         return changed;
+    }
+
+    /// @param mapping A mapping, as JSON.
+    /// @param element An element below EventSource.
+    /// @return The default an entry at the element holds where no entry at it can take a fallback ([#applyFallbacks]
+    /// leaves an entry with a value or a default as it is); empty where one can, or none is at it.
+    static Optional<String> keptDefault(final Map<String, Object> mapping, final String element) {
+        final List<Map<String, Object>> entries = new ArrayList<>(JsonValues.maps(mapping.get("common")));
+        JsonValues.maps(mapping.get("events")).forEach(rule -> entries.addAll(JsonValues.maps(rule.get("fields"))));
+        final List<Map<String, Object>> at = entries.stream()
+                .filter(entry -> element.equals(element(JsonValues.text(entry.get("path")))))
+                .toList();
+        if (at.stream().anyMatch(entry -> entry.get("value") == null && entry.get("default") == null)) {
+            return Optional.empty();
+        }
+        return at.stream()
+                .map(entry -> entry.get("default"))
+                .filter(Objects::nonNull)
+                .map(String::valueOf)
+                .findFirst();
     }
 
     /// @param mapping  A mapping, as JSON.

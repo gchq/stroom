@@ -51,7 +51,9 @@ import java.util.Set;
 /// Where step_sample found a required element empty ([EventSourceAnswers#EMPTY]), its fallback is asked once.
 ///
 /// Where no draft of the build finished its EventSource step ([EventSourceAnswers#STEP]), the save asks the draft's
-/// form first ([#finishDraftStep]).
+/// form first ([#finishDraftStep]). An answer that can't take effect is said, a line each, never dropped silently
+/// (decided by the user 2026-12-12): one for an element already written otherwise, one for an element the site's
+/// shared template writes, and a fallback for entries that keep their own default.
 final class EventSourceCheck {
 
     private final EventSourceAnswers answers;
@@ -218,7 +220,8 @@ final class EventSourceCheck {
                     .map(EventSourceForm.Row::element)
                     .toList()) + " in the EventSource form: left as drafted.");
         }
-        // An element the site's shared template writes takes no entry of the mapping's: not written.
+        // An element the site's shared template writes takes no entry of the mapping's: not written, and said by the
+        // save's check ([#settle]).
         final Map<String, EventSourceForm.Answer> writable = new LinkedHashMap<>();
         answered.forEach((element, answer) -> {
             if (EventSourceForm.writtenByTemplate(written, element).isEmpty()) {
@@ -236,6 +239,15 @@ final class EventSourceCheck {
         return Optional.of(TranslationMapping.parse(json));
     }
 
+    // The line saying the user's answers for elements a site's shared template writes weren't used.
+    private static String byTemplate(final String template, final List<String> elements) {
+        return "The site's shared template " + template + " writes " + String.join(", ", elements.stream()
+                .map(element -> "EventSource/" + element)
+                .toList()) + ", so the user's answer" + (elements.size() == 1
+                ? " for it wasn't"
+                : "s for them weren't") + " used (no entry of the mapping is written there).";
+    }
+
     /// Settles the save's required EventSource elements: answers kept or given in the chat written in, the rest
     /// asked.
     ///
@@ -250,6 +262,7 @@ final class EventSourceCheck {
     /// @param proposals A value to propose for an element, by element (e.g. the feed's System Name).
     /// @param reasons   Why an answer kept for an element was refused, by element: asked again, with the reason.
     /// @param validator Checks an answer.
+    /// @param said      What the result says of answers not used; added to.
     /// @return The given mapping with the answers written in, to plan and generate again; empty where nothing
     /// changed.
     /// @throws ToolRefusal where a value is still to come from the user: no form could be shown, the user declined
@@ -265,7 +278,8 @@ final class EventSourceCheck {
                                         final SourceTypeScope eachNamed,
                                         final Map<String, String> proposals,
                                         final Map<String, String> reasons,
-                                        final EventSourceAnswers.Validator validator) {
+                                        final EventSourceAnswers.Validator validator,
+                                        final List<String> said) {
         final List<EventSourceForm.Required> required = EventSourceForm.required(schema);
         if (required.isEmpty()) {
             return Optional.empty();
@@ -318,6 +332,8 @@ final class EventSourceCheck {
         if (!namesEach.isEmpty()) {
             answers.keepNamesEach(build, namesEach);
         }
+        notUsed(written, chosen, unfilled, recordOnly, fallbackWanted.keySet(), said);
+        byTemplate(written, answers.kept(build).keySet(), answers.fallbacks(build).keySet(), said);
         final Map<String, EventSourceForm.Answer> kept = kept(build);
         reasons.keySet().forEach(kept::remove);
         if (namesEach.isEmpty()) {
@@ -405,6 +421,9 @@ final class EventSourceCheck {
             answers.keepFallbacks(build, newFallbacks);
         }
 
+        final Map<String, String> fallbacksNow = new LinkedHashMap<>(chosenFallbacks);
+        fallbacksNow.putAll(newFallbacks);
+        fallbacksNotUsed(written, fallbacksNow, said);
         final Map<String, Object> json = JsonValues.deepCopy(given.toJson(DumpMode.COMPACT));
         EventSourceForm.apply(json, toApply);
         if (namesToApply) {
@@ -418,6 +437,68 @@ final class EventSourceCheck {
             return Optional.empty();
         }
         return Optional.of(TranslationMapping.parse(json));
+    }
+
+    // The answers given in the chat now that write nothing: for an element written otherwise already (not unfilled,
+    // no placeholder, no fallback wanted), or one nothing writes (one the site's shared template writes is said by
+    // byTemplate). Kept with the build, as given, and said, a line each (decided by the user 2026-12-12: say so, don't
+    // write).
+    private static void notUsed(final Map<String, Object> written,
+                                final Map<String, EventSourceForm.Answer> chosen,
+                                final List<EventSourceForm.Required> unfilled,
+                                final List<String> recordOnly,
+                                final Set<String> fallbackWanted,
+                                final List<String> said) {
+        chosen.forEach((element, answer) -> {
+            if (recordOnly.contains(element) || fallbackWanted.contains(element)
+                || unfilled.stream().anyMatch(one -> one.row().equals(element))
+                || EventSourceForm.writes(written, element, answer)
+                || EventSourceForm.writtenByTemplate(written, element).isPresent()) {
+                return;
+            }
+            final Optional<String> as = EventSourceForm.writtenAs(written, element);
+            said.add(as.isPresent()
+                    ? "EventSource/" + element + " is already written as " + as.get() + ": the answer "
+                      + answer.said() + " wasn't used (change it with changes=)."
+                    : "Nothing in the mapping writes EventSource/" + element + ", so the answer " + answer.said()
+                      + " wasn't used (add it with changes=).");
+        });
+    }
+
+    // The user's answers and fallbacks kept with the build for elements the site's shared template writes: the
+    // generator writes no entry of the mapping's there, so they are used nowhere. A line a template, at each save.
+    private static void byTemplate(final Map<String, Object> written,
+                                   final Set<String> answered,
+                                   final Set<String> fallbacks,
+                                   final List<String> said) {
+        final Set<String> elements = new LinkedHashSet<>(answered);
+        elements.addAll(fallbacks);
+        final Map<String, List<String>> byTemplate = new LinkedHashMap<>();
+        elements.forEach(element -> EventSourceForm.writtenByTemplate(written, element).ifPresent(template ->
+                byTemplate.computeIfAbsent(template, ignored -> new ArrayList<>()).add(element)));
+        byTemplate.forEach((template, each) -> said.add(byTemplate(template, each)));
+    }
+
+    // The fallbacks given now that write nothing: for an element nothing writes, or one whose entries keep their own
+    // default (one the site's shared template writes is said by byTemplate). Kept, and said, a line each.
+    private static void fallbacksNotUsed(final Map<String, Object> written,
+                                         final Map<String, String> fallbacks,
+                                         final List<String> said) {
+        fallbacks.forEach((element, fallback) -> {
+            if (EventSourceForm.writtenByTemplate(written, element).isPresent()) {
+                return;
+            }
+            if (EventSourceForm.writtenAs(written, element).isEmpty()) {
+                said.add("Nothing in the mapping writes EventSource/" + element + ", so the fallback '" + fallback
+                         + "' wasn't used (add it with changes=).");
+                return;
+            }
+            EventSourceForm.keptDefault(written, element).ifPresent(kept -> said.add("EventSource/" + element
+                                                                                      + " keeps its own default '"
+                                                                                      + kept + "': the fallback '"
+                                                                                      + fallback
+                                                                                      + "' wasn't used."));
+        });
     }
 
     /// @param schema    The build's schema, or null.

@@ -695,8 +695,8 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         return b.result;
     }
 
-    // What the EventSource check said of rows left to ask in the chat, or of a declined form: a warning each, said
-    // once.
+    // What the EventSource check said of the user's answers not used (decided by the user 2026-12-12: never dropped
+    // silently), or of rows left to ask in the chat: a warning each, said once.
     private static void sayEventSource(final Build b) {
         final List<String> warnings = TranslationBuilds.warnings(b.result);
         b.eventSourceSaid.stream().distinct().filter(line -> !warnings.contains(line)).forEach(warnings::add);
@@ -1087,7 +1087,7 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         final Optional<TranslationMapping> answered = eventSource.settle(call, context, build, schema, given,
                 checked(b), b.group == null
                         ? null
-                        : b.group.common(), eachNamed, proposals, b.refusedAnswers, validator);
+                        : b.group.common(), eachNamed, proposals, b.refusedAnswers, validator, b.eventSourceSaid);
         if (answered.isEmpty()) {
             return stepped.isPresent();
         }
@@ -2885,7 +2885,7 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         private SourceTypeGroups.Plan group;
         // Why an EventSource answer kept with the build was refused (the feed's name as its Generator), by element.
         private final Map<String, String> refusedAnswers = new LinkedHashMap<>();
-        // What the EventSource check said of rows left to ask in the chat, or of a declined form.
+        // What the EventSource check said of the user's answers not used, or rows left to ask in the chat.
         private final List<String> eventSourceSaid = new ArrayList<>();
         // What placing a group said of the arguments it was given (one ignored, say).
         private final List<String> placementNotes = new ArrayList<>();

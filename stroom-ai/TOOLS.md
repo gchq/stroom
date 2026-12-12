@@ -9092,6 +9092,14 @@ rows' pipeline), `output_feed`, `registry` (`uuid`, `name`, `translated`) and `g
   user declined to give ... in the EventSource form: left as drafted.") and not asked again until the user writes
   in the chat. Without a form the rows go in a warning naming `event_source_choices` (the save refused where the
   schema requires one of them), and the step stays unfinished until a save takes the user's answers.
+  An answer that can't take effect is said as a warning, never dropped silently, and nothing more is written
+  (2026-12-12): an `event_source_choices` answer for an element written otherwise already ("EventSource/Generator is
+  already written as 'vpnd': the answer 'acme' wasn't used (change it with changes=).") or written by nothing ("...
+  (add it with changes=)"); an answer or fallback kept with the build for an element a site's shared template writes
+  (the generator writes no entry below a shared call: "The site's shared template device (...) writes
+  EventSource/Device/HostName, so the user's answer for it wasn't used ..."), said at each save; a fallback for an
+  element whose entries keep their own default ("EventSource/Device/HostName keeps its own default 'unknown': the
+  fallback 'vpn-gateway' wasn't used.") or that nothing writes.
 * **Refuses**: a save (`build` or `uuid`) into a build whose plan has the catalogue to do (`BuildPlan.uncatalogued`,
   decided by the user 2026-12-01: a catalogue gate once a translation exists; seen in eval 140, the catalogue
   skipped after three prompts and a 28k-character mapping saved), naming catalogue_event_types and the plan's next
