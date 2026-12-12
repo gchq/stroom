@@ -132,8 +132,10 @@ class TestE2eMetaSourceTypes extends AbstractE2eTest {
         json("survey_feed", args("feed", FEED, "build", build));
 
         cataloguedAsSeeded(build, streams);
+        // The System Name and Environment the user gave, to the draft (asked once there, decided by the user
+        // 2026-12-13).
         final Map<String, Object> draft = agreed("draft_translation_mapping", args("stream_ids", streams,
-                "build", build));
+                "build", build, "system_name", "Windows", "environment", "Prod"));
         dump("draft_translation_mapping", draft);
         // Drafted from the controllers' parts alone.
         assertThat(map(draft, "scope")).containsEntry("records_read_in_scope", (int) directoryRecords);

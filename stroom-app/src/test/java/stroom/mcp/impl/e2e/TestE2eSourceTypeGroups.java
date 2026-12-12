@@ -139,7 +139,7 @@ class TestE2eSourceTypeGroups extends AbstractE2eTest {
         final Element login = children(parse(translationOutput(securityPipeline, stream, securityAt))
                 .getDocumentElement(), "Event").getFirst();
         assertThat(textAt(login, "EventSource/System/Name")).isEqualTo("PEGA");
-        assertThat(textAt(login, "EventSource/System/Environment")).isEqualTo("Prod");
+        assertThat(textAt(login, "EventSource/System/Environment")).isEqualTo("Production");
         assertThat(textAt(login, "EventSource/Device/HostName")).startsWith("pega-app");
         assertThat(textAt(login, "EventTime/TimeCreated")).startsWith("2026-11-10T");
         // Not of its group's source types: no Event, the record passed over and counted.
@@ -356,7 +356,7 @@ class TestE2eSourceTypeGroups extends AbstractE2eTest {
                     .getDocumentElement(), "Event").getFirst();
             assertThat(textAt(event, "EventSource/System/Name")).as("record %s", record.getKey())
                     .isEqualTo(record.getValue());
-            assertThat(textAt(event, "EventSource/System/Environment")).isEqualTo("Prod");
+            assertThat(textAt(event, "EventSource/System/Environment")).isEqualTo("Production");
         }
         promote(NAMES_BUILD, Map.of("Pipeline", NAMES_FOLDER, "XSLT", NAMES_FOLDER, "Documentation",
                 NAMES_FOLDER));

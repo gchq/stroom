@@ -407,7 +407,8 @@ class TestE2eAggregatedFeedWalks extends AbstractE2eTest {
                               {"path": "EventDetail/Authenticate/User/Id", "field": "UserId"},
                               {"path": "EventDetail/Authenticate/Outcome/Success", "value": "true"}]}]}""");
         cataloguedAsSeeded(build, List.of(stream));
-        group(build, feed, group, List.of("AzureActiveDirectory", "PowerBI"), rules, stream);
+        group(build, feed, group, List.of("AzureActiveDirectory", "PowerBI"), rules, stream, Map.of("System/Name",
+                "Microsoft 365", "System/Environment", "Prod", "Generator", "Microsoft 365 audit"));
         final String pipeline = uuidOf(agreed("create_pipeline", args("build", build, "group", group,
                 "template_uuid", templateUuid("translation", "Event Data (JSON)"))));
         events(pipeline, List.of(stream));
@@ -491,7 +492,8 @@ class TestE2eAggregatedFeedWalks extends AbstractE2eTest {
 
         cataloguedAsSeeded(first, List.of(stream), userField(family.firstRules()));
         final int placedBefore = client.forms().size();
-        final Saved firstSaved = group(first, feed, firstName, List.of(firstType), family.firstRules(), stream);
+        final Saved firstSaved = group(first, feed, firstName, List.of(firstType), family.firstRules(), stream,
+                firstEventSource(family, tag));
         assertThat(formsSince(placedBefore)).anySatisfy(form -> assertThat(form.message())
                 .contains("'" + firstName + "'", PLACEMENT));
         // Its default name, with V1.0 (decided by the user, 2026-11-17).
@@ -576,7 +578,7 @@ class TestE2eAggregatedFeedWalks extends AbstractE2eTest {
         assertThat(carried.get(FieldPlacements.KEY)).isEqualTo(firstNotes.get(FieldPlacements.KEY));
         cataloguedAsSeeded(second, List.of(stream), userField(family.secondRules()));
         final int formsBefore = client.forms().size();
-        final Saved secondSaved = group(second, feed, secondName, secondTypes, family.secondRules(), stream);
+        final Saved secondSaved = group(second, feed, secondName, secondTypes, family.secondRules(), stream, null);
         assertThat(formsSince(formsBefore)).anySatisfy(form -> assertThat(form.message())
                 .contains("'" + secondName + "'", PLACEMENT));
         final String outputFeed = feed + "-SECOND-EVENTS";
@@ -807,14 +809,29 @@ class TestE2eAggregatedFeedWalks extends AbstractE2eTest {
 
     // --- the steps ---
 
+    // The EventSource values the user gives the first group in the chat: the System Name and Environment, and for
+    // Azure, whose records name no Generator, the feed's Generator.
+    private static Map<String, Object> firstEventSource(final Family family, final String tag) {
+        final Map<String, Object> out = new LinkedHashMap<>();
+        out.put("System/Name", tag);
+        out.put("System/Environment", "Prod");
+        if ("azure".equals(family.name())) {
+            out.putAll(GENERATOR_CHOSEN);
+        }
+        return out;
+    }
+
     // build_translation_xslt group= from the scope's draft, its rules the agent's (the draft's reading of the input
-    // and its common entries kept).
+    // and its common entries kept), with the EventSource values the user gave in the chat (none for a later group of
+    // the feed, which takes the feed's: asked once, decided by the user 2026-12-13).
     private Saved group(final String build,
                         final String feed,
                         final String name,
                         final List<String> sourceTypes,
                         final Map<String, Object> rules,
-                        final long stream) {
+                        final long stream,
+                        final Map<String, Object> eventSource) {
+        // eventSource: null for none.
         // The user's choice for values longer than the JSON parser keeps, cut, as the step's review asks: a group's
         // own records are stepped (2026-12-01), and the Azure group's include a value of 25,486 characters.
         final Map<String, Object> draft = agreed("draft_translation_mapping", args("stream_ids", List.of(stream),
@@ -824,7 +841,7 @@ class TestE2eAggregatedFeedWalks extends AbstractE2eTest {
         final Map<String, Object> mapping = withRules(map(draft, "mapping"), rules);
         final Map<String, Object> saved = agreed("build_translation_xslt", args("build", build, "feeds",
                 List.of(feed), "group", name, "source_types", sourceTypes, "schema_version", VERSION,
-                "stream_ids", List.of(stream), "mapping", mapping));
+                "stream_ids", List.of(stream), "mapping", mapping, "event_source_choices", eventSource));
         dump("build_translation_xslt " + name, saved);
         assertThat(saved).as("group %s saved: %s", name, saved.get("problems")).containsEntry("ok", true);
         return new Saved(map(saved, "group"), mapping);
