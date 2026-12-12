@@ -83,7 +83,6 @@ reference:
   source_types:
     field: event>appender_ref
     patterns: exact
-    system_name: DSM platform
     group: Platform
     source_types: [SECURITY, ALERT, APPLICATION, CATALINA, ACCESS]
   catalogue:

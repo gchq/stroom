@@ -118,15 +118,13 @@ class TestE2eMixedEnvelopes extends AbstractE2eTest {
                 .containsEntry(APP, "json array");
 
         // Each source type's envelope shown with its profile; the delimited one chosen for this build's group.
-        final Map<String, Object> shown = json("record_source_types", args("build", BUILD, "feed", FEED,
-                "system_name", "MIXED", "environment", "Prod"));
+        final Map<String, Object> shown = json("record_source_types", args("build", BUILD, "feed", FEED));
         assertThat(shown).containsEntry("status", "needs_review");
         assertThat(String.valueOf(shown.get("table"))).contains("delimited envelope", "json array envelope");
         final String sapRow = rowName(shown, SAP);
         client.answeringWith(TestE2eSourceTypeGroups.scopeOf(List.of(sapRow), null));
-        final Map<String, Object> written = json("record_source_types", args("build", BUILD, "feed", FEED,
-                "system_name", "MIXED", "environment", "Prod", "reviewed", shown.get("review_id"), "rows",
-                shown.get("rows"), "group", "SAP audit"));
+        final Map<String, Object> written = json("record_source_types", args("build", BUILD, "feed", FEED, "reviewed",
+                shown.get("review_id"), "rows", shown.get("rows"), "group", "SAP audit"));
         assertThat(strings(written, "scope")).containsExactly(sapRow);
         assertThat(written).doesNotContainKey("warning");
         // The group's survey: its records in their own envelope, the JSON source type's passed over.
@@ -183,11 +181,11 @@ class TestE2eMixedEnvelopes extends AbstractE2eTest {
         final Map<String, Object> sources = map(surveyed, "source_types");
         assertThat(map(sources, "records_read_by_value")).containsOnlyKeys(SM20, APP);
         final Map<String, Object> shown = json("record_source_types", args("build", LINES_SAP_BUILD, "feed",
-                LINES_FEED, "system_name", "MIXED", "environment", "Prod"));
+                LINES_FEED));
         dump("record_source_types " + LINES_SAP_BUILD, shown);
         client.answeringWith(TestE2eSourceTypeGroups.scopeOf(List.of(rowName(shown, SM20)), null));
         final Map<String, Object> scoped = json("record_source_types", args("build", LINES_SAP_BUILD, "feed",
-                LINES_FEED, "system_name", "MIXED", "environment", "Prod", "reviewed", shown.get("review_id"),
+                LINES_FEED, "reviewed", shown.get("review_id"),
                 "rows", shown.get("rows"), "group", "SAP audit"));
         assertThat(scoped).doesNotContainKey("warning");
         final String sapPipeline = builtGroup(LINES_SAP_BUILD, "SAP audit", streams, SAP_MAPPING);

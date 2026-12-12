@@ -119,14 +119,13 @@ class TestE2eMetaSourceTypes extends AbstractE2eTest {
         // List-member rows: a controller's list holds DNS Server too, so AD DS goes first.
         final List<String> given = List.of("AD DS " + SourceTypeRows.MEMBER_SIGN + " " + DIRECTORY,
                 "DNS in DNS Server");
-        final Map<String, Object> shown = json("record_source_types", args("build", build, "feed", FEED,
-                "system_name", "Windows", "environment", "Prod", "rows", given));
+        final Map<String, Object> shown = json("record_source_types", args("build", build, "feed", FEED, "rows",
+                given));
         assertThat(shown).containsEntry("status", "needs_review");
         assertThat(strings(shown, "rows")).containsExactly("AD DS ∈ " + DIRECTORY, "DNS ∈ DNS Server");
         client.answeringWith(TestE2eSourceTypeGroups.scopeOf(List.of("AD DS"), null));
-        final Map<String, Object> written = json("record_source_types", args("build", build, "feed", FEED,
-                "system_name", "Windows", "environment", "Prod", "reviewed", shown.get("review_id"), "rows",
-                shown.get("rows"), "group", "Directory"));
+        final Map<String, Object> written = json("record_source_types", args("build", build, "feed", FEED, "reviewed",
+                shown.get("review_id"), "rows", shown.get("rows"), "group", "Directory"));
         dump("record_source_types", written);
         assertThat(strings(written, "scope")).containsExactly("AD DS");
         // The census first, then the survey of the group (decided by the user, 2026-12-04).

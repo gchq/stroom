@@ -47,7 +47,6 @@ files:
 reference:
   source_types:
     field: sourcetype
-    system_name: PEGA
     group: Integration
     source_types: [PegaIntegration]
   mapping:

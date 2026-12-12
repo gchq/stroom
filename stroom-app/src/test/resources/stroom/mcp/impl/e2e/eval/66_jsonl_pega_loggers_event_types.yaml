@@ -62,7 +62,6 @@ files:
 reference:
   source_types:
     field: event>log_type
-    system_name: Pega Platform
     group: Pega integration and security
     source_types: [Integration, Security]
   mapping:

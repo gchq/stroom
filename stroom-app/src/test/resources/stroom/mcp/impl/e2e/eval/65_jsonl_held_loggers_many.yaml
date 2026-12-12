@@ -78,7 +78,6 @@ reference:
     field: event>logger_name
     # A row a logger: the package patterns proposed would take the other loggers of the audit packages too.
     patterns: exact
-    system_name: ACME platform
     group: Security audit
     source_types: [com.acme.auth.LoginAudit, com.acme.auth.MfaAudit, com.acme.auth.PasswordAudit,
                    com.acme.session.SessionAudit, com.acme.iam.RoleAudit, com.acme.iam.UserAdminAudit,

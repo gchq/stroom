@@ -143,7 +143,6 @@ reference:
   long_values: cut
   source_types:
     field: Workload
-    system_name: Microsoft 365
     group: Messaging
     source_types: [ExchangeOnline, MicrosoftTeams]
   mapping:

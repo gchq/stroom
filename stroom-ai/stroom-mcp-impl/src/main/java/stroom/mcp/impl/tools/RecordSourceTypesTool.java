@@ -93,9 +93,6 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
     static final String REASON_ARG = "reason";
     static final String DROPPED_ARG = "dropped";
     static final String DROP_REASON_ARG = "drop_reason";
-    static final String SYSTEM_NAME_ARG = "system_name";
-    static final String SYSTEM_NAMES_ARG = "system_names";
-    static final String ENVIRONMENT_ARG = "environment";
     // The answers to the proposed patterns.
     static final String USE_PATTERNS = "Use these patterns";
     // The answer using the proposed list items.
@@ -197,9 +194,9 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
                              + "row of the registry they leave out; only remove= drops a row, and "
                              + "removing a translated or placed row, or changing a translated row's value or "
                              + "pattern, is confirmed by the user in a form. Once the build's scope is chosen, a "
-                             + "call keeping its rows and source types writes the settings given (system_names, "
-                             + "environment) at once, and another group name is a rename the user confirms; only "
-                             + "changed rows show the table again, and changed source types the scope form.")
+                             + "call keeping its rows and source types asks nothing again, and another group name "
+                             + "is a rename the user confirms; only changed rows show the table again, and changed "
+                             + "source types the scope form.")
                 .parameters(ObjectSchema.builder()
                         .addStringProperty(BUILD_ARG, "The build.")
                         .addStringProperty(FEED_ARG, "The surveyed feed.")
@@ -259,13 +256,6 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
                         .addProperty(DROPPED_ARG, stringArraySchema("Only on the user's word: source types never "
                                                                     + "to be translated, by name."))
                         .addStringProperty(DROP_REASON_ARG, "Why those are never translated, in the user's words.")
-                        .addStringProperty(SYSTEM_NAME_ARG, "The feed's EventSource/System/Name, the default for "
-                                                            + "every source type, as the user gave it.")
-                        .addProperty(SYSTEM_NAMES_ARG, TranslationArgs.object("A source type's own System Name "
-                                                                              + "where it differs from the feed's, "
-                                                                              + "by source type name, as the user "
-                                                                              + "gave them."))
-                        .addStringProperty(ENVIRONMENT_ARG, "The feed's Environment, as the user gave it.")
                         .required(FEED_ARG)
                         .build())
                 .build();
@@ -343,8 +333,7 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
                              + notProfiledSaid(census);
         final boolean assessment = buildRecords.kind(build).filter(StartOnboardingTool.ASSESSMENT::equals)
                 .isPresent();
-        final Map<String, Object> registry = registry(call, build, feed, field, sources, before, rows.rows(),
-                profiles);
+        final Map<String, Object> registry = registry(build, feed, field, sources, before, rows.rows(), profiles);
         if (assessment) {
             final String now = SurveyDoc.at(Instant.now());
             JsonValues.maps(registry.get("rows")).stream()
@@ -640,9 +629,9 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
         return would.equals(had);
     }
 
-    // The recorded scope kept: the registry written with the call's settings (System Names, Environment), and the
-    // group renamed where the call names it otherwise (confirmed by the user in a short form; without forms the
-    // name given is the user's, as the scope's is). A group built or promoted already keeps its name.
+    // The recorded scope kept: the registry written again, and the group renamed where the call names it otherwise
+    // (confirmed by the user in a short form; without forms the name given is the user's, as the scope's is). A group
+    // built or promoted already keeps its name.
     private Map<String, Object> kept(final ToolCall call,
                                      final ToolCallContext context,
                                      final Recorded at,
@@ -663,7 +652,7 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
                 throw new ToolRefusal("Group '" + was + "' is built or promoted already (its XSLT, pipeline and "
                                       + "where its Events go carry its name), so it keeps its name: it isn't renamed "
                                       + "to '" + group + "'. Call " + NAME + " without " + GROUP_ARG + " (or with '"
-                                      + was + "') to record the other settings. Nothing was written.");
+                                      + was + "'). Nothing was written.");
             }
             if (context.userQuestions().canAsk()) {
                 final Map<String, Object> details = new LinkedHashMap<>();
@@ -701,7 +690,7 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
         }
         result.put("hint", "The registry is written" + (renamed
                 ? ", group '" + was + "' renamed '" + group + "'"
-                : " with the settings given") + ". The build's scope stands as the user chose it: source type group '"
+                : " again") + ". The build's scope stands as the user chose it: source type group '"
                            + group + "', " + types + "; it isn't asked again. Don't show the table again. Carry on "
                            + "with the plan (next).");
         return plan.withNext(context, at.build(), result);
@@ -1163,8 +1152,7 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
 
     // The registry's machine block, rows and statuses carried over from the one before (statuses of new rows are
     // decided below).
-    private Map<String, Object> registry(final ToolCall call,
-                                         final String build,
+    private Map<String, Object> registry(final String build,
                                          final String feed,
                                          final String field,
                                          final Map<String, Object> sources,
@@ -1173,19 +1161,20 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
                                          final Map<String, Map<String, Object>> profiles) {
         final Map<String, Map<String, Object>> previous = new LinkedHashMap<>();
         JsonValues.maps(before.get("rows")).forEach(row -> previous.put(JsonValues.text(row.get("name")), row));
-        final Map<String, Object> systemNames = JsonValues.mapOrEmpty(argsMap(call).get(SYSTEM_NAMES_ARG));
         final Map<String, Object> system = buildRecords.system(build).orElse(Map.of());
         final Map<String, Object> registry = new LinkedHashMap<>();
         registry.put("feed", feed);
         registry.put("field", field);
         registry.put("field_by", NullSafe.nonBlankStringElse(JsonValues.text(sources.get(SourceTypeProfiles.BY)),
                 JsonValues.text(before.getOrDefault("field_by", "user"))));
-        registry.put("environment", firstSet(stringArg(call, ENVIRONMENT_ARG), before.get("environment"),
-                system.get("environment")));
-        registry.put("system_name", firstSet(stringArg(call, SYSTEM_NAME_ARG), before.get("system_name"),
-                system.get("system_name") instanceof final String single && !single.startsWith("{")
-                        ? single
-                        : null));
+        // The feed's Environment and System Name: the EventSource values the user gave this build (asked once, in
+        // the draft's form; decided by the user 2026-12-13) over an older registry's, which are kept where the build
+        // gave none (each source type's own names are the group's, never the feed's).
+        registry.put("environment", firstSet(system.get("environment"), before.get("environment"), null));
+        registry.put("system_name", firstSet(system.get("system_name") instanceof final String single
+                                             && !single.startsWith("{")
+                ? single
+                : null, before.get("system_name"), null));
         registry.put("updated", SurveyDoc.at(Instant.now()));
         if (before.get("modules") != null) {
             // The feed's helpers and common module, as its source type groups import them.
@@ -1210,7 +1199,7 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
             if (SourceTypeRows.MEMBER.equals(row.match())) {
                 entry.put("separator", row.separatorOrDefault());
             }
-            entry.put("system_name", firstSet(systemNames.get(row.name()), was.get("system_name"), null));
+            entry.put("system_name", was.get("system_name"));
             entry.put("status", was.get("status"));
             entry.put("decided", was.get("decided"));
             if (was.isEmpty() && !first) {

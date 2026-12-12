@@ -434,20 +434,18 @@ class TestE2eAggregatedFeedWalks extends AbstractE2eTest {
                                           final String row,
                                           final List<String> scope,
                                           final String group) {
-        final Map<String, Object> shown = json("record_source_types", args("build", build, "feed", feed,
-                "system_name", "Microsoft 365", "environment", "Prod"));
+        final Map<String, Object> shown = json("record_source_types", args("build", build, "feed", feed));
         final List<String> rows = new ArrayList<>(strings(shown, "rows"));
         rows.add(row + " = " + row);
-        final Map<String, Object> withRow = json("record_source_types", args("build", build, "feed", feed,
-                "system_name", "Microsoft 365", "environment", "Prod", "rows", rows));
+        final Map<String, Object> withRow = json("record_source_types", args("build", build, "feed", feed, "rows",
+                rows));
         assertThat(withRow).containsEntry("status", "needs_review");
         assertThat(String.valueOf(withRow.get("table"))).contains(row);
         client.answeringWith(answering(scope.isEmpty()
                 ? List.of(rowName(withRow, "AzureActiveDirectory"))
                 : scope, null));
-        final Map<String, Object> written = json("record_source_types", args("build", build, "feed", feed,
-                "system_name", "Microsoft 365", "environment", "Prod", "reviewed", withRow.get("review_id"),
-                "rows", withRow.get("rows"), "group", group));
+        final Map<String, Object> written = json("record_source_types", args("build", build, "feed", feed, "reviewed",
+                withRow.get("review_id"), "rows", withRow.get("rows"), "group", group));
         dump("record_source_types " + build, written);
         assertThat(written).as("written: %s", written).containsKey("registry");
         return written;
@@ -477,14 +475,12 @@ class TestE2eAggregatedFeedWalks extends AbstractE2eTest {
         // The source type census first (decided by the user, 2026-12-04): the whole sample's values, no shapes yet.
         assertThat(map(surveyed, "census")).containsEntry("complete", true);
         assertThat(surveyed).doesNotContainKey("shapes");
-        final Map<String, Object> shown = json("record_source_types", args("build", first, "feed", feed,
-                "system_name", tag, "environment", "Prod"));
+        final Map<String, Object> shown = json("record_source_types", args("build", first, "feed", feed));
         assertThat(shown).containsEntry("status", "needs_review");
         final String firstType = rowName(shown, family.firstGroup());
         client.answeringWith(answering(List.of(firstType), null));
-        final Map<String, Object> written = json("record_source_types", args("build", first, "feed", feed,
-                "system_name", tag, "environment", "Prod", "reviewed", shown.get("review_id"), "rows",
-                shown.get("rows"), "group", firstName));
+        final Map<String, Object> written = json("record_source_types", args("build", first, "feed", feed, "reviewed",
+                shown.get("review_id"), "rows", shown.get("rows"), "group", firstName));
         assertThat(strings(written, "scope")).containsExactly(firstType);
         assertThat(written).containsEntry("group", firstName);
         // Then the survey of the group: each shape says the source types its records are of (seen in chat 177: a

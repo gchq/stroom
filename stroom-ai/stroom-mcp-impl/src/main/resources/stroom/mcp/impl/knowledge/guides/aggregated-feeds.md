@@ -87,8 +87,8 @@ group; or, where the user wants the feed translated whole in no group, `whole_fe
    built (in a new version of its XSLT where it is promoted). Named with none chosen, the build changes that
    group alone.
 
-Pass the feed's `system_name` and `environment` (and `system_names` for a source type whose system differs) as the
-user gave them. `dropped=` only on the user's word. A later build's `rows=` keeps the registry's translated and placed
+The System Name and Environment are asked in the draft's EventSource form, not here. `dropped=` only on the user's
+word. A later build's `rows=` keeps the registry's translated and placed
 rows it leaves out; `remove=` drops a row, on the user's word. Removing a translated or placed row, or changing a
 translated row's value or pattern, is confirmed by the user in a form (refused for a translated row without forms). A
 translated row can't be renamed: add the new row and remove the old one. A row no record could reach (an earlier row always matches first)

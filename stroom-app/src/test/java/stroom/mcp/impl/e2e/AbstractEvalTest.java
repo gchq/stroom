@@ -2763,21 +2763,15 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
                                    final String feed,
                                    final Map<String, Object> sourceTypes) {
         json("survey_feed", args("feed", feed, "build", build, "source_type_field", sourceTypes.get("field")));
-        // A later build's system and environment are the registry's.
-        final String environment = sourceTypes.get("system_name") != null
-                ? "Eval"
-                : null;
-        final Map<String, Object> shown = json("record_source_types", args("build", build, "feed", feed,
-                "system_name", sourceTypes.get("system_name"), "environment", environment, "rows",
+        final Map<String, Object> shown = json("record_source_types", args("build", build, "feed", feed, "rows",
                 sourceTypes.get("rows"), "patterns", sourceTypes.get("patterns")));
         if (!"needs_review".equals(shown.get("status"))) {
             throw new AssertionError("record_source_types showed no table: " + firstLines(String.valueOf(shown)));
         }
         answering(grouping(strings(sourceTypes, "source_types"), (String) sourceTypes.get("group")));
         final Map<String, Object> written = json("record_source_types", args("build", build, "feed", feed,
-                "system_name", sourceTypes.get("system_name"), "environment", environment, "reviewed",
-                shown.get("review_id"), "rows", shown.get("rows"), "patterns", sourceTypes.get("patterns"), "group",
-                sourceTypes.get("group")));
+                "reviewed", shown.get("review_id"), "rows", shown.get("rows"), "patterns", sourceTypes.get("patterns"),
+                "group", sourceTypes.get("group")));
         if (written.get("registry") == null) {
             throw new AssertionError("record_source_types wrote no registry: " + firstLines(String.valueOf(written)));
         }

@@ -75,11 +75,9 @@ class TestE2eGroupInLaterParts extends AbstractE2eTest {
         client.answeringWith(TestE2eSourceTypeGroups.scopeOf(List.of("AuditLogs"), null));
         dump("survey_feed", json("survey_feed", args("feed", FEED, "build", BUILD, "stream_ids", streams,
                 "source_type_field", "Type")));
-        final Map<String, Object> shown = json("record_source_types", args("build", BUILD, "feed", FEED,
-                "system_name", "Entra ID", "environment", "Prod"));
-        final Map<String, Object> scoped = json("record_source_types", args("build", BUILD, "feed", FEED,
-                "system_name", "Entra ID", "environment", "Prod", "reviewed", shown.get("review_id"), "group",
-                "Identity"));
+        final Map<String, Object> shown = json("record_source_types", args("build", BUILD, "feed", FEED));
+        final Map<String, Object> scoped = json("record_source_types", args("build", BUILD, "feed", FEED, "reviewed",
+                shown.get("review_id"), "group", "Identity"));
         assertThat(scoped).as("scoped: %s", scoped).containsEntry("group", "Identity");
         surveyAndCatalogue(BUILD);
         final Map<String, Object> built = agreed("build_translation_xslt", args("build", BUILD, "feeds",

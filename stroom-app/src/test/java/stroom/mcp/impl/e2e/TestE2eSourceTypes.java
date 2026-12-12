@@ -141,9 +141,7 @@ class TestE2eSourceTypes extends AbstractE2eTest {
                 .containsEntry("by", "source_types").containsEntry("within", "Workload");
         assertThat(nextStep(json("build_status", args("build", build)))).isEqualTo("source_types");
 
-        final Map<String, Object> written = json("record_source_types", args("build", build, "feed", feed,
-                "system_name", "Microsoft 365", "environment", "Prod", "system_names",
-                Map.of("ExchangeOnline", "Exchange Online")));
+        final Map<String, Object> written = json("record_source_types", args("build", build, "feed", feed));
         assertThat(formMessages()).noneSatisfy(message -> assertThat(message).contains(SCOPE_FORM));
         final Map<String, Map<String, Object>> rows = byName(list(written, "rows"));
         assertThat(rows).containsOnlyKeys("SharePoint", "ExchangeOnline", "AzureActiveDirectory", "MicrosoftTeams",

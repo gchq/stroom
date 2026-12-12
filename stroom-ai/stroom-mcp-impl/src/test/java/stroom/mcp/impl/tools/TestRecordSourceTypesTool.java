@@ -712,12 +712,11 @@ class TestRecordSourceTypesTool {
 
     @Test
     void aSettingsOnlyCallOnceTheScopeIsRecordedAsksNeitherTheTableNorTheScopeForm() {
-        // Seen in chat 178: environment and system_names recorded from earlier answers asked the whole scope form.
+        // Seen in chat 178: a call after the scope was recorded asked the whole scope form.
         scoped("PEGA back end", List.of("PegaIntegration", "PegaDB"));
         final GroupUser user = new GroupUser(List.of("PegaDB"), "Other");
 
-        final Map<String, Object> result = once(user.context(), Map.of("group", "PEGA back end",
-                "environment", "Test", "system_names", Map.of("PegaDB", "Pega Database")));
+        final Map<String, Object> result = once(user.context(), Map.of("group", "PEGA back end"));
 
         assertThat(result).as("%s", result).doesNotContainKey("error")
                 .doesNotContainEntry("status", "needs_review")
@@ -725,16 +724,14 @@ class TestRecordSourceTypesTool {
                 .containsEntry("scope", List.of("PegaIntegration", "PegaDB"));
         assertThat(user.intros()).as("no form").isEmpty();
         final Map<String, Object> registry = SourceTypeRegistry.read(written.getLast());
-        assertThat(registry).containsEntry("environment", "Test");
-        assertThat(rowNamed("PegaDB")).containsEntry("system_name", "Pega Database")
-                .containsEntry("status", SourceTypeRegistry.PARKED);
+        assertThat(rowNamed("PegaDB")).containsEntry("status", SourceTypeRegistry.PARKED);
         assertThat(JsonValues.mapOrEmpty(registry.get("scope"))).containsEntry("build", BUILD)
                 .containsEntry("group", "PEGA back end")
                 .containsEntry("source_types", List.of("PegaIntegration", "PegaDB"));
         assertThat(String.valueOf(result.get("hint"))).contains("isn't asked again", "next");
 
         // No group given at all: the recorded one stands.
-        final Map<String, Object> noGroup = once(user.context(), Map.of("environment", "Prod"));
+        final Map<String, Object> noGroup = once(user.context(), Map.of());
         assertThat(noGroup).as("%s", noGroup).containsEntry("group", "PEGA back end");
         assertThat(user.intros()).isEmpty();
     }
@@ -747,7 +744,7 @@ class TestRecordSourceTypesTool {
         final GroupUser user = new GroupUser(List.of("PegaDB"), "Other");
 
         final Map<String, Object> result = once(user.context(), Map.of("group", "PEGA back end",
-                "rows", List.of("PegaDB = PegaDB"), "system_names", Map.of("PegaDB", "Pega Database")));
+                "rows", List.of("PegaDB = PegaDB")));
 
         assertThat(result).as("%s", result).doesNotContainKey("error")
                 .doesNotContainEntry("status", "needs_review")
@@ -756,7 +753,68 @@ class TestRecordSourceTypesTool {
         assertThat(rows().stream().map(row -> row.get("name")).toList()).containsExactly("PegaSecurityEvent",
                 "PegaIntegration", "PegaDB");
         assertThat(rowNamed("PegaIntegration")).containsEntry("status", SourceTypeRegistry.PARKED);
-        assertThat(rowNamed("PegaDB")).containsEntry("system_name", "Pega Database");
+    }
+
+    @Test
+    void theToolTakesNoSystemNameNorEnvironmentTheyAreTheDraftFormsToAsk() {
+        // Decided by the user 2026-12-13: System/Name and System/Environment are asked once, in the draft's
+        // EventSource form; arguments here invited the agent to collect them a second time.
+        assertThat(tool.definition().parameters().properties())
+                .doesNotContainKeys("system_name", "system_names", "environment");
+        assertThat(tool.definition().description()).doesNotContain("system_name", "environment");
+    }
+
+    @Test
+    void aSystemNameOrEnvironmentPassedAnywayIsIgnoredTheRegistryTakingTheBuildsAnswers() {
+        scoped("PEGA back end", List.of("PegaIntegration", "PegaDB"));
+        Mockito.when(buildRecords.system(BUILD)).thenReturn(Optional.of(Map.of("system_name", "Pega",
+                "environment", "Test")));
+        final GroupUser user = new GroupUser(List.of("PegaDB"), "Other");
+
+        final Map<String, Object> result = once(user.context(), Map.of("group", "PEGA back end",
+                "system_name", "Agent's name", "environment", "Agent's environment", "system_names",
+                Map.of("PegaDB", "Pega Database")));
+
+        assertThat(result).as("%s", result).doesNotContainKey("error");
+        assertThat(SourceTypeRegistry.read(written.getLast())).containsEntry("environment", "Test")
+                .containsEntry("system_name", "Pega");
+        assertThat(rowNamed("PegaDB").get("system_name")).isNull();
+    }
+
+    @Test
+    void theBuildsEventSourceAnswersWinOverAnOlderRegistrysValues() {
+        // An older registry's values, from an earlier build: the current build's answers are the user's latest.
+        final Map<String, Object> state = registry();
+        state.put("environment", "Prod");
+        state.put("system_name", "PEGA");
+        Mockito.when(registries.registry(BUILD, FEED)).thenReturn(Optional.of(new SourceTypeRegistries.Found(
+                new SurveyRecord("r", "PEGA source types", ""), false, state)));
+        Mockito.when(buildRecords.system(BUILD)).thenReturn(Optional.of(Map.of("system_name", "Pega platform",
+                "environment", "Test")));
+
+        final Map<String, Object> result = recorded(BuildToolCalls.context(), Map.of("rows", OTHERS));
+
+        assertThat(result).as("%s", result).doesNotContainKey("error");
+        assertThat(SourceTypeRegistry.read(written.getLast())).containsEntry("environment", "Test")
+                .containsEntry("system_name", "Pega platform");
+    }
+
+    @Test
+    void anOlderRegistrysValuesAreKeptWhereTheBuildGaveNone() {
+        // Registries written by earlier record_source_types calls that took them as arguments: still read.
+        final Map<String, Object> state = registry();
+        state.put("environment", "Prod");
+        state.put("system_name", "PEGA");
+        Mockito.when(registries.registry(BUILD, FEED)).thenReturn(Optional.of(new SourceTypeRegistries.Found(
+                new SurveyRecord("r", "PEGA source types", ""), false, state)));
+        Mockito.when(buildRecords.system(BUILD)).thenReturn(Optional.of(Map.of("system_name", "{\"PegaDB\": "
+                                                                                              + "\"Pega DB\"}")));
+
+        final Map<String, Object> result = recorded(BuildToolCalls.context(), Map.of("rows", OTHERS));
+
+        assertThat(result).as("%s", result).doesNotContainKey("error");
+        assertThat(SourceTypeRegistry.read(written.getLast())).containsEntry("environment", "Prod")
+                .containsEntry("system_name", "PEGA");
     }
 
     @Test
@@ -782,8 +840,7 @@ class TestRecordSourceTypesTool {
     @Test
     void theScopeFormIsAskedOnceThroughTheCallsOfChats178And182() {
         // Seen in chats 178 and 182: the scope form answered, then asked again with the identical answer when the
-        // agent called again to record the System Names and Environment (the rows given whole, or only the
-        // group's), with and without reviewed=.
+        // agent called again (the rows given whole, or only the group's), with and without reviewed=.
         replayed(List.of("Alpha", "Bravo", "Charlie", "Delta", "Echo"));
         final GroupUser user = new GroupUser(List.of("Bravo", "Delta"), "Messaging");
         final List<String> all = List.of("Alpha = Alpha", "Bravo = Bravo", "Charlie = Charlie", "Delta = Delta",
@@ -797,15 +854,11 @@ class TestRecordSourceTypesTool {
         assertThat(user.intros()).hasSize(1);
 
         final List<Map<String, Object>> calls = List.of(
-                Map.of("environment", "Prod", "group", "Messaging", "rows", List.of("Bravo = Bravo",
-                        "Delta = Delta"), "system_names", Map.of("Bravo", "Bravo Online")),
-                Map.of("environment", "Prod", "group", "Messaging", "rows", List.of("Bravo = Bravo",
-                        "Delta = Delta"), "reviewed", "0ef9b1b587d1", "system_names", Map.of("Bravo",
-                        "Bravo Online")),
-                Map.of("environment", "Test", "group", "Messaging", "rows", all, "system_names",
-                        Map.of("Delta", "Delta")),
-                Map.of("environment", "Test", "group", "Messaging", "rows", all, "reviewed",
-                        shown.get("review_id"), "system_names", Map.of("Delta", "Delta")));
+                Map.of("group", "Messaging", "rows", List.of("Bravo = Bravo", "Delta = Delta")),
+                Map.of("group", "Messaging", "rows", List.of("Bravo = Bravo", "Delta = Delta"), "reviewed",
+                        "0ef9b1b587d1"),
+                Map.of("group", "Messaging", "rows", all),
+                Map.of("group", "Messaging", "rows", all, "reviewed", shown.get("review_id")));
         for (final Map<String, Object> call : calls) {
             final Map<String, Object> again = once(user.context(), call);
             assertThat(again).as("%s for %s", again, call).doesNotContainKey("error")

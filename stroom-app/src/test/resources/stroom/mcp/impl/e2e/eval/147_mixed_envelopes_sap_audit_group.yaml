@@ -49,7 +49,6 @@ streams: {resource: eval-1205/mixed-envelopes/mixed-envelopes.json}
 reference:
   source_types:
     field: sourcetype | col1
-    system_name: SAP ERP
     group: SAP audit
     source_types: [SM20]
   # The SAP lines by a part reading their columns (NUL as the readers write it), every other line kept whole by the

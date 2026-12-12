@@ -54,7 +54,6 @@ streams: {resource: aggregated/windows-meta/windows-meta.json}
 reference:
   source_types:
     field: meta:WindowsServerInstalledServedRoles
-    system_name: Windows
     rows: ["AD DS ∈ Active Directory Domain Services", "DNS ∈ DNS Server"]
     group: Domain controllers
     source_types: [AD DS]

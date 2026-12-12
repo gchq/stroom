@@ -122,7 +122,6 @@ reference:
   change_sides: ["oldValue holds the value before, newValue the value after"]
   source_types:
     field: Type
-    system_name: Microsoft Entra ID
     group: Identity
     source_types: [AuditLogs]
   mapping:

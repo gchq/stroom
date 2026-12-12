@@ -85,7 +85,6 @@ streams: {resource: eval-1201/law/law.json}
 reference:
   source_types:
     field: Type
-    system_name: Windows
     group: Windows event logs
     source_types: [Event]
   mapping:

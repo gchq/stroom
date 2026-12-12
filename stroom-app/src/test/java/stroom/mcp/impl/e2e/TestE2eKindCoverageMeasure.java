@@ -242,10 +242,9 @@ class TestE2eKindCoverageMeasure extends AbstractE2eTest {
         if (fixture.sourceTypeField() != null) {
             measured.stage = "record_source_types";
             final Map<String, Object> shown = json("record_source_types", args("build", fixture.build(), "feed",
-                    fixture.feed(), "system_name", "Entra ID", "environment", "Prod"));
-            json("record_source_types", args("build", fixture.build(), "feed", fixture.feed(), "system_name",
-                    "Entra ID", "environment", "Prod", "reviewed", shown.get("review_id"), "group",
-                    fixture.group()));
+                    fixture.feed()));
+            json("record_source_types", args("build", fixture.build(), "feed", fixture.feed(), "reviewed",
+                    shown.get("review_id"), "group", fixture.group()));
             client.answeringWith(choosing("Keep as is", "Draft a new translation"));
         }
 

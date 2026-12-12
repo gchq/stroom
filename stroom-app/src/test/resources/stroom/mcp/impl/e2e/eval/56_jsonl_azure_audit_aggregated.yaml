@@ -119,7 +119,6 @@ reference:
       - {field: CreationTime, meaning: When it was done, in UTC}
   source_types:
     field: Workload
-    system_name: Microsoft 365
     group: Messaging
     source_types: [ExchangeOnline, MicrosoftTeams]
   mapping:

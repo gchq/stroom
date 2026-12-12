@@ -99,11 +99,9 @@ class TestE2eSourceTypeGroups extends AbstractE2eTest {
         json("start_build", args("build", BUILD, "feeds", List.of(FEED)));
         client.answeringWith(scopeOf(List.of("PegaSecurityEvent"), null));
         json("survey_feed", args("feed", FEED, "build", BUILD));
-        final Map<String, Object> shown = json("record_source_types", args("build", BUILD, "feed", FEED,
-                "system_name", "PEGA", "environment", "Prod"));
-        final Map<String, Object> scoped = json("record_source_types", args("build", BUILD, "feed", FEED,
-                "system_name", "PEGA", "environment", "Prod", "reviewed", shown.get("review_id"), "group",
-                "PEGA security"));
+        final Map<String, Object> shown = json("record_source_types", args("build", BUILD, "feed", FEED));
+        final Map<String, Object> scoped = json("record_source_types", args("build", BUILD, "feed", FEED, "reviewed",
+                shown.get("review_id"), "group", "PEGA security"));
         assertThat(scoped).containsEntry("group", "PEGA security");
         // The census first, then the survey of the group (decided by the user, 2026-12-04).
         json("survey_feed", args("feed", FEED, "build", BUILD));
@@ -301,8 +299,8 @@ class TestE2eSourceTypeGroups extends AbstractE2eTest {
         client.answeringWith(scopeOf(List.of("PegaSecurityEvent", "PegaDB"), null));
         json("survey_feed", args("feed", NAMES_FEED, "build", NAMES_BUILD));
         final Map<String, Object> shown = json("record_source_types", args("build", NAMES_BUILD, "feed",
-                NAMES_FEED, "environment", "Prod"));
-        json("record_source_types", args("build", NAMES_BUILD, "feed", NAMES_FEED, "environment", "Prod",
+                NAMES_FEED));
+        json("record_source_types", args("build", NAMES_BUILD, "feed", NAMES_FEED,
                 "reviewed", shown.get("review_id"), "group", "PEGA app"));
         json("survey_feed", args("feed", NAMES_FEED, "build", NAMES_BUILD));
 

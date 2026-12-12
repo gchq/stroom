@@ -49,7 +49,6 @@ files:
 reference:
   source_types:
     field: LogFilePath
-    system_name: Linux hosts
     rows: ["Web server ~ ^/var/log/httpd/", "Mail audit ~ ^/var/log/mail/audit/", "Mail ~ ^/var/log/mail/",
            "Secure = /var/log/secure", "Application ~ ^/opt/app/logs/", "API gateway ~ ^/opt/gateway/logs/"]
     group: Web server

@@ -97,7 +97,6 @@ streams: {resource: eval-1201/law/law.json}
 reference:
   source_types:
     field: Type
-    system_name: Network edge
     group: Network
     source_types: [CommonSecurityLog, Syslog]
   mapping:
