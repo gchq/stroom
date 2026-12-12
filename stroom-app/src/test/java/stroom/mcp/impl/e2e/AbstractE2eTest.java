@@ -158,6 +158,10 @@ abstract class AbstractE2eTest extends AbstractAiIntegrationTest {
     static final String VERSION = "4.1.0";
     /// The event-logging namespace.
     static final String EVENT_NS = "event-logging:3";
+    /// A single feed's EventSource/Generator as the user gives it in the chat (`event_source_choices`), for a save
+    /// whose draft has none of its own (no `source_name`): the save asks it, and refuses it left blank (decided by
+    /// the user 2026-12-12), as this client leaves a typed row with nothing proposed.
+    static final Map<String, Object> CHAT_GENERATOR = Map.of("Generator", "E2E test product");
     /// The CSV case's sample.
     static final String CSV_SAMPLE = """
             time,user,host,ip,result

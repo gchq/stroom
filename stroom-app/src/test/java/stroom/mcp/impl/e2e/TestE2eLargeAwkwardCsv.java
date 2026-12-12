@@ -163,7 +163,8 @@ class TestE2eLargeAwkwardCsv extends AbstractE2eTest {
                         Map.of("path", "EventDetail/Authenticate/Data", "data_name", "group", "field", "group")))));
         surveyAndCatalogue(build);
         final Map<String, Object> built = agreed("build_translation_xslt", args("mapping", mapping,
-                "stream_ids", streams, "build", build, "name", feed + "-Events", "schema_version", VERSION));
+                "stream_ids", streams, "build", build, "name", feed + "-Events", "schema_version", VERSION,
+                "event_source_choices", CHAT_GENERATOR));
         assertThat(built.get("ok")).as("built: %s", built.get("problems")).isEqualTo(true);
         return (String) map(built, "saved").get("uuid");
     }

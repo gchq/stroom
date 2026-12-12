@@ -210,6 +210,9 @@ class TestAskStroomAiWideSampleForms extends AbstractAiIntegrationTest {
         arguments.put("schema_version", draft.get("schema_version"));
         arguments.put("stream_ids", List.of(streamId));
         arguments.put("splitter", draft.get("splitter"));
+        // The feed's Generator, as the user gives it in the chat: the draft has none of its own (no source_name),
+        // and a save refuses a required EventSource value left blank (decided by the user 2026-12-12).
+        arguments.put("event_source_choices", Map.of("Generator", "Wide gateway"));
         return arguments;
     }
 

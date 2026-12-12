@@ -272,7 +272,8 @@ class TestE2eStartFromExistingPipeline extends AbstractE2eTest {
         assertThat(draft).as("drafted: %s", draft).doesNotContainKey("error");
         final Map<String, Object> saved = agreed("build_translation_xslt", args("uuid", copyXslt, "build", build,
                 "mapping", timeChosen(draftedMapping(draft)), "schema_version", draft.get("schema_version"),
-                "stream_ids", List.of(original.raw()), "change", "Drafted anew: the copy couldn't be read back"));
+                "stream_ids", List.of(original.raw()), "change", "Drafted anew: the copy couldn't be read back",
+                "event_source_choices", CHAT_GENERATOR));
         dump("build_translation_xslt into the copy", saved);
         assertThat(saved.get("ok")).as("saved: %s", saved.get("problems")).isEqualTo(true);
         assertThat(KeptMapping.readMapping(readXslt(copyXslt).getDescription())).isPresent();

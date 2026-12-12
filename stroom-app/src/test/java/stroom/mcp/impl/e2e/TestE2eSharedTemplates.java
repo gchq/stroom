@@ -79,7 +79,8 @@ class TestE2eSharedTemplates extends AbstractE2eTest {
 
         surveyAndCatalogue(build);
         final Map<String, Object> built = agreed("build_translation_xslt", args("mapping", mapping, "stream_ids",
-                List.of(raw), "build", build, "name", feed + "-Events", "schema_version", VERSION));
+                List.of(raw), "build", build, "name", feed + "-Events", "schema_version", VERSION,
+                "event_source_choices", CHAT_GENERATOR));
         assertThat(built.get("ok")).as("generated: %s", built.get("problems")).isEqualTo(true);
         final String xslt = (String) map(built, "saved").get("uuid");
         assertThat(readXslt(xslt).getData()).contains("<xsl:import href=\"" + SHARED + "\"",

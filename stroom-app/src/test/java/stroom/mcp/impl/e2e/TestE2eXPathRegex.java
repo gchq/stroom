@@ -56,7 +56,8 @@ class TestE2eXPathRegex extends AbstractE2eTest {
 
         surveyAndCatalogue(build);
         final Map<String, Object> built = agreed("build_translation_xslt", args("mapping", mapping, "stream_ids",
-                List.of(raw), "build", build, "name", feed + "-Events", "schema_version", VERSION));
+                List.of(raw), "build", build, "name", feed + "-Events", "schema_version", VERSION,
+                "event_source_choices", CHAT_GENERATOR));
 
         assertThat(built.get("ok")).as("accepted: %s", built.get("problems")).isEqualTo(true);
         final String xslt = (String) map(built, "saved").get("uuid");
@@ -89,7 +90,8 @@ class TestE2eXPathRegex extends AbstractE2eTest {
 
         surveyAndCatalogue(build);
         final Map<String, Object> built = json("build_translation_xslt", args("mapping", mapping, "stream_ids",
-                List.of(raw), "build", build, "name", feed + "-Events", "schema_version", VERSION));
+                List.of(raw), "build", build, "name", feed + "-Events", "schema_version", VERSION,
+                "event_source_choices", CHAT_GENERATOR));
 
         assertThat(built.get("ok")).isEqualTo(false);
         assertThat(String.valueOf(built.get("problems"))).contains("extract[0]", "lookaround");

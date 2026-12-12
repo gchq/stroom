@@ -130,7 +130,8 @@ class TestE2eWideColumns extends AbstractE2eTest {
         mapping.put("ignored_fields", columns.subList(4, COLUMNS));
         surveyAndCatalogue(build);
         final Map<String, Object> built = agreed("build_translation_xslt", args("mapping", mapping,
-                "stream_ids", streams, "build", build, "name", feed + "-Events", "schema_version", VERSION));
+                "stream_ids", streams, "build", build, "name", feed + "-Events", "schema_version", VERSION,
+                "event_source_choices", CHAT_GENERATOR));
         assertThat(built.get("ok")).as("built: %s", built.get("problems")).isEqualTo(true);
         final String code = (String) built.get("xslt");
         if (code != null) {
