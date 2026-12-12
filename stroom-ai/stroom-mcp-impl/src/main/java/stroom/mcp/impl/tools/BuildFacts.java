@@ -378,6 +378,12 @@ interface BuildFacts {
     /// described in place included.
     boolean translationBuiltByTools(String pipelineUuid);
 
+    /// @param pipelineUuid A pipeline.
+    /// @return Whether its translation keeps a mapping it was generated from
+    /// ([ExistingTranslations#keepsGeneratedMapping]): false for a hand-written XSLT (a mapping read back from it
+    /// when it was described in place included) and for one the tools wrote as code, which keeps no mapping.
+    boolean translationKeepsGeneratedMapping(String pipelineUuid);
+
     /// @param feeds Feeds' names.
     /// @return The pipelines translating their raw data now (their processor filters read it): each `name` and
     /// `uuid`.

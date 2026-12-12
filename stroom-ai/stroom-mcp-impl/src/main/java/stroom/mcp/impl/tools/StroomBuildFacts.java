@@ -1300,6 +1300,11 @@ class StroomBuildFacts implements BuildFacts {
     }
 
     @Override
+    public boolean translationKeepsGeneratedMapping(final String pipelineUuid) {
+        return existingProvider != null && existingProvider.get().keepsGeneratedMapping(pipelineUuid);
+    }
+
+    @Override
     public List<Map<String, Object>> translating(final List<String> feeds) {
         final List<Map<String, Object>> found = new ArrayList<>();
         // Every feed, not the first 3 (seen in the many-feeds audit: a build of five feeds checked only three for a

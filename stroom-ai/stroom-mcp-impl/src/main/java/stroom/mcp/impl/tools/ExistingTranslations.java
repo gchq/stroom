@@ -52,6 +52,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.Predicate;
 
 /// The pipeline already translating what a build is to translate (decided by the user, 2026-11-24): its feed, or its
 /// source type group's source types, whoever wrote it (promoted by the tools, written by hand, a content pack's). The
@@ -247,13 +248,33 @@ class ExistingTranslations {
     /// or is tagged as generated; false for one written by hand (a mapping read back from it when it was described
     /// in place included), where it has no translation XSLT, or where Stroom can't read it.
     boolean builtByTools(final String pipelineUuid) {
+        return translationXslt(pipelineUuid, this::builtByTools);
+    }
+
+    /// Whether a pipeline's translation keeps a mapping it was generated from: the narrower test copy_pipeline's
+    /// guard and the copy's start ask ([BuildPlan#handWrittenTranslation], [BuildPlan#handWrittenToOffer]). An XSLT
+    /// the tools wrote as code (`onboard`, or `save_xslt` with code) is tagged as generated but keeps no mapping:
+    /// a new version of it is read back as an existing pipeline's, as one written by hand is (its TypeIds kept).
+    /// A mapping read back from the XSLT itself when it was described in place leaves it hand-written, as in
+    /// [#builtByTools].
+    ///
+    /// @param pipelineUuid A pipeline.
+    /// @return True when its translation stage's XSLT (its own or inherited) keeps a mapping it was generated from;
+    /// false where it keeps none or only one read back from itself, where it has no translation XSLT, or where
+    /// Stroom can't read it.
+    boolean keepsGeneratedMapping(final String pipelineUuid) {
+        return translationXslt(pipelineUuid, ExistingTranslations::keepsGeneratedMapping);
+    }
+
+    // Asks a test of a pipeline's translation stage XSLT: false where it has none or Stroom can't read it.
+    private boolean translationXslt(final String pipelineUuid, final Predicate<XsltDoc> test) {
         try {
             final Optional<StagedXslt> translation = translationStage(pipelineUuid);
             if (translation.isEmpty()) {
                 return false;
             }
             return documentAccess.read(new DocRef(XsltDoc.TYPE, translation.get().xslt().getUuid()), XsltDoc.class)
-                    .map(this::builtByTools)
+                    .map(test::test)
                     .orElse(false);
         } catch (final RuntimeException e) {
             LOGGER.debug(() -> LogUtil.message("Whether the tools built {}'s translation wasn't read: {}",
@@ -272,10 +293,15 @@ class ExistingTranslations {
     // A mapping read back from this very XSLT, written by hand, when it was described in place leaves it
     // hand-written (decided by the user 2026-12-08); one it was generated from makes it the tools'.
     private boolean builtByTools(final XsltDoc doc) {
-        return KeptMapping.readMapping(doc.getDescription())
-                       .filter(kept -> !readBackFrom(kept, doc.getUuid()))
-                       .isPresent()
+        return keepsGeneratedMapping(doc)
                || guard.tags(new DocRef(XsltDoc.TYPE, doc.getUuid())).contains(WriteGuard.GENERATED);
+    }
+
+    // Whether an XSLT keeps a mapping it was generated from: not one read back from itself.
+    private static boolean keepsGeneratedMapping(final XsltDoc doc) {
+        return KeptMapping.readMapping(doc.getDescription())
+                .filter(kept -> !readBackFrom(kept, doc.getUuid()))
+                .isPresent();
     }
 
     // Whether a kept mapping was read back from the XSLT itself, when it was described in place (its inducted mark

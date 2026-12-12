@@ -96,6 +96,8 @@ final class FakeBuildFacts implements BuildFacts {
     String keptXslt;
     // Whether the tools built a pipeline's translation, as the start question tells it; null follows keptXslt.
     Boolean translationBuiltByTools;
+    // Whether a pipeline's translation keeps a mapping it was generated from; null follows translationBuiltByTools.
+    Boolean translationKeepsGeneratedMapping;
     List<Map<String, Object>> filters = List.of();
     Map<String, Map<String, Object>> destinations = new LinkedHashMap<>();
     String agreementProblem;
@@ -417,6 +419,13 @@ final class FakeBuildFacts implements BuildFacts {
         return translationBuiltByTools == null
                 ? keptXslt != null
                 : translationBuiltByTools;
+    }
+
+    @Override
+    public boolean translationKeepsGeneratedMapping(final String pipelineUuid) {
+        return translationKeepsGeneratedMapping == null
+                ? translationBuiltByTools(pipelineUuid)
+                : translationKeepsGeneratedMapping;
     }
 
     @Override

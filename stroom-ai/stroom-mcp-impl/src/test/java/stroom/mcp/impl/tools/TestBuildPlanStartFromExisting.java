@@ -407,6 +407,25 @@ class TestBuildPlanStartFromExisting {
         assertThat(plan.handWrittenTranslation("prod-ev")).isFalse();
     }
 
+    @Test
+    void aTranslationTheToolsWroteAsCodeKeepingNoMappingIsReadBackAsHandWritten() {
+        // Its XSLT written by onboard, or save_xslt with code: tagged as generated (the start question tells it as
+        // the tools'), keeping no mapping it was generated from. A new version of it is read back as an existing
+        // pipeline's, its TypeIds kept (the e2e suite showed 'Logon' refused as not Verb-Object, 2026-12-12).
+        facts.existing = EXISTING;
+        facts.stages = Map.of("prod-ev", "translation");
+        facts.translationBuiltByTools = true;
+        facts.translationKeepsGeneratedMapping = false;
+
+        assertThat(plan.handWrittenTranslation("prod-ev")).isTrue();
+        assertThat(plan.handWrittenToOffer("b")).contains(EXISTING);
+
+        // One keeping a mapping it was generated from: the tools'.
+        facts.translationKeepsGeneratedMapping = true;
+        assertThat(plan.handWrittenTranslation("prod-ev")).isFalse();
+        assertThat(plan.handWrittenToOffer("b")).isEmpty();
+    }
+
     // The build holds a copy of a pipeline of that stage, and of its XSLT.
     private void copied(final String stage) {
         facts.docs = List.of(FakeBuildFacts.doc("Documentation", "s", "ACME - Survey"),

@@ -41,6 +41,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -211,6 +212,37 @@ class TestExistingTranslations {
         assertThat(existing.builtByTools("bare")).isFalse();
         Mockito.when(pipelineShapes.merged("gone")).thenThrow(new IllegalStateException("gone"));
         assertThat(existing.builtByTools("gone")).isFalse();
+    }
+
+    @Test
+    void anXsltTheToolsWroteAsCodeIsTheToolsButKeepsNoGeneratedMapping() {
+        // Written by onboard, or save_xslt with code: tagged as generated, keeping no mapping. The start question
+        // tells it as the tools'; copy_pipeline's guard reads a new version of it back as an existing pipeline's.
+        Mockito.when(pipelineShapes.merged("prod-ev")).thenReturn(MergedPipeline.of(List.of(
+                new PipelineLayer(new DocRef(PipelineDoc.TYPE, "prod-ev", "ACME-V1.0-Events"),
+                        chain(List.of("translationFilter")).addProperty(xsltOn("translationFilter", "tr"))
+                                .build()))));
+        xslt("tr", "ACME-V1.0-EVENTS", TRANSLATION, null);
+        Mockito.when(guard.tags(new DocRef(XsltDoc.TYPE, "tr"))).thenReturn(Set.of(WriteGuard.GENERATED));
+
+        assertThat(existing.builtByTools("prod-ev")).isTrue();
+        assertThat(existing.keepsGeneratedMapping("prod-ev")).isFalse();
+
+        // A mapping read back from itself (described in place) is still none it was generated from.
+        xslt("tr", "ACME-V1.0-EVENTS", TRANSLATION, KeptMapping.withMapping(null, KeptMapping.TRANSLATION,
+                Map.of("mapping", Map.of(), InPlaceInduction.INDUCTED, Map.of(InPlaceInduction.XSLT, "tr"))));
+        assertThat(existing.keepsGeneratedMapping("prod-ev")).isFalse();
+
+        // One it was generated from, tagged or not.
+        xslt("tr", "ACME-V1.0-EVENTS", TRANSLATION, KeptMapping.withMapping(null, KeptMapping.TRANSLATION,
+                Map.of("mapping", Map.of())));
+        assertThat(existing.keepsGeneratedMapping("prod-ev")).isTrue();
+        Mockito.when(guard.tags(new DocRef(XsltDoc.TYPE, "tr"))).thenReturn(Set.of());
+        assertThat(existing.keepsGeneratedMapping("prod-ev")).isTrue();
+
+        // No translation XSLT, or a pipeline Stroom can't read: none.
+        Mockito.when(pipelineShapes.merged("gone")).thenThrow(new IllegalStateException("gone"));
+        assertThat(existing.keepsGeneratedMapping("gone")).isFalse();
     }
 
     @Test

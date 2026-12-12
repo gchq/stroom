@@ -404,6 +404,23 @@ class TestCopyPipelineTool {
     }
 
     @Test
+    void aCopyOfATranslationTheToolsWroteAsCodeWithNoStartRecordedStartsTheBuildFromIt() {
+        // Its XSLT tagged as generated but keeping no mapping (onboard, or save_xslt with code): read back as an
+        // existing pipeline's, as a hand-written one is, so its TypeIds are kept (2026-12-12).
+        source();
+        pipelines.feeds.facts.stages.put("p1", "translation");
+        pipelines.feeds.facts.translationBuiltByTools = true;
+        pipelines.feeds.facts.translationKeepsGeneratedMapping = false;
+
+        final ToolResult made = call("{\"build\": \"" + BUILD + "\", \"source_uuid\": \"p1\", \"new_name\": "
+                                     + "\"ACME-V2 - Indexing\"}", BuildToolCalls.answering(Map.of("value", true)));
+
+        assertThat(made.isError()).as(made.text()).isFalse();
+        assertThat(pipelines.world.records().startFrom(BUILD)).hasValueSatisfying(startFrom ->
+                assertThat(startFrom).containsEntry("choice", ExistingTranslations.EXISTING));
+    }
+
+    @Test
     void aCopyOfATranslationTheToolsBuiltRecordsNoStart() {
         source();
         pipelines.feeds.facts.stages.put("p1", "translation");
