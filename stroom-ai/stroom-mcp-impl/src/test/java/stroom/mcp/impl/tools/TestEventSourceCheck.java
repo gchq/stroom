@@ -304,6 +304,16 @@ class TestEventSourceCheck {
                 .noneSatisfy(entry -> assertThat(String.valueOf(entry.get("path"))).startsWith("EventSource/Device"));
     }
 
+    @Test
+    void choicesGivenWithoutABuildAreSaidNotTaken() {
+        final Map<String, Object> checked = world.call(save, Map.of("mapping", TranslationWorld.mapping(), "sample",
+                LOGINS, EventSourceForm.CHOICES_ARG, Map.of("System/Environment", "Prod")));
+
+        assertThat(JsonValues.strings(checked.get("warnings"))).as(String.valueOf(checked)).contains(
+                EventSourceForm.CHOICES_ARG + " wasn't taken: the user's answers are kept with a build, and this "
+                + "call names none (give build, or the uuid of an XSLT in one, with them).");
+    }
+
     // The site's Device template, in the build's folder; its href.
     private String siteDevice() {
         world.world.guard().buildFolder(VPN);

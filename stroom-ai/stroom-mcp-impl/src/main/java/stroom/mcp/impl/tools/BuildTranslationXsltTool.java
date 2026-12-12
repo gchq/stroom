@@ -1036,11 +1036,17 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
 
     // The required EventSource values the mapping leaves without one, or writes a placeholder at, asked in the draft's
     // EventSource form and written in, the group planned again with them (decided by the user 2026-12-12). A save
-    // only: without a build there is nothing to keep the answers with (checkPlaceholders says them).
+    // only: without a build there is nothing to keep the answers with (checkPlaceholders says them), and the user's
+    // answers given then are said not taken, never dropped silently.
     private boolean settleEventSource(final ToolCall call,
                                       final ToolCallContext context,
                                       final Build b,
                                       final TranslationMapping asGiven) {
+        if (buildOf(b.request) == null && ToolArgs.raw(call, EventSourceForm.CHOICES_ARG) != null) {
+            b.eventSourceSaid.add(EventSourceForm.CHOICES_ARG + " wasn't taken: the user's answers are kept with "
+                                  + "a build, and this call names none (give build, or the uuid of an XSLT in "
+                                  + "one, with them).");
+        }
         if (!saves(b.request)) {
             return false;
         }
