@@ -9087,7 +9087,10 @@ rows' pipeline), `output_feed`, `registry` (`uuid`, `name`, `translated`) and `g
   Generator, a Device/HostName where nothing fills the Device, an element with several candidates; elements a
   site's shared template writes included, as at the draft), each header not matched to an element offered on every
   row after the row's own options (a row with none starts with `No header (type the value below)`, so a header is
-  never taken unchosen); no proposal of the agent's is asked for. Answers are kept and written as the draft's, the
+  never taken unchosen; the save's own proposal, the feed's System Name for a group's Generator or System/Name,
+  goes first in its place); no proposal of the agent's is asked for. A value the schema requires left blank refuses
+  the save in one line ("the user gave no value for ... in the EventSource form, and the schema requires one"), never
+  asked twice in the call. Answers are kept and written as the draft's, the
   save goes on, and the step is finished (answered, declined or blank); a declined form is said as a warning ("The
   user declined to give ... in the EventSource form: left as drafted.") and not asked again until the user writes
   in the chat. Without a form the rows go in a warning naming `event_source_choices` (the save refused where the

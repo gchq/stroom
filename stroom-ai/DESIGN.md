@@ -6150,7 +6150,8 @@ message in the chat is not a decline: the agent answers, then passes the user's 
 **The draft's step finished at the save** (decided by the user 2026-12-12). Where no draft of the build finished its
 EventSource step (`event_source_step`: the headers listed for matching and never matched, or rows left for the chat),
 the save asks the draft's form first, its rows from the draft's own plan, each unmatched header offered on every row
-(no proposal step), then the check above. **Answers that can't take effect are said** (2026-12-12): an answer for an
+(no proposal step; the save's own proposal, the feed's System Name for a group's Generator, first in a row with no
+option of its own, found by TestE2eAggregatedFeedWalks), then the check above. **Answers that can't take effect are said** (2026-12-12): an answer for an
 element written otherwise or by nothing, an answer or fallback for an element a site's shared template writes (the
 generator can't write an entry below a shared call), a fallback for entries keeping their own default: a warning
 each, nothing more written.

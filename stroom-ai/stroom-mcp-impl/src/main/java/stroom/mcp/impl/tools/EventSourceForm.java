@@ -355,6 +355,21 @@ final class EventSourceForm {
         return row(element, List.of(), List.of(), List.of(), 0, null, proposed);
     }
 
+    /// @param row      A row of the form.
+    /// @param proposed A value to propose (not the user's), or null.
+    /// @return The row with the value proposed first, where it has no option of its own (only the headers offered on
+    /// it, if any); else the row as it is.
+    static Row withProposal(final Row row, final String proposed) {
+        if (NullSafe.isBlankString(proposed) || isPlaceholder(proposed) || row.options().stream()
+                .anyMatch(option -> option.answer() != null && option.answer().header() == null)) {
+            return row;
+        }
+        final List<Option> options = new ArrayList<>();
+        options.add(new Option("'" + cut(proposed) + "' (proposed)", new Answer(null, null, proposed.strip())));
+        row.options().stream().filter(option -> !NO_HEADER.equals(option.label())).forEach(options::add);
+        return new Row(row.element(), List.copyOf(options), row.typedTitle());
+    }
+
     /// The System/Name row of a build whose scope is a group of several source types: one name for the group, the
     /// feed's System Name proposed, or each source type's own, typed as `type=name, ...`.
     ///

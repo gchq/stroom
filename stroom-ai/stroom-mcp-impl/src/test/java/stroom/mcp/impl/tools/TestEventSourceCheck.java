@@ -101,6 +101,21 @@ class TestEventSourceCheck {
     }
 
     @Test
+    void aRequiredValueLeftBlankInTheSavesFormIsRefusedOnceNotAskedTwiceInTheCall() {
+        // The user takes the Environment row's first option, the typed value, and types nothing.
+        final Map<String, Object> mapping = headersListed();
+        world.forms = true;
+
+        final String refused = String.valueOf(world.call(save, Map.of("mapping", mapping, "build", BUILD, "name",
+                "W", "sample", RECORDS)).get("error"));
+
+        assertThat(refused).isEqualTo("Nothing was saved: the user gave no value for System/Environment in the "
+                                      + "EventSource form, and the schema requires one; their answer in the chat "
+                                      + "goes in " + EventSourceForm.CHOICES_ARG + ".");
+        assertThat(world.asked).filteredOn(EventSourceForm.INTRO::equals).hasSize(1);
+    }
+
+    @Test
     void aFinishedDraftStepIsNotAskedAgainAtTheSave() {
         headersListed("Prod");
         world.forms = true;

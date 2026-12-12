@@ -42,6 +42,29 @@ class TestEventSourceForm {
     private static final EventSourceHeaders.Headers HEADERS = EventSourceHeaders.of(parts());
 
     @Test
+    void headersOfferedAtTheSaveMakeNoRowAndAreNeverTheProposal() {
+        // Decided by the user 2026-12-12: the save's form where the draft's step never finished.
+        final EventSourceHeaders.Headers headers = EventSourceHeaders.of(List.of(Map.of("Environment", "Prod")));
+        final Map<String, Object> mapping = Map.of("common", List.of(
+                Map.of("path", "EventSource/Device/HostName", "field", "host")));
+
+        final EventSourceForm.Plan plan = EventSourceForm.plan(mapping, List.of(EventSourceForm.ENVIRONMENT,
+                        EventSourceForm.HOST_NAME, "System/Organisation"), headers, Map.of(), Map.of(), Map.of(),
+                Set.of(), headers.headers());
+
+        // Only the Environment, the user's to give, is a row; the header offered after the typed value.
+        assertThat(plan.rows()).singleElement().satisfies(row -> {
+            assertThat(row.element()).isEqualTo(EventSourceForm.ENVIRONMENT);
+            assertThat(row.options()).extracting(EventSourceForm.Option::label)
+                    .containsExactly(EventSourceForm.NO_HEADER, "Header 'Environment': Prod (1 part)");
+            // A value the save proposes goes first, in the typed value's place.
+            assertThat(EventSourceForm.withProposal(row, "Production").options())
+                    .extracting(EventSourceForm.Option::label)
+                    .containsExactly("'Production' (proposed)", "Header 'Environment': Prod (1 part)");
+        });
+    }
+
+    @Test
     void theCandidatesAreLeavesTheSchemaHasAndNoCatchAll() {
         assertThat(CANDIDATES).contains("System/Name", "System/Environment", "Generator", "Device/HostName",
                         "Device/IPAddress", "Device/Location/Site", "Device/Location/TimeZoneName")

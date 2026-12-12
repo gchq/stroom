@@ -1077,8 +1077,8 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         // The draft's EventSource step, where no draft of the build finished it: its form asked here first.
         TranslationMapping given = asGiven;
         final Optional<TranslationMapping> stepped = eventSource.finishDraftStep(call, context, build, schema,
-                asGiven, checked(b), groups.feedEventSource(build).orElse(null), eachNamed, validator,
-                b.eventSourceSaid);
+                asGiven, checked(b), groups.feedEventSource(build).orElse(null), eachNamed, proposals,
+                validator, b.eventSourceSaid);
         if (stepped.isPresent()) {
             given = stepped.get();
             b.mapping = given;

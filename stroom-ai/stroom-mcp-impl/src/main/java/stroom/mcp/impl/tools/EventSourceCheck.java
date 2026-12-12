@@ -81,6 +81,8 @@ final class EventSourceCheck {
     /// @param effective The mapping as it writes the Events.
     /// @param feed      An aggregated feed's EventSource values kept in its registry, or null.
     /// @param eachNamed The scope of a group of several source types whose System/Name can be each one's, or null.
+    /// @param proposals A value to propose for an element, by element (e.g. the feed's System Name), where its row
+    ///                  has no option of its own.
     /// @param validator Checks an answer.
     /// @param said      What the result says of answers not used, or of rows left to ask in the chat; added to.
     /// @return The given mapping with the answers written in, to plan and generate again; empty where nothing
@@ -95,6 +97,7 @@ final class EventSourceCheck {
                                                  final TranslationMapping effective,
                                                  final SourceTypeGroups.FeedEventSource feed,
                                                  final SourceTypeScope eachNamed,
+                                                 final Map<String, String> proposals,
                                                  final EventSourceAnswers.Validator validator,
                                                  final List<String> said) {
         final Optional<EventSourceHeaders.Headers> unfinished = answers.unfinishedStep(build);
@@ -148,7 +151,7 @@ final class EventSourceCheck {
                     ? EventSourceForm.groupNameRow(feed == null
                     ? null
                     : feed.systemName(), eachNamed.names().stream().sorted(ToolText::compare).toList())
-                    : row);
+                    : EventSourceForm.withProposal(row, proposals.get(row.element())));
         }
         // Declined before, and the user has said nothing since: not asked again.
         final Set<String> declined = answers.stillDeclined(build, context);
@@ -212,8 +215,10 @@ final class EventSourceCheck {
                 .filter(row -> unfilled.contains(row.element()))
                 .toList();
         if (!stillRequired.isEmpty()) {
-            throw new ToolRefusal("Nothing was saved: the schema requires a value the user hasn't given. "
-                                  + EventSourceForm.chatNote(stillRequired));
+            throw new ToolRefusal("Nothing was saved: the user gave no value for " + String.join(", ",
+                    stillRequired.stream().map(EventSourceForm.Row::element).toList()) + " in the EventSource form, "
+                                  + "and the schema requires one; their answer in the chat goes in "
+                                  + EventSourceForm.CHOICES_ARG + ".");
         }
         if (!blank.isEmpty()) {
             said.add("The user gave no value for " + String.join(", ", blank.stream()
