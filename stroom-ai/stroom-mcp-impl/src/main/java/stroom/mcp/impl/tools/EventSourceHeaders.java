@@ -74,7 +74,10 @@ final class EventSourceHeaders {
                     StandardHeaderArguments.SCHEMA_VERSION,
                     StandardHeaderArguments.ENCODING,
                     StandardHeaderArguments.CONTEXT_ENCODING,
-                    StandardHeaderArguments.X_FORWARDED_FOR),
+                    StandardHeaderArguments.X_FORWARDED_FOR,
+                    // Set by Stroom on upload, spelt as a literal there with no constant (seen in a Haiku eval,
+                    // 2026-12-12: offered as the Environment's and the Generator's value).
+                    FeedUploads.UPLOADED_BY),
                     StandardHeaderArguments.HEADER_CLONE_EXCLUDE_SET.stream())
             .map(name -> name.toLowerCase(Locale.ROOT))
             .collect(Collectors.toUnmodifiableSet());
@@ -142,14 +145,15 @@ final class EventSourceHeaders {
         ///
         /// @param json  The headers, as [#toJson] gives them.
         /// @param parts How many parts were read.
-        /// @return The headers; one that can't be read is left out.
+        /// @return The headers; one that can't be read, or one Stroom sets itself ([#isOwn], kept before it was
+        /// known as Stroom's), is left out.
         static Headers fromJson(final Object json, final int parts) {
             final List<Header> headers = new ArrayList<>();
             for (final Object each : NullSafe.list(json instanceof final List<?> list
                     ? list
                     : null)) {
                 if (!(each instanceof final Map<?, ?> header) || !(header.get("name") instanceof final String name)
-                    || name.isBlank()) {
+                    || name.isBlank() || isOwn(name)) {
                     continue;
                 }
                 final Map<String, Integer> values = new LinkedHashMap<>();

@@ -68,6 +68,32 @@ class TestEventSourceCheck {
     }
 
     @Test
+    void theUploadersHeaderIsNeverOfferedInTheSavesForm() {
+        // Seen in a Haiku eval (2026-12-12): Stroom's own UploadedBy header was offered for the Environment and the
+        // Generator.
+        final Map<String, String> uploaded = new LinkedHashMap<>();
+        uploaded.put(FeedUploads.UPLOADED_BY, "admin");
+        uploaded.put("Environment", "Production");
+        uploaded.put("Generator", "logstash");
+        Mockito.when(world.sampleStreamTexts.partHeaders(List.of(7L))).thenReturn(List.of(uploaded));
+        final Map<String, Object> mapping = headersListed();
+        world.forms = true;
+        world.answers.put("System/Environment: ", "");
+        world.answers.put("System/Environment", "Header 'Environment': Production (1 part)");
+        world.answers.put("Generator: ", "");
+        world.answers.put("Generator", "Header 'Generator': logstash (1 part)");
+
+        final Map<String, Object> saved = world.call(save, Map.of("mapping", mapping, "build", BUILD, "name", "W",
+                "sample", RECORDS));
+
+        assertThat(saved).as(String.valueOf(saved)).containsKey("saved");
+        assertThat(world.asked).filteredOn(EventSourceForm.INTRO::equals).hasSize(1);
+        final String shown = String.valueOf(world.formsShown.get(world.asked.indexOf(EventSourceForm.INTRO)));
+        assertThat(shown).contains("Header 'Environment': Production (1 part)", "Header 'Generator': logstash (1 part)")
+                .doesNotContain("UploadedBy");
+    }
+
+    @Test
     void aDraftStepNeverFinishedIsAskedInTheSavesFormWithTheHeadersOffered() {
         // Seen in Haiku evals 01 and 56: the draft listed the headers for the agent to match, the agent never drafted
         // again, so no form was shown and it asked the Environment itself.

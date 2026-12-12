@@ -71,6 +71,10 @@ public class FeedUploads {
     /// The environment variable the commands read the user's credential from.
     public static final String KEY_VARIABLE = "STROOM_API_KEY";
 
+    /// The header Stroom sets on data uploaded through its UI (and here, as Stroom does), naming who uploaded it.
+    /// Stroom spells it as a literal, with no [StandardHeaderArguments] constant.
+    public static final String UPLOADED_BY = "UploadedBy";
+
     private final Provider<ResourceStore> resourceStoreProvider;
     private final Provider<DataService> dataServiceProvider;
     private final Provider<AttributeMapFilterFactory> filterFactoryProvider;
@@ -202,7 +206,7 @@ public class FeedUploads {
         attributes.put(StandardHeaderArguments.FEED, feed);
         attributes.put(StandardHeaderArguments.TYPE, streamType);
         attributes.put(StandardHeaderArguments.REMOTE_FILE, fileName);
-        attributes.put("UploadedBy", securityContext.getUserIdentityForAudit());
+        attributes.put(UPLOADED_BY, securityContext.getUserIdentityForAudit());
         final boolean received;
         try {
             final AttributeMapFilter filter = filterFactoryProvider.get().create();

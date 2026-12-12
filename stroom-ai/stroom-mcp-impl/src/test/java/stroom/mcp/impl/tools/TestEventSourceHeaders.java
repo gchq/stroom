@@ -57,6 +57,30 @@ class TestEventSourceHeaders {
     }
 
     @Test
+    void theUploadersHeaderStroomSetsOnUploadIsSkipped() {
+        // Seen in a Haiku eval (2026-12-12): offered as "Header 'UploadedBy': admin (1 part)" for the Environment
+        // and the Generator. Stroom sets it on upload, spelt as a literal with no StandardHeaderArguments constant.
+        final Map<String, String> part = new LinkedHashMap<>();
+        part.put(FeedUploads.UPLOADED_BY, "admin");
+        part.put("Generator", "logstash");
+
+        assertThat(EventSourceHeaders.of(List.of(part)).headers()).extracting(EventSourceHeaders.Header::name)
+                .containsExactly("Generator");
+        assertThat(EventSourceHeaders.isOwn("uploadedby")).isTrue();
+    }
+
+    @Test
+    void headersKeptWithTheBuildLeaveStroomsOwnOut() {
+        // The save's form reads the headers its draft kept: one kept before it was known as Stroom's is left out.
+        final List<Map<String, Object>> kept = List.of(
+                Map.of("name", "UploadedBy", "values", List.of(Map.of("value", "admin", "parts", 1)), "parts", 1),
+                Map.of("name", "Generator", "values", List.of(Map.of("value", "logstash", "parts", 1)), "parts", 1));
+
+        assertThat(EventSourceHeaders.Headers.fromJson(kept, 1).headers()).extracting(EventSourceHeaders.Header::name)
+                .containsExactly("Generator");
+    }
+
+    @Test
     void partsDisagreeingKeepEachValueWithItsPartCountMostFirst() {
         final List<Map<String, String>> parts = List.of(
                 Map.of("Environment", "Test"),
