@@ -129,9 +129,9 @@ final class EventSourceCheck {
             givenValues.put(EventSourceForm.GENERATOR, feed.generator());
         }
         // The feed's answers, then the build's, then those given in the chat now: each later one wins.
-        final Map<String, EventSourceForm.Answer> kept = new LinkedHashMap<>(EventSourceForm.kept(feed == null
+        final Map<String, EventSourceForm.Answer> kept = new LinkedHashMap<>(feed == null
                 ? Map.of()
-                : feed.answers()));
+                : feed.settled(givenValues, eachNamed != null || namedEach));
         kept.putAll(answers.kept(build));
         final Map<String, EventSourceForm.Answer> chosen = new LinkedHashMap<>(EventSourceForm.choices(
                 JsonValues.mapOrEmpty(ToolArgs.raw(call, EventSourceForm.CHOICES_ARG)), candidates));

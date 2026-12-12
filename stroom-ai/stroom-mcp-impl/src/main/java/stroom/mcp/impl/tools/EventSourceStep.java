@@ -157,9 +157,10 @@ final class EventSourceStep {
         feed.map(SourceTypeGroups.FeedEventSource::generator)
                 .ifPresent(generator -> givenValues.put(EventSourceForm.GENERATOR, generator));
         // The feed's answers, then the build's, then those given now: each later one wins.
-        final Map<String, EventSourceForm.Answer> kept = new LinkedHashMap<>(EventSourceForm.kept(feed
-                .map(SourceTypeGroups.FeedEventSource::answers)
-                .orElse(Map.of())));
+        final boolean groupNamed = eachNamed != null || skipped.contains(EventSourceForm.SYSTEM_NAME);
+        final Map<String, EventSourceForm.Answer> kept = new LinkedHashMap<>(feed
+                .map(found -> found.settled(given, groupNamed))
+                .orElse(Map.of()));
         kept.putAll(answers.kept(build));
         // A System/Name or Environment given now as a value is the user's latest word for it.
         given.forEach((element, value) -> {

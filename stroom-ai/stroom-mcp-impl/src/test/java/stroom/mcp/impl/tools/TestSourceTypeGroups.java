@@ -26,6 +26,7 @@ import stroom.ai.impl.tools.draft.GroupCatalogues;
 import stroom.ai.impl.tools.draft.LocalCheck;
 import stroom.ai.impl.tools.draft.SourceNotes;
 import stroom.ai.impl.tools.generation.DumpMode;
+import stroom.ai.impl.tools.generation.FieldMapping;
 import stroom.ai.impl.tools.generation.HelpersXslt;
 import stroom.ai.impl.tools.generation.ModuleChecks;
 import stroom.ai.impl.tools.generation.SeenSourceTypes;
@@ -319,12 +320,134 @@ class TestSourceTypeGroups {
     }
 
     @Test
-    void aRegistrysOwnEnvironmentIsKept() {
+    void theFeedsSettledValuesAreItsKeptAnswersElseItsRegistrysOwnTheBuildsWinning() {
+        final SourceTypeGroups.FeedEventSource kept = new SourceTypeGroups.FeedEventSource("PEGA",
+                Map.of("System/Environment", "meta:Environment|Production"), null, "PEGA", "Prod");
+        // A kept answer wins over the registry's own value; the System Name, kept nowhere else, is settled.
+        assertThat(kept.settled(Map.of(), false)).containsOnlyKeys("System/Environment", "System/Name")
+                .containsEntry("System/Environment", new EventSourceForm.Answer(null, "Environment", "Production"))
+                .containsEntry("System/Name", new EventSourceForm.Answer(null, null, "PEGA"));
+        // The build's own value, as the user gave it, wins: the feed's is left out.
+        assertThat(kept.settled(Map.of("System/Environment", "Test", "Generator", "PEGA audit trail"), false))
+                .containsOnlyKeys("System/Name");
+        // A group whose System/Name is its own row takes none from the feed.
+        assertThat(kept.settled(Map.of(), true)).containsOnlyKeys("System/Environment");
+        // No placeholder, nor each source type's names, is settled.
+        final SourceTypeGroups.FeedEventSource placeholders = new SourceTypeGroups.FeedEventSource("PEGA", Map.of(),
+                null, "{\"PegaDB\": \"PEGA DB\"}", "TODO e.g. Prod");
+        assertThat(placeholders.settled(Map.of(), false)).isEmpty();
+        assertThat(new SourceTypeGroups.FeedEventSource("PEGA", Map.of(), null, "", "").settled(Map.of(), false))
+                .isEmpty();
+    }
+
+    @Test
+    void theEnvironmentTheUserGaveTheBuildsFormIsWrittenNotAnOlderRegistrys() {
+        // Decided by the user 2026-12-13: the registry's Prod, from an earlier record_source_types call, replaced the
+        // user's answer in the draft's form at the save. The form's answer is the one written, and the feed's.
+        draftAnswered("System/Environment", "Staging");
         world.world.records().rememberSystem(BUILD, null, "Staging");
 
-        world.call(tool, args(security(), "PEGA security", List.of("PegaSecurityEvent")));
+        final Map<String, Object> saved = world.call(tool, args(withValue(security(),
+                "EventSource/System/Environment", "Staging"), "PEGA security", List.of("PegaSecurityEvent")));
 
-        assertThat(SourceTypeRegistry.read(written.getLast())).containsEntry("environment", "Prod");
+        assertThat(saved.get("problems")).as("%s", saved).isEqualTo(List.of());
+        final XsltDoc common = world.xslt(xsltsInBuild().get("PEGA - Common"));
+        assertThat(valueAt(keptMapping(common), "EventSource/System/Environment")).isEqualTo("Staging");
+        assertThat(common.getData()).doesNotContain("Prod");
+        assertThat(SourceTypeRegistry.read(written.getLast())).containsEntry("environment", "Staging");
+    }
+
+    @Test
+    void theSystemNameTheUserGaveTheBuildsFormIsWrittenNotTheRegistrys() {
+        // The registry's feed System Name and its row's own (from earlier record_source_types arguments) never
+        // replace the user's answer in the build's form.
+        draftAnswered("System/Name", "Pega platform");
+        world.world.records().rememberSystem(BUILD, "Pega platform", null);
+
+        final Map<String, Object> saved = world.call(tool, args(withValue(security(), "EventSource/System/Name",
+                "Pega platform"), "PEGA security", List.of("PegaSecurityEvent")));
+
+        assertThat(saved.get("problems")).as("%s", saved).isEqualTo(List.of());
+        final XsltDoc common = world.xslt(xsltsInBuild().get("PEGA - Common"));
+        assertThat(valueAt(keptMapping(common), "EventSource/System/Name")).isEqualTo("Pega platform");
+        assertThat(world.xslt(xsltsInBuild().get("PEGA PEGA security V1.0")).getData()).doesNotContain(
+                "PEGA Security");
+        assertThat(SourceTypeRegistry.read(written.getLast())).containsEntry("system_name", "Pega platform");
+    }
+
+    @Test
+    void anOlderRegistrysEnvironmentAndSystemNameAreSettledForTheDraftNotAskedAgain() {
+        // A registry written when record_source_types took them as arguments: the feed's values, as an earlier
+        // group's form answers are.
+        world.forms = true;
+
+        final Map<String, Object> draft = world.call(world.draftTool(), Map.of("build", BUILD, "samples",
+                List.of(NO_HOST_RECORDS), "schema_version", TranslationWorld.VERSION));
+
+        final List<Map<String, Object>> common = JsonValues.maps(JsonValues.mapOrEmpty(draft.get("mapping"))
+                .get("common"));
+        assertThat(common).as("%s", draft).contains(Map.of("path", "EventSource/System/Environment", "value",
+                "Prod"), Map.of("path", "EventSource/System/Name", "value", "PEGA"));
+        final int form = world.asked.indexOf(EventSourceForm.INTRO);
+        if (form >= 0) {
+            assertThat(String.valueOf(world.formsShown.get(form))).doesNotContain("title=System/Environment",
+                    "title=System/Name");
+        }
+    }
+
+    @Test
+    void theEnvironmentIsAskedOnceInTheFirstGroupsDraftAndALaterGroupOfTheFeedTakesIt() {
+        // Decided by the user 2026-12-13: asked once, in the draft's EventSource form; the save writes the answer,
+        // and a later group's draft counts it as the feed's, settled.
+        written.add(withState(registry().doc().text(), state -> {
+            state.remove("environment");
+            state.remove("system_name");
+        }));
+        world.forms = true;
+        world.answers.put("System/Environment: ", "Staging");
+        world.answers.put("System/Name: ", "PEGA");
+        world.answers.put("Generator: ", "PEGA audit trail");
+        world.answers.put("Source type group 'PEGA security'", "Into the same feed (PEGA)");
+
+        final Map<String, Object> first = world.call(world.draftTool(), Map.of("build", BUILD, "samples",
+                List.of(NO_HOST_RECORDS), "schema_version", TranslationWorld.VERSION));
+
+        assertThat(world.asked).filteredOn(EventSourceForm.INTRO::equals).hasSize(1);
+        assertThat(String.valueOf(world.formsShown.get(world.asked.indexOf(EventSourceForm.INTRO))))
+                .contains("title=System/Environment");
+        assertThat(JsonValues.maps(JsonValues.mapOrEmpty(first.get("mapping")).get("common"))).as("%s", first)
+                .contains(Map.of("path", "EventSource/System/Environment", "value", "Staging"));
+        final Map<String, Object> saved = world.call(tool, args(withGenerator(withValue(security(),
+                "EventSource/System/Environment", "Staging"), "PEGA audit trail"), "PEGA security",
+                List.of("PegaSecurityEvent")));
+        assertThat(saved.get("problems")).as("%s", saved).isEqualTo(List.of());
+        assertThat(world.asked).filteredOn(EventSourceForm.INTRO::equals).hasSize(1);
+        assertThat(valueAt(keptMapping(world.xslt(xsltsInBuild().get("PEGA - Common"))),
+                "EventSource/System/Environment")).isEqualTo("Staging");
+        assertThat(SourceTypeRegistry.read(written.getLast())).containsEntry("environment", "Staging");
+
+        // A later group's build: none of this build's answers, only the feed's.
+        world.world.records().rememberDraftChoice(BUILD, EventSourceForm.KEPT_KEY, Map.of());
+        world.world.records().rememberSystem(BUILD, null, null);
+        world.asked.clear();
+        world.formsShown.clear();
+        world.answers.remove("System/Environment: ");
+        world.answers.put("Source type group 'PEGA integration'", "Into the same feed (PEGA)");
+        final Map<String, Object> later = world.call(world.draftTool(), Map.of("build", BUILD, "samples",
+                List.of(NO_HOST_RECORDS), "schema_version", TranslationWorld.VERSION));
+
+        assertThat(JsonValues.maps(JsonValues.mapOrEmpty(later.get("mapping")).get("common"))).as("%s", later)
+                .contains(Map.of("path", "EventSource/System/Environment", "value", "Staging"));
+        assertThat(world.formsShown).noneSatisfy(form -> assertThat(String.valueOf(form))
+                .contains("title=System/Environment"));
+        final Map<String, Object> laterSaved = world.call(tool, args(withGenerator(withValue(integration(),
+                "EventSource/System/Environment", "Staging"), "PEGA audit trail"), "PEGA integration",
+                List.of("PegaIntegration")));
+        assertThat(laterSaved.get("problems")).as("%s", laterSaved).isEqualTo(List.of());
+        assertThat(world.formsShown).noneSatisfy(form -> assertThat(String.valueOf(form))
+                .contains("title=System/Environment"));
+        assertThat(world.xslt(xsltsInBuild().get("PEGA PEGA integration V1.0")).getData()).doesNotContain("Test");
+        assertThat(SourceTypeRegistry.read(written.getLast())).containsEntry("environment", "Staging");
     }
 
     @Test
@@ -2148,6 +2271,28 @@ class TestSourceTypeGroups {
                                         {"path": "EventDetail/Authenticate/Data", "data_name": "correlation",
                                          "field": "soap/Envelope/Header/CorrelationId"}]}]}"""
                 .formatted(WRAPPER.replace("\"PEGA\"", "\"PEGA Integration\"")));
+    }
+
+    // The mapping with the entry at the path the value given.
+    private static Map<String, Object> withValue(final Map<String, Object> mapping,
+                                                 final String path,
+                                                 final String value) {
+        final Map<String, Object> out = new LinkedHashMap<>(mapping);
+        out.put("common", JsonValues.maps(mapping.get("common")).stream()
+                .map(entry -> path.equals(entry.get("path"))
+                        ? Map.<String, Object>of("path", path, "value", value)
+                        : entry)
+                .toList());
+        return out;
+    }
+
+    // The value a mapping's common entry at the path writes, or null.
+    private static String valueAt(final TranslationMapping mapping, final String path) {
+        return mapping.common().stream()
+                .filter(entry -> path.equals(entry.strippedPath()))
+                .map(FieldMapping::value)
+                .findFirst()
+                .orElse(null);
     }
 
     // The mapping with its Generator the value given.

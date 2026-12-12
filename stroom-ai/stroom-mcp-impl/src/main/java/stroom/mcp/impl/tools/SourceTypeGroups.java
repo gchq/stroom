@@ -300,12 +300,12 @@ class SourceTypeGroups {
     }
 
     /// The feed's EventSource answers its registry keeps ([EventSourceForm#KEPT_KEY]), from an earlier group's draft
-    /// form, and the feed's own Generator: a later group's draft takes them, not asked again (decided by the user
-    /// 2026-12-11).
+    /// form, the feed's own Generator, and its Environment and System Name: a later group's draft takes them, not
+    /// asked again (decided by the user 2026-12-11 and 2026-12-13).
     ///
     /// @param build A build, or null.
-    /// @return The feed's answers (each element's answer text) and Generator; empty outside a build of an aggregated
-    /// feed.
+    /// @return The feed's answers (each element's answer text), Generator, System Name and Environment; empty outside
+    /// a build of an aggregated feed.
     Optional<FeedEventSource> feedEventSource(final String build) {
         if (build == null) {
             return Optional.empty();
@@ -313,7 +313,8 @@ class SourceTypeGroups {
         return buildRegistry(build).map(registry -> {
             final Map<String, Object> state = registry.found().state();
             return new FeedEventSource(registry.feed(), JsonValues.mapOrEmpty(state.get(EventSourceForm.KEPT_KEY)),
-                    FeedGenerators.kept(state), HeldText.clean(JsonValues.text(state.get("system_name"))));
+                    FeedGenerators.kept(state), HeldText.clean(JsonValues.text(state.get("system_name"))),
+                    JsonValues.text(state.get("environment")).strip());
         });
     }
 
@@ -565,7 +566,10 @@ class SourceTypeGroups {
                 ? commonName(feed)
                 : href(commonDoc.uuid(), commonDoc.name());
         final List<String> notes = new ArrayList<>();
-        final String systemName = systemName(state, types, given);
+        final Map<String, Object> answered = buildEventSource(build);
+        final Map<String, Object> buildSystem = buildSystem(build);
+        final String systemName = systemName(state, types, given, answered.containsKey(EventSourceForm.SYSTEM_NAME)
+                                                                  || !singleName(buildSystem).isEmpty());
         if (commonDoc == null) {
             refuseCommonAnew(state, group, feed);
         }
@@ -591,7 +595,8 @@ class SourceTypeGroups {
                 .filter(read -> !commonDiscarded)
                 .orElse(keptCommon);
         final Split split = commonDoc == null
-                ? firstSplit(given, state, feed, naming, helpersHref, feedGenerator)
+                ? firstSplit(given, state, feed, naming, helpersHref, feedGenerator, feedSystem(state, answered,
+                buildSystem))
                 : leftToCommon(given, moduleMapping, helpersHref, commonSaid(commonDoc), state, feed,
                         feedGenerator, commonEdit.isPresent() && !commonDiscarded
                                        && !Objects.equals(generatorValue(moduleMapping), generatorValue(keptCommon)),
@@ -1213,15 +1218,56 @@ class SourceTypeGroups {
         return Optional.of(nameOf(uuid)).filter(NullSafe::isNonBlankString);
     }
 
-    // The Environment the user gave the build's translation, or "" where none is recorded (or it can't be read).
-    private String buildEnvironment(final String build) {
+    // The System/Name and Environment the user gave the build's translation (`system_name`, `environment`), in its
+    // draft's form or to the draft; none where none is recorded (or it can't be read).
+    private Map<String, Object> buildSystem(final String build) {
+        if (NullSafe.isBlankString(build)) {
+            return Map.of();
+        }
         try {
-            return records.system(build)
-                    .map(given -> JsonValues.text(given.get("environment")).strip())
-                    .orElse("");
+            return records.system(build).orElse(Map.of());
         } catch (final RuntimeException e) {
-            LOGGER.debug(() -> LogUtil.message("No Environment recorded for build {}: {}", build, e.getMessage()));
-            return "";
+            LOGGER.debug(() -> LogUtil.message("No System recorded for build {}: {}", build, e.getMessage()));
+            return Map.of();
+        }
+    }
+
+    // The build's System/Name where it is one name (not each source type's, nor a placeholder), else "".
+    private static String singleName(final Map<String, Object> buildSystem) {
+        final String name = JsonValues.text(buildSystem.get("system_name")).strip();
+        return name.startsWith("{") || EventSourceForm.isPlaceholder(name)
+                ? ""
+                : name;
+    }
+
+    // The feed's Environment and System Name the first group's save writes into the common module: none for an
+    // element the user answered in the build's form or gave its draft (the mapping holds their answer, never
+    // replaced by the registry's; decided by the user 2026-12-13), else the registry's.
+    private static FeedSystem feedSystem(final Map<String, Object> state,
+                                         final Map<String, Object> answered,
+                                         final Map<String, Object> buildSystem) {
+        final boolean ownEnvironment = answered.containsKey(EventSourceForm.ENVIRONMENT)
+                                       || !JsonValues.text(buildSystem.get("environment")).isBlank();
+        final boolean ownName = answered.containsKey(EventSourceForm.SYSTEM_NAME)
+                                || !JsonValues.text(buildSystem.get("system_name")).isBlank();
+        return new FeedSystem(ownEnvironment
+                ? null
+                : JsonValues.text(state.get("environment")), ownName
+                ? null
+                : HeldText.clean(JsonValues.text(state.get("system_name"))));
+    }
+
+    // The feed's value from the build's, where the user gave the build one: over the registry's where this save made
+    // the feed's common module (its answer is the feed's), else only where the registry has none.
+    private static void feedValue(final Map<String, Object> state,
+                                  final String key,
+                                  final String value,
+                                  final boolean madeCommon) {
+        if (value.isEmpty() || EventSourceForm.isPlaceholder(value)) {
+            return;
+        }
+        if (madeCommon || JsonValues.text(state.get(key)).isBlank()) {
+            state.put(key, value);
         }
     }
 
@@ -1318,14 +1364,14 @@ class SourceTypeGroups {
         }
         state.put("rows", rows);
         state.put("updated", now);
-        if (JsonValues.text(state.get("environment")).isBlank()) {
-            // The feed's Environment, where none is recorded: the one the user gave this build's translation (seen
-            // in chat 211: "Environment: not set" in the registry, the translation writing Prod, the user's answer).
-            final String environment = buildEnvironment(build);
-            if (!environment.isEmpty()) {
-                state.put("environment", environment);
-            }
-        }
+        // The feed's Environment and System Name: those the user gave this build's translation, where none is
+        // recorded (seen in chat 211: "Environment: not set" in the registry, the translation writing Prod, the
+        // user's answer), or where this group made the feed's common module (decided by the user 2026-12-13: the
+        // form's answer is the feed's, over an older registry's).
+        final Map<String, Object> buildSystem = buildSystem(build);
+        final boolean madeCommon = plan.commonDoc() == null;
+        feedValue(state, "environment", JsonValues.text(buildSystem.get("environment")).strip(), madeCommon);
+        feedValue(state, "system_name", singleName(buildSystem), madeCommon);
         final Map<String, Object> answers = buildEventSource(build);
         if (!answers.isEmpty()) {
             // The EventSource values the user settled in the draft's form are the feed's: its later groups' drafts
@@ -2111,10 +2157,13 @@ class SourceTypeGroups {
         return List.copyOf(new LinkedHashSet<>(types));
     }
 
-    // The group's System Name: its source types' own where they all have the same, else the mapping's (a value).
+    // The group's System Name: its source types' own where they all have the same, else the mapping's (a value). The
+    // mapping's alone where the user gave the build its System/Name (their answer is the one written, never a
+    // registry row's; decided by the user 2026-12-13).
     private static String systemName(final Map<String, Object> state,
                                      final List<String> types,
-                                     final TranslationMapping given) {
+                                     final TranslationMapping given,
+                                     final boolean givenByUser) {
         final Set<String> named = new HashSet<>();
         JsonValues.maps(state.get("rows")).stream()
                 .filter(row -> types.contains(JsonValues.text(row.get("name"))))
@@ -2124,7 +2173,7 @@ class SourceTypeGroups {
                 .filter(name -> !name.isBlank())
                 .forEach(named::add);
         // As it goes into the Event: no control characters (user, 2026-11-22).
-        if (named.size() == 1) {
+        if (named.size() == 1 && !givenByUser) {
             return HeldText.clean(named.iterator().next());
         }
         return given.common().stream()
@@ -2143,7 +2192,8 @@ class SourceTypeGroups {
                                     final String feed,
                                     final String naming,
                                     final String helpersHref,
-                                    final String feedGenerator) {
+                                    final String feedGenerator,
+                                    final FeedSystem feedSystem) {
         final Set<String> moving = new LinkedHashSet<>();
         for (final String root : SourceTypeModule.PART_ROOTS) {
             final List<FieldMapping> entries = given.common().stream()
@@ -2222,13 +2272,13 @@ class SourceTypeGroups {
         }
         if (moving.contains("EventSource/System")) {
             // The feed's shared decisions: its Environment, and its System Name by default.
-            replaceValue(commonEntries, ENVIRONMENT, JsonValues.text(state.get("environment")));
-            replaceValue(commonEntries, SYSTEM_NAME, HeldText.clean(JsonValues.text(state.get("system_name"))));
+            replaceValue(commonEntries, ENVIRONMENT, feedSystem.environment());
+            replaceValue(commonEntries, SYSTEM_NAME, feedSystem.systemName());
         } else if (kept.stream().anyMatch(SourceTypeGroups::nameReadPerRecord)) {
             // The group's own System, its names read per record: the feed's Environment all the same.
             final List<Map<String, Object>> own = new ArrayList<>();
             kept.forEach(entry -> own.add(new LinkedHashMap<>(entry.toJson(DumpMode.COMPACT))));
-            replaceValue(own, ENVIRONMENT, JsonValues.text(state.get("environment")));
+            replaceValue(own, ENVIRONMENT, feedSystem.environment());
             kept.clear();
             own.forEach(entry -> kept.add(FieldMapping.fromJson(entry)));
         }
@@ -2937,11 +2987,57 @@ class SourceTypeGroups {
 
     /// An aggregated feed's EventSource answers ([#feedEventSource]).
     ///
-    /// @param feed      The feed.
-    /// @param answers   Each element's answer text, as its registry keeps it.
-    /// @param generator  The feed's own Generator the user gave, or null.
-    /// @param systemName The feed's System Name, blank where it has none.
-    record FeedEventSource(String feed, Map<String, Object> answers, String generator, String systemName) {
+    /// @param feed        The feed.
+    /// @param answers     Each element's answer text, as its registry keeps it.
+    /// @param generator   The feed's own Generator the user gave, or null.
+    /// @param systemName  The feed's System Name, blank where it has none.
+    /// @param environment The feed's Environment, blank where it has none.
+    record FeedEventSource(String feed,
+                           Map<String, Object> answers,
+                           String generator,
+                           String systemName,
+                           String environment) {
+
+        /// The feed's EventSource values a group's draft (or save) takes as settled, not asked again: the answers its
+        /// registry keeps, and its Environment and System Name where it keeps no answer for them (a registry written
+        /// before they were asked in the draft's form holds them alone). The build's own System/Name or Environment,
+        /// given by the user, wins over the feed's; a group whose System/Name is its own (one name or each source
+        /// type's, in the group name row) takes no System/Name from the feed (decided by the user 2026-12-13).
+        ///
+        /// @param given      Each element's value the build has as the user gave it; only System/Name and
+        ///                   Environment are read.
+        /// @param groupNamed True where the group's System/Name is its own to ask or give.
+        /// @return Each element's answer, settled.
+        Map<String, EventSourceForm.Answer> settled(final Map<String, String> given, final boolean groupNamed) {
+            final Map<String, EventSourceForm.Answer> out = new LinkedHashMap<>(EventSourceForm.kept(answers));
+            settle(out, EventSourceForm.ENVIRONMENT, environment);
+            settle(out, EventSourceForm.SYSTEM_NAME, systemName);
+            for (final String element : List.of(EventSourceForm.ENVIRONMENT, EventSourceForm.SYSTEM_NAME)) {
+                if (NullSafe.isNonBlankString(given.get(element))) {
+                    out.remove(element);
+                }
+            }
+            if (groupNamed) {
+                out.remove(EventSourceForm.SYSTEM_NAME);
+            }
+            return out;
+        }
+
+        // The registry's own value for an element where no answer is kept for it: a fixed value (none for a
+        // placeholder, or each source type's names).
+        private static void settle(final Map<String, EventSourceForm.Answer> answers,
+                                   final String element,
+                                   final String value) {
+            if (NullSafe.isBlankString(value) || EventSourceForm.isPlaceholder(value) || value.startsWith("{")) {
+                return;
+            }
+            answers.putIfAbsent(element, new EventSourceForm.Answer(null, null, value));
+        }
+    }
+
+    // The feed's Environment and System Name a first group's save writes into the common module, each null to leave
+    // the mapping's (the user's answer).
+    private record FeedSystem(String environment, String systemName) {
 
     }
 
