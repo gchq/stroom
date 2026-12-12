@@ -8903,7 +8903,10 @@ name's last word not the feed's; `FeedGenerators`) stays its own, and the module
 a form (proposed with the source types' wording taken out) or given as `feed_generator`, kept in the registry
 (`generator`) for later builds; with neither, the save asks it in the EventSource form, as every required
 EventSource value without one (below; 2026-12-12: the module never says `TODO generator`), and a later call's
-`feed_generator` replaces it (the one change a group makes to the module);
+`feed_generator` replaces it (the one change a group makes to the module, with the user's other EventSource values
+for elements the module writes, 2026-12-12: an answer kept with the build in place of a `TODO` placeholder in the
+module, a fallback as the default of the module's entry the group calls; the notes say every group importing the
+module writes them);
 a shared call of a later group's that the common module lacks is added to the common module, saved again (in place,
 or as a new version of a promoted one), never imported by the group. **One source type group a build**
 (decided 2026-11-13): `group` defaults to the one the build's scope names (`record_source_types`; a new translation in
@@ -9067,7 +9070,9 @@ rows' pipeline), `output_feed`, `registry` (`uuid`, `name`, `translated`) and `g
   new"), and not asked again until the user writes in the chat; an answer refused (a group's Generator that is the
   feed's name, also an answer kept from the draft) is asked again once with the reason in the form's message, and
   refused plainly the second time. Where step_sample found a required EventSource element empty, its fallback is
-  asked once (below, step_sample). A save without `build` or `uuid` saves nothing: a required element's placeholder
+  asked once (below, step_sample). In a group whose feed's common module writes the element (2026-12-12), the
+  fallback is the default of the module's entry, and an answer (a header read, say) for an element where the module
+  holds a placeholder replaces it there: the module is saved again, not the group's own entry. A save without `build` or `uuid` saves nothing: a required element's placeholder
   is a problem there ("... still a placeholder: a save (build=, name=) asks the user for it in a form").
 * **Refuses**: a save (`build` or `uuid`) into a build whose plan has the catalogue to do (`BuildPlan.uncatalogued`,
   decided by the user 2026-12-01: a catalogue gate once a translation exists; seen in eval 140, the catalogue

@@ -60,6 +60,7 @@ import jakarta.inject.Inject;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -502,7 +503,8 @@ class SourceTypeGroups {
               final EventSchema schema,
               final String version,
               final String generator) {
-        return plan(build, registry, group, sourceTypes, keptTypes, given, schema, version, generator, Map.of());
+        return plan(build, registry, group, sourceTypes, keptTypes, given, schema, version, generator,
+                ModuleAnswers.NONE, Map.of());
     }
 
     /// Splits a mapping into a source type group's and the feed's common module's, as
@@ -522,6 +524,8 @@ class SourceTypeGroups {
     /// @param schema      The event-logging schema the Events are written in.
     /// @param version     Its version.
     /// @param generator   The feed's own Generator the user gave now, else null.
+    /// @param answers     The user's EventSource values kept with the build that a later group's save writes into
+    ///                    the feed's common module ([ModuleAnswers]).
     /// @param decided     The user's answers about the modules edited by hand, by the module's UUID:
     ///                    [ModuleEdits#KEEP_CHOICE] or [ModuleEdits#DISCARD_CHOICE].
     /// @return The plan.
@@ -535,6 +539,7 @@ class SourceTypeGroups {
               final EventSchema schema,
               final String version,
               final String generator,
+              final ModuleAnswers answers,
               final Map<String, String> decided) {
         final Map<String, Object> state = registry.found().state();
         final String feed = registry.feed();
@@ -589,7 +594,8 @@ class SourceTypeGroups {
                 ? firstSplit(given, state, feed, naming, helpersHref, feedGenerator)
                 : leftToCommon(given, moduleMapping, helpersHref, commonSaid(commonDoc), state, feed,
                         feedGenerator, commonEdit.isPresent() && !commonDiscarded
-                                       && !Objects.equals(generatorValue(moduleMapping), generatorValue(keptCommon)));
+                                       && !Objects.equals(generatorValue(moduleMapping), generatorValue(keptCommon)),
+                        answers, EventSourceForm.required(schema));
         final TranslationMapping common = split.common();
         final TranslationMapping groupMapping = split.group();
         notes.addAll(split.notes());
@@ -612,7 +618,8 @@ class SourceTypeGroups {
         }
         return new Plan(feed, group, mode, types, field, systemName, registry, helpersDoc, commonDoc, common,
                 commonChanged, groupMapping.withModule(module), effective(groupMapping, common, systemName, field),
-                notes, unsaved, problems, new FeedGenerator(split.generatorAsk(), generator), moduleEdits);
+                notes, unsaved, problems, new FeedGenerator(split.generatorAsk(), generator), moduleEdits,
+                split.moduleWrites());
     }
 
     // The feed's modules' edits made by hand, and those of modules the save writes still to be asked about (what the
@@ -648,9 +655,12 @@ class SourceTypeGroups {
         }
         if (commonEdit.isPresent()) {
             final List<String> needs = new ArrayList<>();
-            if (split.commonChanged() && !Objects.equals(generatorValue(split.common()),
-                    generatorValue(moduleMapping))) {
+            if (split.commonChanged() && generatorValue(split.common()) != null
+                && !Objects.equals(generatorValue(split.common()), generatorValue(moduleMapping))) {
                 needs.add("write the feed's own Generator in place of its placeholder");
+            }
+            if (!split.moduleWrites().isEmpty()) {
+                needs.add("write the user's " + String.join(", ", split.moduleWrites()) + " into it");
             }
             if (split.commonChanged() && split.common().shared().size() > moduleMapping.shared().size()) {
                 needs.add("add group '" + group + "''s shared call(s) to it");
@@ -812,7 +822,10 @@ class SourceTypeGroups {
                                     : plan.generator().given() != null
                                             ? "The feed's own Generator, given in group '" + plan.group()
                                               + "''s build"
-                                            : "The shared calls of group '" + plan.group() + "' added"));
+                                            : !plan.moduleWrites().isEmpty()
+                                                    ? "The user's " + String.join(", ", plan.moduleWrites())
+                                                      + ", given in group '" + plan.group() + "''s build"
+                                                    : "The shared calls of group '" + plan.group() + "' added"));
         } else if (helpersMoved) {
             // The helpers' new version, imported by UUID: the common module importing it is a new version too (seen
             // in testing when the helpers were regenerated: the chain is by UUID).
@@ -2244,7 +2257,7 @@ class SourceTypeGroups {
                     : " and its shared calls") + ": every group of the feed calls them, and a rule mapping one of "
                       + "those elements itself writes its own");
         }
-        return new Split(common, given.withCommonAndShared(kept, List.of()), notes, true, generatorAsk);
+        return new Split(common, given.withCommonAndShared(kept, List.of()), notes, true, generatorAsk, List.of());
     }
 
     // The source types (by the registry's names for them) the mapping's Generator value names; none for one naming
@@ -2309,21 +2322,32 @@ class SourceTypeGroups {
                                       final Map<String, Object> state,
                                       final String feed,
                                       final String feedGenerator,
-                                      final boolean generatorEdited) {
+                                      final boolean generatorEdited,
+                                      final ModuleAnswers answers,
+                                      final List<EventSourceForm.Required> required) {
         final List<String> notes = new ArrayList<>();
+        // What the module writes once the user's EventSource answers for its placeholders are written in (decided by
+        // the user 2026-12-12: a header answer for an element only the module writes is the module's, never a
+        // refusal).
+        final List<String> moduleWrites = new ArrayList<>();
+        final TranslationMapping answered = withAnswers(kept, answers.answers(), required, feedGenerator, commonSaid,
+                moduleWrites, notes);
         // The common module's Generator a placeholder (the feed's own not given when it was made): the feed's own
         // replaces it once given, the one change to it a group makes (no group relies on a placeholder). Else asked,
         // the group's own proposing it. A value the user never gave (none kept with the registry, none edited into
         // the module by hand) is asked too, proposed, and replaced by their answer (decided by the user 2026-12-11).
-        final String moduleValue = generatorValue(kept);
+        final String moduleValue = generatorValue(answered);
         final boolean placeholder = FeedGenerators.isPlaceholder(moduleValue);
         final boolean unconfirmed = moduleValue != null && !placeholder && FeedGenerators.kept(state) == null
                                     && !generatorEdited;
-        final TranslationMapping common = (placeholder || unconfirmed) && feedGenerator != null
-                                          && !feedGenerator.equals(moduleValue)
-                ? withGenerator(kept, feedGenerator)
-                : kept;
-        final boolean generatorGiven = common != kept;
+        final TranslationMapping generated = (placeholder || unconfirmed) && feedGenerator != null
+                                             && !feedGenerator.equals(moduleValue)
+                ? withGenerator(answered, feedGenerator)
+                : answered;
+        final boolean generatorGiven = generated != answered;
+        // The fallbacks the user gave for elements stepping found empty, as the module's entries would hold them: a
+        // group entry the same as one of them is left to the module too.
+        final TranslationMapping filled = withFallbacks(generated, answers.fallbacks());
         String generatorAsk = null;
         if (generatorGiven) {
             notes.add(GENERATOR + ": the feed's own, '" + feedGenerator + "', replaces " + (placeholder
@@ -2345,7 +2369,7 @@ class SourceTypeGroups {
             notes.add(unconfirmedNote(moduleValue, "the feed's common module " + commonSaid + " says"));
         }
         final List<FieldMapping> own = new ArrayList<>(given.common());
-        for (final SourceTypeModule.CommonPart part : SourceTypeModule.commonParts(common)) {
+        for (final SourceTypeModule.CommonPart part : SourceTypeModule.commonParts(generated)) {
             final List<FieldMapping> theirs = given.common().stream()
                     .filter(entry -> part.at().equals(SourceTypeModule.partOf(entry.strippedPath())))
                     .toList();
@@ -2361,7 +2385,10 @@ class SourceTypeGroups {
                 own.removeAll(theirs);
                 continue;
             }
-            final List<FieldMapping> commons = common.common().stream()
+            final List<FieldMapping> commons = generated.common().stream()
+                    .filter(entry -> part.at().equals(SourceTypeModule.partOf(entry.strippedPath())))
+                    .toList();
+            final List<FieldMapping> filledCommons = filled.common().stream()
                     .filter(entry -> part.at().equals(SourceTypeModule.partOf(entry.strippedPath())))
                     .toList();
             if (theirs.stream().anyMatch(SourceTypeGroups::nameReadPerRecord)
@@ -2373,7 +2400,7 @@ class SourceTypeGroups {
                 final Set<String> givenPaths = theirs.stream()
                         .map(FieldMapping::strippedPath)
                         .collect(Collectors.toSet());
-                commons.stream()
+                filledCommons.stream()
                         .filter(entry -> !SYSTEM_NAME.equals(entry.strippedPath()))
                         .filter(entry -> !givenPaths.contains(entry.strippedPath()))
                         .forEach(own::add);
@@ -2381,20 +2408,23 @@ class SourceTypeGroups {
                           + "source type's own), so the common module's part isn't called for it");
                 continue;
             }
-            if (compared(theirs).equals(compared(commons))) {
+            if (compared(theirs).equals(compared(commons)) || compared(theirs).equals(compared(filledCommons))) {
                 own.removeAll(theirs);
             } else {
                 notes.add(part.at() + ": this group writes its own (its mapping's differs from the feed's common "
                           + "module's), so the common module's part isn't called for it");
             }
         }
+        final TranslationMapping common = fallbacksWhereCalled(generated, filled, own, commonSaid, moduleWrites,
+                notes);
+        final boolean changed = generatorGiven || !moduleWrites.isEmpty();
         final List<SharedTemplate> added = given.shared().stream()
                 .filter(use -> common.shared().stream().noneMatch(theirs -> theirs.template().equals(use.template())
                                                                            && theirs.at().equals(use.at())))
                 .toList();
         if (added.isEmpty()) {
-            return new Split(common, given.withCommonAndShared(own, List.of()), notes, generatorGiven,
-                    generatorAsk);
+            return new Split(common, given.withCommonAndShared(own, List.of()), notes, changed, generatorAsk,
+                    List.copyOf(moduleWrites));
         }
         final List<SharedTemplate> shared = new ArrayList<>(common.shared());
         shared.addAll(added);
@@ -2403,7 +2433,112 @@ class SourceTypeGroups {
         notes.add("Shared call(s) " + ToolText.list(added.stream().map(SharedTemplate::template).toList())
                   + " added to the feed's common module " + commonSaid + ", which imports their libraries: a group "
                   + "imports only the common module, and calls them through it");
-        return new Split(withCalls, given.withCommonAndShared(own, List.of()), notes, true, generatorAsk);
+        return new Split(withCalls, given.withCommonAndShared(own, List.of()), notes, true, generatorAsk,
+                List.copyOf(moduleWrites));
+    }
+
+    // The common module's mapping with the user's EventSource answers (kept with the build) written in place of its
+    // placeholders, each said in the notes and in written: the module writes it for every group importing it. An
+    // answer to a required element's row (Device's, Device/HostName) takes the place of the placeholders anywhere
+    // below that element. The Generator is left to the feed's own where the user gave one (written as it always was).
+    private static TranslationMapping withAnswers(final TranslationMapping module,
+                                                  final Map<String, EventSourceForm.Answer> answers,
+                                                  final List<EventSourceForm.Required> required,
+                                                  final String feedGenerator,
+                                                  final String commonSaid,
+                                                  final List<String> written,
+                                                  final List<String> notes) {
+        if (answers.isEmpty()) {
+            return module;
+        }
+        final Map<String, Object> json = JsonValues.deepCopy(module.toJson(DumpMode.COMPACT));
+        final List<Map<String, Object>> entries = new ArrayList<>(JsonValues.maps(json.get("common")));
+        final Map<String, EventSourceForm.Answer> placed = new LinkedHashMap<>();
+        answers.forEach((element, answer) -> {
+            if (EventSourceForm.GENERATOR.equals(element) && feedGenerator != null) {
+                return;
+            }
+            final EventSourceForm.Required one = required.stream()
+                    .filter(each -> each.row().equals(element))
+                    .findFirst()
+                    .orElse(new EventSourceForm.Required(element, element));
+            final boolean removed = entries.removeIf(entry -> {
+                final String at = EventSourceForm.element(JsonValues.text(entry.get("path")));
+                return (at.equals(one.element()) || !one.isLeaf() && at.startsWith(one.element() + "/"))
+                       && (EventSourceForm.isPlaceholder(entry.get("value"))
+                           || EventSourceForm.isPlaceholder(entry.get("default")));
+            });
+            if (removed) {
+                placed.put(element, answer);
+            }
+        });
+        if (placed.isEmpty()) {
+            return module;
+        }
+        json.put("common", entries);
+        EventSourceForm.apply(json, placed);
+        placed.forEach((element, answer) -> {
+            written.add("EventSource/" + element + " answer (" + answer.said() + ")");
+            notes.add("EventSource/" + element + ": the user's answer (" + answer.said() + ") replaces the "
+                      + "placeholder in the feed's common module " + commonSaid + ": every group importing that "
+                      + "module writes it");
+        });
+        return TranslationMapping.parse(json);
+    }
+
+    // The common module's mapping with each fallback the user gave (kept with the build) as the default of its
+    // entries at the element that have none; the same mapping where none applies.
+    private static TranslationMapping withFallbacks(final TranslationMapping module,
+                                                    final Map<String, String> fallbacks) {
+        if (fallbacks.isEmpty()) {
+            return module;
+        }
+        final Map<String, Object> json = JsonValues.deepCopy(module.toJson(DumpMode.COMPACT));
+        return EventSourceForm.applyFallbacks(json, fallbacks)
+                ? TranslationMapping.parse(json)
+                : module;
+    }
+
+    // The common module's mapping with the fallbacks (filled) in the parts the group leaves to it, each said in the
+    // notes and in written (decided by the user 2026-12-12: a fallback for an element the module writes is the
+    // module's, else it is written nowhere). A part the group writes itself isn't the module's for it: its fallback
+    // is its own entry's default.
+    private static TranslationMapping fallbacksWhereCalled(final TranslationMapping module,
+                                                           final TranslationMapping filled,
+                                                           final List<FieldMapping> own,
+                                                           final String commonSaid,
+                                                           final List<String> written,
+                                                           final List<String> notes) {
+        if (filled == module) {
+            return module;
+        }
+        final Set<String> ownParts = own.stream()
+                .map(entry -> SourceTypeModule.partOf(entry.strippedPath()))
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        final List<FieldMapping> before = module.common();
+        final List<FieldMapping> after = filled.common();
+        final List<FieldMapping> entries = new ArrayList<>();
+        boolean changed = false;
+        for (int i = 0; i < before.size(); i++) {
+            final FieldMapping entry = before.get(i);
+            final FieldMapping withDefault = after.get(i);
+            if (ownParts.contains(SourceTypeModule.partOf(entry.strippedPath()))
+                || entry.toJson(DumpMode.COMPACT).equals(withDefault.toJson(DumpMode.COMPACT))) {
+                entries.add(entry);
+                continue;
+            }
+            entries.add(withDefault);
+            changed = true;
+            final String path = "EventSource/" + EventSourceForm.element(withDefault.strippedPath());
+            written.add(path + " fallback '" + withDefault.defaultValue() + "'");
+            notes.add(path + ": the user's fallback '" + withDefault.defaultValue() + "', written where the records "
+                      + "give none, is its entry's default in the feed's common module " + commonSaid + ": every "
+                      + "group importing that module writes it");
+        }
+        return changed
+                ? module.withCommonAndShared(entries, module.shared())
+                : module;
     }
 
     // The common module's mapping with its Generator the value given.
@@ -2623,6 +2758,8 @@ class SourceTypeGroups {
     ///                     given by the user now.
     /// @param moduleEdits  The feed's modules' edits made by hand, those still to be asked about, and the user's
     ///                     answers ([ModuleEdits]).
+    /// @param moduleWrites The user's EventSource values (answers for its placeholders, fallbacks) written into the
+    ///                     common module, said as its version history says them; none for none.
     record Plan(String feed,
                 String group,
                 String mode,
@@ -2640,7 +2777,8 @@ class SourceTypeGroups {
                 Map<String, String> unsaved,
                 List<String> problems,
                 FeedGenerator generator,
-                ModuleEdits.Edits moduleEdits) {
+                ModuleEdits.Edits moduleEdits,
+                List<String> moduleWrites) {
 
         /// @param mapping The group's mapping as changed since (a domain split, a placeholder left out).
         /// @return This plan with it, its module kept.
@@ -2650,7 +2788,7 @@ class SourceTypeGroups {
                     : mapping;
             return new Plan(feed, group, mode, sourceTypes, field, systemName, registry, helpersDoc, commonDoc,
                     common, commonChanged, withModule, SourceTypeGroups.effective(withModule.withModule(null), common,
-                    systemName, field), notes, unsaved, problems, generator, moduleEdits);
+                    systemName, field), notes, unsaved, problems, generator, moduleEdits, moduleWrites);
         }
     }
 
@@ -2662,6 +2800,25 @@ class SourceTypeGroups {
     /// @param given    The value the user gave now, kept with the feed's registry once the group is saved; or null.
     record FeedGenerator(String proposed, String given) {
 
+    }
+
+    /// The user's EventSource values kept with a build that its group's save writes into the feed's common module
+    /// (decided by the user 2026-12-12), which writes them for every group importing it: an answer for an element the
+    /// module holds a placeholder at, in its place; a fallback for an element whose module entry the group calls, as
+    /// that entry's default.
+    ///
+    /// @param answers   The answers kept with the build, by element below EventSource.
+    /// @param fallbacks The fallbacks kept with the build, by element below EventSource.
+    record ModuleAnswers(Map<String, EventSourceForm.Answer> answers, Map<String, String> fallbacks) {
+
+        /// None.
+        static final ModuleAnswers NONE = new ModuleAnswers(Map.of(), Map.of());
+
+        /// Fills in empty maps for null ones, keeping the order given.
+        ModuleAnswers {
+            answers = Collections.unmodifiableMap(new LinkedHashMap<>(NullSafe.map(answers)));
+            fallbacks = Collections.unmodifiableMap(new LinkedHashMap<>(NullSafe.map(fallbacks)));
+        }
     }
 
     /// One of the feed's modules.
@@ -2789,11 +2946,13 @@ class SourceTypeGroups {
     }
 
     // generatorAsk: the feed's own Generator proposed to the user, where the common module needs it; else null.
+    // moduleWrites: the user's EventSource values written into the common module, as its version history says them.
     private record Split(TranslationMapping common,
                          TranslationMapping group,
                          List<String> notes,
                          boolean commonChanged,
-                         String generatorAsk) {
+                         String generatorAsk,
+                         List<String> moduleWrites) {
 
     }
 }

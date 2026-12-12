@@ -230,7 +230,9 @@ final class EventSourceCheck {
             SourceTypeSystemNames.apply(json, eachNamed, namesEach);
         }
         final boolean fellBack = EventSourceForm.applyFallbacks(json, answers.fallbacks(build));
-        if (toApply.isEmpty() && !namesToApply && !fellBack && recorded.isEmpty()) {
+        // A fallback given now is planned again too: one for an element the feed's common module writes goes into
+        // the module, the given mapping having no entry of its own to hold it.
+        if (toApply.isEmpty() && !namesToApply && !fellBack && recorded.isEmpty() && newFallbacks.isEmpty()) {
             return Optional.empty();
         }
         return Optional.of(TranslationMapping.parse(json));

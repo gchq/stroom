@@ -832,6 +832,161 @@ class TestSourceTypeGroups {
     }
 
     @Test
+    void aFallbackForAnElementOnlyTheCommonModuleWritesIsTheModulesDefaultForEveryGroupImportingIt() {
+        // Decided by the user 2026-12-12: step_sample found the integration group's Device empty, its HostName read
+        // by the feed's common module; the group's kept mapping has no Device entry to hold the fallback, which was
+        // written nowhere, so stepping blocked again.
+        world.call(tool, args(security(), "PEGA security", List.of("PegaSecurityEvent")));
+        world.call(tool, args(integration(), "PEGA integration", List.of("PegaIntegration")));
+        final String integration = xsltsInBuild().get("PEGA PEGA integration V1.0");
+        assertThat(keptMapping(world.xslt(integration)).common()).isEmpty();
+        world.world.records().rememberDraftChoice(BUILD, EventSourceAnswers.EMPTY, Map.of("Device", 2));
+        world.forms = true;
+        world.answers.put("Device/HostName: ", "unknown-host");
+
+        final Map<String, Object> saved = world.call(tool, regenerated(integration));
+
+        assertThat(saved.get("problems")).as("%s", saved).isEqualTo(List.of());
+        assertThat(world.asked).filteredOn(EventSourceForm.INTRO::equals).hasSize(1);
+        final XsltDoc common = world.xslt(xsltsInBuild().get("PEGA - Common"));
+        assertThat(common.getData()).contains("unknown-host");
+        assertThat(keptMapping(common).common()).anySatisfy(entry -> {
+            assertThat(entry.strippedPath()).isEqualTo("EventSource/Device/HostName");
+            assertThat(entry.field()).isEqualTo("hostname");
+            assertThat(entry.defaultValue()).isEqualTo("unknown-host");
+        });
+        // The group still calls the module's Device part, for every group importing the module.
+        final XsltDoc group = world.xslt(integration);
+        assertThat(keptMapping(group).common()).isEmpty();
+        assertThat(group.getData()).contains("pega_common_device").doesNotContain("unknown-host");
+        assertThat(JsonValues.strings(JsonValues.mapOrEmpty(saved.get("group")).get("notes")))
+                .anySatisfy(note -> assertThat(note).contains("EventSource/Device/HostName", "'unknown-host'",
+                        "'PEGA - Common'", "every group importing that module"));
+        assertThat(common.getDescription()).contains("The user's EventSource/Device/HostName fallback "
+                                                     + "'unknown-host', given in group 'PEGA integration''s build");
+
+        // Kept with the build: a later save neither asks again nor loses it, and a redraft starts from it.
+        world.asked.clear();
+        assertThat(world.call(tool, regenerated(integration)).get("problems")).isEqualTo(List.of());
+        assertThat(world.asked).doesNotContain(EventSourceForm.INTRO);
+        assertThat(world.xslt(xsltsInBuild().get("PEGA - Common")).getData()).contains("unknown-host");
+        final Map<String, Object> draft = world.call(world.draftTool(), Map.of("build", BUILD, "samples",
+                List.of(NO_HOST_RECORDS), "schema_version", TranslationWorld.VERSION));
+        assertThat(JsonValues.maps(JsonValues.mapOrEmpty(draft.get("mapping")).get("common"))).as("%s", draft)
+                .contains(Map.of("path", "EventSource/Device/HostName", "field", "hostname", "default",
+                        "unknown-host"));
+    }
+
+    @Test
+    void aFallbackForAModulesElementTheGroupGivesTheSameWayIsTheModulesNotTheGroupsOwn() {
+        // The group's mapping maps Device as the module does: the fallback goes into the module, which the group
+        // still calls, never a Device of the group's own.
+        world.call(tool, args(security(), "PEGA security", List.of("PegaSecurityEvent")));
+        world.world.records().rememberDraftChoice(BUILD, EventSourceAnswers.EMPTY, Map.of("Device", 1));
+        world.forms = true;
+        world.answers.put("Source type group 'PEGA integration'", "Into the same feed (PEGA)");
+        world.answers.put("Device/HostName: ", "unknown-host");
+
+        final Map<String, Object> saved = world.call(tool, args(integration(), "PEGA integration",
+                List.of("PegaIntegration")));
+
+        assertThat(saved.get("problems")).as("%s", saved).isEqualTo(List.of());
+        assertThat(world.xslt(xsltsInBuild().get("PEGA - Common")).getData()).contains("unknown-host");
+        final XsltDoc group = world.xslt(xsltsInBuild().get("PEGA PEGA integration V1.0"));
+        assertThat(keptMapping(group).common()).noneSatisfy(entry -> assertThat(entry.strippedPath())
+                .startsWith("EventSource/Device"));
+        assertThat(group.getData()).contains("pega_common_device");
+    }
+
+    @Test
+    void aHeaderAnswerForAnElementOnlyTheCommonModuleWritesIsWrittenThereNeitherRefusedNorAsked() {
+        // Decided by the user 2026-12-12: the feed's common module, saved before placeholders were asked, says the
+        // Generator placeholder; the user's draft answer reads a header. The save refused it plainly: the group's
+        // own header read left the module's placeholder in place.
+        world.call(tool, args(security(), "PEGA security", List.of("PegaSecurityEvent")));
+        final String common = xsltsInBuild().get("PEGA - Common");
+        savedWithPlaceholder(common, "EventSource/Generator", "EventSource/Generator");
+        draftAnswered("Generator", "meta:Generator");
+        world.forms = true;
+        world.answers.put("Source type group 'PEGA integration'", "Into the same feed (PEGA)");
+
+        final Map<String, Object> saved = world.call(tool, args(withGenerator(integration(),
+                FeedGenerators.PLACEHOLDER), "PEGA integration", List.of("PegaIntegration")));
+
+        assertThat(saved.get("problems")).as("%s", saved).isEqualTo(List.of());
+        assertThat(world.asked).noneSatisfy(intro -> assertThat(intro).startsWith(EventSourceForm.INTRO));
+        assertThat(world.xslt(common).getData()).contains("stroom:meta('Generator')")
+                .doesNotContain(FeedGenerators.PLACEHOLDER);
+        final XsltDoc group = world.xslt(xsltsInBuild().get("PEGA PEGA integration V1.0"));
+        assertThat(group.getData()).contains("pega_common_generator").doesNotContain("stroom:meta('Generator')");
+        assertThat(keptMapping(group).common()).noneSatisfy(entry -> assertThat(entry.strippedPath())
+                .isEqualTo("EventSource/Generator"));
+        assertThat(JsonValues.strings(JsonValues.mapOrEmpty(saved.get("group")).get("notes")))
+                .anySatisfy(note -> assertThat(note).contains("EventSource/Generator", "header 'Generator'",
+                        "replaces the placeholder", "every group importing that module"))
+                .noneSatisfy(note -> assertThat(note).contains(FeedGenerators.PLACEHOLDER));
+    }
+
+    @Test
+    void aHeaderAnswerGivenAtTheSaveForADevicePlaceholderInTheCommonModuleIsWrittenThere() {
+        // Without forms: the user's answer in the chat, for the Device row (its HostName), takes the place of the
+        // module's placeholder below Device, wherever it is.
+        world.call(tool, args(security(), "PEGA security", List.of("PegaSecurityEvent")));
+        final String common = xsltsInBuild().get("PEGA - Common");
+        savedWithPlaceholder(common, "EventSource/Device/HostName", "EventSource/Device/Name");
+        final Map<String, Object> given = args(withoutDevice(integration()), "PEGA integration",
+                List.of("PegaIntegration"));
+        given.put(EventSourceForm.CHOICES_ARG, Map.of("Device/HostName", "meta:Hostname|unknown-host"));
+
+        final Map<String, Object> saved = world.call(tool, given);
+
+        assertThat(saved.get("problems")).as("%s", saved).isEqualTo(List.of());
+        assertThat(world.xslt(common).getData()).contains("stroom:meta('Hostname')", "unknown-host")
+                .doesNotContain("TODO");
+        assertThat(keptMapping(world.xslt(common)).common()).noneSatisfy(entry -> assertThat(entry.strippedPath())
+                .isEqualTo("EventSource/Device/Name"));
+        assertThat(world.xslt(xsltsInBuild().get("PEGA PEGA integration V1.0")).getData())
+                .contains("pega_common_device");
+    }
+
+    // The arguments regenerating a group's saved XSLT from its kept mapping alone.
+    private static Map<String, Object> regenerated(final String uuid) {
+        return Map.of("uuid", uuid, "schema_version", TranslationWorld.VERSION, "feeds", List.of("PEGA"));
+    }
+
+    // The feed's common module as the tools saved it before 2026-12-12, which asks no placeholder: the entry at the
+    // path replaced by a placeholder at another (or the same) path, its code generated from that mapping.
+    private void savedWithPlaceholder(final String uuid, final String path, final String placeholderPath) {
+        final XsltDoc doc = world.xslt(uuid);
+        final KeptMapping.Kept kept = KeptMapping.readMapping(doc.getDescription()).orElseThrow();
+        final Map<String, Object> payload = JsonValues.deepCopy(kept.payload());
+        final Map<String, Object> mapping = JsonValues.mapOrEmpty(payload.get("mapping"));
+        final List<Map<String, Object>> entries = JsonValues.maps(mapping.get("common"));
+        assertThat(entries).anySatisfy(entry -> assertThat(entry.get("path")).isEqualTo(path));
+        mapping.put("common", entries.stream()
+                .map(entry -> path.equals(entry.get("path"))
+                        ? Map.<String, Object>of("path", placeholderPath, "value", placeholderPath.endsWith("Generator")
+                        ? FeedGenerators.PLACEHOLDER
+                        : "TODO device")
+                        : entry)
+                .toList());
+        final XsltGenerator.Generated generated = XsltGenerator.generate(TranslationMapping.parse(mapping),
+                TranslationWorld.SCHEMA, TranslationWorld.VERSION);
+        assertThat(generated.problems()).isEmpty();
+        world.world.docs.put(uuid, doc.copy().data(generated.xslt()).description(KeptMapping.withMapping(
+                doc.getDescription(), kept.kind(), payload)).build());
+    }
+
+    // The mapping without its Device: left to the feed's common module.
+    private static Map<String, Object> withoutDevice(final Map<String, Object> mapping) {
+        final Map<String, Object> out = new LinkedHashMap<>(mapping);
+        out.put("common", JsonValues.maps(mapping.get("common")).stream()
+                .filter(entry -> !JsonValues.text(entry.get("path")).startsWith("EventSource/Device"))
+                .toList());
+        return out;
+    }
+
+    @Test
     void aRedraftOfAGroupStartsFromTheCommonModulesGeneratorAndDevice() {
         // Seen in chat 220: the feed's Generator and Device, saved with the first draft as changes, were lost when
         // the group was drafted again after the catalogue changed ('TODO generator', no Device).

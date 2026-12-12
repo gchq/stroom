@@ -990,8 +990,12 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
                 generator = null;
             }
         }
+        // The user's EventSource answers and fallbacks kept with the build: those the feed's common module waits for
+        // are written into it (decided by the user 2026-12-12), else they would be written nowhere.
+        final SourceTypeGroups.ModuleAnswers moduleAnswers = new SourceTypeGroups.ModuleAnswers(
+                eventSource.answers().kept(build), eventSource.answers().fallbacks(build));
         b.group = groups.plan(build, registry, group, request.sourceTypes(), keptTypes, given, b.schema, b.version,
-                generator);
+                generator, moduleAnswers, Map.of());
         if (saves(request)) {
             // A module the save writes, edited by hand since the tools saved it: the user decides first (keep the
             // edit, discard it, or stop), before the sample check and before anything is written (decided by the
@@ -1002,7 +1006,7 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
                 final ModuleEdits.Ask ask = b.group.moduleEdits().asked().getFirst();
                 decided.put(ask.edit().uuid(), moduleEditChoice(call, context, request, target, ask));
                 b.group = groups.plan(build, registry, group, request.sourceTypes(), keptTypes, given, b.schema,
-                        b.version, feedGenerator, decided);
+                        b.version, feedGenerator, moduleAnswers, decided);
             }
         }
         b.mapping = b.group.groupMapping();
