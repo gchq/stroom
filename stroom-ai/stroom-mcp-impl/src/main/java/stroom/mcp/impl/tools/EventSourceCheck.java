@@ -217,10 +217,7 @@ final class EventSourceCheck {
                 .filter(row -> unfilled.contains(row.element()))
                 .toList();
         if (!stillRequired.isEmpty()) {
-            throw new ToolRefusal("Nothing was saved: the user gave no value for " + String.join(", ",
-                    stillRequired.stream().map(EventSourceForm.Row::element).toList()) + " in the EventSource form, "
-                                  + "and the schema requires one; their answer in the chat goes in "
-                                  + EventSourceForm.CHOICES_ARG + ".");
+            throw leftBlank(stillRequired);
         }
         if (!blank.isEmpty()) {
             said.add("The user gave no value for " + String.join(", ", blank.stream()
@@ -244,6 +241,14 @@ final class EventSourceCheck {
             SourceTypeSystemNames.apply(json, eachNamed, namesEach);
         }
         return Optional.of(TranslationMapping.parse(json));
+    }
+
+    // The refusal of a save whose form the user left rows blank in that the schema requires a value at.
+    private static ToolRefusal leftBlank(final List<EventSourceForm.Row> rows) {
+        return new ToolRefusal("Nothing was saved: the user gave no value for " + String.join(", ", rows.stream()
+                .map(EventSourceForm.Row::element)
+                .toList()) + " in the EventSource form, and the schema requires one; their answer in the chat "
+                               + "goes in " + EventSourceForm.CHOICES_ARG + ".");
     }
 
     // The line saying the user's answers for elements a site's shared template writes weren't used.
@@ -272,8 +277,8 @@ final class EventSourceCheck {
     /// @param said      What the result says of answers not used; added to.
     /// @return The given mapping with the answers written in, to plan and generate again; empty where nothing
     /// changed.
-    /// @throws ToolRefusal where a value is still to come from the user: no form could be shown, the user declined
-    /// it (or did before and has said nothing since), or an answer was refused twice.
+    /// @throws ToolRefusal where a value is still to come from the user: no form could be shown, the user left it
+    /// blank in the form, declined it (or did before and has said nothing since), or an answer was refused twice.
     @SuppressWarnings("checkstyle:ParameterNumber")
     Optional<TranslationMapping> settle(final ToolCall call,
                                         final ToolCallContext context,
@@ -405,8 +410,12 @@ final class EventSourceCheck {
                         .toList()));
             }
             if (!asked.left().isEmpty()) {
-                throw new ToolRefusal("Nothing was saved: the schema requires a value the user hasn't given. "
-                                      + EventSourceForm.chatNote(asked.left()));
+                // The form shown, the user left a row blank; else no form could be shown, the rows to ask in the
+                // chat.
+                throw asked.shown()
+                        ? leftBlank(asked.left())
+                        : new ToolRefusal("Nothing was saved: the schema requires a value the user hasn't given. "
+                                          + EventSourceForm.chatNote(asked.left()));
             }
             for (final Map.Entry<String, EventSourceForm.Answer> one : asked.answers().entrySet()) {
                 final String element = one.getKey();

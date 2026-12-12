@@ -314,6 +314,19 @@ class TestEventSourceCheck {
                 + "call names none (give build, or the uuid of an XSLT in one, with them).");
     }
 
+    @Test
+    void aRequiredValueLeftBlankInTheSavesOwnFormIsSaidLeftBlank() {
+        // The save's check (no draft step left): the form was shown, so "no form could be shown" was wrong.
+        world.forms = true;
+
+        final String refused = String.valueOf(world.call(save, Map.of("mapping", withoutEnvironment(), "build", VPN,
+                "name", "S", "sample", LOGINS)).get("error"));
+
+        assertThat(refused).isEqualTo("Nothing was saved: the user gave no value for System/Environment in the "
+                                      + "EventSource form, and the schema requires one; their answer in the chat "
+                                      + "goes in " + EventSourceForm.CHOICES_ARG + ".");
+    }
+
     // The site's Device template, in the build's folder; its href.
     private String siteDevice() {
         world.world.guard().buildFolder(VPN);
@@ -332,6 +345,15 @@ class TestEventSourceCheck {
         common.removeIf(entry -> String.valueOf(entry.get("path")).startsWith("EventSource/Device/"));
         mapping.put("common", common);
         mapping.put("shared", List.of(Map.of("href", href, "template", "device", "at", "EventSource/Device")));
+        return mapping;
+    }
+
+    // The test mapping without its System/Environment, which the schema requires.
+    private static Map<String, Object> withoutEnvironment() {
+        final Map<String, Object> mapping = TranslationWorld.mapping();
+        final List<Map<String, Object>> common = new ArrayList<>(JsonValues.maps(mapping.get("common")));
+        common.removeIf(entry -> "EventSource/System/Environment".equals(entry.get("path")));
+        mapping.put("common", common);
         return mapping;
     }
 
