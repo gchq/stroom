@@ -32,6 +32,7 @@ import stroom.util.shared.NullSafe;
 import jakarta.inject.Provider;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -53,7 +54,8 @@ import java.util.Set;
 /// Where no draft of the build finished its EventSource step ([EventSourceAnswers#STEP]), the save asks the draft's
 /// form first ([#finishDraftStep]). An answer that can't take effect is said, a line each, never dropped silently
 /// (decided by the user 2026-12-12): one for an element already written otherwise, one for an element the site's
-/// shared template writes, and a fallback for entries that keep their own default.
+/// shared template writes (on the call that gives it; neither form asks such an element), and a fallback for entries
+/// that keep their own default.
 final class EventSourceCheck {
 
     private final EventSourceAnswers answers;
@@ -69,9 +71,9 @@ final class EventSourceCheck {
     /// never drafted again with its proposal, so no form was shown, and it asked the user Environment and the Device
     /// itself): the draft's own form, its rows worked out as the draft's ([EventSourceForm#plan]), any header not
     /// matched to an element offered on each row (no proposal of the agent's is asked for here). Elements a site's
-    /// shared template writes are asked as the draft asks them. The answers are kept with the build as the draft
-    /// keeps them and written into the mapping; the save goes on (no redraft). The draft's loop guards hold: a
-    /// declined form is kept, and not asked again until the user says something new.
+    /// shared template writes are not asked, as the draft doesn't ask them. The answers are kept with the build as
+    /// the draft keeps them and written into the mapping; the save goes on (no redraft). The draft's loop guards
+    /// hold: a declined form is kept, and not asked again until the user says something new.
     ///
     /// @param call      The save's call.
     /// @param context   Its context.
@@ -338,7 +340,10 @@ final class EventSourceCheck {
             answers.keepNamesEach(build, namesEach);
         }
         notUsed(written, chosen, unfilled, recordOnly, fallbackWanted.keySet(), said);
-        byTemplate(written, answers.kept(build).keySet(), answers.fallbacks(build).keySet(), said);
+        // Said on the call that gives them only, not at every save after (decided by the user 2026-12-12).
+        final Set<String> givenNow = new LinkedHashSet<>(chosen.keySet());
+        givenNow.addAll(chosenFallbacks.keySet());
+        said.addAll(byTemplate(written, givenNow));
         final Map<String, EventSourceForm.Answer> kept = kept(build);
         reasons.keySet().forEach(kept::remove);
         if (namesEach.isEmpty()) {
@@ -470,18 +475,22 @@ final class EventSourceCheck {
         });
     }
 
-    // The user's answers and fallbacks kept with the build for elements the site's shared template writes: the
-    // generator writes no entry of the mapping's there, so they are used nowhere. A line a template, at each save.
-    private static void byTemplate(final Map<String, Object> written,
-                                   final Set<String> answered,
-                                   final Set<String> fallbacks,
-                                   final List<String> said) {
-        final Set<String> elements = new LinkedHashSet<>(answered);
-        elements.addAll(fallbacks);
+    /// The user's answers or fallbacks given for elements the site's shared template writes: the generator writes no
+    /// entry of the mapping's there, so they are used nowhere. The draft's form and the save's never ask them; one
+    /// given in the chat (`event_source_choices`) is said on the call that gives it.
+    ///
+    /// @param written  The mapping as it writes the Events (its `shared` calls read).
+    /// @param elements The elements answered, below EventSource.
+    /// @return A line a template, saying the answers for the elements it writes weren't used; none where it writes
+    /// none of them.
+    static List<String> byTemplate(final Map<String, Object> written, final Collection<String> elements) {
         final Map<String, List<String>> byTemplate = new LinkedHashMap<>();
-        elements.forEach(element -> EventSourceForm.writtenByTemplate(written, element).ifPresent(template ->
-                byTemplate.computeIfAbsent(template, ignored -> new ArrayList<>()).add(element)));
-        byTemplate.forEach((template, each) -> said.add(byTemplate(template, each)));
+        new LinkedHashSet<>(elements).forEach(element -> EventSourceForm.writtenByTemplate(written, element)
+                .ifPresent(template -> byTemplate.computeIfAbsent(template, ignored -> new ArrayList<>())
+                        .add(element)));
+        final List<String> out = new ArrayList<>();
+        byTemplate.forEach((template, each) -> out.add(byTemplate(template, each)));
+        return out;
     }
 
     // The fallbacks given now that write nothing: for an element nothing writes, or one whose entries keep their own
@@ -552,7 +561,9 @@ final class EventSourceCheck {
                     final String element = found.equals(one.element())
                             ? EventSourceForm.fallbackElement(written, one)
                             : found;
-                    if (!fallbacks.containsKey(element)) {
+                    // The site's shared template writes it: a fallback would be used nowhere, so it isn't asked.
+                    if (!fallbacks.containsKey(element)
+                        && EventSourceForm.writtenByTemplate(written, element).isEmpty()) {
                         out.putIfAbsent(element, records);
                     }
                 }));

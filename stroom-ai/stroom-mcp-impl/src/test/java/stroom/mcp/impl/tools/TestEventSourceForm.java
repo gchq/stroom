@@ -198,6 +198,23 @@ class TestEventSourceForm {
     }
 
     @Test
+    void anElementTheSitesSharedTemplateWritesIsNeitherAskedNorSettled() {
+        // Decided by the user 2026-12-12: the generator can't override the template (an entry below a shared call is
+        // written twice), so asking was pointless.
+        final Map<String, Object> mapping = mapping(Map.of("path", "EventSource/Generator", "value", "app"));
+        mapping.put("shared", List.of(Map.of("href", "Site Device", "template", "device", "at",
+                "EventSource/Device")));
+
+        final EventSourceForm.Plan plan = EventSourceForm.plan(mapping, CANDIDATES, HEADERS,
+                Map.of("Hostname", "Device/HostName", "Generator", "Generator"),
+                Map.of("System/Name", "Shop", "System/Environment", "Prod"),
+                Map.of("Device/Name", EventSourceForm.Answer.parse("Front door")), Set.of());
+
+        assertThat(plan.rows()).extracting(EventSourceForm.Row::element).containsExactly("Generator");
+        assertThat(plan.settled()).isEmpty();
+    }
+
+    @Test
     void aDeviceElementAnsweredBeforeLeavesNoHostNameRow() {
         final EventSourceForm.Plan plan = EventSourceForm.plan(mapping(), CANDIDATES, HEADERS, Map.of(),
                 Map.of("System/Name", "Shop", "System/Environment", "Prod", "Generator", "app"),

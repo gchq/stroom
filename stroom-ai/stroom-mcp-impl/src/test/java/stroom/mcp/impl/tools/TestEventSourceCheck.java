@@ -17,6 +17,8 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.JsonValues;
+import stroom.ai.impl.tools.instructions.InstructionRules.RequiredImport;
+import stroom.docref.DocRef;
 import stroom.pipeline.shared.XsltDoc;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -236,30 +238,91 @@ class TestEventSourceCheck {
     }
 
     @Test
-    void anAnswerForAnElementTheSitesSharedTemplateWritesIsSaidNotUsed() {
+    void anAnswerForAnElementTheSitesSharedTemplateWritesIsSaidOnTheCallThatGivesItOnly() {
         // The generator writes no entry of the mapping's below a shared call's element (it would be written twice),
-        // so there is nothing to hold the answer.
+        // so there is nothing to hold the answer. Said once (decided by the user 2026-12-12), not at every save.
+        final String href = siteDevice();
+        final Map<String, Object> mapping = withSiteDevice(href);
+        final String said = "The site's shared template device (" + href + ") writes EventSource/Device/HostName, "
+                            + "so the user's answer for it wasn't used (no entry of the mapping is written there).";
+
+        final Map<String, Object> saved = world.call(save, Map.of("mapping", mapping, "build", VPN, "name", "S",
+                "sample", LOGINS, EventSourceForm.CHOICES_ARG, Map.of("Device/HostName", "vpn-gateway")));
+
+        assertThat(JsonValues.strings(saved.get("warnings"))).as(String.valueOf(saved)).contains(said);
+        final String uuid = String.valueOf(JsonValues.mapOrEmpty(saved.get("saved")).get("uuid"));
+        final Map<String, Object> again = world.call(save, Map.of("mapping", mapping, "uuid", uuid, "sample",
+                LOGINS));
+        assertThat(again).as(String.valueOf(again)).containsKey("saved");
+        assertThat(JsonValues.strings(again.get("warnings"))).doesNotContain(said);
+    }
+
+    @Test
+    void noFallbackIsAskedForAnElementTheSitesSharedTemplateWrites() {
+        // step_sample found the Device empty, but the site's template writes it: a fallback would be used nowhere.
+        world.world.records().rememberDraftChoice(VPN, EventSourceAnswers.EMPTY, Map.of("Device", 3));
+        final Map<String, Object> mapping = withSiteDevice(siteDevice());
+        world.forms = true;
+
+        final Map<String, Object> saved = world.call(save, Map.of("mapping", mapping, "build", VPN, "name", "S",
+                "sample", LOGINS));
+
+        assertThat(saved).as(String.valueOf(saved)).containsKey("saved");
+        assertThat(world.asked).doesNotContain(EventSourceForm.INTRO);
+    }
+
+    @Test
+    void theDraftNeverAsksAnElementTheSitesSharedTemplateWritesAndSaysAnAnswerForItNotUsed() {
+        // Decided by the user 2026-12-12: the generator can't override the template, so asking was pointless.
+        final DocRef device = world.inBuild("shared", XsltDoc.TYPE, "Event-Source-Meta");
+        world.world.docs.put(device.getUuid(), world.xslt(device.getUuid()).copy().data(
+                "<xsl:stylesheet xmlns:xsl=\"http://www.w3.org/1999/XSL/Transform\" xmlns=\"event-logging:3\" "
+                + "version=\"3.0\"><xsl:template name=\"event-source-meta\"><Device><Name>x</Name></Device>"
+                + "</xsl:template></xsl:stylesheet>").build());
+        Mockito.when(world.docFinder.findByName(Mockito.eq(XsltDoc.TYPE),
+                Mockito.eq("Event-Source-Meta"), Mockito.anyBoolean())).thenReturn(List.of(device));
+        Mockito.when(world.agentInstructions.importsRequired(Mockito.any(), Mockito.anyString(), Mockito.any(),
+                Mockito.any())).thenAnswer(inv -> "translation".equals(inv.getArgument(1))
+                ? List.of(new RequiredImport("Event-Source-Meta", "System"))
+                : List.of());
+
+        headersListed("Prod");
+
+        final Map<String, Object> drafted = world.call(draft, Map.of("stream_ids", List.of(7), "build", BUILD,
+                "system_name", "Web shop", "environment", "Prod", "source_name", "Web shop app",
+                EventSourceForm.HEADERS_ARG, Map.of(), EventSourceForm.CHOICES_ARG,
+                Map.of("Device/HostName", "web-gw")));
+
+        final List<String> notes = JsonValues.strings(drafted.get("notes"));
+        assertThat(notes).as(String.valueOf(drafted)).noneSatisfy(note -> assertThat(note)
+                .startsWith("EventSource values for the user to settle").contains("Device/"));
+        assertThat(notes).as(String.valueOf(drafted)).contains("The site's shared template event-source-meta "
+                                                               + "(Event-Source-Meta) writes EventSource/Device/"
+                                                               + "HostName, so the user's answer for it wasn't used "
+                                                               + "(no entry of the mapping is written there).");
+        assertThat(JsonValues.maps(JsonValues.mapOrEmpty(drafted.get("mapping")).get("common")))
+                .noneSatisfy(entry -> assertThat(String.valueOf(entry.get("path"))).startsWith("EventSource/Device"));
+    }
+
+    // The site's Device template, in the build's folder; its href.
+    private String siteDevice() {
         world.world.guard().buildFolder(VPN);
-        world.world.records().rememberDraftChoice(VPN, EventSourceAnswers.FALLBACKS,
-                Map.of("Device/HostName", "vpn-gateway"));
         world.world.add(XsltDoc.TYPE, "Site Device", world.world.folder("System/Shared").uuid, "u-device");
         world.world.docs.put("u-device", XsltDoc.builder().uuid("u-device").name("Site Device")
                 .data("<xsl:stylesheet xmlns:xsl=\"http://www.w3.org/1999/XSL/Transform\" version=\"3.0\">"
                       + "<xsl:template name=\"device\"><Device><HostName>h</HostName></Device></xsl:template>"
                       + "</xsl:stylesheet>").build());
+        return SourceTypeGroups.href("u-device", "Site Device");
+    }
+
+    // The test mapping with the site's Device template called in place of its own Device entries.
+    private static Map<String, Object> withSiteDevice(final String href) {
         final Map<String, Object> mapping = TranslationWorld.mapping();
         final List<Map<String, Object>> common = new ArrayList<>(JsonValues.maps(mapping.get("common")));
         common.removeIf(entry -> String.valueOf(entry.get("path")).startsWith("EventSource/Device/"));
         mapping.put("common", common);
-        final String href = SourceTypeGroups.href("u-device", "Site Device");
         mapping.put("shared", List.of(Map.of("href", href, "template", "device", "at", "EventSource/Device")));
-
-        final Map<String, Object> saved = world.call(save, Map.of("mapping", mapping, "build", VPN, "name", "S",
-                "sample", LOGINS));
-
-        assertThat(JsonValues.strings(saved.get("warnings"))).as(String.valueOf(saved)).contains(
-                "The site's shared template device (" + href + ") writes EventSource/Device/HostName, so the user's "
-                + "answer for it wasn't used (no entry of the mapping is written there).");
+        return mapping;
     }
 
     // The draft without a proposal, as Haiku's was: the headers listed for the agent to match, its EventSource step

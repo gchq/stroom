@@ -196,8 +196,7 @@ final class EventSourceForm {
         final List<String> sharedAt = sharedAt(mapping);
         final List<Required> out = new ArrayList<>();
         for (final Required one : required) {
-            if (sharedAt.stream().anyMatch(at -> "EventSource".equals(at) || "Event".equals(at)
-                                                 || at.equals(one.element()) || one.element().startsWith(at + "/")
+            if (sharedAt.stream().anyMatch(at -> writesAt(at, one.element())
                                                  || !one.isLeaf() && at.startsWith(one.element() + "/"))) {
                 continue;
             }
@@ -225,6 +224,12 @@ final class EventSourceForm {
                 .toList();
     }
 
+    // True where a shared call at `at` writes the element: called in its place, or in the place of an element above
+    // it (EventSource, or the whole Event).
+    private static boolean writesAt(final String at, final String element) {
+        return "EventSource".equals(at) || "Event".equals(at) || at.equals(element) || element.startsWith(at + "/");
+    }
+
     /// @param mapping A mapping, as JSON (its `shared` calls read).
     /// @param element An element below EventSource.
     /// @return The site's shared template that writes it (called in its place, or in the place of an element above
@@ -234,8 +239,7 @@ final class EventSourceForm {
         return JsonValues.maps(mapping.get("shared")).stream()
                 .filter(shared -> {
                     final String at = element(JsonValues.text(shared.get("at")));
-                    return !at.isEmpty() && ("EventSource".equals(at) || "Event".equals(at) || at.equals(element)
-                                             || element.startsWith(at + "/"));
+                    return !at.isEmpty() && writesAt(at, element);
                 })
                 .map(shared -> JsonValues.text(shared.get("template")) + " (" + JsonValues.text(shared.get("href"))
                                + ")")
@@ -497,9 +501,10 @@ final class EventSourceForm {
         return out;
     }
 
-    /// The rows to ask, and what is settled without asking.
+    /// The rows to ask, and what is settled without asking. An element the site's shared template writes is neither
+    /// (its `shared` calls read, as [#unfilled] reads them).
     ///
-    /// @param mapping    The draft's mapping (its `common` entries read).
+    /// @param mapping    The draft's mapping (its `common` entries and `shared` calls read).
     /// @param candidates The candidate elements ([#candidates]).
     /// @param headers    The sample parts' headers.
     /// @param matched    Each header matched to its element ([#matched]).
@@ -549,7 +554,13 @@ final class EventSourceForm {
         final List<Row> rows = new ArrayList<>();
         final Map<String, Answer> settled = new LinkedHashMap<>();
         final List<String> fromRecords = new ArrayList<>();
+        final List<String> sharedAt = sharedAt(mapping);
         for (final String element : candidates) {
+            // Written by the site's shared template, which the generator can't override (an entry below a shared
+            // call is written twice): never asked, nor an answer kept for it settled (decided by the user 2026-12-12).
+            if (sharedAt.stream().anyMatch(at -> writesAt(at, element))) {
+                continue;
+            }
             if (kept.containsKey(element)) {
                 settled.put(element, kept.get(element));
                 continue;

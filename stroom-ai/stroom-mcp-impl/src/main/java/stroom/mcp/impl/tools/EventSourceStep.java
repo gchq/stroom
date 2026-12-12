@@ -180,6 +180,10 @@ final class EventSourceStep {
             }
         }
         kept.putAll(chosen);
+        // An answer given now for an element the site's shared template writes is used nowhere: said here, the call
+        // that gives it, and never written (an entry below a shared call would be written twice).
+        notes.addAll(EventSourceCheck.byTemplate(mapping, chosen.keySet()));
+        kept.keySet().removeIf(element -> EventSourceForm.writtenByTemplate(mapping, element).isPresent());
         if (!headers.headers().isEmpty() && matched == null) {
             // The agent proposes what each header fills first; the form follows on the next draft.
             result.put("meta_headers", headers.toJson());
