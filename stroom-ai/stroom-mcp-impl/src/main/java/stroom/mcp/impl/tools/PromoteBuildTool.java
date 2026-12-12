@@ -917,17 +917,18 @@ class PromoteBuildTool extends AbstractBuiltInTool {
                               + "in its forms; then promote_build again.");
     }
 
-    // A new version of a translation pipeline whose XSLT the tools never built: a pipeline copied into the build
-    // (copy_pipeline) whose stage is translation, its original's translation not built by the tools as the start
-    // question tells it (hand-written, one described in place included). A copy of one the tools built carries
-    // its promoted catalogue, as before.
+    // A new version of a translation pipeline whose XSLT keeps no mapping it was generated from: a pipeline copied
+    // into the build (copy_pipeline) whose stage is translation, its original's translation hand-written (one
+    // described in place included) or written by the tools as code (onboard, or save_xslt with code), as
+    // copy_pipeline's guard tells it (decided by the user, 2026-12-12: one test judges a copy everywhere). A copy of
+    // one keeping a generated mapping carries its promoted catalogue, as before.
     private boolean translationCopy(final Map<String, Object> doc) {
         if (!PipelineDoc.TYPE.equals(doc.get("type")) || doc.get("version_of") == null) {
             return false;
         }
         try {
             return "translation".equals(facts.pipelineShape(String.valueOf(doc.get("uuid"))).stage())
-                   && !facts.translationBuiltByTools(String.valueOf(doc.get("version_of")));
+                   && !facts.translationKeepsGeneratedMapping(String.valueOf(doc.get("version_of")));
         } catch (final PipelineUnreadableException e) {
             return false;
         }

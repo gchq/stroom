@@ -94,7 +94,8 @@ final class FakeBuildFacts implements BuildFacts {
     String scopeRecordedBy;
     List<String> checks = List.of();
     String keptXslt;
-    // Whether the tools built a pipeline's translation, as the start question tells it; null follows keptXslt.
+    // Whether the tools built a pipeline's translation, as the start question tells it (a generated mapping kept, or
+    // the XSLT tagged generated); null follows keptXslt. Only the fallback for translationKeepsGeneratedMapping.
     Boolean translationBuiltByTools;
     // Whether a pipeline's translation keeps a mapping it was generated from; null follows translationBuiltByTools.
     Boolean translationKeepsGeneratedMapping;
@@ -415,17 +416,13 @@ final class FakeBuildFacts implements BuildFacts {
     }
 
     @Override
-    public boolean translationBuiltByTools(final String pipelineUuid) {
+    public boolean translationKeepsGeneratedMapping(final String pipelineUuid) {
+        if (translationKeepsGeneratedMapping != null) {
+            return translationKeepsGeneratedMapping;
+        }
         return translationBuiltByTools == null
                 ? keptXslt != null
                 : translationBuiltByTools;
-    }
-
-    @Override
-    public boolean translationKeepsGeneratedMapping(final String pipelineUuid) {
-        return translationKeepsGeneratedMapping == null
-                ? translationBuiltByTools(pipelineUuid)
-                : translationKeepsGeneratedMapping;
     }
 
     @Override

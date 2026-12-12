@@ -240,8 +240,8 @@ class ExistingTranslations {
     }
 
     /// Whether the tools built a pipeline's translation, told as the start question tells it ([#describe]'s
-    /// `built_by_tools`): copy_pipeline holds back a copy of a hand-written one until the user has chosen how the
-    /// build starts (decided by the user 2026-12-08: one test for both).
+    /// `built_by_tools`). A copy is judged by the narrower [#keepsGeneratedMapping] (copy_pipeline's guard, the
+    /// copy's start and promote_build's hold for its catalogue).
     ///
     /// @param pipelineUuid A pipeline.
     /// @return True when its translation stage's XSLT (its own or inherited) keeps a mapping it was generated from,
@@ -252,9 +252,11 @@ class ExistingTranslations {
     }
 
     /// Whether a pipeline's translation keeps a mapping it was generated from: the narrower test copy_pipeline's
-    /// guard and the copy's start ask ([BuildPlan#handWrittenTranslation], [BuildPlan#handWrittenToOffer]). An XSLT
-    /// the tools wrote as code (`onboard`, or `save_xslt` with code) is tagged as generated but keeps no mapping:
-    /// a new version of it is read back as an existing pipeline's, as one written by hand is (its TypeIds kept).
+    /// guard, the copy's start and promote_build's hold for a copy's catalogue ask ([BuildPlan#handWrittenTranslation],
+    /// [BuildPlan#handWrittenToOffer], `PromoteBuildTool.translationCopy`; decided by the user 2026-12-12: one test
+    /// judges a copy everywhere). An XSLT the tools wrote as code (`onboard`, or `save_xslt` with code) is tagged
+    /// as generated but keeps no mapping: a new version of it is read back as an existing pipeline's, as one
+    /// written by hand is (its TypeIds kept, its catalogue held for confirmation at promotion).
     /// A mapping read back from the XSLT itself when it was described in place leaves it hand-written, as in
     /// [#builtByTools].
     ///

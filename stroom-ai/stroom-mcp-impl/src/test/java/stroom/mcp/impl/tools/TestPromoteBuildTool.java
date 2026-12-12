@@ -256,6 +256,24 @@ class TestPromoteBuildTool {
     }
 
     @Test
+    void aCopyOfATranslationTheToolsWroteAsCodeWithNoStartRecordedIsHeldForItsCatalogue() {
+        // Decided by the user (2026-12-12): one test judges a copy everywhere. Its original's XSLT is tagged as
+        // generated (onboard, or save_xslt with code) but keeps no mapping, so the copy is read back as an existing
+        // pipeline's, and held for its catalogue as a hand-written one's is.
+        exists("System/Feeds/Acme");
+        listed(doc(FeedDoc.TYPE, "f", "ACME", null), FakeBuildFacts.doc(PipelineDoc.TYPE, "ev", "ACME-V1.1-Events",
+                "role", "Events", "version_of", "p"));
+        docs.facts.stages.put("ev", "translation");
+        docs.facts.catalogued = false;
+        docs.facts.translationBuiltByTools = true;
+        docs.facts.translationKeepsGeneratedMapping = false;
+
+        assertThat(docs.refusal(tool, BuildToolCalls.context(), DocumentationWorld.args(Map.of("build", BUILD,
+                "destinations", Map.of("Feed", "System/Feeds/Acme"))))).contains("Not promoted",
+                "catalogue of event types");
+    }
+
+    @Test
     void aCopyOfAToolsBuiltTranslationNeedsNoCatalogueConfirmation() {
         // A copy of one the tools built carries its promoted catalogue.
         exists("System/Feeds/Acme");

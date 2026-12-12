@@ -1295,11 +1295,6 @@ class StroomBuildFacts implements BuildFacts {
     }
 
     @Override
-    public boolean translationBuiltByTools(final String pipelineUuid) {
-        return existingProvider != null && existingProvider.get().builtByTools(pipelineUuid);
-    }
-
-    @Override
     public boolean translationKeepsGeneratedMapping(final String pipelineUuid) {
         return existingProvider != null && existingProvider.get().keepsGeneratedMapping(pipelineUuid);
     }
