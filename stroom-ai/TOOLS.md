@@ -8434,7 +8434,9 @@ shallowest path the schema has for it outside EventDetail where no other is as s
   the candidate elements and the matching hint, marked with the build so the proposal given again is taken); `event_source_choices` (only where no form can be shown: the user's answer for each EventSource
   row, by element, `field:<name>`, `meta:<Header>` or a fixed value, joined with `|` in the order tried, a last plain
   value the fallback, e.g. `meta:Environment|Production`; kept with the build as a form's answers are; from
-  2026-12-12 also where the user answered in the chat, e.g. after putting the form aside with a message);
+  2026-12-12 also where the user answered in the chat, e.g. after putting the form aside with a message). An
+  element a site's shared template writes (a `shared` call at it or above it) is never a row (2026-12-12: the
+  generator can't override the template); an answer given for one is said not used in the notes, and not written;
   `splitter` (a build_data_splitter spec, else inferred);
   `build` (for source notes, the chosen version, the current translation); `schema_version` (a version, or where
   this Stroom holds the version in more than one XML schema document, the UUID of the one the user chose);
@@ -9079,13 +9081,17 @@ rows' pipeline), `output_feed`, `registry` (`uuid`, `name`, `translated`) and `g
   asked once (below, step_sample). In a group whose feed's common module writes the element (2026-12-12), the
   fallback is the default of the module's entry, and an answer (a header read, say) for an element where the module
   holds a placeholder replaces it there: the module is saved again, not the group's own entry. Without a form, a
-  plain value passed in `event_source_choices` for an element whose fallback is wanted is that fallback. A save without `build` or `uuid` saves nothing: a required element's placeholder
-  is a problem there ("... still a placeholder: a save (build=, name=) asks the user for it in a form").
+  plain value passed in `event_source_choices` for an element whose fallback is wanted is that fallback; no fallback
+  is asked for an element a site's shared template writes. A save without `build` or `uuid` saves nothing: a
+  required element's placeholder is a problem there ("... still a placeholder: a save (build=, name=) asks the user
+  for it in a form"), and `event_source_choices` given with no build to keep them with is said not taken
+  ("event_source_choices wasn't taken: the user's answers are kept with a build, ..."). A value the schema requires
+  left blank in the save's own form refuses the save as left blank (as below), not as "no form could be shown".
   Where no draft of the build finished its EventSource step (2026-12-12; `event_source_step` in the build record:
   the draft listed `meta_headers` and was never drafted again with `event_source_headers`, or left rows for the
   chat), the save first asks the draft's own form, its rows worked out as the draft's (System/Name, Environment,
-  Generator, a Device/HostName where nothing fills the Device, an element with several candidates; elements a
-  site's shared template writes included, as at the draft), each header not matched to an element offered on every
+  Generator, a Device/HostName where nothing fills the Device, an element with several candidates; never an element
+  a site's shared template writes, as at the draft), each header not matched to an element offered on every
   row after the row's own options (a row with none starts with `No header (type the value below)`, so a header is
   never taken unchosen; the save's own proposal, the feed's System Name for a group's Generator or System/Name,
   goes first in its place); no proposal of the agent's is asked for. A value the schema requires left blank refuses
@@ -9100,9 +9106,11 @@ rows' pipeline), `output_feed`, `registry` (`uuid`, `name`, `translated`) and `g
   already written as 'vpnd': the answer 'acme' wasn't used (change it with changes=).") or written by nothing ("...
   (add it with changes=)"); an answer or fallback kept with the build for an element a site's shared template writes
   (the generator writes no entry below a shared call: "The site's shared template device (...) writes
-  EventSource/Device/HostName, so the user's answer for it wasn't used ..."), said at each save; a fallback for an
-  element whose entries keep their own default ("EventSource/Device/HostName keeps its own default 'unknown': the
-  fallback 'vpn-gateway' wasn't used.") or that nothing writes.
+  EventSource/Device/HostName, so the user's answer for it wasn't used ..."), said on the call that gives it only
+  (neither form asks such an element); a fallback for an element whose entries keep their own default
+  ("EventSource/Device/HostName keeps its own default 'unknown': the fallback 'vpn-gateway' wasn't used.") or that
+  nothing writes. A save that ends in a refusal or question round (`needs_review`, say) after the check carries
+  what it said: appended to the refusal ("Of the EventSource answers: ...") or in the round's `warnings`.
 * **Refuses**: a save (`build` or `uuid`) into a build whose plan has the catalogue to do (`BuildPlan.uncatalogued`,
   decided by the user 2026-12-01: a catalogue gate once a translation exists; seen in eval 140, the catalogue
   skipped after three prompts and a 28k-character mapping saved), naming catalogue_event_types and the plan's next
