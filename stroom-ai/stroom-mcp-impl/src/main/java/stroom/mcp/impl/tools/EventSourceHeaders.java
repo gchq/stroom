@@ -138,6 +138,39 @@ final class EventSourceHeaders {
                     .findFirst();
         }
 
+        /// Reads the headers back as [#toJson] gives them, e.g. as kept with the build.
+        ///
+        /// @param json  The headers, as [#toJson] gives them.
+        /// @param parts How many parts were read.
+        /// @return The headers; one that can't be read is left out.
+        static Headers fromJson(final Object json, final int parts) {
+            final List<Header> headers = new ArrayList<>();
+            for (final Object each : NullSafe.list(json instanceof final List<?> list
+                    ? list
+                    : null)) {
+                if (!(each instanceof final Map<?, ?> header) || !(header.get("name") instanceof final String name)
+                    || name.isBlank()) {
+                    continue;
+                }
+                final Map<String, Integer> values = new LinkedHashMap<>();
+                if (header.get("values") instanceof final List<?> given) {
+                    for (final Object one : given) {
+                        if (one instanceof final Map<?, ?> value && value.get("value") != null) {
+                            values.put(String.valueOf(value.get("value")), count(value.get("parts")));
+                        }
+                    }
+                }
+                headers.add(new Header(name, values, count(header.get("parts"))));
+            }
+            return new Headers(List.copyOf(headers), parts);
+        }
+
+        private static int count(final Object value) {
+            return value instanceof final Number number
+                    ? number.intValue()
+                    : 0;
+        }
+
         /// @return The headers as the draft's result gives them (`meta_headers`): each one's `name`, `values` (each
         /// `value` and `parts`), `parts` carrying it and `of` those read.
         List<Map<String, Object>> toJson() {

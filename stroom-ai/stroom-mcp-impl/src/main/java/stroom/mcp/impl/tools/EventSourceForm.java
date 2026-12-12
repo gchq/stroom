@@ -30,6 +30,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 
 /// The EventSource values asked in one form at draft time (decided by the user 2026-12-11): each element below
@@ -55,6 +56,9 @@ final class EventSourceForm {
                                 + "so parts may differ.";
     /// The option taking the typed value.
     static final String OTHER = "Another value (type it below)";
+    /// The first option of a row offering only headers no element was matched to (at the save): the typed value, so
+    /// a header is never taken unchosen.
+    static final String NO_HEADER = "No header (type the value below)";
     /// The group System/Name row's option for a name per source type, typed.
     static final String EACH_SOURCE_TYPE = "A name for each source type (type them below)";
     /// How an answer's sources are joined, tried in order.
@@ -183,12 +187,7 @@ final class EventSourceForm {
     static List<Required> unfilled(final Map<String, Object> mapping, final List<Required> required) {
         final List<Map<String, Object>> common = JsonValues.maps(mapping.get("common"));
         final List<Map<String, Object>> rules = JsonValues.maps(mapping.get("events"));
-        // The shared templates called in an element's place (e.g. the site's own EventSource/Device), each where it
-        // writes.
-        final List<String> sharedAt = JsonValues.maps(mapping.get("shared")).stream()
-                .map(shared -> element(JsonValues.text(shared.get("at"))))
-                .filter(at -> !at.isEmpty())
-                .toList();
+        final List<String> sharedAt = sharedAt(mapping);
         final List<Required> out = new ArrayList<>();
         for (final Required one : required) {
             if (sharedAt.stream().anyMatch(at -> "EventSource".equals(at) || "Event".equals(at)
@@ -209,6 +208,32 @@ final class EventSourceForm {
             }
         }
         return List.copyOf(out);
+    }
+
+    // The shared templates called in an element's place (e.g. the site's own EventSource/Device), each where it
+    // writes.
+    private static List<String> sharedAt(final Map<String, Object> mapping) {
+        return JsonValues.maps(mapping.get("shared")).stream()
+                .map(shared -> element(JsonValues.text(shared.get("at"))))
+                .filter(at -> !at.isEmpty())
+                .toList();
+    }
+
+    /// @param mapping A mapping, as JSON (its `shared` calls read).
+    /// @param element An element below EventSource.
+    /// @return The site's shared template that writes it (called in its place, or in the place of an element above
+    /// it), said as `<template> (<href>)`; empty where none does. The generator writes nothing else there: a mapping
+    /// entry below a shared call's element is a problem (it would be written twice).
+    static Optional<String> writtenByTemplate(final Map<String, Object> mapping, final String element) {
+        return JsonValues.maps(mapping.get("shared")).stream()
+                .filter(shared -> {
+                    final String at = element(JsonValues.text(shared.get("at")));
+                    return !at.isEmpty() && ("EventSource".equals(at) || "Event".equals(at) || at.equals(element)
+                                             || element.startsWith(at + "/"));
+                })
+                .map(shared -> JsonValues.text(shared.get("template")) + " (" + JsonValues.text(shared.get("href"))
+                               + ")")
+                .findFirst();
     }
 
     /// @param mapping  A mapping, as JSON (e.g. a feed's common module's).
@@ -242,7 +267,7 @@ final class EventSourceForm {
     /// @param proposed A value to propose (not the user's), or null.
     /// @return The row.
     static Row rowFor(final String element, final String proposed) {
-        return row(element, List.of(), List.of(), 0, null, proposed);
+        return row(element, List.of(), List.of(), List.of(), 0, null, proposed);
     }
 
     /// The System/Name row of a build whose scope is a group of several source types: one name for the group, the
@@ -370,6 +395,32 @@ final class EventSourceForm {
                      final Map<String, String> given,
                      final Map<String, Answer> kept,
                      final Set<String> skipped) {
+        return plan(mapping, candidates, headers, matched, given, kept, skipped, List.of());
+    }
+
+    /// The rows to ask, and what is settled without asking, as [#plan(Map, List, EventSourceHeaders.Headers, Map,
+    /// Map, Map, Set)] works them out, with headers no element is matched to offered on every row asked (after its
+    /// own options, a header never its proposal): the save's form where the draft's step was never finished, with
+    /// no proposal of the agent's to match them (decided by the user 2026-12-12).
+    ///
+    /// @param mapping    The mapping (its `common` entries read).
+    /// @param candidates The candidate elements ([#candidates]).
+    /// @param headers    The sample parts' headers.
+    /// @param matched    Each header matched to its element ([#matched]).
+    /// @param given      Each element's value as the user gave it.
+    /// @param kept       Each element's answer kept from before, or given now: settled.
+    /// @param skipped    Elements never asked here.
+    /// @param offered    The headers offered on every row asked; they make no row of their own.
+    /// @return The plan.
+    @SuppressWarnings("checkstyle:ParameterNumber")
+    static Plan plan(final Map<String, Object> mapping,
+                     final List<String> candidates,
+                     final EventSourceHeaders.Headers headers,
+                     final Map<String, String> matched,
+                     final Map<String, String> given,
+                     final Map<String, Answer> kept,
+                     final Set<String> skipped,
+                     final List<EventSourceHeaders.Header> offered) {
         final List<Map<String, Object>> common = JsonValues.maps(mapping.get("common"));
         final boolean deviceMatched = matched.values().stream().anyMatch(element -> element.startsWith(DEVICE));
         final boolean deviceMapped = common.stream()
@@ -409,16 +460,19 @@ final class EventSourceForm {
                 }
                 continue;
             }
-            rows.add(row(element, fields, theirs, headers.parts(), givenValue, drafted));
+            rows.add(row(element, fields, theirs, offered, headers.parts(), givenValue, drafted));
         }
         return new Plan(List.copyOf(rows), settled, List.copyOf(fromRecords));
     }
 
     // A row's options, the proposal first: a record field else the header, each alone, the user's value, the draft's
-    // own value (not the user's), then another value.
+    // own value (not the user's), the headers offered (after the typed value where the row has no option of its own),
+    // then another value.
+    @SuppressWarnings("checkstyle:ParameterNumber")
     private static Row row(final String element,
                            final List<String> fields,
                            final List<EventSourceHeaders.Header> theirs,
+                           final List<EventSourceHeaders.Header> offered,
                            final int parts,
                            final String givenValue,
                            final String drafted) {
@@ -453,9 +507,24 @@ final class EventSourceForm {
         } else if (NullSafe.isNonBlankString(drafted) && !drafted.strip().startsWith("TODO")) {
             options.add(new Option("'" + cut(drafted) + "' (proposed)", new Answer(null, null, drafted.strip())));
         }
+        final boolean ownOptions = !options.isEmpty();
+        for (final EventSourceHeaders.Header header : offered) {
+            if (theirs.contains(header)) {
+                continue;
+            }
+            if (options.isEmpty()) {
+                options.add(new Option(NO_HEADER, null));
+            }
+            final boolean lacks = header.parts() < parts;
+            lacking = lacking || lacks;
+            options.add(new Option("Header '" + header.name() + "': " + shown(header, parts) + elseValue(lacks,
+                    fallback), new Answer(null, header.name(), lacks
+                    ? fallback
+                    : null)));
+        }
         final String typedTitle = element + (lacking
                 ? ": another value, or the value for parts without the header"
-                : HOST_NAME.equals(element) && options.isEmpty()
+                : HOST_NAME.equals(element) && !ownOptions
                         ? ": the host name of the device where the events happen"
                         : ": another value");
         return new Row(element, distinct(options), typedTitle);

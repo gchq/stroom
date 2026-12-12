@@ -9081,6 +9081,17 @@ rows' pipeline), `output_feed`, `registry` (`uuid`, `name`, `translated`) and `g
   holds a placeholder replaces it there: the module is saved again, not the group's own entry. Without a form, a
   plain value passed in `event_source_choices` for an element whose fallback is wanted is that fallback. A save without `build` or `uuid` saves nothing: a required element's placeholder
   is a problem there ("... still a placeholder: a save (build=, name=) asks the user for it in a form").
+  Where no draft of the build finished its EventSource step (2026-12-12; `event_source_step` in the build record:
+  the draft listed `meta_headers` and was never drafted again with `event_source_headers`, or left rows for the
+  chat), the save first asks the draft's own form, its rows worked out as the draft's (System/Name, Environment,
+  Generator, a Device/HostName where nothing fills the Device, an element with several candidates; elements a
+  site's shared template writes included, as at the draft), each header not matched to an element offered on every
+  row after the row's own options (a row with none starts with `No header (type the value below)`, so a header is
+  never taken unchosen); no proposal of the agent's is asked for. Answers are kept and written as the draft's, the
+  save goes on, and the step is finished (answered, declined or blank); a declined form is said as a warning ("The
+  user declined to give ... in the EventSource form: left as drafted.") and not asked again until the user writes
+  in the chat. Without a form the rows go in a warning naming `event_source_choices` (the save refused where the
+  schema requires one of them), and the step stays unfinished until a save takes the user's answers.
 * **Refuses**: a save (`build` or `uuid`) into a build whose plan has the catalogue to do (`BuildPlan.uncatalogued`,
   decided by the user 2026-12-01: a catalogue gate once a translation exists; seen in eval 140, the catalogue
   skipped after three prompts and a 28k-character mapping saved), naming catalogue_event_types and the plan's next

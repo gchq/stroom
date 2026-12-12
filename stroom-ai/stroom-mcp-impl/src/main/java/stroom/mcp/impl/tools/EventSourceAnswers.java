@@ -57,8 +57,17 @@ final class EventSourceAnswers {
     /// The build record's fallbacks the user gave for elements step_sample found empty: each element's value.
     static final String FALLBACKS = "event_source_fallbacks";
 
+    /// The build record's state of the draft's EventSource step (decided by the user 2026-12-12): `done` false where
+    /// a draft left it unfinished (the headers listed for the agent to match, or rows left for it to ask in the
+    /// chat), with the sample parts' headers (`headers`, `parts`), so the save asks the form instead; true once the
+    /// form was answered or declined, or there was nothing to ask.
+    static final String STEP = "event_source_step";
+
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(EventSourceAnswers.class);
     private static final String AT = "at";
+    private static final String DONE = "done";
+    private static final String HEADERS = "headers";
+    private static final String PARTS = "parts";
 
     private final Consent consent;
     private final Provider<BuildRecords> buildRecords;
@@ -333,6 +342,50 @@ final class EventSourceAnswers {
         all.putAll(fallbacks);
         remember(build, FALLBACKS, all);
         undecline(build, fallbacks.keySet());
+    }
+
+    /// Keeps the draft's EventSource step as unfinished, with the sample parts' headers.
+    ///
+    /// @param build   The build, or null.
+    /// @param headers The sample parts' headers.
+    void stepUnfinished(final String build, final EventSourceHeaders.Headers headers) {
+        final Map<String, Object> step = new LinkedHashMap<>();
+        step.put(DONE, false);
+        step.put(HEADERS, headers.toJson());
+        step.put(PARTS, headers.parts());
+        remember(build, STEP, step);
+    }
+
+    /// Keeps the draft's EventSource step as finished: answered, declined, or nothing to ask.
+    ///
+    /// @param build The build, or null.
+    void stepFinished(final String build) {
+        remember(build, STEP, Map.of(DONE, true));
+    }
+
+    /// @param build The build, or null.
+    /// @return The sample parts' headers of the build's draft whose EventSource step was left unfinished; empty where
+    /// it finished, or no draft of the build kept its state.
+    Optional<EventSourceHeaders.Headers> unfinishedStep(final String build) {
+        final Map<String, Object> step = choice(build, STEP);
+        if (!Boolean.FALSE.equals(step.get(DONE))) {
+            return Optional.empty();
+        }
+        return Optional.of(EventSourceHeaders.Headers.fromJson(step.get(HEADERS), step.get(PARTS)
+                instanceof final Number parts
+                ? parts.intValue()
+                : 0));
+    }
+
+    /// @param build   The build, or null.
+    /// @param headers The sample parts' headers.
+    /// @return The agent's proposal of which element each header fills, kept with the build
+    /// ([EventSourceForm#HEADERS_ARG]): each header the parts carry, as they spell it, to its element.
+    Map<String, String> matched(final String build, final EventSourceHeaders.Headers headers) {
+        final Map<String, String> out = new LinkedHashMap<>();
+        choice(build, EventSourceForm.HEADERS_ARG).forEach((header, element) -> headers.named(header)
+                .ifPresent(found -> out.put(found.name(), EventSourceForm.element(JsonValues.text(element)))));
+        return out;
     }
 
     private void rememberSystem(final String build, final String name, final String environment) {

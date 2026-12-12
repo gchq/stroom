@@ -184,6 +184,9 @@ final class EventSourceStep {
             // The agent proposes what each header fills first; the form follows on the next draft.
             result.put("meta_headers", headers.toJson());
             remember(build, HEADERS_LISTED, true);
+            // Unfinished until the agent drafts again with its proposal: the save asks the form where it never does
+            // (seen in Haiku evals 01 and 56).
+            answers.stepUnfinished(build, headers);
             EventSourceForm.apply(mapping, kept);
             answers.keep(build, chosen);
             namedEach(build, eachNamed, namesEach, mapping);
@@ -252,9 +255,11 @@ final class EventSourceStep {
                       + "drafted.");
         }
         if (!left.isEmpty()) {
+            answers.stepUnfinished(build, headers);
             notes.add(EventSourceForm.chatNote(left));
             return true;
         }
+        answers.stepFinished(build);
         return false;
     }
 

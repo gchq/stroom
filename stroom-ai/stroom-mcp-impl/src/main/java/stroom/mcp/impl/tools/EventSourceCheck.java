@@ -27,6 +27,7 @@ import stroom.ai.impl.tools.generation.TranslationMapping;
 import stroom.ai.impl.tools.sample.SourceTypeScope;
 import stroom.ai.impl.tools.sample.ToolJson;
 import stroom.ai.impl.tools.validation.EventSchema;
+import stroom.util.shared.NullSafe;
 
 import jakarta.inject.Provider;
 
@@ -48,6 +49,9 @@ import java.util.Set;
 /// and the Generator notes of an aggregated feed's common module.
 ///
 /// Where step_sample found a required element empty ([EventSourceAnswers#EMPTY]), its fallback is asked once.
+///
+/// Where no draft of the build finished its EventSource step ([EventSourceAnswers#STEP]), the save asks the draft's
+/// form first ([#finishDraftStep]).
 final class EventSourceCheck {
 
     private final EventSourceAnswers answers;
@@ -56,6 +60,180 @@ final class EventSourceCheck {
     /// @param buildRecords Keeps the answers with the build.
     EventSourceCheck(final Consent consent, final Provider<BuildRecords> buildRecords) {
         this.answers = new EventSourceAnswers(consent, buildRecords);
+    }
+
+    /// The draft's EventSource step, where a draft of the build left it unfinished (decided by the user 2026-12-12;
+    /// seen in Haiku evals 01 and 56: the draft listed the stream meta headers for the agent to match, the agent
+    /// never drafted again with its proposal, so no form was shown, and it asked the user Environment and the Device
+    /// itself): the draft's own form, its rows worked out as the draft's ([EventSourceForm#plan]), any header not
+    /// matched to an element offered on each row (no proposal of the agent's is asked for here). Elements a site's
+    /// shared template writes are asked as the draft asks them. The answers are kept with the build as the draft
+    /// keeps them and written into the mapping; the save goes on (no redraft). The draft's loop guards hold: a
+    /// declined form is kept, and not asked again until the user says something new.
+    ///
+    /// @param call      The save's call.
+    /// @param context   Its context.
+    /// @param build     The build, or null (nothing to finish).
+    /// @param schema    The build's schema, or null where it can't be read.
+    /// @param given     The mapping as given (for a group, before the feed's common module is split from it).
+    /// @param effective The mapping as it writes the Events.
+    /// @param feed      An aggregated feed's EventSource values kept in its registry, or null.
+    /// @param eachNamed The scope of a group of several source types whose System/Name can be each one's, or null.
+    /// @param validator Checks an answer.
+    /// @param said      What the result says of answers not used, or of rows left to ask in the chat; added to.
+    /// @return The given mapping with the answers written in, to plan and generate again; empty where nothing
+    /// changed.
+    /// @throws ToolRefusal where the user left a value the schema requires blank, or an answer was refused twice.
+    @SuppressWarnings("checkstyle:ParameterNumber")
+    Optional<TranslationMapping> finishDraftStep(final ToolCall call,
+                                                 final ToolCallContext context,
+                                                 final String build,
+                                                 final EventSchema schema,
+                                                 final TranslationMapping given,
+                                                 final TranslationMapping effective,
+                                                 final SourceTypeGroups.FeedEventSource feed,
+                                                 final SourceTypeScope eachNamed,
+                                                 final EventSourceAnswers.Validator validator,
+                                                 final List<String> said) {
+        final Optional<EventSourceHeaders.Headers> unfinished = answers.unfinishedStep(build);
+        if (unfinished.isEmpty()) {
+            return Optional.empty();
+        }
+        final EventSourceHeaders.Headers headers = unfinished.get();
+        final List<String> candidates = EventSourceForm.candidates(schema);
+        final Map<String, String> matched = answers.matched(build, headers);
+        final List<EventSourceHeaders.Header> offered = headers.headers().stream()
+                .filter(header -> !matched.containsKey(header.name()))
+                .toList();
+        // The values the user gave the draft (System/Name, Environment), and the feed's Generator, as the draft
+        // takes them.
+        final Map<String, Object> system = answers.system(build);
+        final String systemName = JsonValues.text(system.get("system_name")).strip();
+        boolean namedEach = systemName.startsWith("{");
+        final Map<String, String> givenValues = new LinkedHashMap<>();
+        if (!systemName.isEmpty() && !namedEach && !EventSourceForm.isPlaceholder(systemName)) {
+            givenValues.put(EventSourceForm.SYSTEM_NAME, systemName);
+        }
+        final String environment = JsonValues.text(system.get("environment")).strip();
+        if (!environment.isEmpty() && !EventSourceForm.isPlaceholder(environment)) {
+            givenValues.put(EventSourceForm.ENVIRONMENT, environment);
+        }
+        if (feed != null && NullSafe.isNonBlankString(feed.generator())) {
+            givenValues.put(EventSourceForm.GENERATOR, feed.generator());
+        }
+        // The feed's answers, then the build's, then those given in the chat now: each later one wins.
+        final Map<String, EventSourceForm.Answer> kept = new LinkedHashMap<>(EventSourceForm.kept(feed == null
+                ? Map.of()
+                : feed.answers()));
+        kept.putAll(answers.kept(build));
+        final Map<String, EventSourceForm.Answer> chosen = new LinkedHashMap<>(EventSourceForm.choices(
+                JsonValues.mapOrEmpty(ToolArgs.raw(call, EventSourceForm.CHOICES_ARG)), candidates));
+        if (eachNamed != null && chosen.containsKey(EventSourceForm.SYSTEM_NAME)
+            && EventSourceAnswers.namesEach(chosen.get(EventSourceForm.SYSTEM_NAME), eachNamed).isPresent()) {
+            // Each source type's System/Name: the save's check below takes it.
+            chosen.remove(EventSourceForm.SYSTEM_NAME);
+            namedEach = true;
+        }
+        kept.putAll(chosen);
+        final Map<String, Object> written = effective.toJson(DumpMode.COMPACT);
+        final EventSourceForm.Plan plan = EventSourceForm.plan(written, candidates, headers, matched, givenValues,
+                kept, namedEach
+                        ? Set.of(EventSourceForm.SYSTEM_NAME)
+                        : Set.of(), offered);
+        final List<EventSourceForm.Row> rows = new ArrayList<>();
+        for (final EventSourceForm.Row row : plan.rows()) {
+            rows.add(eachNamed != null && EventSourceForm.SYSTEM_NAME.equals(row.element())
+                    ? EventSourceForm.groupNameRow(feed == null
+                    ? null
+                    : feed.systemName(), eachNamed.names().stream().sorted(ToolText::compare).toList())
+                    : row);
+        }
+        // Declined before, and the user has said nothing since: not asked again.
+        final Set<String> declined = answers.stillDeclined(build, context);
+        final List<String> notAsked = new ArrayList<>(rows.stream()
+                .map(EventSourceForm.Row::element)
+                .filter(declined::contains)
+                .toList());
+        rows.removeIf(row -> declined.contains(row.element()));
+        final List<String> unfilled = EventSourceForm.unfilled(written, EventSourceForm.required(schema)).stream()
+                .map(EventSourceForm.Required::row)
+                .toList();
+        final Map<String, EventSourceForm.Answer> answered = new LinkedHashMap<>(chosen);
+        Map<String, String> namesEach = Map.of();
+        boolean finished = true;
+        final List<EventSourceForm.Row> blank = new ArrayList<>();
+        List<EventSourceForm.Row> toAskInChat = List.of();
+        if (!rows.isEmpty()) {
+            final EventSourceAnswers.Asked asked = answers.ask(call, context, BuildTranslationXsltTool.NAME, build,
+                    rows, Map.of(), both(EventSourceStep.validator(eachNamed), validator));
+            if (asked.declined()) {
+                asked.left().forEach(row -> notAsked.add(row.element()));
+            } else if (!asked.shown()) {
+                // No form: the agent asks in the chat, and the next save takes event_source_choices.
+                finished = false;
+                toAskInChat = asked.left();
+            } else {
+                blank.addAll(asked.left());
+            }
+            for (final Map.Entry<String, EventSourceForm.Answer> answer : asked.answers().entrySet()) {
+                final Optional<Map<String, String>> each = EventSourceForm.SYSTEM_NAME.equals(answer.getKey())
+                        ? EventSourceAnswers.namesEach(answer.getValue(), eachNamed)
+                        : Optional.empty();
+                if (each.isPresent()) {
+                    namesEach = each.get();
+                } else {
+                    answered.put(answer.getKey(), answer.getValue());
+                }
+            }
+        }
+        answers.keep(build, answered);
+        if (!namesEach.isEmpty()) {
+            answers.keepNamesEach(build, namesEach);
+        }
+        if (finished) {
+            answers.stepFinished(build);
+        }
+        if (!notAsked.isEmpty()) {
+            said.add("The user declined to give " + String.join(", ", notAsked) + " in the EventSource form: left "
+                     + "as drafted.");
+        }
+        if (!toAskInChat.isEmpty()) {
+            // Refused where the schema requires one of them (the save's check would ask it without the headers),
+            // else said.
+            if (toAskInChat.stream().anyMatch(row -> unfilled.contains(row.element()))) {
+                throw new ToolRefusal("Nothing was saved: the schema requires a value the user hasn't given. "
+                                      + EventSourceForm.chatNote(toAskInChat));
+            }
+            said.add(EventSourceForm.chatNote(toAskInChat));
+        }
+        final List<EventSourceForm.Row> stillRequired = blank.stream()
+                .filter(row -> unfilled.contains(row.element()))
+                .toList();
+        if (!stillRequired.isEmpty()) {
+            throw new ToolRefusal("Nothing was saved: the schema requires a value the user hasn't given. "
+                                  + EventSourceForm.chatNote(stillRequired));
+        }
+        if (!blank.isEmpty()) {
+            said.add("The user gave no value for " + String.join(", ", blank.stream()
+                    .map(EventSourceForm.Row::element)
+                    .toList()) + " in the EventSource form: left as drafted.");
+        }
+        // An element the site's shared template writes takes no entry of the mapping's: not written.
+        final Map<String, EventSourceForm.Answer> writable = new LinkedHashMap<>();
+        answered.forEach((element, answer) -> {
+            if (EventSourceForm.writtenByTemplate(written, element).isEmpty()) {
+                writable.put(element, answer);
+            }
+        });
+        if (writable.isEmpty() && namesEach.isEmpty()) {
+            return Optional.empty();
+        }
+        final Map<String, Object> json = JsonValues.deepCopy(given.toJson(DumpMode.COMPACT));
+        EventSourceForm.apply(json, writable);
+        if (!namesEach.isEmpty()) {
+            SourceTypeSystemNames.apply(json, eachNamed, namesEach);
+        }
+        return Optional.of(TranslationMapping.parse(json));
     }
 
     /// Settles the save's required EventSource elements: answers kept or given in the chat written in, the rest
