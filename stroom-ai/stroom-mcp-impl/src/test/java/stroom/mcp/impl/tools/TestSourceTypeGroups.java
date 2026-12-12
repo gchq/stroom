@@ -341,6 +341,25 @@ class TestSourceTypeGroups {
     }
 
     @Test
+    void aFirstGroupsSaveProposesTheSystemNameItWritesAsTheFeedsGeneratorWhereTheRegistryHasNone() {
+        // Seen in eval 147 once record_source_types stopped taking system_name (2026-12-13): a registry with no
+        // System Name before the first group's save left the feed's Generator row with nothing to propose.
+        written.add(withState(registry().doc().text(), state -> state.remove("system_name")));
+        world.forms = true;
+        world.answers.put("Source type group 'PEGA security'", "Into the same feed (PEGA)");
+        final Map<String, Object> mapping = withValue(withGenerator(security(), "Pega platform (PEGA Security)"),
+                "EventSource/System/Name", "Acme Pega");
+
+        final Map<String, Object> saved = world.call(tool, args(mapping, "PEGA security",
+                List.of("PegaSecurityEvent")));
+
+        assertThat(saved.get("problems")).as("%s", saved).isEqualTo(List.of());
+        assertThat(String.valueOf(world.formsShown)).contains("'Acme Pega' (proposed)");
+        assertThat(JsonValues.mapOrEmpty(SourceTypeRegistry.read(written.getLast()).get("generator")))
+                .containsEntry("value", "Acme Pega");
+    }
+
+    @Test
     void theEnvironmentTheUserGaveTheBuildsFormIsWrittenNotAnOlderRegistrys() {
         // Decided by the user 2026-12-13: the registry's Prod, from an earlier record_source_types call, replaced the
         // user's answer in the draft's form at the save. The form's answer is the one written, and the feed's.

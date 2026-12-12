@@ -1050,6 +1050,19 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         b.mapping = b.group.groupMapping();
     }
 
+    // The fixed System/Name a feed's common module writes, or null (none, a placeholder, or one read per record).
+    private static String commonSystemName(final TranslationMapping common) {
+        if (common == null) {
+            return null;
+        }
+        return common.common().stream()
+                .filter(entry -> "EventSource/System/Name".equals(entry.strippedPath()) && entry.value() != null
+                                 && !EventSourceForm.isPlaceholder(entry.value()))
+                .map(entry -> HeldText.clean(entry.value()))
+                .findFirst()
+                .orElse(null);
+    }
+
     // The feed's Generator given as the feed's own name is refused: the name says where the events are held, not what
     // wrote them (seen in a Haiku eval 2026-12-11: the form's answer was the feed's name, saved for every group).
     // Where the feed is named after its product, the name is also what was proposed or the System Name: kept.
@@ -1098,8 +1111,12 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         EventSourceAnswers.Validator validator = EventSourceAnswers.Validator.NONE;
         if (b.group != null) {
             final String feed = b.group.feed();
-            final String systemName = HeldText.clean(JsonValues.text(NullSafe.get(b.group.registry().found(),
-                    SourceTypeRegistries.Found::state, state -> state.get("system_name"))));
+            // The feed's System Name: its registry's, else the one the feed's common module writes (a first group's,
+            // which the registry takes at its save; asked in the draft's form, not by record_source_types, from
+            // 2026-12-13).
+            final String systemName = NullSafe.nonBlankStringElse(HeldText.clean(JsonValues.text(NullSafe.get(
+                    b.group.registry().found(), SourceTypeRegistries.Found::state,
+                    state -> state.get("system_name")))), commonSystemName(b.group.common()));
             if (NullSafe.isNonBlankString(systemName)) {
                 proposals.put(EventSourceForm.GENERATOR, systemName);
                 proposals.put(EventSourceForm.SYSTEM_NAME, systemName);
