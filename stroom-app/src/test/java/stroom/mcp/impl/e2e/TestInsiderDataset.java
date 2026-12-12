@@ -140,20 +140,23 @@ class TestInsiderDataset {
                 .toList();
         assertThat(uploads.stream().map(act -> day(act).toString()).distinct().toList())
                 .containsExactlyElementsOf((List<String>) facts.get("uploads"));
-        // Each upload within the hour after an archive.
+        // Each upload within the hour after an archive. Matched, not anySatisfy: over the leaver's tens of thousands
+        // of events anySatisfy keeps an AssertionError for each that doesn't match, running the test JVM out of
+        // memory.
         for (final Act upload : uploads) {
-            assertThat(leaver).anySatisfy(act -> {
-                assertThat(act.type()).isEqualTo("file.archive");
-                assertThat(upload.time() - act.time()).isBetween(0L, 3_600_000L);
-            });
+            assertThat(leaver.stream().anyMatch(act -> "file.archive".equals(act.type())
+                                                       && upload.time() - act.time() >= 0L
+                                                       && upload.time() - act.time() <= 3_600_000L))
+                    .as("an archive within the hour before the upload on %s", day(upload))
+                    .isTrue();
         }
         // The VPN nights: a login after 19:00.
         for (final String night : (List<String>) facts.get("vpn_nights")) {
-            assertThat(leaver).anySatisfy(act -> {
-                assertThat(act.type()).isEqualTo("vpn.login");
-                assertThat(day(act).toString()).isEqualTo(night);
-                assertThat(local(act).getHour()).isGreaterThanOrEqualTo(19);
-            });
+            assertThat(leaver.stream().anyMatch(act -> "vpn.login".equals(act.type())
+                                                       && night.equals(day(act).toString())
+                                                       && local(act).getHour() >= 19))
+                    .as("a VPN login at or after 19:00 on %s", night)
+                    .isTrue();
         }
         assertThat(leaver.stream().filter(act -> "usb.copy".equals(act.type())).map(act -> day(act).toString())
                 .distinct()).containsExactly((String) facts.get("usb"));
@@ -216,8 +219,11 @@ class TestInsiderDataset {
                 .isGreaterThan(firstLogonHour(InsiderDataset.DRIFT, LocalDate.of(2026, 4, 6),
                         LocalDate.of(2026, 4, 17)) + 1.5);
         // The drift person's two weeks' leave: nothing.
-        assertThat(of(InsiderDataset.DRIFT)).noneSatisfy(act -> assertThat(day(act))
-                .isBetween(LocalDate.of(2026, 1, 5), LocalDate.of(2026, 1, 16)));
+        // Matched, not noneSatisfy, which builds an AssertionError for each of tens of thousands of events.
+        assertThat(of(InsiderDataset.DRIFT).stream().noneMatch(act ->
+                !day(act).isBefore(LocalDate.of(2026, 1, 5)) && !day(act).isAfter(LocalDate.of(2026, 1, 16))))
+                .as("no event of the drift person's from 2026-01-05 to 2026-01-16")
+                .isTrue();
         // The role change: earlier days, another organisation, a new host from month 11.
         final List<Act> moved = of(InsiderDataset.ROLE_CHANGE);
         assertThat(firstLogonHour(InsiderDataset.ROLE_CHANGE, LocalDate.of(2026, 3, 9), LocalDate.of(2026, 3, 20)))
@@ -249,7 +255,10 @@ class TestInsiderDataset {
     void theEventsDoneToPeopleAreAStreamOfTheirOwnWhereTheKnownAnswerSays() {
         final InsiderDataset reduced = InsiderDataset.generate(Options.reduced());
         // None of them is among the people's own events, and the reduced days hold every day's of them.
-        assertThat(everyDay.acts()).noneSatisfy(act -> assertThat(act.fields()).containsKey("target_person"));
+        // Matched, not noneSatisfy, which builds an AssertionError for each of the people's events.
+        assertThat(everyDay.acts().stream().noneMatch(act -> act.fields().containsKey("target_person")))
+                .as("no event of the people's own with a target_person field")
+                .isTrue();
         assertThat(reduced.targetActs().stream().map(TestInsiderDataset::withoutNumber).toList())
                 .isEqualTo(everyDay.targetActs().stream()
                         .filter(act -> Options.reduced().keeps(day(act)))
