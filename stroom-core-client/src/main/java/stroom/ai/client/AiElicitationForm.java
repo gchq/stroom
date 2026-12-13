@@ -33,6 +33,10 @@ final class AiElicitationForm {
     static final String VALUE_KEY = "x-stroom-value";
     /// On a text field: the choice it belongs to, and which of that choice's options show it.
     static final String TYPED_FOR_KEY = "x-stroom-typed-for";
+    /// On a field: the name of the set it belongs to, of which at least one must be given a value.
+    static final String AT_LEAST_ONE_KEY = "x-stroom-at-least-one";
+    /// On a field of such a set: the value of its option that leaves it out.
+    static final String LEAVE_OUT_KEY = "x-stroom-leave-out";
 
     private AiElicitationForm() {
         // Static only.
@@ -106,8 +110,13 @@ final class AiElicitationForm {
                 defaults,
                 custom,
                 typedFor != null
-                        ? typedFor(text(typedFor, "field"), strings(typedFor.get("options")))
-                        : null);
+                        ? typedFor(text(typedFor, "field"), strings(typedFor.get("options")),
+                                typedFor.get("required_for") != null
+                                        ? strings(typedFor.get("required_for"))
+                                        : null)
+                        : null,
+                blankToNull(text(definition, AT_LEAST_ONE_KEY)),
+                blankToNull(text(definition, LEAVE_OUT_KEY)));
     }
 
     private static void options(final JSONObject definition, final List<Choice> choices) {
@@ -190,9 +199,19 @@ final class AiElicitationForm {
     /// @param options The values of that choice that show the box.
     /// @return What a text field's [#TYPED_FOR_KEY] says, or null if it names no field.
     static TypedFor typedFor(final String field, final List<String> options) {
+        return typedFor(field, options, null);
+    }
+
+    /// @param field       The [#TYPED_FOR_KEY]'s choice field.
+    /// @param options     The values of that choice that show the box.
+    /// @param requiredFor The values of those for which text must be typed, or null if text must be typed for all.
+    /// @return What a text field's [#TYPED_FOR_KEY] says, or null if it names no field.
+    static TypedFor typedFor(final String field, final List<String> options, final List<String> requiredFor) {
         return isBlank(field)
                 ? null
-                : new TypedFor(field, List.copyOf(options));
+                : new TypedFor(field, List.copyOf(options), requiredFor != null
+                        ? List.copyOf(requiredFor)
+                        : null);
     }
 
     // Ask_user's descriptions, by position, for the choices without one of their own.
@@ -204,6 +223,12 @@ final class AiElicitationForm {
                         choice.shownValue()));
             }
         }
+    }
+
+    private static String blankToNull(final String text) {
+        return isBlank(text)
+                ? null
+                : text;
     }
 
     private static boolean isBlank(final String text) {
@@ -259,6 +284,8 @@ final class AiElicitationForm {
         private final List<String> defaults;
         private final boolean custom;
         private final TypedFor typedFor;
+        private final String atLeastOne;
+        private final String leaveOut;
 
         /// @param name        Its name, the key its value is sent by.
         /// @param title       Its title.
@@ -282,6 +309,36 @@ final class AiElicitationForm {
               final List<String> defaults,
               final boolean custom,
               final TypedFor typedFor) {
+            this(name, title, description, type, format, required, multi, choices, defaults, custom, typedFor, null,
+                    null);
+        }
+
+        /// @param name        Its name, the key its value is sent by.
+        /// @param title       Its title.
+        /// @param description What it asks for, or null.
+        /// @param type        Its JSON type (`string`, `boolean`, `array`...).
+        /// @param format      Its format (`email`, `date`...), or null.
+        /// @param required    True if it must be answered.
+        /// @param multi       True for a choice of several.
+        /// @param choices     Its options, or none for free text.
+        /// @param defaults    What the server suggests (several for a choice of several), or none.
+        /// @param custom      True if the options are only suggestions, and any answer may be given.
+        /// @param typedFor    For a box to type a value in that belongs to a choice: the choice, or null.
+        /// @param atLeastOne  The set it belongs to, of which at least one must be given a value, or null.
+        /// @param leaveOut    The value of its option that leaves it out, or null.
+        Field(final String name,
+              final String title,
+              final String description,
+              final String type,
+              final String format,
+              final boolean required,
+              final boolean multi,
+              final List<Choice> choices,
+              final List<String> defaults,
+              final boolean custom,
+              final TypedFor typedFor,
+              final String atLeastOne,
+              final String leaveOut) {
             this.name = name;
             this.title = title;
             this.description = description;
@@ -295,6 +352,8 @@ final class AiElicitationForm {
             this.defaults = List.copyOf(defaults);
             this.custom = custom;
             this.typedFor = typedFor;
+            this.atLeastOne = atLeastOne;
+            this.leaveOut = leaveOut;
         }
 
         /// A field of text, built without a form's JSON (the browser's parser), e.g. in tests.
@@ -387,6 +446,16 @@ final class AiElicitationForm {
         TypedFor getTypedFor() {
             return typedFor;
         }
+
+        /// @return The set it belongs to, of which at least one must be given a value, or null.
+        String getAtLeastOne() {
+            return atLeastOne;
+        }
+
+        /// @return The value of its option that leaves it out, or null.
+        String getLeaveOut() {
+            return leaveOut;
+        }
     }
 
 
@@ -410,9 +479,16 @@ final class AiElicitationForm {
 
     /// What a text field's [#TYPED_FOR_KEY] says: the choice it belongs to, and the options that show it.
     ///
-    /// @param field   The choice field's name.
-    /// @param options The values of the choice that show the box.
-    record TypedFor(String field, List<String> options) {
+    /// @param field       The choice field's name.
+    /// @param options     The values of the choice that show the box.
+    /// @param requiredFor The values of those for which text must be typed (e.g. "Another value", not a field whose
+    ///                    box is an optional fallback), or null if text must be typed for every one.
+    record TypedFor(String field, List<String> options, List<String> requiredFor) {
 
+        /// @param value An option chosen.
+        /// @return True if text must be typed in the box when it is chosen.
+        boolean requiresText(final String value) {
+            return options.contains(value) && (requiredFor == null || requiredFor.contains(value));
+        }
     }
 }

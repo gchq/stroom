@@ -75,6 +75,10 @@ final class AiElicitationCard {
     static final String TAB_ATTRIBUTE = "data-form-tab";
     /// The class of a tab.
     static final String TAB_CLASS = "ai-form-tab";
+    /// On a tab of an "at least one of" set none of whose questions gives a value, once Review has been shown.
+    static final String TAB_WARNING_CLASS = "ai-form-tab--warning";
+    /// On a form whose Review page has been shown.
+    static final String REVIEWED_CLASS = "ai-form--reviewed";
     /// The class of a tab's mark.
     static final String TAB_MARK_CLASS = "ai-form-tab-mark";
     /// On each Next button.
@@ -370,10 +374,17 @@ final class AiElicitationCard {
         for (final AiFormPages.ReviewLine line : AiFormPages.reviewLines(questions, answers)) {
             hb.elem(button -> {
                 button.span(line.title(), Attribute.className("ai-form-review-title"));
-                button.span(line.answer(), Attribute.className("ai-form-review-answer" + (line.answered()
-                        ? ""
-                        : " ai-form-review-answer--missing")));
-            }, BUTTON, Attribute.className("allow-focus ai-form-review-line"),
+                button.span(answer -> {
+                    answer.span(line.answer(), Attribute.className("ai-form-review-answer" + (line.answered()
+                            ? ""
+                            : " ai-form-review-answer--missing")));
+                    if (line.note() != null) {
+                        answer.span(line.note(), Attribute.className("ai-form-review-note"));
+                    }
+                }, Attribute.className("ai-form-review-value"));
+            }, BUTTON, Attribute.className("allow-focus ai-form-review-line" + (line.note() != null
+                            ? " ai-form-review-line--needed"
+                            : "")),
                     Attribute.title("Change this answer"),
                     new Attribute(TAB_ATTRIBUTE, String.valueOf(line.page())));
         }

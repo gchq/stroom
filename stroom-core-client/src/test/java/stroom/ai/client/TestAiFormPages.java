@@ -73,7 +73,7 @@ class TestAiFormPages {
         assertThat(AiElicitationForm.typedFor(null, List.of("other"))).isNull();
         assertThat(AiElicitationForm.typedFor(" ", List.of("other"))).isNull();
         assertThat(AiElicitationForm.typedFor("a1", List.of("other")))
-                .isEqualTo(new AiElicitationForm.TypedFor("a1", List.of("other")));
+                .isEqualTo(new AiElicitationForm.TypedFor("a1", List.of("other"), null));
     }
 
     @Test
@@ -211,16 +211,51 @@ class TestAiFormPages {
         answers.put("s", List.of("x", "y"));
 
         assertThat(AiFormPages.reviewLines(questions, answers)).containsExactly(
-                new ReviewLine(0, "System/Name", "Type my own: Acme Edge", true),
-                new ReviewLine(1, "Environment", AiFormPages.NO_ANSWER, false),
-                new ReviewLine(2, "Create the feed?", "Yes", true),
-                new ReviewLine(3, "Fields", "Ex, Why", true));
+                new ReviewLine(0, "System/Name", "Type my own: Acme Edge", true, null),
+                new ReviewLine(1, "Environment", AiFormPages.NO_ANSWER, false, null),
+                new ReviewLine(2, "Create the feed?", "Yes", true, null),
+                new ReviewLine(3, "Fields", "Ex, Why", true, null));
 
         answers.put("a1", List.of("acme-fw"));
         answers.put("s", List.of());
         final List<ReviewLine> lines = AiFormPages.reviewLines(questions, answers);
         assertThat(lines.get(0).answer()).isEqualTo("Acme Firewall");
         assertThat(lines.get(3).answer()).isEqualTo("None");
+    }
+
+    @Test
+    void aTypedBoxNamingItsRequiredOptionsIsOptionalForTheRest() {
+        // An EventSource fallback: a record field shows an optional fallback box; "Another value" needs text.
+        final Field source = choice("e1", "Device/HostName", true, "field",
+                AiElicitationForm.choice("field", "Record field host", null, "records", null),
+                AiElicitationForm.choice("another", "Another value", null, null, null));
+        final Field fallback = new Field("e1_typed", "Fallback", null, "string", null, false, false, List.of(),
+                List.of(), false, AiElicitationForm.typedFor("e1", List.of("field", "another"), List.of("another")));
+        final List<Question> questions = AiFormPages.questions(List.of(source, fallback));
+        final Map<String, List<String>> answers = new HashMap<>(AiFormPages.initialAnswers(questions));
+
+        assertThat(AiFormPages.revealsTyped(questions.get(0), "field")).isTrue();
+        assertThat(AiFormPages.typedTextRequired(questions.get(0), "field")).isFalse();
+        assertThat(AiFormPages.typedTextRequired(questions.get(0), "another")).isTrue();
+        // A blank fallback is no fallback: the form may be sent, and Review shows the source alone.
+        assertThat(AiFormPages.canSubmit(questions, answers)).isTrue();
+        assertThat(AiFormPages.reviewLines(questions, answers).get(0).answer()).isEqualTo("Record field host");
+        answers.put("e1_typed", List.of("unknown-host"));
+        assertThat(AiFormPages.reviewLines(questions, answers).get(0).answer())
+                .isEqualTo("Record field host: unknown-host");
+        // "Another value" needs its text.
+        answers.put("e1", List.of("another"));
+        answers.put("e1_typed", List.of(""));
+        assertThat(AiFormPages.canSubmit(questions, answers)).isFalse();
+        answers.put("e1_typed", List.of("fw01"));
+        assertThat(AiFormPages.canSubmit(questions, answers)).isTrue();
+    }
+
+    @Test
+    void withoutRequiredForEveryRevealingOptionNeedsText() {
+        assertThat(AiElicitationForm.typedFor("a1", List.of("x", "y")).requiresText("y")).isTrue();
+        assertThat(AiElicitationForm.typedFor("a1", List.of("x", "y"), List.of("y")).requiresText("x")).isFalse();
+        assertThat(AiElicitationForm.typedFor("a1", List.of("x", "y"), List.of("y")).requiresText("z")).isFalse();
     }
 
     static Field choice(final String name,

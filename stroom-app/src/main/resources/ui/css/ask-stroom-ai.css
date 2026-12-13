@@ -1957,6 +1957,28 @@
     overflow-wrap: anywhere;
 }
 
+.ai-form-review-value {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+/* An "at least one of" set none of whose questions gives a value: on its Review lines and its tabs. */
+.ai-form-review-note {
+    font-size: var(--ai-font-size--small);
+    color: var(--warn);
+}
+
+.ai-form-review-line--needed {
+    border-left: 2px solid var(--warn);
+}
+
+.ai-form-tab--warning .ai-form-tab-mark::after {
+    content: " !";
+    color: var(--warn);
+    font-weight: 600;
+}
+
 .ai-form-review-answer--missing {
     color: var(--control__text-color--disabled);
     font-style: italic;

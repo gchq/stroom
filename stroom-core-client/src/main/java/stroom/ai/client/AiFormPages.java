@@ -19,8 +19,10 @@ package stroom.ai.client;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /// How a form's fields are asked: as questions, one to a page, each a field with, for a choice, the box to type a
 /// value in that its options may show. What each page and its tab show, when choosing an answer moves on, and when
@@ -32,6 +34,8 @@ final class AiFormPages {
 
     /// What the Review page shows for a question without an answer.
     static final String NO_ANSWER = "No answer";
+    /// What the Review page shows for a question answered with its option that leaves it out.
+    static final String LEFT_OUT = "Left out";
 
     private AiFormPages() {
         // Static only.
@@ -188,42 +192,95 @@ final class AiFormPages {
     /// @param question A question.
     /// @param answers  What each field holds, by name.
     /// @return True if the question has an answer: a choice of several and a tick box always do; anything else
-    /// once it holds a value (a proposal counts), and its box to type in, if its option shows it, once that holds
-    /// text.
+    /// once it holds a value (a proposal counts), and its box to type in, if its option needs text there, once
+    /// that holds text.
     static boolean hasAnswer(final Question question, final Map<String, List<String>> answers) {
         final AiElicitationForm.Field field = question.field();
         final String value = single(answerOf(answers, field));
         if (!field.isMulti() && !field.isFlag() && value.isBlank()) {
             return false;
         }
-        return !revealsTyped(question, value) || !single(answerOf(answers, question.typed())).isBlank();
+        return !typedTextRequired(question, value) || !single(answerOf(answers, question.typed())).isBlank();
+    }
+
+    /// @param question A question.
+    /// @param value    The option chosen.
+    /// @return True if the option shows the question's box to type in and text must be typed in it: for every
+    /// option that shows it, unless the box names those it is required for (e.g. not an optional fallback).
+    static boolean typedTextRequired(final Question question, final String value) {
+        return revealsTyped(question, value) && question.typed().getTypedFor().requiresText(value);
     }
 
     /// @param questions A form's questions.
     /// @param answers   What each field holds, by name.
-    /// @return True if the form may be submitted: each question that must be answered is, and every box to type in
-    /// that an option has shown holds text.
+    /// @return True if the form may be submitted: each question that must be answered is, every box to type in
+    /// whose option needs text holds it, and every "at least one of" set has a question giving a value.
     static boolean canSubmit(final List<Question> questions, final Map<String, List<String>> answers) {
         for (final Question question : questions) {
             final AiElicitationForm.Field field = question.field();
             final String value = single(answerOf(answers, field));
-            final boolean needed = field.isRequired() || revealsTyped(question, value);
+            final boolean needed = field.isRequired() || typedTextRequired(question, value);
             if (needed && !hasAnswer(question, answers)) {
                 return false;
             }
         }
-        return true;
+        return unmetSets(questions, answers).isEmpty();
+    }
+
+    /// @param question A question.
+    /// @param answers  What each field holds, by name.
+    /// @return True if the question gives a value: an answer that isn't blank and isn't its option that leaves it
+    /// out (for a choice of several, any option chosen).
+    static boolean givesValue(final Question question, final Map<String, List<String>> answers) {
+        final AiElicitationForm.Field field = question.field();
+        final List<String> answer = answerOf(answers, field);
+        if (field.isMulti()) {
+            return !answer.isEmpty();
+        }
+        final String value = single(answer);
+        return !value.isBlank() && !value.equals(field.getLeaveOut());
     }
 
     /// @param questions A form's questions.
     /// @param answers   What each field holds, by name.
-    /// @return A line for each question for the Review page: its title and the answer given, as shown.
+    /// @return The names of the "at least one of" sets none of whose questions gives a value, in the form's order.
+    static List<String> unmetSets(final List<Question> questions, final Map<String, List<String>> answers) {
+        final Set<String> sets = new LinkedHashSet<>();
+        final Set<String> met = new LinkedHashSet<>();
+        for (final Question question : questions) {
+            final String set = question.field().getAtLeastOne();
+            if (set != null) {
+                sets.add(set);
+                if (givesValue(question, answers)) {
+                    met.add(set);
+                }
+            }
+        }
+        sets.removeAll(met);
+        return new ArrayList<>(sets);
+    }
+
+    /// @param set An "at least one of" set's name.
+    /// @return What the Review page says on the set's lines while none of its questions gives a value.
+    static String setNote(final String set) {
+        return "At least one " + set + " value is needed";
+    }
+
+    /// @param questions A form's questions.
+    /// @param answers   What each field holds, by name.
+    /// @return A line for each question for the Review page: its title, the answer given, as shown, and for a
+    /// question of an "at least one of" set none of whose questions gives a value, a note saying one is needed.
     static List<ReviewLine> reviewLines(final List<Question> questions, final Map<String, List<String>> answers) {
         final List<ReviewLine> lines = new ArrayList<>();
+        final List<String> unmet = unmetSets(questions, answers);
         for (int i = 0; i < questions.size(); i++) {
             final Question question = questions.get(i);
             final boolean answered = hasAnswer(question, answers);
-            lines.add(new ReviewLine(i, question.field().getTitle(), shownAnswer(question, answers), answered));
+            final String set = question.field().getAtLeastOne();
+            lines.add(new ReviewLine(i, question.field().getTitle(), shownAnswer(question, answers), answered,
+                    set != null && unmet.contains(set)
+                            ? setNote(set)
+                            : null));
         }
         return lines;
     }
@@ -247,6 +304,9 @@ final class AiFormPages {
         final String value = single(answer);
         if (value.isBlank()) {
             return NO_ANSWER;
+        }
+        if (value.equals(field.getLeaveOut())) {
+            return LEFT_OUT;
         }
         final String shown = label(field, value);
         if (revealsTyped(question, value)) {
@@ -303,7 +363,8 @@ final class AiFormPages {
     /// @param title    The question's title.
     /// @param answer   The answer given, as shown.
     /// @param answered True if the question has an answer.
-    record ReviewLine(int page, String title, String answer, boolean answered) {
+    /// @param note     What is still needed of the question's "at least one of" set, or null.
+    record ReviewLine(int page, String title, String answer, boolean answered, String note) {
 
     }
 

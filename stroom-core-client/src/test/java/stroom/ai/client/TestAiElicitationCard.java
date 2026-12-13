@@ -20,7 +20,9 @@ import stroom.widget.util.client.HtmlBuilder;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -37,6 +39,14 @@ class TestAiElicitationCard {
             null,
             AiElicitationForm.choice("prod", "Production", null, null, null),
             AiElicitationForm.choice("test", "Test", null, null, null));
+    private static final AiElicitationForm.Field HOST = new AiElicitationForm.Field("d1", "Device/HostName", null,
+            "string", null, true, false, List.of(AiElicitationForm.choice("host", "Record field host", null,
+                    "records", null), AiElicitationForm.choice("leave-out", "Leave this out", null, null, null)),
+            List.of("leave-out"), false, null, "Device", "leave-out");
+    private static final AiElicitationForm.Field IP = new AiElicitationForm.Field("d2", "Device/IPAddress", null,
+            "string", null, true, false, List.of(AiElicitationForm.choice("ip", "Record field ip", null,
+                    "records", null), AiElicitationForm.choice("leave-out", "Leave this out", null, null, null)),
+            List.of("leave-out"), false, null, "Device", "leave-out");
 
     @Test
     void theTitleIsTheQuestionsFirstLine() {
@@ -192,7 +202,8 @@ class TestAiElicitationCard {
                 .contains("SUBMIT");
         // The Review page's lines, from the proposal.
         assertThat(html).contains("<span class=\"ai-form-review-title\">System/Name</span>"
-                                  + "<span class=\"ai-form-review-answer\">Acme Firewall</span>");
+                                  + "<span class=\"ai-form-review-value\">"
+                                  + "<span class=\"ai-form-review-answer\">Acme Firewall</span></span>");
     }
 
     @Test
@@ -299,6 +310,41 @@ class TestAiElicitationCard {
                 // No * on the agent's questions.
                 .contains("<div class=\"ai-question-text\">Which zone?</div>")
                 .contains("data-form-tab=\"2\"");
+    }
+
+    @Test
+    void anAtLeastOneSetAllLeftOutBlocksSubmitWithANoteOnItsLines() {
+        final List<AiFormPages.Question> questions = AiFormPages.questions(List.of(HOST, IP, ENVIRONMENT));
+        final Map<String, List<String>> answers = new HashMap<>(AiFormPages.initialAnswers(questions));
+
+        // Both Device questions left out: Submit waits, and their Review lines say why.
+        assertThat(AiFormPages.unmetSets(questions, answers)).containsExactly("Device");
+        assertThat(AiFormPages.canSubmit(questions, answers)).isFalse();
+        final List<AiFormPages.ReviewLine> lines = AiFormPages.reviewLines(questions, answers);
+        assertThat(lines.get(0)).isEqualTo(new AiFormPages.ReviewLine(0, "Device/HostName", AiFormPages.LEFT_OUT,
+                true, "At least one Device value is needed"));
+        assertThat(lines.get(1).note()).isEqualTo("At least one Device value is needed");
+        assertThat(lines.get(2).note()).isNull();
+        final HtmlBuilder hb = new HtmlBuilder();
+        AiElicitationCard.appendReviewLines(hb, questions, answers);
+        assertThat(hb.toSafeHtml().asString())
+                .contains("ai-form-review-line ai-form-review-line--needed")
+                .contains("<span class=\"ai-form-review-answer\">Left out</span>"
+                          + "<span class=\"ai-form-review-note\">At least one Device value is needed</span>");
+
+        // One of them answered: the set is met, and the rest may stay left out.
+        answers.put("d2", List.of("ip"));
+        assertThat(AiFormPages.unmetSets(questions, answers)).isEmpty();
+        assertThat(AiFormPages.canSubmit(questions, answers)).isTrue();
+        assertThat(AiFormPages.reviewLines(questions, answers).get(1).answer()).isEqualTo("Record field ip");
+        // The values sent are the options' consts, left out included.
+        assertThat(pages(List.of(HOST, IP, ENVIRONMENT))).contains("value=\"leave-out\" data-form-field=\"d1\"");
+    }
+
+    @Test
+    void aSetsQuestionsKeepTheirOrderAsSent() {
+        assertThat(AiFormPages.questions(List.of(ENVIRONMENT, HOST, IP)).stream()
+                .map(question -> question.field().getName()).toList()).containsExactly("a2", "d1", "d2");
     }
 
     private static String pages(final List<AiElicitationForm.Field> fields) {

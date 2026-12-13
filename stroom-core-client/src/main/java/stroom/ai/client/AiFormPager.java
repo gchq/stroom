@@ -174,10 +174,11 @@ final class AiFormPager {
         if (shown == null) {
             return;
         }
-        refreshTabs(form, questions);
         if (hasClass(shown, AiElicitationCard.REVIEW_CLASS)) {
+            form.addClassName(AiElicitationCard.REVIEWED_CLASS);
             refreshReview(form, shown, questions);
         }
+        refreshTabs(form, questions);
         focusFirst(shown);
     }
 
@@ -254,6 +255,10 @@ final class AiFormPager {
             return;
         }
         final Map<String, List<String>> answers = AiElicitationCard.answers(form, new ArrayList<>());
+        // A set still needing a value is marked on its tabs once Review has shown it.
+        final List<String> unmet = hasClass(form, AiElicitationCard.REVIEWED_CLASS)
+                ? AiFormPages.unmetSets(questions, answers)
+                : List.of();
         int current = -1;
         for (final Element page : pages(form)) {
             if (!hasClass(page, AiElicitationCard.LATER_CLASS)) {
@@ -280,6 +285,8 @@ final class AiFormPager {
             for (final AiFormPages.TabState each : AiFormPages.TabState.values()) {
                 setClass(tab, each.getClassName(), each == state);
             }
+            final String set = questions.get(number).field().getAtLeastOne();
+            setClass(tab, AiElicitationCard.TAB_WARNING_CLASS, set != null && unmet.contains(set));
             final Element mark = ElementUtil.findChild(tab, element ->
                     hasClass(element, AiElicitationCard.TAB_MARK_CLASS));
             if (mark != null) {
@@ -308,7 +315,7 @@ final class AiFormPager {
                 button.setPropertyBoolean("disabled", !canSubmit);
                 button.setTitle(canSubmit
                         ? "Send these answers"
-                        : "Answer each question marked * first");
+                        : "Answer each question marked * first, and give each set that needs one a value");
             }
         }
     }
