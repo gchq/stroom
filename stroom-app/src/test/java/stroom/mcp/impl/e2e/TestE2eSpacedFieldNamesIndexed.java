@@ -110,7 +110,7 @@ class TestE2eSpacedFieldNamesIndexed extends AbstractE2eTest {
         final Map<String, Object> shown = json("record_source_types", args("build", build, "feed", feed));
         assertThat(shown).containsEntry("status", "needs_review").containsEntry("field", "source type");
         final Map<String, Object> written = json("record_source_types", args("build", build, "feed", feed,
-                "reviewed", shown.get("review_id")));
+                "reviewed", shown.get("review_id"), "group", "Spaced sources"));
         dump("record_source_types", written);
         assertThat(list(written, "rows")).extracting(row -> row.get("name")).containsExactlyInAnyOrder("Auth",
                 "Mail");
@@ -149,7 +149,7 @@ class TestE2eSpacedFieldNamesIndexed extends AbstractE2eTest {
                         Map.of("index", index.getUuid(), "by", List.of("User Name"), "fields", List.of("Host Name"),
                                 "where", List.of(Map.of("field", "Event Action", "value", "Fail"))),
                         Map.of("index", index.getUuid(), "by", List.of("User Name"),
-                                "where", List.of(Map.of("field", "Event  Action", "value", "Ok"))))));
+                                "where", List.of(Map.of("field", "Event Action", "value", "Ok"))))));
         dump("sequence_query", sequence);
         assertThat((List<Map<String, Object>>) sequence.get("entities")).extracting(entity -> entity.get("keys"))
                 .containsExactly(List.of("alice"));
