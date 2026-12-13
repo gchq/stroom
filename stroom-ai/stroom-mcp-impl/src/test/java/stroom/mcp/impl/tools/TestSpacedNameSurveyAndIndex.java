@@ -23,7 +23,6 @@ import stroom.ai.impl.tools.sample.RecordSplitter;
 import stroom.ai.impl.tools.sample.ToolJson;
 import stroom.ai.impl.tools.streams.StreamSummaries;
 
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
 import java.util.LinkedHashMap;
@@ -41,16 +40,12 @@ class TestSpacedNameSurveyAndIndex {
     private final IndexingWorld world = new IndexingWorld();
 
     @Test
-    @Disabled("gh-5848 spaced field names: SurveyFeedTool.spellingOf drops every space, so 'Host Name' and "
-              + "'HostName' are one field")
     void aSourceTypeFieldDifferingOnlyInItsSpacesIsAnotherField() {
         assertThat(SurveyFeedTool.sourceTypeFieldChanged("Host Name", Map.of("field", "Host Name"))).isFalse();
         assertThat(SurveyFeedTool.sourceTypeFieldChanged("Host Name", Map.of("field", "HostName"))).isTrue();
     }
 
     @Test
-    @Disabled("gh-5848 spaced field names: SourceTypeReadings.spelt takes the first field equal ignoring case, "
-              + "before one spelt exactly")
     void aSourceTypeFieldGivenAsTheRecordsSpellItIsThatFieldOverOneOfAnotherCase() {
         final List<Map<String, Object>> records = List.of(ordered("Src IP", "1", "src ip", "2", " user ", "a",
                 "user", "b"));
@@ -92,7 +87,7 @@ class TestSpacedNameSurveyAndIndex {
     }
 
     @Test
-    void anAgentsIndexFieldNameHoldingSpacesIsPlannedAndRenderedAsGiven() {
+    void anAgentsIndexFieldNameHoldingSpacesIsPlannedAndRenderedNormalised() {
         world.processing.stream(1, "FW", "Events", null, null);
         world.summarised(StreamSummaries.summariseEventRecords(List.of(events("a"), events("b")), 200));
         final List<Map<String, Object>> extra = List.of(
@@ -105,11 +100,12 @@ class TestSpacedNameSurveyAndIndex {
             final Map<String, Object> result = draft(Map.of("backend", backend, "convention", "stroom-flat",
                     "without_example", true, "extra_fields", extra));
 
-            // Nothing refuses or says anything of the spaces: the names go to the index as they are.
-            assertThat(names(result)).as(backend).containsValues("Session Id", " Pad ");
+            // The names go to the index with their white space normalised (decided by the user 2026-12-13).
+            assertThat(names(result)).as(backend).containsValues("Session Id", "Pad")
+                    .doesNotContainValue(" Pad ");
             assertThat(result.get("problems")).as(backend).isEqualTo(List.of());
             assertThat(ToolJson.dumps(result.get("rendered"))).as(backend).contains("\"Session Id\"")
-                    .contains("\" Pad \"");
+                    .contains("\"Pad\"").doesNotContain("\" Pad \"");
         }
     }
 

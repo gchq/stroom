@@ -35,6 +35,7 @@ import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
 import stroom.ai.impl.tools.documents.DocumentAccess;
 import stroom.ai.impl.tools.sample.FeedSampling;
 import stroom.ai.impl.tools.sample.FeedSampling.SurveyRecord;
+import stroom.ai.impl.tools.sample.FieldNames;
 import stroom.ai.impl.tools.sample.KindFields;
 import stroom.ai.impl.tools.sample.KindValues;
 import stroom.ai.impl.tools.sample.PartSampler;
@@ -612,7 +613,8 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
                 stringArg(call, READ_DEEPER_ARG),
                 stringArg(call, KIND_FIELD_ARG),
                 stringArg(call, ACCEPT_ARG),
-                stringArg(call, SOURCE_TYPE_FIELD_ARG),
+                // Named as the tools name a record's fields: white space normalised (FieldNames).
+                FieldNames.normalise(stringArg(call, SOURCE_TYPE_FIELD_ARG)),
                 "true".equalsIgnoreCase(NullSafe.string(stringArg(call, AGGREGATED_ARG)).strip()),
                 "true".equalsIgnoreCase(NullSafe.string(stringArg(call, WHOLE_FEED_ARG)).strip()),
                 NullSafe.isBlankString(stringArg(call, FIND_ARG))
@@ -3019,9 +3021,10 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         return !said.equals(was) && !was.endsWith("." + said);
     }
 
-    // A field's spelling as compared: any case, '.' and '>' alike, no spaces.
+    // A field's spelling as compared: any case, '.' and '>' alike, its white space normalised (inner spaces kept:
+    // 'Host Name' isn't 'HostName').
     private static String spellingOf(final String field) {
-        return field.strip().toLowerCase(Locale.ROOT).replace('>', '.').replace(" ", "");
+        return FieldNames.normalise(field).toLowerCase(Locale.ROOT).replace('>', '.');
     }
 
     // What the agent is told of a source type field changed: the survey starts afresh under it.

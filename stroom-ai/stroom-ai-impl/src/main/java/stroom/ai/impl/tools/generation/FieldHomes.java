@@ -80,6 +80,7 @@ public final class FieldHomes {
     // The share of a field's values that must be one token each for them to read as identifiers.
     private static final double IDENTIFIER_SHARE = 0.8;
     private static final Pattern WHITESPACE = Pattern.compile("\\s");
+    private static final Pattern WHITESPACE_RUN = Pattern.compile("\\s+");
 
     // A keyed sibling's name (2026-12-01: keyed by whichever attribute tells the siblings apart), its value its text
     // or another attribute.
@@ -97,14 +98,15 @@ public final class FieldHomes {
 
     /// The names a field may be known by: its own (the last part of a JSON key or XML path, without an attribute's
     /// `@`), the last two parts joined (`user.name` is `user_name`), and a keyed XML sibling's name
-    /// (`EventData/Data[@Name='IpAddress']`, `Items/Item[@Name='UserId']/@Value`).
+    /// (`EventData/Data[@Name='IpAddress']`, `Items/Item[@Name='UserId']/@Value`). White space in a name is read as
+    /// `_` ([#word]), so `User Name` is known as `user_name`.
     ///
     /// @param name A field name.
     /// @return The names, lower case.
     public static List<String> keys(final String name) {
         final Matcher named = DATA_NAME.matcher(name);
         if (named.find()) {
-            return List.of(named.group(2).toLowerCase(Locale.ROOT));
+            return List.of(word(named.group(2)));
         }
         final List<String> parts = new ArrayList<>();
         for (final String part : PART_SEPARATOR.split(name, -1)) {
@@ -113,7 +115,7 @@ public final class FieldHomes {
                 final String local = part.indexOf('[') < 0
                         ? part.substring(part.lastIndexOf(':') + 1)
                         : part;
-                parts.add(lstripAt(local).toLowerCase(Locale.ROOT));
+                parts.add(word(lstripAt(local)));
             }
         }
         final List<String> out = new ArrayList<>();
@@ -171,6 +173,15 @@ public final class FieldHomes {
                 .filter(value -> !WHITESPACE.matcher(value).find())
                 .count();
         return tokens >= IDENTIFIER_SHARE * given.size();
+    }
+
+    /// A name's words as the homes' patterns read them: lower case, each run of white space one `_` (leading and
+    /// trailing white space dropped), so `User Name` and `Src  IP` read as `user_name` and `src_ip`.
+    ///
+    /// @param name A name, or a part of one.
+    /// @return It so read.
+    public static String word(final String name) {
+        return WHITESPACE_RUN.matcher(name.strip()).replaceAll("_").toLowerCase(Locale.ROOT);
     }
 
     private static String lstripAt(final String part) {

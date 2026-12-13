@@ -61,6 +61,10 @@ final class SourceTypeReadings {
             }
             final List<String> names = new ArrayList<>();
             records.forEach(record -> names.addAll(record.keySet()));
+            // Spelt exactly first, then ignoring case.
+            if (names.contains(given)) {
+                return Optional.of(given);
+            }
             final Optional<String> own = names.stream().filter(name -> name.equalsIgnoreCase(given)).findFirst();
             if (own.isPresent()) {
                 return own;

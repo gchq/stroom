@@ -40,7 +40,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
-import java.util.regex.Pattern;
 
 /// What an `sequence_query` call's sequences become: a row each (join keys, each step's time, the gaps between steps,
 /// the fields chosen, each step's StreamId/EventId), a summary per entity (the join keys' values), and a StroomQL
@@ -67,7 +66,6 @@ public final class EqlSequenceResults {
     static final int MAX_REVIEW_ENTITIES = 100;
     private static final DateTimeFormatter ISO = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
             Locale.ROOT).withZone(ZoneOffset.UTC);
-    private static final Pattern PLAIN_NAME = Pattern.compile("[A-Za-z_@][A-Za-z0-9_@.]*");
 
     private EqlSequenceResults() {
         // Static only.
@@ -397,11 +395,9 @@ public final class EqlSequenceResults {
                 : String.format(Locale.ROOT, "%.3f", ms / 1_000.0);
     }
 
-    // A field as StroomQL names it: as it is, or in double quotes.
+    // A field as StroomQL names it: as it is, or as a ${...} reference (a double-quoted name is read as text).
     private static String name(final String field) {
-        return PLAIN_NAME.matcher(field).matches()
-                ? field
-                : stroomQlString(field);
+        return SequenceStroomQl.field(null, field);
     }
 
     private static String stroomQlString(final String value) {

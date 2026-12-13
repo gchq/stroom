@@ -24,7 +24,6 @@ import stroom.ai.impl.tools.sequence.EqlSequenceResults.Row;
 import stroom.docref.DocRef;
 import stroom.search.elastic.shared.ElasticIndexDoc;
 
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
 import java.util.HashMap;
@@ -49,8 +48,6 @@ class TestSpacedNameSequenceReview {
     }
 
     @Test
-    @Disabled("gh-5848 spaced field names: EqlSequenceResults.name() writes a spaced field in double quotes, "
-              + "which a StroomQL select and sort read as text")
     void theReviewQuerySelectsASpacedFieldByItsReference() {
         final List<Step> steps = List.of(new Step(1, List.of(), List.of("User Name"), false, 1, List.of(), Map.of()),
                 new Step(2, List.of(), List.of("Subject User"), false, 1, List.of(), Map.of()));
