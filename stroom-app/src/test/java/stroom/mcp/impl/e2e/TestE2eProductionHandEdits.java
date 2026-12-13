@@ -131,15 +131,16 @@ class TestE2eProductionHandEdits extends AbstractE2eTest {
     void aFieldMappedDifferentlyIsCarriedIntoTheMappingThenTheChangeKeepsIt() {
         final Production production = promoted();
         // The user's id from the account, not the user name: the event's user only.
-        editInProduction(production, code -> code.replaceFirst("data\\[@name='user'\\]", "data[@name='account']"));
-        assertThat(readXslt(production.xslt()).getData()).contains("data[@name='account']");
+        editInProduction(production, code -> code.replace("data[normalize-space(@name)='user']",
+                "data[normalize-space(@name)='account']"));
+        assertThat(readXslt(production.xslt()).getData()).contains("data[normalize-space(@name)='account']");
         final Version version = carriedThenChanged(production, "prodedit-fix2");
 
         assertThat(readXslt(version.xslt()).getData()).as("the new version: the edit and the change")
-                .contains("data[@name='account']", "data[@name='ip']");
+                .contains("data[normalize-space(@name)='account']", "data[normalize-space(@name)='ip']");
         assertThat(readXslt(production.xslt()).getData()).as("production: the edit alone, left as it was")
-                .contains("data[@name='account']")
-                .doesNotContain("data[@name='ip']");
+                .contains("data[normalize-space(@name)='account']")
+                .doesNotContain("data[normalize-space(@name)='ip']");
     }
 
     @Test
@@ -151,10 +152,10 @@ class TestE2eProductionHandEdits extends AbstractE2eTest {
         final Version version = carriedThenChanged(production, "prodedit-fix3");
 
         assertThat(readXslt(version.xslt()).getData()).as("the new version: the edit and the change")
-                .contains("account", "data[@name='ip']");
+                .contains("account", "data[normalize-space(@name)='ip']");
         assertThat(readXslt(production.xslt()).getData()).as("production: the edit alone, left as it was")
                 .contains("account")
-                .doesNotContain("data[@name='ip']");
+                .doesNotContain("data[normalize-space(@name)='ip']");
     }
 
     @Test
@@ -178,9 +179,9 @@ class TestE2eProductionHandEdits extends AbstractE2eTest {
                 .contains("was changed in production since"));
         assertThat(readXslt(production.xslt()).getData()).as("production as the user left it")
                 .contains("Logon (edited in production)")
-                .doesNotContain("data[@name='ip']");
+                .doesNotContain("data[normalize-space(@name)='ip']");
         assertThat(readXslt(version.xslt()).getData()).as("the new version, promoted beside it")
-                .contains("data[@name='ip']")
+                .contains("data[normalize-space(@name)='ip']")
                 .doesNotContain("Logon (edited in production)");
         assertThat(folderOf(version.xslt())).startsWith("System/Feeds/ProdEdit");
         assertThat(findFolder("System/MCP Workspace/prodedit-fix4")).as("promoted").isEmpty();
