@@ -282,11 +282,13 @@ abstract class AbstractE2eTest extends AbstractAiIntegrationTest {
                 confirmPlan(text);
             }
         }
-        final Map<String, Object> answer = client.json(tool, arguments);
-        if (DRAFT_TRANSLATION_MAPPING.equals(tool) && "needs_showing".equals(answer.get("status"))) {
-            // The wrapper table shown first (decided by the user 2026-12-07); its form follows on the call after,
-            // made with the same arguments as an agent following the hint makes it.
-            return client.json(tool, arguments);
+        Map<String, Object> answer = client.json(tool, arguments);
+        // A table shown first (the wrapper's, decided by the user 2026-12-07; the optional EventSource values',
+        // 2026-12-14); its form follows on the call after, made with the same arguments as an agent following the
+        // hint makes it. One table a call at most, each shown once.
+        for (int shown = 0; shown < 2 && DRAFT_TRANSLATION_MAPPING.equals(tool)
+                            && "needs_showing".equals(answer.get("status")); shown++) {
+            answer = client.json(tool, arguments);
         }
         return answer;
     }
@@ -2068,7 +2070,7 @@ abstract class AbstractE2eTest extends AbstractAiIntegrationTest {
             if (properties instanceof final Map<?, ?> fields) {
                 fields.forEach((name, field) -> {
                     if (field instanceof final Map<?, ?> schema
-                        && schema.get("enum") instanceof final List<?> options) {
+                        && McpTestClient.choices(schema) instanceof final List<?> options) {
                         for (final String choice : choices) {
                             if (options.contains(choice)) {
                                 content.put(String.valueOf(name), choice);

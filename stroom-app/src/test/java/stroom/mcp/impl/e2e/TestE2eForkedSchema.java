@@ -283,7 +283,7 @@ class TestE2eForkedSchema extends AbstractE2eTest {
             if (form.requestedSchema().get("properties") instanceof final Map<?, ?> fields) {
                 fields.forEach((name, field) -> {
                     if (field instanceof final Map<?, ?> schema
-                        && schema.get("enum") instanceof final List<?> options) {
+                        && McpTestClient.choices(schema) instanceof final List<?> options) {
                         offered.addAll(options);
                         options.stream()
                                 .filter(option -> String.valueOf(option).contains("this environment's fork"))
@@ -663,7 +663,7 @@ class TestE2eForkedSchema extends AbstractE2eTest {
             if (form.requestedSchema().get("properties") instanceof final Map<?, ?> fields) {
                 fields.forEach((name, field) -> {
                     if (field instanceof final Map<?, ?> schema
-                        && schema.get("enum") instanceof final List<?> options) {
+                        && McpTestClient.choices(schema) instanceof final List<?> options) {
                         options.stream()
                                 .map(String::valueOf)
                                 .filter(choice.get().getValue())

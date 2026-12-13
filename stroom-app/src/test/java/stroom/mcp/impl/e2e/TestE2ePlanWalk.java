@@ -499,7 +499,8 @@ class TestE2ePlanWalk extends AbstractE2eTest {
         final Object properties = NullSafe.map(form.requestedSchema()).get("properties");
         if (properties instanceof final Map<?, ?> fields) {
             fields.forEach((name, field) -> {
-                if (field instanceof final Map<?, ?> schema && schema.get("enum") instanceof final List<?> options) {
+                if (field instanceof final Map<?, ?> schema
+                    && McpTestClient.choices(schema) instanceof final List<?> options) {
                     options.stream()
                             .map(String::valueOf)
                             .filter(option -> option.contains("4.1.0") || option.startsWith("Lucene")

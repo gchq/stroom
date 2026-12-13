@@ -258,6 +258,24 @@ public final class McpTestClient {
                 : List.of();
     }
 
+    /// @param field A form's field.
+    /// @return Its choices' values, in order: its `enum`, else its `oneOf` list's `const` values (an open question's
+    /// options, decided by the user 2026-12-14); null where it has neither.
+    public static List<String> choices(final Map<?, ?> field) {
+        if (field == null) {
+            return null;
+        }
+        if (field.get("enum") instanceof final List<?> values) {
+            return values.stream().map(String::valueOf).toList();
+        }
+        return field.get("oneOf") instanceof final List<?> each
+                ? each.stream()
+                        .filter(Map.class::isInstance)
+                        .map(choice -> String.valueOf(((Map<?, ?>) choice).get("const")))
+                        .toList()
+                : null;
+    }
+
     private static Object answer(final Object field) {
         if (!(field instanceof final Map<?, ?> schema)) {
             return null;
@@ -272,7 +290,7 @@ public final class McpTestClient {
         if (schema.get("default") != null) {
             return schema.get("default");
         }
-        if (schema.get("enum") instanceof final List<?> options && !options.isEmpty()) {
+        if (choices(schema) instanceof final List<?> options && !options.isEmpty()) {
             return options.getFirst();
         }
         // A question with answers suggested (buttons): the first, as a user taking the suggestion does.

@@ -335,7 +335,7 @@ class TestAskStroomAiWideSampleForms extends AbstractAiIntegrationTest {
             final Map<?, ?> definition = (Map<?, ?>) field;
             if ("boolean".equals(definition.get("type"))) {
                 answers.put(String.valueOf(name), "true");
-            } else if (definition.get("enum") instanceof final List<?> options && !options.isEmpty()) {
+            } else if (McpTestClient.choices(definition) instanceof final List<?> options && !options.isEmpty()) {
                 answers.put(String.valueOf(name), options.contains("Keep as is")
                         ? "Keep as is"
                         : options.contains("Leave out")

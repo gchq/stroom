@@ -87,7 +87,7 @@ class TestE2eLargeSample extends AbstractE2eTest {
         // As the agent does with the draft's notes: the gateway column is the device (the draft could not tell; the
         // EventSource form's Device row, left unanswered here, is said in the notes).
         assertThat(strings(draft, "notes")).anySatisfy(note ->
-                assertThat(note).contains("Device/HostName: nothing in the records or headers"));
+                assertThat(note).contains("Device: nothing in the records or headers"));
         final Map<String, Object> mapping = new LinkedHashMap<>(map(draft, "mapping"));
         final List<Object> common = new ArrayList<>(list(mapping, "common"));
         common.add(Map.of("path", "EventSource/Device/HostName", "field", "gateway"));

@@ -269,7 +269,8 @@ final class EventSourceStep {
                 }
             }
             notes.add("The sample's parts carry stream meta headers (meta_headers) the records may not hold. "
-                      + proposalAsk(candidates) + proposalAsk + " The EventSource values are then asked in one form.");
+                      + proposalAsk(candidates) + proposalAsk + " The EventSource values are then asked in forms, "
+                      + "one a group.");
             return Optional.empty();
         }
         // The optional values, and a set's values the user left out: those decided before are not asked again,
@@ -333,7 +334,7 @@ final class EventSourceStep {
             namedEach(build, eachNamed, namesEach, mapping);
             result.put(WANTED_KEY, wanting);
             notes.add(proposalAsk(wanting, eachNamed != null, " nothing in the records or headers fills") + " The "
-                      + "EventSource values are then asked in one form.");
+                      + "EventSource values are then asked in forms, one a group.");
             return Optional.empty();
         }
 

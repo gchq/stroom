@@ -790,7 +790,7 @@ class TestE2eAwkwardCharacters extends AbstractE2eTest {
             if (form.requestedSchema().get("properties") instanceof final Map<?, ?> fields) {
                 fields.forEach((name, field) -> {
                     if (field instanceof final Map<?, ?> schema
-                        && schema.get("enum") instanceof final List<?> options) {
+                        && McpTestClient.choices(schema) instanceof final List<?> options) {
                         options.stream()
                                 .map(String::valueOf)
                                 .filter(option -> option.startsWith("Keep them whole"))

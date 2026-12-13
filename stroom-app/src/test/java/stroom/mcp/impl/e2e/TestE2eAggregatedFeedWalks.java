@@ -1105,7 +1105,7 @@ class TestE2eAggregatedFeedWalks extends AbstractE2eTest {
             final Map<String, Object> content = new LinkedHashMap<>(agreed.content());
             final Map<?, ?> properties = (Map<?, ?>) form.requestedSchema().get("properties");
             properties.forEach((key, field) -> {
-                final List<?> options = (List<?>) ((Map<?, ?>) field).get("enum");
+                final List<?> options = McpTestClient.choices((Map<?, ?>) field);
                 if (options != null) {
                     options.stream()
                             .map(String::valueOf)

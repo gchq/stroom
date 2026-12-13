@@ -37,6 +37,7 @@ import stroom.explorer.api.ExplorerNodeService;
 import stroom.explorer.api.ExplorerService;
 import stroom.explorer.shared.PermissionInheritance;
 import stroom.feed.shared.FeedDoc;
+import stroom.mcp.impl.McpTestClient;
 import stroom.openai.shared.OpenAIModelDoc;
 import stroom.query.api.UserTimeZone;
 import stroom.test.AbstractAiIntegrationTest;
@@ -295,7 +296,7 @@ class TestAskStroomAiBrowserTimeZone extends AbstractAiIntegrationTest {
         final Map<String, String> answers = new LinkedHashMap<>();
         ((Map<?, ?>) schema.get("properties")).forEach((name, field) -> {
             final Map<?, ?> definition = (Map<?, ?>) field;
-            if (definition.get("enum") instanceof final List<?> options && !options.isEmpty()) {
+            if (McpTestClient.choices(definition) instanceof final List<?> options && !options.isEmpty()) {
                 answers.put(String.valueOf(name), String.valueOf(options.getFirst()));
             } else if (definition.get("examples") instanceof final List<?> suggested && !suggested.isEmpty()) {
                 answers.put(String.valueOf(name), String.valueOf(suggested.getFirst()));

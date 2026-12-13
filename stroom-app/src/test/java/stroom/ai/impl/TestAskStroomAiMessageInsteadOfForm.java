@@ -429,7 +429,7 @@ class TestAskStroomAiMessageInsteadOfForm extends AbstractAiIntegrationTest {
             final Map<?, ?> definition = (Map<?, ?>) field;
             if ("boolean".equals(definition.get("type"))) {
                 answers.put(String.valueOf(name), "true");
-            } else if (definition.get("enum") instanceof final List<?> options && !options.isEmpty()) {
+            } else if (McpTestClient.choices(definition) instanceof final List<?> options && !options.isEmpty()) {
                 answers.put(String.valueOf(name), String.valueOf(options.getFirst()));
             } else if (definition.get("examples") instanceof final List<?> suggested && !suggested.isEmpty()) {
                 answers.put(String.valueOf(name), String.valueOf(suggested.getFirst()));

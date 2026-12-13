@@ -970,7 +970,7 @@ class TestE2eSourceTypeIndexes extends AbstractE2eTest {
             if (form.requestedSchema().get("properties") instanceof final Map<?, ?> fields) {
                 fields.forEach((key, field) -> {
                     if (field instanceof final Map<?, ?> schema
-                        && schema.get("enum") instanceof final List<?> options) {
+                        && McpTestClient.choices(schema) instanceof final List<?> options) {
                         options.stream()
                                 .map(String::valueOf)
                                 .filter(option -> option.startsWith("Rename:") || option.startsWith("Same meaning"))
@@ -998,7 +998,7 @@ class TestE2eSourceTypeIndexes extends AbstractE2eTest {
             }
             final Map<String, Object> content = new LinkedHashMap<>(agreed.content());
             final Map<?, ?> properties = (Map<?, ?>) form.requestedSchema().get("properties");
-            properties.forEach((key, field) -> ((List<?>) ((Map<?, ?>) field).get("enum")).stream()
+            properties.forEach((key, field) -> (McpTestClient.choices((Map<?, ?>) field)).stream()
                     .map(String::valueOf)
                     .filter(option -> option.startsWith("To an output feed of its own"))
                     .findFirst()
