@@ -72,8 +72,9 @@ import java.util.regex.Pattern;
 /// @param metaFallback `meta_fallback`: stream meta attributes (e.g. `RemoteAddress`) tried in order, the first with
 ///                     a value written, for a record whose input gives none (blank, or one of nil_values): asked for
 ///                     by the user, for a required element (EventSource/Device) whose only source holds a stand-in
-///                     for none, which left out would leave the element empty, which the schema refuses. Null for
-///                     none.
+///                     for none, which left out would leave the element empty, which the schema refuses. With a
+///                     `default` too, the default is written only where the stream has none of them (the input, then
+///                     the headers, then the default). Null for none.
 /// @param zoneSource   `timezone` given as an object: the field or stream meta attribute each record's zone is read
 ///                     from, with a map and a default (see [ZoneSource]); null for a fixed `timezone` or none.
 /// @param group        A repeated group (`for_each`, `as` and `fields`, see [FieldGroup]): the element at path written

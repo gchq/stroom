@@ -8434,7 +8434,12 @@ shallowest path the schema has for it outside EventDetail where no other is as s
   the candidate elements and the matching hint, marked with the build so the proposal given again is taken); `event_source_choices` (only where no form can be shown: the user's answer for each EventSource
   row, by element, `field:<name>` (several tried in turn, written as `any_of`), `meta:<Header>` or a fixed value,
   joined with `|` in the order tried, a last plain value the fallback, e.g. `meta:Environment|Production` or
-  `field:host|unknown`; kept with the build as a form's answers are, the fallback also as the element's
+  `field:host|unknown` (tried in that order: `field:host|meta:Hostname|unknown` writes the header where the field is
+  empty and the value only where the part carries no header either); each part is read without the spaces at its
+  ends, so a field named with them (a JSON key `" Host "`) is written as the mapping spells the field it reads; a
+  field whose name holds `|` can't be given this way (a name starting with `field:` or `meta:` can: `field:meta:x`);
+  kept with the build as a
+  form's answers are, the fallback also as the element's
   (`event_source_fallbacks`); a fallback that is a record field the mapping reads or a header the parts carry is
   refused, saying how to fall back to it (`field:host|field:node`: a field doesn't fill the records where it is
   empty, so it is no plain-value fallback); from
@@ -9125,7 +9130,9 @@ rows' pipeline), `output_feed`, `registry` (`uuid`, `name`, `translated`) and `g
   a site's shared template writes, as at the draft), each header not matched to an element offered on every
   row after the row's own options (a row with none starts with `No header (type the value below)`, so a header is
   never taken unchosen; the save's own proposal, the feed's System Name for a group's Generator or System/Name,
-  goes first in its place); no proposal of the agent's is asked for. A value the schema requires left blank refuses
+  goes first in its place); no proposal of the agent's is asked for. A required element's fallback is asked in its row
+  as at the draft (2026-12-13): a header's always, a record field's where the save's own sample (as the sample
+  check reads it) shows it empty in some records. A value the schema requires left blank refuses
   the save in one line ("the user gave no value for ... in the EventSource form, and the schema requires one"), never
   asked twice in the call. Answers are kept and written as the draft's, the
   save goes on, and the step is finished (answered, declined or blank); a declined form is said as a warning ("The
