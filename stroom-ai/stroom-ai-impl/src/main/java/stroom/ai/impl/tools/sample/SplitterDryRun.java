@@ -1874,7 +1874,9 @@ public final class SplitterDryRun {
         }
         final Set<String> fields = new LinkedHashSet<>();
         records.forEach(record -> fields.addAll(record.keySet()));
-        final DryRun run = new DryRun(records, List.of(), new ArrayList<>(fields), heading, repeats);
+        final DryRun run = new DryRun(records, List.of(), new ArrayList<>(fields), heading == null
+                ? List.of()
+                : heading, repeats);
         synchronized (CONVERTER_RUNS) {
             CONVERTER_RUNS.put(key, run);
         }
