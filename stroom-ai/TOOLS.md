@@ -8327,8 +8327,9 @@ nothing`, or a name typed); a name given is kept for the build (`BuildRecords` d
 later draft reads the field under it without asking; stopping refuses the draft, nothing drafted. Without forms the
 draft is refused with what to ask in the chat, and the answer comes back as `field_renames` (`{" user ":
 "user_2"}`). A Data Splitter's names alike once trimmed (a padded and an unpadded heading) are two data elements of
-one name in Stroom, so a saved converter's records (`StroomSplitterRun`) can't tell them apart: the clash is found
-where the draft reads with the spec (inferred or given as `splitter`).
+one name in Stroom; a saved converter's run (`StroomSplitterRun`) keeps each value (`repeats`) and names them by the
+sample's heading as written (read with the spec inferred from the sample) where it has as many such columns, named
+apart, so the clash is found and asked as with the spec (2026-12-13); a heading given twice exactly stays one name.
 
 **From the catalogue** (`SourceNotes.applyToDraft`, `CatalogueTranslation`; DESIGN.md, Event type catalogue): once
 catalogue_event_types has confirmed every event type and the catch-all, the draft's own rules give way to one rule per
