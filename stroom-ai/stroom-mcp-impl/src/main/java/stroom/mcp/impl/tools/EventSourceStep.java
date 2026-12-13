@@ -360,6 +360,11 @@ final class EventSourceStep {
                             : 0);
             asked.declined().forEach(row -> notAsked.add(row.element()));
             left.addAll(asked.left());
+            if (asked.left().stream().anyMatch(row -> EventSourceForm.SYSTEM_NAME.equals(row.element()))) {
+                // System/Name left for the chat: so may each source type's own be.
+                rows.stream().filter(EventSourceForm::isPerType).filter(row -> !left.contains(row))
+                        .forEach(left::add);
+            }
             unanswered.addAll(asked.unanswered());
             refusal = asked.refusal();
             final Optional<Map<String, String>> each = asked.namesEach(asked.answers().getOrDefault(

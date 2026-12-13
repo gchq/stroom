@@ -1021,7 +1021,8 @@ final class EventSourceForm {
                && element.indexOf('/', one.element().length() + 1) < 0;
     }
 
-    /// @param required The required elements ([#required]).
+    /// @param required   The required elements ([#required]).
+    /// @param candidates The candidate elements ([#candidates]).
     /// @return The elements the agent may suggest values for ([#PROPOSALS_ARG]): each required leaf, and each
     /// required element any one of whose children will do (Device) with its direct children.
     static List<String> proposable(final List<Required> required, final List<String> candidates) {

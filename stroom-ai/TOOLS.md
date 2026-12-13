@@ -8454,8 +8454,8 @@ shallowest path the schema has for it outside EventDetail where no other is as s
   Event without control characters (`HeldText.clean`; user, 2026-11-22);
   build_translation_xslt puts them on the group's registry rows (`system_name`) when it saves the group, so the
   draft stays read-only. Unnamed, System/Name is a row of the EventSource form (2026-12-12, replacing the offer in
-  the System/Name note): one name for the group, the feed's System Name proposed, or each source type's typed as
-  `type=name, ...` (`SourceTypeSystemNames.typed`, checked as `system_name` is; refused, asked again once with the
+  the System/Name note; from 2026-12-14 a tab per source type beside it, below): one name for the group, the feed's
+  System Name proposed, or each source type's typed as `type=name, ...` (`SourceTypeSystemNames.typed`, checked as `system_name` is; refused, asked again once with the
   reason), kept as the build's `system_name` per source type; without forms, the note's row says the same and
   `event_source_choices={"System/Name": "db=Acme DB, web=Acme Web"}` takes it;
   `event_source_headers` (the agent's proposal of which EventSource element each stream meta header of
@@ -8606,6 +8606,72 @@ records hold no object of is left out.
   copied into the feed's registry at its save, so later groups aren't asked. `event_source` in the result lists each
   element settled and how. It replaces the System Name and Environment note and the no-host Device note's ask;
   without forms, a note lists the rows and says to pass `event_source_choices`. The time-zone form is unchanged.
+* **EventSource forms, from 2026-12-14** (decided by the user; replaces the one form above where they differ; see
+  DESIGN.md "EventSource values: required only, a form per group"):
+  * **Only the required elements are asked** (`EventSourceForm.required(schema)`; 4.1: System/Name,
+    System/Environment, Generator, and the set Device). Every other element found (a matched header, a record field
+    the draft writes at it, Organisation, Version, Classification, Device/Location...) is an **optional value**: no
+    row; it goes in a Markdown table (`Element | From | Sample values | Filled in`), returned before the forms as
+    `status: needs_showing` with `table`, `hint` and `next` (the same arguments), as the Data names' table is. The
+    last form then asks `Optional values` (description: "The table above lists N EventSource values ..."): `Accept
+    all N` / `Leave them all out` / `Change some` (typed). Accepted, a header or value is written and kept; a record
+    field alone stays as drafted. Left out, its entries are taken out, now and on every redraft
+    (`event_source_optional`). Changed, the user's words go to the agent in a note; it drafts again with
+    `event_source_choices` for those changed (`null` or `""` leaves one out), the others taken as proposed
+    (`event_source_optional_pending`). Without forms the table is `event_source_optional` in the result with a note
+    to show it and ask. No table and no question where there is no optional value.
+  * **One form per group**, in the schema's order, shown one after another in the call: a group is the element
+    directly below EventSource (System, Generator, Device), never a list of names; a group with nothing to ask is
+    skipped. Each form's message names the group and where it is: `EventSource System (1 of 4): where each required
+    value comes from. ...`; the optional values' form is last (`EventSource optional values (4 of 4): ...`). Each
+    question's `title` is a short tab label (`System/Name`, `Environment`, `Generator`, `Device/HostName`, `Device`,
+    a source type's name), its `description` the fuller question (what the element is, where it is written, what the
+    options are based on).
+  * **The agent's suggestions** (`event_source_proposals={"<element>": [{"source": "<value, field:X or meta:X>",
+    "why": "<reason>"}]}`, a string or one object also taken, `{}` for none): asked once a build
+    (`event_source_proposals_asked`), before the forms, where a required row has nothing from the data (no record
+    field, header, given or drafted value): the result's `event_source_proposals_wanted` lists them and a note says
+    how; merged into the `meta_headers` round where that happens. Checked against the sample and refused with the
+    reason: an element not required (nor a child of a required set), a record field no sampled record fills, a
+    header no part carries, a placeholder; a field filled in only some records is said with the reason. Offered after
+    the data's options, a plain value labelled `'Production' (suggested)` (`x-stroom-source: suggested`). Kept with
+    the build (`event_source_proposals`), so the save's forms offer them too. A Device suggestion names its element
+    (`Device/Name`); a group's System/Name may be each source type's (`"db=Acme DB, web=Acme Web"`), the default of
+    each source type's tab.
+  * **Sets at least one of whose values is needed** (a required element none of whose children is required, found
+    from the schema; 4.1's Device): a question per child the data fill well (a record field or header filling more
+    than half the sample), titled by the child (`Device/HostName`), its own fallback asked as before, with `Leave this
+    out`; at most 3, the best filled first; the rest of the data's candidates go to the optional values' table, never
+    dropped. Where none fills well, one set question titled `Device`: the data's weak options and the agent's
+    suggestions, each saying the element it fills (`Device/Name: 'Microsoft 365' (suggested)`), and a typed value for
+    each child (`Type a value for Device/HostName`, `... Device/Name`, ...: the element is the option chosen); the
+    set question is also added after the children's where the agent suggested values. Every question of a set
+    carries `x-stroom-at-least-one: Device`, and `x-stroom-leave-out: Leave this out` where it offers it. Every
+    question of a set left out is refused ("Device: at least one of its values is required, so not every Device
+    question can be left out."), asked again once, then the call is refused and the set kept as declined. A child
+    left out has its entries taken out and isn't asked again.
+  * **System/Name of a group of several source types**: the System form holds System/Name (one name; the feed's
+    proposed) and a tab per source type: `Same as System/Name` (the default, unless the agent suggested the source
+    type's own name, which is then first), the suggestion, another value. All the same: one name; else each source
+    type's (a `Same as` one taking System/Name's value), written from the source type field and kept as the build's
+    `system_name` per source type. Replaces the `A name for each source type` option and its typed `type=name` box
+    (the typed box still reads `type=name, ...`).
+  * **Form contract** (`Consent.askOpen`, every `chooseOrTypeEach`/`chooseAndTypeEach` caller): each choice is
+    `{"type": "string", "title": ..., "description"?: ..., "default": <first option>, "oneOf": [{"const": <label>,
+    "title": <label>, "description"?: <reason>, "x-stroom-source"?: "records|header|suggested", "x-stroom-value"?:
+    <bare value>}, ...]}` (no `enum`; `const` is the label, so answers read as before); its typed box `<key>_typed`
+    has `x-stroom-typed-for: {"field": <key>, "options": [<the options showing it>], "required_for"?: [<those
+    needing text>]}` (the other option always; a source taking an optional fallback shows it without needing it).
+    Typed titles are plain (`Type another name`, `Type the environment for where the chosen source is empty, or
+    another environment`, `Type the device's host name`).
+  * **Declined, put aside**: a declined form leaves only its group unanswered (kept as declined until the user
+    writes in the chat); the next forms are still shown. Each form's answers are kept as soon as it is submitted. A
+    form put aside by a message in the chat isn't declined: the forms after it aren't shown, and the note says
+    `The user wrote in the chat instead of answering the EventSource form; still unanswered: Device, Optional values.
+    Answer them, then, when they want the questions again, call draft_translation_mapping again with the same
+    arguments: only these forms are shown.` (the save refuses with the same, naming build_translation_xslt). The
+    next call shows only the forms left, numbered among themselves. An answer refused twice keeps its rows as declined
+    and refuses the call once every form was shown.
 * **Refuses**: no samples and no stream_ids; a pattern of the agent's that took too long on the sample
   (`PatternTimeoutException`, returned as the refusal); with `build`, a catalogue whose event types or catch-all are
   still to confirm (`The catalogue's N event type(s) and the catch-all for uncatalogued records are still to confirm:

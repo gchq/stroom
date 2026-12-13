@@ -6031,6 +6031,9 @@ entries.
 
 ### EventSource values: one form at draft time (decided 2026-12-11)
 
+(Its form and rows are superseded where they differ by "EventSource values: required only, a form per group", below,
+2026-12-14.)
+
 **Why.** EventSource's values were settled in scattered ways: the feed's Generator in a form of
 build_translation_xslt (aggregated feeds only), System/Name and System/Environment by the agent asking in the chat
 (a save refused while either is a placeholder), and Device by a note telling the agent to ask where the records name
@@ -6164,6 +6167,58 @@ draft's asking it): not in the draft's form, the save's draft-step form, nor as 
 `event_source_choices` is said on the call that gives it (the draft's notes or the save's warnings), not at every save.
 What the check says reaches the agent with a refusal or question round that ends the call too, and
 `event_source_choices` given with no build (nothing to keep them with) is said not taken.
+
+### EventSource values: required only, a form per group (decided 2026-12-14)
+
+**Why.** Chat 221 (an aggregated Azure feed, group Messaging = ExchangeOnline + MicrosoftTeams) showed the one form
+with no suggestions: System/Name offered only "A name for each source type (type them below)", Environment, Generator
+and Device/HostName only "Another value (type it below)", each with an always-visible typed box and a cryptic title.
+The form offered only data candidates; the agent had no way to suggest values, though before 11 Dec it had asked in
+the chat with good ones (System/Name 'Azure Audit' or each product's, Environment Prod/Test, Generator 'Azure Audit
+Log', Device/Name 'Microsoft 365' for a cloud service with no host). Decided by the user 2026-12-14:
+
+* **Only the required elements are asked** (`EventSourceForm.required`, from the schema). The other elements found
+  are optional values (`EventSourceForm.Extra`): never rows, shown in a table in the chat (`needs_showing`, as the
+  Data names' table, `EventSourceStep.showing`), then one question in the last form: accept all, leave them all out,
+  or change some (the user's words to the agent, who calls again with `event_source_choices`; null or "" leaves one
+  out, the rest taken as proposed). Accepting a record field alone keeps it as drafted; leaving out takes its
+  entries out, on every redraft too. Kept with the build (`event_source_optional`, `event_source_optional_pending`).
+* **The agent suggests** (`event_source_proposals`, option 1): where a required row has nothing from the data, the
+  draft asks the agent once a build for suggestions, in the same round as the headers to match where that happens,
+  so never two extra steps. Each is checked against the sample (a field some record fills, a header a part carries,
+  no placeholder) and offered after the data's options, a plain value labelled suggested; nothing is written without
+  the user's choice. No site defaults and no name matching in the tool: the knowledge is the agent's.
+* **Sets** (a required element none of whose children is required, e.g. Device): a question per child the data fill
+  well (more than half the sample; three at most, the best filled first, the rest to the optional table), each with
+  `Leave this out`; otherwise one set question whose options each say the element they fill, with a typed value per
+  child. The agent's guesses get no question of their own: they are options of the set question. All of a set left
+  out is refused and asked again once (the loop guard of every refusal), then refused plainly and kept as declined.
+  (This replaces the first default of 14 Dec, one Device row collapsing every child.)
+* **A form per group** (the element directly below EventSource: System, Generator, Device, in the schema's order;
+  none with nothing to ask), one after another in the call, then the optional values' form; each message names the
+  group and its place (`EventSource Device (3 of 4)`). Forms are paged in Stroom's UI (a tab a question): each
+  question's title is a short label, its description the fuller question in the user's words.
+* **System/Name of a group of several source types**: a tab per source type in the System form, `Same as
+  System/Name` first unless the agent suggested its own name; replaces the typed `type=name` box and any follow-up
+  form.
+* **Declines and messages in the chat**: a declined form leaves only its group unanswered and the next forms are
+  shown; each form's answers are kept when it is submitted; a form put aside by a chat message is not a decline, the
+  agent answers the user and calls again with the same arguments when they want the questions, which shows only the
+  forms left (`Consent.chooseAndTypeEach` doesn't put the form aside for the chat as other forms do). The save
+  (`EventSourceCheck`) asks what is still unfilled the same way.
+* **Form contract** (shared with Stroom's UI): each single-choice question is a `oneOf` of titled options (`const`
+  the label, so answers read as before) with optional `description`, `x-stroom-source` (records, header,
+  suggested) and `x-stroom-value`; its typed box carries `x-stroom-typed-for` (its choice field, the options
+  showing it, and `required_for`, those needing text, where a fallback is optional); a set's questions carry
+  `x-stroom-at-least-one` and `x-stroom-leave-out`. Other MCP clients ignore the `x-` keys. Plain wording throughout
+  (`Type another name`; source type, event type, record, field).
+
+Choices made in building it (conservative where the decisions didn't settle them): without a schema every row is
+asked as before (nothing can be told optional); a set child whose record field fills every record is still used as
+drafted and not asked unless the set has something else to ask; a record field whose fill can't be told counts as
+filling well; the save (`EventSourceCheck`) asks no optional values (a header found then is not written; a record
+field stays as drafted); suggestions are asked for only with a build and forms; a suggestion as kept is read
+without the sample checks.
 
 ### Event type catalogue (built 2026-11-19)
 
