@@ -7248,7 +7248,8 @@ record is `first`, `last`, or an index within a part. With `draft_code`, it trie
   the call's time limit (`The step ran past this session's time limit for a call (X s).` and the kept session's
   `Call again ...`, above); plus the shared refusals above.
 * **Notes**: unlike `step_sample`, it doesn't check reference data is loaded or that the stream is the feed's own,
-  and records nothing.
+  and records no verdict. For a pipeline in a build it updates the build's `event_source_empty` from the record's
+  Events, as `step_records` does (below; 2026-12-13): only the elements the record shows change.
 
 ### `step_sample`
 
@@ -7290,7 +7291,8 @@ stroom_check and sample_check apply the readers themselves (2026-12-02), so they
   value said once as `EventSource/Device: no value`) is the blocking group `Required EventSource or EventTime
   elements are empty` (2026-12-11, a colleague's SAP onboarding test: every Device of empty leaves, said only by
   check_events after processing); the rest are reported only. The EventSource elements so found empty are kept
-  with the pipeline's build (`event_source_empty`, each with its records; a step finding none clears them), and the
+  with the pipeline's build (`event_source_empty`, each with its records; a step finding none clears them;
+  `step_records` and `step_pipeline` update it too, element by element, 2026-12-13), and the
   build's next build_translation_xslt save asks the user once for each one's fallback, the value written where the
   records give none (2026-12-12; the blocking group's text says so). A required EventSource element the generator
   left out (it writes no empty element, so the schema validation blocks with e.g. "One of '{Device}' is expected")
@@ -7416,6 +7418,13 @@ in one stream share a session.
     into review over stepping's complaint that it had nothing to replay.
   * A shape is not clean if any of its records has errors or (expected to) writes no Event. The build record is
     written only when every shape is clean. The plan's `next` is not added.
+  * For a pipeline in a build, the Events the records wrote update the build's `event_source_empty` (decided by the
+    user 2026-12-13; Haiku eval 01: a finding from a step_sample run made while the splitter was broken was asked as
+    a fallback after the agent fixed the splitter and stepped with step_records and step_pipeline, which kept
+    nothing). `step_sample`'s check (`SteppedQuality`) runs over them, but the findings aren't replaced whole, as
+    step_sample's are: an element every Event fills (its text, a child's or an attribute) is cleared, one found
+    empty or left out is kept (with the most records found leaving it so), and one the records don't show is left as
+    it was. Nothing is added to the result.
   * Nothing stepped because the call's time ran out first is `verdict: blocking` with the hint `No record was
     stepped: the call's time ran out before Stroom's capture of stream S reached part P record R (it had got to part
     p record r).` and what a call made again does (above); the stream's session is kept, so the calls made again
@@ -9085,7 +9094,14 @@ rows' pipeline), `output_feed`, `registry` (`uuid`, `name`, `translated`) and `g
   fallback is the default of the module's entry, and an answer (a header read, say) for an element where the module
   holds a placeholder replaces it there: the module is saved again, not the group's own entry. Without a form, a
   plain value passed in `event_source_choices` for an element whose fallback is wanted is that fallback; no fallback
-  is asked for an element a site's shared template writes. A save without `build` or `uuid` saves nothing: a
+  is asked for an element a site's shared template writes. A fallback row left blank (or, without a form, to ask in
+  the chat) is refused saying a fallback is wanted (2026-12-13; Haiku eval 01: refused as "the user gave no value
+  for Device/HostName", the agent gave a record field seven times): "... A fallback is wanted for Device/HostName (3
+  stepped records left it empty): the value written where the records give none. A plain value in
+  event_source_choices is that fallback, e.g. {...}". A record field or header given in `event_source_choices` for
+  such an element is refused on that call, before any form and with nothing kept or saved: "Nothing was saved:
+  Device/HostName (record field 'host') in event_source_choices can't be the fallback: a record field or header
+  doesn't fill the records where it is empty. A fallback is wanted ...". A save without `build` or `uuid` saves nothing: a
   required element's placeholder is a problem there ("... still a placeholder: a save (build=, name=) asks the user
   for it in a form"), and `event_source_choices` given with no build to keep them with is said not taken
   ("event_source_choices wasn't taken: the user's answers are kept with a build, ..."). A value the schema requires
