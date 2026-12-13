@@ -42,6 +42,12 @@ class TestEventSourceCheck {
             {"time": "2026-10-01T10:00:00Z", "host": "web01", "user": "alice", "action": "login"}
             {"time": "2026-10-01T10:01:00Z", "host": "web02", "user": "bob", "action": "logout"}
             """;
+    // Records one of which leaves its host empty.
+    private static final String GAPS = """
+            {"time": "2026-10-01T10:00:00Z", "host": "web01", "user": "alice", "action": "login"}
+            {"time": "2026-10-01T10:01:00Z", "host": "web02", "user": "bob", "action": "logout"}
+            {"time": "2026-10-01T10:02:00Z", "host": "", "user": "carol", "action": "login"}
+            """;
     private static final String VPN = "acme-v1";
     private static final String LOGINS = """
             time,action,user,result,sid,host,port
@@ -251,11 +257,10 @@ class TestEventSourceCheck {
     @Test
     void aFallbackForEntriesKeepingTheirOwnDefaultIsSaidNotUsed() {
         world.world.guard().buildFolder(VPN);
-        world.world.records().rememberDraftChoice(VPN, EventSourceAnswers.EMPTY, Map.of("Device", 3));
 
         final Map<String, Object> saved = world.call(save, Map.of("mapping", TranslationWorld.mapping(), "build",
                 VPN, "name", "S", "sample", LOGINS, EventSourceForm.CHOICES_ARG, Map.of("Device/HostName",
-                        "vpn-gateway")));
+                        "field:host|vpn-gateway")));
 
         assertThat(saved).as(String.valueOf(saved)).containsKey("saved");
         assertThat(JsonValues.strings(saved.get("warnings"))).contains("EventSource/Device/HostName keeps its own "
@@ -284,17 +289,91 @@ class TestEventSourceCheck {
     }
 
     @Test
-    void noFallbackIsAskedForAnElementTheSitesSharedTemplateWrites() {
-        // step_sample found the Device empty, but the site's template writes it: a fallback would be used nowhere.
-        world.world.records().rememberDraftChoice(VPN, EventSourceAnswers.EMPTY, Map.of("Device", 3));
-        final Map<String, Object> mapping = withSiteDevice(siteDevice());
+    void aFallbackGivenAtTheDraftIsKeptWithTheBuildAndTheSaveAppliesItAskingNothing() {
+        // Decided by the user 2026-12-13: the save reads the build's answers, never stepping history. The agent's
+        // mapping lost the default; the save writes it again from the answer kept.
+        Mockito.when(world.sampleStreamTexts.read(List.of(8L))).thenReturn(new SampleStreamTexts.Texts(
+                Map.of("stream 8", GAPS), List.of()));
         world.forms = true;
+        world.answers.put("Device/HostName: ", "gw-unknown");
+        final Map<String, Object> drafted = world.call(draft, Map.of("stream_ids", List.of(8), "build", BUILD,
+                "system_name", "Web shop", "environment", "Prod", "source_name", "Web shop app"));
+        final Map<String, Object> mapping = JsonValues.mapOrEmpty(drafted.get("mapping"));
+        final List<Map<String, Object>> common = new ArrayList<>();
+        JsonValues.maps(mapping.get("common")).forEach(entry -> {
+            final Map<String, Object> copy = new LinkedHashMap<>(entry);
+            if ("EventSource/Device/HostName".equals(copy.get("path"))) {
+                assertThat(copy.remove("default")).isEqualTo("gw-unknown");
+            }
+            common.add(copy);
+        });
+        mapping.put("common", common);
+        world.asked.clear();
 
-        final Map<String, Object> saved = world.call(save, Map.of("mapping", mapping, "build", VPN, "name", "S",
-                "sample", LOGINS));
+        final Map<String, Object> saved = world.call(save, Map.of("mapping", mapping, "build", BUILD, "name", "W",
+                "sample", GAPS));
 
         assertThat(saved).as(String.valueOf(saved)).containsKey("saved");
         assertThat(world.asked).doesNotContain(EventSourceForm.INTRO);
+        final String uuid = String.valueOf(JsonValues.mapOrEmpty(saved.get("saved")).get("uuid"));
+        assertThat(world.xslt(uuid).getData()).contains("gw-unknown");
+    }
+
+    @Test
+    void anOldBuildsEmptyElementNoteIsNeverRead() {
+        // Decided by the user 2026-12-13: step_sample's note of an empty element went stale (Haiku eval 01); a build
+        // holding one is not asked a fallback from it.
+        world.world.guard().buildFolder(VPN);
+        world.world.records().rememberDraftChoice(VPN, "event_source_empty", Map.of("Device", 3));
+        world.forms = true;
+
+        final Map<String, Object> saved = world.call(save, Map.of("mapping", withoutDefaults(), "build", VPN,
+                "name", "S", "sample", LOGINS));
+
+        assertThat(saved).as(String.valueOf(saved)).containsKey("saved");
+        assertThat(world.asked).doesNotContain(EventSourceForm.INTRO);
+    }
+
+    @Test
+    void aRecordFieldGivenAsAPlainValueFallbackIsRefusedAndASourceWithAFallbackSaves() {
+        world.world.guard().buildFolder(VPN);
+
+        final Map<String, Object> refused = world.call(save, Map.of("mapping", withoutDefaults(), "build", VPN,
+                "name", "S", "sample", LOGINS, EventSourceForm.CHOICES_ARG, Map.of("Device/HostName",
+                        "field:host|user")));
+
+        assertThat(String.valueOf(refused.get("error"))).as("%s", refused).startsWith("Nothing was saved")
+                .contains("'user' is a record field", "field:host|field:user");
+        assertThat(world.xslt("S")).isNull();
+
+        final Map<String, Object> saved = world.call(save, Map.of("mapping", withoutDefaults(), "build", VPN,
+                "name", "S", "sample", LOGINS, EventSourceForm.CHOICES_ARG, Map.of("Device/HostName",
+                        "field:host|vpn-gateway")));
+
+        assertThat(saved).as("%s", saved).containsKey("saved");
+        assertThat(JsonValues.strings(saved.get("warnings"))).noneSatisfy(warning -> assertThat(warning)
+                .contains("wasn't used"));
+        final String uuid = String.valueOf(JsonValues.mapOrEmpty(saved.get("saved")).get("uuid"));
+        assertThat(world.xslt(uuid).getData()).contains("vpn-gateway");
+        // Kept: the next save writes it again, asking nothing.
+        world.forms = true;
+        assertThat(world.call(save, Map.of("mapping", withoutDefaults(), "uuid", uuid, "sample", LOGINS)))
+                .containsKey("saved");
+        assertThat(world.asked).doesNotContain(EventSourceForm.INTRO);
+        assertThat(world.xslt(uuid).getData()).contains("vpn-gateway");
+    }
+
+    // The test mapping with no entry's default: Device left to its records.
+    private static Map<String, Object> withoutDefaults() {
+        final Map<String, Object> mapping = TranslationWorld.mapping();
+        final List<Map<String, Object>> common = new ArrayList<>();
+        JsonValues.maps(mapping.get("common")).forEach(entry -> {
+            final Map<String, Object> copy = new LinkedHashMap<>(entry);
+            copy.remove("default");
+            common.add(copy);
+        });
+        mapping.put("common", common);
+        return mapping;
     }
 
     @Test

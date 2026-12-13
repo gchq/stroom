@@ -23,7 +23,6 @@ import stroom.data.store.api.Source;
 import stroom.data.store.api.SourceUtil;
 import stroom.data.store.api.Store;
 import stroom.mcp.impl.McpTestClient;
-import stroom.mcp.impl.tools.BuildRecords;
 import stroom.security.api.SecurityContext;
 
 import io.modelcontextprotocol.spec.McpSchema.ElicitFormRequest;
@@ -78,8 +77,6 @@ class TestE2eSourceTypeGroups extends AbstractE2eTest {
     private Store streamStore;
     @Inject
     private SecurityContext securityContext;
-    @Inject
-    private BuildRecords buildRecords;
 
     @Test
     void eachGroupIsItsOwnPipelinesXsltTranslatingItsSourceTypesAndPassingTheRestOver() {
@@ -246,22 +243,20 @@ class TestE2eSourceTypeGroups extends AbstractE2eTest {
         assertThat(integrationDone.logged()).doesNotContain("WARN New source type");
 
         // Integration records whose host is empty: the common module reads Device from hostname, so it has no
-        // value, and stepping blocks. The user's fallback, given in the chat at the next save, is the common
-        // module's (a new version of the promoted one, which this group imports), and stepping no longer blocks
-        // (decided by the user 2026-12-12: it was written nowhere, the group's mapping leaving Device to the
-        // module). Stored as Stroom's receiver stores it: the promoted feed is no longer uploaded to by the tools.
+        // value, and stepping blocks. The user's fallback, given in the chat with its source at the next save, is
+        // the common module's (a new version of the promoted one, which this group imports), and stepping no longer
+        // blocks (decided by the user 2026-12-12: it was written nowhere, the group's mapping leaving Device to the
+        // module; 2026-12-13: given with its source, nothing kept from stepping). Stored as Stroom's receiver stores
+        // it: the promoted feed is no longer uploaded to by the tools.
         final long noHost = storeParts(FEED, List.of(Map.entry(Map.of("Feed", FEED), records.get(soapAt)
                 .replaceFirst("\"hostname\": \"[^\"]*\"", "\"hostname\": \"\"") + "\n")));
         final Map<String, Object> blocked = stepSample(integrationPipeline, List.of(noHost));
         dump("step_sample no host", blocked.get("groups"));
         assertThat(blocked).containsEntry("verdict", "blocking");
-        // The generator leaves an empty Device out (a schema failure), so step_sample keeps no empty element: what
-        // it keeps where it finds one, as its unit tests show (TestStepSampleTool), is kept here.
-        asUser(admin, () -> buildRecords.rememberDraftChoice(SECOND_BUILD, "event_source_empty",
-                Map.of("Device", 1)));
         final Map<String, Object> fellBack = agreed("build_translation_xslt", args("build", SECOND_BUILD,
                 "feeds", List.of(FEED), "schema_version", VERSION, "stream_ids", List.of(stream), "mapping",
-                integrationMapping(), "event_source_choices", Map.of("Device/HostName", "unknown-host")));
+                integrationMapping(), "event_source_choices", Map.of("Device/HostName",
+                        "field:hostname|unknown-host")));
         dump("build_translation_xslt fallback", fellBack);
         assertThat(fellBack).as("saved: %s", fellBack.get("problems")).containsEntry("ok", true);
         assertThat(jsonOf(map(fellBack, "group").get("notes"))).contains("'unknown-host'",

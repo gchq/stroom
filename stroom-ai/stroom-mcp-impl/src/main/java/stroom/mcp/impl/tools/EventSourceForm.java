@@ -30,6 +30,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -42,6 +43,12 @@ import java.util.regex.Pattern;
 /// (the record fields the draft writes at it, the stream meta headers the agent matched to it, the value the user
 /// gave), and a row only where there is a real choice. The tool matches no header to an element: the agent proposes
 /// that ([#HEADERS_ARG]), told how by [#MATCHING_HINT].
+///
+/// A required element's row asks its fallback too, the value written where its source is empty (decided by the user
+/// 2026-12-13, in place of a fallback asked at the save from what stepping found): where the sample shows a record
+/// field it reads isn't always filled, and always where it reads a header (parts can differ). A fixed value needs
+/// none. The row's options pair the source with a fallback the tool can soundly propose ([#plan]), and the typed text
+/// beside a source is its fallback; nothing is written without the user's choice.
 final class EventSourceForm {
 
     /// The agent's proposal of which element each header fills.
@@ -57,7 +64,8 @@ final class EventSourceForm {
     /// The form's message.
     static final String INTRO = "Where each EventSource value comes from. Choose one for each (the first is "
                                 + "proposed), or type another value. A header is read from each part's metadata, "
-                                + "so parts may differ.";
+                                + "so parts may differ. Where a box asks a fallback, what you type there goes with "
+                                + "the record field or header chosen.";
     /// The option taking the typed value.
     static final String OTHER = "Another value (type it below)";
     /// The first option of a row offering only headers no element was matched to (at the save): the typed value, so
@@ -90,6 +98,8 @@ final class EventSourceForm {
     // A stream meta header's read, as a mapping keeps a `meta` entry.
     private static final Pattern HEADER_READ = Pattern.compile("stroom:meta\\('([^']+)'\\)");
     private static final int VALUE_CHARS = 30;
+    // How an option the tool proposes ends.
+    private static final String PROPOSED = " (proposed)";
 
     private EventSourceForm() {
         // Static only.
@@ -293,7 +303,7 @@ final class EventSourceForm {
     // fallback; empty for an entry written otherwise (an xpath of its own, a join, a transform).
     private static Optional<Answer> asAnswer(final Map<String, Object> entry) {
         final Set<String> keys = new LinkedHashSet<>(entry.keySet());
-        keys.removeAll(Set.of("path", "field", "meta", "meta_fallback", "value", "default"));
+        keys.removeAll(Set.of("path", "field", "any_of", "meta", "meta_fallback", "value", "default"));
         // A header read is kept as its xpath.
         final Matcher headerRead = HEADER_READ.matcher(JsonValues.text(entry.get("xpath")).strip());
         final boolean readsHeader = headerRead.matches();
@@ -303,7 +313,10 @@ final class EventSourceForm {
         if (!keys.isEmpty()) {
             return Optional.empty();
         }
-        final String field = blankToNull(JsonValues.text(entry.get("field")));
+        final List<String> anyOf = JsonValues.strings(entry.get("any_of"));
+        final String field = anyOf.isEmpty()
+                ? blankToNull(JsonValues.text(entry.get("field")))
+                : anyOf.getFirst();
         final List<String> fallbackHeaders = JsonValues.strings(entry.get("meta_fallback"));
         final String header = blankToNull(field != null && !fallbackHeaders.isEmpty()
                 ? fallbackHeaders.getFirst()
@@ -316,7 +329,9 @@ final class EventSourceForm {
         if (field == null && header == null && value == null) {
             return Optional.empty();
         }
-        return Optional.of(new Answer(field, header, value));
+        return Optional.of(new Answer(field, header, value, anyOf.isEmpty()
+                ? List.of()
+                : anyOf.subList(1, anyOf.size())));
     }
 
     private static String blankToNull(final String text) {
@@ -356,7 +371,7 @@ final class EventSourceForm {
     /// @param proposed A value to propose (not the user's), or null.
     /// @return The row.
     static Row rowFor(final String element, final String proposed) {
-        return row(element, List.of(), List.of(), List.of(), 0, null, proposed);
+        return row(element, List.of(), List.of(), List.of(), 0, null, proposed, null);
     }
 
     /// @param row      A row of the form.
@@ -369,9 +384,9 @@ final class EventSourceForm {
             return row;
         }
         final List<Option> options = new ArrayList<>();
-        options.add(new Option("'" + cut(proposed) + "' (proposed)", new Answer(null, null, proposed.strip())));
+        options.add(new Option("'" + cut(proposed) + "'" + PROPOSED, new Answer(null, null, proposed.strip())));
         row.options().stream().filter(option -> !NO_HEADER.equals(option.label())).forEach(options::add);
-        return new Row(row.element(), List.copyOf(options), row.typedTitle());
+        return new Row(row.element(), List.copyOf(options), row.typedTitle(), row.fallbackWhy());
     }
 
     /// The System/Name row of a build whose scope is a group of several source types: one name for the group, the
@@ -391,19 +406,6 @@ final class EventSourceForm {
                                                           + String.join(", ", sourceTypes.stream()
                 .map(type -> type + "=...")
                 .toList()));
-    }
-
-    /// The row a save asks for a value where step_sample found a required element empty: the value written where
-    /// the records give none.
-    ///
-    /// @param element The element below EventSource.
-    /// @param records How many records stepped left it empty.
-    /// @return The row.
-    static Row fallbackRow(final String element, final int records) {
-        return new Row(element, List.of(), element + ": the value where the records give none (" + records
-                                           + " stepped record" + (records == 1
-                ? ""
-                : "s") + " left it empty)");
     }
 
     /// Gives each element's entries a fallback, the value written where their source gives none, where they have
@@ -444,18 +446,6 @@ final class EventSourceForm {
                 .filter(Objects::nonNull)
                 .map(String::valueOf)
                 .findFirst();
-    }
-
-    /// @param mapping  A mapping, as JSON.
-    /// @param required A required element ([#required]).
-    /// @return The element a fallback for it is given at: the first common entry at it that reads a source, else
-    /// its row.
-    static String fallbackElement(final Map<String, Object> mapping, final Required required) {
-        return at(JsonValues.maps(mapping.get("common")), required).stream()
-                .filter(entry -> entry.get("value") == null)
-                .map(entry -> element(JsonValues.text(entry.get("path"))))
-                .findFirst()
-                .orElse(required.row());
     }
 
     /// @param given An element as given: below EventSource, with or without `Event/EventSource/` before it.
@@ -502,7 +492,7 @@ final class EventSourceForm {
     }
 
     /// The rows to ask, and what is settled without asking. An element the site's shared template writes is neither
-    /// (its `shared` calls read, as [#unfilled] reads them).
+    /// (its `shared` calls read, as [#unfilled] reads them). No fallback is asked.
     ///
     /// @param mapping    The draft's mapping (its `common` entries and `shared` calls read).
     /// @param candidates The candidate elements ([#candidates]).
@@ -520,13 +510,23 @@ final class EventSourceForm {
                      final Map<String, String> given,
                      final Map<String, Answer> kept,
                      final Set<String> skipped) {
-        return plan(mapping, candidates, headers, matched, given, kept, skipped, List.of());
+        return plan(mapping, candidates, headers, matched, given, kept, skipped, List.of(), List.of(),
+                SampleFill.NONE);
     }
 
     /// The rows to ask, and what is settled without asking, as [#plan(Map, List, EventSourceHeaders.Headers, Map,
     /// Map, Map, Set)] works them out, with headers no element is matched to offered on every row asked (after its
     /// own options, a header never its proposal): the save's form where the draft's step was never finished, with
     /// no proposal of the agent's to match them (decided by the user 2026-12-12).
+    ///
+    /// A required element's row asks its fallback too (decided by the user 2026-12-13): where a record field it reads
+    /// is empty in some sampled records (an element whose row would otherwise not be asked is asked then), and always
+    /// where it reads a header, as parts can differ; for a required element any one of whose children will do
+    /// (Device), in the row of its first child read from a source, a record counting as empty only where every source
+    /// read below it is. Its options pair a source with the fallback proposed, first: another source of the row that
+    /// is filled in every sampled record where that source is empty (`any_of`, or a field else a header), else the one
+    /// value the source holds in every sampled record or part that holds it; else none is proposed, and the row asks
+    /// plainly. Nothing is proposed from a field's name.
     ///
     /// @param mapping    The mapping (its `common` entries read).
     /// @param candidates The candidate elements ([#candidates]).
@@ -536,6 +536,9 @@ final class EventSourceForm {
     /// @param kept       Each element's answer kept from before, or given now: settled.
     /// @param skipped    Elements never asked here.
     /// @param offered    The headers offered on every row asked; they make no row of their own.
+    /// @param required   The required elements ([#required]): those whose rows ask a fallback.
+    /// @param fill       What the sample's records hold in each record field ([SampleFill#NONE] where they can't be
+    ///                   read: only a header's fallback is asked then).
     /// @return The plan.
     @SuppressWarnings("checkstyle:ParameterNumber")
     static Plan plan(final Map<String, Object> mapping,
@@ -545,7 +548,9 @@ final class EventSourceForm {
                      final Map<String, String> given,
                      final Map<String, Answer> kept,
                      final Set<String> skipped,
-                     final List<EventSourceHeaders.Header> offered) {
+                     final List<EventSourceHeaders.Header> offered,
+                     final List<Required> required,
+                     final SampleFill fill) {
         final List<Map<String, Object>> common = JsonValues.maps(mapping.get("common"));
         final boolean deviceMatched = matched.values().stream().anyMatch(element -> element.startsWith(DEVICE));
         final boolean deviceMapped = common.stream()
@@ -555,6 +560,8 @@ final class EventSourceForm {
         final Map<String, Answer> settled = new LinkedHashMap<>();
         final List<String> fromRecords = new ArrayList<>();
         final List<String> sharedAt = sharedAt(mapping);
+        // The required elements whose fallback a row asks already.
+        final Set<String> fallbackAsked = new LinkedHashSet<>();
         for (final String element : candidates) {
             // Written by the site's shared template, which the generator can't override (an entry below a shared
             // call is written twice): never asked, nor an answer kept for it settled (decided by the user 2026-12-12).
@@ -568,7 +575,7 @@ final class EventSourceForm {
             if (skipped.contains(element)) {
                 continue;
             }
-            final List<String> fields = fieldsAt(common, element);
+            final List<List<String>> sources = sourcesAt(common, element);
             final List<EventSourceHeaders.Header> theirs = new ArrayList<>();
             matched.forEach((name, at) -> {
                 if (at.equals(element)) {
@@ -577,53 +584,229 @@ final class EventSourceForm {
             });
             final String givenValue = NullSafe.trim(given.get(element));
             final String drafted = valueAt(common, element);
-            final int count = fields.size() + theirs.size() + (NullSafe.isBlankString(givenValue)
+            final Fallback fallback = fallbackFor(element, required, fallbackAsked, common, sources, theirs,
+                    headers.parts(), fill);
+            final int count = sources.size() + theirs.size() + (NullSafe.isBlankString(givenValue)
                     ? 0
                     : 1);
             final boolean asked = count > 1
                                   || !theirs.isEmpty()
-                                  || USERS_TO_GIVE.contains(element) && fields.isEmpty()
+                                  || fallback != null
+                                  || USERS_TO_GIVE.contains(element) && sources.isEmpty()
                                      && NullSafe.isBlankString(givenValue)
                                   || HOST_NAME.equals(element) && !deviceMapped && !deviceMatched;
             if (!asked) {
-                if (fields.size() == 1) {
-                    fromRecords.add(element + " from '" + fields.getFirst() + "'");
+                if (sources.size() == 1) {
+                    fromRecords.add(element + " from '" + String.join("', else '", sources.getFirst()) + "'");
                 }
                 continue;
             }
-            rows.add(row(element, fields, theirs, offered, headers.parts(), givenValue, drafted));
+            if (fallback != null) {
+                fallbackAsked.add(fallback.required());
+            }
+            rows.add(row(element, sources, theirs, offered, headers.parts(), givenValue, drafted, fallback));
         }
         return new Plan(List.copyOf(rows), settled, List.copyOf(fromRecords));
     }
 
-    // A row's options, the proposal first: a record field else the header, each alone, the user's value, the draft's
-    // own value (not the user's), the headers offered (after the typed value where the row has no option of its own),
-    // then another value.
+    // The fallback a required element's row asks, with what it proposes; null where it asks none: not required (nor
+    // below a required element any of whose children will do), asked in an earlier row, a fixed value, or every
+    // sampled record filling each source read (a header is never sure).
+    @SuppressWarnings("checkstyle:ParameterNumber")
+    private static Fallback fallbackFor(final String element,
+                                        final List<Required> required,
+                                        final Set<String> asked,
+                                        final List<Map<String, Object>> common,
+                                        final List<List<String>> sources,
+                                        final List<EventSourceHeaders.Header> theirs,
+                                        final int parts,
+                                        final SampleFill fill) {
+        final Required one = required.stream()
+                .filter(each -> each.element().equals(element)
+                                || !each.isLeaf() && element.startsWith(each.element() + "/"))
+                .findFirst()
+                .orElse(null);
+        if (one == null || asked.contains(one.element()) || sources.isEmpty() && theirs.isEmpty()) {
+            return null;
+        }
+        // For an element any one of whose children will do, the sources read at its other children fill it too.
+        final List<String> others = new ArrayList<>();
+        if (!one.isLeaf()) {
+            common.forEach(entry -> {
+                final String at = element(JsonValues.text(entry.get("path")));
+                if (at.startsWith(one.element() + "/") && !at.equals(element)) {
+                    others.addAll(inputs(entry));
+                }
+            });
+        }
+        final Optional<List<String>> otherValues = valuesOf(fill, others);
+        if (!others.isEmpty() && otherValues.isEmpty()) {
+            // Can't be told: only a header's fallback is asked.
+            return theirs.isEmpty()
+                    ? null
+                    : headerFallback(one, theirs, parts);
+        }
+        final List<Option> proposals = new ArrayList<>();
+        String why = null;
+        for (final List<String> source : sources) {
+            final Optional<List<String>> values = valuesOf(fill, source);
+            if (values.isEmpty()) {
+                continue;
+            }
+            final List<Integer> empty = new ArrayList<>();
+            for (int n = 0; n < values.get().size(); n++) {
+                if (values.get().get(n) == null && (others.isEmpty() || otherValues.get().get(n) == null)) {
+                    empty.add(n);
+                }
+            }
+            if (empty.isEmpty()) {
+                continue;
+            }
+            if (why == null) {
+                why = quotedFields(source) + (source.size() == 1
+                        ? " is"
+                        : " are") + " empty in " + empty.size() + " of " + values.get().size() + " sampled records";
+            }
+            proposalFor(source, empty, values.get(), sources, theirs, parts, fill).ifPresent(proposals::add);
+        }
+        if (why == null) {
+            return theirs.isEmpty()
+                    ? null
+                    : headerFallback(one, theirs, parts);
+        }
+        theirs.forEach(header -> sameValue(header).ifPresent(proposals::add));
+        return new Fallback(one.element(), why, proposals);
+    }
+
+    // The fallback of a row whose record fields are always filled, or can't be told, but that reads a header.
+    private static Fallback headerFallback(final Required one,
+                                           final List<EventSourceHeaders.Header> theirs,
+                                           final int parts) {
+        final String why = theirs.stream()
+                .filter(header -> header.parts() < parts)
+                .findFirst()
+                .map(header -> "'" + header.name() + "' is missing from " + (parts - header.parts()) + " of " + parts
+                               + " parts")
+                .orElse("a header can be missing from a part");
+        final List<Option> proposals = new ArrayList<>();
+        theirs.forEach(header -> sameValue(header).ifPresent(proposals::add));
+        return new Fallback(one.element(), why, proposals);
+    }
+
+    // The fallback proposed for a source empty in the records given: another source of the row filled in every one
+    // of them (a header carried by every part fills every record), else the one value the source holds in every
+    // record that holds one (two at least); empty where neither is found.
+    @SuppressWarnings("checkstyle:ParameterNumber")
+    private static Optional<Option> proposalFor(final List<String> source,
+                                                final List<Integer> empty,
+                                                final List<String> values,
+                                                final List<List<String>> sources,
+                                                final List<EventSourceHeaders.Header> theirs,
+                                                final int parts,
+                                                final SampleFill fill) {
+        final String label = sourceLabel(source);
+        for (final List<String> other : sources) {
+            if (other.equals(source)) {
+                continue;
+            }
+            final Optional<List<String>> otherValues = valuesOf(fill, other);
+            if (otherValues.isPresent() && otherValues.get().size() == values.size()
+                && empty.stream().allMatch(n -> otherValues.get().get(n) != null)) {
+                final List<String> rest = new ArrayList<>(source.subList(1, source.size()));
+                other.stream().filter(field -> !source.contains(field)).forEach(rest::add);
+                return Optional.of(new Option(label + ", else " + sourceLabel(other).toLowerCase(Locale.ROOT)
+                                              + PROPOSED, new Answer(source.getFirst(), null, null, rest)));
+            }
+        }
+        // A field, else a header every part carries: the option offered already.
+        if (theirs.stream().anyMatch(header -> header.parts() == parts)) {
+            return Optional.empty();
+        }
+        final Set<String> held = new LinkedHashSet<>();
+        int holding = 0;
+        for (final String value : values) {
+            if (value != null) {
+                held.add(value);
+                holding++;
+            }
+        }
+        if (held.size() != 1 || holding < 2) {
+            return Optional.empty();
+        }
+        final String value = held.iterator().next();
+        return Optional.of(new Option(label + ", else '" + cut(value) + "'" + PROPOSED, new Answer(source.getFirst(),
+                null, value, source.subList(1, source.size()))));
+    }
+
+    // A header holding the same value in every part that carries it (two at least), proposed as its own fallback.
+    private static Optional<Option> sameValue(final EventSourceHeaders.Header header) {
+        if (header.values().size() != 1 || header.parts() < 2) {
+            return Optional.empty();
+        }
+        final String value = header.values().keySet().iterator().next();
+        return Optional.of(new Option("Header '" + header.name() + "', else '" + cut(value) + "'" + PROPOSED,
+                new Answer(null, header.name(), value)));
+    }
+
+    // Each sampled record's first value of the fields, null where none holds one; empty where any can't be told, and
+    // for no field.
+    private static Optional<List<String>> valuesOf(final SampleFill fill, final List<String> fields) {
+        if (fields.isEmpty()) {
+            return Optional.empty();
+        }
+        List<String> out = null;
+        for (final String field : fields) {
+            final Optional<List<String>> values = fill.values(field);
+            if (values.isEmpty() || out != null && values.get().size() != out.size()) {
+                return Optional.empty();
+            }
+            if (out == null) {
+                out = new ArrayList<>(values.get());
+            } else {
+                for (int n = 0; n < out.size(); n++) {
+                    if (out.get(n) == null) {
+                        out.set(n, values.get().get(n));
+                    }
+                }
+            }
+        }
+        return Optional.of(out);
+    }
+
+    // A row's options, the proposal first: the fallbacks proposed, a record field (or the fields tried in turn) else
+    // the header, each alone, the user's value, the draft's own value (not the user's), the headers offered (after
+    // the typed value where the row has no option of its own), then another value.
     @SuppressWarnings("checkstyle:ParameterNumber")
     private static Row row(final String element,
-                           final List<String> fields,
+                           final List<List<String>> sources,
                            final List<EventSourceHeaders.Header> theirs,
                            final List<EventSourceHeaders.Header> offered,
                            final int parts,
                            final String givenValue,
-                           final String drafted) {
+                           final String drafted,
+                           final Fallback asked) {
         final String fallback = NullSafe.isBlankString(givenValue)
                 ? null
                 : givenValue;
         final List<Option> options = new ArrayList<>();
+        if (asked != null) {
+            options.addAll(asked.proposals());
+        }
         boolean lacking = false;
-        if (!fields.isEmpty() && !theirs.isEmpty()) {
-            for (final String field : fields) {
+        if (!sources.isEmpty() && !theirs.isEmpty()) {
+            for (final List<String> source : sources) {
                 final EventSourceHeaders.Header header = theirs.getFirst();
                 final boolean lacks = header.parts() < parts;
-                options.add(new Option("Record field '" + field + "', else header '" + header.name() + "'"
-                                       + elseValue(lacks, fallback), new Answer(field, header.name(), lacks
-                        ? fallback
-                        : null)));
+                options.add(new Option(sourceLabel(source) + ", else header '" + header.name() + "'"
+                                       + elseValue(lacks, fallback), new Answer(source.getFirst(), header.name(),
+                        lacks
+                                ? fallback
+                                : null, source.subList(1, source.size()))));
             }
         }
-        for (final String field : fields) {
-            options.add(new Option("Record field '" + field + "'", new Answer(field, null, null)));
+        for (final List<String> source : sources) {
+            options.add(new Option(sourceLabel(source), new Answer(source.getFirst(), null, null,
+                    source.subList(1, source.size()))));
         }
         for (final EventSourceHeaders.Header header : theirs) {
             final boolean lacks = header.parts() < parts;
@@ -636,7 +819,7 @@ final class EventSourceForm {
         if (fallback != null) {
             options.add(new Option("'" + cut(fallback) + "' (as given)", new Answer(null, null, fallback)));
         } else if (NullSafe.isNonBlankString(drafted) && !drafted.strip().startsWith("TODO")) {
-            options.add(new Option("'" + cut(drafted) + "' (proposed)", new Answer(null, null, drafted.strip())));
+            options.add(new Option("'" + cut(drafted) + "'" + PROPOSED, new Answer(null, null, drafted.strip())));
         }
         final boolean ownOptions = !options.isEmpty();
         for (final EventSourceHeaders.Header header : offered) {
@@ -653,12 +836,26 @@ final class EventSourceForm {
                     ? fallback
                     : null)));
         }
-        final String typedTitle = element + (lacking
-                ? ": another value, or the value for parts without the header"
-                : HOST_NAME.equals(element) && !ownOptions
-                        ? ": the host name of the device where the events happen"
-                        : ": another value");
-        return new Row(element, distinct(options), typedTitle);
+        final String typedTitle = element + (asked != null
+                ? ": a fallback where the chosen source is empty (" + asked.why() + "), or another value"
+                : lacking
+                        ? ": another value, or the value for parts without the header"
+                        : HOST_NAME.equals(element) && !ownOptions
+                                ? ": the host name of the device where the events happen"
+                                : ": another value");
+        return new Row(element, distinct(options), typedTitle, asked == null
+                ? null
+                : asked.why());
+    }
+
+    // A source's option, e.g. `Record field 'a'` or `Record field 'a', else record field 'b'`.
+    private static String sourceLabel(final List<String> source) {
+        return "Record field '" + String.join("', else record field '", source) + "'";
+    }
+
+    // The fields, quoted, e.g. `'a'` or `'a' and 'b'`.
+    private static String quotedFields(final List<String> fields) {
+        return "'" + String.join("' and '", fields) + "'";
     }
 
     private static List<Option> distinct(final List<Option> options) {
@@ -694,14 +891,24 @@ final class EventSourceForm {
                 : text.substring(0, VALUE_CHARS) + "...";
     }
 
-    // The record fields the mapping's common entries write at the element.
-    private static List<String> fieldsAt(final List<Map<String, Object>> common, final String element) {
+    // The sources the mapping's common entries read at the element: each entry's record field, or the fields its
+    // any_of tries in turn.
+    private static List<List<String>> sourcesAt(final List<Map<String, Object>> common, final String element) {
         return common.stream()
                 .filter(entry -> element.equals(element(JsonValues.text(entry.get("path")))))
-                .map(entry -> JsonValues.text(entry.get("field")))
-                .filter(field -> !field.isBlank())
+                .map(EventSourceForm::inputs)
+                .filter(inputs -> !inputs.isEmpty())
                 .distinct()
                 .toList();
+    }
+
+    // The record fields an entry reads: its field, or its any_of's.
+    private static List<String> inputs(final Map<String, Object> entry) {
+        final String field = JsonValues.text(entry.get("field")).strip();
+        if (!field.isEmpty()) {
+            return List.of(field);
+        }
+        return JsonValues.strings(entry.get("any_of")).stream().filter(each -> !each.isBlank()).toList();
     }
 
     // The fixed value the mapping's common entries write at the element, or null.
@@ -718,8 +925,9 @@ final class EventSourceForm {
     /// @param row    The row asked.
     /// @param chosen The option the user chose (its label), or [#OTHER].
     /// @param typed  What the user typed, blank for nothing.
-    /// @return The answer: the option's, with the typed text its fallback where it reads a header, else the typed
-    /// text the value; null where the user chose another value and typed none.
+    /// @return The answer: the option's, with the typed text its fallback (in place of one proposed) where it reads a
+    /// header, or a record field in a row asking a fallback; else the typed text the value; null where the user chose
+    /// another value and typed none.
     static Answer answered(final Row row, final String chosen, final String typed) {
         final String text = NullSafe.trim(typed);
         final Option option = row.options().stream()
@@ -740,8 +948,9 @@ final class EventSourceForm {
                     ? option.answer()
                     : new Answer(null, null, text);
         }
-        return option.answer().header() != null
-                ? new Answer(option.answer().field(), option.answer().header(), text)
+        final Answer source = option.answer();
+        return source.header() != null || row.asksFallback() && source.field() != null
+                ? new Answer(source.field(), source.header(), text, source.orFields())
                 : new Answer(null, null, text);
     }
 
@@ -785,7 +994,7 @@ final class EventSourceForm {
             final List<String> labels = row.options().stream().map(Option::label).toList();
             each.add(row.element() + ": " + (labels.isEmpty()
                     ? "nothing in the records or headers"
-                    : String.join(" or ", labels)));
+                    : String.join(" or ", labels)) + fallbackAsk(row));
         }
         return "EventSource values for the user to settle (no form could be shown): " + String.join("; ", each)
                + ". Ask them in the chat, one question for all, the first of each proposed, and call again with "
@@ -798,6 +1007,27 @@ final class EventSourceForm {
                   + "cloud service) to Device/Name; stroom:meta('RemoteAddress'), the sender's address, only as a "
                   + "last resort."
                 : "");
+    }
+
+    // What a row asking a fallback says of it in the chat note: why, the proposal's answer, and how to give one.
+    private static String fallbackAsk(final Row row) {
+        if (!row.asksFallback()) {
+            return "";
+        }
+        final Optional<Answer> proposed = row.options().stream()
+                .filter(option -> option.label().endsWith(PROPOSED) && option.answer() != null
+                                  && (option.answer().field() != null || option.answer().header() != null))
+                .map(Option::answer)
+                .findFirst();
+        final Optional<Answer> source = row.options().stream()
+                .map(Option::answer)
+                .filter(answer -> answer != null && (answer.field() != null || answer.header() != null))
+                .findFirst()
+                .map(answer -> new Answer(answer.field(), answer.header(), null));
+        return " (a fallback is asked, as " + row.fallbackWhy() + ": " + proposed
+                .map(answer -> "\"" + answer.text() + "\" takes the proposal, or give ")
+                .orElse("give ") + source.map(answer -> "\"" + answer.text() + OR + "<fallback>\"")
+                .orElse("the source, then " + OR + "<fallback>") + ")";
     }
 
     /// @param given The argument: each element's answer as the user said it in the chat.
@@ -853,16 +1083,36 @@ final class EventSourceForm {
     // --------------------------------------------------------------------------------
 
 
-    /// Where one element's value comes from: a record field, else a header, else a value (the fallback, or the fixed
-    /// value where nothing else is given).
+    /// Where one element's value comes from: a record field (else the fields after it, in turn), else a header, else
+    /// a value (the fallback, or the fixed value where nothing else is given).
     ///
-    /// @param field  A record field, or null.
-    /// @param header A stream meta header, or null.
-    /// @param value  The fixed value or the fallback, or null.
-    record Answer(String field, String header, String value) {
+    /// @param field    A record field, or null.
+    /// @param header   A stream meta header, or null.
+    /// @param value    The fixed value or the fallback, or null.
+    /// @param orFields The record fields tried in turn after the field where it is empty (written as `any_of`); none
+    ///                 without a field.
+    record Answer(String field, String header, String value, List<String> orFields) {
 
-        /// Reads an answer as [#CHOICES_ARG] gives it: `field:<name>`, `meta:<Header>` or a value, joined with `|` in
-        /// the order tried (a field before a header), a last plain value the fallback.
+        /// @param field    A record field, or null.
+        /// @param header   A stream meta header, or null.
+        /// @param value    The fixed value or the fallback, or null.
+        /// @param orFields The record fields tried after the field, or null for none.
+        Answer {
+            orFields = List.copyOf(NullSafe.list(orFields));
+        }
+
+        /// One record field at most.
+        ///
+        /// @param field  A record field, or null.
+        /// @param header A stream meta header, or null.
+        /// @param value  The fixed value or the fallback, or null.
+        Answer(final String field, final String header, final String value) {
+            this(field, header, value, List.of());
+        }
+
+        /// Reads an answer as [#CHOICES_ARG] gives it: `field:<name>` (more than one tried in turn),
+        /// `meta:<Header>` or a value, joined with `|` in the order tried (fields before a header), a last plain value
+        /// the fallback.
         ///
         /// @param text The answer.
         /// @return It read.
@@ -874,6 +1124,7 @@ final class EventSourceForm {
                                       + "<Header> or a value");
             }
             String field = null;
+            final List<String> orFields = new ArrayList<>();
             String header = null;
             String value = null;
             final List<String> parts = List.of(given.split("\\" + OR, -1));
@@ -881,24 +1132,26 @@ final class EventSourceForm {
                 final String part = parts.get(i).strip();
                 if (part.startsWith(FIELD) && field == null && header == null) {
                     field = part.substring(FIELD.length()).strip();
+                } else if (part.startsWith(FIELD) && header == null) {
+                    orFields.add(part.substring(FIELD.length()).strip());
                 } else if (part.startsWith(META) && header == null) {
                     header = part.substring(META.length()).strip();
                 } else if (part.startsWith(FIELD) || part.startsWith(META)) {
-                    throw new ToolRefusal("EventSource answer '" + given + "': at most one field and then one "
-                                          + "header, in that order, before any value");
+                    throw new ToolRefusal("EventSource answer '" + given + "': fields and then one header, in that "
+                                          + "order, before any value");
                 } else {
                     // The rest is the value, whatever it holds.
                     value = String.join(OR, parts.subList(i, parts.size())).strip();
                     break;
                 }
             }
-            if ("".equals(field) || "".equals(header) || "".equals(value)) {
+            if ("".equals(field) || orFields.contains("") || "".equals(header) || "".equals(value)) {
                 throw new ToolRefusal("EventSource answer '" + given + "': a field, header or value is empty");
             }
             if (header != null && header.contains("'")) {
                 throw new ToolRefusal("EventSource answer '" + given + "': a header's name holds no quote");
             }
-            return new Answer(field, header, value);
+            return new Answer(field, header, value, orFields);
         }
 
         /// @return It as [#parse] reads it.
@@ -907,6 +1160,7 @@ final class EventSourceForm {
             if (field != null) {
                 parts.add(FIELD + field);
             }
+            orFields.forEach(each -> parts.add(FIELD + each));
             if (header != null) {
                 parts.add(META + header);
             }
@@ -922,6 +1176,7 @@ final class EventSourceForm {
             if (field != null) {
                 parts.add("record field '" + field + "'");
             }
+            orFields.forEach(each -> parts.add("record field '" + each + "'"));
             if (header != null) {
                 parts.add("header '" + header + "'");
             }
@@ -936,13 +1191,34 @@ final class EventSourceForm {
             return header != null;
         }
 
+        /// @return The value written where its record fields and header are empty, or null where it reads none (a
+        /// fixed value is no fallback) or has none.
+        String fallback() {
+            return field != null || header != null
+                    ? value
+                    : null;
+        }
+
+        /// @return It without its fallback: what it reads alone.
+        Answer withoutFallback() {
+            return fallback() == null
+                    ? this
+                    : new Answer(field, header, null, orFields);
+        }
+
         /// @param path The element's path below Event.
         /// @return The mapping's common entry writing it.
         Map<String, Object> entry(final String path) {
             final Map<String, Object> entry = new LinkedHashMap<>();
             entry.put("path", path);
             if (field != null) {
-                entry.put("field", field);
+                if (orFields.isEmpty()) {
+                    entry.put("field", field);
+                } else {
+                    final List<String> anyOf = new ArrayList<>(List.of(field));
+                    anyOf.addAll(orFields);
+                    entry.put("any_of", anyOf);
+                }
                 if (header != null) {
                     entry.put("meta_fallback", List.of(header));
                 }
@@ -961,11 +1237,26 @@ final class EventSourceForm {
 
     /// One row of the form.
     ///
-    /// @param element    The element below EventSource.
-    /// @param options    Its candidates, the proposal first.
-    /// @param typedTitle The typed box's title.
-    record Row(String element, List<Option> options, String typedTitle) {
+    /// @param element     The element below EventSource.
+    /// @param options     Its candidates, the proposal first.
+    /// @param typedTitle  The typed box's title.
+    /// @param fallbackWhy Why the row asks a fallback with its source (e.g. `'host' is empty in 1 of 3 sampled
+    ///                    records`), the typed text beside a record field its fallback; null where it asks none.
+    record Row(String element, List<Option> options, String typedTitle, String fallbackWhy) {
 
+        /// A row asking no fallback.
+        ///
+        /// @param element    The element below EventSource.
+        /// @param options    Its candidates, the proposal first.
+        /// @param typedTitle The typed box's title.
+        Row(final String element, final List<Option> options, final String typedTitle) {
+            this(element, options, typedTitle, null);
+        }
+
+        /// @return True where it asks a fallback with its source.
+        boolean asksFallback() {
+            return fallbackWhy != null;
+        }
     }
 
 
@@ -998,6 +1289,26 @@ final class EventSourceForm {
     /// @param settled     The answers kept from before, or given now.
     /// @param fromRecords The elements one record field alone fills, each said with its field.
     record Plan(List<Row> rows, Map<String, Answer> settled, List<String> fromRecords) {
+
+    }
+
+
+    /// What the draft's sample records hold in each record field, as the mapping reads them.
+    @FunctionalInterface
+    interface SampleFill {
+
+        /// No sample read: no record field's fill can be told.
+        SampleFill NONE = field -> Optional.empty();
+
+        /// @param field A record field.
+        /// @return Each sampled record's value of it, in the same order for every field, null where it has none;
+        /// empty where it can't be told.
+        Optional<List<String>> values(String field);
+    }
+
+
+    // The fallback a row asks: for which required element, why, and the options proposing one.
+    private record Fallback(String required, String why, List<Option> proposals) {
 
     }
 }

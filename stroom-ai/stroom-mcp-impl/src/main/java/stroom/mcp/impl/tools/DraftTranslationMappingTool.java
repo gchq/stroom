@@ -515,7 +515,7 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
                             + "is written by this group alone.");
         });
         eventSourceValues(call, context, build, streamIds, version, system, bySourceType, groupScope, mapping,
-                systemNotes, result);
+                sampleFill(samples, splitter, result, mapping), systemNotes, result);
         result.put("notes", systemNotes);
         ruleFill(samples, splitter, result, mapping);
         result.put("schema_check", schemaCheck(context, build, mapping, version));
@@ -565,6 +565,7 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
                                    final Map<String, String> bySourceType,
                                    final SourceTypeScope groupScope,
                                    final Map<String, Object> mapping,
+                                   final EventSourceForm.SampleFill fill,
                                    final List<Object> notes,
                                    final Map<String, Object> result) {
         final EventSchema schema = eventSchemaOrNull(context, build, version);
@@ -583,7 +584,8 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
         final Set<String> skipped = bySourceType.isEmpty()
                 ? Set.of()
                 : Set.of(EventSourceForm.SYSTEM_NAME);
-        eventSource.apply(call, context, build, streamIds, schema, given, skipped, eachNamed, mapping, notes, result);
+        eventSource.apply(call, context, build, streamIds, schema, given, skipped, eachNamed, mapping, fill, notes,
+                result);
     }
 
     // The build's schema, or null where it can't be read: the EventSource candidates are then not checked against it.
@@ -1163,6 +1165,37 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
             check.put("note", e.getMessage());
         }
         return check;
+    }
+
+    // What the sample's records hold in each record field, as the mapping reads them (the build's Data Splitter, else
+    // the draft's): read once, when the EventSource form first asks (decided by the user 2026-12-13: a required
+    // element's fallback is asked where the sample shows its source isn't always filled). Nothing can be told where
+    // the records can't be read.
+    private static EventSourceForm.SampleFill sampleFill(final Map<String, String> samples,
+                                                         final SplitterSpec splitter,
+                                                         final Map<String, Object> result,
+                                                         final Map<String, Object> mapping) {
+        final List<CheckedRecords> read = new ArrayList<>(1);
+        return field -> {
+            if (read.isEmpty()) {
+                try {
+                    final TranslationMapping parsed = TranslationMapping.parse(withoutChoices(mapping));
+                    @SuppressWarnings("unchecked") final SplitterSpec spec = splitter != null
+                            ? splitter
+                            : result.get("splitter") instanceof final Map<?, ?> drafted
+                                    ? SplitterSpec.fromMap((Map<String, ?>) drafted)
+                                    : null;
+                    read.add(CheckedRecords.of(parsed, LocalCheck.sampleRecords(parsed,
+                            List.copyOf(samples.values()), spec).records()));
+                } catch (final RuntimeException e) {
+                    LOGGER.debug(() -> LogUtil.message("EventSource fill not read: {}", e.getMessage()));
+                    read.add(null);
+                }
+            }
+            return read.getFirst() == null
+                    ? Optional.empty()
+                    : RuleFill.values(read.getFirst(), field);
+        };
     }
 
     // Each rule's fill over the sample records it takes ([RuleFill], decided by the user 2026-12-11), as the mapping

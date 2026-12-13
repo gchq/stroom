@@ -1025,21 +1025,21 @@ class TestSourceTypeGroups {
 
     @Test
     void aFallbackForAnElementOnlyTheCommonModuleWritesIsTheModulesDefaultForEveryGroupImportingIt() {
-        // Decided by the user 2026-12-12: step_sample found the integration group's Device empty, its HostName read
-        // by the feed's common module; the group's kept mapping has no Device entry to hold the fallback, which was
-        // written nowhere, so stepping blocked again.
+        // Decided by the user 2026-12-12: the integration group's Device was empty, its HostName read by the feed's
+        // common module; the group's kept mapping has no Device entry to hold the fallback, which was written
+        // nowhere, so stepping blocked again. The fallback given with its source at the draft (decided by the user
+        // 2026-12-13), kept with the build.
         world.call(tool, args(security(), "PEGA security", List.of("PegaSecurityEvent")));
         world.call(tool, args(integration(), "PEGA integration", List.of("PegaIntegration")));
         final String integration = xsltsInBuild().get("PEGA PEGA integration V1.0");
         assertThat(keptMapping(world.xslt(integration)).common()).isEmpty();
-        world.world.records().rememberDraftChoice(BUILD, EventSourceAnswers.EMPTY, Map.of("Device", 2));
+        keptAsTheDraftKeepsIt("Device/HostName", "field:hostname|unknown-host");
         world.forms = true;
-        world.answers.put("Device/HostName: ", "unknown-host");
 
         final Map<String, Object> saved = world.call(tool, regenerated(integration));
 
         assertThat(saved.get("problems")).as("%s", saved).isEqualTo(List.of());
-        assertThat(world.asked).filteredOn(EventSourceForm.INTRO::equals).hasSize(1);
+        assertThat(world.asked).doesNotContain(EventSourceForm.INTRO);
         final XsltDoc common = world.xslt(xsltsInBuild().get("PEGA - Common"));
         assertThat(common.getData()).contains("unknown-host");
         assertThat(keptMapping(common).common()).anySatisfy(entry -> {
@@ -1074,10 +1074,9 @@ class TestSourceTypeGroups {
         // The group's mapping maps Device as the module does: the fallback goes into the module, which the group
         // still calls, never a Device of the group's own.
         world.call(tool, args(security(), "PEGA security", List.of("PegaSecurityEvent")));
-        world.world.records().rememberDraftChoice(BUILD, EventSourceAnswers.EMPTY, Map.of("Device", 1));
+        keptAsTheDraftKeepsIt("Device/HostName", "field:hostname|unknown-host");
         world.forms = true;
         world.answers.put("Source type group 'PEGA integration'", "Into the same feed (PEGA)");
-        world.answers.put("Device/HostName: ", "unknown-host");
 
         final Map<String, Object> saved = world.call(tool, args(integration(), "PEGA integration",
                 List.of("PegaIntegration")));
@@ -2467,6 +2466,12 @@ class TestSourceTypeGroups {
     }
 
     // An EventSource value the user gave in the build's draft form, kept with the build as the draft keeps it.
+    // An answer kept with the build as the draft's EventSource form keeps it: its fallback kept as the element's too.
+    private void keptAsTheDraftKeepsIt(final String element, final String answer) {
+        new EventSourceAnswers(null, () -> world.world.records()).keep(BUILD, Map.of(element,
+                EventSourceForm.Answer.parse(answer)));
+    }
+
     private void draftAnswered(final String element, final String answer) {
         final Map<String, Object> kept = new LinkedHashMap<>(JsonValues.mapOrEmpty(world.world.records()
                 .draftChoice(BUILD, EventSourceForm.KEPT_KEY).orElse(Map.of())));

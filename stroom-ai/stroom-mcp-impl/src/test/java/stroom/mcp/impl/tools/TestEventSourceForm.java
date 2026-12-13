@@ -24,9 +24,11 @@ import stroom.ai.impl.tools.validation.EventSchema;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -50,7 +52,7 @@ class TestEventSourceForm {
 
         final EventSourceForm.Plan plan = EventSourceForm.plan(mapping, List.of(EventSourceForm.ENVIRONMENT,
                         EventSourceForm.HOST_NAME, "System/Organisation"), headers, Map.of(), Map.of(), Map.of(),
-                Set.of(), headers.headers());
+                Set.of(), headers.headers(), List.of(), EventSourceForm.SampleFill.NONE);
 
         // Only the Environment, the user's to give, is a row; the header offered after the typed value.
         assertThat(plan.rows()).singleElement().satisfies(row -> {
@@ -115,8 +117,6 @@ class TestEventSourceForm {
         common.add(new LinkedHashMap<>(Map.of("path", "EventSource/Generator", "value", "g")));
         mapping.put("common", common);
 
-        assertThat(EventSourceForm.fallbackElement(mapping, new EventSourceForm.Required("Device",
-                "Device/HostName"))).isEqualTo("Device/HostName");
         assertThat(EventSourceForm.applyFallbacks(mapping, Map.of("Device/HostName", "gw", "Generator", "x")))
                 .isTrue();
         assertThat(common).containsExactly(Map.of("path", "EventSource/Device/HostName", "field", "host", "default",
@@ -253,7 +253,15 @@ class TestEventSourceForm {
                 new EventSourceForm.Answer(null, null, "Web | shop"));
         assertThat(EventSourceForm.Answer.parse("field:host|meta:Hostname|unknown").text())
                 .isEqualTo("field:host|meta:Hostname|unknown");
-        for (final String wrong : List.of("", "meta:A|field:b", "field:", "meta:a'b", "field:a|field:b")) {
+        // Fields tried in turn, written as any_of.
+        final EventSourceForm.Answer inTurn = EventSourceForm.Answer.parse("field:a|field:b|unknown");
+        assertThat(inTurn).isEqualTo(new EventSourceForm.Answer("a", null, "unknown", List.of("b")));
+        assertThat(inTurn.text()).isEqualTo("field:a|field:b|unknown");
+        assertThat(inTurn.said()).isEqualTo("record field 'a', else record field 'b', else 'unknown'");
+        assertThat(inTurn.entry("EventSource/Device/HostName")).isEqualTo(Map.of("path",
+                "EventSource/Device/HostName", "any_of", List.of("a", "b"), "default", "unknown"));
+        FieldMapping.fromJson(inTurn.entry("EventSource/Device/HostName"));
+        for (final String wrong : List.of("", "meta:A|field:b", "field:", "meta:a'b", "field:a|field:")) {
             assertThatThrownBy(() -> EventSourceForm.Answer.parse(wrong)).as(wrong)
                     .isInstanceOf(ToolRefusal.class);
         }
@@ -301,6 +309,154 @@ class TestEventSourceForm {
                 "System/Environment: Header 'Environment': Production (12 parts), Test (3 parts)",
                 "Device/HostName: nothing in the records or headers", EventSourceForm.CHOICES_ARG,
                 "meta:Environment|Production", "stroom:meta('RemoteAddress')");
+    }
+
+    @Test
+    void aRequiredElementsRowAsksItsFallbackOnlyWhereTheSampleShowsGaps() {
+        final Map<String, Object> mapping = mapping(Map.of("path", "EventSource/Device/HostName", "field", "host"),
+                Map.of("path", "EventSource/System/Name", "value", "Shop"));
+        final Map<String, String> given = Map.of("System/Name", "Shop", "System/Environment", "Prod", "Generator",
+                "app");
+
+        // Every sampled record fills it: no row.
+        assertThat(plan(mapping, given, fill(Map.of("host", Arrays.asList("a", "b"))))
+                .rows()).isEmpty();
+        // Can't be told: no row.
+        assertThat(plan(mapping, given, EventSourceForm.SampleFill.NONE).rows()).isEmpty();
+        // Gaps: one row, the source and its fallback; nothing to propose, so asked plainly.
+        final EventSourceForm.Row host = plan(mapping, given, fill(Map.of("host", Arrays.asList("a", "b", null))))
+                .rows().getFirst();
+        assertThat(host.element()).isEqualTo("Device/HostName");
+        assertThat(host.options()).extracting(EventSourceForm.Option::label).containsExactly("Record field 'host'");
+        assertThat(host.typedTitle()).isEqualTo("Device/HostName: a fallback where the chosen source is empty "
+                                                + "('host' is empty in 1 of 3 sampled records), or another value");
+        // The typed text beside the field is its fallback; with nothing typed, none.
+        assertThat(EventSourceForm.answered(host, "Record field 'host'", "unknown"))
+                .isEqualTo(new EventSourceForm.Answer("host", null, "unknown"));
+        assertThat(EventSourceForm.answered(host, "Record field 'host'", ""))
+                .isEqualTo(new EventSourceForm.Answer("host", null, null));
+        assertThat(EventSourceForm.answered(host, EventSourceForm.OTHER, "web99"))
+                .isEqualTo(new EventSourceForm.Answer(null, null, "web99"));
+        // A fixed value needs none.
+        final Map<String, Object> fixed = mapping(Map.of("path", "EventSource/Device/HostName", "value", "gw"));
+        assertThat(plan(fixed, given, fill(Map.of())).rows()).isEmpty();
+    }
+
+    @Test
+    void anotherSourceOfTheRowFillingEveryGapIsProposedAsTheFallback() {
+        final Map<String, Object> mapping = mapping(Map.of("path", "EventSource/Device/HostName", "field", "host"),
+                Map.of("path", "EventSource/Device/HostName", "field", "node"));
+        final Map<String, String> given = Map.of("System/Name", "Shop", "System/Environment", "Prod", "Generator",
+                "app");
+
+        final EventSourceForm.Row host = plan(mapping, given, fill(Map.of(
+                "host", Arrays.asList("a", null, null),
+                "node", Arrays.asList(null, "n2", "n3")))).rows().getFirst();
+
+        assertThat(host.options()).extracting(EventSourceForm.Option::label).startsWith(
+                "Record field 'host', else record field 'node' (proposed)");
+        final EventSourceForm.Answer proposed = host.options().getFirst().answer();
+        assertThat(proposed).isEqualTo(new EventSourceForm.Answer("host", null, null, List.of("node")));
+        assertThat(proposed.entry("EventSource/Device/HostName")).containsEntry("any_of", List.of("host", "node"));
+        // A field filling only some of the gaps is no proposal.
+        final EventSourceForm.Row partly = plan(mapping, given, fill(Map.of(
+                "host", Arrays.asList("a", null, null),
+                "node", Arrays.asList(null, "n2", null)))).rows().getFirst();
+        assertThat(partly.options()).extracting(EventSourceForm.Option::label).noneMatch(label -> label
+                .endsWith("(proposed)"));
+    }
+
+    @Test
+    void theOneValueASourceHoldsIsProposedAsItsFallbackAndEveryOtherValueAsksPlainly() {
+        final Map<String, Object> mapping = mapping(Map.of("path", "EventSource/Device/HostName", "field", "host"));
+        final Map<String, String> given = Map.of("System/Name", "Shop", "System/Environment", "Prod", "Generator",
+                "app");
+
+        final EventSourceForm.Row same = plan(mapping, given, fill(Map.of("host", Arrays.asList("gw", "gw", null))))
+                .rows().getFirst();
+        assertThat(same.options()).extracting(EventSourceForm.Option::label).containsExactly(
+                "Record field 'host', else 'gw' (proposed)", "Record field 'host'");
+        assertThat(same.options().getFirst().answer()).isEqualTo(new EventSourceForm.Answer("host", null, "gw"));
+        // The user changes the fallback: the typed text replaces the one proposed.
+        assertThat(EventSourceForm.answered(same, "Record field 'host', else 'gw' (proposed)", "other"))
+                .isEqualTo(new EventSourceForm.Answer("host", null, "other"));
+        // One record holding it is no evidence of one value.
+        assertThat(plan(mapping, given, fill(Map.of("host", Arrays.asList("gw", null, null)))).rows().getFirst()
+                .options()).extracting(EventSourceForm.Option::label).containsExactly("Record field 'host'");
+    }
+
+    @Test
+    void aHeaderAlwaysAsksItsFallbackAndOneValueInEveryPartIsProposed() {
+        final EventSourceHeaders.Headers headers = EventSourceHeaders.of(List.of(
+                Map.of("Environment", "Prod", "Generator", "logstash"),
+                Map.of("Environment", "Test", "Generator", "logstash")));
+        final List<EventSourceForm.Required> required = EventSourceForm.required(SCHEMA);
+
+        final EventSourceForm.Plan plan = EventSourceForm.plan(mapping(), CANDIDATES, headers,
+                Map.of("Environment", "System/Environment", "Generator", "Generator"),
+                Map.of("System/Name", "Shop"), Map.of(), Set.of(), List.of(), required,
+                EventSourceForm.SampleFill.NONE);
+
+        assertThat(row(plan, "System/Environment").typedTitle()).isEqualTo("System/Environment: a fallback where the "
+                                                                          + "chosen source is empty (a header can be "
+                                                                          + "missing from a part), or another value");
+        assertThat(row(plan, "System/Environment").options()).extracting(EventSourceForm.Option::label)
+                .containsExactly("Header 'Environment': Prod (1 part), Test (1 part)");
+        assertThat(row(plan, "Generator").options()).extracting(EventSourceForm.Option::label).containsExactly(
+                "Header 'Generator', else 'logstash' (proposed)", "Header 'Generator': logstash (2 parts)");
+        // Not required: no fallback asked.
+        final EventSourceForm.Plan organisation = EventSourceForm.plan(mapping(), CANDIDATES, headers,
+                Map.of("Environment", "System/Organisation"), Map.of("System/Name", "Shop",
+                        "System/Environment", "Prod", "Generator", "app"), Map.of(), Set.of(), List.of(), required,
+                EventSourceForm.SampleFill.NONE);
+        assertThat(row(organisation, "System/Organisation").asksFallback()).isFalse();
+    }
+
+    @Test
+    void aDevicesFallbackIsAskedOnceAndOnlyWhereNoSourceBelowItFillsTheRecord() {
+        // Device: any one of its children will do.
+        final Map<String, Object> mapping = mapping(Map.of("path", "EventSource/Device/HostName", "field", "host"),
+                Map.of("path", "EventSource/Device/IPAddress", "field", "ip"));
+        final Map<String, String> given = Map.of("System/Name", "Shop", "System/Environment", "Prod", "Generator",
+                "app");
+
+        // The address fills the record the host name leaves empty: Device is never empty.
+        assertThat(plan(mapping, given, fill(Map.of("host", Arrays.asList("a", null),
+                "ip", Arrays.asList(null, "10.0.0.1")))).rows()).isEmpty();
+        // Neither fills the second record: asked once, in the first child's row.
+        final EventSourceForm.Plan gaps = plan(mapping, given, fill(Map.of("host", Arrays.asList("a", null),
+                "ip", Arrays.asList(null, null))));
+        assertThat(gaps.rows()).extracting(EventSourceForm.Row::element).containsExactly("Device/HostName");
+        assertThat(gaps.fromRecords()).containsExactly("Device/IPAddress from 'ip'");
+    }
+
+    @Test
+    void theChatNoteNamesEachFallbackAskedWithItsSourceAndTheSyntax() {
+        final Map<String, Object> mapping = mapping(Map.of("path", "EventSource/Device/HostName", "field", "host"));
+        final Map<String, String> given = Map.of("System/Name", "Shop", "System/Environment", "Prod", "Generator",
+                "app");
+
+        assertThat(EventSourceForm.chatNote(plan(mapping, given, fill(Map.of("host", Arrays.asList("gw", "gw",
+                null)))).rows())).contains("Device/HostName: Record field 'host', else 'gw' (proposed) or Record "
+                                           + "field 'host' (a fallback is asked, as 'host' is empty in 1 of 3 "
+                                           + "sampled records: \"field:host|gw\" takes the proposal, or give "
+                                           + "\"field:host|<fallback>\")");
+        assertThat(EventSourceForm.chatNote(plan(mapping, given, fill(Map.of("host", Arrays.asList("a", "b",
+                null)))).rows())).contains("Device/HostName: Record field 'host' (a fallback is asked, as 'host' is "
+                                           + "empty in 1 of 3 sampled records: give \"field:host|<fallback>\")");
+    }
+
+    // The plan of the mapping's EventSource values with the schema's required elements and the sample's fill.
+    private static EventSourceForm.Plan plan(final Map<String, Object> mapping,
+                                             final Map<String, String> given,
+                                             final EventSourceForm.SampleFill fill) {
+        return EventSourceForm.plan(mapping, CANDIDATES, EventSourceHeaders.of(List.of()), Map.of(), given,
+                Map.of(), Set.of(), List.of(), EventSourceForm.required(SCHEMA), fill);
+    }
+
+    // The sample's records holding each field's values (null for none).
+    private static EventSourceForm.SampleFill fill(final Map<String, List<String>> values) {
+        return field -> Optional.ofNullable(values.get(field));
     }
 
     private static EventSourceForm.Row row(final EventSourceForm.Plan plan, final String element) {

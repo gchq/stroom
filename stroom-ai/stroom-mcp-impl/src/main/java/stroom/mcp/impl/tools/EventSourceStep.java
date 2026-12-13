@@ -47,7 +47,8 @@ import java.util.Set;
 /// answers written into the draft and kept with the build (and, for an aggregated feed, copied into the feed's
 /// registry when its group is saved).
 /// It replaces the draft's notes asking the agent to ask for System/Name and Environment, and for a Device where the
-/// records name no host.
+/// records name no host. A required element's row asks its fallback beside its source where the sample shows the
+/// source isn't always filled, or it reads a header (decided by the user 2026-12-13, [EventSourceForm#plan]).
 final class EventSourceStep {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(EventSourceStep.class);
@@ -128,10 +129,13 @@ final class EventSourceStep {
     /// @param eachNamed The scope of a group of several source types given no System/Name whose source types can each
     ///                  be named, or null: its System/Name row takes one name or each source type's.
     /// @param mapping   The draft's mapping, its common entries changed in place.
+    /// @param fill      What the sample's records hold in each record field, for the fallbacks asked.
     /// @param notes     The draft's notes, changed in place.
     /// @param result    The draft's result, given `meta_headers` and `event_source`.
     /// @return True where a note was added for the agent to act on before the save (headers to match, values to
     /// ask in the chat).
+    /// @throws ToolRefusal where an answer given in the chat is refused (e.g. a record field given as a plain-value
+    /// fallback).
     @SuppressWarnings("checkstyle:ParameterNumber")
     boolean apply(final ToolCall call,
                   final ToolCallContext context,
@@ -142,6 +146,7 @@ final class EventSourceStep {
                   final Set<String> skipped,
                   final SourceTypeScope eachNamed,
                   final Map<String, Object> mapping,
+                  final EventSourceForm.SampleFill fill,
                   final List<Object> notes,
                   final Map<String, Object> result) {
         // The draft's own asks are this step's now.
@@ -170,6 +175,13 @@ final class EventSourceStep {
         });
         final Map<String, EventSourceForm.Answer> chosen = new LinkedHashMap<>(EventSourceForm.choices(
                 JsonValues.mapOrEmpty(ToolArgs.raw(call, EventSourceForm.CHOICES_ARG)), candidates));
+        final EventSourceAnswers.Validator sourcesAsFallbacks = EventSourceCheck.sourcesAsFallbacks(mapping,
+                headers.headers().stream().map(EventSourceHeaders.Header::name).toList());
+        for (final Map.Entry<String, EventSourceForm.Answer> one : chosen.entrySet()) {
+            sourcesAsFallbacks.refusal(one.getKey(), one.getValue()).ifPresent(why -> {
+                throw new ToolRefusal(why);
+            });
+        }
         // A group's System/Name given in the chat as each source type's.
         Map<String, String> namesEach = Map.of();
         if (eachNamed != null && chosen.containsKey(EventSourceForm.SYSTEM_NAME)) {
@@ -204,7 +216,7 @@ final class EventSourceStep {
             skip.add(EventSourceForm.SYSTEM_NAME);
         }
         final EventSourceForm.Plan plan = EventSourceForm.plan(mapping, candidates, headers,
-                NullSafe.map(matched), givenValues, kept, skip);
+                NullSafe.map(matched), givenValues, kept, skip, List.of(), EventSourceForm.required(schema), fill);
         final Map<String, EventSourceForm.Answer> settled = new LinkedHashMap<>(plan.settled());
         final List<EventSourceForm.Row> rows = new ArrayList<>();
         for (final EventSourceForm.Row row : plan.rows()) {
@@ -224,7 +236,7 @@ final class EventSourceStep {
         final List<EventSourceForm.Row> left = new ArrayList<>();
         if (!rows.isEmpty()) {
             final EventSourceAnswers.Asked asked = answers.ask(call, context, DraftTranslationMappingTool.NAME,
-                    build, rows, Map.of(), validator(eachNamed));
+                    build, rows, Map.of(), EventSourceCheck.both(validator(eachNamed), sourcesAsFallbacks));
             if (asked.declined()) {
                 asked.left().forEach(row -> notAsked.add(row.element()));
             } else {
@@ -245,7 +257,7 @@ final class EventSourceStep {
         EventSourceForm.apply(mapping, settled);
         answers.keep(build, chosen);
         namedEach(build, eachNamed, namesEach, mapping);
-        // The fallbacks the user gave where step_sample found a required element empty.
+        // The fallbacks the user gave with their sources, where the mapping's entries lost them.
         EventSourceForm.applyFallbacks(mapping, answers.fallbacks(build));
         if (!plan.fromRecords().isEmpty()) {
             notes.add("EventSource values from the records: " + String.join(", ", plan.fromRecords()) + ".");

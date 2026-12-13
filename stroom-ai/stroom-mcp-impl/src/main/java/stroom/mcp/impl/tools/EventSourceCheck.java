@@ -49,9 +49,11 @@ import java.util.Set;
 /// edits). A placeholder is never saved. It replaces the save's refusal of a System/Name or Environment placeholder
 /// and the Generator notes of an aggregated feed's common module.
 ///
-/// Where step_sample found a required element empty ([EventSourceAnswers#EMPTY]; step_records and step_pipeline update
-/// the finding), its fallback is asked once. A fallback row left blank is refused saying a fallback is wanted, and a
-/// record field or header given for it in the chat is refused before any form (decided by the user 2026-12-13).
+/// No fallback is asked here (decided by the user 2026-12-13): the draft asks a required element's fallback beside its
+/// source, and the save writes the fallbacks kept with the build ([EventSourceAnswers#FALLBACKS]) where the mapping's
+/// entries lost them; nothing depends on what stepping found. A source with a fallback given in the chat
+/// (`field:host|unknown`) is taken; a record field or header given as a plain-value fallback is refused
+/// ([#sourcesAsFallbacks]).
 ///
 /// Where no draft of the build finished its EventSource step ([EventSourceAnswers#STEP]), the save asks the draft's
 /// form first ([#finishDraftStep]). An answer that can't take effect is said, a line each, never dropped silently
@@ -137,6 +139,11 @@ final class EventSourceCheck {
         kept.putAll(answers.kept(build));
         final Map<String, EventSourceForm.Answer> chosen = new LinkedHashMap<>(EventSourceForm.choices(
                 JsonValues.mapOrEmpty(ToolArgs.raw(call, EventSourceForm.CHOICES_ARG)), candidates));
+        final Map<String, Object> written = effective.toJson(DumpMode.COMPACT);
+        final EventSourceAnswers.Validator sourcesAsFallbacks = sourcesAsFallbacks(written, headers.headers().stream()
+                .map(EventSourceHeaders.Header::name)
+                .toList());
+        refuseAny(chosen, sourcesAsFallbacks);
         if (eachNamed != null && chosen.containsKey(EventSourceForm.SYSTEM_NAME)
             && EventSourceAnswers.namesEach(chosen.get(EventSourceForm.SYSTEM_NAME), eachNamed).isPresent()) {
             // Each source type's System/Name: the save's check below takes it.
@@ -144,11 +151,11 @@ final class EventSourceCheck {
             namedEach = true;
         }
         kept.putAll(chosen);
-        final Map<String, Object> written = effective.toJson(DumpMode.COMPACT);
+        // The headers' fallbacks are asked with them; no record field's here, the sample's records unread.
         final EventSourceForm.Plan plan = EventSourceForm.plan(written, candidates, headers, matched, givenValues,
                 kept, namedEach
                         ? Set.of(EventSourceForm.SYSTEM_NAME)
-                        : Set.of(), offered);
+                        : Set.of(), offered, EventSourceForm.required(schema), EventSourceForm.SampleFill.NONE);
         final List<EventSourceForm.Row> rows = new ArrayList<>();
         for (final EventSourceForm.Row row : plan.rows()) {
             rows.add(eachNamed != null && EventSourceForm.SYSTEM_NAME.equals(row.element())
@@ -174,7 +181,7 @@ final class EventSourceCheck {
         List<EventSourceForm.Row> toAskInChat = List.of();
         if (!rows.isEmpty()) {
             final EventSourceAnswers.Asked asked = answers.ask(call, context, BuildTranslationXsltTool.NAME, build,
-                    rows, Map.of(), both(EventSourceStep.validator(eachNamed), validator));
+                    rows, Map.of(), both(both(EventSourceStep.validator(eachNamed), validator), sourcesAsFallbacks));
             if (asked.declined()) {
                 asked.left().forEach(row -> notAsked.add(row.element()));
             } else if (!asked.shown()) {
@@ -219,7 +226,7 @@ final class EventSourceCheck {
                 .filter(row -> unfilled.contains(row.element()))
                 .toList();
         if (!stillRequired.isEmpty()) {
-            throw leftBlank(stillRequired, Map.of());
+            throw leftBlank(stillRequired);
         }
         if (!blank.isEmpty()) {
             said.add("The user gave no value for " + String.join(", ", blank.stream()
@@ -245,80 +252,76 @@ final class EventSourceCheck {
         return Optional.of(TranslationMapping.parse(json));
     }
 
-    // The refusal of a save whose form the user left rows blank in: those the schema requires a value at, and those
-    // asking a fallback (decided by the user 2026-12-13: a fallback row left blank was refused as wanting a value, and
-    // the agent gave a record field for it, seven times).
-    private static ToolRefusal leftBlank(final List<EventSourceForm.Row> rows, final Map<String, Integer> fallbacks) {
-        final List<String> required = rows.stream()
+    // The refusal of a save whose form the user left rows blank in that the schema requires a value at.
+    private static ToolRefusal leftBlank(final List<EventSourceForm.Row> rows) {
+        return new ToolRefusal("Nothing was saved: the user gave no value for " + String.join(", ", rows.stream()
                 .map(EventSourceForm.Row::element)
-                .filter(element -> !fallbacks.containsKey(element))
-                .toList();
-        final Map<String, Integer> wanted = blankFallbacks(rows, fallbacks);
-        final List<String> said = new ArrayList<>();
-        if (!required.isEmpty()) {
-            said.add("the user gave no value for " + String.join(", ", required) + " in the EventSource form, and "
-                     + "the schema requires one; their answer in the chat goes in " + EventSourceForm.CHOICES_ARG
-                     + ".");
-        }
-        if (!wanted.isEmpty()) {
-            said.add((said.isEmpty()
-                    ? "the user"
-                    : "The user also") + " left the fallback blank in the EventSource form. " + fallbackNote(wanted));
-        }
-        return new ToolRefusal("Nothing was saved: " + String.join(" ", said));
+                .toList()) + " in the EventSource form, and the schema requires one; their answer in the chat "
+                               + "goes in " + EventSourceForm.CHOICES_ARG + ".");
     }
 
-    // The refusal of a save no form could be shown for, the rows to ask in the chat: a fallback row said as one.
-    private static ToolRefusal toAskInChat(final List<EventSourceForm.Row> rows,
-                                           final Map<String, Integer> fallbacks) {
-        final List<EventSourceForm.Row> required = rows.stream()
-                .filter(row -> !fallbacks.containsKey(row.element()))
-                .toList();
-        final Map<String, Integer> wanted = blankFallbacks(rows, fallbacks);
-        final List<String> said = new ArrayList<>();
-        if (!required.isEmpty()) {
-            said.add("the schema requires a value the user hasn't given. " + EventSourceForm.chatNote(required));
-        }
-        if (!wanted.isEmpty()) {
-            said.add((said.isEmpty()
-                    ? "no"
-                    : "No") + " form could be shown: ask the user in the chat. " + fallbackNote(wanted));
-        }
-        return new ToolRefusal("Nothing was saved: " + String.join(" ", said));
+    /// The check kept from the save's fallback refusals (decided by the user 2026-12-13): a record field or header
+    /// doesn't fill the records where it is empty, so it is no plain-value fallback. A source with a fallback
+    /// (`field:host|unknown`) is taken; one whose fallback names a record field the mapping reads, or a header the
+    /// sample's parts carry, is refused, saying how to fall back to it.
+    ///
+    /// @param mapping A mapping, as JSON (the record fields its entries read).
+    /// @param headers The headers the sample's parts carry, as they spell them.
+    /// @return The check of an answer.
+    static EventSourceAnswers.Validator sourcesAsFallbacks(final Map<String, Object> mapping,
+                                                          final Collection<String> headers) {
+        final Set<String> fields = new LinkedHashSet<>();
+        final List<Map<String, Object>> entries = new ArrayList<>(JsonValues.maps(mapping.get("common")));
+        JsonValues.maps(mapping.get("events")).forEach(rule -> entries.addAll(JsonValues.maps(rule.get("fields"))));
+        entries.forEach(entry -> {
+            final String field = JsonValues.text(entry.get("field")).strip();
+            if (!field.isEmpty()) {
+                fields.add(field);
+            }
+            fields.addAll(JsonValues.strings(entry.get("any_of")));
+        });
+        return (element, answer) -> {
+            final String fallback = NullSafe.trim(answer.fallback());
+            if (fallback.isEmpty()) {
+                return Optional.empty();
+            }
+            final boolean field = fields.contains(fallback);
+            if (!field && !headers.contains(fallback)) {
+                return Optional.empty();
+            }
+            final String instead;
+            if (field && answer.header() == null) {
+                instead = new EventSourceForm.Answer(answer.field(), null, null, appended(answer.orFields(),
+                        fallback)).text();
+            } else if (!field && answer.header() == null) {
+                instead = new EventSourceForm.Answer(answer.field(), fallback, null, answer.orFields()).text();
+            } else {
+                instead = null;
+            }
+            return Optional.of(element + ": '" + fallback + "' is " + (field
+                    ? "a record field"
+                    : "a header") + ", so it is no plain-value fallback (it doesn't fill the records where the "
+                               + "source is empty)" + (instead == null
+                    ? ""
+                    : "; to fall back to it give \"" + instead + "\"") + ", or give a plain value.");
+        };
     }
 
-    // The rows asking a fallback, each with the records that left its element empty.
-    private static Map<String, Integer> blankFallbacks(final List<EventSourceForm.Row> rows,
-                                                       final Map<String, Integer> fallbacks) {
-        final Map<String, Integer> out = new LinkedHashMap<>();
-        rows.stream()
-                .map(EventSourceForm.Row::element)
-                .filter(fallbacks::containsKey)
-                .forEach(element -> out.put(element, fallbacks.get(element)));
+    private static List<String> appended(final List<String> list, final String one) {
+        final List<String> out = new ArrayList<>(list);
+        out.add(one);
         return out;
     }
 
-    // What a fallback is, and how to give one.
-    private static String fallbackNote(final Map<String, Integer> fallbacks) {
-        final List<String> each = new ArrayList<>();
-        fallbacks.forEach((element, records) -> each.add(element + " (" + records + " stepped record"
-                                                         + (records == 1
-                ? ""
-                : "s") + " left it empty)"));
-        return "A fallback is wanted for " + String.join(", ", each) + ": the value written where the records give "
-               + "none. A plain value in " + EventSourceForm.CHOICES_ARG + " is that fallback, e.g. {\""
-               + fallbacks.keySet().iterator().next() + "\": \"<value>\"}.";
-    }
-
-    // The refusal of a record field or header given in the chat for an element whose fallback is wanted (decided by
-    // the user 2026-12-13: it was taken as the element's answer, and the fallback row asked again, seven times).
-    private static ToolRefusal sourceForFallback(final Map<String, EventSourceForm.Answer> given,
-                                                 final Map<String, Integer> fallbacks) {
-        final List<String> each = new ArrayList<>();
-        given.forEach((element, answer) -> each.add(element + " (" + answer.said() + ")"));
-        return new ToolRefusal("Nothing was saved: " + String.join(", ", each) + " in "
-                               + EventSourceForm.CHOICES_ARG + " can't be the fallback: a record field or header "
-                               + "doesn't fill the records where it is empty. " + fallbackNote(fallbacks));
+    // Refuses the call where an answer given in the chat is refused.
+    private static void refuseAny(final Map<String, EventSourceForm.Answer> chosen,
+                                  final EventSourceAnswers.Validator validator) {
+        for (final Map.Entry<String, EventSourceForm.Answer> one : chosen.entrySet()) {
+            final Optional<String> why = validator.refusal(one.getKey(), one.getValue());
+            if (why.isPresent()) {
+                throw new ToolRefusal("Nothing was saved: " + why.get());
+            }
+        }
     }
 
     // The line saying the user's answers for elements a site's shared template writes weren't used.
@@ -366,8 +369,9 @@ final class EventSourceCheck {
         if (required.isEmpty()) {
             return Optional.empty();
         }
-        final EventSourceAnswers.Validator checks = both(EventSourceStep.validator(eachNamed), validator);
         final Map<String, Object> written = effective.toJson(DumpMode.COMPACT);
+        final EventSourceAnswers.Validator checks = both(both(EventSourceStep.validator(eachNamed), validator),
+                sourcesAsFallbacks(written, List.of()));
         final List<EventSourceForm.Required> unfilled = EventSourceForm.unfilled(written, required);
         final List<String> recordOnly = new ArrayList<>();
         if (module != null) {
@@ -380,57 +384,28 @@ final class EventSourceCheck {
                                                     && unfilled.stream().noneMatch(one -> one.row().equals(element)))
                 .forEach(recordOnly::add);
 
-        // Where step_sample found a required element empty and no fallback is kept: its fallback, asked once.
-        final Map<String, Integer> fallbackWanted = fallbackWanted(build, written, required, unfilled);
-
-        // The user's answers given in the chat: a plain value for an element whose fallback is wanted is its
-        // fallback (as the form's row takes it), not an answer for the element.
+        // The user's answers given in the chat: a source with a fallback is taken, its fallback kept as the
+        // element's.
         final Map<String, EventSourceForm.Answer> chosen = new LinkedHashMap<>(EventSourceForm.choices(
                 JsonValues.mapOrEmpty(ToolArgs.raw(call, EventSourceForm.CHOICES_ARG)),
                 EventSourceForm.candidates(schema)));
-        final Map<String, EventSourceForm.Answer> sourcesForFallbacks = new LinkedHashMap<>();
-        chosen.forEach((element, answer) -> {
-            if (fallbackWanted.containsKey(element) && (answer.field() != null || answer.header() != null)) {
-                sourcesForFallbacks.put(element, answer);
-            }
-        });
-        if (!sourcesForFallbacks.isEmpty()) {
-            // Refused before any form is shown or answer kept.
-            final Map<String, Integer> wanted = new LinkedHashMap<>();
-            sourcesForFallbacks.keySet().forEach(element -> wanted.put(element, fallbackWanted.get(element)));
-            throw sourceForFallback(sourcesForFallbacks, wanted);
-        }
-        final Map<String, String> chosenFallbacks = new LinkedHashMap<>();
-        chosen.forEach((element, answer) -> {
-            if (fallbackWanted.containsKey(element) && answer.field() == null && answer.header() == null) {
-                chosenFallbacks.put(element, answer.value());
-            }
-        });
-        chosen.keySet().removeAll(chosenFallbacks.keySet());
-        answers.keepFallbacks(build, chosenFallbacks);
+        refuseAny(chosen, checks);
         Map<String, String> namesEach = Map.of();
-        for (final Map.Entry<String, EventSourceForm.Answer> one : Map.copyOf(chosen).entrySet()) {
-            final Optional<String> why = checks.refusal(one.getKey(), one.getValue());
-            if (why.isPresent()) {
-                throw new ToolRefusal("Nothing was saved: " + why.get());
-            }
-            if (EventSourceForm.SYSTEM_NAME.equals(one.getKey())) {
-                final Optional<Map<String, String>> each = EventSourceAnswers.namesEach(one.getValue(), eachNamed);
-                if (each.isPresent()) {
-                    namesEach = each.get();
-                    chosen.remove(one.getKey());
-                }
+        if (chosen.containsKey(EventSourceForm.SYSTEM_NAME)) {
+            final Optional<Map<String, String>> each = EventSourceAnswers.namesEach(chosen.get(
+                    EventSourceForm.SYSTEM_NAME), eachNamed);
+            if (each.isPresent()) {
+                namesEach = each.get();
+                chosen.remove(EventSourceForm.SYSTEM_NAME);
             }
         }
         answers.keep(build, chosen);
         if (!namesEach.isEmpty()) {
             answers.keepNamesEach(build, namesEach);
         }
-        notUsed(written, chosen, unfilled, recordOnly, fallbackWanted.keySet(), said);
+        notUsed(written, chosen, unfilled, recordOnly, said);
         // Said on the call that gives them only, not at every save after (decided by the user 2026-12-12).
-        final Set<String> givenNow = new LinkedHashSet<>(chosen.keySet());
-        givenNow.addAll(chosenFallbacks.keySet());
-        said.addAll(byTemplate(written, givenNow));
+        said.addAll(byTemplate(written, chosen.keySet()));
         final Map<String, EventSourceForm.Answer> kept = kept(build);
         reasons.keySet().forEach(kept::remove);
         if (namesEach.isEmpty()) {
@@ -458,13 +433,6 @@ final class EventSourceCheck {
                 rows.add(EventSourceForm.rowFor(element, proposals.get(element)));
             }
         }
-        final Set<String> fallbackRows = new LinkedHashSet<>();
-        fallbackWanted.forEach((element, records) -> {
-            if (!chosenFallbacks.containsKey(element)) {
-                fallbackRows.add(element);
-                rows.add(EventSourceForm.fallbackRow(element, records));
-            }
-        });
 
         // Declined, and the user has said nothing since: refused plainly, not asked again.
         final Set<String> declined = answers.stillDeclined(build, context);
@@ -476,7 +444,6 @@ final class EventSourceCheck {
             throw new ToolRefusal(EventSourceAnswers.declinedRefusal(stillDeclined));
         }
         final Map<String, EventSourceForm.Answer> recorded = new LinkedHashMap<>();
-        final Map<String, String> newFallbacks = new LinkedHashMap<>();
         if (!rows.isEmpty()) {
             final Map<String, String> askedAgain = new LinkedHashMap<>();
             reasons.forEach((element, why) -> {
@@ -494,11 +461,10 @@ final class EventSourceCheck {
             if (!asked.left().isEmpty()) {
                 // The form shown, the user left a row blank; else no form could be shown, the rows to ask in the
                 // chat.
-                final Map<String, Integer> blankFallbacks = new LinkedHashMap<>();
-                fallbackRows.forEach(element -> blankFallbacks.put(element, fallbackWanted.get(element)));
                 throw asked.shown()
-                        ? leftBlank(asked.left(), blankFallbacks)
-                        : toAskInChat(asked.left(), blankFallbacks);
+                        ? leftBlank(asked.left())
+                        : new ToolRefusal("Nothing was saved: the schema requires a value the user hasn't given. "
+                                          + EventSourceForm.chatNote(asked.left()));
             }
             for (final Map.Entry<String, EventSourceForm.Answer> one : asked.answers().entrySet()) {
                 final String element = one.getKey();
@@ -506,9 +472,7 @@ final class EventSourceCheck {
                 final Optional<Map<String, String>> each = EventSourceForm.SYSTEM_NAME.equals(element)
                         ? EventSourceAnswers.namesEach(answer, eachNamed)
                         : Optional.empty();
-                if (fallbackRows.contains(element)) {
-                    newFallbacks.put(element, answer.value());
-                } else if (each.isPresent()) {
+                if (each.isPresent()) {
                     namesEach = each.get();
                     namesToApply = true;
                     answers.keepNamesEach(build, namesEach);
@@ -520,50 +484,63 @@ final class EventSourceCheck {
                 }
             }
             answers.keep(build, recorded);
-            answers.keepFallbacks(build, newFallbacks);
         }
 
-        final Map<String, String> fallbacksNow = new LinkedHashMap<>(chosenFallbacks);
-        fallbacksNow.putAll(newFallbacks);
-        fallbacksNotUsed(written, fallbacksNow, said);
         final Map<String, Object> json = JsonValues.deepCopy(given.toJson(DumpMode.COMPACT));
         EventSourceForm.apply(json, toApply);
         if (namesToApply) {
             SourceTypeSystemNames.apply(json, eachNamed, namesEach);
         }
+        // The fallbacks kept with the build (given with their sources at the draft, or in the chat), written where
+        // the entries lost them: one for an element the feed's common module writes goes into the module, the given
+        // mapping having no entry of its own to hold it.
         final boolean fellBack = EventSourceForm.applyFallbacks(json, answers.fallbacks(build));
-        // A fallback given now is planned again too: one for an element the feed's common module writes goes into
-        // the module, the given mapping having no entry of its own to hold it.
-        if (toApply.isEmpty() && !namesToApply && !fellBack && recorded.isEmpty() && newFallbacks.isEmpty()
-            && chosenFallbacks.isEmpty()) {
+        final boolean fallbackGiven = chosen.values().stream().anyMatch(answer -> answer.fallback() != null);
+        if (toApply.isEmpty() && !namesToApply && !fellBack && recorded.isEmpty() && !fallbackGiven) {
             return Optional.empty();
         }
         return Optional.of(TranslationMapping.parse(json));
     }
 
     // The answers given in the chat now that write nothing: for an element written otherwise already (not unfilled,
-    // no placeholder, no fallback wanted), or one nothing writes (one the site's shared template writes is said by
-    // byTemplate). Kept with the build, as given, and said, a line each (decided by the user 2026-12-12: say so, don't
-    // write).
+    // no placeholder), or one nothing writes (one the site's shared template writes is said by byTemplate). Kept with
+    // the build, as given, and said, a line each (decided by the user 2026-12-12: say so, don't write). A fallback
+    // given with the source the mapping reads is written where the entries have none, else said not used.
     private static void notUsed(final Map<String, Object> written,
                                 final Map<String, EventSourceForm.Answer> chosen,
                                 final List<EventSourceForm.Required> unfilled,
                                 final List<String> recordOnly,
-                                final Set<String> fallbackWanted,
                                 final List<String> said) {
         chosen.forEach((element, answer) -> {
-            if (recordOnly.contains(element) || fallbackWanted.contains(element)
+            if (recordOnly.contains(element)
                 || unfilled.stream().anyMatch(one -> one.row().equals(element))
                 || EventSourceForm.writes(written, element, answer)
                 || EventSourceForm.writtenByTemplate(written, element).isPresent()) {
                 return;
             }
             final Optional<String> as = EventSourceForm.writtenAs(written, element);
-            said.add(as.isPresent()
-                    ? "EventSource/" + element + " is already written as " + as.get() + ": the answer "
-                      + answer.said() + " wasn't used (change it with changes=)."
-                    : "Nothing in the mapping writes EventSource/" + element + ", so the answer " + answer.said()
-                      + " wasn't used (add it with changes=).");
+            if (as.isEmpty()) {
+                said.add("Nothing in the mapping writes EventSource/" + element + ", so the answer " + answer.said()
+                         + " wasn't used (add it with changes=).");
+                return;
+            }
+            final String fallback = answer.fallback();
+            final Optional<String> ownDefault = fallback == null
+                    ? Optional.empty()
+                    : EventSourceForm.keptDefault(written, element);
+            if (ownDefault.isPresent()) {
+                said.add("EventSource/" + element + " keeps its own default '" + ownDefault.get() + "': the "
+                         + "fallback '" + fallback + "' wasn't used.");
+                return;
+            }
+            if (fallback != null && EventSourceForm.writes(written, element, answer.withoutFallback())) {
+                // Written as the mapping reads it, with the fallback.
+                return;
+            }
+            said.add("EventSource/" + element + " is already written as " + as.get() + ": the answer "
+                     + answer.said() + " wasn't used (change it with changes=)" + (fallback == null
+                    ? "."
+                    : "; its fallback '" + fallback + "' is written where the entries have none."));
         });
     }
 
@@ -583,28 +560,6 @@ final class EventSourceCheck {
         final List<String> out = new ArrayList<>();
         byTemplate.forEach((template, each) -> out.add(byTemplate(template, each)));
         return out;
-    }
-
-    // The fallbacks given now that write nothing: for an element nothing writes, or one whose entries keep their own
-    // default (one the site's shared template writes is said by byTemplate). Kept, and said, a line each.
-    private static void fallbacksNotUsed(final Map<String, Object> written,
-                                         final Map<String, String> fallbacks,
-                                         final List<String> said) {
-        fallbacks.forEach((element, fallback) -> {
-            if (EventSourceForm.writtenByTemplate(written, element).isPresent()) {
-                return;
-            }
-            if (EventSourceForm.writtenAs(written, element).isEmpty()) {
-                said.add("Nothing in the mapping writes EventSource/" + element + ", so the fallback '" + fallback
-                         + "' wasn't used (add it with changes=).");
-                return;
-            }
-            EventSourceForm.keptDefault(written, element).ifPresent(kept -> said.add("EventSource/" + element
-                                                                                      + " keeps its own default '"
-                                                                                      + kept + "': the fallback '"
-                                                                                      + fallback
-                                                                                      + "' wasn't used."));
-        });
     }
 
     /// @param schema    The build's schema, or null.
@@ -634,32 +589,6 @@ final class EventSourceCheck {
                 .stream()
                 .map(one -> "EventSource/" + one.element())
                 .toList();
-    }
-
-    // The elements step_sample found empty (EventSourceAnswers.EMPTY) whose fallback is still to be given, each with
-    // the records that left it so: at the first common entry reading a source at it, else its row. An element nothing
-    // fills is asked as such, not a fallback.
-    private Map<String, Integer> fallbackWanted(final String build,
-                                                final Map<String, Object> written,
-                                                final List<EventSourceForm.Required> required,
-                                                final List<EventSourceForm.Required> unfilled) {
-        final Map<String, String> fallbacks = answers.fallbacks(build);
-        final Map<String, Integer> out = new LinkedHashMap<>();
-        answers.empty(build).forEach((found, records) -> required.stream()
-                .filter(one -> found.equals(one.element()) || !one.isLeaf() && found.startsWith(one.element() + "/"))
-                .filter(one -> !unfilled.contains(one))
-                .findFirst()
-                .ifPresent(one -> {
-                    final String element = found.equals(one.element())
-                            ? EventSourceForm.fallbackElement(written, one)
-                            : found;
-                    // The site's shared template writes it: a fallback would be used nowhere, so it isn't asked.
-                    if (!fallbacks.containsKey(element)
-                        && EventSourceForm.writtenByTemplate(written, element).isEmpty()) {
-                        out.putIfAbsent(element, records);
-                    }
-                }));
-        return out;
     }
 
     /// @return The answers kept with builds.
@@ -696,8 +625,11 @@ final class EventSourceCheck {
         }
     }
 
-    private static EventSourceAnswers.Validator both(final EventSourceAnswers.Validator first,
-                                                     final EventSourceAnswers.Validator second) {
+    /// @param first  A check of an answer.
+    /// @param second Another, or null.
+    /// @return Both checks, the first's refusal first.
+    static EventSourceAnswers.Validator both(final EventSourceAnswers.Validator first,
+                                             final EventSourceAnswers.Validator second) {
         return (element, answer) -> first.refusal(element, answer)
                 .or(() -> Objects.requireNonNullElse(second, EventSourceAnswers.Validator.NONE)
                         .refusal(element, answer));

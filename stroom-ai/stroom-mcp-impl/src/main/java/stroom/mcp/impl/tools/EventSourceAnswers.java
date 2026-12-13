@@ -46,16 +46,15 @@ import java.util.Set;
 ///   ([#DECLINED]);
 /// * an answer refused (e.g. the feed's name as its Generator) is asked again once, the reason in the form's
 ///   message; refused again, the call is refused plainly and the element kept as declined;
-/// * where step_sample found a required element empty ([#EMPTY]), its fallback is asked once ([#FALLBACKS]).
+/// * a fallback given with a source (asked at the draft beside it, decided by the user 2026-12-13) is kept with the
+///   answer and as the element's fallback ([#FALLBACKS]), which the save writes again where the mapping lost it. A
+///   build's note of the elements stepping found empty (`event_source_empty`, kept before 2026-12-13) is never read.
 final class EventSourceAnswers {
 
     /// The build record's elements whose form the user declined, or whose answer was refused twice: each with the
     /// chat's place then (`at`, absent where it isn't known).
     static final String DECLINED = "event_source_declined";
-    /// The build record's required elements step_sample found empty (step_records and step_pipeline update it): each
-    /// with how many records left it so.
-    static final String EMPTY = "event_source_empty";
-    /// The build record's fallbacks the user gave for elements step_sample found empty: each element's value.
+    /// The build record's fallbacks the user gave with an element's source: each element's value.
     static final String FALLBACKS = "event_source_fallbacks";
 
     /// The build record's state of the draft's EventSource step (decided by the user 2026-12-12): `done` false where
@@ -227,8 +226,9 @@ final class EventSourceAnswers {
     }
 
     /// Keeps answers with the build, over those kept before; System/Name and Environment as fixed values (or
-    /// fallbacks) also as the build's system, as the save's guard and an aggregated feed's registry read them. The
-    /// elements answered are no longer declined.
+    /// fallbacks) also as the build's system, as the save's guard and an aggregated feed's registry read them. An
+    /// answer's fallback is kept as its element's ([#FALLBACKS]), and an answer with none forgets one kept before (the
+    /// user's latest word). The elements answered are no longer declined.
     ///
     /// @param build   The build, or null.
     /// @param answers The answers given now.
@@ -239,6 +239,18 @@ final class EventSourceAnswers {
         final Map<String, EventSourceForm.Answer> all = new LinkedHashMap<>(kept(build));
         all.putAll(answers);
         remember(build, EventSourceForm.KEPT_KEY, EventSourceForm.toKept(all));
+        final Map<String, Object> fallbacks = new LinkedHashMap<>(choice(build, FALLBACKS));
+        final Map<String, Object> before = new LinkedHashMap<>(fallbacks);
+        answers.forEach((element, answer) -> {
+            if (answer.fallback() == null) {
+                fallbacks.remove(element);
+            } else {
+                fallbacks.put(element, answer.fallback());
+            }
+        });
+        if (!fallbacks.equals(before)) {
+            remember(build, FALLBACKS, fallbacks);
+        }
         undecline(build, answers.keySet());
         final EventSourceForm.Answer name = answers.get(EventSourceForm.SYSTEM_NAME);
         final EventSourceForm.Answer environment = answers.get(EventSourceForm.ENVIRONMENT);
@@ -302,47 +314,12 @@ final class EventSourceAnswers {
         }
     }
 
-    /// Keeps the required EventSource elements step_sample found empty (none clears them).
-    ///
-    /// @param build The build, or null.
-    /// @param empty Each element below EventSource, with how many records left it empty.
-    void keepEmpty(final String build, final Map<String, Integer> empty) {
-        if (empty.isEmpty() && choice(build, EMPTY).isEmpty()) {
-            return;
-        }
-        remember(build, EMPTY, new LinkedHashMap<>(empty));
-    }
-
-    /// @param build The build, or null.
-    /// @return The required elements step_sample found empty, with how many records left each so.
-    Map<String, Integer> empty(final String build) {
-        final Map<String, Integer> out = new LinkedHashMap<>();
-        choice(build, EMPTY).forEach((element, records) -> out.put(element, records instanceof final Number n
-                ? n.intValue()
-                : 0));
-        return out;
-    }
-
     /// @param build The build, or null.
     /// @return The fallbacks the user gave, by element.
     Map<String, String> fallbacks(final String build) {
         final Map<String, String> out = new LinkedHashMap<>();
         choice(build, FALLBACKS).forEach((element, value) -> out.put(element, JsonValues.text(value)));
         return out;
-    }
-
-    /// Keeps fallbacks the user gave, over those kept before.
-    ///
-    /// @param build     The build, or null.
-    /// @param fallbacks Each element's fallback.
-    void keepFallbacks(final String build, final Map<String, String> fallbacks) {
-        if (fallbacks.isEmpty()) {
-            return;
-        }
-        final Map<String, Object> all = new LinkedHashMap<>(choice(build, FALLBACKS));
-        all.putAll(fallbacks);
-        remember(build, FALLBACKS, all);
-        undecline(build, fallbacks.keySet());
     }
 
     /// Keeps the draft's EventSource step as unfinished, with the sample parts' headers.

@@ -39,6 +39,21 @@ class TestEventSourceStep {
             {"time": "2026-10-01T10:01:00Z", "host": "web02", "user": "bob", "action": "logout"}
             """;
 
+    // Records one of which leaves its host empty.
+    private static final String GAPS = """
+            {"time": "2026-10-01T10:00:00Z", "host": "web01", "user": "alice", "action": "login"}
+            {"time": "2026-10-01T10:01:00Z", "host": "web02", "user": "bob", "action": "logout"}
+            {"time": "2026-10-01T10:02:00Z", "host": "", "user": "carol", "action": "login"}
+            """;
+    // Records one of which leaves its host empty, the others holding the same one.
+    private static final String SAME_HOST = """
+            {"time": "2026-10-01T10:00:00Z", "host": "gw01", "user": "alice", "action": "login"}
+            {"time": "2026-10-01T10:01:00Z", "host": "gw01", "user": "bob", "action": "logout"}
+            {"time": "2026-10-01T10:02:00Z", "host": "", "user": "carol", "action": "login"}
+            """;
+    private static final String HOST_ROW = "Device/HostName: a fallback where the chosen source is empty ('host' is "
+                                           + "empty in 1 of 3 sampled records), or another value";
+
     private final TranslationWorld world = new TranslationWorld();
     private final DraftTranslationMappingTool tool = world.draftTool();
 
@@ -99,7 +114,8 @@ class TestEventSourceStep {
         assertThat(JsonValues.maps(mapping.get("common"))).contains(
                 Map.of("path", "EventSource/System/Name", "value", "Web shop"),
                 Map.of("path", "EventSource/System/Environment", "meta", "Environment"),
-                Map.of("path", "EventSource/Generator", "meta", "Generator"),
+                // The same value in every part, proposed as the fallback and taken.
+                Map.of("path", "EventSource/Generator", "meta", "Generator", "default", "logstash"),
                 Map.of("path", "EventSource/Device/HostName", "field", "host", "meta_fallback", List.of("Hostname")),
                 Map.of("path", "EventSource/System/Classification/Text", "meta", "MySecurityClassification"));
         assertThat(world.world.records().draftChoice(BUILD, EventSourceForm.KEPT_KEY).orElseThrow())
@@ -184,7 +200,120 @@ class TestEventSourceStep {
         // Only the Generator, the draft's own and not the user's, is asked.
         final String shown = String.valueOf(world.formsShown.get(world.asked.indexOf(EventSourceForm.INTRO)));
         assertThat(shown).contains("title=Generator", "'Web shop app' (proposed)")
-                .doesNotContain("title=System/Name", "title=Device/HostName");
+                .doesNotContain("title=System/Name", "title=Device/HostName", "fallback");
+    }
+
+    @Test
+    void aRequiredElementSomeSampledRecordsLeaveEmptyIsAskedItsFallbackInTheSameRow() {
+        // Decided by the user 2026-12-13: the fallback is asked at the draft, beside its source, where the sample
+        // shows the source isn't always filled; nothing proposes one here, so it is asked plainly.
+        world.forms = true;
+
+        final Map<String, Object> draft = draft(GAPS, Map.of());
+
+        final String shown = String.valueOf(world.formsShown.get(world.asked.indexOf(EventSourceForm.INTRO)));
+        assertThat(shown).contains("title=Device/HostName,", "Record field 'host'", "title=" + HOST_ROW)
+                .doesNotContain("Record field 'host', else");
+        // One row: the source and its fallback together.
+        assertThat(shown.split("title=Device/HostName", -1)).hasSize(3);
+        // The user took the field and left the fallback empty: none written, none kept.
+        assertThat(common(draft)).contains(Map.of("path", "EventSource/Device/HostName", "field", "host"));
+        assertThat(world.world.records().draftChoice(BUILD, EventSourceForm.KEPT_KEY).orElseThrow()).asString()
+                .contains("Device/HostName=field:host");
+        assertThat(world.world.records().draftChoice(BUILD, EventSourceAnswers.FALLBACKS)).isEmpty();
+    }
+
+    @Test
+    void aValueTheSameInEverySampledRecordThatHoldsOneIsProposedAsTheFallback() {
+        world.forms = true;
+
+        final Map<String, Object> draft = draft(SAME_HOST, Map.of());
+
+        final String shown = String.valueOf(world.formsShown.get(world.asked.indexOf(EventSourceForm.INTRO)));
+        // Proposed, never applied unshown: the user takes it here.
+        assertThat(shown).contains("Record field 'host', else 'gw01' (proposed)", "Record field 'host'");
+        assertThat(common(draft)).contains(Map.of("path", "EventSource/Device/HostName", "field", "host", "default",
+                "gw01"));
+        assertThat(world.world.records().draftChoice(BUILD, EventSourceForm.KEPT_KEY).orElseThrow()).asString()
+                .contains("Device/HostName=field:host|gw01");
+        assertThat(world.world.records().draftChoice(BUILD, EventSourceAnswers.FALLBACKS).orElseThrow())
+                .isEqualTo(Map.of("Device/HostName", "gw01"));
+    }
+
+    @Test
+    void aFallbackTypedInTheRowGoesWithTheSourceChosen() {
+        world.forms = true;
+        world.answers.put("Device/HostName: ", "gw-unknown");
+
+        final Map<String, Object> draft = draft(SAME_HOST, Map.of());
+
+        // The typed fallback replaces the proposed one.
+        assertThat(common(draft)).contains(Map.of("path", "EventSource/Device/HostName", "field", "host", "default",
+                "gw-unknown"));
+        assertThat(world.world.records().draftChoice(BUILD, EventSourceAnswers.FALLBACKS).orElseThrow())
+                .isEqualTo(Map.of("Device/HostName", "gw-unknown"));
+    }
+
+    @Test
+    void aHeaderIsAlwaysAskedItsFallbackAsPartsCanDiffer() {
+        listHeaders();
+        world.forms = true;
+
+        world.call(tool, Map.of("stream_ids", List.of(7), "build", BUILD, EventSourceForm.HEADERS_ARG, matching()));
+
+        final String shown = String.valueOf(world.formsShown.get(world.asked.indexOf(EventSourceForm.INTRO)));
+        // Every part carries Environment, yet a later part may not.
+        assertThat(shown).contains("title=System/Environment: a fallback where the chosen source is empty (a "
+                                   + "header can be missing from a part), or another value",
+                // The same value in every part that carries it: proposed.
+                "Header 'Generator', else 'logstash' (proposed)");
+    }
+
+    @Test
+    void withoutFormsTheChatNoteAsksEachFallbackWithItsSourceInOneQuestion() {
+        final Map<String, Object> asked = draft(SAME_HOST, Map.of());
+
+        assertThat(JsonValues.strings(asked.get("notes"))).anySatisfy(note -> assertThat(note)
+                .startsWith("EventSource values for the user to settle")
+                .contains("Device/HostName: Record field 'host', else 'gw01' (proposed) or Record field 'host'",
+                        "a fallback is asked, as 'host' is empty in 1 of 3 sampled records",
+                        "\"field:host|gw01\"", "\"field:host|<fallback>\"", EventSourceForm.CHOICES_ARG));
+
+        final Map<String, Object> answered = draft(SAME_HOST, Map.of(EventSourceForm.CHOICES_ARG, Map.of(
+                "Device/HostName", "field:host|gw-unknown", "Generator", "Web shop app")));
+
+        assertThat(JsonValues.strings(answered.get("notes")))
+                .noneSatisfy(note -> assertThat(note).startsWith("EventSource values for the user to settle"));
+        assertThat(common(answered)).contains(Map.of("path", "EventSource/Device/HostName", "field", "host",
+                "default", "gw-unknown"));
+        assertThat(world.world.records().draftChoice(BUILD, EventSourceAnswers.FALLBACKS).orElseThrow())
+                .isEqualTo(Map.of("Device/HostName", "gw-unknown"));
+    }
+
+    @Test
+    void aRecordFieldGivenAsAPlainValueFallbackIsRefused() {
+        // Kept from 2026-12-13: a record field doesn't fill the records where it is empty, so it is no plain-value
+        // fallback; a source with a fallback (field:host|value) is fine.
+        final Map<String, Object> refused = draft(SAME_HOST, Map.of(EventSourceForm.CHOICES_ARG, Map.of(
+                "Device/HostName", "field:host|user")));
+
+        assertThat(String.valueOf(refused.get("error"))).as("%s", refused).contains("Device/HostName",
+                "'user' is a record field", "field:host|field:user");
+        assertThat(world.world.records().draftChoice(BUILD, EventSourceForm.KEPT_KEY)).isEmpty();
+    }
+
+    // The draft of the records given, with the user's System/Name and Environment, and the arguments given.
+    private Map<String, Object> draft(final String records, final Map<String, Object> more) {
+        Mockito.when(world.sampleStreamTexts.read(List.of(8L))).thenReturn(new SampleStreamTexts.Texts(
+                Map.of("stream 8", records), List.of()));
+        final Map<String, Object> args = new LinkedHashMap<>(Map.of("stream_ids", List.of(8), "build", BUILD,
+                "system_name", "Web shop", "environment", "Prod", "source_name", "Web shop app"));
+        args.putAll(more);
+        return world.call(tool, args);
+    }
+
+    private static List<Map<String, Object>> common(final Map<String, Object> draft) {
+        return JsonValues.maps(JsonValues.mapOrEmpty(draft.get("mapping")).get("common"));
     }
 
     @Test
