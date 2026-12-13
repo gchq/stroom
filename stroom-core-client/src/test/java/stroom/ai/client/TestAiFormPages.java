@@ -1,0 +1,253 @@
+/*
+ * Copyright 2026 Crown Copyright
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package stroom.ai.client;
+
+import stroom.ai.client.AiElicitationForm.Choice;
+import stroom.ai.client.AiElicitationForm.Field;
+import stroom.ai.client.AiFormPages.Question;
+import stroom.ai.client.AiFormPages.ReviewLine;
+import stroom.ai.client.AiFormPages.TabState;
+
+import org.junit.jupiter.api.Test;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class TestAiFormPages {
+
+    private static final Field NAME = choice("a1", "System/Name", true, "acme-fw",
+            AiElicitationForm.choice("acme-fw", "Acme Firewall", "Seen in 412 records", "records", "AcmeFW"),
+            AiElicitationForm.choice("acme", "Acme", null, "header", null),
+            AiElicitationForm.choice("other", "Type my own", null, null, null));
+    private static final Field NAME_TYPED = typed("a1_typed", "Your own name", "a1", "other");
+    private static final Field ENVIRONMENT = choice("a2", "Environment", false, null,
+            AiElicitationForm.choice("prod", "Production", null, null, null),
+            AiElicitationForm.choice("test", "Test", null, null, null));
+
+    @Test
+    void aOneOfChoiceKeepsItsDescriptionSourceAndShownValue() {
+        final Choice choice = AiElicitationForm.choice("acme-fw", "Acme Firewall", "Seen in 412 records",
+                "records", "AcmeFW");
+
+        assertThat(choice).isEqualTo(new Choice("acme-fw", "Acme Firewall", "Seen in 412 records", "Records",
+                "AcmeFW"));
+    }
+
+    @Test
+    void aChoiceWithoutExtrasIsShownByItsValue() {
+        assertThat(AiElicitationForm.choice("4.1.0", null, " ", null, ""))
+                .isEqualTo(new Choice("4.1.0", "4.1.0", null, null, null));
+        // A shown value the label already says isn't repeated.
+        assertThat(AiElicitationForm.choice("x", "Acme", null, null, "Acme").shownValue()).isNull();
+    }
+
+    @Test
+    void onlyKnownSourcesAreTagged() {
+        assertThat(AiElicitationForm.sourceTag("records")).isEqualTo("Records");
+        assertThat(AiElicitationForm.sourceTag(" Header ")).isEqualTo("Header");
+        assertThat(AiElicitationForm.sourceTag("SUGGESTED")).isEqualTo("Suggested");
+        assertThat(AiElicitationForm.sourceTag("guess")).isNull();
+        assertThat(AiElicitationForm.sourceTag(null)).isNull();
+    }
+
+    @Test
+    void aTypedForWithoutAFieldIsIgnored() {
+        assertThat(AiElicitationForm.typedFor(null, List.of("other"))).isNull();
+        assertThat(AiElicitationForm.typedFor(" ", List.of("other"))).isNull();
+        assertThat(AiElicitationForm.typedFor("a1", List.of("other")))
+                .isEqualTo(new AiElicitationForm.TypedFor("a1", List.of("other")));
+    }
+
+    @Test
+    void aTypedBoxIsAskedOnItsChoicesPage() {
+        final List<Question> questions = AiFormPages.questions(List.of(NAME, NAME_TYPED, ENVIRONMENT));
+
+        assertThat(questions).containsExactly(new Question(NAME, NAME_TYPED), new Question(ENVIRONMENT, null));
+    }
+
+    @Test
+    void aTypedBoxForAChoiceNotInTheFormIsAQuestionOfItsOwn() {
+        final Field orphan = typed("b_typed", "Other", "b", "other");
+        final Field several = new Field("c", "Several", null, "array", null, false, true,
+                List.of(AiElicitationForm.choice("x", null, null, null, null)), List.of(), false, null);
+        final Field forSeveral = typed("c_typed", "Other", "c", "x");
+
+        assertThat(AiFormPages.questions(List.of(orphan, several, forSeveral))).containsExactly(
+                new Question(orphan, null), new Question(several, null), new Question(forSeveral, null));
+    }
+
+    @Test
+    void onlyTheListedOptionsRevealTheTypedBox() {
+        final Question question = new Question(NAME, NAME_TYPED);
+
+        assertThat(AiFormPages.revealsTyped(question, "other")).isTrue();
+        assertThat(AiFormPages.revealsTyped(question, "acme")).isFalse();
+        assertThat(AiFormPages.revealsTyped(question, null)).isFalse();
+        assertThat(AiFormPages.revealsTyped(new Question(ENVIRONMENT, null), "prod")).isFalse();
+    }
+
+    @Test
+    void upToEightOptionsAreBoxesAndMoreADropDownList() {
+        assertThat(AiFormPages.asOptionBoxes(choiceOf(8))).isTrue();
+        assertThat(AiFormPages.asOptionBoxes(choiceOf(9))).isFalse();
+        // A choice of several, and suggested answers, are always boxes; free text never.
+        final Field several = new Field("s", "S", null, "array", null, false, true, choicesOf(20), List.of(), false,
+                null);
+        final Field suggested = new Field("q", "Q", null, "string", null, false, false, choicesOf(12), List.of(),
+                true, null);
+        assertThat(AiFormPages.asOptionBoxes(several)).isTrue();
+        assertThat(AiFormPages.asOptionBoxes(suggested)).isTrue();
+        assertThat(AiFormPages.asOptionBoxes(Field.text("t", "T", null, false))).isFalse();
+    }
+
+    @Test
+    void twoQuestionsArePagedUnlessAllAreText() {
+        assertThat(AiFormPages.asPages(List.of(NAME, NAME_TYPED, ENVIRONMENT))).isTrue();
+        assertThat(AiFormPages.asPages(List.of(NAME, Field.text("notes", "Notes", null, false)))).isTrue();
+        // A choice and its typed box are one question.
+        assertThat(AiFormPages.asPages(List.of(NAME, NAME_TYPED))).isFalse();
+        // An approval's details to edit: one page.
+        assertThat(AiFormPages.asPages(List.of(Field.text("name", "Name", null, false),
+                Field.text("when", "When", "date", false)))).isFalse();
+        assertThat(AiFormPages.asPages(List.of())).isFalse();
+    }
+
+    @Test
+    void onlyAPagesFirstClickedAnswerMovesOn() {
+        assertThat(AiFormPages.autoAdvance(false, true, false, false)).isTrue();
+        // On revisit, the selection changes but the page stays.
+        assertThat(AiFormPages.autoAdvance(true, true, false, false)).isFalse();
+        // Chosen with the keyboard, a choice of several, or an option that shows the typed box: stays.
+        assertThat(AiFormPages.autoAdvance(false, false, false, false)).isFalse();
+        assertThat(AiFormPages.autoAdvance(false, true, true, false)).isFalse();
+        assertThat(AiFormPages.autoAdvance(false, true, false, true)).isFalse();
+    }
+
+    @Test
+    void aTabShowsCurrentThenAnsweredThenProposed() {
+        assertThat(AiFormPages.tabState(true, true, true)).isEqualTo(TabState.CURRENT);
+        assertThat(AiFormPages.tabState(false, true, true)).isEqualTo(TabState.ANSWERED);
+        assertThat(AiFormPages.tabState(false, false, true)).isEqualTo(TabState.PROPOSED);
+        assertThat(AiFormPages.tabState(false, false, false)).isEqualTo(TabState.NOT_VISITED);
+        assertThat(TabState.PROPOSED.getClassName()).isEqualTo("ai-form-tab--proposed");
+        assertThat(TabState.NOT_VISITED.getClassName()).isEqualTo("ai-form-tab--not-visited");
+    }
+
+    @Test
+    void theProposalIsWhatAPageStartsWith() {
+        final List<Question> questions = AiFormPages.questions(List.of(NAME, NAME_TYPED, ENVIRONMENT));
+        final Map<String, List<String>> answers = AiFormPages.initialAnswers(questions);
+
+        assertThat(answers).containsEntry("a1", List.of("acme-fw"))
+                .containsEntry("a1_typed", List.of(""))
+                .containsEntry("a2", List.of(""));
+        assertThat(AiFormPages.isProposed(questions.get(0), answers)).isTrue();
+        assertThat(AiFormPages.isProposed(questions.get(1), answers)).isFalse();
+        // Changed, it is no longer the proposal.
+        answers.put("a1", List.of("acme"));
+        assertThat(AiFormPages.isProposed(questions.get(0), answers)).isFalse();
+    }
+
+    @Test
+    void aLongRequiredListStartsOnItsFirstOptionAsABrowserShowsIt() {
+        final Field required = choiceOf(9);
+
+        assertThat(AiFormPages.initialAnswer(required)).containsExactly("v0");
+        assertThat(AiFormPages.initialAnswer(choiceOf(3))).containsExactly("");
+    }
+
+    @Test
+    void submitWaitsForEveryRequiredAnswerAndAnUntouchedProposalCounts() {
+        final Field required = choice("a3", "Version", true, null,
+                AiElicitationForm.choice("1", null, null, null, null),
+                AiElicitationForm.choice("2", null, null, null, null));
+        final List<Question> questions = AiFormPages.questions(List.of(NAME, NAME_TYPED, ENVIRONMENT, required));
+        final Map<String, List<String>> answers = new HashMap<>(AiFormPages.initialAnswers(questions));
+
+        // a1's proposal counts; a2 isn't required; a3 has no answer.
+        assertThat(AiFormPages.canSubmit(questions, answers)).isFalse();
+        answers.put("a3", List.of("2"));
+        assertThat(AiFormPages.canSubmit(questions, answers)).isTrue();
+        // The option that shows the typed box needs text in it.
+        answers.put("a1", List.of("other"));
+        assertThat(AiFormPages.canSubmit(questions, answers)).isFalse();
+        answers.put("a1_typed", List.of("  "));
+        assertThat(AiFormPages.canSubmit(questions, answers)).isFalse();
+        answers.put("a1_typed", List.of("Acme Edge"));
+        assertThat(AiFormPages.canSubmit(questions, answers)).isTrue();
+    }
+
+    @Test
+    void reviewLinesShowEachTitleAndAnswer() {
+        final Field flag = new Field("f", "Create the feed?", null, "boolean", null, false, false, List.of(),
+                List.of(), false, null);
+        final Field several = new Field("s", "Fields", null, "array", null, false, true,
+                List.of(AiElicitationForm.choice("x", "Ex", null, null, null),
+                        AiElicitationForm.choice("y", "Why", null, null, null)), List.of(), false, null);
+        final List<Question> questions = AiFormPages.questions(List.of(NAME, NAME_TYPED, ENVIRONMENT, flag,
+                several));
+        final Map<String, List<String>> answers = new HashMap<>(AiFormPages.initialAnswers(questions));
+        answers.put("a1", List.of("other"));
+        answers.put("a1_typed", List.of("Acme Edge"));
+        answers.put("f", List.of("true"));
+        answers.put("s", List.of("x", "y"));
+
+        assertThat(AiFormPages.reviewLines(questions, answers)).containsExactly(
+                new ReviewLine(0, "System/Name", "Type my own: Acme Edge", true),
+                new ReviewLine(1, "Environment", AiFormPages.NO_ANSWER, false),
+                new ReviewLine(2, "Create the feed?", "Yes", true),
+                new ReviewLine(3, "Fields", "Ex, Why", true));
+
+        answers.put("a1", List.of("acme-fw"));
+        answers.put("s", List.of());
+        final List<ReviewLine> lines = AiFormPages.reviewLines(questions, answers);
+        assertThat(lines.get(0).answer()).isEqualTo("Acme Firewall");
+        assertThat(lines.get(3).answer()).isEqualTo("None");
+    }
+
+    static Field choice(final String name,
+                        final String title,
+                        final boolean required,
+                        final String proposal,
+                        final Choice... choices) {
+        return new Field(name, title, null, "string", null, required, false, List.of(choices),
+                proposal != null
+                        ? List.of(proposal)
+                        : List.of(), false, null);
+    }
+
+    static Field typed(final String name, final String title, final String parent, final String... options) {
+        return new Field(name, title, null, "string", null, false, false, List.of(), List.of(), false,
+                AiElicitationForm.typedFor(parent, List.of(options)));
+    }
+
+    private static Field choiceOf(final int count) {
+        return new Field("c", "C", null, "string", null, true, false, choicesOf(count), List.of(), false, null);
+    }
+
+    private static List<Choice> choicesOf(final int count) {
+        final List<Choice> choices = new ArrayList<>();
+        for (int i = 0; i < count; i++) {
+            choices.add(AiElicitationForm.choice("v" + i, null, null, null, null));
+        }
+        return choices;
+    }
+}

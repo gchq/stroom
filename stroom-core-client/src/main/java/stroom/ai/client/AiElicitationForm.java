@@ -27,6 +27,13 @@ import java.util.List;
 /// Reads the form in an ELICITATION message: the fields an MCP server has asked the user to fill in.
 final class AiElicitationForm {
 
+    /// On a choice of a `oneOf`: where its value came from (`records`, `header` or `suggested`).
+    static final String SOURCE_KEY = "x-stroom-source";
+    /// On a choice of a `oneOf`: the bare value it stands for, shown beside its label.
+    static final String VALUE_KEY = "x-stroom-value";
+    /// On a text field: the choice it belongs to, and which of that choice's options show it.
+    static final String TYPED_FOR_KEY = "x-stroom-typed-for";
+
     private AiElicitationForm() {
         // Static only.
     }
@@ -47,48 +54,9 @@ final class AiElicitationForm {
             final List<String> required = strings(schema.get("required"));
             for (final String name : properties.keySet()) {
                 final JSONObject definition = object(properties.get(name));
-                if (definition == null) {
-                    continue;
+                if (definition != null) {
+                    fields.add(field(name, definition, required.contains(name)));
                 }
-                final String type = text(definition, "type");
-                final boolean multi = "array".equals(type);
-                final JSONObject optionSource = multi
-                        ? object(definition.get("items"))
-                        : definition;
-                final List<String> values = new ArrayList<>();
-                final List<String> labels = new ArrayList<>();
-                options(optionSource, values, labels);
-                // Suggested answers to a question the user may also answer in their own words.
-                final boolean custom = values.isEmpty() && definition.get("examples") != null;
-                if (custom) {
-                    values.addAll(strings(definition.get("examples")));
-                    labels.addAll(values);
-                }
-                // What the server suggests, e.g. a proposed name: a list for a choice of several.
-                final List<String> defaults = definition.get("default") != null
-                                              && definition.get("default").isArray() != null
-                        ? strings(definition.get("default"))
-                        : text(definition, "default") != null
-                                ? List.of(text(definition, "default"))
-                                : List.of();
-                // What each choice means, shown under it: only Stroom AI's own questions (ask_user) give these.
-                final List<String> optionDescriptions = strings(optionSource != null
-                        ? optionSource.get("optionDescriptions")
-                        : null);
-                fields.add(new Field(name,
-                        text(definition, "title") != null
-                                ? text(definition, "title")
-                                : name,
-                        text(definition, "description"),
-                        type,
-                        text(definition, "format"),
-                        required.contains(name),
-                        multi,
-                        values,
-                        labels,
-                        defaults,
-                        custom,
-                        optionDescriptions));
             }
         } catch (final RuntimeException e) {
             // Not a form that can be shown.
@@ -97,7 +65,52 @@ final class AiElicitationForm {
         return fields;
     }
 
-    private static void options(final JSONObject definition, final List<String> values, final List<String> labels) {
+    private static Field field(final String name, final JSONObject definition, final boolean required) {
+        final String type = text(definition, "type");
+        final boolean multi = "array".equals(type);
+        final JSONObject optionSource = multi
+                ? object(definition.get("items"))
+                : definition;
+        final List<Choice> choices = new ArrayList<>();
+        options(optionSource, choices);
+        // Suggested answers to a question the user may also answer in their own words.
+        final boolean custom = choices.isEmpty() && definition.get("examples") != null;
+        if (custom) {
+            for (final String value : strings(definition.get("examples"))) {
+                choices.add(choice(value, null, null, null, null));
+            }
+        }
+        // What each choice means, shown under it: Stroom AI's own questions (ask_user) give these as a list.
+        final List<String> optionDescriptions = strings(optionSource != null
+                ? optionSource.get("optionDescriptions")
+                : null);
+        withDescriptions(choices, optionDescriptions);
+        // What the server suggests, e.g. a proposed name: a list for a choice of several.
+        final List<String> defaults = definition.get("default") != null
+                                      && definition.get("default").isArray() != null
+                ? strings(definition.get("default"))
+                : text(definition, "default") != null
+                        ? List.of(text(definition, "default"))
+                        : List.of();
+        final JSONObject typedFor = object(definition.get(TYPED_FOR_KEY));
+        return new Field(name,
+                text(definition, "title") != null
+                        ? text(definition, "title")
+                        : name,
+                text(definition, "description"),
+                type,
+                text(definition, "format"),
+                required,
+                multi,
+                choices,
+                defaults,
+                custom,
+                typedFor != null
+                        ? typedFor(text(typedFor, "field"), strings(typedFor.get("options")))
+                        : null);
+    }
+
+    private static void options(final JSONObject definition, final List<Choice> choices) {
         if (definition == null) {
             return;
         }
@@ -106,29 +119,95 @@ final class AiElicitationForm {
                 : null;
         if (enumValues != null) {
             for (final String value : strings(enumValues)) {
-                values.add(value);
-                labels.add(value);
+                choices.add(choice(value, null, null, null, null));
             }
             return;
         }
-        final JSONValue choices = definition.get("oneOf") != null
+        final JSONValue oneOf = definition.get("oneOf") != null
                 ? definition.get("oneOf")
                 : definition.get("anyOf");
-        final JSONArray array = choices != null
-                ? choices.isArray()
+        final JSONArray array = oneOf != null
+                ? oneOf.isArray()
                 : null;
         for (int i = 0; array != null && i < array.size(); i++) {
-            final JSONObject choice = object(array.get(i));
-            final String value = choice != null
-                    ? text(choice, "const")
+            final JSONObject entry = object(array.get(i));
+            final String value = entry != null
+                    ? text(entry, "const")
                     : null;
             if (value != null) {
-                values.add(value);
-                labels.add(text(choice, "title") != null
-                        ? text(choice, "title")
-                        : value);
+                choices.add(choice(value,
+                        text(entry, "title"),
+                        text(entry, "description"),
+                        text(entry, SOURCE_KEY),
+                        text(entry, VALUE_KEY)));
             }
         }
+    }
+
+    /// One option of a choice, as a `oneOf` entry gives it.
+    ///
+    /// @param value       What is sent back if it is chosen (its `const`).
+    /// @param title       Its label, or null to show its value.
+    /// @param description Why it is offered (one line), or null.
+    /// @param source      Where its value came from (`records`, `header` or `suggested`), or null.
+    /// @param shownValue  The bare value it stands for, to show beside its label, or null.
+    /// @return The option, with blank parts left out, its source as the tag to show (e.g. "Records"; none for a
+    /// source not known), and no value shown that its label already says.
+    static Choice choice(final String value,
+                         final String title,
+                         final String description,
+                         final String source,
+                         final String shownValue) {
+        final String label = isBlank(title)
+                ? value
+                : title;
+        return new Choice(value,
+                label,
+                isBlank(description)
+                        ? null
+                        : description,
+                sourceTag(source),
+                isBlank(shownValue) || shownValue.equals(label)
+                        ? null
+                        : shownValue);
+    }
+
+    /// @param source A choice's [#SOURCE_KEY].
+    /// @return The tag to show for it, or null for none or one not known.
+    static String sourceTag(final String source) {
+        if (source == null) {
+            return null;
+        }
+        return switch (source.trim().toLowerCase()) {
+            case "records" -> "Records";
+            case "header" -> "Header";
+            case "suggested" -> "Suggested";
+            default -> null;
+        };
+    }
+
+    /// @param field   The [#TYPED_FOR_KEY]'s choice field.
+    /// @param options The values of that choice that show the box.
+    /// @return What a text field's [#TYPED_FOR_KEY] says, or null if it names no field.
+    static TypedFor typedFor(final String field, final List<String> options) {
+        return isBlank(field)
+                ? null
+                : new TypedFor(field, List.copyOf(options));
+    }
+
+    // Ask_user's descriptions, by position, for the choices without one of their own.
+    private static void withDescriptions(final List<Choice> choices, final List<String> descriptions) {
+        for (int i = 0; i < choices.size() && i < descriptions.size(); i++) {
+            final Choice choice = choices.get(i);
+            if (choice.description() == null && !isBlank(descriptions.get(i))) {
+                choices.set(i, new Choice(choice.value(), choice.label(), descriptions.get(i), choice.source(),
+                        choice.shownValue()));
+            }
+        }
+    }
+
+    private static boolean isBlank(final String text) {
+        return text == null || text.isBlank();
     }
 
     private static JSONObject object(final JSONValue value) {
@@ -174,11 +253,49 @@ final class AiElicitationForm {
         private final String format;
         private final boolean required;
         private final boolean multi;
+        private final List<Choice> choices;
         private final List<String> values;
         private final List<String> labels;
         private final List<String> defaults;
         private final boolean custom;
-        private final List<String> optionDescriptions;
+        private final TypedFor typedFor;
+
+        /// @param name        Its name, the key its value is sent by.
+        /// @param title       Its title.
+        /// @param description What it asks for, or null.
+        /// @param type        Its JSON type (`string`, `boolean`, `array`...).
+        /// @param format      Its format (`email`, `date`...), or null.
+        /// @param required    True if it must be answered.
+        /// @param multi       True for a choice of several.
+        /// @param choices     Its options, or none for free text.
+        /// @param defaults    What the server suggests (several for a choice of several), or none.
+        /// @param custom      True if the options are only suggestions, and any answer may be given.
+        /// @param typedFor    For a box to type a value in that belongs to a choice: the choice, or null.
+        Field(final String name,
+              final String title,
+              final String description,
+              final String type,
+              final String format,
+              final boolean required,
+              final boolean multi,
+              final List<Choice> choices,
+              final List<String> defaults,
+              final boolean custom,
+              final TypedFor typedFor) {
+            this.name = name;
+            this.title = title;
+            this.description = description;
+            this.type = type;
+            this.format = format;
+            this.required = required;
+            this.multi = multi;
+            this.choices = List.copyOf(choices);
+            this.values = choices.stream().map(Choice::value).toList();
+            this.labels = choices.stream().map(Choice::label).toList();
+            this.defaults = List.copyOf(defaults);
+            this.custom = custom;
+            this.typedFor = typedFor;
+        }
 
         /// A field of text, built without a form's JSON (the browser's parser), e.g. in tests.
         ///
@@ -188,45 +305,15 @@ final class AiElicitationForm {
         /// @param custom True for a question the user may answer in their own words.
         /// @return The field.
         static Field text(final String name, final String title, final String format, final boolean custom) {
-            return new Field(name, title, null, "string", format, true, false, List.of(), List.of(), List.of(),
-                    custom, List.of());
-        }
-
-        private Field(final String name,
-                      final String title,
-                      final String description,
-                      final String type,
-                      final String format,
-                      final boolean required,
-                      final boolean multi,
-                      final List<String> values,
-                      final List<String> labels,
-                      final List<String> defaults,
-                      final boolean custom,
-                      final List<String> optionDescriptions) {
-            this.name = name;
-            this.title = title;
-            this.description = description;
-            this.type = type;
-            this.format = format;
-            this.required = required;
-            this.multi = multi;
-            this.values = values;
-            this.labels = labels;
-            this.defaults = defaults;
-            this.custom = custom;
-            this.optionDescriptions = optionDescriptions;
+            return new Field(name, title, null, "string", format, true, false, List.of(), List.of(), custom, null);
         }
 
         /// @param index A value's position in [#getValues()].
         /// @return What the value means, or null if nothing says.
         String getOptionDescription(final int index) {
-            final String description = index < optionDescriptions.size()
-                    ? optionDescriptions.get(index)
+            return index < choices.size()
+                    ? choices.get(index).description()
                     : null;
-            return description == null || description.isBlank()
-                    ? null
-                    : description;
         }
 
         /// @return True if the values are only suggestions, and the user may give any answer.
@@ -263,6 +350,16 @@ final class AiElicitationForm {
             return multi;
         }
 
+        /// @return True for a single true or false value, a tick box.
+        boolean isFlag() {
+            return "boolean".equals(type) && !multi;
+        }
+
+        /// @return The options, each with its label and what else is shown with it.
+        List<Choice> getChoices() {
+            return choices;
+        }
+
         /// @return The values the user may choose from, or an empty list if they may enter anything.
         List<String> getValues() {
             return values;
@@ -284,5 +381,38 @@ final class AiElicitationForm {
                     ? null
                     : defaults.get(0);
         }
+
+        /// @return For a box to type a value in that belongs to a choice, the choice and the options that show
+        /// it, or null.
+        TypedFor getTypedFor() {
+            return typedFor;
+        }
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// An option of a choice.
+    ///
+    /// @param value       What is sent back if it is chosen.
+    /// @param label       What is shown for it.
+    /// @param description Why it is offered, or null.
+    /// @param source      The tag saying where its value came from (e.g. "Records"), or null.
+    /// @param shownValue  The bare value it stands for, shown beside its label, or null.
+    record Choice(String value, String label, String description, String source, String shownValue) {
+
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// What a text field's [#TYPED_FOR_KEY] says: the choice it belongs to, and the options that show it.
+    ///
+    /// @param field   The choice field's name.
+    /// @param options The values of the choice that show the box.
+    record TypedFor(String field, List<String> options) {
+
     }
 }
