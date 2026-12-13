@@ -81,7 +81,7 @@ public record ListItems(String items, boolean xml, boolean held) {
     /// @return The step reading it from the item.
     public String key(final String key) {
         if (!xml) {
-            return "*[@key=" + XPathText.literal(key) + "]";
+            return XPathText.jsonKeyStep(key);
         }
         if (".".equals(key)) {
             return ".";
@@ -118,6 +118,6 @@ public record ListItems(String items, boolean xml, boolean held) {
     }
 
     private static String keySteps(final List<String> keys) {
-        return keys.stream().map(key -> "/*[@key=" + XPathText.literal(key) + "]").collect(Collectors.joining());
+        return keys.stream().map(key -> "/" + XPathText.jsonKeyStep(key)).collect(Collectors.joining());
     }
 }

@@ -44,7 +44,8 @@ class TestDraftKeyedRecords {
         @SuppressWarnings("unchecked") final Map<String, Object> mapping = (Map<String, Object>) draft.get("mapping");
 
         assertThat(String.valueOf(mapping.get("common"))).contains("{path=EventTime/TimeCreated, "
-                                                                   + "xpath=replace(data[@name='msg']/@value, "
+                                                                   + "xpath=replace(data[normalize-space(@name)='m"
+                                                                           + "sg']/@value, "
                                                                    + "'^\\D*(\\d{10}(\\.\\d{1,9})?).*$', '$1'), "
                                                                    + "time_format=epoch_s}",
                 "{path=EventDetail/TypeId, field=type}");

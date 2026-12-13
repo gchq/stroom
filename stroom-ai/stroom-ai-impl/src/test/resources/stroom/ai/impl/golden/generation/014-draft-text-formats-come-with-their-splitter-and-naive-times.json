@@ -127,7 +127,7 @@
    {
     "event": "permitted",
     "when": [
-     "data[@name='action']/@value = 'accept'"
+     "data[normalize-space(@name)='action']/@value = 'accept'"
     ],
     "fields": [
      "EventDetail/Network/Permit/Data[logid]",
@@ -148,7 +148,7 @@
    {
     "event": "denied",
     "when": [
-     "data[@name='action']/@value = 'deny'"
+     "data[normalize-space(@name)='action']/@value = 'deny'"
     ],
     "fields": [
      "EventDetail/Network/Deny/Data[logid]",

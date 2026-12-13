@@ -13,7 +13,7 @@
     <xsl:sequence select="$record-no[string(.) = '#']"/>
     <!-- Fields of the record no rule reads are logged (mcp_unread_fields) -->
     <xsl:call-template name="mcp_unread_fields"/>
-    <xsl:variable name="event_action" select="*[@key='event']/*[@key='action'][normalize-space(.)]"/>
+    <xsl:variable name="event_action" select="*[normalize-space(@key)='event']/*[normalize-space(@key)='action'][normalize-space(.)]"/>
     <xsl:choose>
       <xsl:when test="mcp:values($event_action) = 'user-login'">
         <xsl:apply-templates select="." mode="event_type_logon"/>
@@ -30,7 +30,7 @@
        purpose); called by the rules that translate their records -->
   <xsl:template name="mcp_unread_fields">
     <xsl:if test="$log_unmapped_fields">
-      <xsl:for-each select="*[@key][not(@key = ('@timestamp', 'action', 'event', 'file', 'host', 'ip', 'name', 'outcome', 'path', 'source', 'user'))][normalize-space(string(.))]">
+      <xsl:for-each select="*[@key][not(normalize-space(@key) = ('@timestamp', 'action', 'event', 'file', 'host', 'ip', 'name', 'outcome', 'path', 'source', 'user'))][normalize-space(string(.))]">
         <xsl:variable name="mcp_unread" select="concat('mcp-unread:', @key)"/>
         <xsl:if test="not(string(stroom:get($mcp_unread)))">
           <xsl:value-of select="stroom:put($mcp_unread, 'y')"/>
@@ -39,8 +39,8 @@
       </xsl:for-each>
       <xsl:variable name="mcp_record" select="."/>
       <xsl:variable name="mcp_read" as="xs:string*" select="('@timestamp', 'event.action', 'event.outcome', 'file.name', 'file.path', 'host.name', 'source.ip', 'user.name')"/>
-      <xsl:for-each select="*[@key = ('event', 'file', 'host', 'source', 'user')]//*[not(*)][normalize-space(.)]">
-        <xsl:variable name="mcp_path" select="replace(string-join(for $k in ancestor-or-self::*[@key][. &gt;&gt; $mcp_record]/@key return if ($k = '' or contains($k, '.') or contains($k, '/') or starts-with($k, '[') or contains($k, &quot;['&quot;)) then concat(&quot;['&quot;, replace($k, &quot;'&quot;, &quot;''&quot;), &quot;']&quot;) else concat('.', $k), ''), '^\.', '')"/>
+      <xsl:for-each select="*[normalize-space(@key) = ('event', 'file', 'host', 'source', 'user')]//*[not(*)][normalize-space(.)]">
+        <xsl:variable name="mcp_path" select="replace(string-join(for $k in ancestor-or-self::*[@key][. &gt;&gt; $mcp_record]/normalize-space(@key) return if ($k = '' or contains($k, '.') or contains($k, '/') or starts-with($k, '[') or contains($k, &quot;['&quot;)) then concat(&quot;['&quot;, replace($k, &quot;'&quot;, &quot;''&quot;), &quot;']&quot;) else concat('.', $k), ''), '^\.', '')"/>
         <xsl:if test="not(some $read in $mcp_read satisfies ($mcp_path = $read or starts-with($mcp_path, concat($read, '.')) or starts-with($mcp_path, concat($read, &quot;['&quot;))))">
           <xsl:variable name="mcp_unread" select="concat('mcp-unread:', $mcp_path)"/>
           <xsl:if test="not(string(stroom:get($mcp_unread)))">
@@ -62,21 +62,21 @@
         <Description>A user signed in</Description>
         <Authenticate>
           <Action>Logon</Action>
-          <xsl:if test="*[@key='user']/*[@key='name'][normalize-space(.)]">
+          <xsl:if test="*[normalize-space(@key)='user']/*[normalize-space(@key)='name'][normalize-space(.)]">
             <User>
               <Id>
-                <xsl:value-of select="(*[@key='user']/*[@key='name'])[1]"/>
+                <xsl:value-of select="(*[normalize-space(@key)='user']/*[normalize-space(@key)='name'])[1]"/>
               </Id>
             </User>
           </xsl:if>
-          <xsl:if test="(*[@key='event']/*[@key='outcome'])[1] = ('success', 'failure')">
+          <xsl:if test="(*[normalize-space(@key)='event']/*[normalize-space(@key)='outcome'])[1] = ('success', 'failure')">
             <Outcome>
               <Success>
-                <xsl:value-of select="if ((*[@key='event']/*[@key='outcome'])[1] = 'success') then 'true' else 'false'"/>
+                <xsl:value-of select="if ((*[normalize-space(@key)='event']/*[normalize-space(@key)='outcome'])[1] = 'success') then 'true' else 'false'"/>
               </Success>
             </Outcome>
           </xsl:if>
-          <xsl:sequence select="mcp:data('action', *[@key='event']/*[@key='action'])"/>
+          <xsl:sequence select="mcp:data('action', *[normalize-space(@key)='event']/*[normalize-space(@key)='action'])"/>
         </Authenticate>
       </EventDetail>
     </Event>
@@ -93,28 +93,28 @@
         <Delete>
           <Object>
             <Type>File</Type>
-            <xsl:if test="*[@key='file']/*[@key='path'][normalize-space(.)]">
+            <xsl:if test="*[normalize-space(@key)='file']/*[normalize-space(@key)='path'][normalize-space(.)]">
               <Id>
-                <xsl:value-of select="(*[@key='file']/*[@key='path'])[1]"/>
+                <xsl:value-of select="(*[normalize-space(@key)='file']/*[normalize-space(@key)='path'])[1]"/>
               </Id>
             </xsl:if>
-            <xsl:if test="*[@key='file']/*[@key='name'][normalize-space(.)]">
+            <xsl:if test="*[normalize-space(@key)='file']/*[normalize-space(@key)='name'][normalize-space(.)]">
               <Name>
-                <xsl:value-of select="(*[@key='file']/*[@key='name'])[1]"/>
+                <xsl:value-of select="(*[normalize-space(@key)='file']/*[normalize-space(@key)='name'])[1]"/>
               </Name>
             </xsl:if>
           </Object>
-          <xsl:sequence select="mcp:data('action', *[@key='event']/*[@key='action'])"/>
+          <xsl:sequence select="mcp:data('action', *[normalize-space(@key)='event']/*[normalize-space(@key)='action'])"/>
         </Delete>
       </EventDetail>
     </Event>
   </xsl:template>
   <!-- event_time: shared by the rules 'logon', 'file-delete' -->
   <xsl:template match="node()" mode="event_time">
-    <xsl:if test="*[@key='@timestamp'][normalize-space(.)]">
+    <xsl:if test="*[normalize-space(@key)='@timestamp'][normalize-space(.)]">
       <EventTime>
         <TimeCreated>
-          <xsl:value-of select="stroom:format-date((let $v := (*[@key='@timestamp'])[1] return if (normalize-space($v) = '') then '' else replace($v, '^\s*(\S(.*\S)?)\s*$', '$1', 's')), 'yyyy-MM-dd''T''HH:mm:ss.SSSX')"/>
+          <xsl:value-of select="stroom:format-date((let $v := (*[normalize-space(@key)='@timestamp'])[1] return if (normalize-space($v) = '') then '' else replace($v, '^\s*(\S(.*\S)?)\s*$', '$1', 's')), 'yyyy-MM-dd''T''HH:mm:ss.SSSX')"/>
         </TimeCreated>
       </EventTime>
     </xsl:if>
@@ -127,24 +127,24 @@
         <Environment>Eval</Environment>
       </System>
       <Generator>ecs-shipper</Generator>
-      <xsl:if test="*[@key='host']/*[@key='name'][normalize-space(.)]">
+      <xsl:if test="*[normalize-space(@key)='host']/*[normalize-space(@key)='name'][normalize-space(.)]">
         <Device>
           <HostName>
-            <xsl:value-of select="(*[@key='host']/*[@key='name'])[1]"/>
+            <xsl:value-of select="(*[normalize-space(@key)='host']/*[normalize-space(@key)='name'])[1]"/>
           </HostName>
         </Device>
       </xsl:if>
-      <xsl:if test="*[@key='source']/*[@key='ip'][normalize-space(.)]">
+      <xsl:if test="*[normalize-space(@key)='source']/*[normalize-space(@key)='ip'][normalize-space(.)]">
         <Client>
           <IPAddress>
-            <xsl:value-of select="(*[@key='source']/*[@key='ip'])[1]"/>
+            <xsl:value-of select="(*[normalize-space(@key)='source']/*[normalize-space(@key)='ip'])[1]"/>
           </IPAddress>
         </Client>
       </xsl:if>
-      <xsl:if test="*[@key='user']/*[@key='name'][normalize-space(.)]">
+      <xsl:if test="*[normalize-space(@key)='user']/*[normalize-space(@key)='name'][normalize-space(.)]">
         <User>
           <Id>
-            <xsl:value-of select="(*[@key='user']/*[@key='name'])[1]"/>
+            <xsl:value-of select="(*[normalize-space(@key)='user']/*[normalize-space(@key)='name'])[1]"/>
           </Id>
         </User>
       </xsl:if>

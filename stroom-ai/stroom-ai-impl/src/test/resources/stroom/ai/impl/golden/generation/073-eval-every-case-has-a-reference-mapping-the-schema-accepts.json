@@ -215,7 +215,7 @@
    {
     "event": "traffic",
     "when": [
-     "data[@name='type']/@value = 'traffic'"
+     "data[normalize-space(@name)='type']/@value = 'traffic'"
     ],
     "fields": [
      "EventDetail/Description",
@@ -240,8 +240,8 @@
    {
     "event": "admin-login",
     "when": [
-     "data[@name='type']/@value = 'event'",
-     "data[@name='subtype']/@value = 'system'"
+     "data[normalize-space(@name)='type']/@value = 'event'",
+     "data[normalize-space(@name)='subtype']/@value = 'system'"
     ],
     "fields": [
      "EventDetail/Authenticate/Action",
@@ -264,7 +264,7 @@
    {
     "event": "ips",
     "when": [
-     "data[@name='type']/@value = 'utm'"
+     "data[normalize-space(@name)='type']/@value = 'utm'"
     ],
     "fields": [
      "EventDetail/Alert/Data[action]",

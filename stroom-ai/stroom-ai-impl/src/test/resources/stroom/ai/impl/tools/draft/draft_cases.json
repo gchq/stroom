@@ -10803,7 +10803,7 @@
     "common": [
      {
       "path": "EventTime/TimeCreated",
-      "xpath": "concat(data[@name='date']/@value, ' ', data[@name='time']/@value)",
+      "xpath": "concat(data[normalize-space(@name)='date']/@value, ' ', data[normalize-space(@name)='time']/@value)",
       "time_format": "yyyy-MM-dd HH:mm:ss"
      },
      {
@@ -19746,7 +19746,7 @@
     "common": [
      {
       "path": "EventTime/TimeCreated",
-      "xpath": "concat(data[@name='date']/@value, ' ', data[@name='time']/@value)",
+      "xpath": "concat(data[normalize-space(@name)='date']/@value, ' ', data[normalize-space(@name)='time']/@value)",
       "time_format": "yyyy-MM-dd HH:mm:ss"
      },
      {
@@ -24118,7 +24118,7 @@
     "common": [
      {
       "path": "EventTime/TimeCreated",
-      "xpath": "concat(data[@name='date']/@value, ' ', data[@name='time']/@value)",
+      "xpath": "concat(data[normalize-space(@name)='date']/@value, ' ', data[normalize-space(@name)='time']/@value)",
       "time_format": "yyyy-MM-dd HH:mm:ss.SSS"
      },
      {
@@ -24236,7 +24236,7 @@
     "common": [
      {
       "path": "EventTime/TimeCreated",
-      "xpath": "concat(data[@name='date']/@value, ' ', data[@name='time']/@value)",
+      "xpath": "concat(data[normalize-space(@name)='date']/@value, ' ', data[normalize-space(@name)='time']/@value)",
       "time_format": "yyyy-MM-dd HH:mm:ss"
      },
      {
@@ -25988,7 +25988,7 @@
     "common": [
      {
       "path": "EventTime/TimeCreated",
-      "xpath": "concat(data[@name='date']/@value, ' ', data[@name='time']/@value)",
+      "xpath": "concat(data[normalize-space(@name)='date']/@value, ' ', data[normalize-space(@name)='time']/@value)",
       "time_format": "yyyy-MM-dd HH:mm:ss"
      },
      {

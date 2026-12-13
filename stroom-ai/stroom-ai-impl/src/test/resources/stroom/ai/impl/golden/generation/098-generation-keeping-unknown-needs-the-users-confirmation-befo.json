@@ -123,7 +123,7 @@
    {
     "event": "logon",
     "when": [
-     "data[@name='action']/@value = 'login'"
+     "data[normalize-space(@name)='action']/@value = 'login'"
     ],
     "fields": [
      "EventDetail/Authenticate/Action",
@@ -142,7 +142,7 @@
    {
     "event": "status",
     "when": [
-     "data[@name='action']/@value = 'status'"
+     "data[normalize-space(@name)='action']/@value = 'status'"
     ],
     "fields": [
      "EventDetail/TypeId",

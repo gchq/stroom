@@ -646,10 +646,11 @@ public final class SampleProfiler {
         }
     }
 
-    /// A JSON value's fields, nested objects flattened into dotted names (a value that isn't an object is the field
-    /// `(value)`). An object nested past [#MAX_FLATTEN_DEPTH] levels is left out rather than kept whole: kept, it
-    /// read as JSON held in a field's text, which the XSLT (reading the record's own tree) never finds. Seen in the
-    /// audit of 2026-11-26: a cap of four levels made a fifth-level key read as nothing.
+    /// A JSON value's fields, nested objects flattened into dotted names, each key's white space normalised
+    /// ([FieldNames]) (a value that isn't an object is the field `(value)`). An object nested past
+    /// [#MAX_FLATTEN_DEPTH] levels is left out rather than kept whole: kept, it read as JSON held in a field's text,
+    /// which the XSLT (reading the record's own tree) never finds. Seen in the audit of 2026-11-26: a cap of four
+    /// levels made a fifth-level key read as nothing.
     ///
     /// @param value A value read from JSON.
     /// @return Its fields by name.
@@ -665,8 +666,13 @@ public final class SampleProfiler {
 
     private static void flatten(final Map<?, ?> map, final String prefix, final int depth,
                                 final Map<String, Object> out) {
+        // Each key named as the records' fields are (FieldNames): its white space normalised, unless another key of
+        // the object takes that name.
+        final List<String> keys = new ArrayList<>();
+        map.keySet().forEach(key -> keys.add(String.valueOf(key)));
+        final Map<String, String> named = FieldNames.names(keys);
         map.forEach((key, inner) -> {
-            final String name = JsonFieldNames.child(prefix, String.valueOf(key));
+            final String name = JsonFieldNames.child(prefix, named.get(String.valueOf(key)));
             // A key given more than once (ToolJson.loadsAsWritten): each value read in turn, as the XSLT selects
             // each.
             final List<?> each = inner instanceof final ToolJson.Repeated repeated

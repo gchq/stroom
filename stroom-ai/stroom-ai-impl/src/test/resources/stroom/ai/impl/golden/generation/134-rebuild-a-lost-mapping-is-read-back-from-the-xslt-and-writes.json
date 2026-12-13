@@ -100,7 +100,7 @@
    {
     "event": "inline-0",
     "when": [
-     "data[@name='action']/@value = 'login'"
+     "data[normalize-space(@name)='action']/@value = 'login'"
     ],
     "fields": [
      "EventDetail/Authenticate/Action",

@@ -13,7 +13,7 @@
     <xsl:sequence select="$record-no[string(.) = '#']"/>
     <!-- Fields of the record no rule reads are logged (mcp_unread_fields) -->
     <xsl:call-template name="mcp_unread_fields"/>
-    <xsl:variable name="kind_parts" select="analyze-string(string((*[@key='message'])[1]), '^(\S+) (\S+)')"/>
+    <xsl:variable name="kind_parts" select="analyze-string(string((*[normalize-space(@key)='message'])[1]), '^(\S+) (\S+)')"/>
     <xsl:variable name="kind" select="$kind_parts/fn:match//fn:group[@nr=1][normalize-space(.)]"/>
     <xsl:choose>
       <xsl:when test="$kind = 'AUTH'">
@@ -38,7 +38,7 @@
        purpose); called by the rules that translate their records -->
   <xsl:template name="mcp_unread_fields">
     <xsl:if test="$log_unmapped_fields">
-      <xsl:for-each select="*[@key][not(@key = ('host', 'message', 'severity', 'time'))][normalize-space(string(.))]">
+      <xsl:for-each select="*[@key][not(normalize-space(@key) = ('host', 'message', 'severity', 'time'))][normalize-space(string(.))]">
         <xsl:variable name="mcp_unread" select="concat('mcp-unread:', @key)"/>
         <xsl:if test="not(string(stroom:get($mcp_unread)))">
           <xsl:value-of select="stroom:put($mcp_unread, 'y')"/>
@@ -62,7 +62,7 @@
   <xsl:template match="node()" mode="event_type_auth">
     <Event>
       <xsl:apply-templates select="." mode="event_time"/>
-      <xsl:variable name="message" select="*[@key='message'][normalize-space(.)]"/>
+      <xsl:variable name="message" select="*[normalize-space(@key)='message'][normalize-space(.)]"/>
       <EventSource>
         <xsl:apply-templates select="." mode="system"/>
         <Generator>vpn</Generator>
@@ -122,7 +122,7 @@
         <Authenticate>
           <Action>Logoff</Action>
           <xsl:apply-templates select="." mode="authenticate_user"/>
-          <xsl:variable name="duration_parts" select="analyze-string(string((*[@key='message'])[1]), ' duration=(\d+)s')"/>
+          <xsl:variable name="duration_parts" select="analyze-string(string((*[normalize-space(@key)='message'])[1]), ' duration=(\d+)s')"/>
           <xsl:sequence select="mcp:data('duration_seconds', $duration_parts/fn:match//fn:group[@nr=1])"/>
         </Authenticate>
       </EventDetail>
@@ -139,7 +139,7 @@
         <xsl:apply-templates select="." mode="description"/>
         <Alert>
           <Type>Network</Type>
-          <xsl:variable name="message" select="*[@key='message'][normalize-space(.)]"/>
+          <xsl:variable name="message" select="*[normalize-space(@key)='message'][normalize-space(.)]"/>
           <xsl:variable name="kind_parts" select="analyze-string(string($message[1]), '^(\S+) (\S+)')"/>
           <xsl:if test="($kind_parts/fn:match//fn:group[@nr=2])[1] = ('down', 'up')">
             <Severity>
@@ -147,7 +147,7 @@
             </Severity>
           </xsl:if>
           <xsl:variable name="peer" select="mcp:value($message, 'peer')[normalize-space(.)]"/>
-          <xsl:variable name="host" select="*[@key='host'][normalize-space(.)]"/>
+          <xsl:variable name="host" select="*[normalize-space(@key)='host'][normalize-space(.)]"/>
           <xsl:if test="$host or $peer">
             <Network>
               <xsl:if test="$host">
@@ -185,22 +185,22 @@
       <xsl:apply-templates select="." mode="event_source"/>
       <EventDetail>
         <TypeId>
-          <xsl:variable name="kind_parts" select="analyze-string(string((*[@key='message'])[1]), '^(\S+) (\S+)')"/>
+          <xsl:variable name="kind_parts" select="analyze-string(string((*[normalize-space(@key)='message'])[1]), '^(\S+) (\S+)')"/>
           <xsl:value-of select="if ($kind_parts/fn:match//fn:group[@nr=1][normalize-space(.)]) then ($kind_parts/fn:match//fn:group[@nr=1])[1] else 'other'"/>
         </TypeId>
         <xsl:apply-templates select="." mode="description"/>
         <Unknown>
-          <Data Name="severity" Value="{(*[@key='severity'])[1]}"/>
+          <Data Name="severity" Value="{(*[normalize-space(@key)='severity'])[1]}"/>
         </Unknown>
       </EventDetail>
     </Event>
   </xsl:template>
   <!-- event_time: shared by the rules 'auth', 'session end', 'tunnel', 'other' -->
   <xsl:template match="node()" mode="event_time">
-    <xsl:if test="*[@key='time'][normalize-space(.)]">
+    <xsl:if test="*[normalize-space(@key)='time'][normalize-space(.)]">
       <EventTime>
         <TimeCreated>
-          <xsl:value-of select="stroom:format-date((let $v := (*[@key='time'])[1] return if (normalize-space($v) = '') then '' else replace($v, '^\s*(\S(.*\S)?)\s*$', '$1', 's')), 'yyyy-MM-dd''T''HH:mm:ssX')"/>
+          <xsl:value-of select="stroom:format-date((let $v := (*[normalize-space(@key)='time'])[1] return if (normalize-space($v) = '') then '' else replace($v, '^\s*(\S(.*\S)?)\s*$', '$1', 's')), 'yyyy-MM-dd''T''HH:mm:ssX')"/>
         </TimeCreated>
       </EventTime>
     </xsl:if>
@@ -214,17 +214,17 @@
   </xsl:template>
   <!-- device: shared by the rules 'auth', 'session end', 'tunnel', 'other' -->
   <xsl:template match="node()" mode="device">
-    <xsl:if test="*[@key='host'][normalize-space(.)]">
+    <xsl:if test="*[normalize-space(@key)='host'][normalize-space(.)]">
       <Device>
         <HostName>
-          <xsl:value-of select="(*[@key='host'])[1]"/>
+          <xsl:value-of select="(*[normalize-space(@key)='host'])[1]"/>
         </HostName>
       </Device>
     </xsl:if>
   </xsl:template>
   <!-- user: shared by the rules 'auth', 'session end' -->
   <xsl:template match="node()" mode="user">
-    <xsl:variable name="user_quoted_parts" select="analyze-string(string((*[@key='message'])[1]), ' user=(?:&quot;([^&quot;]*)&quot;|(\S+))')"/>
+    <xsl:variable name="user_quoted_parts" select="analyze-string(string((*[normalize-space(@key)='message'])[1]), ' user=(?:&quot;([^&quot;]*)&quot;|(\S+))')"/>
     <xsl:if test="exists((($user_quoted_parts/fn:match//fn:group[@nr=1], $user_quoted_parts/fn:match//fn:group[@nr=2])[normalize-space(.)][1])[normalize-space(.)])">
       <User>
         <Id>
@@ -235,7 +235,7 @@
   </xsl:template>
   <!-- type_id: shared by the rules 'auth', 'session end', 'tunnel' -->
   <xsl:template match="node()" mode="type_id">
-    <xsl:variable name="kind_parts" select="analyze-string(string((*[@key='message'])[1]), '^(\S+) (\S+)')"/>
+    <xsl:variable name="kind_parts" select="analyze-string(string((*[normalize-space(@key)='message'])[1]), '^(\S+) (\S+)')"/>
     <xsl:if test="$kind_parts/fn:match//fn:group[@nr=1][normalize-space(.)]">
       <TypeId>
         <xsl:value-of select="($kind_parts/fn:match//fn:group[@nr=1])[1]"/>
@@ -244,15 +244,15 @@
   </xsl:template>
   <!-- description: shared by the rules 'auth', 'session end', 'tunnel', 'other' -->
   <xsl:template match="node()" mode="description">
-    <xsl:if test="*[@key='message'][normalize-space(.)]">
+    <xsl:if test="*[normalize-space(@key)='message'][normalize-space(.)]">
       <Description>
-        <xsl:value-of select="(*[@key='message'])[1]"/>
+        <xsl:value-of select="(*[normalize-space(@key)='message'])[1]"/>
       </Description>
     </xsl:if>
   </xsl:template>
   <!-- authenticate_user: shared by the rules 'auth', 'session end' -->
   <xsl:template match="node()" mode="authenticate_user">
-    <xsl:variable name="user_quoted_parts" select="analyze-string(string((*[@key='message'])[1]), ' user=(?:&quot;([^&quot;]*)&quot;|(\S+))')"/>
+    <xsl:variable name="user_quoted_parts" select="analyze-string(string((*[normalize-space(@key)='message'])[1]), ' user=(?:&quot;([^&quot;]*)&quot;|(\S+))')"/>
     <xsl:if test="exists((($user_quoted_parts/fn:match//fn:group[@nr=1], $user_quoted_parts/fn:match//fn:group[@nr=2])[normalize-space(.)][1])[normalize-space(.)])">
       <User>
         <Id>

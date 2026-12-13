@@ -177,14 +177,14 @@
    {
     "event": "drop: damaged lines (not JSON)",
     "when": [
-     "not(exists(mcp:json-to-xml((data[@name='json']/@value)[1])/*/*[@key='time'][normalize-space(.)]))"
+     "not(exists(mcp:json-to-xml((data[normalize-space(@name)='json']/@value)[1])/*/*[normalize-space(@key)='time'][normalize-space(.)]))"
     ],
     "dropped": true
    },
    {
     "event": "logon",
     "when": [
-     "mcp:json-to-xml((data[@name='json']/@value)[1])/*/*[@key='action'] = 'login'"
+     "mcp:json-to-xml((data[normalize-space(@name)='json']/@value)[1])/*/*[normalize-space(@key)='action'] = 'login'"
     ],
     "fields": [
      "EventDetail/Authenticate/Action",
@@ -205,7 +205,7 @@
    {
     "event": "logoff",
     "when": [
-     "mcp:json-to-xml((data[@name='json']/@value)[1])/*/*[@key='action'] = 'logout'"
+     "mcp:json-to-xml((data[normalize-space(@name)='json']/@value)[1])/*/*[normalize-space(@key)='action'] = 'logout'"
     ],
     "fields": [
      "EventDetail/Authenticate/Action",
@@ -225,7 +225,7 @@
    {
     "event": "password",
     "when": [
-     "mcp:json-to-xml((data[@name='json']/@value)[1])/*/*[@key='action'] = 'password_change'"
+     "mcp:json-to-xml((data[normalize-space(@name)='json']/@value)[1])/*/*[normalize-space(@key)='action'] = 'password_change'"
     ],
     "fields": [
      "EventDetail/Authenticate/Action",

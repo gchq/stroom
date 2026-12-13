@@ -24,8 +24,8 @@
     <xsl:sequence select="$record-no[string(.) = '#']"/>
     <!-- Fields of the record no rule reads are logged (mcp_unread_fields) -->
     <xsl:call-template name="mcp_unread_fields"/>
-    <xsl:variable name="message_event_type" select="mcp:json-to-xml((*[@key='message'])[1])/*/*[@key='event_type'][normalize-space(.)]"/>
-    <xsl:variable name="event_type_2" select="*[@key='event_type'][normalize-space(.)]"/>
+    <xsl:variable name="message_event_type" select="mcp:json-to-xml((*[normalize-space(@key)='message'])[1])/*/*[normalize-space(@key)='event_type'][normalize-space(.)]"/>
+    <xsl:variable name="event_type_2" select="*[normalize-space(@key)='event_type'][normalize-space(.)]"/>
     <xsl:choose>
       <xsl:when test="mcp:values($event_type_2) = 'login'">
         <xsl:apply-templates select="." mode="event_type_login"/>
@@ -52,7 +52,7 @@
        purpose); called by the rules that translate their records -->
   <xsl:template name="mcp_unread_fields">
     <xsl:if test="$log_unmapped_fields">
-      <xsl:for-each select="*[@key][not(@key = ('@timestamp', 'event_type', 'host', 'level', 'message', 'src_ip', 'timestamp', 'user'))][normalize-space(string(.))]">
+      <xsl:for-each select="*[@key][not(normalize-space(@key) = ('@timestamp', 'event_type', 'host', 'level', 'message', 'src_ip', 'timestamp', 'user'))][normalize-space(string(.))]">
         <xsl:variable name="mcp_unread" select="concat('mcp-unread:', @key)"/>
         <xsl:if test="not(string(stroom:get($mcp_unread)))">
           <xsl:value-of select="stroom:put($mcp_unread, 'y')"/>
@@ -61,8 +61,8 @@
       </xsl:for-each>
       <xsl:variable name="mcp_record" select="."/>
       <xsl:variable name="mcp_read" as="xs:string*" select="('@timestamp', 'event_type', 'host', 'level', 'message.event_type', 'message.timestamp', 'message.user', 'src_ip', 'timestamp', 'user')"/>
-      <xsl:for-each select="*[@key = ('message')]//*[not(*)][normalize-space(.)]">
-        <xsl:variable name="mcp_path" select="replace(string-join(for $k in ancestor-or-self::*[@key][. &gt;&gt; $mcp_record]/@key return if ($k = '' or contains($k, '.') or contains($k, '/') or starts-with($k, '[') or contains($k, &quot;['&quot;)) then concat(&quot;['&quot;, replace($k, &quot;'&quot;, &quot;''&quot;), &quot;']&quot;) else concat('.', $k), ''), '^\.', '')"/>
+      <xsl:for-each select="*[normalize-space(@key) = ('message')]//*[not(*)][normalize-space(.)]">
+        <xsl:variable name="mcp_path" select="replace(string-join(for $k in ancestor-or-self::*[@key][. &gt;&gt; $mcp_record]/normalize-space(@key) return if ($k = '' or contains($k, '.') or contains($k, '/') or starts-with($k, '[') or contains($k, &quot;['&quot;)) then concat(&quot;['&quot;, replace($k, &quot;'&quot;, &quot;''&quot;), &quot;']&quot;) else concat('.', $k), ''), '^\.', '')"/>
         <xsl:if test="not(some $read in $mcp_read satisfies ($mcp_path = $read or starts-with($mcp_path, concat($read, '.')) or starts-with($mcp_path, concat($read, &quot;['&quot;))))">
           <xsl:variable name="mcp_unread" select="concat('mcp-unread:', $mcp_path)"/>
           <xsl:if test="not(string(stroom:get($mcp_unread)))">
@@ -103,8 +103,8 @@
         <Authenticate>
           <Action>Logoff</Action>
           <xsl:apply-templates select="." mode="user"/>
-          <xsl:sequence select="mcp:data('level', *[@key='level'])"/>
-          <xsl:sequence select="mcp:data('message.timestamp', mcp:json-to-xml((*[@key='message'])[1])/*/*[@key='timestamp'])"/>
+          <xsl:sequence select="mcp:data('level', *[normalize-space(@key)='level'])"/>
+          <xsl:sequence select="mcp:data('message.timestamp', mcp:json-to-xml((*[normalize-space(@key)='message'])[1])/*/*[normalize-space(@key)='timestamp'])"/>
         </Authenticate>
       </EventDetail>
     </Event>
@@ -134,21 +134,21 @@
       <xsl:apply-templates select="." mode="event_source"/>
       <EventDetail>
         <TypeId>
-          <xsl:value-of select="if (exists(((*[@key='event_type'], mcp:json-to-xml((*[@key='message'])[1])/*/*[@key='event_type'])[normalize-space(.)][1])[normalize-space(.)])) then ((*[@key='event_type'], mcp:json-to-xml((*[@key='message'])[1])/*/*[@key='event_type'])[normalize-space(.)][1]) else 'other'"/>
+          <xsl:value-of select="if (exists(((*[normalize-space(@key)='event_type'], mcp:json-to-xml((*[normalize-space(@key)='message'])[1])/*/*[normalize-space(@key)='event_type'])[normalize-space(.)][1])[normalize-space(.)])) then ((*[normalize-space(@key)='event_type'], mcp:json-to-xml((*[normalize-space(@key)='message'])[1])/*/*[normalize-space(@key)='event_type'])[normalize-space(.)][1]) else 'other'"/>
         </TypeId>
         <Unknown>
-          <xsl:sequence select="mcp:data('level', *[@key='level'])"/>
-          <xsl:sequence select="mcp:data('message.timestamp', mcp:json-to-xml((*[@key='message'])[1])/*/*[@key='timestamp'])"/>
+          <xsl:sequence select="mcp:data('level', *[normalize-space(@key)='level'])"/>
+          <xsl:sequence select="mcp:data('message.timestamp', mcp:json-to-xml((*[normalize-space(@key)='message'])[1])/*/*[normalize-space(@key)='timestamp'])"/>
         </Unknown>
       </EventDetail>
     </Event>
   </xsl:template>
   <!-- event_time: shared by the rules 'login', 'logout', 'user_authentication_check', 'password_change', 'other' -->
   <xsl:template match="node()" mode="event_time">
-    <xsl:if test="exists(((*[@key='timestamp'], *[@key='@timestamp'])[normalize-space(.)][1])[normalize-space(.)])">
+    <xsl:if test="exists(((*[normalize-space(@key)='timestamp'], *[normalize-space(@key)='@timestamp'])[normalize-space(.)][1])[normalize-space(.)])">
       <EventTime>
         <TimeCreated>
-          <xsl:value-of select="stroom:format-date((let $v := ((*[@key='timestamp'], *[@key='@timestamp'])[normalize-space(.)][1])[1] return if (normalize-space($v) = '') then '' else replace($v, '^\s*(\S(.*\S)?)\s*$', '$1', 's')), 'yyyy-MM-dd''T''HH:mm:ssX')"/>
+          <xsl:value-of select="stroom:format-date((let $v := ((*[normalize-space(@key)='timestamp'], *[normalize-space(@key)='@timestamp'])[normalize-space(.)][1])[1] return if (normalize-space($v) = '') then '' else replace($v, '^\s*(\S(.*\S)?)\s*$', '$1', 's')), 'yyyy-MM-dd''T''HH:mm:ssX')"/>
         </TimeCreated>
       </EventTime>
     </xsl:if>
@@ -161,24 +161,24 @@
         <Environment>Prod</Environment>
       </System>
       <Generator>App</Generator>
-      <xsl:if test="*[@key='host'][normalize-space(.)]">
+      <xsl:if test="*[normalize-space(@key)='host'][normalize-space(.)]">
         <Device>
           <HostName>
-            <xsl:value-of select="(*[@key='host'])[1]"/>
+            <xsl:value-of select="(*[normalize-space(@key)='host'])[1]"/>
           </HostName>
         </Device>
       </xsl:if>
-      <xsl:if test="*[@key='src_ip'][normalize-space(.)]">
+      <xsl:if test="*[normalize-space(@key)='src_ip'][normalize-space(.)]">
         <Client>
           <IPAddress>
-            <xsl:value-of select="(*[@key='src_ip'])[1]"/>
+            <xsl:value-of select="(*[normalize-space(@key)='src_ip'])[1]"/>
           </IPAddress>
         </Client>
       </xsl:if>
-      <xsl:if test="exists(((*[@key='user'], mcp:json-to-xml((*[@key='message'])[1])/*/*[@key='user'])[normalize-space(.)][1])[normalize-space(.)])">
+      <xsl:if test="exists(((*[normalize-space(@key)='user'], mcp:json-to-xml((*[normalize-space(@key)='message'])[1])/*/*[normalize-space(@key)='user'])[normalize-space(.)][1])[normalize-space(.)])">
         <User>
           <Id>
-            <xsl:value-of select="((*[@key='user'], mcp:json-to-xml((*[@key='message'])[1])/*/*[@key='user'])[normalize-space(.)][1])"/>
+            <xsl:value-of select="((*[normalize-space(@key)='user'], mcp:json-to-xml((*[normalize-space(@key)='message'])[1])/*/*[normalize-space(@key)='user'])[normalize-space(.)][1])"/>
           </Id>
         </User>
       </xsl:if>
@@ -191,25 +191,25 @@
       <Authenticate>
         <Action>Logon</Action>
         <xsl:apply-templates select="." mode="user"/>
-        <xsl:sequence select="mcp:data('level', *[@key='level'])"/>
-        <xsl:sequence select="mcp:data('message.timestamp', mcp:json-to-xml((*[@key='message'])[1])/*/*[@key='timestamp'])"/>
+        <xsl:sequence select="mcp:data('level', *[normalize-space(@key)='level'])"/>
+        <xsl:sequence select="mcp:data('message.timestamp', mcp:json-to-xml((*[normalize-space(@key)='message'])[1])/*/*[normalize-space(@key)='timestamp'])"/>
       </Authenticate>
     </EventDetail>
   </xsl:template>
   <!-- type_id: shared by the rules 'login', 'logout', 'user_authentication_check', 'password_change' -->
   <xsl:template match="node()" mode="type_id">
-    <xsl:if test="exists(((*[@key='event_type'], mcp:json-to-xml((*[@key='message'])[1])/*/*[@key='event_type'])[normalize-space(.)][1])[normalize-space(.)])">
+    <xsl:if test="exists(((*[normalize-space(@key)='event_type'], mcp:json-to-xml((*[normalize-space(@key)='message'])[1])/*/*[normalize-space(@key)='event_type'])[normalize-space(.)][1])[normalize-space(.)])">
       <TypeId>
-        <xsl:value-of select="((*[@key='event_type'], mcp:json-to-xml((*[@key='message'])[1])/*/*[@key='event_type'])[normalize-space(.)][1])"/>
+        <xsl:value-of select="((*[normalize-space(@key)='event_type'], mcp:json-to-xml((*[normalize-space(@key)='message'])[1])/*/*[normalize-space(@key)='event_type'])[normalize-space(.)][1])"/>
       </TypeId>
     </xsl:if>
   </xsl:template>
   <!-- user: shared by the rules 'login', 'logout', 'user_authentication_check', 'password_change' -->
   <xsl:template match="node()" mode="user">
-    <xsl:if test="exists(((*[@key='user'], mcp:json-to-xml((*[@key='message'])[1])/*/*[@key='user'])[normalize-space(.)][1])[normalize-space(.)])">
+    <xsl:if test="exists(((*[normalize-space(@key)='user'], mcp:json-to-xml((*[normalize-space(@key)='message'])[1])/*/*[normalize-space(@key)='user'])[normalize-space(.)][1])[normalize-space(.)])">
       <User>
         <Id>
-          <xsl:value-of select="((*[@key='user'], mcp:json-to-xml((*[@key='message'])[1])/*/*[@key='user'])[normalize-space(.)][1])"/>
+          <xsl:value-of select="((*[normalize-space(@key)='user'], mcp:json-to-xml((*[normalize-space(@key)='message'])[1])/*/*[normalize-space(@key)='user'])[normalize-space(.)][1])"/>
         </Id>
       </User>
     </xsl:if>

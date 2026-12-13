@@ -216,8 +216,8 @@
    {
     "event": "traffic_permitted",
     "when": [
-     "*[@key='event_type'] = 'TRAFFIC'",
-     "*[@key='action'] = 'ALLOW'"
+     "*[normalize-space(@key)='event_type'] = 'TRAFFIC'",
+     "*[normalize-space(@key)='action'] = 'ALLOW'"
     ],
     "fields": [
      "EventDetail/Description",
@@ -247,7 +247,7 @@
    {
     "event": "login",
     "when": [
-     "*[@key='event_type'] = 'LOGIN'"
+     "*[normalize-space(@key)='event_type'] = 'LOGIN'"
     ],
     "fields": [
      "EventDetail/Authenticate/Action",

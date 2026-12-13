@@ -13,7 +13,7 @@
     <xsl:sequence select="$record-no[string(.) = '#']"/>
     <!-- Fields of the record no rule reads are logged (mcp_unread_fields) -->
     <xsl:call-template name="mcp_unread_fields"/>
-    <xsl:variable name="message" select="data[@name='message']/@value[normalize-space(.)]"/>
+    <xsl:variable name="message" select="data[normalize-space(@name)='message']/@value[normalize-space(.)]"/>
     <xsl:variable name="verb_parts" select="analyze-string(string($message[1]), '^statement: (\w+)[\s\S]*$')"/>
     <xsl:variable name="verb" select="$verb_parts/fn:match//fn:group[@nr=1][normalize-space(.)]"/>
     <xsl:choose>
@@ -41,7 +41,7 @@
        purpose); called by the rules that translate their records -->
   <xsl:template name="mcp_unread_fields">
     <xsl:if test="$log_unmapped_fields">
-      <xsl:for-each select="data[@name][not(@name = ('database', 'message', 'time', 'user'))][normalize-space(string(@value))]">
+      <xsl:for-each select="data[@name][not(normalize-space(@name) = ('database', 'message', 'time', 'user'))][normalize-space(string(@value))]">
         <xsl:variable name="mcp_unread" select="concat('mcp-unread:', @name)"/>
         <xsl:if test="not(string(stroom:get($mcp_unread)))">
           <xsl:value-of select="stroom:put($mcp_unread, 'y')"/>
@@ -63,7 +63,7 @@
         <Authenticate>
           <Action>Logon</Action>
           <xsl:apply-templates select="." mode="authenticate_user"/>
-          <xsl:variable name="connect_database_parts" select="analyze-string(string((data[@name='message']/@value)[1]), '^connection authorized: user=\S+ database=(\S+) application_name=(\S+)$')"/>
+          <xsl:variable name="connect_database_parts" select="analyze-string(string((data[normalize-space(@name)='message']/@value)[1]), '^connection authorized: user=\S+ database=(\S+) application_name=(\S+)$')"/>
           <xsl:sequence select="mcp:data('database', $connect_database_parts/fn:match//fn:group[@nr=1])"/>
           <xsl:sequence select="mcp:data('application_name', $connect_database_parts/fn:match//fn:group[@nr=2])"/>
         </Authenticate>
@@ -76,7 +76,7 @@
   <xsl:template match="node()" mode="event_type_disconnect">
     <Event>
       <xsl:apply-templates select="." mode="event_time"/>
-      <xsl:variable name="session_time_parts" select="analyze-string(string((data[@name='message']/@value)[1]), '^disconnection: session time: (\S+) user=\S+ database=(\S+) host=(\S+)$')"/>
+      <xsl:variable name="session_time_parts" select="analyze-string(string((data[normalize-space(@name)='message']/@value)[1]), '^disconnection: session time: (\S+) user=\S+ database=(\S+) host=(\S+)$')"/>
       <EventSource>
         <xsl:apply-templates select="." mode="system"/>
         <Generator>PostgreSQL</Generator>
@@ -116,7 +116,7 @@
             <Type>Database query</Type>
             <xsl:apply-templates select="." mode="name"/>
           </Object>
-          <xsl:variable name="verb_parts" select="analyze-string(string((data[@name='message']/@value)[1]), '^statement: (\w+)[\s\S]*$')"/>
+          <xsl:variable name="verb_parts" select="analyze-string(string((data[normalize-space(@name)='message']/@value)[1]), '^statement: (\w+)[\s\S]*$')"/>
           <xsl:sequence select="mcp:data('verb', $verb_parts/fn:match//fn:group[@nr=1])"/>
         </View>
       </EventDetail>
@@ -135,14 +135,14 @@
           <After>
             <Object>
               <Type>Database rows</Type>
-              <xsl:if test="data[@name='database']/@value[normalize-space(.)]">
+              <xsl:if test="data[normalize-space(@name)='database']/@value[normalize-space(.)]">
                 <Name>
-                  <xsl:value-of select="(data[@name='database']/@value)[1]"/>
+                  <xsl:value-of select="(data[normalize-space(@name)='database']/@value)[1]"/>
                 </Name>
               </xsl:if>
             </Object>
           </After>
-          <xsl:variable name="verb_parts" select="analyze-string(string((data[@name='message']/@value)[1]), '^statement: (\w+)[\s\S]*$')"/>
+          <xsl:variable name="verb_parts" select="analyze-string(string((data[normalize-space(@name)='message']/@value)[1]), '^statement: (\w+)[\s\S]*$')"/>
           <xsl:sequence select="mcp:data('verb', $verb_parts/fn:match//fn:group[@nr=1])"/>
         </Update>
       </EventDetail>
@@ -162,7 +162,7 @@
             <Type>Database rows</Type>
             <xsl:apply-templates select="." mode="name"/>
           </Object>
-          <xsl:variable name="verb_parts" select="analyze-string(string((data[@name='message']/@value)[1]), '^statement: (\w+)[\s\S]*$')"/>
+          <xsl:variable name="verb_parts" select="analyze-string(string((data[normalize-space(@name)='message']/@value)[1]), '^statement: (\w+)[\s\S]*$')"/>
           <xsl:sequence select="mcp:data('verb', $verb_parts/fn:match//fn:group[@nr=1])"/>
         </Delete>
       </EventDetail>
@@ -170,10 +170,10 @@
   </xsl:template>
   <!-- event_time: shared by the rules 'connect', 'disconnect', 'query', 'update', 'delete' -->
   <xsl:template match="node()" mode="event_time">
-    <xsl:if test="data[@name='time']/@value[normalize-space(.)]">
+    <xsl:if test="data[normalize-space(@name)='time']/@value[normalize-space(.)]">
       <EventTime>
         <TimeCreated>
-          <xsl:value-of select="stroom:format-date((let $v := (data[@name='time']/@value)[1] return if (normalize-space($v) = '') then '' else replace($v, '^\s*(\S(.*\S)?)\s*$', '$1', 's')), 'yyyy-MM-dd HH:mm:ss.SSS', 'UTC')"/>
+          <xsl:value-of select="stroom:format-date((let $v := (data[normalize-space(@name)='time']/@value)[1] return if (normalize-space($v) = '') then '' else replace($v, '^\s*(\S(.*\S)?)\s*$', '$1', 's')), 'yyyy-MM-dd HH:mm:ss.SSS', 'UTC')"/>
         </TimeCreated>
       </EventTime>
     </xsl:if>
@@ -202,37 +202,37 @@
   </xsl:template>
   <!-- user: shared by the rules 'connect', 'disconnect', 'query', 'update', 'delete' -->
   <xsl:template match="node()" mode="user">
-    <xsl:if test="data[@name='user']/@value[normalize-space(.)]">
+    <xsl:if test="data[normalize-space(@name)='user']/@value[normalize-space(.)]">
       <User>
         <Id>
-          <xsl:value-of select="(data[@name='user']/@value)[1]"/>
+          <xsl:value-of select="(data[normalize-space(@name)='user']/@value)[1]"/>
         </Id>
       </User>
     </xsl:if>
   </xsl:template>
   <!-- authenticate_user: shared by the rules 'connect', 'disconnect' -->
   <xsl:template match="node()" mode="authenticate_user">
-    <xsl:if test="data[@name='user']/@value[normalize-space(.)]">
+    <xsl:if test="data[normalize-space(@name)='user']/@value[normalize-space(.)]">
       <User>
         <Id>
-          <xsl:value-of select="(data[@name='user']/@value)[1]"/>
+          <xsl:value-of select="(data[normalize-space(@name)='user']/@value)[1]"/>
         </Id>
       </User>
     </xsl:if>
   </xsl:template>
   <!-- description: shared by the rules 'query', 'update', 'delete' -->
   <xsl:template match="node()" mode="description">
-    <xsl:if test="data[@name='message']/@value[normalize-space(.)]">
+    <xsl:if test="data[normalize-space(@name)='message']/@value[normalize-space(.)]">
       <Description>
-        <xsl:value-of select="(data[@name='message']/@value)[1]"/>
+        <xsl:value-of select="(data[normalize-space(@name)='message']/@value)[1]"/>
       </Description>
     </xsl:if>
   </xsl:template>
   <!-- name: shared by the rules 'query', 'delete' -->
   <xsl:template match="node()" mode="name">
-    <xsl:if test="data[@name='database']/@value[normalize-space(.)]">
+    <xsl:if test="data[normalize-space(@name)='database']/@value[normalize-space(.)]">
       <Name>
-        <xsl:value-of select="(data[@name='database']/@value)[1]"/>
+        <xsl:value-of select="(data[normalize-space(@name)='database']/@value)[1]"/>
       </Name>
     </xsl:if>
   </xsl:template>

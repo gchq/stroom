@@ -119,7 +119,7 @@
    {
     "event": "logon",
     "when": [
-     "data[@name='action']/@value = 'login'"
+     "data[normalize-space(@name)='action']/@value = 'login'"
     ],
     "fields": [
      "EventDetail/Authenticate/Action",
@@ -140,7 +140,7 @@
    {
     "event": "logoff",
     "when": [
-     "data[@name='action']/@value = 'logout'"
+     "data[normalize-space(@name)='action']/@value = 'logout'"
     ],
     "fields": [
      "EventDetail/Authenticate/Action",

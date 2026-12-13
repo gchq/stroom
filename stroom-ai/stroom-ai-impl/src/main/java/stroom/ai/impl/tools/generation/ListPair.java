@@ -105,7 +105,7 @@ public record ListPair(String list, String name, String nameKey, String valueKey
     // The step from an item to one of its keys.
     private String key(final String key) {
         return source == null
-                ? "*[@key=" + XPathText.literal(key) + "]"
+                ? XPathText.jsonKeyStep(key)
                 : source.key(key);
     }
 
@@ -153,7 +153,7 @@ public record ListPair(String list, String name, String nameKey, String valueKey
     // The step from an item to its value: its value key, or its one key besides the name.
     private String valueStep() {
         return anyValueKey()
-                ? "*[not(@key=" + XPathText.literal(nameKey) + ")]"
+                ? "*[not(normalize-space(@key)=" + XPathText.literal(nameKey) + ")]"
                 : key(valueKey);
     }
 

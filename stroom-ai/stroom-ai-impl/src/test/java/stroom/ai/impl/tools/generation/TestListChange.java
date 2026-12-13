@@ -222,7 +222,7 @@ class TestListChange extends XsltRuns {
 
         assertThat(read.change().before()).isTrue();
         assertThat(FieldMapping.fromJson(named("After")).change().before()).isFalse();
-        assertThat(read.xpath()).contains("*[@key='OldValue']").doesNotContain("NewValue");
+        assertThat(read.xpath()).contains("*[normalize-space(@key)='OldValue']").doesNotContain("NewValue");
         assertThat(read.toJson(DumpMode.WITHOUT_NONE)).doesNotContainKey("xpath").containsKey("change");
         assertThat(FieldMapping.fromJson(read.toJson(DumpMode.WITHOUT_NONE))).isEqualTo(read);
     }

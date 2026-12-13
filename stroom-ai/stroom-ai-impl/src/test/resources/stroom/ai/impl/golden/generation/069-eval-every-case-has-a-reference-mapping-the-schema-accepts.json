@@ -119,7 +119,7 @@
    {
     "event": "session",
     "when": [
-     "data[@name='type']/@value = 'TRAFFIC'"
+     "data[normalize-space(@name)='type']/@value = 'TRAFFIC'"
     ],
     "fields": [
      "EventDetail/Description",

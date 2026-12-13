@@ -65,7 +65,8 @@ class TestDraftMixedLines {
         final XsltGenerator.Generated generated = XsltGenerator.generate(TranslationMapping.fromJson(
                 TestDraftMapping.decided(agentsDecisions(mapping))), DraftFixtures.SCHEMA_352, "3.5.2");
         assertThat(generated.problems()).isEmpty();
-        assertThat(generated.xslt()).contains("data[@name='variant']", "data[@name='continuation']");
+        assertThat(generated.xslt()).contains("data[normalize-space(@name)='variant']", "data[normalize-space(@nam"
+                + "e)='continuation']");
     }
 
     @Test
@@ -78,7 +79,8 @@ class TestDraftMixedLines {
         assertThat(String.valueOf(mapping)).isEqualTo(whole);
 
         assertThat(DraftMapping.withContinuationLines(mapping, 20)).isPositive();
-        assertThat(String.valueOf(mapping)).contains("string-join(tokenize(data[@name='continuation']/@value, "
+        assertThat(String.valueOf(mapping)).contains("string-join(tokenize(data[normalize-space(@name)='continuati"
+                + "on']/@value, "
                                                      + "'\\n')[position() le 20], codepoints-to-string(10))");
         final XsltGenerator.Generated generated = XsltGenerator.generate(TranslationMapping.fromJson(
                 TestDraftMapping.decided(agentsDecisions(mapping))), DraftFixtures.SCHEMA_352, "3.5.2");

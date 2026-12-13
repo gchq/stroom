@@ -28,7 +28,7 @@
        purpose); called by the rules that translate their records -->
   <xsl:template name="mcp_unread_fields">
     <xsl:if test="$log_unmapped_fields">
-      <xsl:for-each select="*[@key][not(@key = ('event', 'hostname', 'id', 'timestamp'))][normalize-space(string(.))]">
+      <xsl:for-each select="*[@key][not(normalize-space(@key) = ('event', 'hostname', 'id', 'timestamp'))][normalize-space(string(.))]">
         <xsl:variable name="mcp_unread" select="concat('mcp-unread:', @key)"/>
         <xsl:if test="not(string(stroom:get($mcp_unread)))">
           <xsl:value-of select="stroom:put($mcp_unread, 'y')"/>
@@ -51,10 +51,10 @@
   <xsl:template match="node()" mode="event_type_line">
     <!-- line: EventDetail/Unknown on purpose: a test -->
     <Event>
-      <xsl:if test="*[@key='timestamp'][normalize-space(.)]">
+      <xsl:if test="*[normalize-space(@key)='timestamp'][normalize-space(.)]">
         <EventTime>
           <TimeCreated>
-            <xsl:value-of select="(*[@key='timestamp'])[1]"/>
+            <xsl:value-of select="(*[normalize-space(@key)='timestamp'])[1]"/>
           </TimeCreated>
         </EventTime>
       </xsl:if>
@@ -64,20 +64,20 @@
           <Environment>Prod</Environment>
         </System>
         <Generator>Held</Generator>
-        <xsl:if test="*[@key='hostname'][normalize-space(.)]">
+        <xsl:if test="*[normalize-space(@key)='hostname'][normalize-space(.)]">
           <Device>
             <HostName>
-              <xsl:value-of select="(*[@key='hostname'])[1]"/>
+              <xsl:value-of select="(*[normalize-space(@key)='hostname'])[1]"/>
             </HostName>
           </Device>
         </xsl:if>
       </EventSource>
       <EventDetail>
         <TypeId>
-          <xsl:value-of select="if (*[@key='id'][normalize-space(.)]) then (*[@key='id'])[1] else 'line'"/>
+          <xsl:value-of select="if (*[normalize-space(@key)='id'][normalize-space(.)]) then (*[normalize-space(@key)='id'])[1] else 'line'"/>
         </TypeId>
         <Unknown>
-          <Data Name="event" Value="{(*[@key='event'])[1]}"/>
+          <Data Name="event" Value="{(*[normalize-space(@key)='event'])[1]}"/>
         </Unknown>
       </EventDetail>
     </Event>
@@ -95,7 +95,7 @@
        the held field event (its JSON, XML, syslog header or key=value pairs, told per record), else @logger
        inside the held field event (when it holds xml); stripped, '' for none or a nil value -->
     <xsl:param name="record" as="element()"/>
-    <xsl:sequence select="string((mcp:reading_value(mcp:reading_held(string(($record/*[@key='event'])[1][not(*)]), '', '', 'logger_name', ('logger_name'), ('logger_name'), '')), mcp:reading_value(mcp:reading_held(string(($record/*[@key='event'])[1][not(*)]), 'xml', '', '@logger', (), (), 'logger')))[. ne ''][1])"/>
+    <xsl:sequence select="string((mcp:reading_value(mcp:reading_held(string(($record/*[normalize-space(@key)='event'])[1][not(*)]), '', '', 'logger_name', ('logger_name'), ('logger_name'), '')), mcp:reading_value(mcp:reading_held(string(($record/*[normalize-space(@key)='event'])[1][not(*)]), 'xml', '', '@logger', (), (), 'logger')))[. ne ''][1])"/>
   </xsl:function>
   <xsl:function name="mcp:reading_value" as="xs:string">
     <!-- A value read, stripped of control characters, then of XML's white space; '' for a nil value -->

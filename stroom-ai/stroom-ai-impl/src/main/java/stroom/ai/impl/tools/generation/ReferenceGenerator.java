@@ -213,12 +213,12 @@ public final class ReferenceGenerator {
         }
         if ("data_splitter".equals(mapping.input())) {
             for (final String part : field.split("/", -1)) {
-                steps.add("data[@name=" + XPathText.literal(part) + "]");
+                steps.add(XPathText.dataStep(part));
             }
             return String.join("/", steps) + "/@value";
         }
         for (final String part : field.split("\\.", -1)) {
-            steps.add("*[@key=" + XPathText.literal(part) + "]");
+            steps.add(XPathText.jsonKeyStep(part));
         }
         return String.join("/", steps);
     }

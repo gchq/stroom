@@ -273,7 +273,7 @@
    {
     "event": "console-login",
     "when": [
-     "*[@key='eventName'] = 'ConsoleLogin'"
+     "*[normalize-space(@key)='eventName'] = 'ConsoleLogin'"
     ],
     "fields": [
      "EventDetail/Authenticate/Action",
@@ -295,7 +295,7 @@
    {
     "event": "object-read",
     "when": [
-     "*[@key='eventName'] = 'GetObject'"
+     "*[normalize-space(@key)='eventName'] = 'GetObject'"
     ],
     "fields": [
      "EventDetail/Description",
@@ -318,7 +318,7 @@
    {
     "event": "object-delete",
     "when": [
-     "*[@key='eventName'] = 'DeleteObject'"
+     "*[normalize-space(@key)='eventName'] = 'DeleteObject'"
     ],
     "fields": [
      "EventDetail/Delete/Data[bucket]",
@@ -341,7 +341,7 @@
    {
     "event": "user-create",
     "when": [
-     "*[@key='eventName'] = 'CreateUser'"
+     "*[normalize-space(@key)='eventName'] = 'CreateUser'"
     ],
     "fields": [
      "EventDetail/Create/Data[error]",
@@ -363,7 +363,7 @@
    {
     "event": "policy-change",
     "when": [
-     "*[@key='eventName'] = 'PutBucketPolicy'"
+     "*[normalize-space(@key)='eventName'] = 'PutBucketPolicy'"
     ],
     "fields": [
      "EventDetail/Description",

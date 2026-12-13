@@ -370,7 +370,7 @@
    {
     "event": "new session start",
     "when": [
-     "*[@key='eventType'] = 'user.session.start'"
+     "*[normalize-space(@key)='eventType'] = 'user.session.start'"
     ],
     "fields": [
      "EventDetail/Authenticate/Action",
@@ -394,7 +394,7 @@
    {
     "event": "new session end",
     "when": [
-     "*[@key='eventType'] = 'user.session.end'"
+     "*[normalize-space(@key)='eventType'] = 'user.session.end'"
     ],
     "fields": [
      "EventDetail/Authenticate/Action",
@@ -416,7 +416,7 @@
    {
     "event": "new account lock",
     "when": [
-     "*[@key='eventType'] = 'user.account.lock'"
+     "*[normalize-space(@key)='eventType'] = 'user.account.lock'"
     ],
     "fields": [
      "EventDetail/Authenticate/Action",
@@ -438,7 +438,7 @@
    {
     "event": "legacy login",
     "when": [
-     "*[@key='type'] = 'login'"
+     "*[normalize-space(@key)='type'] = 'login'"
     ],
     "fields": [
      "EventDetail/Authenticate/Action",
@@ -459,7 +459,7 @@
    {
     "event": "legacy logout",
     "when": [
-     "*[@key='type'] = 'logout'"
+     "*[normalize-space(@key)='type'] = 'logout'"
     ],
     "fields": [
      "EventDetail/Authenticate/Action",
@@ -479,7 +479,7 @@
    {
     "event": "legacy password change",
     "when": [
-     "*[@key='type'] = 'password_change'"
+     "*[normalize-space(@key)='type'] = 'password_change'"
     ],
     "fields": [
      "EventDetail/Authenticate/Action",

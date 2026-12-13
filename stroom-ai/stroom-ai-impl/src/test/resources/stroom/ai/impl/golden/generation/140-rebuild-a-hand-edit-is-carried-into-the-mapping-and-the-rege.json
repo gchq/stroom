@@ -103,7 +103,7 @@
    {
     "event": "logon",
     "when": [
-     "data[@name='action']/@value = ('login', 'keepalive')"
+     "data[normalize-space(@name)='action']/@value = ('login', 'keepalive')"
     ],
     "fields": [
      "EventDetail/Authenticate/Action",

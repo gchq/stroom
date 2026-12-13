@@ -16,7 +16,7 @@
        purpose); called by the rules that translate their records -->
   <xsl:template name="mcp_unread_fields">
     <xsl:if test="$log_unmapped_fields">
-      <xsl:for-each select="data[@name][not(@name = ('action', 'bytes', 'category', 'client_ip', 'method', 'status', 'time', 'url', 'user'))][normalize-space(string(@value))]">
+      <xsl:for-each select="data[@name][not(normalize-space(@name) = ('action', 'bytes', 'category', 'client_ip', 'method', 'status', 'time', 'url', 'user'))][normalize-space(string(@value))]">
         <xsl:variable name="mcp_unread" select="concat('mcp-unread:', @name)"/>
         <xsl:if test="not(string(stroom:get($mcp_unread)))">
           <xsl:value-of select="stroom:put($mcp_unread, 'y')"/>
@@ -29,14 +29,14 @@
        url, category, method, status, bytes. -->
   <xsl:template match="node()" mode="event_type_request">
     <Event>
-      <xsl:if test="data[@name='time']/@value[normalize-space(.)]">
+      <xsl:if test="data[normalize-space(@name)='time']/@value[normalize-space(.)]">
         <EventTime>
           <TimeCreated>
-            <xsl:value-of select="stroom:format-date((let $v := (data[@name='time']/@value)[1] return if (normalize-space($v) = '') then '' else replace($v, '^\s*(\S(.*\S)?)\s*$', '$1', 's')), 'yyyy-MM-dd''T''HH:mm:ssX')"/>
+            <xsl:value-of select="stroom:format-date((let $v := (data[normalize-space(@name)='time']/@value)[1] return if (normalize-space($v) = '') then '' else replace($v, '^\s*(\S(.*\S)?)\s*$', '$1', 's')), 'yyyy-MM-dd''T''HH:mm:ssX')"/>
           </TimeCreated>
         </EventTime>
       </xsl:if>
-      <xsl:variable name="client_ip" select="data[@name='client_ip']/@value[normalize-space(.)]"/>
+      <xsl:variable name="client_ip" select="data[normalize-space(@name)='client_ip']/@value[normalize-space(.)]"/>
       <EventSource>
         <System>
           <Name>Web Proxy</Name>
@@ -53,10 +53,10 @@
             </IPAddress>
           </Client>
         </xsl:if>
-        <xsl:if test="data[@name='user']/@value[normalize-space(.)]">
+        <xsl:if test="data[normalize-space(@name)='user']/@value[normalize-space(.)]">
           <User>
             <Id>
-              <xsl:value-of select="(data[@name='user']/@value)[1]"/>
+              <xsl:value-of select="(data[normalize-space(@name)='user']/@value)[1]"/>
             </Id>
           </User>
         </xsl:if>
@@ -64,10 +64,10 @@
       <EventDetail>
         <TypeId>Network-WebRequest</TypeId>
         <Description>A web request passed through the proxy</Description>
-        <xsl:variable name="action" select="data[@name='action']/@value[normalize-space(.)]"/>
-        <xsl:variable name="category" select="data[@name='category']/@value[normalize-space(.)]"/>
-        <xsl:variable name="url" select="data[@name='url']/@value[normalize-space(.)]"/>
-        <xsl:if test="$client_ip or $url or $category or $action[1] = ('allowed', 'blocked') or $action or data[@name='method']/@value[normalize-space(.)] or data[@name='status']/@value[normalize-space(.)] or data[@name='bytes']/@value[normalize-space(.)]">
+        <xsl:variable name="action" select="data[normalize-space(@name)='action']/@value[normalize-space(.)]"/>
+        <xsl:variable name="category" select="data[normalize-space(@name)='category']/@value[normalize-space(.)]"/>
+        <xsl:variable name="url" select="data[normalize-space(@name)='url']/@value[normalize-space(.)]"/>
+        <xsl:if test="$client_ip or $url or $category or $action[1] = ('allowed', 'blocked') or $action or data[normalize-space(@name)='method']/@value[normalize-space(.)] or data[normalize-space(@name)='status']/@value[normalize-space(.)] or data[normalize-space(@name)='bytes']/@value[normalize-space(.)]">
           <Network>
             <Open>
               <xsl:if test="$client_ip">
@@ -93,9 +93,9 @@
                 </Outcome>
               </xsl:if>
               <xsl:sequence select="mcp:data('action', $action)"/>
-              <xsl:sequence select="mcp:data('method', data[@name='method']/@value)"/>
-              <xsl:sequence select="mcp:data('status', data[@name='status']/@value)"/>
-              <xsl:sequence select="mcp:data('bytes', data[@name='bytes']/@value)"/>
+              <xsl:sequence select="mcp:data('method', data[normalize-space(@name)='method']/@value)"/>
+              <xsl:sequence select="mcp:data('status', data[normalize-space(@name)='status']/@value)"/>
+              <xsl:sequence select="mcp:data('bytes', data[normalize-space(@name)='bytes']/@value)"/>
             </Open>
           </Network>
         </xsl:if>

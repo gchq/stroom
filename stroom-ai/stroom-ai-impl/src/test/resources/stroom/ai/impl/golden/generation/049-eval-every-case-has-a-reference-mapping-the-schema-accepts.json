@@ -177,7 +177,7 @@
    {
     "event": "logon",
     "when": [
-     "data[@name='evt']/@value = 'A17'"
+     "data[normalize-space(@name)='evt']/@value = 'A17'"
     ],
     "fields": [
      "EventDetail/Authenticate/Action",
@@ -198,7 +198,7 @@
    {
     "event": "failed logon",
     "when": [
-     "data[@name='evt']/@value = 'A18'"
+     "data[normalize-space(@name)='evt']/@value = 'A18'"
     ],
     "fields": [
      "EventDetail/Authenticate/Action",
@@ -219,7 +219,7 @@
    {
     "event": "logoff",
     "when": [
-     "data[@name='evt']/@value = 'A40'"
+     "data[normalize-space(@name)='evt']/@value = 'A40'"
     ],
     "fields": [
      "EventDetail/Authenticate/Action",
@@ -240,7 +240,7 @@
    {
     "event": "password change",
     "when": [
-     "data[@name='evt']/@value = 'A52'"
+     "data[normalize-space(@name)='evt']/@value = 'A52'"
     ],
     "fields": [
      "EventDetail/Authenticate/Action",

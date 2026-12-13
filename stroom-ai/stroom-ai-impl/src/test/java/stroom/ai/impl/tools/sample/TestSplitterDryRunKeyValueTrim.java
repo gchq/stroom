@@ -102,8 +102,9 @@ class TestSplitterDryRunKeyValueTrim {
                 Arguments.of("user=alice, msg = 'said hi'", fields("user", "alice", "msg", "said hi")),
                 Arguments.of("msg = ' op=login res=success ', x=1",
                         fields("op", "login res=success", "x", "1")),
+                // A line's first key holds spaces as later keys do (decided by the user 2026-12-13).
                 Arguments.of("Device IP Address = 10.0.0.1, user=alice",
-                        fields(SplitterSpec.WORDS, "Device IP", "Address", "10.0.0.1", "user", "alice")),
+                        fields("Device IP Address", "10.0.0.1", "user", "alice")),
                 Arguments.of("Name    = x", fields("Name", "x")),
                 Arguments.of("a\t=\t\"x\"", fields("a", "x")),
                 // White space where there is no quote: as before, the value trimmed.

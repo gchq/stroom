@@ -13,7 +13,7 @@
     <xsl:sequence select="$record-no[string(.) = '#']"/>
     <!-- Fields of the record no rule reads are logged (mcp_unread_fields) -->
     <xsl:call-template name="mcp_unread_fields"/>
-    <xsl:variable name="action" select="*[@key='action'][normalize-space(.)]"/>
+    <xsl:variable name="action" select="*[normalize-space(@key)='action'][normalize-space(.)]"/>
     <xsl:choose>
       <xsl:when test="mcp:values($action) = 'login'">
         <xsl:apply-templates select="." mode="event_type_logon"/>
@@ -31,7 +31,7 @@
        purpose); called by the rules that translate their records -->
   <xsl:template name="mcp_unread_fields">
     <xsl:if test="$log_unmapped_fields">
-      <xsl:for-each select="*[@key][not(@key = ('action', 'host', 'result', 'sid', 'time', 'user'))][normalize-space(string(.))]">
+      <xsl:for-each select="*[@key][not(normalize-space(@key) = ('action', 'host', 'result', 'sid', 'time', 'user'))][normalize-space(string(.))]">
         <xsl:variable name="mcp_unread" select="concat('mcp-unread:', @key)"/>
         <xsl:if test="not(string(stroom:get($mcp_unread)))">
           <xsl:value-of select="stroom:put($mcp_unread, 'y')"/>
@@ -59,21 +59,21 @@
         <TypeId>Logon</TypeId>
         <Authenticate>
           <Action>Logon</Action>
-          <xsl:if test="*[@key='user'][normalize-space(.)]">
+          <xsl:if test="*[normalize-space(@key)='user'][normalize-space(.)]">
             <User>
               <Id>
-                <xsl:value-of select="(*[@key='user'])[1]"/>
+                <xsl:value-of select="(*[normalize-space(@key)='user'])[1]"/>
               </Id>
             </User>
           </xsl:if>
-          <xsl:if test="(*[@key='result'])[1] = ('ok', 'fail')">
+          <xsl:if test="(*[normalize-space(@key)='result'])[1] = ('ok', 'fail')">
             <Outcome>
               <Success>
-                <xsl:value-of select="if ((*[@key='result'])[1] = 'ok') then 'true' else 'false'"/>
+                <xsl:value-of select="if ((*[normalize-space(@key)='result'])[1] = 'ok') then 'true' else 'false'"/>
               </Success>
             </Outcome>
           </xsl:if>
-          <xsl:sequence select="mcp:data('session', *[@key='sid'])"/>
+          <xsl:sequence select="mcp:data('session', *[normalize-space(@key)='sid'])"/>
         </Authenticate>
       </EventDetail>
     </Event>
@@ -84,7 +84,7 @@
       <xsl:apply-templates select="." mode="event_time"/>
       <xsl:apply-templates select="." mode="event_source"/>
       <EventDetail>
-        <xsl:variable name="action" select="*[@key='action'][normalize-space(.)]"/>
+        <xsl:variable name="action" select="*[normalize-space(@key)='action'][normalize-space(.)]"/>
         <TypeId>
           <xsl:value-of select="if ($action) then $action[1] else 'other'"/>
         </TypeId>
@@ -96,10 +96,10 @@
   </xsl:template>
   <!-- event_time: shared by the rules 'logon', 'other' -->
   <xsl:template match="node()" mode="event_time">
-    <xsl:if test="*[@key='time'][normalize-space(.)]">
+    <xsl:if test="*[normalize-space(@key)='time'][normalize-space(.)]">
       <EventTime>
         <TimeCreated>
-          <xsl:value-of select="(*[@key='time'])[1]"/>
+          <xsl:value-of select="(*[normalize-space(@key)='time'])[1]"/>
         </TimeCreated>
       </EventTime>
     </xsl:if>
@@ -114,13 +114,13 @@
       <Generator>vpnd</Generator>
       <Device>
         <HostName>
-          <xsl:value-of select="if (*[@key='host'][normalize-space(.)]) then (*[@key='host'])[1] else 'unknown'"/>
+          <xsl:value-of select="if (*[normalize-space(@key)='host'][normalize-space(.)]) then (*[normalize-space(@key)='host'])[1] else 'unknown'"/>
         </HostName>
       </Device>
-      <xsl:if test="*[@key='user'][normalize-space(.)]">
+      <xsl:if test="*[normalize-space(@key)='user'][normalize-space(.)]">
         <User>
           <Id>
-            <xsl:value-of select="(*[@key='user'])[1]"/>
+            <xsl:value-of select="(*[normalize-space(@key)='user'])[1]"/>
           </Id>
         </User>
       </xsl:if>

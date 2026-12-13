@@ -31,7 +31,7 @@ class TestListItems {
         final ListItems xml = new ListItems("x", true, false);
         final ListItems heldXml = new ListItems("x", true, true);
 
-        assertThat(json.key("Name")).isEqualTo("*[@key='Name']");
+        assertThat(json.key("Name")).isEqualTo("*[normalize-space(@key)='Name']");
         assertThat(xml.key("@Name")).isEqualTo("@Name");
         assertThat(xml.key(".")).isEqualTo(".");
         assertThat(xml.key("Value")).isEqualTo("Value");
@@ -43,11 +43,12 @@ class TestListItems {
     void aListsItemsAreWhereItsFieldIs() {
         assertThat(ListItems.of("json", List.of(), List.of(), "event.Parameters")).isNull();
         assertThat(ListItems.of("json", List.of("payload"), List.of(), "payload").items())
-                .isEqualTo("json-to-xml((*[@key='payload'])[1])/*/*");
+                .isEqualTo("json-to-xml((*[normalize-space(@key)='payload'])[1])/*/*");
         assertThat(ListItems.of("json", List.of("payload"), List.of(), "payload.Parameters").items())
-                .isEqualTo("json-to-xml((*[@key='payload'])[1])/*/*[@key='Parameters']/*");
+                .isEqualTo("json-to-xml((*[normalize-space(@key)='payload'])[1])/*/*[normalize-space(@key)='Parame"
+                        + "ters']/*");
         assertThat(ListItems.of("json", List.of(), List.of("payload"), "payload/Items/Item").items())
-                .isEqualTo("mcp:parse-xml((*[@key='payload'])[1])/*:Items/*:Item");
+                .isEqualTo("mcp:parse-xml((*[normalize-space(@key)='payload'])[1])/*:Items/*:Item");
         assertThat(ListItems.of("xml", List.of(), List.of(), "EventData/Data").items()).isEqualTo("EventData/Data");
         assertThat(ListItems.of("data_splitter", List.of(), List.of(), "a")).isNull();
         assertThat(ListItems.readable("data_splitter", null)).isFalse();

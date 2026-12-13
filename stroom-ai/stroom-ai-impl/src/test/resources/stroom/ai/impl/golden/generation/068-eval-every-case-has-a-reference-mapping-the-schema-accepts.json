@@ -128,7 +128,7 @@
    {
     "event": "create",
     "when": [
-     "data[@name='action']/@value = 'create'"
+     "data[normalize-space(@name)='action']/@value = 'create'"
     ],
     "fields": [
      "EventDetail/Create/Data[action]",
@@ -148,7 +148,7 @@
    {
     "event": "change",
     "when": [
-     "data[@name='action']/@value = ('update', 'close', 'reopen')"
+     "data[normalize-space(@name)='action']/@value = ('update', 'close', 'reopen')"
     ],
     "fields": [
      "EventDetail/Description",

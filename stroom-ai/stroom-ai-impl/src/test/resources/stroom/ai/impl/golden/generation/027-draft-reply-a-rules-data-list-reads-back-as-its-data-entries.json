@@ -342,8 +342,8 @@
    {
     "event": "traffic_permitted",
     "when": [
-     "data[@name='event_type']/@value = 'TRAFFIC'",
-     "data[@name='action']/@value = 'ALLOW'"
+     "data[normalize-space(@name)='event_type']/@value = 'TRAFFIC'",
+     "data[normalize-space(@name)='action']/@value = 'ALLOW'"
     ],
     "fields": [
      "EventDetail/Description",
@@ -373,8 +373,8 @@
    {
     "event": "traffic_denied",
     "when": [
-     "data[@name='event_type']/@value = 'TRAFFIC'",
-     "data[@name='action']/@value = 'DENY'"
+     "data[normalize-space(@name)='event_type']/@value = 'TRAFFIC'",
+     "data[normalize-space(@name)='action']/@value = 'DENY'"
     ],
     "fields": [
      "EventDetail/Description",
@@ -404,8 +404,8 @@
    {
     "event": "admin_logon",
     "when": [
-     "data[@name='event_type']/@value = 'ADMIN'",
-     "data[@name='action']/@value = 'LOGIN_SUCCESS'"
+     "data[normalize-space(@name)='event_type']/@value = 'ADMIN'",
+     "data[normalize-space(@name)='action']/@value = 'LOGIN_SUCCESS'"
     ],
     "fields": [
      "EventDetail/Authenticate/Action",
@@ -433,8 +433,8 @@
    {
     "event": "system_alert",
     "when": [
-     "data[@name='event_type']/@value = 'SYSTEM'",
-     "data[@name='action']/@value = 'HIGH_CPU'"
+     "data[normalize-space(@name)='event_type']/@value = 'SYSTEM'",
+     "data[normalize-space(@name)='action']/@value = 'HIGH_CPU'"
     ],
     "fields": [
      "EventDetail/Alert/Data[bytes_received]",

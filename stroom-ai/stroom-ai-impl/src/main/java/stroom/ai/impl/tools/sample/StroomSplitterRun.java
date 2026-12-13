@@ -285,7 +285,9 @@ public final class StroomSplitterRun {
                 }
             }
             if ("record".equals(name) && current != null) {
-                records.add(current);
+                // Named as the tools read a record's fields: white space normalised, a name clashing with another
+                // once normalised kept as written (FieldNames).
+                records.add(FieldNames.normalised(current));
                 current = null;
             }
         }

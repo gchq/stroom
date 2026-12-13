@@ -177,7 +177,8 @@ class TestXsltGenerator extends XsltRuns {
         // A field read only by its own element stays where it is used, with a short guard, its value
         // interpolated. One line a Data entry: the function writes it only when the value is present (the guard,
         // once).
-        assertThat(xslt).contains("<xsl:sequence select=\"mcp:data('session', data[@name='sid']/@value)\"/>");
+        assertThat(xslt).contains("<xsl:sequence select=\"mcp:data('session', data[normalize-space(@name)='sid']/@"
+                + "value)\"/>");
         // Declared at the start of the rule instead, for a style guide that says so.
         final String top = generate(mapping(with("events", rules, "style", Map.of("layout", "inline", "variables",
                 "top")))).xslt();
@@ -202,7 +203,7 @@ class TestXsltGenerator extends XsltRuns {
                 .containsExactly("resultToSuccess", XsltGenerator.LOG_UNMAPPED);
         final String body = XmlSerialiser.toXml(having(sheet, XSL, "template", "mode", "event").getFirst());
         // one read is enough
-        assertThat(body).contains("$sid").contains("data[@name='sid']/@value[normalize-space(.)]");
+        assertThat(body).contains("$sid").contains("data[normalize-space(@name)='sid']/@value[normalize-space(.)]");
         assertThat(invalid(transform(xslt, RECORDS), XSD)).isEmpty();
         assertThatThrownBy(() -> mapping(with("style", Map.of("naming", "SCREAMING"))))
                 .isInstanceOf(MappingValidationException.class);
@@ -252,7 +253,7 @@ class TestXsltGenerator extends XsltRuns {
                 {"path": "EventSource/User/Id", "field": "user.name"}"""), json("""
                 {"path": "EventSource/Device/HostName", "field": "host"}"""));
         final XsltGenerator.Generated result = generate(mapping(with("input", "json", "common", common)));
-        assertThat(result.xslt()).contains("*[@key='user']/*[@key='name']")
+        assertThat(result.xslt()).contains("*[normalize-space(@key)='user']/*[normalize-space(@key)='name']")
                 .contains("xpath-default-namespace=\"http://www.w3.org/2013/XSL/json\"");
         final XmlElement events = transform(result.xslt(), """
                 <array xmlns="http://www.w3.org/2013/XSL/json"><map>
@@ -275,7 +276,8 @@ class TestXsltGenerator extends XsltRuns {
                  "timezone": "UTC"}"""));
         common.addAll(BASE.subList(1, BASE.size()));
         assertThat(generate(mapping(with("common", common))).xslt())
-                .contains("stroom:format-date(" + XPathText.trimmedText("(data[@name='time']/@value)[1]") + ", "
+                .contains("stroom:format-date(" + XPathText.trimmedText("(data[normalize-space(@name)='time']/@val"
+                        + "ue)[1]") + ", "
                           + "'yyyy-MM-dd''T''HH:mm:ss', 'UTC')");
         final List<Map<String, Object>> epoch = new ArrayList<>();
         epoch.add(json("{\"path\": \"EventTime/TimeCreated\", \"field\": \"time\", \"time_format\": \"epoch_s\"}"));
@@ -301,7 +303,8 @@ class TestXsltGenerator extends XsltRuns {
                  "timezone": "UTC"}"""));
         common.addAll(BASE.subList(1, BASE.size()));
         final String xslt = generate(mapping(with("common", common))).xslt();
-        assertThat(xslt).contains("stroom:format-date(" + XPathText.trimmedText("(data[@name='time']/@value)[1]")
+        assertThat(xslt).contains("stroom:format-date(" + XPathText.trimmedText("(data[normalize-space(@name)='tim"
+                + "e']/@value)[1]")
                                   + ", "
                                   + "'yyyy-MM-dd HH:mm:ss.SSSSSS', 'UTC')")
                 .doesNotContain("mcp:time-ms");
@@ -504,7 +507,8 @@ class TestXsltGenerator extends XsltRuns {
         final String xslt = generate(TranslationMapping.fromJson(json)).xslt();
 
         // Every field a rule reads (the condition's action too) is known; any other, not blank, is logged.
-        assertThat(xslt).contains("<xsl:for-each select=\"data[@name][not(@name = (", "'action'", "'user'",
+        assertThat(xslt).contains("<xsl:for-each select=\"data[@name][not(normalize-space(@name) = (", "'action'",
+                "'user'",
                 "stroom:put($mcp_unread, 'y')", XsltGenerator.UNREAD_FIELD);
         assertThat(xslt).doesNotContain("'tls_version'");
         // Nothing written by the check: the events are as before.
@@ -526,7 +530,7 @@ class TestXsltGenerator extends XsltRuns {
         // JSON's fields are named by their keys.
         json.put("input", "json");
         assertThat(generate(TranslationMapping.fromJson(json)).xslt())
-                .contains("<xsl:for-each select=\"*[@key][not(@key = (", "'tls_version'");
+                .contains("<xsl:for-each select=\"*[@key][not(normalize-space(@key) = (", "'tls_version'");
     }
 
     @Test
@@ -687,7 +691,8 @@ class TestXsltGenerator extends XsltRuns {
         final XsltGenerator.Generated result = generate(mapping(with("events", rules)));
         assertThat(result.ok()).as(String.valueOf(result.problems())).isTrue();
         assertThat(result.events().getFirst()).isEqualTo(json("""
-                {"event": "keepalive", "when": ["data[@name='action']/@value = 'keepalive'"], "dropped": true}"""));
+                {"event": "keepalive", "when": ["data[normalize-space(@name)='action']/@value = 'keepalive'"],
+                 "dropped": true}"""));
         final XmlElement events = transform(result.xslt(), RECORDS);
         assertThat(invalid(events, XSD)).isEmpty();
         // the keepalive record wrote nothing
@@ -1146,7 +1151,8 @@ class TestXsltGenerator extends XsltRuns {
         final XsltGenerator.Generated result = XsltGenerator.generate(m, SCHEMA_352, "3.5.2");
         assertThat(result.ok()).as(String.valueOf(result.problems())).isTrue();
         // The rule for the rest falls back to its name; the logon rule, whose condition says kind is there, doesn't.
-        assertThat(result.xslt()).contains("then (*[@key='kind'])[1] else 'other'").doesNotContain("else 'logon'");
+        assertThat(result.xslt()).contains("then (*[normalize-space(@key)='kind'])[1] else 'other'")
+                .doesNotContain("else 'logon'");
         assertThat(result.warnings()).anySatisfy(w -> assertThat(w).startsWith("[other] TypeId is read from kind"));
         assertThat(result.warnings()).noneSatisfy(w -> assertThat(w).startsWith("[logon] TypeId"));
     }
@@ -1226,9 +1232,9 @@ class TestXsltGenerator extends XsltRuns {
         assertThat(xslt.split(Pattern.quote("<xsl:function name=\"mcp:values\""), -1)).hasSize(2);
         assertThat(xslt).contains("<xsl:sequence select=\"$field/(if (self::*:array) then * else .)"
                                   + "[normalize-space(.)]\"/>",
-                        "exists(mcp:values(*[@key='src'])[matches(., '^qa-')])")
+                        "exists(mcp:values(*[normalize-space(@key)='src'])[matches(., '^qa-')])")
                 .doesNotContain("[normalize-space(.)]/(if (self::*:array)", ")[normalize-space(.)] =",
-                        "mcp:values(*[@key='src'][normalize-space(.)])");
+                        "mcp:values(*[normalize-space(@key)='src'][normalize-space(.)])");
         assertThat(xslt.replace("<xsl:sequence select=\"$field/(if (self::*:array) then * else .)", ""))
                 .doesNotContain("self::*:array");
 
@@ -1258,7 +1264,7 @@ class TestXsltGenerator extends XsltRuns {
     // As the generator wrote it before mcp:values: a variable's values as $name/..., a field read inline with its own
     // has-a-value predicate first; no function.
     private static String asWrittenBefore(final String xslt) {
-        final String inline = Pattern.compile("mcp:values\\(([^()]+)\\)").matcher(xslt)
+        final String inline = Pattern.compile("mcp:values\\(((?:[^()]|\\([^()]*\\))+)\\)").matcher(xslt)
                 .replaceAll(match -> Matcher.quoteReplacement(match.group(1) + (match.group(1).startsWith("$")
                         ? ""
                         : "[normalize-space(.)]") + "/(if (self::*:array) then * else .)[normalize-space(.)]"))

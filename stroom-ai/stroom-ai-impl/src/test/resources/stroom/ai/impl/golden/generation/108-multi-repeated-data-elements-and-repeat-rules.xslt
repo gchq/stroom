@@ -9,7 +9,7 @@
     </Events>
   </xsl:template>
   <xsl:template match="*" mode="event">
-    <xsl:apply-templates select="*[@key='events']/*" mode="item">
+    <xsl:apply-templates select="*[normalize-space(@key)='events']/*" mode="item">
       <xsl:with-param name="record" select="." tunnel="yes"/>
     </xsl:apply-templates>
     <xsl:call-template name="mcp_unread_fields"/>
@@ -17,10 +17,10 @@
   <xsl:template match="*" mode="item">
     <xsl:param name="record" tunnel="yes"/>
     <xsl:choose>
-      <xsl:when test="exists(mcp:values($record/*[@key='host'])[matches(., '^qa-')])">
+      <xsl:when test="exists(mcp:values($record/*[normalize-space(@key)='host'])[matches(., '^qa-')])">
         <!-- drop: QA traffic: left untranslated on purpose -->
       </xsl:when>
-      <xsl:when test="mcp:values(*[@key='action']) = 'HEARTBEAT'">
+      <xsl:when test="mcp:values(*[normalize-space(@key)='action']) = 'HEARTBEAT'">
         <!-- drop: heartbeats are not events: left untranslated on purpose -->
       </xsl:when>
       <xsl:otherwise>
@@ -32,7 +32,7 @@
        purpose); called by the rules that translate their records -->
   <xsl:template name="mcp_unread_fields">
     <xsl:if test="$log_unmapped_fields">
-      <xsl:for-each select="*[@key][not(@key = ('action', 'events', 'host', 'roles', 'ts', 'user'))][normalize-space(string(.))]">
+      <xsl:for-each select="*[@key][not(normalize-space(@key) = ('action', 'events', 'host', 'roles', 'ts', 'user'))][normalize-space(string(.))]">
         <xsl:variable name="mcp_unread" select="concat('mcp-unread:', @key)"/>
         <xsl:if test="not(string(stroom:get($mcp_unread)))">
           <xsl:value-of select="stroom:put($mcp_unread, 'y')"/>
@@ -45,10 +45,10 @@
   <xsl:template match="node()" mode="event_type_any">
     <xsl:param name="record" tunnel="yes"/>
     <Event>
-      <xsl:if test="*[@key='ts'][normalize-space(.)]">
+      <xsl:if test="*[normalize-space(@key)='ts'][normalize-space(.)]">
         <EventTime>
           <TimeCreated>
-            <xsl:value-of select="(*[@key='ts'])[1]"/>
+            <xsl:value-of select="(*[normalize-space(@key)='ts'])[1]"/>
           </TimeCreated>
         </EventTime>
       </xsl:if>
@@ -58,24 +58,24 @@
           <Environment>Eval</Environment>
         </System>
         <Generator>audit</Generator>
-        <xsl:if test="$record/*[@key='host'][normalize-space(.)]">
+        <xsl:if test="$record/*[normalize-space(@key)='host'][normalize-space(.)]">
           <Device>
             <HostName>
-              <xsl:value-of select="($record/*[@key='host'])[1]"/>
+              <xsl:value-of select="($record/*[normalize-space(@key)='host'])[1]"/>
             </HostName>
           </Device>
         </xsl:if>
-        <xsl:variable name="user" select="*[@key='user'][normalize-space(.)]"/>
-        <xsl:if test="$user or exists((*[@key='roles'])[normalize-space(.)])">
+        <xsl:variable name="user" select="*[normalize-space(@key)='user'][normalize-space(.)]"/>
+        <xsl:if test="$user or exists((*[normalize-space(@key)='roles'])[normalize-space(.)])">
           <User>
             <xsl:if test="$user">
               <Id>
                 <xsl:value-of select="$user[1]"/>
               </Id>
             </xsl:if>
-            <xsl:if test="exists((*[@key='roles'])[normalize-space(.)])">
+            <xsl:if test="exists((*[normalize-space(@key)='roles'])[normalize-space(.)])">
               <Groups>
-                <xsl:for-each select="*[@key='roles']/*">
+                <xsl:for-each select="*[normalize-space(@key)='roles']/*">
                   <Group>
                     <Name>
                       <xsl:value-of select="."/>
@@ -90,7 +90,7 @@
       <EventDetail>
         <TypeId>x</TypeId>
         <Unknown>
-          <xsl:for-each select="*[@key='roles']/*">
+          <xsl:for-each select="*[normalize-space(@key)='roles']/*">
             <Data Name="role" Value="{upper-case(.[1])}"/>
           </xsl:for-each>
         </Unknown>

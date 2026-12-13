@@ -94,21 +94,21 @@
    {
     "event": "drop: QA traffic",
     "when": [
-     "exists($record/*[@key='host'][matches(., '^qa-')])"
+     "exists($record/*[normalize-space(@key)='host'][matches(., '^qa-')])"
     ],
     "dropped": true
    },
    {
     "event": "drop: heartbeats are not events",
     "when": [
-     "*[@key='action'] = 'HEARTBEAT'"
+     "*[normalize-space(@key)='action'] = 'HEARTBEAT'"
     ],
     "dropped": true
    },
    {
     "event": "logon",
     "when": [
-     "*[@key='action'] = 'LOGIN'"
+     "*[normalize-space(@key)='action'] = 'LOGIN'"
     ],
     "fields": [
      "EventDetail/Authenticate/Action",
@@ -118,7 +118,7 @@
    {
     "event": "logoff",
     "when": [
-     "*[@key='action'] = 'LOGOUT'"
+     "*[normalize-space(@key)='action'] = 'LOGOUT'"
     ],
     "fields": [
      "EventDetail/Authenticate/Action",

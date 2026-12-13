@@ -175,7 +175,7 @@
    {
     "event": "login",
     "when": [
-     "*[@key='operation'] = 'Login'"
+     "*[normalize-space(@key)='operation'] = 'Login'"
     ],
     "fields": [
      "EventDetail/Authenticate/Action",
@@ -196,7 +196,7 @@
    {
     "event": "read",
     "when": [
-     "*[@key='operation'] = 'GetAccount'"
+     "*[normalize-space(@key)='operation'] = 'GetAccount'"
     ],
     "fields": [
      "EventDetail/Description",
@@ -217,7 +217,7 @@
    {
     "event": "update",
     "when": [
-     "*[@key='operation'] = 'UpdateAccount'"
+     "*[normalize-space(@key)='operation'] = 'UpdateAccount'"
     ],
     "fields": [
      "EventDetail/Description",

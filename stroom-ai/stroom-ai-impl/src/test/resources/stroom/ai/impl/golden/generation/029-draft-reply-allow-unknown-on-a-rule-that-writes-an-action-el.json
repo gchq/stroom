@@ -77,7 +77,7 @@
    {
     "event": "system_alert",
     "when": [
-     "data[@name='event_type']/@value = 'SYSTEM'"
+     "data[normalize-space(@name)='event_type']/@value = 'SYSTEM'"
     ],
     "fields": [
      "EventDetail/Alert/Type",

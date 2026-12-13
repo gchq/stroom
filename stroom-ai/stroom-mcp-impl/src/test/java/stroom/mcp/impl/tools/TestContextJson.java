@@ -215,7 +215,8 @@ class TestContextJson {
         final ReferenceGenerator.Generated loader = ReferenceGenerator.generate(ReferenceMapping.fromJson(reference));
         assertThat(loader.ok()).as(String.valueOf(loader.problems())).isTrue();
         assertThat(loader.xslt()).contains("xpath-default-namespace=\"http://www.w3.org/2013/XSL/json\"",
-                "*[@key='Info']/*[@key='Step']", "*[@key='Source']", "mode=\"plain-copy\"");
+                "*[normalize-space(@key)='Info']/*[normalize-space(@key)='Step']", "*[normalize-space(@key)='Source']",
+                "mode=\"plain-copy\"");
 
         final List<Map<String, Object>> entries = ContextProposal.mappingEntries("M", context, key, outputs);
         assertThat(entries.get(1)).containsEntry("lookup", Map.of("map", "M", "key_fields", key.eventFields(),

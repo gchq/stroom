@@ -13,7 +13,7 @@
     <xsl:sequence select="$record-no[string(.) = '#']"/>
     <!-- Fields of the record no rule reads are logged (mcp_unread_fields) -->
     <xsl:call-template name="mcp_unread_fields"/>
-    <xsl:variable name="action" select="data[@name='action']/@value[normalize-space(.)]"/>
+    <xsl:variable name="action" select="data[normalize-space(@name)='action']/@value[normalize-space(.)]"/>
     <xsl:choose>
       <xsl:when test="$action = 'login'">
         <xsl:apply-templates select="." mode="event_type_logon"/>
@@ -30,7 +30,7 @@
        purpose); called by the rules that translate their records -->
   <xsl:template name="mcp_unread_fields">
     <xsl:if test="$log_unmapped_fields">
-      <xsl:for-each select="data[@name][not(@name = ('action', 'msg', 'name', 'result', 'time', 'user'))][normalize-space(string(@value))]">
+      <xsl:for-each select="data[@name][not(normalize-space(@name) = ('action', 'msg', 'name', 'result', 'time', 'user'))][normalize-space(string(@value))]">
         <xsl:variable name="mcp_unread" select="concat('mcp-unread:', @name)"/>
         <xsl:if test="not(string(stroom:get($mcp_unread)))">
           <xsl:value-of select="stroom:put($mcp_unread, 'y')"/>
@@ -51,14 +51,14 @@
         <Authenticate>
           <Action>Logon</Action>
           <xsl:apply-templates select="." mode="user"/>
-          <xsl:if test="(data[@name='result']/@value)[1] = ('success', 'failure')">
+          <xsl:if test="(data[normalize-space(@name)='result']/@value)[1] = ('success', 'failure')">
             <Outcome>
               <Success>
-                <xsl:value-of select="if ((data[@name='result']/@value)[1] = 'success') then 'true' else 'false'"/>
+                <xsl:value-of select="if ((data[normalize-space(@name)='result']/@value)[1] = 'success') then 'true' else 'false'"/>
               </Success>
             </Outcome>
           </xsl:if>
-          <xsl:sequence select="mcp:data('action', data[@name='action']/@value)"/>
+          <xsl:sequence select="mcp:data('action', data[normalize-space(@name)='action']/@value)"/>
         </Authenticate>
       </EventDetail>
     </Event>
@@ -75,17 +75,17 @@
         <Authenticate>
           <Action>Logoff</Action>
           <xsl:apply-templates select="." mode="user"/>
-          <xsl:sequence select="mcp:data('action', data[@name='action']/@value)"/>
+          <xsl:sequence select="mcp:data('action', data[normalize-space(@name)='action']/@value)"/>
         </Authenticate>
       </EventDetail>
     </Event>
   </xsl:template>
   <!-- event_time: shared by the rules 'logon', 'logoff' -->
   <xsl:template match="node()" mode="event_time">
-    <xsl:if test="data[@name='time']/@value[normalize-space(.)]">
+    <xsl:if test="data[normalize-space(@name)='time']/@value[normalize-space(.)]">
       <EventTime>
         <TimeCreated>
-          <xsl:value-of select="stroom:format-date((let $v := (data[@name='time']/@value)[1] return if (normalize-space($v) = '') then '' else replace($v, '^\s*(\S(.*\S)?)\s*$', '$1', 's')), 'yyyy-MM-dd''T''HH:mm:ssX')"/>
+          <xsl:value-of select="stroom:format-date((let $v := (data[normalize-space(@name)='time']/@value)[1] return if (normalize-space($v) = '') then '' else replace($v, '^\s*(\S(.*\S)?)\s*$', '$1', 's')), 'yyyy-MM-dd''T''HH:mm:ssX')"/>
         </TimeCreated>
       </EventTime>
     </xsl:if>
@@ -101,8 +101,8 @@
       <Device>
         <HostName>app01</HostName>
       </Device>
-      <xsl:variable name="name" select="data[@name='name']/@value[normalize-space(.)]"/>
-      <xsl:variable name="user" select="data[@name='user']/@value[normalize-space(.)]"/>
+      <xsl:variable name="name" select="data[normalize-space(@name)='name']/@value[normalize-space(.)]"/>
+      <xsl:variable name="user" select="data[normalize-space(@name)='user']/@value[normalize-space(.)]"/>
       <xsl:if test="$user or $name">
         <User>
           <xsl:if test="$user">
@@ -121,18 +121,18 @@
   </xsl:template>
   <!-- description: shared by the rules 'logon', 'logoff' -->
   <xsl:template match="node()" mode="description">
-    <xsl:if test="data[@name='msg']/@value[normalize-space(.)]">
+    <xsl:if test="data[normalize-space(@name)='msg']/@value[normalize-space(.)]">
       <Description>
-        <xsl:value-of select="replace((data[@name='msg']/@value)[1], '\p{Cc}\[[0-9;]*[A-Za-z]|[\p{Cc}-[\t\n\r]]', '')"/>
+        <xsl:value-of select="replace((data[normalize-space(@name)='msg']/@value)[1], '\p{Cc}\[[0-9;]*[A-Za-z]|[\p{Cc}-[\t\n\r]]', '')"/>
       </Description>
     </xsl:if>
   </xsl:template>
   <!-- user: shared by the rules 'logon', 'logoff' -->
   <xsl:template match="node()" mode="user">
-    <xsl:if test="data[@name='user']/@value[normalize-space(.)]">
+    <xsl:if test="data[normalize-space(@name)='user']/@value[normalize-space(.)]">
       <User>
         <Id>
-          <xsl:value-of select="(data[@name='user']/@value)[1]"/>
+          <xsl:value-of select="(data[normalize-space(@name)='user']/@value)[1]"/>
         </Id>
       </User>
     </xsl:if>

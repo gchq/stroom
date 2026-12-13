@@ -167,7 +167,7 @@
    {
     "event": "signed in",
     "when": [
-     "data[@name='action']/@value = 'tunnel-up'"
+     "data[normalize-space(@name)='action']/@value = 'tunnel-up'"
     ],
     "fields": [
      "EventDetail/Authenticate/Action",
@@ -188,7 +188,7 @@
    {
     "event": "failed sign in",
     "when": [
-     "data[@name='action']/@value = 'ssl-login-fail'"
+     "data[normalize-space(@name)='action']/@value = 'ssl-login-fail'"
     ],
     "fields": [
      "EventDetail/Authenticate/Action",
@@ -210,7 +210,7 @@
    {
     "event": "signed out",
     "when": [
-     "data[@name='action']/@value = 'tunnel-down'"
+     "data[normalize-space(@name)='action']/@value = 'tunnel-down'"
     ],
     "fields": [
      "EventDetail/Authenticate/Action",

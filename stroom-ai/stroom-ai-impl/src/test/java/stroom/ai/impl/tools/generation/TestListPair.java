@@ -216,7 +216,8 @@ class TestListPair extends XsltRuns {
                  "name": "Name", "name_key": "Name", "value_key": "Value"}}"""));
 
         assertThat(read.xpath()).isEqualTo(
-                "*[@key='event']/*[@key='Parameters']/*[*[@key='Name'] = 'Name']/*[@key='Value']");
+                "*[normalize-space(@key)='event']/*[normalize-space(@key)='Parameters']/*[*[normalize-space(@key)="
+                        + "'Name'] = 'Name']/*[normalize-space(@key)='Value']");
         assertThat(read.toJson(DumpMode.WITHOUT_NONE)).doesNotContainKey("xpath").containsKey("pair");
         assertThat(FieldMapping.fromJson(read.toJson(DumpMode.WITHOUT_NONE))).isEqualTo(read);
     }

@@ -147,7 +147,8 @@ class TestReferenceGenerator extends XsltRuns {
                  "drop_when": [{"when": [{"field": "status", "equals": "disabled"}],
                                 "reason": "disabled accounts"}]}""")));
         assertThat(ref.ok()).as("%s", ref.problems()).isTrue();
-        assertThat(ref.xslt()).contains("<xsl:if test=\"not((data[@name='status']/@value = 'disabled'))\">");
+        assertThat(ref.xslt()).contains("<xsl:if test=\"not((data[normalize-space(@name)='status']/@value = 'disab"
+                + "led'))\">");
         final XmlElement out = transform(ref.xslt(), "<records xmlns=\"records:2\"><record><data name=\"user\" "
                                                      + "value=\"a\"/><data name=\"name\" value=\"A\"/><data "
                                                      + "name=\"status\" value=\"disabled\"/></record><record><data "

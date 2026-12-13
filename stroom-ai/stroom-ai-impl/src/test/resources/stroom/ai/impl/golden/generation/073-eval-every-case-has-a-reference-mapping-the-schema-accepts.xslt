@@ -13,19 +13,19 @@
     <xsl:sequence select="$record-no[string(.) = '#']"/>
     <!-- Fields of the record no rule reads are logged (mcp_unread_fields) -->
     <xsl:call-template name="mcp_unread_fields"/>
-    <xsl:variable name="type" select="data[@name='type']/@value[normalize-space(.)]"/>
+    <xsl:variable name="type" select="data[normalize-space(@name)='type']/@value[normalize-space(.)]"/>
     <xsl:choose>
       <xsl:when test="$type = 'traffic'">
         <xsl:apply-templates select="." mode="event_type_traffic"/>
       </xsl:when>
-      <xsl:when test="$type = 'event' and data[@name='subtype']/@value = 'system'">
+      <xsl:when test="$type = 'event' and data[normalize-space(@name)='subtype']/@value = 'system'">
         <xsl:apply-templates select="." mode="event_type_admin_login"/>
       </xsl:when>
       <xsl:when test="$type = 'utm'">
         <xsl:apply-templates select="." mode="event_type_ips"/>
       </xsl:when>
       <xsl:otherwise>
-        <xsl:sequence select="stroom:log('WARN', concat('No event mapping matched record ', $record-no, ' (', string-join((concat('type=', string(($type)[1])), concat('subtype=', string((data[@name='subtype']/@value[normalize-space(.)])[1]))), ' | '), ')'))"/>
+        <xsl:sequence select="stroom:log('WARN', concat('No event mapping matched record ', $record-no, ' (', string-join((concat('type=', string(($type)[1])), concat('subtype=', string((data[normalize-space(@name)='subtype']/@value[normalize-space(.)])[1]))), ' | '), ')'))"/>
       </xsl:otherwise>
     </xsl:choose>
   </xsl:template>
@@ -33,7 +33,7 @@
        purpose); called by the rules that translate their records -->
   <xsl:template name="mcp_unread_fields">
     <xsl:if test="$log_unmapped_fields">
-      <xsl:for-each select="data[@name][not(@name = ('action', 'attack', 'date', 'devname', 'dstip', 'dstport', 'logid', 'msg', 'service', 'severity', 'srcip', 'srcport', 'status', 'subtype', 'time', 'type', 'tz', 'user'))][normalize-space(string(@value))]">
+      <xsl:for-each select="data[@name][not(normalize-space(@name) = ('action', 'attack', 'date', 'devname', 'dstip', 'dstport', 'logid', 'msg', 'service', 'severity', 'srcip', 'srcport', 'status', 'subtype', 'time', 'type', 'tz', 'user'))][normalize-space(string(@value))]">
         <xsl:variable name="mcp_unread" select="concat('mcp-unread:', @name)"/>
         <xsl:if test="not(string(stroom:get($mcp_unread)))">
           <xsl:value-of select="stroom:put($mcp_unread, 'y')"/>
@@ -51,12 +51,12 @@
       <EventDetail>
         <TypeId>Network-Traffic</TypeId>
         <Description>The firewall logged a session</Description>
-        <xsl:variable name="action" select="data[@name='action']/@value[normalize-space(.)]"/>
-        <xsl:variable name="dstport" select="data[@name='dstport']/@value[normalize-space(.)]"/>
-        <xsl:variable name="dstip" select="data[@name='dstip']/@value[normalize-space(.)]"/>
-        <xsl:variable name="srcport" select="data[@name='srcport']/@value[normalize-space(.)]"/>
-        <xsl:variable name="srcip" select="data[@name='srcip']/@value[normalize-space(.)]"/>
-        <xsl:if test="$srcip or $srcport or $dstip or $dstport or $action[1] = ('accept', 'deny') or data[@name='type']/@value[normalize-space(.)] or data[@name='logid']/@value[normalize-space(.)] or data[@name='service']/@value[normalize-space(.)]">
+        <xsl:variable name="action" select="data[normalize-space(@name)='action']/@value[normalize-space(.)]"/>
+        <xsl:variable name="dstport" select="data[normalize-space(@name)='dstport']/@value[normalize-space(.)]"/>
+        <xsl:variable name="dstip" select="data[normalize-space(@name)='dstip']/@value[normalize-space(.)]"/>
+        <xsl:variable name="srcport" select="data[normalize-space(@name)='srcport']/@value[normalize-space(.)]"/>
+        <xsl:variable name="srcip" select="data[normalize-space(@name)='srcip']/@value[normalize-space(.)]"/>
+        <xsl:if test="$srcip or $srcport or $dstip or $dstport or $action[1] = ('accept', 'deny') or data[normalize-space(@name)='type']/@value[normalize-space(.)] or data[normalize-space(@name)='logid']/@value[normalize-space(.)] or data[normalize-space(@name)='service']/@value[normalize-space(.)]">
           <Network>
             <Open>
               <xsl:if test="$srcip or $srcport">
@@ -98,9 +98,9 @@
                   </Permitted>
                 </Outcome>
               </xsl:if>
-              <xsl:sequence select="mcp:data('type', data[@name='type']/@value)"/>
-              <xsl:sequence select="mcp:data('logid', data[@name='logid']/@value)"/>
-              <xsl:sequence select="mcp:data('service', data[@name='service']/@value)"/>
+              <xsl:sequence select="mcp:data('type', data[normalize-space(@name)='type']/@value)"/>
+              <xsl:sequence select="mcp:data('logid', data[normalize-space(@name)='logid']/@value)"/>
+              <xsl:sequence select="mcp:data('service', data[normalize-space(@name)='service']/@value)"/>
             </Open>
           </Network>
         </xsl:if>
@@ -115,30 +115,30 @@
       <xsl:apply-templates select="." mode="event_source"/>
       <EventDetail>
         <TypeId>Authenticate-AdminLogon</TypeId>
-        <xsl:if test="data[@name='msg']/@value[normalize-space(.)]">
+        <xsl:if test="data[normalize-space(@name)='msg']/@value[normalize-space(.)]">
           <Description>
-            <xsl:value-of select="(data[@name='msg']/@value)[1]"/>
+            <xsl:value-of select="(data[normalize-space(@name)='msg']/@value)[1]"/>
           </Description>
         </xsl:if>
         <Authenticate>
           <Action>Logon</Action>
-          <xsl:if test="data[@name='user']/@value[normalize-space(.)]">
+          <xsl:if test="data[normalize-space(@name)='user']/@value[normalize-space(.)]">
             <User>
               <Id>
-                <xsl:value-of select="(data[@name='user']/@value)[1]"/>
+                <xsl:value-of select="(data[normalize-space(@name)='user']/@value)[1]"/>
               </Id>
             </User>
           </xsl:if>
-          <xsl:if test="(data[@name='status']/@value)[1] = ('success', 'failed')">
+          <xsl:if test="(data[normalize-space(@name)='status']/@value)[1] = ('success', 'failed')">
             <Outcome>
               <Success>
-                <xsl:value-of select="if ((data[@name='status']/@value)[1] = 'success') then 'true' else 'false'"/>
+                <xsl:value-of select="if ((data[normalize-space(@name)='status']/@value)[1] = 'success') then 'true' else 'false'"/>
               </Success>
             </Outcome>
           </xsl:if>
-          <xsl:sequence select="mcp:data('type', data[@name='type']/@value)"/>
-          <xsl:sequence select="mcp:data('subtype', data[@name='subtype']/@value)"/>
-          <xsl:sequence select="mcp:data('logid', data[@name='logid']/@value)"/>
+          <xsl:sequence select="mcp:data('type', data[normalize-space(@name)='type']/@value)"/>
+          <xsl:sequence select="mcp:data('subtype', data[normalize-space(@name)='subtype']/@value)"/>
+          <xsl:sequence select="mcp:data('logid', data[normalize-space(@name)='logid']/@value)"/>
         </Authenticate>
       </EventDetail>
     </Event>
@@ -154,18 +154,18 @@
         <Description>The firewall detected an intrusion attempt</Description>
         <Alert>
           <Type>Other</Type>
-          <xsl:variable name="severity" select="data[@name='severity']/@value[normalize-space(.)]"/>
+          <xsl:variable name="severity" select="data[normalize-space(@name)='severity']/@value[normalize-space(.)]"/>
           <Severity>
             <xsl:value-of select="if ($severity[1] = 'critical') then 'Critical' else if ($severity[1] = 'high') then 'Major' else if ($severity[1] = 'medium') then 'Minor' else 'Info'"/>
           </Severity>
-          <xsl:if test="data[@name='attack']/@value[normalize-space(.)]">
+          <xsl:if test="data[normalize-space(@name)='attack']/@value[normalize-space(.)]">
             <Description>
-              <xsl:value-of select="(data[@name='attack']/@value)[1]"/>
+              <xsl:value-of select="(data[normalize-space(@name)='attack']/@value)[1]"/>
             </Description>
           </xsl:if>
-          <xsl:sequence select="mcp:data('type', data[@name='type']/@value)"/>
-          <xsl:sequence select="mcp:data('logid', data[@name='logid']/@value)"/>
-          <xsl:sequence select="mcp:data('action', data[@name='action']/@value)"/>
+          <xsl:sequence select="mcp:data('type', data[normalize-space(@name)='type']/@value)"/>
+          <xsl:sequence select="mcp:data('logid', data[normalize-space(@name)='logid']/@value)"/>
+          <xsl:sequence select="mcp:data('action', data[normalize-space(@name)='action']/@value)"/>
           <xsl:sequence select="mcp:data('severity', $severity)"/>
         </Alert>
       </EventDetail>
@@ -193,24 +193,24 @@
         <Environment>Eval</Environment>
       </System>
       <Generator>FortiOS</Generator>
-      <xsl:if test="data[@name='devname']/@value[normalize-space(.)]">
+      <xsl:if test="data[normalize-space(@name)='devname']/@value[normalize-space(.)]">
         <Device>
           <HostName>
-            <xsl:value-of select="(data[@name='devname']/@value)[1]"/>
+            <xsl:value-of select="(data[normalize-space(@name)='devname']/@value)[1]"/>
           </HostName>
         </Device>
       </xsl:if>
-      <xsl:if test="data[@name='srcip']/@value[normalize-space(.)]">
+      <xsl:if test="data[normalize-space(@name)='srcip']/@value[normalize-space(.)]">
         <Client>
           <IPAddress>
-            <xsl:value-of select="(data[@name='srcip']/@value)[1]"/>
+            <xsl:value-of select="(data[normalize-space(@name)='srcip']/@value)[1]"/>
           </IPAddress>
         </Client>
       </xsl:if>
-      <xsl:if test="data[@name='user']/@value[normalize-space(.)]">
+      <xsl:if test="data[normalize-space(@name)='user']/@value[normalize-space(.)]">
         <User>
           <Id>
-            <xsl:value-of select="(data[@name='user']/@value)[1]"/>
+            <xsl:value-of select="(data[normalize-space(@name)='user']/@value)[1]"/>
           </Id>
         </User>
       </xsl:if>

@@ -31,7 +31,7 @@
        purpose); called by the rules that translate their records -->
   <xsl:template name="mcp_unread_fields">
     <xsl:if test="$log_unmapped_fields">
-      <xsl:for-each select="*[@key][not(@key = ('payload', 'time'))][normalize-space(string(.))]">
+      <xsl:for-each select="*[@key][not(normalize-space(@key) = ('payload', 'time'))][normalize-space(string(.))]">
         <xsl:variable name="mcp_unread" select="concat('mcp-unread:', @key)"/>
         <xsl:if test="not(string(stroom:get($mcp_unread)))">
           <xsl:value-of select="stroom:put($mcp_unread, 'y')"/>
@@ -43,14 +43,14 @@
   <!-- Rule 'login': every record. Writes an Authenticate event (TypeId x) from payload//User. -->
   <xsl:template match="node()" mode="event_type_login">
     <Event>
-      <xsl:if test="*[@key='time'][normalize-space(.)]">
+      <xsl:if test="*[normalize-space(@key)='time'][normalize-space(.)]">
         <EventTime>
           <TimeCreated>
-            <xsl:value-of select="stroom:format-date((let $v := (*[@key='time'])[1] return if (normalize-space($v) = '') then '' else replace($v, '^\s*(\S(.*\S)?)\s*$', '$1', 's')), 'yyyy-MM-dd''T''HH:mm:ssX')"/>
+            <xsl:value-of select="stroom:format-date((let $v := (*[normalize-space(@key)='time'])[1] return if (normalize-space($v) = '') then '' else replace($v, '^\s*(\S(.*\S)?)\s*$', '$1', 's')), 'yyyy-MM-dd''T''HH:mm:ssX')"/>
           </TimeCreated>
         </EventTime>
       </xsl:if>
-      <xsl:variable name="payload_user" select="mcp:parse-xml((*[@key='payload'])[1])//*:User[normalize-space(.)]"/>
+      <xsl:variable name="payload_user" select="mcp:parse-xml((*[normalize-space(@key)='payload'])[1])//*:User[normalize-space(.)]"/>
       <EventSource>
         <System>
           <Name>GW</Name>

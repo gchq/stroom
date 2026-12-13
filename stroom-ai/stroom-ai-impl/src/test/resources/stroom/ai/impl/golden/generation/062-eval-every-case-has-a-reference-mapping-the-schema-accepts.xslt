@@ -13,7 +13,7 @@
     <xsl:sequence select="$record-no[string(.) = '#']"/>
     <!-- Fields of the record no rule reads are logged (mcp_unread_fields) -->
     <xsl:call-template name="mcp_unread_fields"/>
-    <xsl:variable name="change" select="data[@name='change']/@value[normalize-space(.)]"/>
+    <xsl:variable name="change" select="data[normalize-space(@name)='change']/@value[normalize-space(.)]"/>
     <xsl:choose>
       <xsl:when test="$change = 'joiner'">
         <xsl:apply-templates select="." mode="event_type_joiner"/>
@@ -33,7 +33,7 @@
        purpose); called by the rules that translate their records -->
   <xsl:template name="mcp_unread_fields">
     <xsl:if test="$log_unmapped_fields">
-      <xsl:for-each select="data[@name][not(@name = ('change', 'changed_by', 'department', 'employee_id', 'employee_name', 'time'))][normalize-space(string(@value))]">
+      <xsl:for-each select="data[@name][not(normalize-space(@name) = ('change', 'changed_by', 'department', 'employee_id', 'employee_name', 'time'))][normalize-space(string(@value))]">
         <xsl:variable name="mcp_unread" select="concat('mcp-unread:', @name)"/>
         <xsl:if test="not(string(stroom:get($mcp_unread)))">
           <xsl:value-of select="stroom:put($mcp_unread, 'y')"/>
@@ -51,10 +51,10 @@
       <EventDetail>
         <TypeId>Create-Employee</TypeId>
         <Description>An employee joined</Description>
-        <xsl:if test="data[@name='employee_id']/@value[normalize-space(.)] or data[@name='employee_name']/@value[normalize-space(.)] or data[@name='department']/@value[normalize-space(.)] or data[@name='change']/@value[normalize-space(.)]">
+        <xsl:if test="data[normalize-space(@name)='employee_id']/@value[normalize-space(.)] or data[normalize-space(@name)='employee_name']/@value[normalize-space(.)] or data[normalize-space(@name)='department']/@value[normalize-space(.)] or data[normalize-space(@name)='change']/@value[normalize-space(.)]">
           <Create>
             <xsl:apply-templates select="." mode="user"/>
-            <xsl:sequence select="mcp:data('change', data[@name='change']/@value)"/>
+            <xsl:sequence select="mcp:data('change', data[normalize-space(@name)='change']/@value)"/>
           </Create>
         </xsl:if>
       </EventDetail>
@@ -69,10 +69,10 @@
       <EventDetail>
         <TypeId>Update-Employee</TypeId>
         <Description>An employee moved</Description>
-        <xsl:variable name="department" select="data[@name='department']/@value[normalize-space(.)]"/>
-        <xsl:variable name="employee_name" select="data[@name='employee_name']/@value[normalize-space(.)]"/>
-        <xsl:variable name="employee_id" select="data[@name='employee_id']/@value[normalize-space(.)]"/>
-        <xsl:if test="$employee_id or $employee_name or $department or data[@name='change']/@value[normalize-space(.)]">
+        <xsl:variable name="department" select="data[normalize-space(@name)='department']/@value[normalize-space(.)]"/>
+        <xsl:variable name="employee_name" select="data[normalize-space(@name)='employee_name']/@value[normalize-space(.)]"/>
+        <xsl:variable name="employee_id" select="data[normalize-space(@name)='employee_id']/@value[normalize-space(.)]"/>
+        <xsl:if test="$employee_id or $employee_name or $department or data[normalize-space(@name)='change']/@value[normalize-space(.)]">
           <Update>
             <xsl:if test="$employee_id or $employee_name or $department">
               <After>
@@ -91,7 +91,7 @@
                 </User>
               </After>
             </xsl:if>
-            <xsl:sequence select="mcp:data('change', data[@name='change']/@value)"/>
+            <xsl:sequence select="mcp:data('change', data[normalize-space(@name)='change']/@value)"/>
           </Update>
         </xsl:if>
       </EventDetail>
@@ -106,10 +106,10 @@
       <EventDetail>
         <TypeId>Delete-Employee</TypeId>
         <Description>An employee left</Description>
-        <xsl:if test="data[@name='employee_id']/@value[normalize-space(.)] or data[@name='employee_name']/@value[normalize-space(.)] or data[@name='department']/@value[normalize-space(.)] or data[@name='change']/@value[normalize-space(.)]">
+        <xsl:if test="data[normalize-space(@name)='employee_id']/@value[normalize-space(.)] or data[normalize-space(@name)='employee_name']/@value[normalize-space(.)] or data[normalize-space(@name)='department']/@value[normalize-space(.)] or data[normalize-space(@name)='change']/@value[normalize-space(.)]">
           <Delete>
             <xsl:apply-templates select="." mode="user"/>
-            <xsl:sequence select="mcp:data('change', data[@name='change']/@value)"/>
+            <xsl:sequence select="mcp:data('change', data[normalize-space(@name)='change']/@value)"/>
           </Delete>
         </xsl:if>
       </EventDetail>
@@ -117,10 +117,10 @@
   </xsl:template>
   <!-- event_time: shared by the rules 'joiner', 'mover', 'leaver' -->
   <xsl:template match="node()" mode="event_time">
-    <xsl:if test="data[@name='time']/@value[normalize-space(.)]">
+    <xsl:if test="data[normalize-space(@name)='time']/@value[normalize-space(.)]">
       <EventTime>
         <TimeCreated>
-          <xsl:value-of select="stroom:format-date((let $v := (data[@name='time']/@value)[1] return if (normalize-space($v) = '') then '' else replace($v, '^\s*(\S(.*\S)?)\s*$', '$1', 's')), 'yyyy-MM-dd''T''HH:mm:ssX')"/>
+          <xsl:value-of select="stroom:format-date((let $v := (data[normalize-space(@name)='time']/@value)[1] return if (normalize-space($v) = '') then '' else replace($v, '^\s*(\S(.*\S)?)\s*$', '$1', 's')), 'yyyy-MM-dd''T''HH:mm:ssX')"/>
         </TimeCreated>
       </EventTime>
     </xsl:if>
@@ -136,10 +136,10 @@
       <Device>
         <HostName>hr01.example.org</HostName>
       </Device>
-      <xsl:if test="data[@name='changed_by']/@value[normalize-space(.)]">
+      <xsl:if test="data[normalize-space(@name)='changed_by']/@value[normalize-space(.)]">
         <User>
           <Id>
-            <xsl:value-of select="(data[@name='changed_by']/@value)[1]"/>
+            <xsl:value-of select="(data[normalize-space(@name)='changed_by']/@value)[1]"/>
           </Id>
         </User>
       </xsl:if>
@@ -147,9 +147,9 @@
   </xsl:template>
   <!-- user: shared by the rules 'joiner', 'leaver' -->
   <xsl:template match="node()" mode="user">
-    <xsl:variable name="employee_name" select="data[@name='employee_name']/@value[normalize-space(.)]"/>
-    <xsl:variable name="employee_id" select="data[@name='employee_id']/@value[normalize-space(.)]"/>
-    <xsl:if test="$employee_id or $employee_name or data[@name='department']/@value[normalize-space(.)]">
+    <xsl:variable name="employee_name" select="data[normalize-space(@name)='employee_name']/@value[normalize-space(.)]"/>
+    <xsl:variable name="employee_id" select="data[normalize-space(@name)='employee_id']/@value[normalize-space(.)]"/>
+    <xsl:if test="$employee_id or $employee_name or data[normalize-space(@name)='department']/@value[normalize-space(.)]">
       <User>
         <xsl:if test="$employee_id">
           <Id>
@@ -161,7 +161,7 @@
             <xsl:value-of select="$employee_name[1]"/>
           </Name>
         </xsl:if>
-        <xsl:sequence select="mcp:data('department', data[@name='department']/@value)"/>
+        <xsl:sequence select="mcp:data('department', data[normalize-space(@name)='department']/@value)"/>
       </User>
     </xsl:if>
   </xsl:template>

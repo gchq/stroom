@@ -33,6 +33,7 @@ import stroom.ai.impl.tools.generation.Pairs;
 import stroom.ai.impl.tools.generation.TranslationMapping;
 import stroom.ai.impl.tools.generation.WrittenTwice;
 import stroom.ai.impl.tools.generation.ZoneSource;
+import stroom.ai.impl.tools.sample.FieldNames;
 import stroom.ai.impl.tools.sample.JsonFieldNames;
 import stroom.ai.impl.tools.sample.Placeholders;
 import stroom.ai.impl.tools.sample.PositionalColumns;
@@ -310,8 +311,26 @@ public final class LocalCheck {
     public static SampleRecords sampleRecords(final TranslationMapping mapping, final Object sample,
                                               final SplitterSpec splitter, final int stringTruncateLength) {
         final SampleRecords found = rawRecords(mapping, sample, splitter, stringTruncateLength);
-        final List<Object> records = withHeldFields(found.records(), mapping.jsonFields(), mapping.xmlFields());
+        final List<Object> records = withHeldFields(withRawNames(mapping, found.records()), mapping.jsonFields(),
+                mapping.xmlFields());
         return new SampleRecords(withExtractedXml(mapping, records), found.note());
+    }
+
+    // Each field of a clash (names alike once normalised) that keeps its own spelling read under the mapping's name
+    // for it (its raw_names), as the XSLT reads it.
+    @SuppressWarnings("unchecked")
+    private static List<Object> withRawNames(final TranslationMapping mapping, final List<Object> records) {
+        final Map<String, String> names = new LinkedHashMap<>();
+        mapping.rawNames().stream().filter(raw -> !raw.raw().equals(raw.field()))
+                .forEach(raw -> names.put(raw.raw(), raw.field()));
+        if (names.isEmpty()) {
+            return records;
+        }
+        final List<Object> out = new ArrayList<>();
+        records.forEach(record -> out.add(record instanceof Map
+                ? new LinkedHashMap<>(FieldNames.renamed((Map<String, Object>) record, names))
+                : record));
+        return out;
     }
 
     // The fields of XML an extract reads out of a text (a syslog line's message, XML after words of its own): read

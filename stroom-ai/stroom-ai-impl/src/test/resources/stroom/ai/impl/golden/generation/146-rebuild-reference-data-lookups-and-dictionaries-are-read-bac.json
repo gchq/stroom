@@ -103,7 +103,7 @@
    {
     "event": "vip",
     "when": [
-     "data[@name='user']/@value in dictionary 'VIP users'"
+     "data[normalize-space(@name)='user']/@value in dictionary 'VIP users'"
     ],
     "fields": [
      "EventDetail/TypeId",

@@ -165,7 +165,7 @@
    {
     "event": "user access",
     "when": [
-     "exists(*[@key='user'][normalize-space(.)])"
+     "exists(*[normalize-space(@key)='user'][normalize-space(.)])"
     ],
     "fields": [
      "EventDetail/Authenticate/Action",
@@ -190,7 +190,7 @@
    {
     "event": "device access",
     "when": [
-     "not(exists(*[@key='user'][normalize-space(.)]))"
+     "not(exists(*[normalize-space(@key)='user'][normalize-space(.)]))"
     ],
     "fields": [
      "EventDetail/Authenticate/Action",

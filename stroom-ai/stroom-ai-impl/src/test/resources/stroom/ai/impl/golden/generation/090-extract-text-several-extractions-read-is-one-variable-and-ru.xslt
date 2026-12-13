@@ -13,7 +13,7 @@
     <xsl:sequence select="$record-no[string(.) = '#']"/>
     <!-- Fields of the record no rule reads are logged (mcp_unread_fields) -->
     <xsl:call-template name="mcp_unread_fields"/>
-    <xsl:variable name="src_parts" select="analyze-string(string((*[@key='message'])[1]), 'src=(\S+)')"/>
+    <xsl:variable name="src_parts" select="analyze-string(string((*[normalize-space(@key)='message'])[1]), 'src=(\S+)')"/>
     <xsl:variable name="src" select="$src_parts/fn:match//fn:group[@nr=1][normalize-space(.)]"/>
     <xsl:choose>
       <xsl:when test="$src">
@@ -32,7 +32,7 @@
        purpose); called by the rules that translate their records -->
   <xsl:template name="mcp_unread_fields">
     <xsl:if test="$log_unmapped_fields">
-      <xsl:for-each select="*[@key][not(@key = ('desc', 'host', 'message', 'ts', 'user'))][normalize-space(string(.))]">
+      <xsl:for-each select="*[@key][not(normalize-space(@key) = ('desc', 'host', 'message', 'ts', 'user'))][normalize-space(string(.))]">
         <xsl:variable name="mcp_unread" select="concat('mcp-unread:', @key)"/>
         <xsl:if test="not(string(stroom:get($mcp_unread)))">
           <xsl:value-of select="stroom:put($mcp_unread, 'y')"/>
@@ -60,7 +60,7 @@
       <EventDetail>
         <TypeId>connection</TypeId>
         <xsl:apply-templates select="." mode="description"/>
-        <xsl:variable name="message" select="*[@key='message'][normalize-space(.)]"/>
+        <xsl:variable name="message" select="*[normalize-space(@key)='message'][normalize-space(.)]"/>
         <xsl:variable name="dst_parts" select="analyze-string(string($message[1]), 'dst=(\S+)')"/>
         <xsl:variable name="dst" select="$dst_parts/fn:match//fn:group[@nr=1][normalize-space(.)]"/>
         <xsl:variable name="src_parts" select="analyze-string(string($message[1]), 'src=(\S+)')"/>
@@ -103,17 +103,17 @@
         <TypeId>other</TypeId>
         <xsl:apply-templates select="." mode="description"/>
         <Unknown>
-          <Data Name="message" Value="{(*[@key='message'])[1]}"/>
+          <Data Name="message" Value="{(*[normalize-space(@key)='message'])[1]}"/>
         </Unknown>
       </EventDetail>
     </Event>
   </xsl:template>
   <!-- event_time: shared by the rules 'connection', 'other' -->
   <xsl:template match="node()" mode="event_time">
-    <xsl:if test="*[@key='ts'][normalize-space(.)]">
+    <xsl:if test="*[normalize-space(@key)='ts'][normalize-space(.)]">
       <EventTime>
         <TimeCreated>
-          <xsl:value-of select="(*[@key='ts'])[1]"/>
+          <xsl:value-of select="(*[normalize-space(@key)='ts'])[1]"/>
         </TimeCreated>
       </EventTime>
     </xsl:if>
@@ -126,17 +126,17 @@
         <Environment>Dev</Environment>
       </System>
       <Generator>app</Generator>
-      <xsl:if test="*[@key='host'][normalize-space(.)]">
+      <xsl:if test="*[normalize-space(@key)='host'][normalize-space(.)]">
         <Device>
           <HostName>
-            <xsl:value-of select="(*[@key='host'])[1]"/>
+            <xsl:value-of select="(*[normalize-space(@key)='host'])[1]"/>
           </HostName>
         </Device>
       </xsl:if>
-      <xsl:if test="*[@key='user'][normalize-space(.)]">
+      <xsl:if test="*[normalize-space(@key)='user'][normalize-space(.)]">
         <User>
           <Id>
-            <xsl:value-of select="(*[@key='user'])[1]"/>
+            <xsl:value-of select="(*[normalize-space(@key)='user'])[1]"/>
           </Id>
         </User>
       </xsl:if>
@@ -144,9 +144,9 @@
   </xsl:template>
   <!-- description: shared by the rules 'connection', 'other' -->
   <xsl:template match="node()" mode="description">
-    <xsl:if test="*[@key='desc'][normalize-space(.)]">
+    <xsl:if test="*[normalize-space(@key)='desc'][normalize-space(.)]">
       <Description>
-        <xsl:value-of select="(*[@key='desc'])[1]"/>
+        <xsl:value-of select="(*[normalize-space(@key)='desc'])[1]"/>
       </Description>
     </xsl:if>
   </xsl:template>

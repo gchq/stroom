@@ -13,8 +13,8 @@
     <xsl:sequence select="$record-no[string(.) = '#']"/>
     <!-- Fields of the record no rule reads are logged (mcp_unread_fields) -->
     <xsl:call-template name="mcp_unread_fields"/>
-    <xsl:variable name="action" select="*[@key='action'][normalize-space(.)]"/>
-    <xsl:variable name="event_type" select="*[@key='event_type'][normalize-space(.)]"/>
+    <xsl:variable name="action" select="*[normalize-space(@key)='action'][normalize-space(.)]"/>
+    <xsl:variable name="event_type" select="*[normalize-space(@key)='event_type'][normalize-space(.)]"/>
     <xsl:choose>
       <xsl:when test="mcp:values($event_type) = 'TRAFFIC' and mcp:values($action) = 'ALLOW'">
         <xsl:apply-templates select="." mode="event_type_traffic_permitted"/>
@@ -35,7 +35,7 @@
        purpose); called by the rules that translate their records -->
   <xsl:template name="mcp_unread_fields">
     <xsl:if test="$log_unmapped_fields">
-      <xsl:for-each select="*[@key][not(@key = ('action', 'bytes_received', 'bytes_sent', 'device', 'dst_ip', 'dst_port', 'event_type', 'message', 'protocol', 'rule_id', 'severity', 'src_ip', 'src_port', 'timestamp', 'username'))][normalize-space(string(.))]">
+      <xsl:for-each select="*[@key][not(normalize-space(@key) = ('action', 'bytes_received', 'bytes_sent', 'device', 'dst_ip', 'dst_port', 'event_type', 'message', 'protocol', 'rule_id', 'severity', 'src_ip', 'src_port', 'timestamp', 'username'))][normalize-space(string(.))]">
         <xsl:variable name="mcp_unread" select="concat('mcp-unread:', @key)"/>
         <xsl:if test="not(string(stroom:get($mcp_unread)))">
           <xsl:value-of select="stroom:put($mcp_unread, 'y')"/>
@@ -67,24 +67,24 @@
         <Network>
           <Permit>
             <Source>
-              <xsl:if test="*[@key='src_ip'][normalize-space(.)]">
+              <xsl:if test="*[normalize-space(@key)='src_ip'][normalize-space(.)]">
                 <Device>
                   <IPAddress>
-                    <xsl:value-of select="(*[@key='src_ip'])[1]"/>
+                    <xsl:value-of select="(*[normalize-space(@key)='src_ip'])[1]"/>
                   </IPAddress>
                 </Device>
               </xsl:if>
               <TransportProtocol>
-                <xsl:value-of select="if ((*[@key='protocol'])[1] = 'TCP') then 'TCP' else 'Other'"/>
+                <xsl:value-of select="if ((*[normalize-space(@key)='protocol'])[1] = 'TCP') then 'TCP' else 'Other'"/>
               </TransportProtocol>
-              <xsl:if test="*[@key='src_port'][normalize-space(.)]">
+              <xsl:if test="*[normalize-space(@key)='src_port'][normalize-space(.)]">
                 <Port>
-                  <xsl:value-of select="(*[@key='src_port'])[1]"/>
+                  <xsl:value-of select="(*[normalize-space(@key)='src_port'])[1]"/>
                 </Port>
               </xsl:if>
             </Source>
-            <xsl:variable name="dst_port" select="*[@key='dst_port'][normalize-space(.)]"/>
-            <xsl:variable name="dst_ip" select="*[@key='dst_ip'][normalize-space(.)]"/>
+            <xsl:variable name="dst_port" select="*[normalize-space(@key)='dst_port'][normalize-space(.)]"/>
+            <xsl:variable name="dst_ip" select="*[normalize-space(@key)='dst_ip'][normalize-space(.)]"/>
             <xsl:if test="$dst_ip or $dst_port">
               <Destination>
                 <xsl:if test="$dst_ip">
@@ -101,11 +101,11 @@
                 </xsl:if>
               </Destination>
             </xsl:if>
-            <xsl:sequence select="mcp:data('severity', *[@key='severity'])"/>
-            <xsl:sequence select="mcp:data('rule_id', *[@key='rule_id'])"/>
-            <xsl:sequence select="mcp:data('bytes_sent', *[@key='bytes_sent'])"/>
-            <xsl:sequence select="mcp:data('bytes_received', *[@key='bytes_received'])"/>
-            <xsl:sequence select="mcp:data('protocol', *[@key='protocol'])"/>
+            <xsl:sequence select="mcp:data('severity', *[normalize-space(@key)='severity'])"/>
+            <xsl:sequence select="mcp:data('rule_id', *[normalize-space(@key)='rule_id'])"/>
+            <xsl:sequence select="mcp:data('bytes_sent', *[normalize-space(@key)='bytes_sent'])"/>
+            <xsl:sequence select="mcp:data('bytes_received', *[normalize-space(@key)='bytes_received'])"/>
+            <xsl:sequence select="mcp:data('protocol', *[normalize-space(@key)='protocol'])"/>
           </Permit>
         </Network>
       </EventDetail>
@@ -122,10 +122,10 @@
         <xsl:apply-templates select="." mode="description"/>
         <Authenticate>
           <Action>Logon</Action>
-          <xsl:if test="*[@key='username'][normalize-space(.)]">
+          <xsl:if test="*[normalize-space(@key)='username'][normalize-space(.)]">
             <User>
               <Id>
-                <xsl:value-of select="(*[@key='username'])[1]"/>
+                <xsl:value-of select="(*[normalize-space(@key)='username'])[1]"/>
               </Id>
             </User>
           </xsl:if>
@@ -143,7 +143,7 @@
       <xsl:apply-templates select="." mode="event_source"/>
       <EventDetail>
         <TypeId>
-          <xsl:value-of select="if (*[@key='event_type'][normalize-space(.)]) then (*[@key='event_type'])[1] else 'other'"/>
+          <xsl:value-of select="if (*[normalize-space(@key)='event_type'][normalize-space(.)]) then (*[normalize-space(@key)='event_type'])[1] else 'other'"/>
         </TypeId>
         <xsl:apply-templates select="." mode="description"/>
         <Unknown>
@@ -154,10 +154,10 @@
   </xsl:template>
   <!-- event_time: shared by the rules 'traffic_permitted', 'login', 'other' -->
   <xsl:template match="node()" mode="event_time">
-    <xsl:if test="*[@key='timestamp'][normalize-space(.)]">
+    <xsl:if test="*[normalize-space(@key)='timestamp'][normalize-space(.)]">
       <EventTime>
         <TimeCreated>
-          <xsl:value-of select="stroom:format-date((let $v := (*[@key='timestamp'])[1] return if (normalize-space($v) = '') then '' else replace($v, '^\s*(\S(.*\S)?)\s*$', '$1', 's')), 'yyyy-MM-dd''T''HH:mm:ssXXX')"/>
+          <xsl:value-of select="stroom:format-date((let $v := (*[normalize-space(@key)='timestamp'])[1] return if (normalize-space($v) = '') then '' else replace($v, '^\s*(\S(.*\S)?)\s*$', '$1', 's')), 'yyyy-MM-dd''T''HH:mm:ssXXX')"/>
         </TimeCreated>
       </EventTime>
     </xsl:if>
@@ -170,15 +170,15 @@
         <Environment>TODO e.g. Prod</Environment>
       </System>
       <Generator>TODO generator</Generator>
-      <xsl:if test="*[@key='device'][normalize-space(.)]">
+      <xsl:if test="*[normalize-space(@key)='device'][normalize-space(.)]">
         <Device>
           <HostName>
-            <xsl:value-of select="(*[@key='device'])[1]"/>
+            <xsl:value-of select="(*[normalize-space(@key)='device'])[1]"/>
           </HostName>
         </Device>
       </xsl:if>
-      <xsl:variable name="src_port" select="*[@key='src_port'][normalize-space(.)]"/>
-      <xsl:variable name="src_ip" select="*[@key='src_ip'][normalize-space(.)]"/>
+      <xsl:variable name="src_port" select="*[normalize-space(@key)='src_port'][normalize-space(.)]"/>
+      <xsl:variable name="src_ip" select="*[normalize-space(@key)='src_ip'][normalize-space(.)]"/>
       <xsl:if test="$src_ip or $src_port">
         <Client>
           <xsl:if test="$src_ip">
@@ -193,8 +193,8 @@
           </xsl:if>
         </Client>
       </xsl:if>
-      <xsl:variable name="dst_port" select="*[@key='dst_port'][normalize-space(.)]"/>
-      <xsl:variable name="dst_ip" select="*[@key='dst_ip'][normalize-space(.)]"/>
+      <xsl:variable name="dst_port" select="*[normalize-space(@key)='dst_port'][normalize-space(.)]"/>
+      <xsl:variable name="dst_ip" select="*[normalize-space(@key)='dst_ip'][normalize-space(.)]"/>
       <xsl:if test="$dst_ip or $dst_port">
         <Server>
           <xsl:if test="$dst_ip">
@@ -209,10 +209,10 @@
           </xsl:if>
         </Server>
       </xsl:if>
-      <xsl:if test="*[@key='username'][normalize-space(.)]">
+      <xsl:if test="*[normalize-space(@key)='username'][normalize-space(.)]">
         <User>
           <Id>
-            <xsl:value-of select="(*[@key='username'])[1]"/>
+            <xsl:value-of select="(*[normalize-space(@key)='username'])[1]"/>
           </Id>
         </User>
       </xsl:if>
@@ -220,28 +220,28 @@
   </xsl:template>
   <!-- type_id: shared by the rules 'traffic_permitted', 'login' -->
   <xsl:template match="node()" mode="type_id">
-    <xsl:if test="*[@key='event_type'][normalize-space(.)]">
+    <xsl:if test="*[normalize-space(@key)='event_type'][normalize-space(.)]">
       <TypeId>
-        <xsl:value-of select="(*[@key='event_type'])[1]"/>
+        <xsl:value-of select="(*[normalize-space(@key)='event_type'])[1]"/>
       </TypeId>
     </xsl:if>
   </xsl:template>
   <!-- description: shared by the rules 'traffic_permitted', 'login', 'other' -->
   <xsl:template match="node()" mode="description">
-    <xsl:if test="*[@key='message'][normalize-space(.)]">
+    <xsl:if test="*[normalize-space(@key)='message'][normalize-space(.)]">
       <Description>
-        <xsl:value-of select="(*[@key='message'])[1]"/>
+        <xsl:value-of select="(*[normalize-space(@key)='message'])[1]"/>
       </Description>
     </xsl:if>
   </xsl:template>
   <!-- data_severity_to_bytes_received: shared by the rules 'login', 'other' -->
   <xsl:template match="node()" mode="data_severity_to_bytes_received">
-    <xsl:sequence select="mcp:data('severity', *[@key='severity'])"/>
-    <xsl:sequence select="mcp:data('protocol', *[@key='protocol'])"/>
-    <xsl:sequence select="mcp:data('action', *[@key='action'])"/>
-    <xsl:sequence select="mcp:data('rule_id', *[@key='rule_id'])"/>
-    <xsl:sequence select="mcp:data('bytes_sent', *[@key='bytes_sent'])"/>
-    <xsl:sequence select="mcp:data('bytes_received', *[@key='bytes_received'])"/>
+    <xsl:sequence select="mcp:data('severity', *[normalize-space(@key)='severity'])"/>
+    <xsl:sequence select="mcp:data('protocol', *[normalize-space(@key)='protocol'])"/>
+    <xsl:sequence select="mcp:data('action', *[normalize-space(@key)='action'])"/>
+    <xsl:sequence select="mcp:data('rule_id', *[normalize-space(@key)='rule_id'])"/>
+    <xsl:sequence select="mcp:data('bytes_sent', *[normalize-space(@key)='bytes_sent'])"/>
+    <xsl:sequence select="mcp:data('bytes_received', *[normalize-space(@key)='bytes_received'])"/>
   </xsl:template>
   <xsl:function name="mcp:data" as="element()?">
     <!-- A Data entry, Name and Value, when the value is present (not blank) -->

@@ -16,7 +16,7 @@
        purpose); called by the rules that translate their records -->
   <xsl:template name="mcp_unread_fields">
     <xsl:if test="$log_unmapped_fields">
-      <xsl:for-each select="data[@name][not(@name = ('action', 'dport', 'dst', 'host', 'proto', 'src', 'time'))][normalize-space(string(@value))]">
+      <xsl:for-each select="data[@name][not(normalize-space(@name) = ('action', 'dport', 'dst', 'host', 'proto', 'src', 'time'))][normalize-space(string(@value))]">
         <xsl:variable name="mcp_unread" select="concat('mcp-unread:', @name)"/>
         <xsl:if test="not(string(stroom:get($mcp_unread)))">
           <xsl:value-of select="stroom:put($mcp_unread, 'y')"/>
@@ -29,10 +29,10 @@
        proto, action. -->
   <xsl:template match="node()" mode="event_type_connection">
     <Event>
-      <xsl:if test="data[@name='time']/@value[normalize-space(.)]">
+      <xsl:if test="data[normalize-space(@name)='time']/@value[normalize-space(.)]">
         <EventTime>
           <TimeCreated>
-            <xsl:value-of select="stroom:format-date((let $v := (data[@name='time']/@value)[1] return if (normalize-space($v) = '') then '' else replace($v, '^\s*(\S(.*\S)?)\s*$', '$1', 's')), 'yyyy-MM-dd''T''HH:mm:ssX')"/>
+            <xsl:value-of select="stroom:format-date((let $v := (data[normalize-space(@name)='time']/@value)[1] return if (normalize-space($v) = '') then '' else replace($v, '^\s*(\S(.*\S)?)\s*$', '$1', 's')), 'yyyy-MM-dd''T''HH:mm:ssX')"/>
           </TimeCreated>
         </EventTime>
       </xsl:if>
@@ -42,10 +42,10 @@
           <Environment>Eval</Environment>
         </System>
         <Generator>firewall</Generator>
-        <xsl:if test="data[@name='host']/@value[normalize-space(.)]">
+        <xsl:if test="data[normalize-space(@name)='host']/@value[normalize-space(.)]">
           <Device>
             <HostName>
-              <xsl:value-of select="(data[@name='host']/@value)[1]"/>
+              <xsl:value-of select="(data[normalize-space(@name)='host']/@value)[1]"/>
             </HostName>
           </Device>
         </xsl:if>
@@ -53,11 +53,11 @@
       <EventDetail>
         <TypeId>Network-Connection</TypeId>
         <Description>The firewall allowed or denied a connection</Description>
-        <xsl:variable name="action" select="data[@name='action']/@value[normalize-space(.)]"/>
-        <xsl:variable name="proto" select="data[@name='proto']/@value[normalize-space(.)]"/>
-        <xsl:variable name="dport" select="data[@name='dport']/@value[normalize-space(.)]"/>
-        <xsl:variable name="dst" select="data[@name='dst']/@value[normalize-space(.)]"/>
-        <xsl:variable name="src" select="data[@name='src']/@value[normalize-space(.)]"/>
+        <xsl:variable name="action" select="data[normalize-space(@name)='action']/@value[normalize-space(.)]"/>
+        <xsl:variable name="proto" select="data[normalize-space(@name)='proto']/@value[normalize-space(.)]"/>
+        <xsl:variable name="dport" select="data[normalize-space(@name)='dport']/@value[normalize-space(.)]"/>
+        <xsl:variable name="dst" select="data[normalize-space(@name)='dst']/@value[normalize-space(.)]"/>
+        <xsl:variable name="src" select="data[normalize-space(@name)='src']/@value[normalize-space(.)]"/>
         <xsl:if test="$src or $dst or $dport or $proto[1] = ('tcp', 'udp') or $action[1] = ('allow', 'deny')">
           <Network>
             <Open>

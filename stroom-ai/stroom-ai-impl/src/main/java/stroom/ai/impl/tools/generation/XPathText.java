@@ -18,6 +18,7 @@ package stroom.ai.impl.tools.generation;
 
 import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.sample.BinaryText;
+import stroom.ai.impl.tools.sample.FieldNames;
 import stroom.ai.impl.tools.sample.HeldText;
 import stroom.ai.impl.tools.sample.JsonFieldNames;
 import stroom.ai.impl.tools.sample.NameValueLists;
@@ -69,11 +70,38 @@ public final class XPathText {
         return XML_10_FORBIDDEN.matcher(text).replaceAll("");
     }
 
+    /// @param key A JSON key, its white space normalised ([FieldNames]).
+    /// @return The step to it among a JSON object's members, its key read normalised (`*[normalize-space(@key)='x']`):
+    /// a key padded or spaced in the records (` x `) is read by its normalised name (decided by the user 2026-12-13).
+    public static String jsonKeyStep(final String key) {
+        return "*[normalize-space(@key)=" + literal(key) + "]";
+    }
+
+    /// @param key A JSON key, exactly as the records spell it.
+    /// @return The step to it among a JSON object's members, its key read as spelt (`*[@key=' x ']`): one of two keys
+    /// whose names normalise alike ([TranslationMapping#rawNames()]).
+    public static String exactJsonKeyStep(final String key) {
+        return "*[@key=" + literal(key) + "]";
+    }
+
+    /// @param name A Data Splitter data element's name, its white space normalised ([FieldNames]).
+    /// @return The step to it, its name read normalised (`data[normalize-space(@name)='x']`).
+    public static String dataStep(final String name) {
+        return "data[normalize-space(@name)=" + literal(name) + "]";
+    }
+
+    /// @param name A Data Splitter data element's name, exactly as Stroom writes it.
+    /// @return The step to it, its name read as written (`data[@name='x']`).
+    public static String exactDataStep(final String name) {
+        return "data[@name=" + literal(name) + "]";
+    }
+
     /// @param kind      The mapping's input: `data_splitter`, `json`, `xml` or `xml_fragments`.
     /// @param fieldName An input field.
     /// @return The field as the parser presents it: a Data Splitter's data element (its value; a name holding a slash
     /// read as one element so named or as nested ones, whichever the record has), a JSON key (a dotted path of keys),
-    /// or an XML path as given.
+    /// or an XML path as given. A Data Splitter's names and a JSON input's keys are read with their white space
+    /// normalised ([FieldNames]), as the tools name the records' fields.
     public static String fieldText(final String kind, final String fieldName) {
         if ("data_splitter".equals(kind)) {
             final List<String> names = ToolText.split(fieldName, "/");
@@ -84,11 +112,11 @@ public final class XPathText {
             // (a keyed line's `SYSCALL/exe`, a hand-written converter's groups). The mapping doesn't say which, so
             // both are read: only one is in a record (found in the audit of 2026-11-26: a heading's slash was read
             // as nesting, and its value as nothing).
-            return "(data[@name=" + literal(fieldName) + "] | " + nestedDataText(names) + ")/@value";
+            return "(" + dataStep(fieldName) + " | " + nestedDataText(names) + ")/@value";
         }
         if ("json".equals(kind)) {
             return JsonFieldNames.keys(fieldName).stream()
-                    .map(part -> "*[@key=" + literal(part) + "]")
+                    .map(XPathText::jsonKeyStep)
                     .collect(Collectors.joining("/"));
         }
         return fieldName;
@@ -96,7 +124,7 @@ public final class XPathText {
 
     /// [#fieldText(String, String)] for a mapping's field: a name the mapping's `columns` give a position read as
     /// the record's data element at that position (`data[57]/@value`), which a positional Data Splitter writes with
-    /// no name.
+    /// no name; one of fields whose names normalise alike read by its name as spelt ([RawNames]).
     ///
     /// @param mapping   The mapping.
     /// @param fieldName An input field.
@@ -105,8 +133,12 @@ public final class XPathText {
         final int column = "data_splitter".equals(mapping.input())
                 ? mapping.columns().indexOf(fieldName)
                 : -1;
-        return column >= 0
-                ? "data[" + (column + 1) + "]/@value"
+        if (column >= 0) {
+            return "data[" + (column + 1) + "]/@value";
+        }
+        final String raw = RawNames.read(mapping, fieldName);
+        return raw != null
+                ? raw
                 : fieldText(mapping.input(), fieldName);
     }
 
@@ -114,7 +146,7 @@ public final class XPathText {
     /// @return The data element they name, each nested in the one before it.
     public static String nestedDataText(final List<String> names) {
         return names.stream()
-                .map(part -> "data[@name=" + literal(part) + "]")
+                .map(XPathText::dataStep)
                 .collect(Collectors.joining("/"));
     }
 

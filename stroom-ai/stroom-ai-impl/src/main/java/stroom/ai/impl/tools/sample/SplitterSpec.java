@@ -30,6 +30,7 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
+import java.util.stream.Collectors;
 
 /// How one record of text divides into named fields: a Data Splitter spec, which [SplitterDryRun] applies to a
 /// sample as the generated Data Splitter would.
@@ -193,8 +194,10 @@ public record SplitterSpec(String kind,
             throw new IllegalArgumentException("kind must be one of " + KINDS);
         }
         delimiter = Objects.requireNonNullElse(delimiter, ",");
-        columns = List.copyOf(Objects.requireNonNullElse(columns, List.of()));
-        names = List.copyOf(Objects.requireNonNullElse(names, List.of()));
+        // The names given, as the tools read a record's fields (FieldNames): the converter writes them so, and two
+        // alike once normalised keep the second's own spelling.
+        columns = readNames(Objects.requireNonNullElse(columns, List.of()));
+        names = readNames(Objects.requireNonNullElse(names, List.of()));
         pairSeparator = Objects.requireNonNullElse(pairSeparator, "=");
         rfc = Objects.requireNonNullElse(rfc, "rfc3164");
         if (namePrefix != null && namePrefix.isEmpty()) {
@@ -535,6 +538,15 @@ public record SplitterSpec(String kind,
         final Builder builder = builder(CONVERTER);
         builder.converter = converter;
         return builder.build();
+    }
+
+    // Names as the tools read them (FieldNames#names): each normalised, unless another takes that name; "" kept.
+    private static List<String> readNames(final List<String> given) {
+        final Map<String, String> named = FieldNames.names(given.stream().filter(name -> name != null
+                                                                                   && !name.isEmpty()).toList());
+        return given.stream().map(name -> name == null || name.isEmpty()
+                ? name
+                : named.get(name)).collect(Collectors.toUnmodifiableList());
     }
 
     /// @param kind The kind of spec: one of [#KINDS].

@@ -265,7 +265,7 @@
    {
     "event": "connected",
     "when": [
-     "data[@name='event']/@value = 'CONNECT'"
+     "data[normalize-space(@name)='event']/@value = 'CONNECT'"
     ],
     "fields": [
      "EventDetail/Network/Connect/Data[bytes_in]",
@@ -297,7 +297,7 @@
    {
     "event": "closed",
     "when": [
-     "data[@name='event']/@value = 'DISCONNECT'"
+     "data[normalize-space(@name)='event']/@value = 'DISCONNECT'"
     ],
     "fields": [
      "EventDetail/Network/Close/Data[bytes_in]",

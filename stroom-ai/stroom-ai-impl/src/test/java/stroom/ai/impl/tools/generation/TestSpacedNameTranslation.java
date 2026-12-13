@@ -18,6 +18,7 @@ package stroom.ai.impl.tools.generation;
 
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.draft.DraftMapping;
+import stroom.ai.impl.tools.draft.NameClashes;
 import stroom.ai.impl.tools.draft.SplitterXml;
 import stroom.ai.impl.tools.sample.SplitterDryRun;
 import stroom.ai.impl.tools.sample.SplitterSpec;
@@ -25,7 +26,6 @@ import stroom.ai.impl.tools.sample.StroomSplitterRun;
 import stroom.ai.impl.tools.sample.ToolJson;
 import stroom.pipeline.xml.converter.json.JSONParserFactory;
 
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.xml.sax.InputSource;
 
@@ -66,18 +66,24 @@ class TestSpacedNameTranslation extends XsltRuns {
         }
         final String json = "[" + String.join(",", records) + "]";
         final Map<String, Object> draft = DraftMapping.draft(List.of(json), "App", "App", "Test", null, null, null);
+        // Names normalised (decided by the user 2026-12-13): ' user ' clashes with 'user', so is read apart under a
+        // proposed name, 'user_2', the user's to change.
         assertThat(JsonValues.strings(draft.get("fields_seen"))).as("the names the draft shows the agent")
-                .contains("host name", "device info.host name", " user ", "user", "Src IP", "src ip");
+                .contains("host name", "device info.host name", "user", "user_2", "Src IP", "src ip")
+                .doesNotContain(" user ");
 
         final Map<String, Object> mapping = ready(mapOf(draft.get("mapping")));
         final XmlElement event = events(mapping, json).getFirst();
 
-        // Each key its own Data, spelt as the record spells it, keys differing only in case or padding apart.
-        assertThat(values(event, "host name")).as(XmlSerialiser.toXml(event)).containsExactly("gw00");
+        // 'host name' is the device's host (its home found with the space read as '_'); each other key its own
+        // Data, keys differing only in case apart, the padded one under its proposed name.
+        assertThat(text(find(event, "EventSource/Device"), "HostName")).as(XmlSerialiser.toXml(event))
+                .isEqualTo("gw00");
         // A nested key's Data by its path, joined by '_' (decided by the user 2026-12-06), its own spaces kept.
         assertThat(values(event, "device info_host name")).as(ToolJson.dumps(mapping)).containsExactly("dev00");
-        assertThat(values(event, " user ")).containsExactly("padded0");
-        assertThat(values(event, "Src IP")).containsExactly("10.0.0.1");
+        assertThat(values(event, "user_2")).containsExactly("padded0");
+        assertThat(text(find(event, "EventSource/User"), "Id")).isEqualTo("plain0");
+        assertThat(text(find(event, "EventSource/Client"), "IPAddress")).isEqualTo("10.0.0.1");
         assertThat(values(event, "src ip")).containsExactly("10.0.0.2");
     }
 
@@ -95,8 +101,10 @@ class TestSpacedNameTranslation extends XsltRuns {
         final XmlElement event = children(transform(generate(ready(mapOf(draft.get("mapping")))),
                 recordsXml(stroom.records())), "Event").getFirst();
 
-        assertThat(values(event, "Host Name")).as(XmlSerialiser.toXml(event)).containsExactly("gw01");
-        assertThat(values(event, "Src IP")).containsExactly("10.0.0.1");
+        // Each found its home with its space read as '_': the device's host and the client's address.
+        assertThat(text(find(event, "EventSource/Device"), "HostName")).as(XmlSerialiser.toXml(event))
+                .isEqualTo("gw01");
+        assertThat(text(find(event, "EventSource/Client"), "IPAddress")).isEqualTo("10.0.0.1");
         assertThat(values(event, "src ip")).containsExactly("10.0.0.2");
     }
 
@@ -139,8 +147,6 @@ class TestSpacedNameTranslation extends XsltRuns {
     }
 
     @Test
-    @Disabled("gh-5848 spaced field names: FieldHomes and DraftMapping's role patterns take '_' between words, "
-              + "never a space")
     void aSpacedFieldNameFindsTheHomeItsUnspacedSpellingFinds() {
         final Map<String, Object> spaced = draftOf("Event Type", "User Name", "Src IP", "Host Name");
         final Map<String, Object> snake = draftOf("event_type", "user_name", "src_ip", "host_name");
@@ -158,8 +164,6 @@ class TestSpacedNameTranslation extends XsltRuns {
     }
 
     @Test
-    @Disabled("gh-5848 spaced field names: Stroom trims a padded heading into another heading's name and the "
-              + "draft reads only the first of the two (StroomSplitterRun keeps the first of a repeated name)")
     void twoCsvHeadingsAlikeOnceTrimmedKeepBothValues() {
         final String csv = "time,Host Name, Host Name ,User\n2026-10-01T08:00:00Z,a,b,u1\n"
                            + "2026-10-01T08:01:00Z,a2,b2,u2\n";
@@ -179,8 +183,6 @@ class TestSpacedNameTranslation extends XsltRuns {
     }
 
     @Test
-    @Disabled("gh-5848 spaced field names: Stroom trims a regex name (' user ' is 'user') but SplitterDryRun "
-              + "keeps it padded, so the draft reads data[@name=' user ']")
     void aRegexNameWithLeadingOrTrailingSpacesIsReadAsStroomWritesIt() {
         final SplitterSpec spec = SplitterSpec.builder("regex").pattern("^(\\S+) (\\S+) (\\S+) (.*)$")
                 .names(List.of("time", "host name", " user ", "message")).build();
@@ -200,8 +202,6 @@ class TestSpacedNameTranslation extends XsltRuns {
     }
 
     @Test
-    @Disabled("gh-5848 spaced field names: a line's first key=value key is one word (SplitterDryRun.keyClass), so "
-              + "Stroom's converter fails the line and the draft reads 'Host Name' as 'Name'")
     void keyValueKeysHoldingSpacesAreReadWhole() {
         final String text = "Host Name=gw01, User Id=alice, Src IP=10.0.0.1\n"
                             + "Host Name=gw02, User Id=bob, Src IP=10.0.0.2\n";
@@ -217,6 +217,89 @@ class TestSpacedNameTranslation extends XsltRuns {
         assertThat(JsonValues.strings(draft.get("fields_seen"))).as(ToolJson.dumps(draft))
                 .contains("Host Name", "User Id", "Src IP")
                 .doesNotContain("Name", "Id", "IP");
+    }
+
+    @Test
+    void aJsonKeyPaddedOrSpacedAloneIsReadByItsNormalisedName() {
+        final String json = "[{\"time\":\"2026-10-01T08:00:00Z\",\" user \":\"alice\",\"Src  IP\":\"10.0.0.1\","
+                            + "\"device info\":{\" host name \":\"dev01\"}},"
+                            + "{\"time\":\"2026-10-01T08:01:00Z\",\" user \":\"bob\",\"Src  IP\":\"10.0.0.2\","
+                            + "\"device info\":{\" host name \":\"dev02\"}}]";
+        final Map<String, Object> draft = DraftMapping.draft(List.of(json), "App", "App", "Test", null, null, null);
+        final Map<String, String> common = commonFields(mapOf(draft.get("mapping")));
+
+        // Each read and placed by its normalised name, as the user's, the client's address and the device's host.
+        assertThat(common).containsEntry("EventSource/User/Id", "user")
+                .containsEntry("EventSource/Client/IPAddress", "Src IP")
+                .containsEntry("EventSource/Device/HostName", "device info.host name");
+        assertThat(draft).doesNotContainKey(NameClashes.CLASHES);
+        final String xslt = generate(ready(mapOf(draft.get("mapping"))));
+        assertThat(xslt).contains("*[normalize-space(@key)='user']");
+        final XmlElement event = children(transform(xslt, stroomXml(json)), "Event").getFirst();
+        assertThat(text(find(event, "EventSource/User"), "Id")).as(XmlSerialiser.toXml(event)).isEqualTo("alice");
+        assertThat(text(find(event, "EventSource/Client"), "IPAddress")).isEqualTo("10.0.0.1");
+        assertThat(text(find(event, "EventSource/Device"), "HostName")).isEqualTo("dev01");
+    }
+
+    @Test
+    void aJsonClashIsReadApartEachByItsOwnSpellingUnderTheUsersName() {
+        final String json = "[{\"time\":\"2026-10-01T08:00:00Z\",\"action\":\"login\",\" user \":\"padded\","
+                            + "\"user\":\"plain\"},{\"time\":\"2026-10-01T08:01:00Z\",\"action\":\"login\","
+                            + "\"user\":\"plain2\",\" user \":\"padded2\"}]";
+        final Map<String, Object> notes = Map.of(NameClashes.FIELD_RENAMES, Map.of(" user ", "user padded"));
+
+        final Map<String, Object> draft = DraftMapping.draft(List.of(json), "App", "App", "Test", notes, null, null);
+
+        assertThat(JsonValues.maps(draft.get(NameClashes.CLASHES))).singleElement().satisfies(clash -> assertThat(
+                clash).containsEntry("field", " user ").containsEntry("read_as", "user padded")
+                .containsEntry("renamed_by_user", true));
+        final Map<String, Object> mapping = ready(mapOf(draft.get("mapping")));
+        assertThat(JsonValues.maps(mapping.get(TranslationMapping.RAW_NAMES))).containsExactly(
+                Map.of("field", "user padded", "raw", " user "), Map.of("field", "user", "raw", "user"));
+        final String xslt = generate(mapping);
+        assertThat(xslt).contains("*[@key=' user ']")
+                .contains("*[normalize-space(@key)='user'][not(@key = (' user '))]");
+        final List<XmlElement> events = children(transform(xslt, stroomXml(json)), "Event");
+        // Each value under its own field, whichever order the record's keys come in: 'user' the event's user.
+        assertThat(values(events.getFirst(), "user padded")).as(xslt).containsExactly("padded");
+        assertThat(text(find(events.getFirst(), "EventSource/User"), "Id")).isEqualTo("plain");
+        assertThat(values(events.get(1), "user padded")).containsExactly("padded2");
+        assertThat(text(find(events.get(1), "EventSource/User"), "Id")).isEqualTo("plain2");
+    }
+
+    @Test
+    void csvHeadingsAlikeOnceTrimmedAreReadByTheirPlaces() {
+        final String csv = "time,Host Name, Host Name ,User\n2026-10-01T08:00:00Z,a,b,u1\n";
+        final Map<String, Object> draft = DraftMapping.draft(List.of(csv), "App", "App", "Test", null, null, null);
+        final Map<String, Object> mapping = ready(mapOf(draft.get("mapping")));
+
+        assertThat(JsonValues.maps(mapping.get(TranslationMapping.RAW_NAMES))).containsExactly(
+                Map.of("field", "Host Name", "raw", "Host Name"), Map.of("field", "Host Name_2", "raw", " Host Name "));
+        assertThat(generate(mapping)).contains("data[@name='Host Name'][1]/@value")
+                .contains("data[@name='Host Name'][2]/@value");
+    }
+
+    @Test
+    void regexNamesPaddedOrSpacedAreNamedNormalisedAndAClashOfThemKeptApart() {
+        final SplitterSpec spec = SplitterSpec.builder("regex").pattern("^(\\S+) (\\S+) (\\S+) (.*)$")
+                .names(List.of("time", "Host  Name", " user ", "message")).build();
+        assertThat(spec.names()).containsExactly("time", "Host Name", "user", "message");
+        final SplitterSpec clash = SplitterSpec.builder("regex").pattern("^(\\S+) (\\S+) (\\S+) (.*)$")
+                .names(List.of("time", "user", " user ", "message")).build();
+        assertThat(clash.names()).containsExactly("time", "user", " user ", "message");
+        final String text = "2026-10-01T08:00:00Z alice bob hello\n";
+
+        final Map<String, Object> draft = DraftMapping.draft(List.of(text), "App", "App", "Test", null, null, clash);
+        final Map<String, Object> mapping = ready(mapOf(draft.get("mapping")));
+        // Stroom writes both under 'user' (it trims a name): each read by its place.
+        final String records = "<records xmlns=\"records:2\"><record>"
+                               + "<data name=\"time\" value=\"2026-10-01T08:00:00Z\"/>"
+                               + "<data name=\"user\" value=\"alice\"/><data name=\"user\" value=\"bob\"/>"
+                               + "<data name=\"message\" value=\"hello\"/></record></records>";
+        final XmlElement event = children(transform(generate(mapping), records), "Event").getFirst();
+
+        assertThat(String.valueOf(draft.get("notes"))).contains("user_2");
+        assertThat(XmlSerialiser.toXml(event)).as(ToolJson.dumps(mapping)).contains("alice").contains("bob");
     }
 
     // --------------------------------------------------------------------------------
@@ -253,11 +336,13 @@ class TestSpacedNameTranslation extends XsltRuns {
         return JsonValues.maps(mapping.get("events")).stream().map(rule -> String.valueOf(rule.get("name"))).toList();
     }
 
-    // The draft made ready to build: a host given, Unknown kept.
+    // The draft made ready to build: a host given where the draft found none, Unknown kept.
     private static Map<String, Object> ready(final Map<String, Object> drafted) {
         final Map<String, Object> mapping = new LinkedHashMap<>(drafted);
         final List<Object> common = new ArrayList<>(JsonValues.maps(mapping.get("common")));
-        common.add(Map.of("path", "EventSource/Device/HostName", "value", "h1"));
+        if (!commonFields(drafted).containsKey("EventSource/Device/HostName")) {
+            common.add(Map.of("path", "EventSource/Device/HostName", "value", "h1"));
+        }
         mapping.put("common", common);
         final List<Object> rules = new ArrayList<>();
         for (final Map<String, Object> rule : JsonValues.maps(mapping.get("events"))) {

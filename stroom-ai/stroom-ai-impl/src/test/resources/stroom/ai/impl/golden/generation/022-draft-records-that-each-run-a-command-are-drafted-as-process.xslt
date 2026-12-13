@@ -16,7 +16,7 @@
        purpose); called by the rules that translate their records -->
   <xsl:template name="mcp_unread_fields">
     <xsl:if test="$log_unmapped_fields">
-      <xsl:for-each select="data[@name][not(@name = ('app', 'command', 'host', 'message', 'pri', 'pwd', 'run_as', 'time', 'tty', 'user'))][normalize-space(string(@value))]">
+      <xsl:for-each select="data[@name][not(normalize-space(@name) = ('app', 'command', 'host', 'message', 'pri', 'pwd', 'run_as', 'time', 'tty', 'user'))][normalize-space(string(@value))]">
         <xsl:variable name="mcp_unread" select="concat('mcp-unread:', @name)"/>
         <xsl:if test="not(string(stroom:get($mcp_unread)))">
           <xsl:value-of select="stroom:put($mcp_unread, 'y')"/>
@@ -29,10 +29,10 @@
        pwd_2, user_2, command_2 (tty_2, pwd_2, user_2, command_2 extracted from message). -->
   <xsl:template match="node()" mode="event_type_command">
     <Event>
-      <xsl:if test="data[@name='time']/@value[normalize-space(.)]">
+      <xsl:if test="data[normalize-space(@name)='time']/@value[normalize-space(.)]">
         <EventTime>
           <TimeCreated>
-            <xsl:value-of select="stroom:format-date((let $v := (data[@name='time']/@value)[1] return if (normalize-space($v) = '') then '' else replace($v, '^\s*(\S(.*\S)?)\s*$', '$1', 's')), 'MMM dd HH:mm:ss', 'UTC')"/>
+            <xsl:value-of select="stroom:format-date((let $v := (data[normalize-space(@name)='time']/@value)[1] return if (normalize-space($v) = '') then '' else replace($v, '^\s*(\S(.*\S)?)\s*$', '$1', 's')), 'MMM dd HH:mm:ss', 'UTC')"/>
           </TimeCreated>
         </EventTime>
       </xsl:if>
@@ -41,29 +41,29 @@
           <Name>Web</Name>
           <Environment>Prod</Environment>
         </System>
-        <xsl:if test="data[@name='app']/@value[normalize-space(.)]">
+        <xsl:if test="data[normalize-space(@name)='app']/@value[normalize-space(.)]">
           <Generator>
-            <xsl:value-of select="(data[@name='app']/@value)[1]"/>
+            <xsl:value-of select="(data[normalize-space(@name)='app']/@value)[1]"/>
           </Generator>
         </xsl:if>
-        <xsl:if test="data[@name='host']/@value[normalize-space(.)]">
+        <xsl:if test="data[normalize-space(@name)='host']/@value[normalize-space(.)]">
           <Device>
             <HostName>
-              <xsl:value-of select="(data[@name='host']/@value)[1]"/>
+              <xsl:value-of select="(data[normalize-space(@name)='host']/@value)[1]"/>
             </HostName>
           </Device>
         </xsl:if>
-        <xsl:if test="data[@name='user']/@value[normalize-space(.)]">
+        <xsl:if test="data[normalize-space(@name)='user']/@value[normalize-space(.)]">
           <User>
             <Id>
-              <xsl:value-of select="(data[@name='user']/@value)[1]"/>
+              <xsl:value-of select="(data[normalize-space(@name)='user']/@value)[1]"/>
             </Id>
           </User>
         </xsl:if>
-        <xsl:if test="data[@name='run_as']/@value[normalize-space(.)]">
+        <xsl:if test="data[normalize-space(@name)='run_as']/@value[normalize-space(.)]">
           <RunAs>
             <Id>
-              <xsl:value-of select="(data[@name='run_as']/@value)[1]"/>
+              <xsl:value-of select="(data[normalize-space(@name)='run_as']/@value)[1]"/>
             </Id>
           </RunAs>
         </xsl:if>
@@ -73,15 +73,15 @@
         <Process>
           <Action>Execute</Action>
           <Type>Application</Type>
-          <xsl:if test="data[@name='command']/@value[normalize-space(.)]">
+          <xsl:if test="data[normalize-space(@name)='command']/@value[normalize-space(.)]">
             <Command>
-              <xsl:value-of select="(data[@name='command']/@value)[1]"/>
+              <xsl:value-of select="(data[normalize-space(@name)='command']/@value)[1]"/>
             </Command>
           </xsl:if>
-          <xsl:sequence select="mcp:data('pri', data[@name='pri']/@value)"/>
-          <xsl:sequence select="mcp:data('tty', data[@name='tty']/@value)"/>
-          <xsl:sequence select="mcp:data('pwd', data[@name='pwd']/@value)"/>
-          <xsl:variable name="message" select="data[@name='message']/@value[normalize-space(.)]"/>
+          <xsl:sequence select="mcp:data('pri', data[normalize-space(@name)='pri']/@value)"/>
+          <xsl:sequence select="mcp:data('tty', data[normalize-space(@name)='tty']/@value)"/>
+          <xsl:sequence select="mcp:data('pwd', data[normalize-space(@name)='pwd']/@value)"/>
+          <xsl:variable name="message" select="data[normalize-space(@name)='message']/@value[normalize-space(.)]"/>
           <xsl:variable name="tty_2_parts" select="analyze-string(string($message[1]), '(?:^|[\s,;])TTY=([^\s,;&quot;]*)')"/>
           <xsl:sequence select="mcp:data('tty_2', $tty_2_parts/fn:match//fn:group[@nr=1])"/>
           <xsl:variable name="pwd_2_parts" select="analyze-string(string($message[1]), '(?:^|[\s,;])PWD=([^\s,;&quot;]*)')"/>

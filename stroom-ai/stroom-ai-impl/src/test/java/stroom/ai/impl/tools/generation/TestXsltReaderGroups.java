@@ -475,7 +475,7 @@ class TestXsltReaderGroups extends XsltRuns {
                 {"path": "EventDetail/Send/Destination/User", "for_each": {"split": "recipients", "on": ","},
                  "as": "recipient", "fields": [{"path": "Id", "item": true}]}"""));
         final String code = codeOf(mapping);
-        final String items = "((data[@name='recipients']/@value) ! tokenize(string(.), ',', 'q') ! "
+        final String items = "((data[normalize-space(@name)='recipients']/@value) ! tokenize(string(.), ',', 'q') ! "
                              + XPathText.trimmedText(".") + ")[normalize-space(.)]";
         assertThat(code).contains("<xsl:for-each select=\"" + items + "\">");
         // Made distinct by hand: no group's items are.

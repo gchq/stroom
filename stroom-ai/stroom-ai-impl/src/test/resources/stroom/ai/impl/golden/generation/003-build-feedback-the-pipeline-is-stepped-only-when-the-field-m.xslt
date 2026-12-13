@@ -16,7 +16,7 @@
        purpose); called by the rules that translate their records -->
   <xsl:template name="mcp_unread_fields">
     <xsl:if test="$log_unmapped_fields">
-      <xsl:for-each select="*[@key][not(@key = ('host', 'ts', 'user'))][normalize-space(string(.))]">
+      <xsl:for-each select="*[@key][not(normalize-space(@key) = ('host', 'ts', 'user'))][normalize-space(string(.))]">
         <xsl:variable name="mcp_unread" select="concat('mcp-unread:', @key)"/>
         <xsl:if test="not(string(stroom:get($mcp_unread)))">
           <xsl:value-of select="stroom:put($mcp_unread, 'y')"/>
@@ -28,10 +28,10 @@
   <!-- Rule 'logon': every record. Writes an Authenticate event (TypeId Logon) from user. -->
   <xsl:template match="node()" mode="event_type_logon">
     <Event>
-      <xsl:if test="*[@key='ts'][normalize-space(.)]">
+      <xsl:if test="*[normalize-space(@key)='ts'][normalize-space(.)]">
         <EventTime>
           <TimeCreated>
-            <xsl:value-of select="(*[@key='ts'])[1]"/>
+            <xsl:value-of select="(*[normalize-space(@key)='ts'])[1]"/>
           </TimeCreated>
         </EventTime>
       </xsl:if>
@@ -41,10 +41,10 @@
           <Environment>Test</Environment>
         </System>
         <Generator>acme</Generator>
-        <xsl:if test="*[@key='host'][normalize-space(.)]">
+        <xsl:if test="*[normalize-space(@key)='host'][normalize-space(.)]">
           <Device>
             <HostName>
-              <xsl:value-of select="(*[@key='host'])[1]"/>
+              <xsl:value-of select="(*[normalize-space(@key)='host'])[1]"/>
             </HostName>
           </Device>
         </xsl:if>
@@ -53,10 +53,10 @@
         <TypeId>Logon</TypeId>
         <Authenticate>
           <Action>Logon</Action>
-          <xsl:if test="*[@key='user'][normalize-space(.)]">
+          <xsl:if test="*[normalize-space(@key)='user'][normalize-space(.)]">
             <User>
               <Id>
-                <xsl:value-of select="(*[@key='user'])[1]"/>
+                <xsl:value-of select="(*[normalize-space(@key)='user'])[1]"/>
               </Id>
             </User>
           </xsl:if>

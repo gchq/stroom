@@ -13,7 +13,7 @@
     <xsl:sequence select="$record-no[string(.) = '#']"/>
     <!-- Fields of the record no rule reads are logged (mcp_unread_fields) -->
     <xsl:call-template name="mcp_unread_fields"/>
-    <xsl:variable name="action" select="data[@name='action']/@value[normalize-space(.)][not(normalize-space(.) = ('-'))]"/>
+    <xsl:variable name="action" select="data[normalize-space(@name)='action']/@value[normalize-space(.)][not(normalize-space(.) = ('-'))]"/>
     <xsl:choose>
       <xsl:when test="$action = 'allow'">
         <xsl:apply-templates select="." mode="event_type_permitted"/>
@@ -34,7 +34,7 @@
        purpose); called by the rules that translate their records -->
   <xsl:template name="mcp_unread_fields">
     <xsl:if test="$log_unmapped_fields">
-      <xsl:for-each select="data[@name][not(@name = ('action', 'app', 'dport', 'dst', 'host', 'message', 'msgid', 'pid', 'pri', 'proto', 'src', 'structured', 'time', 'user'))][normalize-space(string(@value))][not(normalize-space(@value) = ('-'))]">
+      <xsl:for-each select="data[@name][not(normalize-space(@name) = ('action', 'app', 'dport', 'dst', 'host', 'message', 'msgid', 'pid', 'pri', 'proto', 'src', 'structured', 'time', 'user'))][normalize-space(string(@value))][not(normalize-space(@value) = ('-'))]">
         <xsl:variable name="mcp_unread" select="concat('mcp-unread:', @name)"/>
         <xsl:if test="not(string(stroom:get($mcp_unread)))">
           <xsl:value-of select="stroom:put($mcp_unread, 'y')"/>
@@ -67,9 +67,9 @@
             <Source>
               <xsl:apply-templates select="." mode="device"/>
               <TransportProtocol>
-                <xsl:value-of select="if ((data[@name='proto']/@value)[1] = 'tcp') then 'TCP' else if ((data[@name='proto']/@value)[1] = 'udp') then 'UDP' else 'Other'"/>
+                <xsl:value-of select="if ((data[normalize-space(@name)='proto']/@value)[1] = 'tcp') then 'TCP' else if ((data[normalize-space(@name)='proto']/@value)[1] = 'udp') then 'UDP' else 'Other'"/>
               </TransportProtocol>
-              <xsl:variable name="src_2_parts" select="analyze-string(string((data[@name='message']/@value)[1]), '(?:^|[\s,;])src=([^\s,;&quot;]*)')"/>
+              <xsl:variable name="src_2_parts" select="analyze-string(string((data[normalize-space(@name)='message']/@value)[1]), '(?:^|[\s,;])src=([^\s,;&quot;]*)')"/>
               <xsl:sequence select="mcp:data('src_2', $src_2_parts/fn:match//fn:group[@nr=1])"/>
             </Source>
             <xsl:apply-templates select="." mode="destination"/>
@@ -93,9 +93,9 @@
             <Source>
               <xsl:apply-templates select="." mode="device"/>
               <TransportProtocol>
-                <xsl:value-of select="if ((data[@name='proto']/@value)[1] = 'tcp') then 'TCP' else 'Other'"/>
+                <xsl:value-of select="if ((data[normalize-space(@name)='proto']/@value)[1] = 'tcp') then 'TCP' else 'Other'"/>
               </TransportProtocol>
-              <xsl:variable name="src_2_parts" select="analyze-string(string((data[@name='message']/@value)[1]), '(?:^|[\s,;])src=([^\s,;&quot;]*)')"/>
+              <xsl:variable name="src_2_parts" select="analyze-string(string((data[normalize-space(@name)='message']/@value)[1]), '(?:^|[\s,;])src=([^\s,;&quot;]*)')"/>
               <xsl:sequence select="mcp:data('src_2', $src_2_parts/fn:match//fn:group[@nr=1])"/>
             </Source>
             <xsl:apply-templates select="." mode="destination"/>
@@ -114,15 +114,15 @@
       <xsl:apply-templates select="." mode="event_source"/>
       <EventDetail>
         <TypeId>
-          <xsl:value-of select="if (data[@name='action']/@value[normalize-space(.)][not(normalize-space(.) = ('-'))]) then (data[@name='action']/@value)[1] else 'other'"/>
+          <xsl:value-of select="if (data[normalize-space(@name)='action']/@value[normalize-space(.)][not(normalize-space(.) = ('-'))]) then (data[normalize-space(@name)='action']/@value)[1] else 'other'"/>
         </TypeId>
         <Unknown>
-          <xsl:sequence select="mcp:data('pri', data[@name='pri']/@value)"/>
-          <xsl:sequence select="mcp:data('pid', data[@name='pid']/@value)"/>
-          <xsl:sequence select="mcp:data('msgid', data[@name='msgid']/@value)"/>
-          <xsl:sequence select="mcp:data('structured', data[@name='structured']/@value)"/>
-          <xsl:sequence select="mcp:data('proto', data[@name='proto']/@value)"/>
-          <xsl:variable name="message" select="data[@name='message']/@value[normalize-space(.)][not(normalize-space(.) = ('-'))]"/>
+          <xsl:sequence select="mcp:data('pri', data[normalize-space(@name)='pri']/@value)"/>
+          <xsl:sequence select="mcp:data('pid', data[normalize-space(@name)='pid']/@value)"/>
+          <xsl:sequence select="mcp:data('msgid', data[normalize-space(@name)='msgid']/@value)"/>
+          <xsl:sequence select="mcp:data('structured', data[normalize-space(@name)='structured']/@value)"/>
+          <xsl:sequence select="mcp:data('proto', data[normalize-space(@name)='proto']/@value)"/>
+          <xsl:variable name="message" select="data[normalize-space(@name)='message']/@value[normalize-space(.)][not(normalize-space(.) = ('-'))]"/>
           <xsl:variable name="action_2_parts" select="analyze-string(string($message[1]), '(?:^|[\s,;])action=([^\s,;&quot;]*)')"/>
           <xsl:sequence select="mcp:data('action_2', $action_2_parts/fn:match//fn:group[@nr=1])"/>
           <xsl:variable name="src_2_parts" select="analyze-string(string($message[1]), '(?:^|[\s,;])src=([^\s,;&quot;]*)')"/>
@@ -141,10 +141,10 @@
   </xsl:template>
   <!-- event_time: shared by the rules 'permitted', 'denied', 'other' -->
   <xsl:template match="node()" mode="event_time">
-    <xsl:if test="data[@name='time']/@value[normalize-space(.)][not(normalize-space(.) = ('-'))]">
+    <xsl:if test="data[normalize-space(@name)='time']/@value[normalize-space(.)][not(normalize-space(.) = ('-'))]">
       <EventTime>
         <TimeCreated>
-          <xsl:value-of select="stroom:format-date((let $v := (data[@name='time']/@value)[1] return if (normalize-space($v) = '') then '' else replace($v, '^\s*(\S(.*\S)?)\s*$', '$1', 's')), 'yyyy-MM-dd''T''HH:mm:ss.SSSX')"/>
+          <xsl:value-of select="stroom:format-date((let $v := (data[normalize-space(@name)='time']/@value)[1] return if (normalize-space($v) = '') then '' else replace($v, '^\s*(\S(.*\S)?)\s*$', '$1', 's')), 'yyyy-MM-dd''T''HH:mm:ss.SSSX')"/>
         </TimeCreated>
       </EventTime>
     </xsl:if>
@@ -156,27 +156,27 @@
         <Name>TODO system name</Name>
         <Environment>TODO e.g. Prod</Environment>
       </System>
-      <xsl:if test="data[@name='app']/@value[normalize-space(.)][not(normalize-space(.) = ('-'))]">
+      <xsl:if test="data[normalize-space(@name)='app']/@value[normalize-space(.)][not(normalize-space(.) = ('-'))]">
         <Generator>
-          <xsl:value-of select="(data[@name='app']/@value)[1]"/>
+          <xsl:value-of select="(data[normalize-space(@name)='app']/@value)[1]"/>
         </Generator>
       </xsl:if>
-      <xsl:if test="data[@name='host']/@value[normalize-space(.)][not(normalize-space(.) = ('-'))]">
+      <xsl:if test="data[normalize-space(@name)='host']/@value[normalize-space(.)][not(normalize-space(.) = ('-'))]">
         <Device>
           <HostName>
-            <xsl:value-of select="(data[@name='host']/@value)[1]"/>
+            <xsl:value-of select="(data[normalize-space(@name)='host']/@value)[1]"/>
           </HostName>
         </Device>
       </xsl:if>
-      <xsl:if test="data[@name='src']/@value[normalize-space(.)][not(normalize-space(.) = ('-'))]">
+      <xsl:if test="data[normalize-space(@name)='src']/@value[normalize-space(.)][not(normalize-space(.) = ('-'))]">
         <Client>
           <IPAddress>
-            <xsl:value-of select="(data[@name='src']/@value)[1]"/>
+            <xsl:value-of select="(data[normalize-space(@name)='src']/@value)[1]"/>
           </IPAddress>
         </Client>
       </xsl:if>
-      <xsl:variable name="dport" select="data[@name='dport']/@value[normalize-space(.)][not(normalize-space(.) = ('-'))]"/>
-      <xsl:variable name="dst" select="data[@name='dst']/@value[normalize-space(.)][not(normalize-space(.) = ('-'))]"/>
+      <xsl:variable name="dport" select="data[normalize-space(@name)='dport']/@value[normalize-space(.)][not(normalize-space(.) = ('-'))]"/>
+      <xsl:variable name="dst" select="data[normalize-space(@name)='dst']/@value[normalize-space(.)][not(normalize-space(.) = ('-'))]"/>
       <xsl:if test="$dst or $dport">
         <Server>
           <xsl:if test="$dst">
@@ -191,10 +191,10 @@
           </xsl:if>
         </Server>
       </xsl:if>
-      <xsl:if test="data[@name='user']/@value[normalize-space(.)][not(normalize-space(.) = ('-'))]">
+      <xsl:if test="data[normalize-space(@name)='user']/@value[normalize-space(.)][not(normalize-space(.) = ('-'))]">
         <User>
           <Id>
-            <xsl:value-of select="(data[@name='user']/@value)[1]"/>
+            <xsl:value-of select="(data[normalize-space(@name)='user']/@value)[1]"/>
           </Id>
         </User>
       </xsl:if>
@@ -202,27 +202,27 @@
   </xsl:template>
   <!-- type_id: shared by the rules 'permitted', 'denied' -->
   <xsl:template match="node()" mode="type_id">
-    <xsl:if test="data[@name='action']/@value[normalize-space(.)][not(normalize-space(.) = ('-'))]">
+    <xsl:if test="data[normalize-space(@name)='action']/@value[normalize-space(.)][not(normalize-space(.) = ('-'))]">
       <TypeId>
-        <xsl:value-of select="(data[@name='action']/@value)[1]"/>
+        <xsl:value-of select="(data[normalize-space(@name)='action']/@value)[1]"/>
       </TypeId>
     </xsl:if>
   </xsl:template>
   <!-- device: shared by the rules 'permitted', 'denied' -->
   <xsl:template match="node()" mode="device">
-    <xsl:if test="data[@name='src']/@value[normalize-space(.)][not(normalize-space(.) = ('-'))]">
+    <xsl:if test="data[normalize-space(@name)='src']/@value[normalize-space(.)][not(normalize-space(.) = ('-'))]">
       <Device>
         <IPAddress>
-          <xsl:value-of select="(data[@name='src']/@value)[1]"/>
+          <xsl:value-of select="(data[normalize-space(@name)='src']/@value)[1]"/>
         </IPAddress>
       </Device>
     </xsl:if>
   </xsl:template>
   <!-- destination: shared by the rules 'permitted', 'denied' -->
   <xsl:template match="node()" mode="destination">
-    <xsl:variable name="dst_2_parts" select="analyze-string(string((data[@name='message']/@value)[1]), '(?:^|[\s,;])dst=([^\s,;&quot;]*)')"/>
-    <xsl:variable name="dport" select="data[@name='dport']/@value[normalize-space(.)][not(normalize-space(.) = ('-'))]"/>
-    <xsl:variable name="dst" select="data[@name='dst']/@value[normalize-space(.)][not(normalize-space(.) = ('-'))]"/>
+    <xsl:variable name="dst_2_parts" select="analyze-string(string((data[normalize-space(@name)='message']/@value)[1]), '(?:^|[\s,;])dst=([^\s,;&quot;]*)')"/>
+    <xsl:variable name="dport" select="data[normalize-space(@name)='dport']/@value[normalize-space(.)][not(normalize-space(.) = ('-'))]"/>
+    <xsl:variable name="dst" select="data[normalize-space(@name)='dst']/@value[normalize-space(.)][not(normalize-space(.) = ('-'))]"/>
     <xsl:if test="$dst or $dport or $dst_2_parts/fn:match//fn:group[@nr=1][normalize-space(.)][not(normalize-space(.) = ('-'))]">
       <Destination>
         <xsl:if test="$dst">
@@ -243,11 +243,11 @@
   </xsl:template>
   <!-- data_pri_to_proto: shared by the rules 'permitted', 'denied' -->
   <xsl:template match="node()" mode="data_pri_to_proto">
-    <xsl:sequence select="mcp:data('pri', data[@name='pri']/@value)"/>
-    <xsl:sequence select="mcp:data('pid', data[@name='pid']/@value)"/>
-    <xsl:sequence select="mcp:data('msgid', data[@name='msgid']/@value)"/>
-    <xsl:sequence select="mcp:data('structured', data[@name='structured']/@value)"/>
-    <xsl:variable name="message" select="data[@name='message']/@value[normalize-space(.)][not(normalize-space(.) = ('-'))]"/>
+    <xsl:sequence select="mcp:data('pri', data[normalize-space(@name)='pri']/@value)"/>
+    <xsl:sequence select="mcp:data('pid', data[normalize-space(@name)='pid']/@value)"/>
+    <xsl:sequence select="mcp:data('msgid', data[normalize-space(@name)='msgid']/@value)"/>
+    <xsl:sequence select="mcp:data('structured', data[normalize-space(@name)='structured']/@value)"/>
+    <xsl:variable name="message" select="data[normalize-space(@name)='message']/@value[normalize-space(.)][not(normalize-space(.) = ('-'))]"/>
     <xsl:variable name="action_2_parts" select="analyze-string(string($message[1]), '(?:^|[\s,;])action=([^\s,;&quot;]*)')"/>
     <xsl:sequence select="mcp:data('action_2', $action_2_parts/fn:match//fn:group[@nr=1])"/>
     <xsl:variable name="dport_2_parts" select="analyze-string(string($message[1]), '(?:^|[\s,;])dport=([^\s,;&quot;]*)')"/>
@@ -256,7 +256,7 @@
     <xsl:sequence select="mcp:data('proto_2', $proto_2_parts/fn:match//fn:group[@nr=1])"/>
     <xsl:variable name="user_2_parts" select="analyze-string(string($message[1]), '(?:^|[\s,;])user=([^\s,;&quot;]*)')"/>
     <xsl:sequence select="mcp:data('user_2', $user_2_parts/fn:match//fn:group[@nr=1])"/>
-    <xsl:sequence select="mcp:data('proto', data[@name='proto']/@value)"/>
+    <xsl:sequence select="mcp:data('proto', data[normalize-space(@name)='proto']/@value)"/>
   </xsl:template>
   <xsl:function name="mcp:data" as="element()?">
     <!-- A Data entry, Name and Value, when the value is present (not blank, nor -) -->

@@ -14,11 +14,11 @@
     <!-- Fields of the record no rule reads are logged (mcp_unread_fields) -->
     <xsl:call-template name="mcp_unread_fields"/>
     <xsl:choose>
-      <xsl:when test="data[@name='type']/@value = 'TRAFFIC'">
+      <xsl:when test="data[normalize-space(@name)='type']/@value = 'TRAFFIC'">
         <xsl:apply-templates select="." mode="event_type_session"/>
       </xsl:when>
       <xsl:otherwise>
-        <xsl:sequence select="stroom:log('WARN', concat('No event mapping matched record ', $record-no, ' (', string-join((concat('type=', string((data[@name='type']/@value[normalize-space(.)])[1]))), ' | '), ')'))"/>
+        <xsl:sequence select="stroom:log('WARN', concat('No event mapping matched record ', $record-no, ' (', string-join((concat('type=', string((data[normalize-space(@name)='type']/@value[normalize-space(.)])[1]))), ' | '), ')'))"/>
       </xsl:otherwise>
     </xsl:choose>
   </xsl:template>
@@ -26,7 +26,7 @@
        purpose); called by the rules that translate their records -->
   <xsl:template name="mcp_unread_fields">
     <xsl:if test="$log_unmapped_fields">
-      <xsl:for-each select="data[@name][not(@name = ('action', 'app', 'dport', 'dst', 'generated_time', 'host', 'rule', 'session_end_reason', 'sport', 'src', 'srcuser', 'subtype', 'type'))][normalize-space(string(@value))]">
+      <xsl:for-each select="data[@name][not(normalize-space(@name) = ('action', 'app', 'dport', 'dst', 'generated_time', 'host', 'rule', 'session_end_reason', 'sport', 'src', 'srcuser', 'subtype', 'type'))][normalize-space(string(@value))]">
         <xsl:variable name="mcp_unread" select="concat('mcp-unread:', @name)"/>
         <xsl:if test="not(string(stroom:get($mcp_unread)))">
           <xsl:value-of select="stroom:put($mcp_unread, 'y')"/>
@@ -39,24 +39,24 @@
        subtype, src, sport, dst, dport, rule, app, session_end_reason, action. -->
   <xsl:template match="node()" mode="event_type_session">
     <Event>
-      <xsl:if test="data[@name='generated_time']/@value[normalize-space(.)]">
+      <xsl:if test="data[normalize-space(@name)='generated_time']/@value[normalize-space(.)]">
         <EventTime>
           <TimeCreated>
-            <xsl:value-of select="stroom:format-date((let $v := (data[@name='generated_time']/@value)[1] return if (normalize-space($v) = '') then '' else replace($v, '^\s*(\S(.*\S)?)\s*$', '$1', 's')), 'yyyy/MM/dd HH:mm:ss', 'UTC')"/>
+            <xsl:value-of select="stroom:format-date((let $v := (data[normalize-space(@name)='generated_time']/@value)[1] return if (normalize-space($v) = '') then '' else replace($v, '^\s*(\S(.*\S)?)\s*$', '$1', 's')), 'yyyy/MM/dd HH:mm:ss', 'UTC')"/>
           </TimeCreated>
         </EventTime>
       </xsl:if>
-      <xsl:variable name="src" select="data[@name='src']/@value[normalize-space(.)]"/>
+      <xsl:variable name="src" select="data[normalize-space(@name)='src']/@value[normalize-space(.)]"/>
       <EventSource>
         <System>
           <Name>Palo Alto Firewall</Name>
           <Environment>Eval</Environment>
         </System>
         <Generator>PAN-OS</Generator>
-        <xsl:if test="data[@name='host']/@value[normalize-space(.)]">
+        <xsl:if test="data[normalize-space(@name)='host']/@value[normalize-space(.)]">
           <Device>
             <HostName>
-              <xsl:value-of select="(data[@name='host']/@value)[1]"/>
+              <xsl:value-of select="(data[normalize-space(@name)='host']/@value)[1]"/>
             </HostName>
           </Device>
         </xsl:if>
@@ -67,10 +67,10 @@
             </IPAddress>
           </Client>
         </xsl:if>
-        <xsl:if test="data[@name='srcuser']/@value[normalize-space(.)]">
+        <xsl:if test="data[normalize-space(@name)='srcuser']/@value[normalize-space(.)]">
           <User>
             <Id>
-              <xsl:value-of select="replace(replace((data[@name='srcuser']/@value)[1], '^[^\\]*\\', ''), '@.*$', '')"/>
+              <xsl:value-of select="replace(replace((data[normalize-space(@name)='srcuser']/@value)[1], '^[^\\]*\\', ''), '@.*$', '')"/>
             </Id>
           </User>
         </xsl:if>
@@ -80,7 +80,7 @@
         <Description>The firewall logged a session</Description>
         <Network>
           <Open>
-            <xsl:variable name="sport" select="data[@name='sport']/@value[normalize-space(.)]"/>
+            <xsl:variable name="sport" select="data[normalize-space(@name)='sport']/@value[normalize-space(.)]"/>
             <xsl:if test="$src or $sport">
               <Source>
                 <xsl:if test="$src">
@@ -97,8 +97,8 @@
                 </xsl:if>
               </Source>
             </xsl:if>
-            <xsl:variable name="dport" select="data[@name='dport']/@value[normalize-space(.)]"/>
-            <xsl:variable name="dst" select="data[@name='dst']/@value[normalize-space(.)]"/>
+            <xsl:variable name="dport" select="data[normalize-space(@name)='dport']/@value[normalize-space(.)]"/>
+            <xsl:variable name="dst" select="data[normalize-space(@name)='dst']/@value[normalize-space(.)]"/>
             <xsl:if test="$dst or $dport">
               <Destination>
                 <xsl:if test="$dst">
@@ -117,15 +117,15 @@
             </xsl:if>
             <Outcome>
               <Permitted>
-                <xsl:value-of select="if ((data[@name='action']/@value)[1] = 'allow') then 'true' else 'false'"/>
+                <xsl:value-of select="if ((data[normalize-space(@name)='action']/@value)[1] = 'allow') then 'true' else 'false'"/>
               </Permitted>
             </Outcome>
-            <xsl:sequence select="mcp:data('type', data[@name='type']/@value)"/>
-            <xsl:sequence select="mcp:data('subtype', data[@name='subtype']/@value)"/>
-            <xsl:sequence select="mcp:data('rule', data[@name='rule']/@value)"/>
-            <xsl:sequence select="mcp:data('app', data[@name='app']/@value)"/>
-            <xsl:sequence select="mcp:data('end_reason', data[@name='session_end_reason']/@value)"/>
-            <xsl:sequence select="mcp:data('action', data[@name='action']/@value)"/>
+            <xsl:sequence select="mcp:data('type', data[normalize-space(@name)='type']/@value)"/>
+            <xsl:sequence select="mcp:data('subtype', data[normalize-space(@name)='subtype']/@value)"/>
+            <xsl:sequence select="mcp:data('rule', data[normalize-space(@name)='rule']/@value)"/>
+            <xsl:sequence select="mcp:data('app', data[normalize-space(@name)='app']/@value)"/>
+            <xsl:sequence select="mcp:data('end_reason', data[normalize-space(@name)='session_end_reason']/@value)"/>
+            <xsl:sequence select="mcp:data('action', data[normalize-space(@name)='action']/@value)"/>
           </Open>
         </Network>
       </EventDetail>

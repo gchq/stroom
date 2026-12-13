@@ -12,10 +12,10 @@
     <!-- Fields of the record no rule reads are logged (mcp_unread_fields) -->
     <xsl:call-template name="mcp_unread_fields"/>
     <xsl:choose>
-      <xsl:when test="data[@name='action']/@value = 'deny'">
+      <xsl:when test="data[normalize-space(@name)='action']/@value = 'deny'">
         <xsl:apply-templates select="." mode="event_type_deny"/>
       </xsl:when>
-      <xsl:when test="data[@name='action']/@value = 'accept'">
+      <xsl:when test="data[normalize-space(@name)='action']/@value = 'accept'">
         <xsl:apply-templates select="." mode="event_type_permit"/>
       </xsl:when>
     </xsl:choose>
@@ -24,7 +24,7 @@
        purpose); called by the rules that translate their records -->
   <xsl:template name="mcp_unread_fields">
     <xsl:if test="$log_unmapped_fields">
-      <xsl:for-each select="data[@name][not(@name = ('action', 'host', 'msg', 'time'))][normalize-space(string(@value))]">
+      <xsl:for-each select="data[@name][not(normalize-space(@name) = ('action', 'host', 'msg', 'time'))][normalize-space(string(@value))]">
         <xsl:variable name="mcp_unread" select="concat('mcp-unread:', @name)"/>
         <xsl:if test="not(string(stroom:get($mcp_unread)))">
           <xsl:value-of select="stroom:put($mcp_unread, 'y')"/>
@@ -41,7 +41,7 @@
       <xsl:apply-templates select="." mode="event_source"/>
       <EventDetail>
         <TypeId>deny</TypeId>
-        <xsl:variable name="msg" select="data[@name='msg']/@value[normalize-space(.)]"/>
+        <xsl:variable name="msg" select="data[normalize-space(@name)='msg']/@value[normalize-space(.)]"/>
         <xsl:variable name="srcintfrole" select="mcp:quoted_value($msg, 'srcintfrole')[normalize-space(.)]"/>
         <xsl:variable name="service" select="mcp:quoted_value($msg, 'service')[normalize-space(.)]"/>
         <xsl:variable name="policyid_parts" select="analyze-string(string($msg[1]), '(?:^|\s)policyid=(\S+)')"/>
@@ -87,7 +87,7 @@
       <xsl:apply-templates select="." mode="event_source"/>
       <EventDetail>
         <TypeId>permit</TypeId>
-        <xsl:variable name="msg" select="data[@name='msg']/@value[normalize-space(.)]"/>
+        <xsl:variable name="msg" select="data[normalize-space(@name)='msg']/@value[normalize-space(.)]"/>
         <xsl:variable name="srcintfrole" select="mcp:quoted_value($msg, 'srcintfrole')[normalize-space(.)]"/>
         <xsl:variable name="service" select="mcp:quoted_value($msg, 'service')[normalize-space(.)]"/>
         <xsl:variable name="policyid_parts" select="analyze-string(string($msg[1]), '(?:^|\s)policyid=(\S+)')"/>
@@ -127,10 +127,10 @@
   </xsl:template>
   <!-- event_time: shared by the rules 'deny', 'permit' -->
   <xsl:template match="node()" mode="event_time">
-    <xsl:if test="data[@name='time']/@value[normalize-space(.)]">
+    <xsl:if test="data[normalize-space(@name)='time']/@value[normalize-space(.)]">
       <EventTime>
         <TimeCreated>
-          <xsl:value-of select="(data[@name='time']/@value)[1]"/>
+          <xsl:value-of select="(data[normalize-space(@name)='time']/@value)[1]"/>
         </TimeCreated>
       </EventTime>
     </xsl:if>
@@ -145,13 +145,13 @@
       <Generator>vpnd</Generator>
       <Device>
         <HostName>
-          <xsl:value-of select="if (data[@name='host']/@value[normalize-space(.)]) then (data[@name='host']/@value)[1] else 'unknown'"/>
+          <xsl:value-of select="if (data[normalize-space(@name)='host']/@value[normalize-space(.)]) then (data[normalize-space(@name)='host']/@value)[1] else 'unknown'"/>
         </HostName>
       </Device>
-      <xsl:if test="normalize-space(mcp:quoted_value(data[@name='msg']/@value, 'user'))">
+      <xsl:if test="normalize-space(mcp:quoted_value(data[normalize-space(@name)='msg']/@value, 'user'))">
         <User>
           <Id>
-            <xsl:value-of select="mcp:quoted_value(data[@name='msg']/@value, 'user')[1]"/>
+            <xsl:value-of select="mcp:quoted_value(data[normalize-space(@name)='msg']/@value, 'user')[1]"/>
           </Id>
         </User>
       </xsl:if>
@@ -159,11 +159,11 @@
   </xsl:template>
   <!-- source: shared by the rules 'deny', 'permit' -->
   <xsl:template match="node()" mode="source">
-    <xsl:if test="normalize-space(mcp:quoted_value(data[@name='msg']/@value, 'srcip'))">
+    <xsl:if test="normalize-space(mcp:quoted_value(data[normalize-space(@name)='msg']/@value, 'srcip'))">
       <Source>
         <Device>
           <IPAddress>
-            <xsl:value-of select="mcp:quoted_value(data[@name='msg']/@value, 'srcip')[1]"/>
+            <xsl:value-of select="mcp:quoted_value(data[normalize-space(@name)='msg']/@value, 'srcip')[1]"/>
           </IPAddress>
         </Device>
       </Source>
@@ -171,11 +171,11 @@
   </xsl:template>
   <!-- destination: shared by the rules 'deny', 'permit' -->
   <xsl:template match="node()" mode="destination">
-    <xsl:if test="normalize-space(mcp:quoted_value(data[@name='msg']/@value, 'dstip'))">
+    <xsl:if test="normalize-space(mcp:quoted_value(data[normalize-space(@name)='msg']/@value, 'dstip'))">
       <Destination>
         <Device>
           <IPAddress>
-            <xsl:value-of select="mcp:quoted_value(data[@name='msg']/@value, 'dstip')[1]"/>
+            <xsl:value-of select="mcp:quoted_value(data[normalize-space(@name)='msg']/@value, 'dstip')[1]"/>
           </IPAddress>
         </Device>
       </Destination>

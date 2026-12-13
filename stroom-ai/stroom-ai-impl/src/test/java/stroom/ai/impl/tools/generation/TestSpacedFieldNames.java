@@ -60,12 +60,14 @@ class TestSpacedFieldNames extends XsltRuns {
 
     @Test
     void jsonKeysWithSpacesAreNamedAsTheyAreSpeltCountedAndRead() {
-        // The draft names each key as it is spelt, a nested key dotted, the spaces at a key's ends kept: the JSON
-        // parser keeps them, and the XSLT reads the key as spelt.
+        // The draft names each key with its white space normalised (decided by the user 2026-12-13), a nested key
+        // dotted: ' Pad Name ' is 'Pad Name', and the XSLT reads the key normalised, so the parser's padded key is
+        // read under it.
         assertThat(fieldsOf(DraftMapping.draft(Map.of("s.json", JSON), "App", "App", "Prod", null, null, null)))
-                .contains("Host Name", "device info.host name", " Pad Name ");
+                .contains("Host Name", "device info.host name", "Pad Name")
+                .doesNotContain(" Pad Name ");
         final Map<String, String> filled = Map.of("Host Name", "web01", "device info.host name", "dev01",
-                " Pad Name ", "pad01");
+                "Pad Name", "pad01");
         filled.forEach((field, value) -> {
             final TranslationMapping mapping = mapping("json", Map.of("path", HOST_NAME, "field", field, "default",
                     FALLBACK));
@@ -74,7 +76,7 @@ class TestSpacedFieldNames extends XsltRuns {
             assertThat(hostNames(mapping, jsonRecords())).as(field).containsExactly(value, FALLBACK);
         });
         assertThat(generated(mapping("json", Map.of("path", HOST_NAME, "field", "device info.host name"))).xslt())
-                .contains("*[@key='device info']/*[@key='host name']");
+                .contains("*[normalize-space(@key)='device info']/*[normalize-space(@key)='host name']");
         // Several fields tried in turn.
         assertThat(hostNames(mapping("json", Map.of("path", HOST_NAME, "any_of", List.of("Host Name",
                 "device info.host name"), "default", FALLBACK)), jsonRecords())).containsExactly("web01", FALLBACK);
@@ -99,7 +101,7 @@ class TestSpacedFieldNames extends XsltRuns {
             assertThat(hostNames(mapping, csvRecords(dryRun))).as(field).containsExactly(value, FALLBACK);
         });
         assertThat(generated(mapping("data_splitter", Map.of("path", HOST_NAME, "field", "Host Name"))).xslt())
-                .contains("data[@name='Host Name']/@value");
+                .contains("data[normalize-space(@name)='Host Name']/@value");
         assertThat(hostNames(mapping("data_splitter", Map.of("path", HOST_NAME, "any_of", List.of("Host Name",
                 "Pad Name"), "default", FALLBACK)), csvRecords(dryRun))).containsExactly("web01", FALLBACK);
     }

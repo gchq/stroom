@@ -16,7 +16,7 @@
        purpose); called by the rules that translate their records -->
   <xsl:template name="mcp_unread_fields">
     <xsl:if test="$log_unmapped_fields">
-      <xsl:for-each select="data[@name][not(@name = ('document', 'location', 'pages', 'printer', 'time', 'user'))][normalize-space(string(@value))]">
+      <xsl:for-each select="data[@name][not(normalize-space(@name) = ('document', 'location', 'pages', 'printer', 'time', 'user'))][normalize-space(string(@value))]">
         <xsl:variable name="mcp_unread" select="concat('mcp-unread:', @name)"/>
         <xsl:if test="not(string(stroom:get($mcp_unread)))">
           <xsl:value-of select="stroom:put($mcp_unread, 'y')"/>
@@ -29,14 +29,14 @@
        location. -->
   <xsl:template match="node()" mode="event_type_printed">
     <Event>
-      <xsl:if test="data[@name='time']/@value[normalize-space(.)]">
+      <xsl:if test="data[normalize-space(@name)='time']/@value[normalize-space(.)]">
         <EventTime>
           <TimeCreated>
-            <xsl:value-of select="stroom:format-date((let $v := (data[@name='time']/@value)[1] return if (normalize-space($v) = '') then '' else replace($v, '^\s*(\S(.*\S)?)\s*$', '$1', 's')), 'yyyy-MM-dd''T''HH:mm:ssX')"/>
+            <xsl:value-of select="stroom:format-date((let $v := (data[normalize-space(@name)='time']/@value)[1] return if (normalize-space($v) = '') then '' else replace($v, '^\s*(\S(.*\S)?)\s*$', '$1', 's')), 'yyyy-MM-dd''T''HH:mm:ssX')"/>
           </TimeCreated>
         </EventTime>
       </xsl:if>
-      <xsl:variable name="printer" select="data[@name='printer']/@value[normalize-space(.)]"/>
+      <xsl:variable name="printer" select="data[normalize-space(@name)='printer']/@value[normalize-space(.)]"/>
       <EventSource>
         <System>
           <Name>Print Services</Name>
@@ -50,10 +50,10 @@
             </HostName>
           </Device>
         </xsl:if>
-        <xsl:if test="data[@name='user']/@value[normalize-space(.)]">
+        <xsl:if test="data[normalize-space(@name)='user']/@value[normalize-space(.)]">
           <User>
             <Id>
-              <xsl:value-of select="replace((data[@name='user']/@value)[1], '&quot;&quot;', '&quot;')"/>
+              <xsl:value-of select="replace((data[normalize-space(@name)='user']/@value)[1], '&quot;&quot;', '&quot;')"/>
             </Id>
           </User>
         </xsl:if>
@@ -63,8 +63,8 @@
         <Description>A document was printed</Description>
         <Print>
           <Action>FinishPrint</Action>
-          <xsl:variable name="pages" select="data[@name='pages']/@value[normalize-space(.)]"/>
-          <xsl:variable name="document" select="data[@name='document']/@value[normalize-space(.)]"/>
+          <xsl:variable name="pages" select="data[normalize-space(@name)='pages']/@value[normalize-space(.)]"/>
+          <xsl:variable name="document" select="data[normalize-space(@name)='document']/@value[normalize-space(.)]"/>
           <xsl:if test="$document or $pages">
             <PrintJob>
               <xsl:if test="$document">
@@ -88,8 +88,8 @@
               </Name>
             </Printer>
           </xsl:if>
-          <xsl:if test="data[@name='location']/@value[normalize-space(.)]">
-            <Data Name="printer_location" Value="{replace((data[@name='location']/@value)[1], '&quot;&quot;', '&quot;')}"/>
+          <xsl:if test="data[normalize-space(@name)='location']/@value[normalize-space(.)]">
+            <Data Name="printer_location" Value="{replace((data[normalize-space(@name)='location']/@value)[1], '&quot;&quot;', '&quot;')}"/>
           </xsl:if>
         </Print>
       </EventDetail>

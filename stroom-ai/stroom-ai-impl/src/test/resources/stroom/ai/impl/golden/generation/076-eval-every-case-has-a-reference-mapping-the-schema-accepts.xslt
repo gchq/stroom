@@ -16,7 +16,7 @@
        purpose); called by the rules that translate their records -->
   <xsl:template name="mcp_unread_fields">
     <xsl:if test="$log_unmapped_fields">
-      <xsl:for-each select="data[@name][not(@name = ('action', 'from', 'host', 'msgid', 'rcpt', 'size', 'subject', 'time'))][normalize-space(string(@value))]">
+      <xsl:for-each select="data[@name][not(normalize-space(@name) = ('action', 'from', 'host', 'msgid', 'rcpt', 'size', 'subject', 'time'))][normalize-space(string(@value))]">
         <xsl:variable name="mcp_unread" select="concat('mcp-unread:', @name)"/>
         <xsl:if test="not(string(stroom:get($mcp_unread)))">
           <xsl:value-of select="stroom:put($mcp_unread, 'y')"/>
@@ -29,24 +29,24 @@
        action. -->
   <xsl:template match="node()" mode="event_type_message">
     <Event>
-      <xsl:if test="data[@name='time']/@value[normalize-space(.)]">
+      <xsl:if test="data[normalize-space(@name)='time']/@value[normalize-space(.)]">
         <EventTime>
           <TimeCreated>
-            <xsl:value-of select="stroom:format-date((let $v := (data[@name='time']/@value)[1] return if (normalize-space($v) = '') then '' else replace($v, '^\s*(\S(.*\S)?)\s*$', '$1', 's')), 'yyyy-MM-dd''T''HH:mm:ssX')"/>
+            <xsl:value-of select="stroom:format-date((let $v := (data[normalize-space(@name)='time']/@value)[1] return if (normalize-space($v) = '') then '' else replace($v, '^\s*(\S(.*\S)?)\s*$', '$1', 's')), 'yyyy-MM-dd''T''HH:mm:ssX')"/>
           </TimeCreated>
         </EventTime>
       </xsl:if>
-      <xsl:variable name="from" select="data[@name='from']/@value[normalize-space(.)]"/>
+      <xsl:variable name="from" select="data[normalize-space(@name)='from']/@value[normalize-space(.)]"/>
       <EventSource>
         <System>
           <Name>Mail Gateway</Name>
           <Environment>Eval</Environment>
         </System>
         <Generator>mailgw</Generator>
-        <xsl:if test="data[@name='host']/@value[normalize-space(.)]">
+        <xsl:if test="data[normalize-space(@name)='host']/@value[normalize-space(.)]">
           <Device>
             <HostName>
-              <xsl:value-of select="(data[@name='host']/@value)[1]"/>
+              <xsl:value-of select="(data[normalize-space(@name)='host']/@value)[1]"/>
             </HostName>
           </Device>
         </xsl:if>
@@ -71,9 +71,9 @@
               </User>
             </Source>
           </xsl:if>
-          <xsl:if test="exists((data[@name='rcpt']/@value)[normalize-space(.)])">
+          <xsl:if test="exists((data[normalize-space(@name)='rcpt']/@value)[normalize-space(.)])">
             <Destination>
-              <xsl:for-each select="data[@name='rcpt']/@value">
+              <xsl:for-each select="data[normalize-space(@name)='rcpt']/@value">
                 <User>
                   <EmailAddress>
                     <xsl:value-of select="."/>
@@ -82,8 +82,8 @@
               </xsl:for-each>
             </Destination>
           </xsl:if>
-          <xsl:variable name="subject" select="data[@name='subject']/@value[normalize-space(.)]"/>
-          <xsl:variable name="msgid" select="data[@name='msgid']/@value[normalize-space(.)]"/>
+          <xsl:variable name="subject" select="data[normalize-space(@name)='subject']/@value[normalize-space(.)]"/>
+          <xsl:variable name="msgid" select="data[normalize-space(@name)='msgid']/@value[normalize-space(.)]"/>
           <xsl:if test="$msgid or $subject">
             <Payload>
               <Email>
@@ -102,11 +102,11 @@
           </xsl:if>
           <Outcome>
             <Success>
-              <xsl:value-of select="if ((data[@name='action']/@value)[1] = 'deliver') then 'true' else 'false'"/>
+              <xsl:value-of select="if ((data[normalize-space(@name)='action']/@value)[1] = 'deliver') then 'true' else 'false'"/>
             </Success>
           </Outcome>
-          <xsl:sequence select="mcp:data('size', data[@name='size']/@value)"/>
-          <xsl:sequence select="mcp:data('action', data[@name='action']/@value)"/>
+          <xsl:sequence select="mcp:data('size', data[normalize-space(@name)='size']/@value)"/>
+          <xsl:sequence select="mcp:data('action', data[normalize-space(@name)='action']/@value)"/>
         </Send>
       </EventDetail>
     </Event>

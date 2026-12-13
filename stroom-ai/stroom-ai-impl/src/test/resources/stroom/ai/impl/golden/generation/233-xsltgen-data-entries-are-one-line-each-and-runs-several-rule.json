@@ -220,7 +220,7 @@
    {
     "event": "deny",
     "when": [
-     "data[@name='action']/@value = 'deny'"
+     "data[normalize-space(@name)='action']/@value = 'deny'"
     ],
     "fields": [
      "EventDetail/Network/Deny/Data[dstintfrole]",
@@ -243,7 +243,7 @@
    {
     "event": "permit",
     "when": [
-     "data[@name='action']/@value = 'accept'"
+     "data[normalize-space(@name)='action']/@value = 'accept'"
     ],
     "fields": [
      "EventDetail/Network/Permit/Data[dstintfrole]",

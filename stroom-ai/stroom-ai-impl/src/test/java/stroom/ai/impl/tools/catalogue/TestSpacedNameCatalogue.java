@@ -54,7 +54,7 @@ class TestSpacedNameCatalogue {
     }
 
     @Test
-    void aCsvHeadingIsNamedAsStroomTrimsItAndItsPaddedSpellingIsSaidToNameNoField() {
+    void aCsvHeadingIsNamedAsStroomTrimsItAndAConditionsPaddedSpellingNamesItToo() {
         final SplitterSpec spec = SplitterSpec.builder("delimited").delimiter(",").header(true).quote("\"").build();
         final String csv = "Event Type, Host Name ,user\nlogin,gw1,a\nlogout,gw2,b\n";
         final TranslationMapping reading = CatalogueSample.reading("data_splitter", null, null, null, null, null,
@@ -70,9 +70,10 @@ class TestSpacedNameCatalogue {
 
             assertThat(check.counts().get("A-Logon").records()).isEqualTo(1);
             assertThat(check.counts().get("C-Trimmed").records()).isEqualTo(1);
-            assertThat(check.counts().get("B-Padded").records()).isZero();
-            assertThat(check.problems()).singleElement().satisfies(problem -> assertThat(problem.problem())
-                    .isEqualTo("no record has the field  Host Name : name a field as the records spell it"));
+            // A condition's field is normalised as the records' names are (decided by the user 2026-12-13): the
+            // padded spelling names the trimmed heading.
+            assertThat(check.counts().get("B-Padded").records()).isEqualTo(1);
+            assertThat(check.problems()).isEmpty();
         }
     }
 

@@ -410,8 +410,8 @@
    {
     "event": "admin_logon",
     "when": [
-     "data[@name='event_type']/@value = 'ADMIN'",
-     "data[@name='action']/@value = ('LOGIN_SUCCESS', 'LOGIN_FAILED')"
+     "data[normalize-space(@name)='event_type']/@value = 'ADMIN'",
+     "data[normalize-space(@name)='action']/@value = ('LOGIN_SUCCESS', 'LOGIN_FAILED')"
     ],
     "fields": [
      "EventDetail/Authenticate/Action",
@@ -437,8 +437,8 @@
    {
     "event": "admin_logoff",
     "when": [
-     "data[@name='event_type']/@value = 'ADMIN'",
-     "data[@name='action']/@value = 'LOGOUT'"
+     "data[normalize-space(@name)='event_type']/@value = 'ADMIN'",
+     "data[normalize-space(@name)='action']/@value = 'LOGOUT'"
     ],
     "fields": [
      "EventDetail/Authenticate/Action",
@@ -463,8 +463,8 @@
    {
     "event": "admin_config_change",
     "when": [
-     "data[@name='event_type']/@value = 'ADMIN'",
-     "data[@name='action']/@value = 'CONFIG_CHANGE'"
+     "data[normalize-space(@name)='event_type']/@value = 'ADMIN'",
+     "data[normalize-space(@name)='action']/@value = 'CONFIG_CHANGE'"
     ],
     "fields": [
      "EventDetail/Description",
@@ -489,8 +489,8 @@
    {
     "event": "traffic_permitted",
     "when": [
-     "data[@name='event_type']/@value = 'TRAFFIC'",
-     "data[@name='action']/@value = 'ALLOW'"
+     "data[normalize-space(@name)='event_type']/@value = 'TRAFFIC'",
+     "data[normalize-space(@name)='action']/@value = 'ALLOW'"
     ],
     "fields": [
      "EventDetail/Description",
@@ -518,8 +518,8 @@
    {
     "event": "traffic_denied",
     "when": [
-     "data[@name='event_type']/@value = 'TRAFFIC'",
-     "data[@name='action']/@value = 'DENY'"
+     "data[normalize-space(@name)='event_type']/@value = 'TRAFFIC'",
+     "data[normalize-space(@name)='action']/@value = 'DENY'"
     ],
     "fields": [
      "EventDetail/Description",
@@ -547,8 +547,8 @@
    {
     "event": "system_config_change",
     "when": [
-     "data[@name='event_type']/@value = 'SYSTEM'",
-     "data[@name='action']/@value = 'CONFIG_SAVED'"
+     "data[normalize-space(@name)='event_type']/@value = 'SYSTEM'",
+     "data[normalize-space(@name)='action']/@value = 'CONFIG_SAVED'"
     ],
     "fields": [
      "EventDetail/Description",
@@ -573,8 +573,8 @@
    {
     "event": "system_service",
     "when": [
-     "data[@name='event_type']/@value = 'SYSTEM'",
-     "data[@name='action']/@value = 'START'"
+     "data[normalize-space(@name)='event_type']/@value = 'SYSTEM'",
+     "data[normalize-space(@name)='action']/@value = 'START'"
     ],
     "fields": [
      "EventDetail/Description",

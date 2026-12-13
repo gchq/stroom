@@ -17,6 +17,7 @@
 package stroom.ai.impl.tools.generation;
 
 import stroom.ai.impl.tools.ToolText;
+import stroom.ai.impl.tools.sample.FieldNames;
 import stroom.ai.impl.tools.sample.PositionalColumns;
 
 import java.util.ArrayList;
@@ -28,6 +29,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -80,6 +82,10 @@ import java.util.stream.Stream;
 ///                     feed's common module), or null for a whole translation.
 /// @param seenSourceTypes `seen_source_types`: a whole translation's, on a feed whose survey confirmed a source
 ///                     type field: the values seen, a value outside them logged once a stream; null for none.
+/// @param rawNames     `raw_names`: json and data_splitter input, the fields read by their names exactly as the
+///                     records spell them ([RawName]): where two of a record's names normalise alike, each is read
+///                     by its own spelling; every other field is read by its name normalised (decided by the user
+///                     2026-12-13).
 public record TranslationMapping(String input,
                                  String root,
                                  String record,
@@ -105,10 +111,15 @@ public record TranslationMapping(String input,
                                  List<SharedTemplate> shared,
                                  List<SharedFunctions> functions,
                                  SourceTypeModule module,
-                                 SeenSourceTypes seenSourceTypes) {
+                                 SeenSourceTypes seenSourceTypes,
+                                 List<RawName> rawNames) {
 
+    /// The key of the fields read by their names as the records spell them ([#rawNames()]).
+    public static final String RAW_NAMES = "raw_names";
     /// The kinds of input.
     public static final List<String> INPUTS = List.of("data_splitter", "json", "xml", "xml_fragments");
+    // What makes for_each an XPath rather than a field: a predicate, a call, a step or a literal.
+    private static final Pattern FOR_EACH_XPATH = Pattern.compile("[\\[(/'\"]");
 
     /// Fills in the defaults for nulls.
     public TranslationMapping {
@@ -131,6 +142,7 @@ public record TranslationMapping(String input,
         imports = copy(imports);
         shared = copy(shared);
         functions = copy(functions);
+        rawNames = copy(rawNames);
     }
 
     /// @param json A mapping as JSON-like values (maps, lists, strings, numbers, booleans and nulls), e.g. as
@@ -165,9 +177,10 @@ public record TranslationMapping(String input,
         final String record = fields.optionalString("record");
         final String xmlNamespace = fields.string("xml_namespace", "");
         final String jsonLayout = fields.literal("json_layout", "array", List.of("array", "lines"));
-        final List<String> jsonFields = fields.strings("json_fields");
-        final List<String> xmlFields = fields.strings("xml_fields");
-        final List<String> wrapperFields = fields.strings(DataNaming.WRAPPER_FIELDS);
+        // Record fields named as the tools name them: white space normalised (FieldNames).
+        final List<String> jsonFields = fields.fieldNames("json_fields");
+        final List<String> xmlFields = fields.fieldNames("xml_fields");
+        final List<String> wrapperFields = fields.fieldNames(DataNaming.WRAPPER_FIELDS);
         // How a rule's data list names its Data: by what the fields are (keys of JSON, decided by the user
         // 2026-12-06), and which objects wrap the source's own fields (2026-12-07).
         final DataNameJoin dataNameJoin = DataNameJoin.of(fields.literal(DataNameJoin.KEY,
@@ -184,23 +197,24 @@ public record TranslationMapping(String input,
                 xmlFields,
                 wrapperFields,
                 dataNameJoin,
-                fields.strings("columns"),
+                fields.fieldNames("columns"),
                 fields.models("pairs", (value, at) -> KeyValuePairs.read(reader, value, at)),
                 fields.models("extract", (value, at) -> Extraction.read(reader, value, at)),
-                fields.optionalString("for_each"),
+                forEachField(fields.optionalString("for_each")),
                 fields.strings("nil_values"),
                 fields.models("drop_when", (value, at) -> DropRule.read(reader, value, at)),
                 fields.models("common", (value, at) -> FieldMapping.read(reader, value, at)),
                 fields.requiredModels("events", (value, at) -> EventRule.read(reader, value, at, naming), 1),
                 fields.literal("unmatched", "warn", List.of("warn", "skip")),
-                fields.strings("ignored_fields"),
+                fields.fieldNames("ignored_fields"),
                 fields.bool("log_unmapped_fields", true),
                 fields.model("style", (value, at) -> XsltStyle.read(reader, value, at), XsltStyle.DEFAULT),
                 fields.strings("imports"),
                 fields.models("shared", (value, at) -> SharedTemplate.read(reader, value, at)),
                 fields.models("functions", (value, at) -> SharedFunctions.read(reader, value, at)),
                 fields.optionalModel("module", (value, at) -> SourceTypeModule.read(reader, value, at)),
-                fields.optionalModel("seen_source_types", (value, at) -> SeenSourceTypes.read(reader, value, at)));
+                fields.optionalModel("seen_source_types", (value, at) -> SeenSourceTypes.read(reader, value, at)),
+                fields.models(RAW_NAMES, (value, at) -> RawName.read(reader, value, at)));
         if (!fields.ok()) {
             return null;
         }
@@ -226,6 +240,14 @@ public record TranslationMapping(String input,
         }
         return mapping.withPairsAsExtract().withoutLeadingUnderscores().withDataNamesInStyle().withListsRead()
                 .withListPairsExcepted().withListChangesExcepted();
+    }
+
+    // for_each's field named as the tools name a record's fields (white space normalised); an XPath as given (its
+    // string literals are its own).
+    private static String forEachField(final String given) {
+        return given == null || FOR_EACH_XPATH.matcher(given).find()
+                ? given
+                : FieldNames.normalise(given);
     }
 
     // wrapper_fields name JSON objects: keys of the JSON input, or of JSON a field holds (json_fields); never a field
@@ -319,7 +341,8 @@ public record TranslationMapping(String input,
         return new TranslationMapping(input, root, record, xmlNamespace, jsonLayout, jsonFields, xmlFields,
                 wrapperFields, dataNameJoin, columns, pairs,
                 extract, forEach, nilValues, dropWhen, listsRead(common), rules, unmatched,
-                ignoredFields, logUnmappedFields, style, imports, shared, functions, module, seenSourceTypes);
+                ignoredFields, logUnmappedFields, style, imports, shared, functions, module, seenSourceTypes,
+                rawNames);
     }
 
     private List<FieldMapping> listsRead(final List<FieldMapping> entries) {
@@ -356,7 +379,8 @@ public record TranslationMapping(String input,
         return new TranslationMapping(input, root, record, xmlNamespace, jsonLayout, jsonFields, xmlFields,
                 wrapperFields, dataNameJoin, columns, pairs,
                 extract, forEach, nilValues, dropWhen, excepted(common, List.of()), rules, unmatched,
-                ignoredFields, logUnmappedFields, style, imports, shared, functions, module, seenSourceTypes);
+                ignoredFields, logUnmappedFields, style, imports, shared, functions, module, seenSourceTypes,
+                rawNames);
     }
 
     // Each Data per property (ListChange) without the properties its event's other entries (its rule's and the common
@@ -376,7 +400,8 @@ public record TranslationMapping(String input,
         return new TranslationMapping(input, root, record, xmlNamespace, jsonLayout, jsonFields, xmlFields,
                 wrapperFields, dataNameJoin, columns, pairs,
                 extract, forEach, nilValues, dropWhen, changesExcepted(common, changesRead(common)), rules, unmatched,
-                ignoredFields, logUnmappedFields, style, imports, shared, functions, module, seenSourceTypes);
+                ignoredFields, logUnmappedFields, style, imports, shared, functions, module, seenSourceTypes,
+                rawNames);
     }
 
     // The properties read by name from each list (ListChange), over the entries and their groups' fields.
@@ -481,7 +506,7 @@ public record TranslationMapping(String input,
                 wrapperFields, dataNameJoin, columns, List.of(),
                 Extraction.withPairs(extract, pairs), forEach, nilValues, dropWhen, common, events, unmatched,
                 ignoredFields, logUnmappedFields, style, imports, shared,
-                functions, module, seenSourceTypes);
+                functions, module, seenSourceTypes, rawNames);
     }
 
     // Data Names without leading underscores (decided by the user 2026-12-02: Stroom's Elasticsearch indexing drops
@@ -499,7 +524,7 @@ public record TranslationMapping(String input,
                 wrapperFields, dataNameJoin, columns, pairs,
                 extract, forEach, nilValues, dropWhen, underscoresDropped(common), rules, unmatched,
                 ignoredFields, logUnmappedFields, style, imports,
-                shared, functions, module, seenSourceTypes);
+                shared, functions, module, seenSourceTypes, rawNames);
     }
 
     private static boolean underscored(final FieldMapping entry) {
@@ -561,7 +586,7 @@ public record TranslationMapping(String input,
                 wrapperFields, dataNameJoin, columns, pairs,
                 extract, forEach, nilValues, dropWhen, namedInStyle(common), rules, unmatched,
                 ignoredFields, logUnmappedFields, style, imports,
-                shared, functions, module, seenSourceTypes);
+                shared, functions, module, seenSourceTypes, rawNames);
     }
 
     private List<FieldMapping> namedInStyle(final List<FieldMapping> entries) {
@@ -594,7 +619,7 @@ public record TranslationMapping(String input,
                 wrapperFields, dataNameJoin, columns, pairs,
                 extract, forEach, nilValues, dropWhen, common, events, unmatched,
                 ignoredFields, logUnmappedFields, style, imports, shared,
-                functions, module, seenSourceTypes);
+                functions, module, seenSourceTypes, rawNames);
     }
 
     /// @param ignored The input fields left out of the events on purpose (`ignored_fields`).
@@ -603,7 +628,7 @@ public record TranslationMapping(String input,
         return new TranslationMapping(input, root, record, xmlNamespace, jsonLayout, jsonFields, xmlFields,
                 wrapperFields, dataNameJoin, columns, pairs,
                 extract, forEach, nilValues, dropWhen, common, events, unmatched, ignored, logUnmappedFields, style,
-                imports, shared, functions, module, seenSourceTypes);
+                imports, shared, functions, module, seenSourceTypes, rawNames);
     }
 
     /// @param log Whether fields no rule reads are logged.
@@ -612,7 +637,7 @@ public record TranslationMapping(String input,
         return new TranslationMapping(input, root, record, xmlNamespace, jsonLayout, jsonFields, xmlFields,
                 wrapperFields, dataNameJoin, columns, pairs,
                 extract, forEach, nilValues, dropWhen, common, events, unmatched, ignoredFields, log, style, imports,
-                shared, functions, module, seenSourceTypes);
+                shared, functions, module, seenSourceTypes, rawNames);
     }
 
     /// @param module The module it is of an aggregated feed's translation, or null for a whole translation.
@@ -621,7 +646,7 @@ public record TranslationMapping(String input,
         return new TranslationMapping(input, root, record, xmlNamespace, jsonLayout, jsonFields, xmlFields,
                 wrapperFields, dataNameJoin, columns, pairs,
                 extract, forEach, nilValues, dropWhen, common, events, unmatched, ignoredFields, logUnmappedFields,
-                style, imports, shared, functions, module, seenSourceTypes);
+                style, imports, shared, functions, module, seenSourceTypes, rawNames);
     }
 
     /// @param seen The source types the survey saw, for a whole translation, or null for none.
@@ -630,7 +655,16 @@ public record TranslationMapping(String input,
         return new TranslationMapping(input, root, record, xmlNamespace, jsonLayout, jsonFields, xmlFields,
                 wrapperFields, dataNameJoin, columns, pairs,
                 extract, forEach, nilValues, dropWhen, common, events, unmatched, ignoredFields, logUnmappedFields,
-                style, imports, shared, functions, module, seen);
+                style, imports, shared, functions, module, seen, rawNames);
+    }
+
+    /// @param raw The fields read by their names as the records spell them ([RawName]).
+    /// @return This mapping with those.
+    public TranslationMapping withRawNames(final List<RawName> raw) {
+        return new TranslationMapping(input, root, record, xmlNamespace, jsonLayout, jsonFields, xmlFields,
+                wrapperFields, dataNameJoin, columns, pairs,
+                extract, forEach, nilValues, dropWhen, common, events, unmatched, ignoredFields, logUnmappedFields,
+                style, imports, shared, functions, module, seenSourceTypes, raw);
     }
 
     /// @param common The fields every event gets.
@@ -640,7 +674,7 @@ public record TranslationMapping(String input,
         return new TranslationMapping(input, root, record, xmlNamespace, jsonLayout, jsonFields, xmlFields,
                 wrapperFields, dataNameJoin, columns, pairs,
                 extract, forEach, nilValues, dropWhen, common, events, unmatched, ignoredFields, logUnmappedFields,
-                style, imports, shared, functions, module, seenSourceTypes);
+                style, imports, shared, functions, module, seenSourceTypes, rawNames);
     }
 
     /// @return Every field mapping: the common ones, then each rule's.
@@ -702,6 +736,10 @@ public record TranslationMapping(String input,
                 .putIfSet("seen_source_types", seenSourceTypes == null
                         ? null
                         : seenSourceTypes.toJson(mode))
+                // Added after mappings were first kept: written only when given.
+                .putIfSet(RAW_NAMES, rawNames.isEmpty()
+                        ? null
+                        : rawNames.stream().map(raw -> raw.toJson(mode)).toList())
                 .build();
     }
 

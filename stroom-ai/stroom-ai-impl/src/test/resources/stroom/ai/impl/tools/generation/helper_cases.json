@@ -1908,7 +1908,7 @@
    "data_splitter",
    "user"
   ],
-  "result": "data[@name='user']/@value"
+  "result": "data[normalize-space(@name)='user']/@value"
  },
  {
   "call": "field_text",
@@ -1916,7 +1916,7 @@
    "data_splitter",
    "user.name"
   ],
-  "result": "data[@name='user.name']/@value"
+  "result": "data[normalize-space(@name)='user.name']/@value"
  },
  {
   "call": "field_text",
@@ -1924,7 +1924,7 @@
    "data_splitter",
    "a/b"
   ],
-  "result": "(data[@name='a/b'] | data[@name='a']/data[@name='b'])/@value"
+  "result": "(data[normalize-space(@name)='a/b'] | data[normalize-space(@name)='a']/data[normalize-space(@name)='b'])/@value"
  },
  {
   "call": "field_text",
@@ -1932,7 +1932,7 @@
    "data_splitter",
    "o'neil"
   ],
-  "result": "data[@name='o''neil']/@value"
+  "result": "data[normalize-space(@name)='o''neil']/@value"
  },
  {
   "call": "field_text",
@@ -1940,7 +1940,7 @@
    "json",
    "user"
   ],
-  "result": "*[@key='user']"
+  "result": "*[normalize-space(@key)='user']"
  },
  {
   "call": "field_text",
@@ -1948,7 +1948,7 @@
    "json",
    "user.name"
   ],
-  "result": "*[@key='user']/*[@key='name']"
+  "result": "*[normalize-space(@key)='user']/*[normalize-space(@key)='name']"
  },
  {
   "call": "field_text",
@@ -1956,7 +1956,7 @@
    "json",
    "a/b"
   ],
-  "result": "*[@key='a/b']"
+  "result": "*[normalize-space(@key)='a/b']"
  },
  {
   "call": "field_text",
@@ -1964,7 +1964,7 @@
    "json",
    "o'neil"
   ],
-  "result": "*[@key='o''neil']"
+  "result": "*[normalize-space(@key)='o''neil']"
  },
  {
   "call": "field_text",

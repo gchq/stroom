@@ -19,7 +19,7 @@
     <xsl:sequence select="$record-no[string(.) = '#']"/>
     <!-- Fields of the record no rule reads are logged (mcp_unread_fields) -->
     <xsl:call-template name="mcp_unread_fields"/>
-    <xsl:variable name="action" select="data[@name='action']/@value[normalize-space(.)]"/>
+    <xsl:variable name="action" select="data[normalize-space(@name)='action']/@value[normalize-space(.)]"/>
     <xsl:choose>
       <xsl:when test="$action = 'login'">
         <Event>
@@ -29,7 +29,7 @@
             <TypeId>Logon</TypeId>
             <Authenticate>
               <Action>Logon</Action>
-              <xsl:variable name="user" select="data[@name='user']/@value[normalize-space(.)]"/>
+              <xsl:variable name="user" select="data[normalize-space(@name)='user']/@value[normalize-space(.)]"/>
               <xsl:if test="$user">
                 <User>
                   <Id>
@@ -37,7 +37,7 @@
                   </Id>
                 </User>
               </xsl:if>
-              <xsl:variable name="result" select="data[@name='result']/@value[normalize-space(.)]"/>
+              <xsl:variable name="result" select="data[normalize-space(@name)='result']/@value[normalize-space(.)]"/>
               <xsl:if test="exists($resultToSuccess?($result[1]))">
                 <Outcome>
                   <Success>
@@ -45,7 +45,7 @@
                   </Success>
                 </Outcome>
               </xsl:if>
-              <xsl:variable name="sid" select="data[@name='sid']/@value[normalize-space(.)]"/>
+              <xsl:variable name="sid" select="data[normalize-space(@name)='sid']/@value[normalize-space(.)]"/>
               <xsl:sequence select="mcp:data('session', $sid)"/>
             </Authenticate>
           </EventDetail>
@@ -75,7 +75,7 @@
        purpose); called by the rules that translate their records -->
   <xsl:template name="mcp_unread_fields">
     <xsl:if test="$log_unmapped_fields">
-      <xsl:for-each select="data[@name][not(@name = ('action', 'host', 'result', 'sid', 'time', 'user'))][normalize-space(string(@value))]">
+      <xsl:for-each select="data[@name][not(normalize-space(@name) = ('action', 'host', 'result', 'sid', 'time', 'user'))][normalize-space(string(@value))]">
         <xsl:variable name="mcp_unread" select="concat('mcp-unread:', @name)"/>
         <xsl:if test="not(string(stroom:get($mcp_unread)))">
           <xsl:value-of select="stroom:put($mcp_unread, 'y')"/>
@@ -96,7 +96,7 @@
   </xsl:template>
   <!-- eventTime: shared by the rules 'logon', 'other' -->
   <xsl:template name="eventTime">
-    <xsl:variable name="time" select="data[@name='time']/@value[normalize-space(.)]"/>
+    <xsl:variable name="time" select="data[normalize-space(@name)='time']/@value[normalize-space(.)]"/>
     <xsl:if test="$time">
       <EventTime>
         <TimeCreated>
@@ -115,11 +115,11 @@
       <Generator>vpnd</Generator>
       <Device>
         <HostName>
-          <xsl:variable name="host" select="data[@name='host']/@value[normalize-space(.)]"/>
+          <xsl:variable name="host" select="data[normalize-space(@name)='host']/@value[normalize-space(.)]"/>
           <xsl:value-of select="if ($host) then $host[1] else 'unknown'"/>
         </HostName>
       </Device>
-      <xsl:variable name="user" select="data[@name='user']/@value[normalize-space(.)]"/>
+      <xsl:variable name="user" select="data[normalize-space(@name)='user']/@value[normalize-space(.)]"/>
       <xsl:if test="$user">
         <User>
           <Id>

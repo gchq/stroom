@@ -95,7 +95,7 @@
    {
     "event": "noise",
     "when": [
-     "data[@name='action']/@value = 'x'"
+     "data[normalize-space(@name)='action']/@value = 'x'"
     ],
     "dropped": true
    },

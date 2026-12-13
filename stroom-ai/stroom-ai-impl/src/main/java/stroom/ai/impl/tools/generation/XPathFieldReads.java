@@ -124,7 +124,19 @@ public final class XPathFieldReads {
                 : new Cursor(cursor.field(), cursor.mode(), cursor.style(), false);
     }
 
-    // The value a predicate tests an attribute for (`@key = 'x'`, either way round), or null.
+    // Whether a side of a predicate is the attribute (`@key`), or the attribute normalised (`normalize-space(@key)`,
+    // as the generator reads a record's names).
+    private static boolean attributeRead(final XPathNode side, final String attribute) {
+        final XPathNode read = "call".equals(side.symbol()) && "normalize-space".equals(side.valueText())
+                               && side.size() == 1
+                ? side.get(0)
+                : side;
+        return "@".equals(read.symbol()) && read.size() == 1 && "(name)".equals(read.get(0).symbol())
+               && attribute.equals(read.get(0).valueText());
+    }
+
+    // The value a predicate tests an attribute for (`@key = 'x'` or `normalize-space(@key) = 'x'`, either way round),
+    // or null.
     private static String tested(final XPathNode predicate, final String attribute) {
         if (!"=".equals(predicate.symbol()) && !"eq".equals(predicate.symbol())) {
             return null;
@@ -135,8 +147,7 @@ public final class XPathFieldReads {
         for (int i = 0; i < 2; i++) {
             final XPathNode side = predicate.get(i);
             final XPathNode other = predicate.get(1 - i);
-            if ("@".equals(side.symbol()) && side.size() == 1 && "(name)".equals(side.get(0).symbol())
-                && attribute.equals(side.get(0).valueText()) && "(string)".equals(other.symbol())) {
+            if (attributeRead(side, attribute) && "(string)".equals(other.symbol())) {
                 return other.valueText();
             }
         }

@@ -13,7 +13,7 @@
     <xsl:sequence select="$record-no[string(.) = '#']"/>
     <!-- Fields of the record no rule reads are logged (mcp_unread_fields) -->
     <xsl:call-template name="mcp_unread_fields"/>
-    <xsl:variable name="user" select="*[@key='user'][normalize-space(.)]"/>
+    <xsl:variable name="user" select="*[normalize-space(@key)='user'][normalize-space(.)]"/>
     <xsl:choose>
       <xsl:when test="exists(mcp:values($user))">
         <xsl:apply-templates select="." mode="event_type_user_access"/>
@@ -30,7 +30,7 @@
        purpose); called by the rules that translate their records -->
   <xsl:template name="mcp_unread_fields">
     <xsl:if test="$log_unmapped_fields">
-      <xsl:for-each select="*[@key][not(@key = ('ip', 'mac', 'port', 'result', 'service', 'switch', 'time', 'user'))][normalize-space(string(.))]">
+      <xsl:for-each select="*[@key][not(normalize-space(@key) = ('ip', 'mac', 'port', 'result', 'service', 'switch', 'time', 'user'))][normalize-space(string(.))]">
         <xsl:variable name="mcp_unread" select="concat('mcp-unread:', @key)"/>
         <xsl:if test="not(string(stroom:get($mcp_unread)))">
           <xsl:value-of select="stroom:put($mcp_unread, 'y')"/>
@@ -50,16 +50,16 @@
         <Description>A user's device asked to join the network</Description>
         <Authenticate>
           <Action>Connect</Action>
-          <xsl:if test="*[@key='user'][normalize-space(.)]">
+          <xsl:if test="*[normalize-space(@key)='user'][normalize-space(.)]">
             <User>
               <Id>
-                <xsl:value-of select="(*[@key='user'])[1]"/>
+                <xsl:value-of select="(*[normalize-space(@key)='user'])[1]"/>
               </Id>
             </User>
           </xsl:if>
           <xsl:apply-templates select="." mode="outcome"/>
-          <xsl:sequence select="mcp:data('result', *[@key='result'])"/>
-          <xsl:variable name="service_port_parts" select="analyze-string(string((*[@key='service'])[1]), '^(\d+)/(\w+)$')"/>
+          <xsl:sequence select="mcp:data('result', *[normalize-space(@key)='result'])"/>
+          <xsl:variable name="service_port_parts" select="analyze-string(string((*[normalize-space(@key)='service'])[1]), '^(\d+)/(\w+)$')"/>
           <xsl:sequence select="mcp:data('protocol', $service_port_parts/fn:match//fn:group[@nr=2])"/>
         </Authenticate>
       </EventDetail>
@@ -88,8 +88,8 @@
             </Device>
           </xsl:if>
           <xsl:apply-templates select="." mode="outcome"/>
-          <xsl:sequence select="mcp:data('result', *[@key='result'])"/>
-          <xsl:variable name="service_port_parts" select="analyze-string(string((*[@key='service'])[1]), '^(\d+)/(\w+)$')"/>
+          <xsl:sequence select="mcp:data('result', *[normalize-space(@key)='result'])"/>
+          <xsl:variable name="service_port_parts" select="analyze-string(string((*[normalize-space(@key)='service'])[1]), '^(\d+)/(\w+)$')"/>
           <xsl:sequence select="mcp:data('protocol', $service_port_parts/fn:match//fn:group[@nr=2])"/>
         </Authenticate>
       </EventDetail>
@@ -97,10 +97,10 @@
   </xsl:template>
   <!-- event_time: shared by the rules 'user access', 'device access' -->
   <xsl:template match="node()" mode="event_time">
-    <xsl:if test="*[@key='time'][normalize-space(.)]">
+    <xsl:if test="*[normalize-space(@key)='time'][normalize-space(.)]">
       <EventTime>
         <TimeCreated>
-          <xsl:value-of select="stroom:format-date((let $v := (*[@key='time'])[1] return if (normalize-space($v) = '') then '' else replace($v, '^\s*(\S(.*\S)?)\s*$', '$1', 's')), 'yyyy-MM-dd''T''HH:mm:ssX')"/>
+          <xsl:value-of select="stroom:format-date((let $v := (*[normalize-space(@key)='time'])[1] return if (normalize-space($v) = '') then '' else replace($v, '^\s*(\S(.*\S)?)\s*$', '$1', 's')), 'yyyy-MM-dd''T''HH:mm:ssX')"/>
         </TimeCreated>
       </EventTime>
     </xsl:if>
@@ -113,12 +113,12 @@
         <Environment>Eval</Environment>
       </System>
       <Generator>nac</Generator>
-      <xsl:variable name="service_port_parts" select="analyze-string(string((*[@key='service'])[1]), '^(\d+)/(\w+)$')"/>
+      <xsl:variable name="service_port_parts" select="analyze-string(string((*[normalize-space(@key)='service'])[1]), '^(\d+)/(\w+)$')"/>
       <xsl:variable name="service_port" select="$service_port_parts/fn:match//fn:group[@nr=1][normalize-space(.)]"/>
       <xsl:variable name="device_mac_address" select="replace(upper-case(replace(*[@key='mac'], '[.:-]', '')), '^(..)(..)(..)(..)(..)(..)$', '$1:$2:$3:$4:$5:$6')[normalize-space(.)]"/>
-      <xsl:variable name="ip" select="*[@key='ip'][normalize-space(.)]"/>
-      <xsl:variable name="switch" select="*[@key='switch'][normalize-space(.)]"/>
-      <xsl:if test="$switch or $ip or exists($device_mac_address) or $service_port or *[@key='port'][normalize-space(.)]">
+      <xsl:variable name="ip" select="*[normalize-space(@key)='ip'][normalize-space(.)]"/>
+      <xsl:variable name="switch" select="*[normalize-space(@key)='switch'][normalize-space(.)]"/>
+      <xsl:if test="$switch or $ip or exists($device_mac_address) or $service_port or *[normalize-space(@key)='port'][normalize-space(.)]">
         <Device>
           <xsl:if test="$switch">
             <HostName>
@@ -143,13 +143,13 @@
               <xsl:value-of select="$service_port[1]"/>
             </Port>
           </xsl:if>
-          <xsl:sequence select="mcp:data('switch_port', *[@key='port'])"/>
+          <xsl:sequence select="mcp:data('switch_port', *[normalize-space(@key)='port'])"/>
         </Device>
       </xsl:if>
-      <xsl:if test="*[@key='user'][normalize-space(.)]">
+      <xsl:if test="*[normalize-space(@key)='user'][normalize-space(.)]">
         <User>
           <Id>
-            <xsl:value-of select="(*[@key='user'])[1]"/>
+            <xsl:value-of select="(*[normalize-space(@key)='user'])[1]"/>
           </Id>
         </User>
       </xsl:if>
@@ -157,10 +157,10 @@
   </xsl:template>
   <!-- outcome: shared by the rules 'user access', 'device access' -->
   <xsl:template match="node()" mode="outcome">
-    <xsl:if test="(*[@key='result'])[1] = ('accept', 'reject')">
+    <xsl:if test="(*[normalize-space(@key)='result'])[1] = ('accept', 'reject')">
       <Outcome>
         <Success>
-          <xsl:value-of select="if ((*[@key='result'])[1] = 'accept') then 'true' else 'false'"/>
+          <xsl:value-of select="if ((*[normalize-space(@key)='result'])[1] = 'accept') then 'true' else 'false'"/>
         </Success>
       </Outcome>
     </xsl:if>

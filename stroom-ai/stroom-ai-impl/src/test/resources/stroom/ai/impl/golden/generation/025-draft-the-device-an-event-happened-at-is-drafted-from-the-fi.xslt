@@ -16,7 +16,7 @@
        purpose); called by the rules that translate their records -->
   <xsl:template name="mcp_unread_fields">
     <xsl:if test="$log_unmapped_fields">
-      <xsl:for-each select="*[@key][not(@key = ('ip', 'mac', 'switch', 'time', 'user'))][normalize-space(string(.))]">
+      <xsl:for-each select="*[@key][not(normalize-space(@key) = ('ip', 'mac', 'switch', 'time', 'user'))][normalize-space(string(.))]">
         <xsl:variable name="mcp_unread" select="concat('mcp-unread:', @key)"/>
         <xsl:if test="not(string(stroom:get($mcp_unread)))">
           <xsl:value-of select="stroom:put($mcp_unread, 'y')"/>
@@ -28,7 +28,7 @@
   <!-- Rule 'other': every record. Writes an Unknown event (TypeId Other) from time. -->
   <xsl:template match="node()" mode="event_type_other">
     <Event>
-      <xsl:variable name="time" select="*[@key='time'][normalize-space(.)]"/>
+      <xsl:variable name="time" select="*[normalize-space(@key)='time'][normalize-space(.)]"/>
       <xsl:if test="$time">
         <EventTime>
           <TimeCreated>
@@ -42,8 +42,8 @@
           <Environment>Prod</Environment>
         </System>
         <Generator>S</Generator>
-        <xsl:variable name="mac" select="*[@key='mac'][normalize-space(.)]"/>
-        <xsl:variable name="switch" select="*[@key='switch'][normalize-space(.)]"/>
+        <xsl:variable name="mac" select="*[normalize-space(@key)='mac'][normalize-space(.)]"/>
+        <xsl:variable name="switch" select="*[normalize-space(@key)='switch'][normalize-space(.)]"/>
         <xsl:if test="$switch or $mac">
           <Device>
             <xsl:if test="$switch">
@@ -58,17 +58,17 @@
             </xsl:if>
           </Device>
         </xsl:if>
-        <xsl:if test="*[@key='ip'][normalize-space(.)]">
+        <xsl:if test="*[normalize-space(@key)='ip'][normalize-space(.)]">
           <Client>
             <IPAddress>
-              <xsl:value-of select="(*[@key='ip'])[1]"/>
+              <xsl:value-of select="(*[normalize-space(@key)='ip'])[1]"/>
             </IPAddress>
           </Client>
         </xsl:if>
-        <xsl:if test="*[@key='user'][normalize-space(.)]">
+        <xsl:if test="*[normalize-space(@key)='user'][normalize-space(.)]">
           <User>
             <Id>
-              <xsl:value-of select="(*[@key='user'])[1]"/>
+              <xsl:value-of select="(*[normalize-space(@key)='user'])[1]"/>
             </Id>
           </User>
         </xsl:if>

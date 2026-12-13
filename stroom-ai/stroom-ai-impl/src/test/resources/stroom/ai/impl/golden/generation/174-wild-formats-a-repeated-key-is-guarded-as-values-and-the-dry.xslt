@@ -16,7 +16,7 @@
        purpose); called by the rules that translate their records -->
   <xsl:template name="mcp_unread_fields">
     <xsl:if test="$log_unmapped_fields">
-      <xsl:for-each select="data[@name][not(@name = ('from', 'rcpt', 'time'))][normalize-space(string(@value))]">
+      <xsl:for-each select="data[@name][not(normalize-space(@name) = ('from', 'rcpt', 'time'))][normalize-space(string(@value))]">
         <xsl:variable name="mcp_unread" select="concat('mcp-unread:', @name)"/>
         <xsl:if test="not(string(stroom:get($mcp_unread)))">
           <xsl:value-of select="stroom:put($mcp_unread, 'y')"/>
@@ -28,10 +28,10 @@
   <!-- Rule 'send': every record. Writes a Send event (TypeId send) from from, rcpt. -->
   <xsl:template match="node()" mode="event_type_send">
     <Event>
-      <xsl:if test="data[@name='time']/@value[normalize-space(.)]">
+      <xsl:if test="data[normalize-space(@name)='time']/@value[normalize-space(.)]">
         <EventTime>
           <TimeCreated>
-            <xsl:value-of select="stroom:format-date((let $v := (data[@name='time']/@value)[1] return if (normalize-space($v) = '') then '' else replace($v, '^\s*(\S(.*\S)?)\s*$', '$1', 's')), 'yyyy-MM-dd''T''HH:mm:ssX')"/>
+            <xsl:value-of select="stroom:format-date((let $v := (data[normalize-space(@name)='time']/@value)[1] return if (normalize-space($v) = '') then '' else replace($v, '^\s*(\S(.*\S)?)\s*$', '$1', 's')), 'yyyy-MM-dd''T''HH:mm:ssX')"/>
           </TimeCreated>
         </EventTime>
       </xsl:if>
@@ -47,8 +47,8 @@
       </EventSource>
       <EventDetail>
         <TypeId>send</TypeId>
-        <xsl:variable name="from" select="data[@name='from']/@value[normalize-space(.)]"/>
-        <xsl:if test="$from or exists((data[@name='rcpt']/@value)[normalize-space(.)])">
+        <xsl:variable name="from" select="data[normalize-space(@name)='from']/@value[normalize-space(.)]"/>
+        <xsl:if test="$from or exists((data[normalize-space(@name)='rcpt']/@value)[normalize-space(.)])">
           <Send>
             <xsl:if test="$from">
               <Source>
@@ -59,9 +59,9 @@
                 </User>
               </Source>
             </xsl:if>
-            <xsl:if test="exists((data[@name='rcpt']/@value)[normalize-space(.)])">
+            <xsl:if test="exists((data[normalize-space(@name)='rcpt']/@value)[normalize-space(.)])">
               <Destination>
-                <xsl:for-each select="data[@name='rcpt']/@value">
+                <xsl:for-each select="data[normalize-space(@name)='rcpt']/@value">
                   <User>
                     <EmailAddress>
                       <xsl:value-of select="."/>

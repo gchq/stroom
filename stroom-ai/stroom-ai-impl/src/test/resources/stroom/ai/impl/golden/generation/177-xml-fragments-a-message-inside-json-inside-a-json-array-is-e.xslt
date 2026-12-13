@@ -36,7 +36,7 @@
        purpose); called by the rules that translate their records -->
   <xsl:template name="mcp_unread_fields">
     <xsl:if test="$log_unmapped_fields">
-      <xsl:for-each select="*[@key][not(@key = ('host', 'msg', 'payload', 'ts'))][normalize-space(string(.))]">
+      <xsl:for-each select="*[@key][not(normalize-space(@key) = ('host', 'msg', 'payload', 'ts'))][normalize-space(string(.))]">
         <xsl:variable name="mcp_unread" select="concat('mcp-unread:', @key)"/>
         <xsl:if test="not(string(stroom:get($mcp_unread)))">
           <xsl:value-of select="stroom:put($mcp_unread, 'y')"/>
@@ -45,8 +45,8 @@
       </xsl:for-each>
       <xsl:variable name="mcp_record" select="."/>
       <xsl:variable name="mcp_read" as="xs:string*" select="('action', 'host', 'payload.msg', 'payload.ts', 'result', 'src', 'user')"/>
-      <xsl:for-each select="*[@key = ('payload')]//*[not(*)][normalize-space(.)]">
-        <xsl:variable name="mcp_path" select="replace(string-join(for $k in ancestor-or-self::*[@key][. &gt;&gt; $mcp_record]/@key return if ($k = '' or contains($k, '.') or contains($k, '/') or starts-with($k, '[') or contains($k, &quot;['&quot;)) then concat(&quot;['&quot;, replace($k, &quot;'&quot;, &quot;''&quot;), &quot;']&quot;) else concat('.', $k), ''), '^\.', '')"/>
+      <xsl:for-each select="*[normalize-space(@key) = ('payload')]//*[not(*)][normalize-space(.)]">
+        <xsl:variable name="mcp_path" select="replace(string-join(for $k in ancestor-or-self::*[@key][. &gt;&gt; $mcp_record]/normalize-space(@key) return if ($k = '' or contains($k, '.') or contains($k, '/') or starts-with($k, '[') or contains($k, &quot;['&quot;)) then concat(&quot;['&quot;, replace($k, &quot;'&quot;, &quot;''&quot;), &quot;']&quot;) else concat('.', $k), ''), '^\.', '')"/>
         <xsl:if test="not(some $read in $mcp_read satisfies ($mcp_path = $read or starts-with($mcp_path, concat($read, '.')) or starts-with($mcp_path, concat($read, &quot;['&quot;))))">
           <xsl:variable name="mcp_unread" select="concat('mcp-unread:', $mcp_path)"/>
           <xsl:if test="not(string(stroom:get($mcp_unread)))">
@@ -111,10 +111,10 @@
         <Environment>Eval</Environment>
       </System>
       <Generator>gateway</Generator>
-      <xsl:if test="*[@key='host'][normalize-space(.)]">
+      <xsl:if test="*[normalize-space(@key)='host'][normalize-space(.)]">
         <Device>
           <HostName>
-            <xsl:value-of select="(*[@key='host'])[1]"/>
+            <xsl:value-of select="(*[normalize-space(@key)='host'])[1]"/>
           </HostName>
         </Device>
       </xsl:if>

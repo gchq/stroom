@@ -17,6 +17,7 @@
 package stroom.ai.impl.tools.generation;
 
 import stroom.ai.impl.tools.ToolText;
+import stroom.ai.impl.tools.sample.FieldNames;
 import stroom.ai.impl.tools.sample.HeldText;
 import stroom.ai.impl.tools.sample.JsonFieldNames;
 import stroom.ai.impl.tools.sample.SourceTypeFields;
@@ -149,8 +150,8 @@ public final class XsltGenerator {
     // The field names a template's xpaths read, Data Splitter's and JSON's: data[@name='x'], *[@key='x'].
     // The transform giving a user's domain.
     private static final String DOMAIN = "domain";
-    private static final Pattern DATA_NAME_READ = Pattern.compile("@name\\s*=\\s*(['\"])([^'\"]+)\\1");
-    private static final Pattern JSON_KEY_READ = Pattern.compile("@key\\s*=\\s*(['\"])([^'\"]+)\\1");
+    private static final Pattern DATA_NAME_READ = Pattern.compile("@name\\)?\\s*=\\s*(['\"])([^'\"]+)\\1");
+    private static final Pattern JSON_KEY_READ = Pattern.compile("@key\\)?\\s*=\\s*(['\"])([^'\"]+)\\1");
     /// A json-to-xml call in a mapping's xpath (bare, fn: or stroom:), read through the guarded mcp:json-to-xml.
     public static final Pattern JSON_CALL = Pattern.compile("(?<![\\w:-])(?:fn:|stroom:)?json-to-xml\\(",
             Pattern.UNICODE_CHARACTER_CLASS);
@@ -801,7 +802,7 @@ public final class XsltGenerator {
             final String base = source(held, null, inputScope);
             final List<String> jsonKeys = JsonFieldNames.keys(JsonFieldNames.below(held, fieldName));
             return "mcp:json-to-xml((" + base + ")[1])/*" + jsonKeys.stream()
-                    .map(key -> "/*[@key=" + XPathText.literal(key) + "]")
+                    .map(key -> "/" + XPathText.jsonKeyStep(key))
                     .collect(Collectors.joining());
         }
         final String selector;
@@ -2008,7 +2009,7 @@ public final class XsltGenerator {
         if (ItemSource.SPLIT.equals(source.kind())) {
             return variable;     // refused when the mapping is read: a piece of text has no keys
         }
-        return variable + "/" + XPathText.fieldText(m.input(), key);
+        return variable + "/" + XPathText.fieldText(m, key);
     }
 
     // A field of a group read from its item (or an outer group's): its key, or the item itself.
@@ -3307,10 +3308,11 @@ public final class XsltGenerator {
         final String value = data
                 ? "@value"
                 : ".";
+        // Read normalised, as the fields are (FieldNames); a clash's spellings read exactly are read so too.
         final String known = read.isEmpty()
                 ? ""
-                : "[not(" + attribute + " = (" + read.stream().map(XPathText::literal)
-                        .collect(Collectors.joining(", ")) + "))]";
+                : "[not(normalize-space(" + attribute + ") = (" + read.stream().map(FieldNames::normalise)
+                        .distinct().map(XPathText::literal).collect(Collectors.joining(", ")) + "))]";
         final String nils = m.nilValues().isEmpty()
                 ? ""
                 : "[not(normalize-space(" + value + ") = (" + m.nilValues().stream().map(XPathText::literal)
@@ -3370,15 +3372,16 @@ public final class XsltGenerator {
         holder.addElement(XSL, "variable", "name", "mcp_record", "select", ".");
         holder.addElement(XSL, "variable", "name", "mcp_read", "as", "xs:string*", "select", "("
                 + paths.stream().map(XPathText::literal).collect(Collectors.joining(", ")) + ")");
-        final XmlElement each = holder.addElement(XSL, "for-each", "select", "*[@key = (" + partly.stream()
-                .map(XPathText::literal).collect(Collectors.joining(", ")) + ")]//*[not(*)][normalize-space(.)]"
-                                                                             + nils);
+        final XmlElement each = holder.addElement(XSL, "for-each", "select", "*[normalize-space(@key) = ("
+                + partly.stream().map(XPathText::literal).collect(Collectors.joining(", "))
+                + ")]//*[not(*)][normalize-space(.)]" + nils);
         // The leaf's path spelt as the mapping spells a field (JsonFieldNames): its keys dotted, a key that is empty,
         // holds a dot, a slash or `['`, or starts with `[` in brackets and quotes, a quote in it doubled; so a read
         // path matches it (before, keys joined by dots matched no bracketed spelling: every `value['@odata.id']` read
         // was reported unread).
         each.addElement(XSL, "variable", "name", "mcp_path", "select", "replace(string-join(for $k in "
-                + "ancestor-or-self::*[@key][. >> $mcp_record]/@key return if ($k = '' or contains($k, '.') or "
+                + "ancestor-or-self::*[@key][. >> $mcp_record]/normalize-space(@key) return if ($k = '' or "
+                + "contains($k, '.') or "
                 + "contains($k, '/') or starts-with($k, '[') or contains($k, \"['\")) then concat(\"['\", "
                 + "replace($k, \"'\", \"''\"), \"']\") else concat('.', $k), ''), '^\\.', '')");
         final XmlElement unread = each.addElement(XSL, "if", "test", "not(some $read in $mcp_read satisfies "

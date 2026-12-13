@@ -13,7 +13,7 @@
     <xsl:sequence select="$record-no[string(.) = '#']"/>
     <!-- Fields of the record no rule reads are logged (mcp_unread_fields) -->
     <xsl:call-template name="mcp_unread_fields"/>
-    <xsl:variable name="event_type" select="data[@name='event_type']/@value[normalize-space(.)]"/>
+    <xsl:variable name="event_type" select="data[normalize-space(@name)='event_type']/@value[normalize-space(.)]"/>
     <xsl:choose>
       <xsl:when test="$event_type = 'SYSTEM'">
         <xsl:apply-templates select="." mode="event_type_system_alert"/>
@@ -35,7 +35,7 @@
        purpose); called by the rules that translate their records -->
   <xsl:template name="mcp_unread_fields">
     <xsl:if test="$log_unmapped_fields">
-      <xsl:for-each select="data[@name][not(@name = ('action', 'device', 'event_type', 'timestamp'))][normalize-space(string(@value))]">
+      <xsl:for-each select="data[@name][not(normalize-space(@name) = ('action', 'device', 'event_type', 'timestamp'))][normalize-space(string(@value))]">
         <xsl:variable name="mcp_unread" select="concat('mcp-unread:', @name)"/>
         <xsl:if test="not(string(stroom:get($mcp_unread)))">
           <xsl:value-of select="stroom:put($mcp_unread, 'y')"/>
@@ -63,7 +63,7 @@
       <xsl:apply-templates select="." mode="event_source"/>
       <EventDetail>
         <TypeId>
-          <xsl:value-of select="if (data[@name='action']/@value[normalize-space(.)]) then (data[@name='action']/@value)[1] else 'system_alert'"/>
+          <xsl:value-of select="if (data[normalize-space(@name)='action']/@value[normalize-space(.)]) then (data[normalize-space(@name)='action']/@value)[1] else 'system_alert'"/>
         </TypeId>
         <Alert>
           <Type>Other</Type>
@@ -79,7 +79,7 @@
       <xsl:apply-templates select="." mode="event_time"/>
       <xsl:apply-templates select="." mode="event_source"/>
       <EventDetail>
-        <xsl:variable name="action" select="data[@name='action']/@value[normalize-space(.)]"/>
+        <xsl:variable name="action" select="data[normalize-space(@name)='action']/@value[normalize-space(.)]"/>
         <TypeId>
           <xsl:value-of select="if ($action) then $action[1] else 'other'"/>
         </TypeId>
@@ -91,10 +91,10 @@
   </xsl:template>
   <!-- event_time: shared by the rules 'system_alert', 'other' -->
   <xsl:template match="node()" mode="event_time">
-    <xsl:if test="data[@name='timestamp']/@value[normalize-space(.)]">
+    <xsl:if test="data[normalize-space(@name)='timestamp']/@value[normalize-space(.)]">
       <EventTime>
         <TimeCreated>
-          <xsl:value-of select="(data[@name='timestamp']/@value)[1]"/>
+          <xsl:value-of select="(data[normalize-space(@name)='timestamp']/@value)[1]"/>
         </TimeCreated>
       </EventTime>
     </xsl:if>
@@ -107,10 +107,10 @@
         <Environment>Prod</Environment>
       </System>
       <Generator>FW</Generator>
-      <xsl:if test="data[@name='device']/@value[normalize-space(.)]">
+      <xsl:if test="data[normalize-space(@name)='device']/@value[normalize-space(.)]">
         <Device>
           <HostName>
-            <xsl:value-of select="(data[@name='device']/@value)[1]"/>
+            <xsl:value-of select="(data[normalize-space(@name)='device']/@value)[1]"/>
           </HostName>
         </Device>
       </xsl:if>

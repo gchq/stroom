@@ -92,11 +92,15 @@ public final class KeptMapping {
     private static final Pattern NOTE_PATTERN = Pattern.compile("\\n*" + Pattern.quote(NOTE) + "\\n*");
     // An xpath string literal as the generator writes it (XPathText.literal): a quote in it doubled.
     private static final String LITERAL = "'((?:[^']|'')*)'";
-    private static final Pattern DATA_SPLITTER_FIELD = Pattern.compile("(?:data\\[@name=" + LITERAL + "\\]/)+@value");
-    private static final Pattern DATA_NAME = Pattern.compile("data\\[@name=" + LITERAL + "\\]");
-    private static final Pattern JSON_FIELD = Pattern.compile("\\*\\[@key=" + LITERAL + "\\](?:/\\*\\[@key="
-                                                              + LITERAL + "\\])*");
-    private static final Pattern JSON_KEY = Pattern.compile("@key=" + LITERAL);
+    // A name read as written (@name='x') or normalised (normalize-space(@name)='x', as the generator reads it).
+    private static final String NAME_READ = "(?:@name|normalize-space\\(@name\\))=";
+    private static final String KEY_READ = "(?:@key|normalize-space\\(@key\\))=";
+    private static final Pattern DATA_SPLITTER_FIELD = Pattern.compile("(?:data\\[" + NAME_READ + LITERAL
+                                                                       + "\\]/)+@value");
+    private static final Pattern DATA_NAME = Pattern.compile("data\\[" + NAME_READ + LITERAL + "\\]");
+    private static final Pattern JSON_FIELD = Pattern.compile("\\*\\[" + KEY_READ + LITERAL + "\\](?:/\\*\\["
+                                                              + KEY_READ + LITERAL + "\\])*");
+    private static final Pattern JSON_KEY = Pattern.compile(KEY_READ + LITERAL);
 
     private KeptMapping() {
         // Static only.

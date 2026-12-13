@@ -181,7 +181,7 @@ public record CatalogueSample(TranslationMapping reading,
         return new TranslationMapping(input, null, record, xmlNamespace, null, jsonFields, xmlFields, null, null,
                 columns,
                 null, extract, null, nilValues, null, null, null, null, null, false, null, null, null, null, null,
-                null);
+                null, null);
     }
 
     /// @param budget The longest one condition's regex may take over the sample's records.

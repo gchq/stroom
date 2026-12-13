@@ -13,7 +13,7 @@
     <xsl:sequence select="$record-no[string(.) = '#']"/>
     <!-- Fields of the record no rule reads are logged (mcp_unread_fields) -->
     <xsl:call-template name="mcp_unread_fields"/>
-    <xsl:variable name="cef_signature_id" select="data[@name='cef_signature_id']/@value[normalize-space(.)]"/>
+    <xsl:variable name="cef_signature_id" select="data[normalize-space(@name)='cef_signature_id']/@value[normalize-space(.)]"/>
     <xsl:choose>
       <xsl:when test="$cef_signature_id = ('1001', '1002')">
         <xsl:apply-templates select="." mode="event_type_logon"/>
@@ -36,7 +36,7 @@
        purpose); called by the rules that translate their records -->
   <xsl:template name="mcp_unread_fields">
     <xsl:if test="$log_unmapped_fields">
-      <xsl:for-each select="data[@name][not(@name = ('act', 'cat', 'cef_name', 'cef_product', 'cef_signature_id', 'dpt', 'dst', 'fileHash', 'fname', 'host', 'msg', 'outcome', 'request', 'src', 'suser', 'time'))][normalize-space(string(@value))]">
+      <xsl:for-each select="data[@name][not(normalize-space(@name) = ('act', 'cat', 'cef_name', 'cef_product', 'cef_signature_id', 'dpt', 'dst', 'fileHash', 'fname', 'host', 'msg', 'outcome', 'request', 'src', 'suser', 'time'))][normalize-space(string(@value))]">
         <xsl:variable name="mcp_unread" select="concat('mcp-unread:', @name)"/>
         <xsl:if test="not(string(stroom:get($mcp_unread)))">
           <xsl:value-of select="stroom:put($mcp_unread, 'y')"/>
@@ -57,14 +57,14 @@
         <Authenticate>
           <Action>Logon</Action>
           <xsl:apply-templates select="." mode="user"/>
-          <xsl:if test="(data[@name='outcome']/@value)[1] = ('success', 'failure')">
+          <xsl:if test="(data[normalize-space(@name)='outcome']/@value)[1] = ('success', 'failure')">
             <Outcome>
               <Success>
-                <xsl:value-of select="if ((data[@name='outcome']/@value)[1] = 'success') then 'true' else 'false'"/>
+                <xsl:value-of select="if ((data[normalize-space(@name)='outcome']/@value)[1] = 'success') then 'true' else 'false'"/>
               </Success>
             </Outcome>
           </xsl:if>
-          <xsl:sequence select="mcp:data('cef_signature_id', data[@name='cef_signature_id']/@value)"/>
+          <xsl:sequence select="mcp:data('cef_signature_id', data[normalize-space(@name)='cef_signature_id']/@value)"/>
         </Authenticate>
       </EventDetail>
     </Event>
@@ -81,7 +81,7 @@
         <Authenticate>
           <Action>Logoff</Action>
           <xsl:apply-templates select="." mode="user"/>
-          <xsl:sequence select="mcp:data('cef_signature_id', data[@name='cef_signature_id']/@value)"/>
+          <xsl:sequence select="mcp:data('cef_signature_id', data[normalize-space(@name)='cef_signature_id']/@value)"/>
         </Authenticate>
       </EventDetail>
     </Event>
@@ -95,13 +95,13 @@
       <EventDetail>
         <TypeId>Network-WebRequest</TypeId>
         <xsl:apply-templates select="." mode="description"/>
-        <xsl:variable name="act" select="data[@name='act']/@value[normalize-space(.)]"/>
-        <xsl:variable name="cat" select="data[@name='cat']/@value[normalize-space(.)]"/>
-        <xsl:variable name="request" select="data[@name='request']/@value[normalize-space(.)]"/>
-        <xsl:variable name="dpt" select="data[@name='dpt']/@value[normalize-space(.)]"/>
-        <xsl:variable name="dst" select="data[@name='dst']/@value[normalize-space(.)]"/>
-        <xsl:variable name="src" select="data[@name='src']/@value[normalize-space(.)]"/>
-        <xsl:if test="$src or $dst or $dpt or $request or $cat or $act[1] = ('allow', 'block') or data[@name='cef_signature_id']/@value[normalize-space(.)]">
+        <xsl:variable name="act" select="data[normalize-space(@name)='act']/@value[normalize-space(.)]"/>
+        <xsl:variable name="cat" select="data[normalize-space(@name)='cat']/@value[normalize-space(.)]"/>
+        <xsl:variable name="request" select="data[normalize-space(@name)='request']/@value[normalize-space(.)]"/>
+        <xsl:variable name="dpt" select="data[normalize-space(@name)='dpt']/@value[normalize-space(.)]"/>
+        <xsl:variable name="dst" select="data[normalize-space(@name)='dst']/@value[normalize-space(.)]"/>
+        <xsl:variable name="src" select="data[normalize-space(@name)='src']/@value[normalize-space(.)]"/>
+        <xsl:if test="$src or $dst or $dpt or $request or $cat or $act[1] = ('allow', 'block') or data[normalize-space(@name)='cef_signature_id']/@value[normalize-space(.)]">
           <Network>
             <Open>
               <xsl:if test="$src">
@@ -138,7 +138,7 @@
                   </Permitted>
                 </Outcome>
               </xsl:if>
-              <xsl:sequence select="mcp:data('cef_signature_id', data[@name='cef_signature_id']/@value)"/>
+              <xsl:sequence select="mcp:data('cef_signature_id', data[normalize-space(@name)='cef_signature_id']/@value)"/>
             </Open>
           </Network>
         </xsl:if>
@@ -157,10 +157,10 @@
         <Alert>
           <Type>Malware</Type>
           <Severity>Major</Severity>
-          <xsl:sequence select="mcp:data('cef_signature_id', data[@name='cef_signature_id']/@value)"/>
-          <xsl:sequence select="mcp:data('file', data[@name='fname']/@value)"/>
-          <xsl:sequence select="mcp:data('sha_or_md5', data[@name='fileHash']/@value)"/>
-          <xsl:sequence select="mcp:data('action', data[@name='act']/@value)"/>
+          <xsl:sequence select="mcp:data('cef_signature_id', data[normalize-space(@name)='cef_signature_id']/@value)"/>
+          <xsl:sequence select="mcp:data('file', data[normalize-space(@name)='fname']/@value)"/>
+          <xsl:sequence select="mcp:data('sha_or_md5', data[normalize-space(@name)='fileHash']/@value)"/>
+          <xsl:sequence select="mcp:data('action', data[normalize-space(@name)='act']/@value)"/>
         </Alert>
       </EventDetail>
     </Event>
@@ -186,29 +186,29 @@
         <Name>Secure Web Gateway</Name>
         <Environment>Eval</Environment>
       </System>
-      <xsl:if test="data[@name='cef_product']/@value[normalize-space(.)]">
+      <xsl:if test="data[normalize-space(@name)='cef_product']/@value[normalize-space(.)]">
         <Generator>
-          <xsl:value-of select="(data[@name='cef_product']/@value)[1]"/>
+          <xsl:value-of select="(data[normalize-space(@name)='cef_product']/@value)[1]"/>
         </Generator>
       </xsl:if>
-      <xsl:if test="data[@name='host']/@value[normalize-space(.)]">
+      <xsl:if test="data[normalize-space(@name)='host']/@value[normalize-space(.)]">
         <Device>
           <HostName>
-            <xsl:value-of select="(data[@name='host']/@value)[1]"/>
+            <xsl:value-of select="(data[normalize-space(@name)='host']/@value)[1]"/>
           </HostName>
         </Device>
       </xsl:if>
-      <xsl:if test="data[@name='src']/@value[normalize-space(.)]">
+      <xsl:if test="data[normalize-space(@name)='src']/@value[normalize-space(.)]">
         <Client>
           <IPAddress>
-            <xsl:value-of select="(data[@name='src']/@value)[1]"/>
+            <xsl:value-of select="(data[normalize-space(@name)='src']/@value)[1]"/>
           </IPAddress>
         </Client>
       </xsl:if>
-      <xsl:if test="data[@name='suser']/@value[normalize-space(.)]">
+      <xsl:if test="data[normalize-space(@name)='suser']/@value[normalize-space(.)]">
         <User>
           <Id>
-            <xsl:value-of select="(data[@name='suser']/@value)[1]"/>
+            <xsl:value-of select="(data[normalize-space(@name)='suser']/@value)[1]"/>
           </Id>
         </User>
       </xsl:if>
@@ -216,18 +216,18 @@
   </xsl:template>
   <!-- description: shared by the rules 'logon', 'logoff', 'web request', 'malware' -->
   <xsl:template match="node()" mode="description">
-    <xsl:if test="exists(((data[@name='msg']/@value, data[@name='cef_name']/@value)[normalize-space(.)][1])[normalize-space(.)])">
+    <xsl:if test="exists(((data[normalize-space(@name)='msg']/@value, data[normalize-space(@name)='cef_name']/@value)[normalize-space(.)][1])[normalize-space(.)])">
       <Description>
-        <xsl:value-of select="((data[@name='msg']/@value, data[@name='cef_name']/@value)[normalize-space(.)][1])"/>
+        <xsl:value-of select="((data[normalize-space(@name)='msg']/@value, data[normalize-space(@name)='cef_name']/@value)[normalize-space(.)][1])"/>
       </Description>
     </xsl:if>
   </xsl:template>
   <!-- user: shared by the rules 'logon', 'logoff' -->
   <xsl:template match="node()" mode="user">
-    <xsl:if test="data[@name='suser']/@value[normalize-space(.)]">
+    <xsl:if test="data[normalize-space(@name)='suser']/@value[normalize-space(.)]">
       <User>
         <Id>
-          <xsl:value-of select="(data[@name='suser']/@value)[1]"/>
+          <xsl:value-of select="(data[normalize-space(@name)='suser']/@value)[1]"/>
         </Id>
       </User>
     </xsl:if>

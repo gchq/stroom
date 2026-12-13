@@ -13,7 +13,7 @@
     <xsl:sequence select="$record-no[string(.) = '#']"/>
     <!-- Fields of the record no rule reads are logged (mcp_unread_fields) -->
     <xsl:call-template name="mcp_unread_fields"/>
-    <xsl:variable name="action" select="data[@name='action']/@value[normalize-space(.)]"/>
+    <xsl:variable name="action" select="data[normalize-space(@name)='action']/@value[normalize-space(.)]"/>
     <xsl:choose>
       <xsl:when test="$action = 'connect'">
         <xsl:apply-templates select="." mode="event_type_traffic"/>
@@ -31,7 +31,7 @@
        purpose); called by the rules that translate their records -->
   <xsl:template name="mcp_unread_fields">
     <xsl:if test="$log_unmapped_fields">
-      <xsl:for-each select="data[@name][not(@name = ('action', 'host', 'ip', 'result', 'time', 'user'))][normalize-space(string(@value))]">
+      <xsl:for-each select="data[@name][not(normalize-space(@name) = ('action', 'host', 'ip', 'result', 'time', 'user'))][normalize-space(string(@value))]">
         <xsl:variable name="mcp_unread" select="concat('mcp-unread:', @name)"/>
         <xsl:if test="not(string(stroom:get($mcp_unread)))">
           <xsl:value-of select="stroom:put($mcp_unread, 'y')"/>
@@ -57,8 +57,8 @@
       <xsl:apply-templates select="." mode="event_source"/>
       <EventDetail>
         <TypeId>Traffic</TypeId>
-        <xsl:variable name="ip" select="data[@name='ip']/@value[normalize-space(.)]"/>
-        <xsl:if test="$ip or data[@name='result']/@value[normalize-space(.)]">
+        <xsl:variable name="ip" select="data[normalize-space(@name)='ip']/@value[normalize-space(.)]"/>
+        <xsl:if test="$ip or data[normalize-space(@name)='result']/@value[normalize-space(.)]">
           <Network>
             <Permit>
               <xsl:if test="$ip">
@@ -70,7 +70,7 @@
                   </Device>
                 </Source>
               </xsl:if>
-              <xsl:sequence select="mcp:data('result', data[@name='result']/@value)"/>
+              <xsl:sequence select="mcp:data('result', data[normalize-space(@name)='result']/@value)"/>
             </Permit>
           </Network>
         </xsl:if>
@@ -86,17 +86,17 @@
         <TypeId>Alert</TypeId>
         <Alert>
           <Type>Other</Type>
-          <xsl:sequence select="mcp:data('result', data[@name='result']/@value)"/>
+          <xsl:sequence select="mcp:data('result', data[normalize-space(@name)='result']/@value)"/>
         </Alert>
       </EventDetail>
     </Event>
   </xsl:template>
   <!-- event_time: shared by the rules 'traffic', 'alert' -->
   <xsl:template match="node()" mode="event_time">
-    <xsl:if test="data[@name='time']/@value[normalize-space(.)]">
+    <xsl:if test="data[normalize-space(@name)='time']/@value[normalize-space(.)]">
       <EventTime>
         <TimeCreated>
-          <xsl:value-of select="(data[@name='time']/@value)[1]"/>
+          <xsl:value-of select="(data[normalize-space(@name)='time']/@value)[1]"/>
         </TimeCreated>
       </EventTime>
     </xsl:if>
@@ -111,13 +111,13 @@
       <Generator>vpnd</Generator>
       <Device>
         <HostName>
-          <xsl:value-of select="if (data[@name='host']/@value[normalize-space(.)]) then (data[@name='host']/@value)[1] else 'unknown'"/>
+          <xsl:value-of select="if (data[normalize-space(@name)='host']/@value[normalize-space(.)]) then (data[normalize-space(@name)='host']/@value)[1] else 'unknown'"/>
         </HostName>
       </Device>
-      <xsl:if test="data[@name='user']/@value[normalize-space(.)]">
+      <xsl:if test="data[normalize-space(@name)='user']/@value[normalize-space(.)]">
         <User>
           <Id>
-            <xsl:value-of select="(data[@name='user']/@value)[1]"/>
+            <xsl:value-of select="(data[normalize-space(@name)='user']/@value)[1]"/>
           </Id>
         </User>
       </xsl:if>

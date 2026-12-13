@@ -16,7 +16,7 @@
        purpose); called by the rules that translate their records -->
   <xsl:template name="mcp_unread_fields">
     <xsl:if test="$log_unmapped_fields">
-      <xsl:for-each select="data[@name][not(@name = ('host', 'result', 'sid', 'time', 'user'))][normalize-space(string(@value))]">
+      <xsl:for-each select="data[@name][not(normalize-space(@name) = ('host', 'result', 'sid', 'time', 'user'))][normalize-space(string(@value))]">
         <xsl:variable name="mcp_unread" select="concat('mcp-unread:', @name)"/>
         <xsl:if test="not(string(stroom:get($mcp_unread)))">
           <xsl:value-of select="stroom:put($mcp_unread, 'y')"/>
@@ -28,14 +28,14 @@
   <!-- Rule 'logon': every record. Writes an Authenticate event (TypeId Logon) from user, sid, result. -->
   <xsl:template match="node()" mode="event_type_logon">
     <Event>
-      <xsl:if test="data[@name='time']/@value[normalize-space(.)]">
+      <xsl:if test="data[normalize-space(@name)='time']/@value[normalize-space(.)]">
         <EventTime>
           <TimeCreated>
-            <xsl:value-of select="(data[@name='time']/@value)[1]"/>
+            <xsl:value-of select="(data[normalize-space(@name)='time']/@value)[1]"/>
           </TimeCreated>
         </EventTime>
       </xsl:if>
-      <xsl:variable name="user" select="data[@name='user']/@value[normalize-space(.)]"/>
+      <xsl:variable name="user" select="data[normalize-space(@name)='user']/@value[normalize-space(.)]"/>
       <EventSource>
         <System>
           <Name>Acme VPN</Name>
@@ -44,7 +44,7 @@
         <Generator>vpnd</Generator>
         <Device>
           <HostName>
-            <xsl:value-of select="if (data[@name='host']/@value[normalize-space(.)]) then (data[@name='host']/@value)[1] else 'unknown'"/>
+            <xsl:value-of select="if (data[normalize-space(@name)='host']/@value[normalize-space(.)]) then (data[normalize-space(@name)='host']/@value)[1] else 'unknown'"/>
           </HostName>
         </Device>
         <xsl:if test="$user">
@@ -66,14 +66,14 @@
               </Id>
             </User>
           </xsl:if>
-          <xsl:if test="(data[@name='result']/@value)[1] = ('ok')">
+          <xsl:if test="(data[normalize-space(@name)='result']/@value)[1] = ('ok')">
             <Outcome>
               <Success>
                 <xsl:value-of select="'true'"/>
               </Success>
             </Outcome>
           </xsl:if>
-          <xsl:sequence select="mcp:data('session', data[@name='sid']/@value)"/>
+          <xsl:sequence select="mcp:data('session', data[normalize-space(@name)='sid']/@value)"/>
         </Authenticate>
       </EventDetail>
     </Event>

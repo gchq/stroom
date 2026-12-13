@@ -16,7 +16,7 @@
        purpose); called by the rules that translate their records -->
   <xsl:template name="mcp_unread_fields">
     <xsl:if test="$log_unmapped_fields">
-      <xsl:for-each select="*[@key][not(@key = ('body', 'host', 'result', 'sid', 'time'))][normalize-space(string(.))]">
+      <xsl:for-each select="*[@key][not(normalize-space(@key) = ('body', 'host', 'result', 'sid', 'time'))][normalize-space(string(.))]">
         <xsl:variable name="mcp_unread" select="concat('mcp-unread:', @key)"/>
         <xsl:if test="not(string(stroom:get($mcp_unread)))">
           <xsl:value-of select="stroom:put($mcp_unread, 'y')"/>
@@ -29,14 +29,14 @@
        from body). -->
   <xsl:template match="node()" mode="event_type_logon">
     <Event>
-      <xsl:if test="*[@key='time'][normalize-space(.)]">
+      <xsl:if test="*[normalize-space(@key)='time'][normalize-space(.)]">
         <EventTime>
           <TimeCreated>
-            <xsl:value-of select="(*[@key='time'])[1]"/>
+            <xsl:value-of select="(*[normalize-space(@key)='time'])[1]"/>
           </TimeCreated>
         </EventTime>
       </xsl:if>
-      <xsl:variable name="user_parts" select="analyze-string(string((*[@key='body'])[1]), '(?:^|[\s,;])user=&quot;([^&quot;]*)&quot;')"/>
+      <xsl:variable name="user_parts" select="analyze-string(string((*[normalize-space(@key)='body'])[1]), '(?:^|[\s,;])user=&quot;([^&quot;]*)&quot;')"/>
       <xsl:variable name="user" select="$user_parts/fn:match//fn:group[@nr=1][normalize-space(.)]"/>
       <EventSource>
         <System>
@@ -44,10 +44,10 @@
           <Environment>Test</Environment>
         </System>
         <Generator>fortigate</Generator>
-        <xsl:if test="*[@key='host'][normalize-space(.)]">
+        <xsl:if test="*[normalize-space(@key)='host'][normalize-space(.)]">
           <Device>
             <HostName>
-              <xsl:value-of select="(*[@key='host'])[1]"/>
+              <xsl:value-of select="(*[normalize-space(@key)='host'])[1]"/>
             </HostName>
           </Device>
         </xsl:if>
@@ -70,14 +70,14 @@
               </Id>
             </User>
           </xsl:if>
-          <xsl:if test="(*[@key='result'])[1] = ('ok', 'fail')">
+          <xsl:if test="(*[normalize-space(@key)='result'])[1] = ('ok', 'fail')">
             <Outcome>
               <Success>
-                <xsl:value-of select="if ((*[@key='result'])[1] = 'ok') then 'true' else 'false'"/>
+                <xsl:value-of select="if ((*[normalize-space(@key)='result'])[1] = 'ok') then 'true' else 'false'"/>
               </Success>
             </Outcome>
           </xsl:if>
-          <xsl:sequence select="mcp:data('session', *[@key='sid'])"/>
+          <xsl:sequence select="mcp:data('session', *[normalize-space(@key)='sid'])"/>
         </Authenticate>
       </EventDetail>
     </Event>

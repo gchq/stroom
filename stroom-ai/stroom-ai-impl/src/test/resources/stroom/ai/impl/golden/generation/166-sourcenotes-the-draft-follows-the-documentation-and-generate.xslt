@@ -13,7 +13,7 @@
     <xsl:sequence select="$record-no[string(.) = '#']"/>
     <!-- Fields of the record no rule reads are logged (mcp_unread_fields) -->
     <xsl:call-template name="mcp_unread_fields"/>
-    <xsl:variable name="evt" select="data[@name='evt']/@value[normalize-space(.)]"/>
+    <xsl:variable name="evt" select="data[normalize-space(@name)='evt']/@value[normalize-space(.)]"/>
     <xsl:choose>
       <xsl:when test="$evt = '4624'">
         <xsl:apply-templates select="." mode="event_type_4624"/>
@@ -40,7 +40,7 @@
        purpose); called by the rules that translate their records -->
   <xsl:template name="mcp_unread_fields">
     <xsl:if test="$log_unmapped_fields">
-      <xsl:for-each select="data[@name][not(@name = ('evt', 'host', 'res', 'src', 'ts', 'usr'))][normalize-space(string(@value))]">
+      <xsl:for-each select="data[@name][not(normalize-space(@name) = ('evt', 'host', 'res', 'src', 'ts', 'usr'))][normalize-space(string(@value))]">
         <xsl:variable name="mcp_unread" select="concat('mcp-unread:', @name)"/>
         <xsl:if test="not(string(stroom:get($mcp_unread)))">
           <xsl:value-of select="stroom:put($mcp_unread, 'y')"/>
@@ -73,7 +73,7 @@
           <Outcome>
             <Success>true</Success>
           </Outcome>
-          <xsl:sequence select="mcp:data('res', data[@name='res']/@value)"/>
+          <xsl:sequence select="mcp:data('res', data[normalize-space(@name)='res']/@value)"/>
         </Authenticate>
       </EventDetail>
     </Event>
@@ -92,7 +92,7 @@
           <Outcome>
             <Success>false</Success>
           </Outcome>
-          <xsl:sequence select="mcp:data('res', data[@name='res']/@value)"/>
+          <xsl:sequence select="mcp:data('res', data[normalize-space(@name)='res']/@value)"/>
         </Authenticate>
       </EventDetail>
     </Event>
@@ -108,7 +108,7 @@
         <Authenticate>
           <Action>Logoff</Action>
           <xsl:apply-templates select="." mode="user"/>
-          <xsl:sequence select="mcp:data('res', data[@name='res']/@value)"/>
+          <xsl:sequence select="mcp:data('res', data[normalize-space(@name)='res']/@value)"/>
         </Authenticate>
       </EventDetail>
     </Event>
@@ -124,7 +124,7 @@
         <Authenticate>
           <Action>Logon</Action>
           <xsl:apply-templates select="." mode="user"/>
-          <xsl:sequence select="mcp:data('res', data[@name='res']/@value)"/>
+          <xsl:sequence select="mcp:data('res', data[normalize-space(@name)='res']/@value)"/>
         </Authenticate>
       </EventDetail>
     </Event>
@@ -137,19 +137,19 @@
       <EventDetail>
         <TypeId>Other</TypeId>
         <Unknown>
-          <xsl:sequence select="mcp:data('evt', data[@name='evt']/@value)"/>
-          <xsl:sequence select="mcp:data('usr', data[@name='usr']/@value)"/>
-          <xsl:sequence select="mcp:data('res', data[@name='res']/@value)"/>
+          <xsl:sequence select="mcp:data('evt', data[normalize-space(@name)='evt']/@value)"/>
+          <xsl:sequence select="mcp:data('usr', data[normalize-space(@name)='usr']/@value)"/>
+          <xsl:sequence select="mcp:data('res', data[normalize-space(@name)='res']/@value)"/>
         </Unknown>
       </EventDetail>
     </Event>
   </xsl:template>
   <!-- event_time: shared by the rules '4624', '4625', '4634', '4648', 'other' -->
   <xsl:template match="node()" mode="event_time">
-    <xsl:if test="data[@name='ts']/@value[normalize-space(.)]">
+    <xsl:if test="data[normalize-space(@name)='ts']/@value[normalize-space(.)]">
       <EventTime>
         <TimeCreated>
-          <xsl:value-of select="stroom:format-date((let $v := (data[@name='ts']/@value)[1] return if (normalize-space($v) = '') then '' else replace($v, '^\s*(\S(.*\S)?)\s*$', '$1', 's')), 'yyyy-MM-dd''T''HH:mm:ssX')"/>
+          <xsl:value-of select="stroom:format-date((let $v := (data[normalize-space(@name)='ts']/@value)[1] return if (normalize-space($v) = '') then '' else replace($v, '^\s*(\S(.*\S)?)\s*$', '$1', 's')), 'yyyy-MM-dd''T''HH:mm:ssX')"/>
         </TimeCreated>
       </EventTime>
     </xsl:if>
@@ -162,24 +162,24 @@
         <Environment>Eval</Environment>
       </System>
       <Generator>Acme directory</Generator>
-      <xsl:if test="data[@name='host']/@value[normalize-space(.)]">
+      <xsl:if test="data[normalize-space(@name)='host']/@value[normalize-space(.)]">
         <Device>
           <HostName>
-            <xsl:value-of select="(data[@name='host']/@value)[1]"/>
+            <xsl:value-of select="(data[normalize-space(@name)='host']/@value)[1]"/>
           </HostName>
         </Device>
       </xsl:if>
-      <xsl:if test="data[@name='src']/@value[normalize-space(.)]">
+      <xsl:if test="data[normalize-space(@name)='src']/@value[normalize-space(.)]">
         <Client>
           <IPAddress>
-            <xsl:value-of select="(data[@name='src']/@value)[1]"/>
+            <xsl:value-of select="(data[normalize-space(@name)='src']/@value)[1]"/>
           </IPAddress>
         </Client>
       </xsl:if>
-      <xsl:if test="data[@name='usr']/@value[normalize-space(.)]">
+      <xsl:if test="data[normalize-space(@name)='usr']/@value[normalize-space(.)]">
         <User>
           <Id>
-            <xsl:value-of select="(data[@name='usr']/@value)[1]"/>
+            <xsl:value-of select="(data[normalize-space(@name)='usr']/@value)[1]"/>
           </Id>
         </User>
       </xsl:if>
@@ -187,10 +187,10 @@
   </xsl:template>
   <!-- user: shared by the rules '4624', '4625', '4634', '4648' -->
   <xsl:template match="node()" mode="user">
-    <xsl:if test="data[@name='usr']/@value[normalize-space(.)]">
+    <xsl:if test="data[normalize-space(@name)='usr']/@value[normalize-space(.)]">
       <User>
         <Id>
-          <xsl:value-of select="(data[@name='usr']/@value)[1]"/>
+          <xsl:value-of select="(data[normalize-space(@name)='usr']/@value)[1]"/>
         </Id>
       </User>
     </xsl:if>

@@ -14,7 +14,7 @@
     <xsl:sequence select="$record-no[string(.) = '#']"/>
     <!-- Fields of the record no rule reads are logged (mcp_unread_fields) -->
     <xsl:call-template name="mcp_unread_fields"/>
-    <xsl:variable name="user" select="data[@name='user']/@value[normalize-space(.)]"/>
+    <xsl:variable name="user" select="data[normalize-space(@name)='user']/@value[normalize-space(.)]"/>
     <xsl:choose>
       <xsl:when test="$user = $vip_users_list">
         <xsl:apply-templates select="." mode="event_type_vip"/>
@@ -36,7 +36,7 @@
        purpose); called by the rules that translate their records -->
   <xsl:template name="mcp_unread_fields">
     <xsl:if test="$log_unmapped_fields">
-      <xsl:for-each select="data[@name][not(@name = ('host', 'hostname', 'time', 'user'))][normalize-space(string(@value))]">
+      <xsl:for-each select="data[@name][not(normalize-space(@name) = ('host', 'hostname', 'time', 'user'))][normalize-space(string(@value))]">
         <xsl:variable name="mcp_unread" select="concat('mcp-unread:', @name)"/>
         <xsl:if test="not(string(stroom:get($mcp_unread)))">
           <xsl:value-of select="stroom:put($mcp_unread, 'y')"/>
@@ -81,10 +81,10 @@
   </xsl:template>
   <!-- event_time: shared by the rules 'vip', 'other' -->
   <xsl:template match="node()" mode="event_time">
-    <xsl:if test="data[@name='time']/@value[normalize-space(.)]">
+    <xsl:if test="data[normalize-space(@name)='time']/@value[normalize-space(.)]">
       <EventTime>
         <TimeCreated>
-          <xsl:value-of select="(data[@name='time']/@value)[1]"/>
+          <xsl:value-of select="(data[normalize-space(@name)='time']/@value)[1]"/>
         </TimeCreated>
       </EventTime>
     </xsl:if>
@@ -97,18 +97,18 @@
         <Environment>D</Environment>
       </System>
       <Generator>g</Generator>
-      <xsl:variable name="hostname" select="((data[@name='hostname']/@value, data[@name='host']/@value)[normalize-space(.)][1])[normalize-space(.)]"/>
-      <xsl:if test="exists($hostname) or exists(stroom:lookup('HOST_SITE', string((data[@name='hostname']/@value)[1]))[normalize-space(.)])">
+      <xsl:variable name="hostname" select="((data[normalize-space(@name)='hostname']/@value, data[normalize-space(@name)='host']/@value)[normalize-space(.)][1])[normalize-space(.)]"/>
+      <xsl:if test="exists($hostname) or exists(stroom:lookup('HOST_SITE', string((data[normalize-space(@name)='hostname']/@value)[1]))[normalize-space(.)])">
         <Device>
           <xsl:if test="exists($hostname)">
             <HostName>
               <xsl:value-of select="lower-case($hostname[1])"/>
             </HostName>
           </xsl:if>
-          <xsl:sequence select="mcp:data('site', stroom:lookup('HOST_SITE', string((data[@name='hostname']/@value)[1])))"/>
+          <xsl:sequence select="mcp:data('site', stroom:lookup('HOST_SITE', string((data[normalize-space(@name)='hostname']/@value)[1])))"/>
         </Device>
       </xsl:if>
-      <xsl:variable name="user" select="data[@name='user']/@value[normalize-space(.)]"/>
+      <xsl:variable name="user" select="data[normalize-space(@name)='user']/@value[normalize-space(.)]"/>
       <xsl:if test="$user">
         <User>
           <Id>
@@ -125,9 +125,9 @@
   </xsl:template>
   <!-- unknown: shared by the rules 'vip', 'other' -->
   <xsl:template match="node()" mode="unknown">
-    <xsl:if test="data[@name='user']/@value[normalize-space(.)]">
+    <xsl:if test="data[normalize-space(@name)='user']/@value[normalize-space(.)]">
       <Unknown>
-        <Data Name="u" Value="{(data[@name='user']/@value)[1]}"/>
+        <Data Name="u" Value="{(data[normalize-space(@name)='user']/@value)[1]}"/>
       </Unknown>
     </xsl:if>
   </xsl:template>

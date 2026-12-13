@@ -15,7 +15,7 @@
     <xsl:sequence select="$record-no[string(.) = '#']"/>
     <!-- Fields of the record no rule reads are logged (mcp_unread_fields) -->
     <xsl:call-template name="mcp_unread_fields"/>
-    <xsl:variable name="user" select="data[@name='user']/@value[normalize-space(.)]"/>
+    <xsl:variable name="user" select="data[normalize-space(@name)='user']/@value[normalize-space(.)]"/>
     <xsl:choose>
       <xsl:when test="$user = $vip_users_list">
         <xsl:apply-templates select="." mode="event_type_vip"/>
@@ -37,7 +37,7 @@
        purpose); called by the rules that translate their records -->
   <xsl:template name="mcp_unread_fields">
     <xsl:if test="$log_unmapped_fields">
-      <xsl:for-each select="data[@name][not(@name = ('host', 'hostname', 'time', 'user'))][normalize-space(string(@value))]">
+      <xsl:for-each select="data[@name][not(normalize-space(@name) = ('host', 'hostname', 'time', 'user'))][normalize-space(string(@value))]">
         <xsl:variable name="mcp_unread" select="concat('mcp-unread:', @name)"/>
         <xsl:if test="not(string(stroom:get($mcp_unread)))">
           <xsl:value-of select="stroom:put($mcp_unread, 'y')"/>
@@ -82,10 +82,10 @@
   </xsl:template>
   <!-- event_time: shared by the rules 'vip', 'other' -->
   <xsl:template match="node()" mode="event_time">
-    <xsl:if test="data[@name='time']/@value[normalize-space(.)]">
+    <xsl:if test="data[normalize-space(@name)='time']/@value[normalize-space(.)]">
       <EventTime>
         <TimeCreated>
-          <xsl:value-of select="(data[@name='time']/@value)[1]"/>
+          <xsl:value-of select="(data[normalize-space(@name)='time']/@value)[1]"/>
         </TimeCreated>
       </EventTime>
     </xsl:if>
@@ -98,32 +98,32 @@
         <Environment>D</Environment>
       </System>
       <Generator>g</Generator>
-      <xsl:if test="exists(((data[@name='hostname']/@value, data[@name='host']/@value)[normalize-space(.)][1])[normalize-space(.)])">
+      <xsl:if test="exists(((data[normalize-space(@name)='hostname']/@value, data[normalize-space(@name)='host']/@value)[normalize-space(.)][1])[normalize-space(.)])">
         <Device>
           <HostName>
-            <xsl:value-of select="lower-case(((data[@name='hostname']/@value, data[@name='host']/@value)[normalize-space(.)][1])[1])"/>
+            <xsl:value-of select="lower-case(((data[normalize-space(@name)='hostname']/@value, data[normalize-space(@name)='host']/@value)[normalize-space(.)][1])[1])"/>
           </HostName>
         </Device>
       </xsl:if>
       <User>
-        <xsl:variable name="user" select="data[@name='user']/@value[normalize-space(.)]"/>
+        <xsl:variable name="user" select="data[normalize-space(@name)='user']/@value[normalize-space(.)]"/>
         <xsl:if test="$user">
           <Id>
             <xsl:value-of select="replace(replace($user[1], '^[^\\]*\\', ''), '@.*$', '')"/>
           </Id>
         </xsl:if>
         <Name>
-          <xsl:value-of select="if (exists(($user_names_map?(string((data[@name='user']/@value)[1])))[normalize-space(.)])) then ($user_names_map?(string((data[@name='user']/@value)[1]))) else 'unknown'"/>
+          <xsl:value-of select="if (exists(($user_names_map?(string((data[normalize-space(@name)='user']/@value)[1])))[normalize-space(.)])) then ($user_names_map?(string((data[normalize-space(@name)='user']/@value)[1]))) else 'unknown'"/>
         </Name>
         <xsl:if test="$user and matches(string(($user)[1]), '[\\@]')">
           <Domain>
             <xsl:value-of select="replace($user[1], '^(?:([^\\]*)\\.*|[^@]*@(.*))$', '$1$2')"/>
           </Domain>
         </xsl:if>
-        <xsl:if test="exists((stroom:lookup('USER_TO_ORG', string((data[@name='user']/@value)[1]))//*:org)[normalize-space(.)])">
+        <xsl:if test="exists((stroom:lookup('USER_TO_ORG', string((data[normalize-space(@name)='user']/@value)[1]))//*:org)[normalize-space(.)])">
           <UserDetails>
             <Organisation>
-              <xsl:value-of select="(stroom:lookup('USER_TO_ORG', string((data[@name='user']/@value)[1]))//*:org)"/>
+              <xsl:value-of select="(stroom:lookup('USER_TO_ORG', string((data[normalize-space(@name)='user']/@value)[1]))//*:org)"/>
             </Organisation>
           </UserDetails>
         </xsl:if>
@@ -132,9 +132,9 @@
   </xsl:template>
   <!-- unknown: shared by the rules 'vip', 'other' -->
   <xsl:template match="node()" mode="unknown">
-    <xsl:if test="data[@name='user']/@value[normalize-space(.)]">
+    <xsl:if test="data[normalize-space(@name)='user']/@value[normalize-space(.)]">
       <Unknown>
-        <Data Name="u" Value="{(data[@name='user']/@value)[1]}"/>
+        <Data Name="u" Value="{(data[normalize-space(@name)='user']/@value)[1]}"/>
       </Unknown>
     </xsl:if>
   </xsl:template>

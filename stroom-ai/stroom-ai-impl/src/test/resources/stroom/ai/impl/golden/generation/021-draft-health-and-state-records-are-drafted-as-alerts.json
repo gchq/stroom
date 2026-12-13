@@ -148,8 +148,8 @@
    {
     "event": "system_service",
     "when": [
-     "data[@name='event_type']/@value = 'SYSTEM'",
-     "data[@name='action']/@value = 'START'"
+     "data[normalize-space(@name)='event_type']/@value = 'SYSTEM'",
+     "data[normalize-space(@name)='action']/@value = 'START'"
     ],
     "fields": [
      "EventDetail/Description",
@@ -168,8 +168,8 @@
    {
     "event": "system_alert",
     "when": [
-     "data[@name='event_type']/@value = 'SYSTEM'",
-     "data[@name='action']/@value = ('HIGH_CPU', 'VPN_TUNNEL_DOWN', 'VPN_TUNNEL_UP')"
+     "data[normalize-space(@name)='event_type']/@value = 'SYSTEM'",
+     "data[normalize-space(@name)='action']/@value = ('HIGH_CPU', 'VPN_TUNNEL_DOWN', 'VPN_TUNNEL_UP')"
     ],
     "fields": [
      "EventDetail/Alert/Severity",

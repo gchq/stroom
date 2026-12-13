@@ -13,7 +13,7 @@
     <xsl:sequence select="$record-no[string(.) = '#']"/>
     <!-- Fields of the record no rule reads are logged (mcp_unread_fields) -->
     <xsl:call-template name="mcp_unread_fields"/>
-    <xsl:variable name="action" select="data[@name='action']/@value[normalize-space(.)]"/>
+    <xsl:variable name="action" select="data[normalize-space(@name)='action']/@value[normalize-space(.)]"/>
     <xsl:choose>
       <xsl:when test="$action = 'accept'">
         <xsl:apply-templates select="." mode="event_type_permitted"/>
@@ -34,7 +34,7 @@
        purpose); called by the rules that translate their records -->
   <xsl:template name="mcp_unread_fields">
     <xsl:if test="$log_unmapped_fields">
-      <xsl:for-each select="data[@name][not(@name = ('action', 'date', 'devname', 'dstip', 'dstport', 'logid', 'srcip', 'time'))][normalize-space(string(@value))]">
+      <xsl:for-each select="data[@name][not(normalize-space(@name) = ('action', 'date', 'devname', 'dstip', 'dstport', 'logid', 'srcip', 'time'))][normalize-space(string(@value))]">
         <xsl:variable name="mcp_unread" select="concat('mcp-unread:', @name)"/>
         <xsl:if test="not(string(stroom:get($mcp_unread)))">
           <xsl:value-of select="stroom:put($mcp_unread, 'y')"/>
@@ -59,11 +59,11 @@
     <Event>
       <xsl:apply-templates select="." mode="event_time"/>
       <xsl:apply-templates select="." mode="event_source"/>
-      <xsl:variable name="logid" select="data[@name='logid']/@value[normalize-space(.)]"/>
-      <xsl:if test="data[@name='action']/@value[normalize-space(.)] or data[@name='srcip']/@value[normalize-space(.)] or data[@name='dstip']/@value[normalize-space(.)] or data[@name='dstport']/@value[normalize-space(.)] or $logid">
+      <xsl:variable name="logid" select="data[normalize-space(@name)='logid']/@value[normalize-space(.)]"/>
+      <xsl:if test="data[normalize-space(@name)='action']/@value[normalize-space(.)] or data[normalize-space(@name)='srcip']/@value[normalize-space(.)] or data[normalize-space(@name)='dstip']/@value[normalize-space(.)] or data[normalize-space(@name)='dstport']/@value[normalize-space(.)] or $logid">
         <EventDetail>
           <xsl:apply-templates select="." mode="type_id"/>
-          <xsl:if test="data[@name='srcip']/@value[normalize-space(.)] or data[@name='dstip']/@value[normalize-space(.)] or data[@name='dstport']/@value[normalize-space(.)] or $logid">
+          <xsl:if test="data[normalize-space(@name)='srcip']/@value[normalize-space(.)] or data[normalize-space(@name)='dstip']/@value[normalize-space(.)] or data[normalize-space(@name)='dstport']/@value[normalize-space(.)] or $logid">
             <Network>
               <Permit>
                 <xsl:apply-templates select="." mode="source"/>
@@ -82,11 +82,11 @@
     <Event>
       <xsl:apply-templates select="." mode="event_time"/>
       <xsl:apply-templates select="." mode="event_source"/>
-      <xsl:variable name="logid" select="data[@name='logid']/@value[normalize-space(.)]"/>
-      <xsl:if test="data[@name='action']/@value[normalize-space(.)] or data[@name='srcip']/@value[normalize-space(.)] or data[@name='dstip']/@value[normalize-space(.)] or data[@name='dstport']/@value[normalize-space(.)] or $logid">
+      <xsl:variable name="logid" select="data[normalize-space(@name)='logid']/@value[normalize-space(.)]"/>
+      <xsl:if test="data[normalize-space(@name)='action']/@value[normalize-space(.)] or data[normalize-space(@name)='srcip']/@value[normalize-space(.)] or data[normalize-space(@name)='dstip']/@value[normalize-space(.)] or data[normalize-space(@name)='dstport']/@value[normalize-space(.)] or $logid">
         <EventDetail>
           <xsl:apply-templates select="." mode="type_id"/>
-          <xsl:if test="data[@name='srcip']/@value[normalize-space(.)] or data[@name='dstip']/@value[normalize-space(.)] or data[@name='dstport']/@value[normalize-space(.)] or $logid">
+          <xsl:if test="data[normalize-space(@name)='srcip']/@value[normalize-space(.)] or data[normalize-space(@name)='dstip']/@value[normalize-space(.)] or data[normalize-space(@name)='dstport']/@value[normalize-space(.)] or $logid">
             <Network>
               <Deny>
                 <xsl:apply-templates select="." mode="source"/>
@@ -106,10 +106,10 @@
       <xsl:apply-templates select="." mode="event_source"/>
       <EventDetail>
         <TypeId>
-          <xsl:value-of select="if (data[@name='action']/@value[normalize-space(.)]) then (data[@name='action']/@value)[1] else 'other'"/>
+          <xsl:value-of select="if (data[normalize-space(@name)='action']/@value[normalize-space(.)]) then (data[normalize-space(@name)='action']/@value)[1] else 'other'"/>
         </TypeId>
         <Unknown>
-          <Data Name="logid" Value="{(data[@name='logid']/@value)[1]}"/>
+          <Data Name="logid" Value="{(data[normalize-space(@name)='logid']/@value)[1]}"/>
         </Unknown>
       </EventDetail>
     </Event>
@@ -136,22 +136,22 @@
         <Environment>TODO e.g. Prod</Environment>
       </System>
       <Generator>FortiOS</Generator>
-      <xsl:if test="data[@name='devname']/@value[normalize-space(.)]">
+      <xsl:if test="data[normalize-space(@name)='devname']/@value[normalize-space(.)]">
         <Device>
           <HostName>
-            <xsl:value-of select="(data[@name='devname']/@value)[1]"/>
+            <xsl:value-of select="(data[normalize-space(@name)='devname']/@value)[1]"/>
           </HostName>
         </Device>
       </xsl:if>
-      <xsl:if test="data[@name='srcip']/@value[normalize-space(.)]">
+      <xsl:if test="data[normalize-space(@name)='srcip']/@value[normalize-space(.)]">
         <Client>
           <IPAddress>
-            <xsl:value-of select="(data[@name='srcip']/@value)[1]"/>
+            <xsl:value-of select="(data[normalize-space(@name)='srcip']/@value)[1]"/>
           </IPAddress>
         </Client>
       </xsl:if>
-      <xsl:variable name="dstport" select="data[@name='dstport']/@value[normalize-space(.)]"/>
-      <xsl:variable name="dstip" select="data[@name='dstip']/@value[normalize-space(.)]"/>
+      <xsl:variable name="dstport" select="data[normalize-space(@name)='dstport']/@value[normalize-space(.)]"/>
+      <xsl:variable name="dstip" select="data[normalize-space(@name)='dstip']/@value[normalize-space(.)]"/>
       <xsl:if test="$dstip or $dstport">
         <Server>
           <xsl:if test="$dstip">
@@ -170,19 +170,19 @@
   </xsl:template>
   <!-- type_id: shared by the rules 'permitted', 'denied' -->
   <xsl:template match="node()" mode="type_id">
-    <xsl:if test="data[@name='action']/@value[normalize-space(.)]">
+    <xsl:if test="data[normalize-space(@name)='action']/@value[normalize-space(.)]">
       <TypeId>
-        <xsl:value-of select="(data[@name='action']/@value)[1]"/>
+        <xsl:value-of select="(data[normalize-space(@name)='action']/@value)[1]"/>
       </TypeId>
     </xsl:if>
   </xsl:template>
   <!-- source: shared by the rules 'permitted', 'denied' -->
   <xsl:template match="node()" mode="source">
-    <xsl:if test="data[@name='srcip']/@value[normalize-space(.)]">
+    <xsl:if test="data[normalize-space(@name)='srcip']/@value[normalize-space(.)]">
       <Source>
         <Device>
           <IPAddress>
-            <xsl:value-of select="(data[@name='srcip']/@value)[1]"/>
+            <xsl:value-of select="(data[normalize-space(@name)='srcip']/@value)[1]"/>
           </IPAddress>
         </Device>
       </Source>
@@ -190,8 +190,8 @@
   </xsl:template>
   <!-- destination: shared by the rules 'permitted', 'denied' -->
   <xsl:template match="node()" mode="destination">
-    <xsl:variable name="dstport" select="data[@name='dstport']/@value[normalize-space(.)]"/>
-    <xsl:variable name="dstip" select="data[@name='dstip']/@value[normalize-space(.)]"/>
+    <xsl:variable name="dstport" select="data[normalize-space(@name)='dstport']/@value[normalize-space(.)]"/>
+    <xsl:variable name="dstip" select="data[normalize-space(@name)='dstip']/@value[normalize-space(.)]"/>
     <xsl:if test="$dstip or $dstport">
       <Destination>
         <xsl:if test="$dstip">

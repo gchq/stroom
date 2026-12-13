@@ -16,7 +16,7 @@
        purpose); called by the rules that translate their records -->
   <xsl:template name="mcp_unread_fields">
     <xsl:if test="$log_unmapped_fields">
-      <xsl:for-each select="data[@name][not(@name = ('badge_user', 'door', 'result', 'time'))][normalize-space(string(@value))]">
+      <xsl:for-each select="data[@name][not(normalize-space(@name) = ('badge_user', 'door', 'result', 'time'))][normalize-space(string(@value))]">
         <xsl:variable name="mcp_unread" select="concat('mcp-unread:', @name)"/>
         <xsl:if test="not(string(stroom:get($mcp_unread)))">
           <xsl:value-of select="stroom:put($mcp_unread, 'y')"/>
@@ -29,15 +29,15 @@
        result. -->
   <xsl:template match="node()" mode="event_type_badge">
     <Event>
-      <xsl:if test="data[@name='time']/@value[normalize-space(.)]">
+      <xsl:if test="data[normalize-space(@name)='time']/@value[normalize-space(.)]">
         <EventTime>
           <TimeCreated>
-            <xsl:value-of select="stroom:format-date((let $v := (data[@name='time']/@value)[1] return if (normalize-space($v) = '') then '' else replace($v, '^\s*(\S(.*\S)?)\s*$', '$1', 's')), 'yyyy-MM-dd''T''HH:mm:ssX')"/>
+            <xsl:value-of select="stroom:format-date((let $v := (data[normalize-space(@name)='time']/@value)[1] return if (normalize-space($v) = '') then '' else replace($v, '^\s*(\S(.*\S)?)\s*$', '$1', 's')), 'yyyy-MM-dd''T''HH:mm:ssX')"/>
           </TimeCreated>
         </EventTime>
       </xsl:if>
-      <xsl:variable name="badge_user" select="data[@name='badge_user']/@value[normalize-space(.)]"/>
-      <xsl:variable name="door" select="data[@name='door']/@value[normalize-space(.)]"/>
+      <xsl:variable name="badge_user" select="data[normalize-space(@name)='badge_user']/@value[normalize-space(.)]"/>
+      <xsl:variable name="door" select="data[normalize-space(@name)='door']/@value[normalize-space(.)]"/>
       <EventSource>
         <System>
           <Name>Door Control</Name>
@@ -91,10 +91,10 @@
               </Id>
             </User>
           </xsl:if>
-          <xsl:if test="(data[@name='result']/@value)[1] = ('granted', 'denied')">
+          <xsl:if test="(data[normalize-space(@name)='result']/@value)[1] = ('granted', 'denied')">
             <Outcome>
               <Success>
-                <xsl:value-of select="if ((data[@name='result']/@value)[1] = 'granted') then 'true' else 'false'"/>
+                <xsl:value-of select="if ((data[normalize-space(@name)='result']/@value)[1] = 'granted') then 'true' else 'false'"/>
               </Success>
             </Outcome>
           </xsl:if>

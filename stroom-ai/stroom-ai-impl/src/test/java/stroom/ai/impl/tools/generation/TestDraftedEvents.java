@@ -82,7 +82,7 @@ class TestDraftedEvents extends XsltRuns {
     @Test
     void keysHoldingCharactersANameMayNotHoldAreReadByTheirOwnSpelling() {
         // Decided by the user 2026-12-09: each Data named with the key's refused characters underscores, its value
-        // still read by the key as spelt (*[@key='@odata.id']).
+        // still read by the key as spelt (*[normalize-space(@key)='@odata.id']).
         final Map<String, Object> mapping = decided(DraftMapping.draft(Map.of("law.jsonl", ODATA_JSON),
                 "Log Analytics", "LAW", "Prod", null, null, null));
         final List<Map<String, Object>> common = new ArrayList<>(JsonValues.maps(mapping.get("common")));
@@ -91,7 +91,8 @@ class TestDraftedEvents extends XsltRuns {
         final XsltGenerator.Generated result = XsltGenerator.generate(TranslationMapping.fromJson(mapping), SCHEMA,
                 "4.1.0");
         assertThat(result.ok()).as("%s", result.problems()).isTrue();
-        assertThat(result.xslt()).contains("*[@key='@odata.id']", "*[@key='Target@odata.type']");
+        assertThat(result.xslt()).contains("*[normalize-space(@key)='@odata.id']", "*[normalize-space(@key)='Targe"
+                + "t@odata.type']");
 
         final List<String> logged = new ArrayList<>();
         final XmlElement events = transform(result.xslt(), ODATA_RECORD, Map.of(), logged);

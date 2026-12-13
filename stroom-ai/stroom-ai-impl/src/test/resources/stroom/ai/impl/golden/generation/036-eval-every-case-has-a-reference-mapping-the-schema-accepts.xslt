@@ -16,7 +16,7 @@
        purpose); called by the rules that translate their records -->
   <xsl:template name="mcp_unread_fields">
     <xsl:if test="$log_unmapped_fields">
-      <xsl:for-each select="data[@name][not(@name = ('args', 'command', 'host', 'pwd', 'runas', 'time', 'user'))][normalize-space(string(@value))]">
+      <xsl:for-each select="data[@name][not(normalize-space(@name) = ('args', 'command', 'host', 'pwd', 'runas', 'time', 'user'))][normalize-space(string(@value))]">
         <xsl:variable name="mcp_unread" select="concat('mcp-unread:', @name)"/>
         <xsl:if test="not(string(stroom:get($mcp_unread)))">
           <xsl:value-of select="stroom:put($mcp_unread, 'y')"/>
@@ -45,24 +45,24 @@
           <Environment>Eval</Environment>
         </System>
         <Generator>sudo</Generator>
-        <xsl:if test="data[@name='host']/@value[normalize-space(.)]">
+        <xsl:if test="data[normalize-space(@name)='host']/@value[normalize-space(.)]">
           <Device>
             <HostName>
-              <xsl:value-of select="(data[@name='host']/@value)[1]"/>
+              <xsl:value-of select="(data[normalize-space(@name)='host']/@value)[1]"/>
             </HostName>
           </Device>
         </xsl:if>
-        <xsl:if test="data[@name='user']/@value[normalize-space(.)]">
+        <xsl:if test="data[normalize-space(@name)='user']/@value[normalize-space(.)]">
           <User>
             <Id>
-              <xsl:value-of select="(data[@name='user']/@value)[1]"/>
+              <xsl:value-of select="(data[normalize-space(@name)='user']/@value)[1]"/>
             </Id>
           </User>
         </xsl:if>
-        <xsl:if test="data[@name='runas']/@value[normalize-space(.)]">
+        <xsl:if test="data[normalize-space(@name)='runas']/@value[normalize-space(.)]">
           <RunAs>
             <Id>
-              <xsl:value-of select="(data[@name='runas']/@value)[1]"/>
+              <xsl:value-of select="(data[normalize-space(@name)='runas']/@value)[1]"/>
             </Id>
           </RunAs>
         </xsl:if>
@@ -73,17 +73,17 @@
         <Process>
           <Action>Execute</Action>
           <Type>Application</Type>
-          <xsl:if test="data[@name='command']/@value[normalize-space(.)]">
+          <xsl:if test="data[normalize-space(@name)='command']/@value[normalize-space(.)]">
             <Command>
-              <xsl:value-of select="(data[@name='command']/@value)[1]"/>
+              <xsl:value-of select="(data[normalize-space(@name)='command']/@value)[1]"/>
             </Command>
           </xsl:if>
-          <xsl:if test="data[@name='args']/@value[normalize-space(.)]">
+          <xsl:if test="data[normalize-space(@name)='args']/@value[normalize-space(.)]">
             <Arguments>
-              <xsl:value-of select="(data[@name='args']/@value)[1]"/>
+              <xsl:value-of select="(data[normalize-space(@name)='args']/@value)[1]"/>
             </Arguments>
           </xsl:if>
-          <xsl:sequence select="mcp:data('working_directory', data[@name='pwd']/@value)"/>
+          <xsl:sequence select="mcp:data('working_directory', data[normalize-space(@name)='pwd']/@value)"/>
         </Process>
       </EventDetail>
     </Event>

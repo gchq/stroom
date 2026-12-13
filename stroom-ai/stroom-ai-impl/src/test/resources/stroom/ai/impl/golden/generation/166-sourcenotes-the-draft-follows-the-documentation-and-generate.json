@@ -214,7 +214,7 @@
    {
     "event": "4624",
     "when": [
-     "data[@name='evt']/@value = '4624'"
+     "data[normalize-space(@name)='evt']/@value = '4624'"
     ],
     "fields": [
      "EventDetail/Authenticate/Action",
@@ -235,7 +235,7 @@
    {
     "event": "4625",
     "when": [
-     "data[@name='evt']/@value = '4625'"
+     "data[normalize-space(@name)='evt']/@value = '4625'"
     ],
     "fields": [
      "EventDetail/Authenticate/Action",
@@ -256,7 +256,7 @@
    {
     "event": "4634",
     "when": [
-     "data[@name='evt']/@value = '4634'"
+     "data[normalize-space(@name)='evt']/@value = '4634'"
     ],
     "fields": [
      "EventDetail/Authenticate/Action",
@@ -276,7 +276,7 @@
    {
     "event": "4648",
     "when": [
-     "data[@name='evt']/@value = '4648'"
+     "data[normalize-space(@name)='evt']/@value = '4648'"
     ],
     "fields": [
      "EventDetail/Authenticate/Action",

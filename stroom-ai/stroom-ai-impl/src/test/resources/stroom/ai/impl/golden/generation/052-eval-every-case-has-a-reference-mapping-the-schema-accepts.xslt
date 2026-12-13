@@ -13,7 +13,7 @@
     <xsl:sequence select="$record-no[string(.) = '#']"/>
     <!-- Fields of the record no rule reads are logged (mcp_unread_fields) -->
     <xsl:call-template name="mcp_unread_fields"/>
-    <xsl:variable name="action" select="data[@name='action']/@value[normalize-space(.)]"/>
+    <xsl:variable name="action" select="data[normalize-space(@name)='action']/@value[normalize-space(.)]"/>
     <xsl:choose>
       <xsl:when test="$action = 'create'">
         <xsl:apply-templates select="." mode="event_type_created"/>
@@ -33,7 +33,7 @@
        purpose); called by the rules that translate their records -->
   <xsl:template name="mcp_unread_fields">
     <xsl:if test="$log_unmapped_fields">
-      <xsl:for-each select="data[@name][not(@name = ('action', 'agent', 'comment', 'customer', 'ticket', 'time'))][normalize-space(string(@value))]">
+      <xsl:for-each select="data[@name][not(normalize-space(@name) = ('action', 'agent', 'comment', 'customer', 'ticket', 'time'))][normalize-space(string(@value))]">
         <xsl:variable name="mcp_unread" select="concat('mcp-unread:', @name)"/>
         <xsl:if test="not(string(stroom:get($mcp_unread)))">
           <xsl:value-of select="stroom:put($mcp_unread, 'y')"/>
@@ -55,11 +55,11 @@
           <Object>
             <Type>Ticket</Type>
             <xsl:apply-templates select="." mode="id"/>
-            <xsl:if test="data[@name='customer']/@value[normalize-space(.)]">
-              <Data Name="customer" Value="{replace((data[@name='customer']/@value)[1], '&quot;&quot;', '&quot;')}"/>
+            <xsl:if test="data[normalize-space(@name)='customer']/@value[normalize-space(.)]">
+              <Data Name="customer" Value="{replace((data[normalize-space(@name)='customer']/@value)[1], '&quot;&quot;', '&quot;')}"/>
             </xsl:if>
           </Object>
-          <xsl:sequence select="mcp:data('action', data[@name='action']/@value)"/>
+          <xsl:sequence select="mcp:data('action', data[normalize-space(@name)='action']/@value)"/>
         </Create>
       </EventDetail>
     </Event>
@@ -73,14 +73,14 @@
       <EventDetail>
         <TypeId>View-Ticket</TypeId>
         <Description>
-          <xsl:value-of select="if (data[@name='comment']/@value[normalize-space(.)]) then replace((data[@name='comment']/@value)[1], '&quot;&quot;', '&quot;') else 'A ticket was viewed'"/>
+          <xsl:value-of select="if (data[normalize-space(@name)='comment']/@value[normalize-space(.)]) then replace((data[normalize-space(@name)='comment']/@value)[1], '&quot;&quot;', '&quot;') else 'A ticket was viewed'"/>
         </Description>
         <View>
           <Object>
             <Type>Ticket</Type>
             <xsl:apply-templates select="." mode="id"/>
           </Object>
-          <xsl:sequence select="mcp:data('action', data[@name='action']/@value)"/>
+          <xsl:sequence select="mcp:data('action', data[normalize-space(@name)='action']/@value)"/>
         </View>
       </EventDetail>
     </Event>
@@ -95,13 +95,13 @@
         <TypeId>Update-Ticket</TypeId>
         <xsl:apply-templates select="." mode="description"/>
         <Update>
-          <xsl:variable name="action" select="data[@name='action']/@value[normalize-space(.)]"/>
+          <xsl:variable name="action" select="data[normalize-space(@name)='action']/@value[normalize-space(.)]"/>
           <After>
             <Object>
               <Type>Ticket</Type>
-              <xsl:if test="data[@name='ticket']/@value[normalize-space(.)]">
+              <xsl:if test="data[normalize-space(@name)='ticket']/@value[normalize-space(.)]">
                 <Id>
-                  <xsl:value-of select="(data[@name='ticket']/@value)[1]"/>
+                  <xsl:value-of select="(data[normalize-space(@name)='ticket']/@value)[1]"/>
                 </Id>
               </xsl:if>
               <xsl:if test="$action[1] = ('close', 'update')">
@@ -118,10 +118,10 @@
   </xsl:template>
   <!-- event_time: shared by the rules 'created', 'viewed', 'updated' -->
   <xsl:template match="node()" mode="event_time">
-    <xsl:if test="data[@name='time']/@value[normalize-space(.)]">
+    <xsl:if test="data[normalize-space(@name)='time']/@value[normalize-space(.)]">
       <EventTime>
         <TimeCreated>
-          <xsl:value-of select="stroom:format-date((let $v := (data[@name='time']/@value)[1] return if (normalize-space($v) = '') then '' else replace($v, '^\s*(\S(.*\S)?)\s*$', '$1', 's')), 'yyyy-MM-dd''T''HH:mm:ssX')"/>
+          <xsl:value-of select="stroom:format-date((let $v := (data[normalize-space(@name)='time']/@value)[1] return if (normalize-space($v) = '') then '' else replace($v, '^\s*(\S(.*\S)?)\s*$', '$1', 's')), 'yyyy-MM-dd''T''HH:mm:ssX')"/>
         </TimeCreated>
       </EventTime>
     </xsl:if>
@@ -137,10 +137,10 @@
       <Device>
         <HostName>helpdesk.example.org</HostName>
       </Device>
-      <xsl:if test="data[@name='agent']/@value[normalize-space(.)]">
+      <xsl:if test="data[normalize-space(@name)='agent']/@value[normalize-space(.)]">
         <User>
           <Id>
-            <xsl:value-of select="(data[@name='agent']/@value)[1]"/>
+            <xsl:value-of select="(data[normalize-space(@name)='agent']/@value)[1]"/>
           </Id>
         </User>
       </xsl:if>
@@ -148,17 +148,17 @@
   </xsl:template>
   <!-- description: shared by the rules 'created', 'updated' -->
   <xsl:template match="node()" mode="description">
-    <xsl:if test="data[@name='comment']/@value[normalize-space(.)]">
+    <xsl:if test="data[normalize-space(@name)='comment']/@value[normalize-space(.)]">
       <Description>
-        <xsl:value-of select="replace((data[@name='comment']/@value)[1], '&quot;&quot;', '&quot;')"/>
+        <xsl:value-of select="replace((data[normalize-space(@name)='comment']/@value)[1], '&quot;&quot;', '&quot;')"/>
       </Description>
     </xsl:if>
   </xsl:template>
   <!-- id: shared by the rules 'created', 'viewed' -->
   <xsl:template match="node()" mode="id">
-    <xsl:if test="data[@name='ticket']/@value[normalize-space(.)]">
+    <xsl:if test="data[normalize-space(@name)='ticket']/@value[normalize-space(.)]">
       <Id>
-        <xsl:value-of select="(data[@name='ticket']/@value)[1]"/>
+        <xsl:value-of select="(data[normalize-space(@name)='ticket']/@value)[1]"/>
       </Id>
     </xsl:if>
   </xsl:template>

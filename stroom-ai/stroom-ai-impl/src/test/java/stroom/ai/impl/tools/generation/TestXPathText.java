@@ -55,7 +55,7 @@ class TestXPathText {
 
         assertThat(XPathText.fieldText(mapping, "user")).isEqualTo("data[3]/@value");
         assertThat(XPathText.fieldText(mapping, "time")).isEqualTo("data[1]/@value");
-        assertThat(XPathText.fieldText(mapping, "other")).isEqualTo("data[@name='other']/@value");
+        assertThat(XPathText.fieldText(mapping, "other")).isEqualTo("data[normalize-space(@name)='other']/@value");
         assertThat(mapping.toJson(DumpMode.COMPACT)).containsEntry("columns", List.of("time", "", "user"));
     }
 

@@ -93,14 +93,14 @@
    {
     "event": "keepalive",
     "when": [
-     "data[@name='action']/@value = 'keepalive'"
+     "data[normalize-space(@name)='action']/@value = 'keepalive'"
     ],
     "dropped": true
    },
    {
     "event": "logon",
     "when": [
-     "data[@name='action']/@value = 'login'"
+     "data[normalize-space(@name)='action']/@value = 'login'"
     ],
     "fields": [
      "EventDetail/Authenticate/Action",

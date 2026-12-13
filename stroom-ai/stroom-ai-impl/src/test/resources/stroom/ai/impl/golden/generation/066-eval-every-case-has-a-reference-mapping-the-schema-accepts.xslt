@@ -11,7 +11,7 @@
   <xsl:template match="*" mode="event">
     <xsl:variable name="record-no" select="stroom:record-no()"/>
     <xsl:sequence select="$record-no[string(.) = '#']"/>
-    <xsl:apply-templates select="*[@key='Records']/*" mode="item">
+    <xsl:apply-templates select="*[normalize-space(@key)='Records']/*" mode="item">
       <xsl:with-param name="record" select="." tunnel="yes"/>
       <xsl:with-param name="record-no" select="$record-no" tunnel="yes"/>
     </xsl:apply-templates>
@@ -19,7 +19,7 @@
   </xsl:template>
   <xsl:template match="*" mode="item">
     <xsl:param name="record-no" tunnel="yes"/>
-    <xsl:variable name="event_name" select="*[@key='eventName'][normalize-space(.)]"/>
+    <xsl:variable name="event_name" select="*[normalize-space(@key)='eventName'][normalize-space(.)]"/>
     <xsl:choose>
       <xsl:when test="mcp:values($event_name) = 'ConsoleLogin'">
         <xsl:apply-templates select="." mode="event_type_console_login"/>
@@ -45,7 +45,7 @@
        purpose); called by the rules that translate their records -->
   <xsl:template name="mcp_unread_fields">
     <xsl:if test="$log_unmapped_fields">
-      <xsl:for-each select="*[@key][not(@key = ('ConsoleLogin', 'Records', 'awsRegion', 'bucketName', 'errorCode', 'eventName', 'eventSource', 'eventTime', 'key', 'requestParameters', 'responseElements', 'sourceIPAddress', 'userIdentity', 'userName'))][normalize-space(string(.))]">
+      <xsl:for-each select="*[@key][not(normalize-space(@key) = ('ConsoleLogin', 'Records', 'awsRegion', 'bucketName', 'errorCode', 'eventName', 'eventSource', 'eventTime', 'key', 'requestParameters', 'responseElements', 'sourceIPAddress', 'userIdentity', 'userName'))][normalize-space(string(.))]">
         <xsl:variable name="mcp_unread" select="concat('mcp-unread:', @key)"/>
         <xsl:if test="not(string(stroom:get($mcp_unread)))">
           <xsl:value-of select="stroom:put($mcp_unread, 'y')"/>
@@ -65,21 +65,21 @@
         <Description>A user signed in to the console</Description>
         <Authenticate>
           <Action>Logon</Action>
-          <xsl:if test="*[@key='userIdentity']/*[@key='userName'][normalize-space(.)]">
+          <xsl:if test="*[normalize-space(@key)='userIdentity']/*[normalize-space(@key)='userName'][normalize-space(.)]">
             <User>
               <Id>
-                <xsl:value-of select="(*[@key='userIdentity']/*[@key='userName'])[1]"/>
+                <xsl:value-of select="(*[normalize-space(@key)='userIdentity']/*[normalize-space(@key)='userName'])[1]"/>
               </Id>
             </User>
           </xsl:if>
-          <xsl:if test="(*[@key='responseElements']/*[@key='ConsoleLogin'])[1] = ('Success', 'Failure')">
+          <xsl:if test="(*[normalize-space(@key)='responseElements']/*[normalize-space(@key)='ConsoleLogin'])[1] = ('Success', 'Failure')">
             <Outcome>
               <Success>
-                <xsl:value-of select="if ((*[@key='responseElements']/*[@key='ConsoleLogin'])[1] = 'Success') then 'true' else 'false'"/>
+                <xsl:value-of select="if ((*[normalize-space(@key)='responseElements']/*[normalize-space(@key)='ConsoleLogin'])[1] = 'Success') then 'true' else 'false'"/>
               </Success>
             </Outcome>
           </xsl:if>
-          <xsl:sequence select="mcp:data('eventName', *[@key='eventName'])"/>
+          <xsl:sequence select="mcp:data('eventName', *[normalize-space(@key)='eventName'])"/>
         </Authenticate>
       </EventDetail>
     </Event>
@@ -95,9 +95,9 @@
         <Description>An object was read from a bucket</Description>
         <View>
           <xsl:apply-templates select="." mode="object"/>
-          <xsl:sequence select="mcp:data('eventName', *[@key='eventName'])"/>
-          <xsl:sequence select="mcp:data('bucket', *[@key='requestParameters']/*[@key='bucketName'])"/>
-          <xsl:sequence select="mcp:data('error', *[@key='errorCode'])"/>
+          <xsl:sequence select="mcp:data('eventName', *[normalize-space(@key)='eventName'])"/>
+          <xsl:sequence select="mcp:data('bucket', *[normalize-space(@key)='requestParameters']/*[normalize-space(@key)='bucketName'])"/>
+          <xsl:sequence select="mcp:data('error', *[normalize-space(@key)='errorCode'])"/>
         </View>
       </EventDetail>
     </Event>
@@ -113,9 +113,9 @@
         <Description>An object was deleted from a bucket</Description>
         <Delete>
           <xsl:apply-templates select="." mode="object"/>
-          <xsl:sequence select="mcp:data('eventName', *[@key='eventName'])"/>
-          <xsl:sequence select="mcp:data('bucket', *[@key='requestParameters']/*[@key='bucketName'])"/>
-          <xsl:sequence select="mcp:data('error', *[@key='errorCode'])"/>
+          <xsl:sequence select="mcp:data('eventName', *[normalize-space(@key)='eventName'])"/>
+          <xsl:sequence select="mcp:data('bucket', *[normalize-space(@key)='requestParameters']/*[normalize-space(@key)='bucketName'])"/>
+          <xsl:sequence select="mcp:data('error', *[normalize-space(@key)='errorCode'])"/>
         </Delete>
       </EventDetail>
     </Event>
@@ -132,14 +132,14 @@
         <Create>
           <Object>
             <Type>IAM user</Type>
-            <xsl:if test="*[@key='requestParameters']/*[@key='userName'][normalize-space(.)]">
+            <xsl:if test="*[normalize-space(@key)='requestParameters']/*[normalize-space(@key)='userName'][normalize-space(.)]">
               <Id>
-                <xsl:value-of select="(*[@key='requestParameters']/*[@key='userName'])[1]"/>
+                <xsl:value-of select="(*[normalize-space(@key)='requestParameters']/*[normalize-space(@key)='userName'])[1]"/>
               </Id>
             </xsl:if>
           </Object>
-          <xsl:sequence select="mcp:data('eventName', *[@key='eventName'])"/>
-          <xsl:sequence select="mcp:data('error', *[@key='errorCode'])"/>
+          <xsl:sequence select="mcp:data('eventName', *[normalize-space(@key)='eventName'])"/>
+          <xsl:sequence select="mcp:data('error', *[normalize-space(@key)='errorCode'])"/>
         </Create>
       </EventDetail>
     </Event>
@@ -157,25 +157,25 @@
           <After>
             <Object>
               <Type>S3 bucket policy</Type>
-              <xsl:if test="*[@key='requestParameters']/*[@key='bucketName'][normalize-space(.)]">
+              <xsl:if test="*[normalize-space(@key)='requestParameters']/*[normalize-space(@key)='bucketName'][normalize-space(.)]">
                 <Id>
-                  <xsl:value-of select="(*[@key='requestParameters']/*[@key='bucketName'])[1]"/>
+                  <xsl:value-of select="(*[normalize-space(@key)='requestParameters']/*[normalize-space(@key)='bucketName'])[1]"/>
                 </Id>
               </xsl:if>
             </Object>
           </After>
-          <xsl:sequence select="mcp:data('eventName', *[@key='eventName'])"/>
-          <xsl:sequence select="mcp:data('error', *[@key='errorCode'])"/>
+          <xsl:sequence select="mcp:data('eventName', *[normalize-space(@key)='eventName'])"/>
+          <xsl:sequence select="mcp:data('error', *[normalize-space(@key)='errorCode'])"/>
         </Update>
       </EventDetail>
     </Event>
   </xsl:template>
   <!-- event_time: shared by the rules 'console-login', 'object-read', 'object-delete', 'user-create', 'policy-change' -->
   <xsl:template match="node()" mode="event_time">
-    <xsl:if test="*[@key='eventTime'][normalize-space(.)]">
+    <xsl:if test="*[normalize-space(@key)='eventTime'][normalize-space(.)]">
       <EventTime>
         <TimeCreated>
-          <xsl:value-of select="stroom:format-date((let $v := (*[@key='eventTime'])[1] return if (normalize-space($v) = '') then '' else replace($v, '^\s*(\S(.*\S)?)\s*$', '$1', 's')), 'yyyy-MM-dd''T''HH:mm:ssX')"/>
+          <xsl:value-of select="stroom:format-date((let $v := (*[normalize-space(@key)='eventTime'])[1] return if (normalize-space($v) = '') then '' else replace($v, '^\s*(\S(.*\S)?)\s*$', '$1', 's')), 'yyyy-MM-dd''T''HH:mm:ssX')"/>
         </TimeCreated>
       </EventTime>
     </xsl:if>
@@ -188,19 +188,19 @@
         <Name>AWS CloudTrail</Name>
         <Environment>Eval</Environment>
       </System>
-      <xsl:if test="*[@key='eventSource'][normalize-space(.)]">
+      <xsl:if test="*[normalize-space(@key)='eventSource'][normalize-space(.)]">
         <Generator>
-          <xsl:value-of select="(*[@key='eventSource'])[1]"/>
+          <xsl:value-of select="(*[normalize-space(@key)='eventSource'])[1]"/>
         </Generator>
       </xsl:if>
-      <xsl:if test="*[@key='awsRegion'][normalize-space(.)]">
+      <xsl:if test="*[normalize-space(@key)='awsRegion'][normalize-space(.)]">
         <Device>
           <HostName>
-            <xsl:value-of select="(*[@key='awsRegion'])[1]"/>
+            <xsl:value-of select="(*[normalize-space(@key)='awsRegion'])[1]"/>
           </HostName>
         </Device>
       </xsl:if>
-      <xsl:variable name="source_ip_address" select="*[@key='sourceIPAddress'][normalize-space(.)]"/>
+      <xsl:variable name="source_ip_address" select="*[normalize-space(@key)='sourceIPAddress'][normalize-space(.)]"/>
       <xsl:variable name="source_service_parts" select="analyze-string(string($source_ip_address[1]), '^([a-z][\w.-]*\.amazonaws\.com)$')"/>
       <xsl:variable name="source_service" select="$source_service_parts/fn:match//fn:group[@nr=1][normalize-space(.)]"/>
       <xsl:variable name="source_ip_parts" select="analyze-string(string($source_ip_address[1]), '^(\d{1,3}(?:\.\d{1,3}){3})$')"/>
@@ -219,10 +219,10 @@
           </xsl:if>
         </Client>
       </xsl:if>
-      <xsl:if test="*[@key='userIdentity']/*[@key='userName'][normalize-space(.)]">
+      <xsl:if test="*[normalize-space(@key)='userIdentity']/*[normalize-space(@key)='userName'][normalize-space(.)]">
         <User>
           <Id>
-            <xsl:value-of select="(*[@key='userIdentity']/*[@key='userName'])[1]"/>
+            <xsl:value-of select="(*[normalize-space(@key)='userIdentity']/*[normalize-space(@key)='userName'])[1]"/>
           </Id>
         </User>
       </xsl:if>
@@ -232,9 +232,9 @@
   <xsl:template match="node()" mode="object">
     <Object>
       <Type>S3 object</Type>
-      <xsl:if test="*[@key='requestParameters']/*[@key='key'][normalize-space(.)]">
+      <xsl:if test="*[normalize-space(@key)='requestParameters']/*[normalize-space(@key)='key'][normalize-space(.)]">
         <Id>
-          <xsl:value-of select="(*[@key='requestParameters']/*[@key='key'])[1]"/>
+          <xsl:value-of select="(*[normalize-space(@key)='requestParameters']/*[normalize-space(@key)='key'])[1]"/>
         </Id>
       </xsl:if>
     </Object>

@@ -13,8 +13,8 @@
     <xsl:sequence select="$record-no[string(.) = '#']"/>
     <!-- Fields of the record no rule reads are logged (mcp_unread_fields) -->
     <xsl:call-template name="mcp_unread_fields"/>
-    <xsl:variable name="type" select="*[@key='type'][normalize-space(.)]"/>
-    <xsl:variable name="event_type" select="*[@key='eventType'][normalize-space(.)]"/>
+    <xsl:variable name="type" select="*[normalize-space(@key)='type'][normalize-space(.)]"/>
+    <xsl:variable name="event_type" select="*[normalize-space(@key)='eventType'][normalize-space(.)]"/>
     <xsl:choose>
       <xsl:when test="mcp:values($event_type) = 'user.session.start'">
         <xsl:apply-templates select="." mode="event_type_new_session_start"/>
@@ -43,7 +43,7 @@
        purpose); called by the rules that translate their records -->
   <xsl:template name="mcp_unread_fields">
     <xsl:if test="$log_unmapped_fields">
-      <xsl:for-each select="*[@key][not(@key = ('actor', 'alternateId', 'client', 'eventType', 'ip', 'ipAddress', 'ok', 'outcome', 'published', 'reason', 'result', 'ts', 'type', 'user'))][normalize-space(string(.))]">
+      <xsl:for-each select="*[@key][not(normalize-space(@key) = ('actor', 'alternateId', 'client', 'eventType', 'ip', 'ipAddress', 'ok', 'outcome', 'published', 'reason', 'result', 'ts', 'type', 'user'))][normalize-space(string(.))]">
         <xsl:variable name="mcp_unread" select="concat('mcp-unread:', @key)"/>
         <xsl:if test="not(string(stroom:get($mcp_unread)))">
           <xsl:value-of select="stroom:put($mcp_unread, 'y')"/>
@@ -52,8 +52,8 @@
       </xsl:for-each>
       <xsl:variable name="mcp_record" select="."/>
       <xsl:variable name="mcp_read" as="xs:string*" select="('actor.alternateId', 'client.ipAddress', 'eventType', 'ip', 'ok', 'outcome.reason', 'outcome.result', 'published', 'ts', 'type', 'user')"/>
-      <xsl:for-each select="*[@key = ('actor', 'client', 'outcome')]//*[not(*)][normalize-space(.)]">
-        <xsl:variable name="mcp_path" select="replace(string-join(for $k in ancestor-or-self::*[@key][. &gt;&gt; $mcp_record]/@key return if ($k = '' or contains($k, '.') or contains($k, '/') or starts-with($k, '[') or contains($k, &quot;['&quot;)) then concat(&quot;['&quot;, replace($k, &quot;'&quot;, &quot;''&quot;), &quot;']&quot;) else concat('.', $k), ''), '^\.', '')"/>
+      <xsl:for-each select="*[normalize-space(@key) = ('actor', 'client', 'outcome')]//*[not(*)][normalize-space(.)]">
+        <xsl:variable name="mcp_path" select="replace(string-join(for $k in ancestor-or-self::*[@key][. &gt;&gt; $mcp_record]/normalize-space(@key) return if ($k = '' or contains($k, '.') or contains($k, '/') or starts-with($k, '[') or contains($k, &quot;['&quot;)) then concat(&quot;['&quot;, replace($k, &quot;'&quot;, &quot;''&quot;), &quot;']&quot;) else concat('.', $k), ''), '^\.', '')"/>
         <xsl:if test="not(some $read in $mcp_read satisfies ($mcp_path = $read or starts-with($mcp_path, concat($read, '.')) or starts-with($mcp_path, concat($read, &quot;['&quot;))))">
           <xsl:variable name="mcp_unread" select="concat('mcp-unread:', $mcp_path)"/>
           <xsl:if test="not(string(stroom:get($mcp_unread)))">
@@ -77,8 +77,8 @@
         <Authenticate>
           <Action>Logon</Action>
           <xsl:apply-templates select="." mode="user"/>
-          <xsl:variable name="outcome_reason" select="*[@key='outcome']/*[@key='reason'][normalize-space(.)]"/>
-          <xsl:variable name="outcome_result" select="*[@key='outcome']/*[@key='result'][normalize-space(.)]"/>
+          <xsl:variable name="outcome_reason" select="*[normalize-space(@key)='outcome']/*[normalize-space(@key)='reason'][normalize-space(.)]"/>
+          <xsl:variable name="outcome_result" select="*[normalize-space(@key)='outcome']/*[normalize-space(@key)='result'][normalize-space(.)]"/>
           <xsl:if test="$outcome_result[1] = ('SUCCESS', 'FAILURE') or $outcome_reason">
             <Outcome>
               <xsl:if test="$outcome_result[1] = ('SUCCESS', 'FAILURE')">
@@ -93,7 +93,7 @@
               </xsl:if>
             </Outcome>
           </xsl:if>
-          <xsl:sequence select="mcp:data('eventType', *[@key='eventType'])"/>
+          <xsl:sequence select="mcp:data('eventType', *[normalize-space(@key)='eventType'])"/>
         </Authenticate>
       </EventDetail>
     </Event>
@@ -110,7 +110,7 @@
         <Authenticate>
           <Action>Logoff</Action>
           <xsl:apply-templates select="." mode="user"/>
-          <xsl:sequence select="mcp:data('eventType', *[@key='eventType'])"/>
+          <xsl:sequence select="mcp:data('eventType', *[normalize-space(@key)='eventType'])"/>
         </Authenticate>
       </EventDetail>
     </Event>
@@ -127,7 +127,7 @@
         <Authenticate>
           <Action>AccountLock</Action>
           <xsl:apply-templates select="." mode="user"/>
-          <xsl:sequence select="mcp:data('eventType', *[@key='eventType'])"/>
+          <xsl:sequence select="mcp:data('eventType', *[normalize-space(@key)='eventType'])"/>
         </Authenticate>
       </EventDetail>
     </Event>
@@ -145,7 +145,7 @@
           <Action>Logon</Action>
           <xsl:apply-templates select="." mode="authenticate_user"/>
           <xsl:apply-templates select="." mode="outcome"/>
-          <xsl:sequence select="mcp:data('type', *[@key='type'])"/>
+          <xsl:sequence select="mcp:data('type', *[normalize-space(@key)='type'])"/>
         </Authenticate>
       </EventDetail>
     </Event>
@@ -162,7 +162,7 @@
         <Authenticate>
           <Action>Logoff</Action>
           <xsl:apply-templates select="." mode="authenticate_user"/>
-          <xsl:sequence select="mcp:data('type', *[@key='type'])"/>
+          <xsl:sequence select="mcp:data('type', *[normalize-space(@key)='type'])"/>
         </Authenticate>
       </EventDetail>
     </Event>
@@ -180,17 +180,17 @@
           <Action>ChangePassword</Action>
           <xsl:apply-templates select="." mode="authenticate_user"/>
           <xsl:apply-templates select="." mode="outcome"/>
-          <xsl:sequence select="mcp:data('type', *[@key='type'])"/>
+          <xsl:sequence select="mcp:data('type', *[normalize-space(@key)='type'])"/>
         </Authenticate>
       </EventDetail>
     </Event>
   </xsl:template>
   <!-- event_time: shared by the rules 'new session start', 'new session end', 'new account lock' -->
   <xsl:template match="node()" mode="event_time">
-    <xsl:if test="*[@key='published'][normalize-space(.)]">
+    <xsl:if test="*[normalize-space(@key)='published'][normalize-space(.)]">
       <EventTime>
         <TimeCreated>
-          <xsl:value-of select="stroom:format-date((let $v := (*[@key='published'])[1] return if (normalize-space($v) = '') then '' else replace($v, '^\s*(\S(.*\S)?)\s*$', '$1', 's')), 'yyyy-MM-dd''T''HH:mm:ss.SSSX')"/>
+          <xsl:value-of select="stroom:format-date((let $v := (*[normalize-space(@key)='published'])[1] return if (normalize-space($v) = '') then '' else replace($v, '^\s*(\S(.*\S)?)\s*$', '$1', 's')), 'yyyy-MM-dd''T''HH:mm:ss.SSSX')"/>
         </TimeCreated>
       </EventTime>
     </xsl:if>
@@ -201,14 +201,14 @@
       <xsl:apply-templates select="." mode="system"/>
       <Generator>idp</Generator>
       <xsl:apply-templates select="." mode="device"/>
-      <xsl:if test="*[@key='client']/*[@key='ipAddress'][normalize-space(.)]">
+      <xsl:if test="*[normalize-space(@key)='client']/*[normalize-space(@key)='ipAddress'][normalize-space(.)]">
         <Client>
           <IPAddress>
-            <xsl:value-of select="(*[@key='client']/*[@key='ipAddress'])[1]"/>
+            <xsl:value-of select="(*[normalize-space(@key)='client']/*[normalize-space(@key)='ipAddress'])[1]"/>
           </IPAddress>
         </Client>
       </xsl:if>
-      <xsl:variable name="actor_alternate_id" select="*[@key='actor']/*[@key='alternateId'][normalize-space(.)]"/>
+      <xsl:variable name="actor_alternate_id" select="*[normalize-space(@key)='actor']/*[normalize-space(@key)='alternateId'][normalize-space(.)]"/>
       <xsl:if test="$actor_alternate_id">
         <User>
           <Id>
@@ -240,7 +240,7 @@
   </xsl:template>
   <!-- user: shared by the rules 'new session start', 'new session end', 'new account lock' -->
   <xsl:template match="node()" mode="user">
-    <xsl:variable name="actor_alternate_id" select="*[@key='actor']/*[@key='alternateId'][normalize-space(.)]"/>
+    <xsl:variable name="actor_alternate_id" select="*[normalize-space(@key)='actor']/*[normalize-space(@key)='alternateId'][normalize-space(.)]"/>
     <xsl:if test="$actor_alternate_id">
       <User>
         <Id>
@@ -256,10 +256,10 @@
   </xsl:template>
   <!-- event_time_2: shared by the rules 'legacy login', 'legacy logout', 'legacy password change' -->
   <xsl:template match="node()" mode="event_time_2">
-    <xsl:if test="*[@key='ts'][normalize-space(.)]">
+    <xsl:if test="*[normalize-space(@key)='ts'][normalize-space(.)]">
       <EventTime>
         <TimeCreated>
-          <xsl:value-of select="stroom:format-date((let $v := (*[@key='ts'])[1] return if (normalize-space($v) = '') then '' else replace($v, '^\s*(\S(.*\S)?)\s*$', '$1', 's')), 'yyyy-MM-dd''T''HH:mm:ssX')"/>
+          <xsl:value-of select="stroom:format-date((let $v := (*[normalize-space(@key)='ts'])[1] return if (normalize-space($v) = '') then '' else replace($v, '^\s*(\S(.*\S)?)\s*$', '$1', 's')), 'yyyy-MM-dd''T''HH:mm:ssX')"/>
         </TimeCreated>
       </EventTime>
     </xsl:if>
@@ -270,17 +270,17 @@
       <xsl:apply-templates select="." mode="system"/>
       <Generator>idp</Generator>
       <xsl:apply-templates select="." mode="device"/>
-      <xsl:if test="*[@key='ip'][normalize-space(.)]">
+      <xsl:if test="*[normalize-space(@key)='ip'][normalize-space(.)]">
         <Client>
           <IPAddress>
-            <xsl:value-of select="(*[@key='ip'])[1]"/>
+            <xsl:value-of select="(*[normalize-space(@key)='ip'])[1]"/>
           </IPAddress>
         </Client>
       </xsl:if>
-      <xsl:if test="*[@key='user'][normalize-space(.)]">
+      <xsl:if test="*[normalize-space(@key)='user'][normalize-space(.)]">
         <User>
           <Id>
-            <xsl:value-of select="(*[@key='user'])[1]"/>
+            <xsl:value-of select="(*[normalize-space(@key)='user'])[1]"/>
           </Id>
         </User>
       </xsl:if>
@@ -288,20 +288,20 @@
   </xsl:template>
   <!-- authenticate_user: shared by the rules 'legacy login', 'legacy logout', 'legacy password change' -->
   <xsl:template match="node()" mode="authenticate_user">
-    <xsl:if test="*[@key='user'][normalize-space(.)]">
+    <xsl:if test="*[normalize-space(@key)='user'][normalize-space(.)]">
       <User>
         <Id>
-          <xsl:value-of select="(*[@key='user'])[1]"/>
+          <xsl:value-of select="(*[normalize-space(@key)='user'])[1]"/>
         </Id>
       </User>
     </xsl:if>
   </xsl:template>
   <!-- outcome: shared by the rules 'legacy login', 'legacy password change' -->
   <xsl:template match="node()" mode="outcome">
-    <xsl:if test="*[@key='ok'][normalize-space(.)]">
+    <xsl:if test="*[normalize-space(@key)='ok'][normalize-space(.)]">
       <Outcome>
         <Success>
-          <xsl:value-of select="(*[@key='ok'])[1]"/>
+          <xsl:value-of select="(*[normalize-space(@key)='ok'])[1]"/>
         </Success>
       </Outcome>
     </xsl:if>

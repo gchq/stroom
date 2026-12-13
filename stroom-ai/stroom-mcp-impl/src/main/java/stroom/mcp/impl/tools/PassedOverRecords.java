@@ -22,6 +22,7 @@ import stroom.ai.impl.tools.generation.XmlElement;
 import stroom.ai.impl.tools.generation.XmlParser;
 import stroom.ai.impl.tools.generation.XsltGenerator;
 import stroom.ai.impl.tools.processing.ErrorTriage;
+import stroom.ai.impl.tools.sample.FieldNames;
 import stroom.ai.impl.tools.sample.JsonFieldNames;
 import stroom.ai.impl.tools.sample.SourceTypeScope;
 import stroom.ai.impl.tools.sample.XmlTree;
@@ -330,9 +331,10 @@ final class PassedOverRecords {
     }
 
     private static void flatten(final XmlElement element, final String path, final Map<String, Object> fields) {
-        final String name = element.get("key") != null
+        // Named as the tools name the records' fields: white space normalised (FieldNames).
+        final String name = FieldNames.normalise(element.get("key") != null
                 ? element.get("key")
-                : element.get("name");
+                : element.get("name"));
         // A JSON key spelt as the tools spell JSON fields; a Data Splitter name dotted under its parent.
         final String at = name == null
                 ? path

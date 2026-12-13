@@ -337,8 +337,8 @@
    {
     "event": "traffic_permitted",
     "when": [
-     "data[@name='event_type']/@value = 'TRAFFIC'",
-     "data[@name='action']/@value = 'ALLOW'"
+     "data[normalize-space(@name)='event_type']/@value = 'TRAFFIC'",
+     "data[normalize-space(@name)='action']/@value = 'ALLOW'"
     ],
     "fields": [
      "EventDetail/Description",
@@ -365,8 +365,8 @@
    {
     "event": "traffic_denied",
     "when": [
-     "data[@name='event_type']/@value = 'TRAFFIC'",
-     "data[@name='action']/@value = 'DENY'"
+     "data[normalize-space(@name)='event_type']/@value = 'TRAFFIC'",
+     "data[normalize-space(@name)='action']/@value = 'DENY'"
     ],
     "fields": [
      "EventDetail/Description",
@@ -393,7 +393,7 @@
    {
     "event": "login_success",
     "when": [
-     "data[@name='action']/@value = 'LOGIN_SUCCESS'"
+     "data[normalize-space(@name)='action']/@value = 'LOGIN_SUCCESS'"
     ],
     "fields": [
      "EventDetail/Authenticate/Action",
@@ -418,7 +418,7 @@
    {
     "event": "login_failed",
     "when": [
-     "data[@name='action']/@value = 'LOGIN_FAILED'"
+     "data[normalize-space(@name)='action']/@value = 'LOGIN_FAILED'"
     ],
     "fields": [
      "EventDetail/Authenticate/Action",
@@ -443,7 +443,7 @@
    {
     "event": "config_change",
     "when": [
-     "data[@name='action']/@value = 'CONFIG_CHANGE'"
+     "data[normalize-space(@name)='action']/@value = 'CONFIG_CHANGE'"
     ],
     "fields": [
      "EventDetail/Description",
@@ -467,8 +467,8 @@
    {
     "event": "system_alert",
     "when": [
-     "data[@name='event_type']/@value = 'SYSTEM'",
-     "data[@name='action']/@value = 'VPN_TUNNEL_DOWN'"
+     "data[normalize-space(@name)='event_type']/@value = 'SYSTEM'",
+     "data[normalize-space(@name)='action']/@value = 'VPN_TUNNEL_DOWN'"
     ],
     "fields": [
      "EventDetail/Alert/Data[protocol]",

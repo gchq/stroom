@@ -250,7 +250,7 @@
    {
     "event": "connect",
     "when": [
-     "exists(data[@name='message']/@value[matches(., '^connection authorized')])"
+     "exists(data[normalize-space(@name)='message']/@value[matches(., '^connection authorized')])"
     ],
     "fields": [
      "EventDetail/Authenticate/Action",
@@ -270,7 +270,7 @@
    {
     "event": "disconnect",
     "when": [
-     "exists(data[@name='message']/@value[matches(., '^disconnection')])"
+     "exists(data[normalize-space(@name)='message']/@value[matches(., '^disconnection')])"
     ],
     "fields": [
      "EventDetail/Authenticate/Action",

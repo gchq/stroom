@@ -4024,7 +4024,7 @@
      "TimeCreated"
     ],
     [
-     "data[@name='time']/@value"
+     "data[normalize-space(@name)='time']/@value"
     ]
    ],
    "common: EventSource/System/Name": [
@@ -4058,7 +4058,7 @@
      "HostName"
     ],
     [
-     "data[@name='host']/@value"
+     "data[normalize-space(@name)='host']/@value"
     ]
    ],
    "common: EventSource/User/Id": [
@@ -4068,7 +4068,7 @@
      "Id"
     ],
     [
-     "data[@name='user']/@value"
+     "data[normalize-space(@name)='user']/@value"
     ]
    ],
    "logon: EventDetail/TypeId": [
@@ -4094,7 +4094,7 @@
      "Id"
     ],
     [
-     "data[@name='user']/@value"
+     "data[normalize-space(@name)='user']/@value"
     ]
    ],
    "logon: EventDetail/Authenticate/Outcome/Success": [
@@ -4104,7 +4104,7 @@
      "Success"
     ],
     [
-     "data[@name='result']/@value"
+     "data[normalize-space(@name)='result']/@value"
     ]
    ],
    "logon: EventDetail/Authenticate/Data [session]": [
@@ -4115,7 +4115,7 @@
      "session"
     ],
     [
-     "data[@name='sid']/@value"
+     "data[normalize-space(@name)='sid']/@value"
     ]
    ],
    "other: EventDetail/TypeId": [
@@ -4125,7 +4125,7 @@
      "TypeId"
     ],
     [
-     "data[@name='action']/@value"
+     "data[normalize-space(@name)='action']/@value"
     ]
    ],
    "other: EventDetail/Unknown/Data [action]": [
@@ -4136,7 +4136,7 @@
      "action"
     ],
     [
-     "data[@name='action']/@value"
+     "data[normalize-space(@name)='action']/@value"
     ]
    ]
   }

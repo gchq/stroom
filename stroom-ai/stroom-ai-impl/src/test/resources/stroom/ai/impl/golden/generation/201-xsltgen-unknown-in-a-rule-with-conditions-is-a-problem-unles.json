@@ -87,7 +87,7 @@
    {
     "event": "status",
     "when": [
-     "data[@name='action']/@value = 'status'"
+     "data[normalize-space(@name)='action']/@value = 'status'"
     ],
     "fields": [
      "EventDetail/TypeId",

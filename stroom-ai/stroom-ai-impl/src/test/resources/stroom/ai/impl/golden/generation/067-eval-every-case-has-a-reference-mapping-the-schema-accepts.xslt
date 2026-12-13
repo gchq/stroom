@@ -13,7 +13,7 @@
     <xsl:sequence select="$record-no[string(.) = '#']"/>
     <!-- Fields of the record no rule reads are logged (mcp_unread_fields) -->
     <xsl:call-template name="mcp_unread_fields"/>
-    <xsl:variable name="message" select="data[@name='message']/@value[normalize-space(.)]"/>
+    <xsl:variable name="message" select="data[normalize-space(@name)='message']/@value[normalize-space(.)]"/>
     <xsl:choose>
       <xsl:when test="exists($message[matches(., '^User \S+ logged in')])">
         <xsl:apply-templates select="." mode="event_type_logon"/>
@@ -27,14 +27,14 @@
       <xsl:when test="exists($message[matches(., '^Invoice \d+ created')])">
         <xsl:apply-templates select="." mode="event_type_invoice"/>
       </xsl:when>
-      <xsl:when test="data[@name='level']/@value = 'ERROR'">
+      <xsl:when test="data[normalize-space(@name)='level']/@value = 'ERROR'">
         <xsl:apply-templates select="." mode="event_type_payment_error"/>
       </xsl:when>
       <xsl:when test="exists($message[matches(., '^Setting ')])">
         <xsl:apply-templates select="." mode="event_type_config"/>
       </xsl:when>
       <xsl:otherwise>
-        <xsl:sequence select="stroom:log('WARN', concat('No event mapping matched record ', $record-no, ' (', string-join((concat('message=', string(($message)[1])), concat('level=', string((data[@name='level']/@value[normalize-space(.)])[1]))), ' | '), ')'))"/>
+        <xsl:sequence select="stroom:log('WARN', concat('No event mapping matched record ', $record-no, ' (', string-join((concat('message=', string(($message)[1])), concat('level=', string((data[normalize-space(@name)='level']/@value[normalize-space(.)])[1]))), ' | '), ')'))"/>
       </xsl:otherwise>
     </xsl:choose>
   </xsl:template>
@@ -42,7 +42,7 @@
        purpose); called by the rules that translate their records -->
   <xsl:template name="mcp_unread_fields">
     <xsl:if test="$log_unmapped_fields">
-      <xsl:for-each select="data[@name][not(@name = ('level', 'logger', 'message', 'time'))][normalize-space(string(@value))]">
+      <xsl:for-each select="data[@name][not(normalize-space(@name) = ('level', 'logger', 'message', 'time'))][normalize-space(string(@value))]">
         <xsl:variable name="mcp_unread" select="concat('mcp-unread:', @name)"/>
         <xsl:if test="not(string(stroom:get($mcp_unread)))">
           <xsl:value-of select="stroom:put($mcp_unread, 'y')"/>
@@ -94,7 +94,7 @@
         <xsl:apply-templates select="." mode="description"/>
         <Authenticate>
           <Action>Logon</Action>
-          <xsl:variable name="message" select="data[@name='message']/@value[normalize-space(.)]"/>
+          <xsl:variable name="message" select="data[normalize-space(@name)='message']/@value[normalize-space(.)]"/>
           <xsl:variable name="failed_user_parts" select="analyze-string(string($message[1]), '^Login failed for user (\S+) from ([\d.]+).*$')"/>
           <xsl:if test="$failed_user_parts/fn:match//fn:group[@nr=1][normalize-space(.)]">
             <User>
@@ -127,9 +127,9 @@
         <Create>
           <Object>
             <Type>Invoice</Type>
-            <xsl:if test="data[@name='message']/@value[normalize-space(.)]">
+            <xsl:if test="data[normalize-space(@name)='message']/@value[normalize-space(.)]">
               <Description>
-                <xsl:value-of select="(data[@name='message']/@value)[1]"/>
+                <xsl:value-of select="(data[normalize-space(@name)='message']/@value)[1]"/>
               </Description>
             </xsl:if>
           </Object>
@@ -148,12 +148,12 @@
         <xsl:apply-templates select="." mode="description"/>
         <Alert>
           <Type>Error</Type>
-          <xsl:if test="data[@name='message']/@value[normalize-space(.)]">
+          <xsl:if test="data[normalize-space(@name)='message']/@value[normalize-space(.)]">
             <Description>
-              <xsl:value-of select="(data[@name='message']/@value)[1]"/>
+              <xsl:value-of select="(data[normalize-space(@name)='message']/@value)[1]"/>
             </Description>
           </xsl:if>
-          <xsl:sequence select="mcp:data('level', data[@name='level']/@value)"/>
+          <xsl:sequence select="mcp:data('level', data[normalize-space(@name)='level']/@value)"/>
         </Alert>
       </EventDetail>
     </Event>
@@ -168,7 +168,7 @@
         <TypeId>Update-Setting</TypeId>
         <xsl:apply-templates select="." mode="description"/>
         <Update>
-          <xsl:variable name="setting_parts" select="analyze-string(string((data[@name='message']/@value)[1]), '^Setting (\S+) changed from (\S+) to (\S+) by (\S+).*$')"/>
+          <xsl:variable name="setting_parts" select="analyze-string(string((data[normalize-space(@name)='message']/@value)[1]), '^Setting (\S+) changed from (\S+) to (\S+) by (\S+).*$')"/>
           <After>
             <Object>
               <Type>Setting</Type>
@@ -187,10 +187,10 @@
   </xsl:template>
   <!-- event_time: shared by the rules 'logon', 'logoff', 'logon-failed', 'invoice', 'payment-error', 'config' -->
   <xsl:template match="node()" mode="event_time">
-    <xsl:if test="data[@name='time']/@value[normalize-space(.)]">
+    <xsl:if test="data[normalize-space(@name)='time']/@value[normalize-space(.)]">
       <EventTime>
         <TimeCreated>
-          <xsl:value-of select="stroom:format-date((let $v := (data[@name='time']/@value)[1] return if (normalize-space($v) = '') then '' else replace($v, '^\s*(\S(.*\S)?)\s*$', '$1', 's')), 'yyyy-MM-dd HH:mm:ss,SSS', 'UTC')"/>
+          <xsl:value-of select="stroom:format-date((let $v := (data[normalize-space(@name)='time']/@value)[1] return if (normalize-space($v) = '') then '' else replace($v, '^\s*(\S(.*\S)?)\s*$', '$1', 's')), 'yyyy-MM-dd HH:mm:ss,SSS', 'UTC')"/>
         </TimeCreated>
       </EventTime>
     </xsl:if>
@@ -201,13 +201,13 @@
       <System>
         <Name>Billing Service</Name>
         <Environment>Eval</Environment>
-        <xsl:sequence select="mcp:data('logger', data[@name='logger']/@value)"/>
+        <xsl:sequence select="mcp:data('logger', data[normalize-space(@name)='logger']/@value)"/>
       </System>
       <Generator>Billing Service</Generator>
       <Device>
         <HostName>billing01</HostName>
       </Device>
-      <xsl:variable name="message" select="data[@name='message']/@value[normalize-space(.)]"/>
+      <xsl:variable name="message" select="data[normalize-space(@name)='message']/@value[normalize-space(.)]"/>
       <xsl:variable name="setting_parts" select="analyze-string(string($message[1]), '^Setting (\S+) changed from (\S+) to (\S+) by (\S+).*$')"/>
       <xsl:variable name="customer_parts" select="analyze-string(string($message[1]), '^.*?\(customer (\S+)\)[\s\S]*$')"/>
       <xsl:variable name="failed_user_parts" select="analyze-string(string($message[1]), '^Login failed for user (\S+) from ([\d.]+).*$')"/>
@@ -223,15 +223,15 @@
   </xsl:template>
   <!-- description: shared by the rules 'logon', 'logoff', 'logon-failed', 'invoice', 'payment-error', 'config' -->
   <xsl:template match="node()" mode="description">
-    <xsl:if test="data[@name='message']/@value[normalize-space(.)]">
+    <xsl:if test="data[normalize-space(@name)='message']/@value[normalize-space(.)]">
       <Description>
-        <xsl:value-of select="(data[@name='message']/@value)[1]"/>
+        <xsl:value-of select="(data[normalize-space(@name)='message']/@value)[1]"/>
       </Description>
     </xsl:if>
   </xsl:template>
   <!-- user: shared by the rules 'logon', 'logoff' -->
   <xsl:template match="node()" mode="user">
-    <xsl:variable name="user_parts" select="analyze-string(string((data[@name='message']/@value)[1]), '^User (\S+) logged.*$')"/>
+    <xsl:variable name="user_parts" select="analyze-string(string((data[normalize-space(@name)='message']/@value)[1]), '^User (\S+) logged.*$')"/>
     <xsl:if test="$user_parts/fn:match//fn:group[@nr=1][normalize-space(.)]">
       <User>
         <Id>

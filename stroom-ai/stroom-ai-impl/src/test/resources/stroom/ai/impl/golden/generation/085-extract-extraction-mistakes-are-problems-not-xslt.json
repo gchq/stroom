@@ -121,7 +121,7 @@
    {
     "event": "logon",
     "when": [
-     "*[@key='action'] = 'LOGIN'"
+     "*[normalize-space(@key)='action'] = 'LOGIN'"
     ],
     "fields": [
      "EventDetail/Authenticate/Action",
@@ -139,7 +139,7 @@
    {
     "event": "logoff",
     "when": [
-     "*[@key='action'] = 'LOGOUT'"
+     "*[normalize-space(@key)='action'] = 'LOGOUT'"
     ],
     "fields": [
      "EventDetail/Authenticate/Action",
@@ -157,7 +157,7 @@
    {
     "event": "unparsed",
     "when": [
-     "not(exists(*[@key='ts'][normalize-space(.)]))"
+     "not(exists(*[normalize-space(@key)='ts'][normalize-space(.)]))"
     ],
     "dropped": true
    }

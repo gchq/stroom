@@ -13,7 +13,7 @@
     <xsl:sequence select="$record-no[string(.) = '#']"/>
     <!-- Fields of the record no rule reads are logged (mcp_unread_fields) -->
     <xsl:call-template name="mcp_unread_fields"/>
-    <xsl:variable name="message" select="data[@name='message']/@value[normalize-space(.)]"/>
+    <xsl:variable name="message" select="data[normalize-space(@name)='message']/@value[normalize-space(.)]"/>
     <xsl:variable name="user_failed_parts" select="analyze-string(string($message[1]), '^Login failed for user ''([^'']+)''')"/>
     <xsl:variable name="user_ok_parts" select="analyze-string(string($message[1]), '^User ''([^'']+)'' logged (in|out)')"/>
     <xsl:variable name="direction" select="$user_ok_parts/fn:match//fn:group[@nr=2][normalize-space(.)]"/>
@@ -36,7 +36,7 @@
        purpose); called by the rules that translate their records -->
   <xsl:template name="mcp_unread_fields">
     <xsl:if test="$log_unmapped_fields">
-      <xsl:for-each select="data[@name][not(@name = ('component', 'message', 'time'))][normalize-space(string(@value))]">
+      <xsl:for-each select="data[@name][not(normalize-space(@name) = ('component', 'message', 'time'))][normalize-space(string(@value))]">
         <xsl:variable name="mcp_unread" select="concat('mcp-unread:', @name)"/>
         <xsl:if test="not(string(stroom:get($mcp_unread)))">
           <xsl:value-of select="stroom:put($mcp_unread, 'y')"/>
@@ -57,7 +57,7 @@
         <Authenticate>
           <Action>Logon</Action>
           <xsl:apply-templates select="." mode="user"/>
-          <xsl:variable name="message" select="data[@name='message']/@value[normalize-space(.)]"/>
+          <xsl:variable name="message" select="data[normalize-space(@name)='message']/@value[normalize-space(.)]"/>
           <xsl:variable name="user_ok_parts" select="analyze-string(string($message[1]), '^User ''([^'']+)'' logged (in|out)')"/>
           <xsl:sequence select="mcp:data('direction', $user_ok_parts/fn:match//fn:group[@nr=2])"/>
           <xsl:variable name="session_parts" select="analyze-string(string($message[1]), ' session (\S+)$')"/>
@@ -77,7 +77,7 @@
         <xsl:apply-templates select="." mode="description"/>
         <Authenticate>
           <Action>Logon</Action>
-          <xsl:variable name="message" select="data[@name='message']/@value[normalize-space(.)]"/>
+          <xsl:variable name="message" select="data[normalize-space(@name)='message']/@value[normalize-space(.)]"/>
           <xsl:variable name="user_failed_parts" select="analyze-string(string($message[1]), '^Login failed for user ''([^'']+)''')"/>
           <xsl:if test="$user_failed_parts/fn:match//fn:group[@nr=1][normalize-space(.)]">
             <User>
@@ -111,7 +111,7 @@
         <Authenticate>
           <Action>Logoff</Action>
           <xsl:apply-templates select="." mode="user"/>
-          <xsl:variable name="message" select="data[@name='message']/@value[normalize-space(.)]"/>
+          <xsl:variable name="message" select="data[normalize-space(@name)='message']/@value[normalize-space(.)]"/>
           <xsl:variable name="user_ok_parts" select="analyze-string(string($message[1]), '^User ''([^'']+)'' logged (in|out)')"/>
           <xsl:sequence select="mcp:data('direction', $user_ok_parts/fn:match//fn:group[@nr=2])"/>
           <xsl:variable name="session_parts" select="analyze-string(string($message[1]), ' session (\S+)$')"/>
@@ -122,10 +122,10 @@
   </xsl:template>
   <!-- event_time: shared by the rules 'logged in', 'failed login', 'logged out' -->
   <xsl:template match="node()" mode="event_time">
-    <xsl:if test="data[@name='time']/@value[normalize-space(.)]">
+    <xsl:if test="data[normalize-space(@name)='time']/@value[normalize-space(.)]">
       <EventTime>
         <TimeCreated>
-          <xsl:value-of select="stroom:format-date((let $v := (data[@name='time']/@value)[1] return if (normalize-space($v) = '') then '' else replace($v, '^\s*(\S(.*\S)?)\s*$', '$1', 's')), 'yyyy-MM-dd HH:mm:ss,SSS', 'UTC')"/>
+          <xsl:value-of select="stroom:format-date((let $v := (data[normalize-space(@name)='time']/@value)[1] return if (normalize-space($v) = '') then '' else replace($v, '^\s*(\S(.*\S)?)\s*$', '$1', 's')), 'yyyy-MM-dd HH:mm:ss,SSS', 'UTC')"/>
         </TimeCreated>
       </EventTime>
     </xsl:if>
@@ -137,15 +137,15 @@
         <Name>Auth Service</Name>
         <Environment>Eval</Environment>
       </System>
-      <xsl:if test="data[@name='component']/@value[normalize-space(.)]">
+      <xsl:if test="data[normalize-space(@name)='component']/@value[normalize-space(.)]">
         <Generator>
-          <xsl:value-of select="(data[@name='component']/@value)[1]"/>
+          <xsl:value-of select="(data[normalize-space(@name)='component']/@value)[1]"/>
         </Generator>
       </xsl:if>
       <Device>
         <HostName>auth01.example.org</HostName>
       </Device>
-      <xsl:variable name="message" select="data[@name='message']/@value[normalize-space(.)]"/>
+      <xsl:variable name="message" select="data[normalize-space(@name)='message']/@value[normalize-space(.)]"/>
       <xsl:variable name="client_parts" select="analyze-string(string($message[1]), ' from (\S+)')"/>
       <xsl:if test="$client_parts/fn:match//fn:group[@nr=1][normalize-space(.)]">
         <Client>
@@ -167,15 +167,15 @@
   </xsl:template>
   <!-- description: shared by the rules 'logged in', 'failed login', 'logged out' -->
   <xsl:template match="node()" mode="description">
-    <xsl:if test="data[@name='message']/@value[normalize-space(.)]">
+    <xsl:if test="data[normalize-space(@name)='message']/@value[normalize-space(.)]">
       <Description>
-        <xsl:value-of select="(data[@name='message']/@value)[1]"/>
+        <xsl:value-of select="(data[normalize-space(@name)='message']/@value)[1]"/>
       </Description>
     </xsl:if>
   </xsl:template>
   <!-- user: shared by the rules 'logged in', 'logged out' -->
   <xsl:template match="node()" mode="user">
-    <xsl:variable name="user_ok_parts" select="analyze-string(string((data[@name='message']/@value)[1]), '^User ''([^'']+)'' logged (in|out)')"/>
+    <xsl:variable name="user_ok_parts" select="analyze-string(string((data[normalize-space(@name)='message']/@value)[1]), '^User ''([^'']+)'' logged (in|out)')"/>
     <xsl:if test="$user_ok_parts/fn:match//fn:group[@nr=1][normalize-space(.)]">
       <User>
         <Id>

@@ -575,7 +575,8 @@ class TestDraftMapping extends DraftFixtures {
         assertThat(draft.get("kinds")).isEqualTo(List.of("accept", "deny"));
         // FortiOS splits date= and time=: the draft joins them, with no zone assumed (the user says it).
         assertThat(byPath.get("EventTime/TimeCreated")).isEqualTo(map("path", "EventTime/TimeCreated",
-                "xpath", "concat(data[@name='date']/@value, ' ', data[@name='time']/@value)",
+                "xpath", "concat(data[normalize-space(@name)='date']/@value, ' ', data[normalize-space(@name)='tim"
+                        + "e']/@value)",
                 "time_format", "yyyy-MM-dd HH:mm:ss"));
         assertThat(notes(draft)).anyMatch(n -> n.contains("'date' and 'time' are joined")
                                                && n.contains("the user's to say"));

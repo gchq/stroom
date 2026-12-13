@@ -913,7 +913,8 @@ class TestPlacementCheck {
                 .singleElement().asString()
                 .contains("event.Parameters", "fields of their own (Name, Value)", "for_each",
                         "{array: 'event.Parameters'}", "xpath",
-                        "*[@key='event']/*[@key='Parameters']/*[*[@key='Name'] = 'Name']/*[@key='Value']");
+                        "*[normalize-space(@key)='event']/*[normalize-space(@key)='Parameters']/*[*[normalize-spac"
+                                + "e(@key)='Name'] = 'Name']/*[normalize-space(@key)='Value']");
     }
 
     @Test

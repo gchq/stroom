@@ -13,7 +13,7 @@
     <xsl:sequence select="$record-no[string(.) = '#']"/>
     <!-- Fields of the record no rule reads are logged (mcp_unread_fields) -->
     <xsl:call-template name="mcp_unread_fields"/>
-    <xsl:variable name="kind" select="*[@key='kind'][normalize-space(.)]"/>
+    <xsl:variable name="kind" select="*[normalize-space(@key)='kind'][normalize-space(.)]"/>
     <xsl:choose>
       <xsl:when test="mcp:values($kind) = 'LOGON'">
         <xsl:apply-templates select="." mode="event_type_logon"/>
@@ -31,7 +31,7 @@
        purpose); called by the rules that translate their records -->
   <xsl:template name="mcp_unread_fields">
     <xsl:if test="$log_unmapped_fields">
-      <xsl:for-each select="*[@key][not(@key = ('host', 'kind', 'msg', 'time', 'user'))][normalize-space(string(.))]">
+      <xsl:for-each select="*[@key][not(normalize-space(@key) = ('host', 'kind', 'msg', 'time', 'user'))][normalize-space(string(.))]">
         <xsl:variable name="mcp_unread" select="concat('mcp-unread:', @key)"/>
         <xsl:if test="not(string(stroom:get($mcp_unread)))">
           <xsl:value-of select="stroom:put($mcp_unread, 'y')"/>
@@ -56,17 +56,17 @@
       <xsl:apply-templates select="." mode="event_time"/>
       <xsl:apply-templates select="." mode="event_source"/>
       <EventDetail>
-        <xsl:if test="*[@key='kind'][normalize-space(.)]">
+        <xsl:if test="*[normalize-space(@key)='kind'][normalize-space(.)]">
           <TypeId>
-            <xsl:value-of select="(*[@key='kind'])[1]"/>
+            <xsl:value-of select="(*[normalize-space(@key)='kind'])[1]"/>
           </TypeId>
         </xsl:if>
         <Authenticate>
           <Action>Logon</Action>
-          <xsl:if test="*[@key='user'][normalize-space(.)]">
+          <xsl:if test="*[normalize-space(@key)='user'][normalize-space(.)]">
             <User>
               <Id>
-                <xsl:value-of select="(*[@key='user'])[1]"/>
+                <xsl:value-of select="(*[normalize-space(@key)='user'])[1]"/>
               </Id>
             </User>
           </xsl:if>
@@ -83,20 +83,20 @@
       <xsl:apply-templates select="." mode="event_source"/>
       <EventDetail>
         <TypeId>
-          <xsl:value-of select="if (*[@key='kind'][normalize-space(.)]) then (*[@key='kind'])[1] else 'other'"/>
+          <xsl:value-of select="if (*[normalize-space(@key)='kind'][normalize-space(.)]) then (*[normalize-space(@key)='kind'])[1] else 'other'"/>
         </TypeId>
         <Unknown>
-          <Data Name="msg" Value="{(*[@key='msg'])[1]}"/>
+          <Data Name="msg" Value="{(*[normalize-space(@key)='msg'])[1]}"/>
         </Unknown>
       </EventDetail>
     </Event>
   </xsl:template>
   <!-- event_time: shared by the rules 'logon', 'other' -->
   <xsl:template match="node()" mode="event_time">
-    <xsl:if test="*[@key='time'][normalize-space(.)]">
+    <xsl:if test="*[normalize-space(@key)='time'][normalize-space(.)]">
       <EventTime>
         <TimeCreated>
-          <xsl:value-of select="(*[@key='time'])[1]"/>
+          <xsl:value-of select="(*[normalize-space(@key)='time'])[1]"/>
         </TimeCreated>
       </EventTime>
     </xsl:if>
@@ -109,10 +109,10 @@
         <Environment>Prod</Environment>
       </System>
       <Generator>Acme</Generator>
-      <xsl:if test="*[@key='host'][normalize-space(.)]">
+      <xsl:if test="*[normalize-space(@key)='host'][normalize-space(.)]">
         <Device>
           <HostName>
-            <xsl:value-of select="(*[@key='host'])[1]"/>
+            <xsl:value-of select="(*[normalize-space(@key)='host'])[1]"/>
           </HostName>
         </Device>
       </xsl:if>

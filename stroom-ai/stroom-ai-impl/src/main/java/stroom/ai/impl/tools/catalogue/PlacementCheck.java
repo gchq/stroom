@@ -32,6 +32,7 @@ import stroom.ai.impl.tools.generation.MappingFacts;
 import stroom.ai.impl.tools.generation.MappingValidationException;
 import stroom.ai.impl.tools.generation.Pairs;
 import stroom.ai.impl.tools.generation.TranslationMapping;
+import stroom.ai.impl.tools.generation.XPathText;
 import stroom.ai.impl.tools.sample.BinaryText;
 import stroom.ai.impl.tools.sample.HeldText;
 import stroom.ai.impl.tools.sample.JsonFieldNames;
@@ -861,9 +862,9 @@ final class PlacementCheck {
             }
             out.append(out.isEmpty()
                     ? ""
-                    : "/").append("*[@key='").append(step).append("']");
+                    : "/").append(XPathText.jsonKeyStep(step));
         }
-        return out + "/*[*[@key='" + key + "'] = '" + value + "']/*[@key='" + other + "']";
+        return out + "/*[" + XPathText.jsonKeyStep(key) + " = '" + value + "']/" + XPathText.jsonKeyStep(other);
     }
 
     // Several values in a record placed where the schema has one, or without repeat: why, or null.

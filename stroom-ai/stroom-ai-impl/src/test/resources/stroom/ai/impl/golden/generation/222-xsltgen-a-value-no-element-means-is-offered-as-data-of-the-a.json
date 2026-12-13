@@ -92,7 +92,7 @@
    {
     "event": "traffic",
     "when": [
-     "data[@name='action']/@value = 'connect'"
+     "data[normalize-space(@name)='action']/@value = 'connect'"
     ],
     "fields": [
      "EventDetail/Network/Permit/Source/Device/IPAddress",

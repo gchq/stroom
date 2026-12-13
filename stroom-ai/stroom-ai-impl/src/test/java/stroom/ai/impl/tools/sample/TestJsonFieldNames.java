@@ -71,9 +71,11 @@ class TestJsonFieldNames {
 
     @Test
     void theGeneratorReadsEachSpellingAsItsKeys() {
-        assertThat(XPathText.fieldText("json", "log.level")).isEqualTo("*[@key='log']/*[@key='level']");
-        assertThat(XPathText.fieldText("json", "['log.level']")).isEqualTo("*[@key='log.level']");
-        assertThat(XPathText.fieldText("json", "labels['a/b']")).isEqualTo("*[@key='labels']/*[@key='a/b']");
+        assertThat(XPathText.fieldText("json", "log.level")).isEqualTo("*[normalize-space(@key)='log']/*[normalize"
+                + "-space(@key)='level']");
+        assertThat(XPathText.fieldText("json", "['log.level']")).isEqualTo("*[normalize-space(@key)='log.level']");
+        assertThat(XPathText.fieldText("json", "labels['a/b']")).isEqualTo("*[normalize-space(@key)='labels']/*[no"
+                + "rmalize-space(@key)='a/b']");
     }
 
     @Test

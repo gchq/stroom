@@ -326,8 +326,12 @@ public final class JsonStringValues {
             return;
         }
         if (value instanceof final Map<?, ?> map) {
-            map.forEach((key, inner) -> walk(inner, JsonFieldNames.child(path, String.valueOf(key)), depth + 1,
-                    visitor));
+            // Each key named as the records' fields are (FieldNames).
+            final List<String> keys = new ArrayList<>();
+            map.keySet().forEach(key -> keys.add(String.valueOf(key)));
+            final Map<String, String> named = FieldNames.names(keys);
+            map.forEach((key, inner) -> walk(inner, JsonFieldNames.child(path, named.get(String.valueOf(key))),
+                    depth + 1, visitor));
         } else if (value instanceof final List<?> list) {
             final String items = (path.isEmpty()
                     ? "(value)"

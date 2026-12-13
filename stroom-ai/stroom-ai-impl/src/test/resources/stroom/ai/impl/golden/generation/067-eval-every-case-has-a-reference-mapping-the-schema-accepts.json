@@ -263,7 +263,7 @@
    {
     "event": "logon",
     "when": [
-     "exists(data[@name='message']/@value[matches(., '^User \\S+ logged in')])"
+     "exists(data[normalize-space(@name)='message']/@value[matches(., '^User \\S+ logged in')])"
     ],
     "fields": [
      "EventDetail/Authenticate/Action",
@@ -282,7 +282,7 @@
    {
     "event": "logoff",
     "when": [
-     "exists(data[@name='message']/@value[matches(., '^User \\S+ logged out')])"
+     "exists(data[normalize-space(@name)='message']/@value[matches(., '^User \\S+ logged out')])"
     ],
     "fields": [
      "EventDetail/Authenticate/Action",
@@ -301,7 +301,7 @@
    {
     "event": "logon-failed",
     "when": [
-     "exists(data[@name='message']/@value[matches(., '^Login failed')])"
+     "exists(data[normalize-space(@name)='message']/@value[matches(., '^Login failed')])"
     ],
     "fields": [
      "EventDetail/Authenticate/Action",
@@ -322,7 +322,7 @@
    {
     "event": "invoice",
     "when": [
-     "exists(data[@name='message']/@value[matches(., '^Invoice \\d+ created')])"
+     "exists(data[normalize-space(@name)='message']/@value[matches(., '^Invoice \\d+ created')])"
     ],
     "fields": [
      "EventDetail/Create/Object/Description",
@@ -341,7 +341,7 @@
    {
     "event": "payment-error",
     "when": [
-     "data[@name='level']/@value = 'ERROR'"
+     "data[normalize-space(@name)='level']/@value = 'ERROR'"
     ],
     "fields": [
      "EventDetail/Alert/Data[level]",
@@ -361,7 +361,7 @@
    {
     "event": "config",
     "when": [
-     "exists(data[@name='message']/@value[matches(., '^Setting ')])"
+     "exists(data[normalize-space(@name)='message']/@value[matches(., '^Setting ')])"
     ],
     "fields": [
      "EventDetail/Description",

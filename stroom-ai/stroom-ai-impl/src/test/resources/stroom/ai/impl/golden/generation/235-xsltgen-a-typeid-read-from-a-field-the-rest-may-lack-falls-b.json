@@ -80,7 +80,7 @@
    {
     "event": "logon",
     "when": [
-     "*[@key='kind'] = 'LOGON'"
+     "*[normalize-space(@key)='kind'] = 'LOGON'"
     ],
     "fields": [
      "EventDetail/Authenticate/Action",

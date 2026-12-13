@@ -22,12 +22,12 @@
   <xsl:template match="*" mode="event">
     <xsl:variable name="record-no" select="stroom:record-no()"/>
     <!-- Fields of the record no rule reads are logged (mcp_unread_fields), but for records left untranslated on purpose -->
-    <xsl:variable name="json_time" select="mcp:json-to-xml((data[@name='json']/@value)[1])/*/*[@key='time'][normalize-space(.)]"/>
+    <xsl:variable name="json_time" select="mcp:json-to-xml((data[normalize-space(@name)='json']/@value)[1])/*/*[normalize-space(@key)='time'][normalize-space(.)]"/>
     <xsl:sequence select="$record-no[string(.) = '#']"/>
     <xsl:if test="not((not(exists(mcp:values($json_time)))))">
       <xsl:call-template name="mcp_unread_fields"/>
     </xsl:if>
-    <xsl:variable name="json_action" select="mcp:json-to-xml((data[@name='json']/@value)[1])/*/*[@key='action'][normalize-space(.)]"/>
+    <xsl:variable name="json_action" select="mcp:json-to-xml((data[normalize-space(@name)='json']/@value)[1])/*/*[normalize-space(@key)='action'][normalize-space(.)]"/>
     <xsl:choose>
       <xsl:when test="not(exists(mcp:values($json_time)))">
         <!-- drop: damaged lines (not JSON): left untranslated on purpose -->
@@ -50,7 +50,7 @@
        purpose); called by the rules that translate their records -->
   <xsl:template name="mcp_unread_fields">
     <xsl:if test="$log_unmapped_fields">
-      <xsl:for-each select="data[@name][not(@name = ('json'))][normalize-space(string(@value))]">
+      <xsl:for-each select="data[@name][not(normalize-space(@name) = ('json'))][normalize-space(string(@value))]">
         <xsl:variable name="mcp_unread" select="concat('mcp-unread:', @name)"/>
         <xsl:if test="not(string(stroom:get($mcp_unread)))">
           <xsl:value-of select="stroom:put($mcp_unread, 'y')"/>
@@ -72,7 +72,7 @@
           <Action>Logon</Action>
           <xsl:apply-templates select="." mode="user"/>
           <xsl:apply-templates select="." mode="outcome"/>
-          <xsl:sequence select="mcp:data('action', mcp:json-to-xml((data[@name='json']/@value)[1])/*/*[@key='action'])"/>
+          <xsl:sequence select="mcp:data('action', mcp:json-to-xml((data[normalize-space(@name)='json']/@value)[1])/*/*[normalize-space(@key)='action'])"/>
         </Authenticate>
       </EventDetail>
     </Event>
@@ -89,7 +89,7 @@
         <Authenticate>
           <Action>Logoff</Action>
           <xsl:apply-templates select="." mode="user"/>
-          <xsl:sequence select="mcp:data('action', mcp:json-to-xml((data[@name='json']/@value)[1])/*/*[@key='action'])"/>
+          <xsl:sequence select="mcp:data('action', mcp:json-to-xml((data[normalize-space(@name)='json']/@value)[1])/*/*[normalize-space(@key)='action'])"/>
         </Authenticate>
       </EventDetail>
     </Event>
@@ -107,17 +107,17 @@
           <Action>ChangePassword</Action>
           <xsl:apply-templates select="." mode="user"/>
           <xsl:apply-templates select="." mode="outcome"/>
-          <xsl:sequence select="mcp:data('action', mcp:json-to-xml((data[@name='json']/@value)[1])/*/*[@key='action'])"/>
+          <xsl:sequence select="mcp:data('action', mcp:json-to-xml((data[normalize-space(@name)='json']/@value)[1])/*/*[normalize-space(@key)='action'])"/>
         </Authenticate>
       </EventDetail>
     </Event>
   </xsl:template>
   <!-- event_time: shared by the rules 'logon', 'logoff', 'password' -->
   <xsl:template match="node()" mode="event_time">
-    <xsl:if test="mcp:json-to-xml((data[@name='json']/@value)[1])/*/*[@key='time'][normalize-space(.)]">
+    <xsl:if test="mcp:json-to-xml((data[normalize-space(@name)='json']/@value)[1])/*/*[normalize-space(@key)='time'][normalize-space(.)]">
       <EventTime>
         <TimeCreated>
-          <xsl:value-of select="stroom:format-date((let $v := (mcp:json-to-xml((data[@name='json']/@value)[1])/*/*[@key='time'])[1] return if (normalize-space($v) = '') then '' else replace($v, '^\s*(\S(.*\S)?)\s*$', '$1', 's')), 'yyyy-MM-dd''T''HH:mm:ssX')"/>
+          <xsl:value-of select="stroom:format-date((let $v := (mcp:json-to-xml((data[normalize-space(@name)='json']/@value)[1])/*/*[normalize-space(@key)='time'])[1] return if (normalize-space($v) = '') then '' else replace($v, '^\s*(\S(.*\S)?)\s*$', '$1', 's')), 'yyyy-MM-dd''T''HH:mm:ssX')"/>
         </TimeCreated>
       </EventTime>
     </xsl:if>
@@ -133,17 +133,17 @@
       <Device>
         <HostName>auth01</HostName>
       </Device>
-      <xsl:if test="mcp:json-to-xml((data[@name='json']/@value)[1])/*/*[@key='ip'][normalize-space(.)]">
+      <xsl:if test="mcp:json-to-xml((data[normalize-space(@name)='json']/@value)[1])/*/*[normalize-space(@key)='ip'][normalize-space(.)]">
         <Client>
           <IPAddress>
-            <xsl:value-of select="(mcp:json-to-xml((data[@name='json']/@value)[1])/*/*[@key='ip'])[1]"/>
+            <xsl:value-of select="(mcp:json-to-xml((data[normalize-space(@name)='json']/@value)[1])/*/*[normalize-space(@key)='ip'])[1]"/>
           </IPAddress>
         </Client>
       </xsl:if>
-      <xsl:if test="mcp:json-to-xml((data[@name='json']/@value)[1])/*/*[@key='user'][normalize-space(.)]">
+      <xsl:if test="mcp:json-to-xml((data[normalize-space(@name)='json']/@value)[1])/*/*[normalize-space(@key)='user'][normalize-space(.)]">
         <User>
           <Id>
-            <xsl:value-of select="(mcp:json-to-xml((data[@name='json']/@value)[1])/*/*[@key='user'])[1]"/>
+            <xsl:value-of select="(mcp:json-to-xml((data[normalize-space(@name)='json']/@value)[1])/*/*[normalize-space(@key)='user'])[1]"/>
           </Id>
         </User>
       </xsl:if>
@@ -151,20 +151,20 @@
   </xsl:template>
   <!-- user: shared by the rules 'logon', 'logoff', 'password' -->
   <xsl:template match="node()" mode="user">
-    <xsl:if test="mcp:json-to-xml((data[@name='json']/@value)[1])/*/*[@key='user'][normalize-space(.)]">
+    <xsl:if test="mcp:json-to-xml((data[normalize-space(@name)='json']/@value)[1])/*/*[normalize-space(@key)='user'][normalize-space(.)]">
       <User>
         <Id>
-          <xsl:value-of select="(mcp:json-to-xml((data[@name='json']/@value)[1])/*/*[@key='user'])[1]"/>
+          <xsl:value-of select="(mcp:json-to-xml((data[normalize-space(@name)='json']/@value)[1])/*/*[normalize-space(@key)='user'])[1]"/>
         </Id>
       </User>
     </xsl:if>
   </xsl:template>
   <!-- outcome: shared by the rules 'logon', 'password' -->
   <xsl:template match="node()" mode="outcome">
-    <xsl:if test="(mcp:json-to-xml((data[@name='json']/@value)[1])/*/*[@key='result'])[1] = ('success', 'failure')">
+    <xsl:if test="(mcp:json-to-xml((data[normalize-space(@name)='json']/@value)[1])/*/*[normalize-space(@key)='result'])[1] = ('success', 'failure')">
       <Outcome>
         <Success>
-          <xsl:value-of select="if ((mcp:json-to-xml((data[@name='json']/@value)[1])/*/*[@key='result'])[1] = 'success') then 'true' else 'false'"/>
+          <xsl:value-of select="if ((mcp:json-to-xml((data[normalize-space(@name)='json']/@value)[1])/*/*[normalize-space(@key)='result'])[1] = 'success') then 'true' else 'false'"/>
         </Success>
       </Outcome>
     </xsl:if>

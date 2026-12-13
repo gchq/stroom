@@ -127,7 +127,7 @@
    {
     "event": "logon",
     "when": [
-     "*[@key='event']/*[@key='action'] = 'user-login'"
+     "*[normalize-space(@key)='event']/*[normalize-space(@key)='action'] = 'user-login'"
     ],
     "fields": [
      "EventDetail/Authenticate/Action",
@@ -148,7 +148,7 @@
    {
     "event": "file-delete",
     "when": [
-     "*[@key='event']/*[@key='action'] = 'file-delete'"
+     "*[normalize-space(@key)='event']/*[normalize-space(@key)='action'] = 'file-delete'"
     ],
     "fields": [
      "EventDetail/Delete/Data[action]",

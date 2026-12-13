@@ -12,10 +12,10 @@
     <!-- Fields of the record no rule reads are logged (mcp_unread_fields) -->
     <xsl:call-template name="mcp_unread_fields"/>
     <xsl:choose>
-      <xsl:when test="data[@name='action']/@value = 'login'">
+      <xsl:when test="data[normalize-space(@name)='action']/@value = 'login'">
         <xsl:apply-templates select="." mode="event_type_login"/>
       </xsl:when>
-      <xsl:when test="data[@name='action']/@value = 'logout'">
+      <xsl:when test="data[normalize-space(@name)='action']/@value = 'logout'">
         <xsl:apply-templates select="." mode="event_type_logout"/>
       </xsl:when>
     </xsl:choose>
@@ -24,7 +24,7 @@
        purpose); called by the rules that translate their records -->
   <xsl:template name="mcp_unread_fields">
     <xsl:if test="$log_unmapped_fields">
-      <xsl:for-each select="data[@name][not(@name = ('action', 'host', 'msg', 'time'))][normalize-space(string(@value))]">
+      <xsl:for-each select="data[@name][not(normalize-space(@name) = ('action', 'host', 'msg', 'time'))][normalize-space(string(@value))]">
         <xsl:variable name="mcp_unread" select="concat('mcp-unread:', @name)"/>
         <xsl:if test="not(string(stroom:get($mcp_unread)))">
           <xsl:value-of select="stroom:put($mcp_unread, 'y')"/>
@@ -65,10 +65,10 @@
   </xsl:template>
   <!-- event_time: shared by the rules 'login', 'logout' -->
   <xsl:template match="node()" mode="event_time">
-    <xsl:if test="data[@name='time']/@value[normalize-space(.)]">
+    <xsl:if test="data[normalize-space(@name)='time']/@value[normalize-space(.)]">
       <EventTime>
         <TimeCreated>
-          <xsl:value-of select="(data[@name='time']/@value)[1]"/>
+          <xsl:value-of select="(data[normalize-space(@name)='time']/@value)[1]"/>
         </TimeCreated>
       </EventTime>
     </xsl:if>
@@ -83,10 +83,10 @@
       <Generator>vpnd</Generator>
       <Device>
         <HostName>
-          <xsl:value-of select="if (data[@name='host']/@value[normalize-space(.)]) then (data[@name='host']/@value)[1] else 'unknown'"/>
+          <xsl:value-of select="if (data[normalize-space(@name)='host']/@value[normalize-space(.)]) then (data[normalize-space(@name)='host']/@value)[1] else 'unknown'"/>
         </HostName>
       </Device>
-      <xsl:variable name="user_quoted_parts" select="analyze-string(string((data[@name='msg']/@value)[1]), ' user=(?:&quot;([^&quot;]*)&quot;|(\S+))')"/>
+      <xsl:variable name="user_quoted_parts" select="analyze-string(string((data[normalize-space(@name)='msg']/@value)[1]), ' user=(?:&quot;([^&quot;]*)&quot;|(\S+))')"/>
       <xsl:if test="exists((($user_quoted_parts/fn:match//fn:group[@nr=1], $user_quoted_parts/fn:match//fn:group[@nr=2])[normalize-space(.)][1])[normalize-space(.)])">
         <User>
           <Id>
@@ -98,7 +98,7 @@
   </xsl:template>
   <!-- user: shared by the rules 'login', 'logout' -->
   <xsl:template match="node()" mode="user">
-    <xsl:variable name="user_quoted_parts" select="analyze-string(string((data[@name='msg']/@value)[1]), ' user=(?:&quot;([^&quot;]*)&quot;|(\S+))')"/>
+    <xsl:variable name="user_quoted_parts" select="analyze-string(string((data[normalize-space(@name)='msg']/@value)[1]), ' user=(?:&quot;([^&quot;]*)&quot;|(\S+))')"/>
     <xsl:if test="exists((($user_quoted_parts/fn:match//fn:group[@nr=1], $user_quoted_parts/fn:match//fn:group[@nr=2])[normalize-space(.)][1])[normalize-space(.)])">
       <User>
         <Id>

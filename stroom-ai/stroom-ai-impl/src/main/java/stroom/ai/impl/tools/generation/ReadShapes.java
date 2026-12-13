@@ -43,6 +43,10 @@ public final class ReadShapes {
     /// An input field, one to six levels deep (fieldText): its names, joined as the mapping writes them; by kind.
     public static final Map<String, List<XPathNode>> FIELDS = Map.of("data_splitter", fields("data_splitter", "/"),
             "json", fields("json", "."));
+    /// An input field read by its names exactly (`*[@key='x']`, `data[@name='x']`), as hand-written XSLTs and a
+    /// clash's fields ([RawName]) read it, one to six levels deep; by kind.
+    public static final Map<String, List<XPathNode>> EXACT_FIELDS = Map.of("data_splitter",
+            exactFields("data_splitter"), "json", exactFields("json"));
     /// A Data Splitter name holding a slash as the generator reads it ([XPathText#fieldText(String, String)]),
     /// two to six names deep: the whole name (the slot after the names) as one data element, or its names nested.
     public static final List<XPathNode> SPLITTER_SLASHED = splitterSlashed();
@@ -175,6 +179,22 @@ public final class ReadShapes {
         return List.copyOf(out);
     }
 
+    private static List<XPathNode> exactFields(final String kind) {
+        final List<XPathNode> out = new ArrayList<>();
+        for (int depth = 1; depth <= 6; depth++) {
+            final List<String> steps = new ArrayList<>();
+            for (int n = 1; n <= depth; n++) {
+                steps.add("data_splitter".equals(kind)
+                        ? XPathText.exactDataStep(text(n))
+                        : XPathText.exactJsonKeyStep(text(n)));
+            }
+            out.add(shape(String.join("/", steps) + ("data_splitter".equals(kind)
+                    ? "/@value"
+                    : "")));
+        }
+        return List.copyOf(out);
+    }
+
     private static List<XPathNode> splitterSlashed() {
         final List<XPathNode> out = new ArrayList<>();
         for (int depth = 2; depth <= 6; depth++) {
@@ -182,7 +202,7 @@ public final class ReadShapes {
             for (int n = 1; n <= depth; n++) {
                 names.add(text(n));
             }
-            out.add(shape("(data[@name=" + text(depth + 1) + "] | " + XPathText.nestedDataText(names)
+            out.add(shape("(" + XPathText.dataStep(text(depth + 1)) + " | " + XPathText.nestedDataText(names)
                           + ")/@value"));
         }
         return List.copyOf(out);

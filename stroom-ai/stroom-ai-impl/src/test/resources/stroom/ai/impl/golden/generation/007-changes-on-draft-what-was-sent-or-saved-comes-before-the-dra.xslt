@@ -13,8 +13,8 @@
     <xsl:sequence select="$record-no[string(.) = '#']"/>
     <!-- Fields of the record no rule reads are logged (mcp_unread_fields) -->
     <xsl:call-template name="mcp_unread_fields"/>
-    <xsl:variable name="action" select="mcp:quoted_value(*[@key='body'][normalize-space(.)], 'action')[normalize-space(.)]"/>
-    <xsl:variable name="type" select="mcp:quoted_value(*[@key='body'][normalize-space(.)], 'type')[normalize-space(.)]"/>
+    <xsl:variable name="action" select="mcp:quoted_value(*[normalize-space(@key)='body'][normalize-space(.)], 'action')[normalize-space(.)]"/>
+    <xsl:variable name="type" select="mcp:quoted_value(*[normalize-space(@key)='body'][normalize-space(.)], 'type')[normalize-space(.)]"/>
     <xsl:choose>
       <xsl:when test="$type = 'traffic' and $action = 'accept'">
         <xsl:apply-templates select="." mode="event_type_traffic_permitted"/>
@@ -35,7 +35,7 @@
        purpose); called by the rules that translate their records -->
   <xsl:template name="mcp_unread_fields">
     <xsl:if test="$log_unmapped_fields">
-      <xsl:for-each select="*[@key][not(@key = ('body', 'host', 'time'))][normalize-space(string(.))]">
+      <xsl:for-each select="*[@key][not(normalize-space(@key) = ('body', 'host', 'time'))][normalize-space(string(.))]">
         <xsl:variable name="mcp_unread" select="concat('mcp-unread:', @key)"/>
         <xsl:if test="not(string(stroom:get($mcp_unread)))">
           <xsl:value-of select="stroom:put($mcp_unread, 'y')"/>
@@ -79,7 +79,7 @@
       <xsl:apply-templates select="." mode="event_time"/>
       <xsl:apply-templates select="." mode="event_source"/>
       <EventDetail>
-        <xsl:variable name="body" select="*[@key='body'][normalize-space(.)]"/>
+        <xsl:variable name="body" select="*[normalize-space(@key)='body'][normalize-space(.)]"/>
         <TypeId>
           <xsl:value-of select="if (normalize-space(mcp:quoted_value($body, 'type'))) then mcp:quoted_value($body, 'type')[1] else 'other'"/>
         </TypeId>
@@ -93,10 +93,10 @@
   </xsl:template>
   <!-- event_time: shared by the rules 'traffic_permitted', 'event_permitted', 'other' -->
   <xsl:template match="node()" mode="event_time">
-    <xsl:if test="*[@key='time'][normalize-space(.)]">
+    <xsl:if test="*[normalize-space(@key)='time'][normalize-space(.)]">
       <EventTime>
         <TimeCreated>
-          <xsl:value-of select="stroom:format-date((let $v := (*[@key='time'])[1] return if (normalize-space($v) = '') then '' else replace($v, '^\s*(\S(.*\S)?)\s*$', '$1', 's')), 'yyyy-MM-dd''T''HH:mm:ss.SSSX')"/>
+          <xsl:value-of select="stroom:format-date((let $v := (*[normalize-space(@key)='time'])[1] return if (normalize-space($v) = '') then '' else replace($v, '^\s*(\S(.*\S)?)\s*$', '$1', 's')), 'yyyy-MM-dd''T''HH:mm:ss.SSSX')"/>
         </TimeCreated>
       </EventTime>
     </xsl:if>
@@ -109,14 +109,14 @@
         <Environment>TODO e.g. Prod</Environment>
       </System>
       <Generator>TODO generator</Generator>
-      <xsl:if test="*[@key='host'][normalize-space(.)]">
+      <xsl:if test="*[normalize-space(@key)='host'][normalize-space(.)]">
         <Device>
           <HostName>
-            <xsl:value-of select="(*[@key='host'])[1]"/>
+            <xsl:value-of select="(*[normalize-space(@key)='host'])[1]"/>
           </HostName>
         </Device>
       </xsl:if>
-      <xsl:variable name="body" select="*[@key='body'][normalize-space(.)]"/>
+      <xsl:variable name="body" select="*[normalize-space(@key)='body'][normalize-space(.)]"/>
       <xsl:variable name="srcip_parts" select="analyze-string(string($body[1]), '(?:^|[\s,;])srcip=([^\s,;&quot;]*)')"/>
       <xsl:if test="$srcip_parts/fn:match//fn:group[@nr=1][normalize-space(.)]">
         <Client>
@@ -144,7 +144,7 @@
   </xsl:template>
   <!-- event_detail: shared by the rules 'traffic_permitted', 'event_permitted' -->
   <xsl:template match="node()" mode="event_detail">
-    <xsl:variable name="body" select="*[@key='body'][normalize-space(.)]"/>
+    <xsl:variable name="body" select="*[normalize-space(@key)='body'][normalize-space(.)]"/>
     <xsl:variable name="logid" select="mcp:quoted_value($body, 'logid')[normalize-space(.)]"/>
     <xsl:variable name="dstip_parts" select="analyze-string(string($body[1]), '(?:^|[\s,;])dstip=([^\s,;&quot;]*)')"/>
     <xsl:variable name="dstip" select="$dstip_parts/fn:match//fn:group[@nr=1][normalize-space(.)]"/>
@@ -189,9 +189,9 @@
   </xsl:template>
   <!-- description: shared by the rules 'traffic_permitted', 'event_permitted', 'other' -->
   <xsl:template match="node()" mode="description">
-    <xsl:if test="normalize-space(mcp:quoted_value(*[@key='body'], 'msg'))">
+    <xsl:if test="normalize-space(mcp:quoted_value(*[normalize-space(@key)='body'], 'msg'))">
       <Description>
-        <xsl:value-of select="mcp:quoted_value(*[@key='body'], 'msg')[1]"/>
+        <xsl:value-of select="mcp:quoted_value(*[normalize-space(@key)='body'], 'msg')[1]"/>
       </Description>
     </xsl:if>
   </xsl:template>

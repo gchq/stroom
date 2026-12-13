@@ -832,8 +832,8 @@ final class MappingRebuild {
     // The sentinel as the element its keys are below: a JSON key's, a Data Splitter data element's, an XML element.
     private String containerText(final ItemFrame frame) {
         return switch (kind) {
-            case "json" -> "*[@key=" + XPathText.literal(frame.sentinel()) + "]";
-            case "data_splitter" -> "data[@name=" + XPathText.literal(frame.sentinel()) + "]";
+            case "json" -> XPathText.jsonKeyStep(frame.sentinel());
+            case "data_splitter" -> XPathText.dataStep(frame.sentinel());
             default -> frame.sentinel();
         };
     }

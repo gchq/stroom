@@ -159,7 +159,7 @@
    {
     "event": "created",
     "when": [
-     "data[@name='action']/@value = 'create'"
+     "data[normalize-space(@name)='action']/@value = 'create'"
     ],
     "fields": [
      "EventDetail/Create/Data[action]",
@@ -179,7 +179,7 @@
    {
     "event": "viewed",
     "when": [
-     "data[@name='action']/@value = 'view'"
+     "data[normalize-space(@name)='action']/@value = 'view'"
     ],
     "fields": [
      "EventDetail/Description",
@@ -198,7 +198,7 @@
    {
     "event": "updated",
     "when": [
-     "data[@name='action']/@value = ('update', 'close')"
+     "data[normalize-space(@name)='action']/@value = ('update', 'close')"
     ],
     "fields": [
      "EventDetail/Description",

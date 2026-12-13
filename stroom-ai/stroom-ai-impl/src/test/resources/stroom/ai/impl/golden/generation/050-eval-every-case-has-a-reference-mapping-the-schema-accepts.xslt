@@ -19,7 +19,7 @@
     <xsl:sequence select="$record-no[string(.) = '#']"/>
     <!-- Fields of the record no rule reads are logged (mcp_unread_fields) -->
     <xsl:call-template name="mcp_unread_fields"/>
-    <xsl:variable name="event" select="data[@name='event']/@value[normalize-space(.)]"/>
+    <xsl:variable name="event" select="data[normalize-space(@name)='event']/@value[normalize-space(.)]"/>
     <xsl:choose>
       <xsl:when test="$event = 'CONNECT'">
         <xsl:apply-templates select="." mode="event_type_connected"/>
@@ -36,7 +36,7 @@
        purpose); called by the rules that translate their records -->
   <xsl:template name="mcp_unread_fields">
     <xsl:if test="$log_unmapped_fields">
-      <xsl:for-each select="data[@name][not(@name = ('bytes_in', 'bytes_out', 'client_addr', 'client_port', 'conn_id', 'destination_key', 'destination_zone', 'event', 'policy', 'proto', 'sensor', 'server_addr', 'server_port', 'source_zone', 'timestamp', 'tls_ja3'))][normalize-space(string(@value))]">
+      <xsl:for-each select="data[@name][not(normalize-space(@name) = ('bytes_in', 'bytes_out', 'client_addr', 'client_port', 'conn_id', 'destination_key', 'destination_zone', 'event', 'policy', 'proto', 'sensor', 'server_addr', 'server_port', 'source_zone', 'timestamp', 'tls_ja3'))][normalize-space(string(@value))]">
         <xsl:variable name="mcp_unread" select="concat('mcp-unread:', @name)"/>
         <xsl:if test="not(string(stroom:get($mcp_unread)))">
           <xsl:value-of select="stroom:put($mcp_unread, 'y')"/>
@@ -61,14 +61,14 @@
               <xsl:apply-templates select="." mode="device"/>
               <xsl:apply-templates select="." mode="transport_protocol"/>
               <xsl:apply-templates select="." mode="port"/>
-              <xsl:sequence select="mcp:data('source_zone', data[@name='source_zone']/@value)"/>
-              <xsl:sequence select="mcp:data('tls_ja3', data[@name='tls_ja3']/@value)"/>
+              <xsl:sequence select="mcp:data('source_zone', data[normalize-space(@name)='source_zone']/@value)"/>
+              <xsl:sequence select="mcp:data('tls_ja3', data[normalize-space(@name)='tls_ja3']/@value)"/>
             </Source>
             <xsl:apply-templates select="." mode="destination"/>
-            <xsl:sequence select="mcp:data('event', data[@name='event']/@value)"/>
-            <xsl:sequence select="mcp:data('conn_id', data[@name='conn_id']/@value)"/>
-            <xsl:sequence select="mcp:data('policy', data[@name='policy']/@value)"/>
-            <xsl:sequence select="mcp:data('proto', data[@name='proto']/@value)"/>
+            <xsl:sequence select="mcp:data('event', data[normalize-space(@name)='event']/@value)"/>
+            <xsl:sequence select="mcp:data('conn_id', data[normalize-space(@name)='conn_id']/@value)"/>
+            <xsl:sequence select="mcp:data('policy', data[normalize-space(@name)='policy']/@value)"/>
+            <xsl:sequence select="mcp:data('proto', data[normalize-space(@name)='proto']/@value)"/>
           </Connect>
         </Network>
       </EventDetail>
@@ -90,14 +90,14 @@
               <xsl:apply-templates select="." mode="device"/>
               <xsl:apply-templates select="." mode="transport_protocol"/>
               <xsl:apply-templates select="." mode="port"/>
-              <xsl:sequence select="mcp:data('source_zone', data[@name='source_zone']/@value)"/>
+              <xsl:sequence select="mcp:data('source_zone', data[normalize-space(@name)='source_zone']/@value)"/>
             </Source>
             <xsl:apply-templates select="." mode="destination"/>
-            <xsl:sequence select="mcp:data('event', data[@name='event']/@value)"/>
-            <xsl:sequence select="mcp:data('conn_id', data[@name='conn_id']/@value)"/>
-            <xsl:sequence select="mcp:data('bytes_in', data[@name='bytes_in']/@value)"/>
-            <xsl:sequence select="mcp:data('bytes_out', data[@name='bytes_out']/@value)"/>
-            <xsl:sequence select="mcp:data('proto', data[@name='proto']/@value)"/>
+            <xsl:sequence select="mcp:data('event', data[normalize-space(@name)='event']/@value)"/>
+            <xsl:sequence select="mcp:data('conn_id', data[normalize-space(@name)='conn_id']/@value)"/>
+            <xsl:sequence select="mcp:data('bytes_in', data[normalize-space(@name)='bytes_in']/@value)"/>
+            <xsl:sequence select="mcp:data('bytes_out', data[normalize-space(@name)='bytes_out']/@value)"/>
+            <xsl:sequence select="mcp:data('proto', data[normalize-space(@name)='proto']/@value)"/>
           </Close>
         </Network>
       </EventDetail>
@@ -105,10 +105,10 @@
   </xsl:template>
   <!-- event_time: shared by the rules 'connected', 'closed' -->
   <xsl:template match="node()" mode="event_time">
-    <xsl:if test="data[@name='timestamp']/@value[normalize-space(.)]">
+    <xsl:if test="data[normalize-space(@name)='timestamp']/@value[normalize-space(.)]">
       <EventTime>
         <TimeCreated>
-          <xsl:value-of select="stroom:format-date((let $v := (data[@name='timestamp']/@value)[1] return if (normalize-space($v) = '') then '' else replace($v, '^\s*(\S(.*\S)?)\s*$', '$1', 's')), 'yyyy-MM-dd''T''HH:mm:ssXXX')"/>
+          <xsl:value-of select="stroom:format-date((let $v := (data[normalize-space(@name)='timestamp']/@value)[1] return if (normalize-space($v) = '') then '' else replace($v, '^\s*(\S(.*\S)?)\s*$', '$1', 's')), 'yyyy-MM-dd''T''HH:mm:ssXXX')"/>
         </TimeCreated>
       </EventTime>
     </xsl:if>
@@ -121,10 +121,10 @@
         <Environment>Eval</Environment>
       </System>
       <Generator>broker</Generator>
-      <xsl:if test="data[@name='sensor']/@value[normalize-space(.)]">
+      <xsl:if test="data[normalize-space(@name)='sensor']/@value[normalize-space(.)]">
         <Device>
           <HostName>
-            <xsl:value-of select="(data[@name='sensor']/@value)[1]"/>
+            <xsl:value-of select="(data[normalize-space(@name)='sensor']/@value)[1]"/>
           </HostName>
         </Device>
       </xsl:if>
@@ -132,10 +132,10 @@
   </xsl:template>
   <!-- device: shared by the rules 'connected', 'closed' -->
   <xsl:template match="node()" mode="device">
-    <xsl:if test="data[@name='client_addr']/@value[normalize-space(.)]">
+    <xsl:if test="data[normalize-space(@name)='client_addr']/@value[normalize-space(.)]">
       <Device>
         <IPAddress>
-          <xsl:value-of select="(data[@name='client_addr']/@value)[1]"/>
+          <xsl:value-of select="(data[normalize-space(@name)='client_addr']/@value)[1]"/>
         </IPAddress>
       </Device>
     </xsl:if>
@@ -143,22 +143,22 @@
   <!-- transport_protocol: shared by the rules 'connected', 'closed' -->
   <xsl:template match="node()" mode="transport_protocol">
     <TransportProtocol>
-      <xsl:value-of select="($proto_to_transport_protocol?((data[@name='proto']/@value)[1]), 'Other')[1]"/>
+      <xsl:value-of select="($proto_to_transport_protocol?((data[normalize-space(@name)='proto']/@value)[1]), 'Other')[1]"/>
     </TransportProtocol>
   </xsl:template>
   <!-- port: shared by the rules 'connected', 'closed' -->
   <xsl:template match="node()" mode="port">
-    <xsl:if test="data[@name='client_port']/@value[normalize-space(.)]">
+    <xsl:if test="data[normalize-space(@name)='client_port']/@value[normalize-space(.)]">
       <Port>
-        <xsl:value-of select="(data[@name='client_port']/@value)[1]"/>
+        <xsl:value-of select="(data[normalize-space(@name)='client_port']/@value)[1]"/>
       </Port>
     </xsl:if>
   </xsl:template>
   <!-- destination: shared by the rules 'connected', 'closed' -->
   <xsl:template match="node()" mode="destination">
-    <xsl:variable name="server_port" select="data[@name='server_port']/@value[normalize-space(.)]"/>
-    <xsl:variable name="server_addr" select="data[@name='server_addr']/@value[normalize-space(.)]"/>
-    <xsl:if test="$server_addr or $server_port or data[@name='destination_zone']/@value[normalize-space(.)] or data[@name='destination_key']/@value[normalize-space(.)]">
+    <xsl:variable name="server_port" select="data[normalize-space(@name)='server_port']/@value[normalize-space(.)]"/>
+    <xsl:variable name="server_addr" select="data[normalize-space(@name)='server_addr']/@value[normalize-space(.)]"/>
+    <xsl:if test="$server_addr or $server_port or data[normalize-space(@name)='destination_zone']/@value[normalize-space(.)] or data[normalize-space(@name)='destination_key']/@value[normalize-space(.)]">
       <Destination>
         <xsl:if test="$server_addr">
           <Device>
@@ -172,8 +172,8 @@
             <xsl:value-of select="$server_port[1]"/>
           </Port>
         </xsl:if>
-        <xsl:sequence select="mcp:data('destination_zone', data[@name='destination_zone']/@value)"/>
-        <xsl:sequence select="mcp:data('destination_key', data[@name='destination_key']/@value)"/>
+        <xsl:sequence select="mcp:data('destination_zone', data[normalize-space(@name)='destination_zone']/@value)"/>
+        <xsl:sequence select="mcp:data('destination_key', data[normalize-space(@name)='destination_key']/@value)"/>
       </Destination>
     </xsl:if>
   </xsl:template>

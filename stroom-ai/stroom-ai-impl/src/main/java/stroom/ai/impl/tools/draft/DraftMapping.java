@@ -30,7 +30,9 @@ import stroom.ai.impl.tools.generation.KeyValuePairs;
 import stroom.ai.impl.tools.generation.PairMap;
 import stroom.ai.impl.tools.generation.PairScanner;
 import stroom.ai.impl.tools.generation.Pairs;
+import stroom.ai.impl.tools.generation.XPathText;
 import stroom.ai.impl.tools.generation.ZoneSource;
+import stroom.ai.impl.tools.sample.FieldNames;
 import stroom.ai.impl.tools.sample.HeldMarkup;
 import stroom.ai.impl.tools.sample.HeldText;
 import stroom.ai.impl.tools.sample.JsonFieldNames;
@@ -546,6 +548,29 @@ public final class DraftMapping {
                                             final Map<Integer, String> columnNames,
                                             final List<String> wrapperFields,
                                             final DataNameJoin join) {
+        // Fields whose names normalise alike: each kept apart, under the user's name or one proposed (NameClashes).
+        final List<FieldNames.Clash> clashes = NameClashes.of(split);
+        final Map<String, String> renames = NameClashes.renames(sourceNotes);
+        final Set<String> taken = new LinkedHashSet<>();
+        split.records().forEach(record -> taken.addAll(record.keySet()));
+        final Map<String, String> clashNames = NameClashes.names(clashes, renames, taken);
+        final Map<String, Object> drafted = draftRead(named, NameClashes.renamed(split, clashNames), sourceName,
+                systemName, environment, sourceNotes, detailCheck, matches, columnNames, wrapperFields, join);
+        return NameClashes.noted(drafted, split, clashes, clashNames, renames);
+    }
+
+    @SuppressWarnings("checkstyle:ParameterNumber")
+    private static Map<String, Object> draftRead(final Map<String, String> named,
+                                                 final Records split,
+                                                 final String sourceName,
+                                                 final String systemName,
+                                                 final String environment,
+                                                 final Map<String, Object> sourceNotes,
+                                                 final DetailCheck detailCheck,
+                                                 final PairMatches matches,
+                                                 final Map<Integer, String> columnNames,
+                                                 final List<String> wrapperFields,
+                                                 final DataNameJoin join) {
         final List<String> wrappers = List.copyOf(Objects.requireNonNullElse(wrapperFields, List.of()));
         final List<Map<String, Object>> copies = new ArrayList<>(split.records().size());
         split.records().forEach(record -> copies.add(new LinkedHashMap<>(record)));
@@ -1250,7 +1275,7 @@ public final class DraftMapping {
         while (last.startsWith("@")) {
             last = last.substring(1);
         }
-        return last.toLowerCase(Locale.ROOT);
+        return FieldHomes.word(last);
     }
 
     /// A drafted mapping with each entry that carries a record's continuation (its stack trace) cut to its first
@@ -1294,14 +1319,14 @@ public final class DraftMapping {
             }
             final List<String> steps = new ArrayList<>();
             for (final String part : field.split("/", -1)) {
-                steps.add("data[@name='" + part + "']");
+                steps.add(XPathText.dataStep(part));
             }
             return String.join("/", steps) + "/@value";
         }
         if ("json".equals(mapping.get("input"))) {
             final List<String> steps = new ArrayList<>();
             for (final String part : field.split("\\.", -1)) {
-                steps.add("*[@key='" + part + "']");
+                steps.add(XPathText.jsonKeyStep(part));
             }
             return String.join("/", steps);
         }

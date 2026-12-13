@@ -153,7 +153,7 @@
    {
     "event": "logon",
     "when": [
-     "*[@key='_action'] = 'login'"
+     "*[normalize-space(@key)='_action'] = 'login'"
     ],
     "fields": [
      "EventDetail/Authenticate/Action",
@@ -173,7 +173,7 @@
    {
     "event": "logoff",
     "when": [
-     "*[@key='_action'] = 'logout'"
+     "*[normalize-space(@key)='_action'] = 'logout'"
     ],
     "fields": [
      "EventDetail/Authenticate/Action",
@@ -193,7 +193,7 @@
    {
     "event": "disk",
     "when": [
-     "*[@key='_action'] = 'disk_alert'"
+     "*[normalize-space(@key)='_action'] = 'disk_alert'"
     ],
     "fields": [
      "EventDetail/Alert/Data[action]",

@@ -264,8 +264,9 @@ class TestListFields extends DraftFixtures {
         assertThat(result.ok()).as(String.valueOf(result.problems())).isTrue();
         // Named by its pair's name, its leading underscores dropped (2026-12-02).
         assertThat(result.xslt()).contains("<xsl:attribute name=\"Name\" select=\"mcp:data_name("
-                                           + "string(*[@key='Name']), (for $item in $data_pairs return "
-                                           + "$item/string(*[@key='Name'])), position())\"/>");
+                                           + "string(*[normalize-space(@key)='Name']), (for $item in $data_pairs r"
+                                                   + "eturn "
+                                           + "$item/string(*[normalize-space(@key)='Name'])), position())\"/>");
     }
 
     @Test

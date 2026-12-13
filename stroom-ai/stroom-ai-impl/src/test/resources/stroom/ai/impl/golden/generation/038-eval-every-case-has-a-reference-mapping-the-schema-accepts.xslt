@@ -16,7 +16,7 @@
        purpose); called by the rules that translate their records -->
   <xsl:template name="mcp_unread_fields">
     <xsl:if test="$log_unmapped_fields">
-      <xsl:for-each select="data[@name][not(@name = ('destination', 'host', 'source', 'time', 'user'))][normalize-space(string(@value))]">
+      <xsl:for-each select="data[@name][not(normalize-space(@name) = ('destination', 'host', 'source', 'time', 'user'))][normalize-space(string(@value))]">
         <xsl:variable name="mcp_unread" select="concat('mcp-unread:', @name)"/>
         <xsl:if test="not(string(stroom:get($mcp_unread)))">
           <xsl:value-of select="stroom:put($mcp_unread, 'y')"/>
@@ -28,10 +28,10 @@
   <!-- Rule 'copy to removable media': every record. Writes a Copy event (TypeId Copy-File) from source, destination. -->
   <xsl:template match="node()" mode="event_type_copy_to_removable_media">
     <Event>
-      <xsl:if test="data[@name='time']/@value[normalize-space(.)]">
+      <xsl:if test="data[normalize-space(@name)='time']/@value[normalize-space(.)]">
         <EventTime>
           <TimeCreated>
-            <xsl:value-of select="stroom:format-date((let $v := (data[@name='time']/@value)[1] return if (normalize-space($v) = '') then '' else replace($v, '^\s*(\S(.*\S)?)\s*$', '$1', 's')), 'yyyy-MM-dd''T''HH:mm:ssX')"/>
+            <xsl:value-of select="stroom:format-date((let $v := (data[normalize-space(@name)='time']/@value)[1] return if (normalize-space($v) = '') then '' else replace($v, '^\s*(\S(.*\S)?)\s*$', '$1', 's')), 'yyyy-MM-dd''T''HH:mm:ssX')"/>
           </TimeCreated>
         </EventTime>
       </xsl:if>
@@ -41,17 +41,17 @@
           <Environment>Eval</Environment>
         </System>
         <Generator>usb-monitor</Generator>
-        <xsl:if test="data[@name='host']/@value[normalize-space(.)]">
+        <xsl:if test="data[normalize-space(@name)='host']/@value[normalize-space(.)]">
           <Device>
             <HostName>
-              <xsl:value-of select="(data[@name='host']/@value)[1]"/>
+              <xsl:value-of select="(data[normalize-space(@name)='host']/@value)[1]"/>
             </HostName>
           </Device>
         </xsl:if>
-        <xsl:if test="data[@name='user']/@value[normalize-space(.)]">
+        <xsl:if test="data[normalize-space(@name)='user']/@value[normalize-space(.)]">
           <User>
             <Id>
-              <xsl:value-of select="(data[@name='user']/@value)[1]"/>
+              <xsl:value-of select="(data[normalize-space(@name)='user']/@value)[1]"/>
             </Id>
           </User>
         </xsl:if>
@@ -59,8 +59,8 @@
       <EventDetail>
         <TypeId>Copy-File</TypeId>
         <Description>A file was copied to removable media</Description>
-        <xsl:variable name="destination" select="data[@name='destination']/@value[normalize-space(.)]"/>
-        <xsl:variable name="source" select="data[@name='source']/@value[normalize-space(.)]"/>
+        <xsl:variable name="destination" select="data[normalize-space(@name)='destination']/@value[normalize-space(.)]"/>
+        <xsl:variable name="source" select="data[normalize-space(@name)='source']/@value[normalize-space(.)]"/>
         <xsl:if test="$source or $destination">
           <Copy>
             <xsl:if test="$source">

@@ -223,7 +223,7 @@
    {
     "event": "logon",
     "when": [
-     "data[@name='cef_signature_id']/@value = ('1001', '1002')"
+     "data[normalize-space(@name)='cef_signature_id']/@value = ('1001', '1002')"
     ],
     "fields": [
      "EventDetail/Authenticate/Action",
@@ -244,7 +244,7 @@
    {
     "event": "logoff",
     "when": [
-     "data[@name='cef_signature_id']/@value = '1003'"
+     "data[normalize-space(@name)='cef_signature_id']/@value = '1003'"
     ],
     "fields": [
      "EventDetail/Authenticate/Action",
@@ -264,7 +264,7 @@
    {
     "event": "web request",
     "when": [
-     "data[@name='cef_signature_id']/@value = ('2001', '2002')"
+     "data[normalize-space(@name)='cef_signature_id']/@value = ('2001', '2002')"
     ],
     "fields": [
      "EventDetail/Description",
@@ -288,7 +288,7 @@
    {
     "event": "malware",
     "when": [
-     "data[@name='cef_signature_id']/@value = '3001'"
+     "data[normalize-space(@name)='cef_signature_id']/@value = '3001'"
     ],
     "fields": [
      "EventDetail/Alert/Data[action]",

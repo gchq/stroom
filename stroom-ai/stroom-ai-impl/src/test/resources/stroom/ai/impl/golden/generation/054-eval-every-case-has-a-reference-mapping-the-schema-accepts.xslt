@@ -16,7 +16,7 @@
        purpose); called by the rules that translate their records -->
   <xsl:template name="mcp_unread_fields">
     <xsl:if test="$log_unmapped_fields">
-      <xsl:for-each select="data[@name][not(@name = ('action', 'app', 'category', 'dst', 'host', 'msg', 'referer', 'src', 'time', 'url', 'user'))][normalize-space(string(@value))][not(normalize-space(@value) = ('-'))]">
+      <xsl:for-each select="data[@name][not(normalize-space(@name) = ('action', 'app', 'category', 'dst', 'host', 'msg', 'referer', 'src', 'time', 'url', 'user'))][normalize-space(string(@value))][not(normalize-space(@value) = ('-'))]">
         <xsl:variable name="mcp_unread" select="concat('mcp-unread:', @name)"/>
         <xsl:if test="not(string(stroom:get($mcp_unread)))">
           <xsl:value-of select="stroom:put($mcp_unread, 'y')"/>
@@ -29,10 +29,10 @@
        dst, url, category, referer. -->
   <xsl:template match="node()" mode="event_type_web_request">
     <Event>
-      <xsl:if test="data[@name='time']/@value[normalize-space(.)][not(normalize-space(.) = ('-'))]">
+      <xsl:if test="data[normalize-space(@name)='time']/@value[normalize-space(.)][not(normalize-space(.) = ('-'))]">
         <EventTime>
           <TimeCreated>
-            <xsl:value-of select="stroom:format-date((let $v := (data[@name='time']/@value)[1] return if (normalize-space($v) = '') then '' else replace($v, '^\s*(\S(.*\S)?)\s*$', '$1', 's')), 'yyyy-MM-dd''T''HH:mm:ss.SSSX')"/>
+            <xsl:value-of select="stroom:format-date((let $v := (data[normalize-space(@name)='time']/@value)[1] return if (normalize-space($v) = '') then '' else replace($v, '^\s*(\S(.*\S)?)\s*$', '$1', 's')), 'yyyy-MM-dd''T''HH:mm:ss.SSSX')"/>
           </TimeCreated>
         </EventTime>
       </xsl:if>
@@ -41,39 +41,39 @@
           <Name>Web Filter</Name>
           <Environment>Eval</Environment>
         </System>
-        <xsl:if test="data[@name='app']/@value[normalize-space(.)][not(normalize-space(.) = ('-'))]">
+        <xsl:if test="data[normalize-space(@name)='app']/@value[normalize-space(.)][not(normalize-space(.) = ('-'))]">
           <Generator>
-            <xsl:value-of select="(data[@name='app']/@value)[1]"/>
+            <xsl:value-of select="(data[normalize-space(@name)='app']/@value)[1]"/>
           </Generator>
         </xsl:if>
-        <xsl:if test="data[@name='host']/@value[normalize-space(.)][not(normalize-space(.) = ('-'))]">
+        <xsl:if test="data[normalize-space(@name)='host']/@value[normalize-space(.)][not(normalize-space(.) = ('-'))]">
           <Device>
             <HostName>
-              <xsl:value-of select="(data[@name='host']/@value)[1]"/>
+              <xsl:value-of select="(data[normalize-space(@name)='host']/@value)[1]"/>
             </HostName>
           </Device>
         </xsl:if>
-        <xsl:if test="data[@name='user']/@value[normalize-space(.)][not(normalize-space(.) = ('-'))]">
+        <xsl:if test="data[normalize-space(@name)='user']/@value[normalize-space(.)][not(normalize-space(.) = ('-'))]">
           <User>
             <Id>
-              <xsl:value-of select="(data[@name='user']/@value)[1]"/>
+              <xsl:value-of select="(data[normalize-space(@name)='user']/@value)[1]"/>
             </Id>
           </User>
         </xsl:if>
       </EventSource>
       <EventDetail>
         <TypeId>Network-WebRequest</TypeId>
-        <xsl:if test="data[@name='msg']/@value[normalize-space(.)][not(normalize-space(.) = ('-'))]">
+        <xsl:if test="data[normalize-space(@name)='msg']/@value[normalize-space(.)][not(normalize-space(.) = ('-'))]">
           <Description>
-            <xsl:value-of select="replace((data[@name='msg']/@value)[1], '\\([&quot;\\])', '$1')"/>
+            <xsl:value-of select="replace((data[normalize-space(@name)='msg']/@value)[1], '\\([&quot;\\])', '$1')"/>
           </Description>
         </xsl:if>
-        <xsl:variable name="action" select="data[@name='action']/@value[normalize-space(.)][not(normalize-space(.) = ('-'))]"/>
-        <xsl:variable name="category" select="data[@name='category']/@value[normalize-space(.)][not(normalize-space(.) = ('-'))]"/>
-        <xsl:variable name="url" select="data[@name='url']/@value[normalize-space(.)][not(normalize-space(.) = ('-'))]"/>
-        <xsl:variable name="dst" select="data[@name='dst']/@value[normalize-space(.)][not(normalize-space(.) = ('-'))]"/>
-        <xsl:variable name="referer" select="data[@name='referer']/@value[normalize-space(.)][not(normalize-space(.) = ('-'))]"/>
-        <xsl:variable name="src" select="data[@name='src']/@value[normalize-space(.)][not(normalize-space(.) = ('-'))]"/>
+        <xsl:variable name="action" select="data[normalize-space(@name)='action']/@value[normalize-space(.)][not(normalize-space(.) = ('-'))]"/>
+        <xsl:variable name="category" select="data[normalize-space(@name)='category']/@value[normalize-space(.)][not(normalize-space(.) = ('-'))]"/>
+        <xsl:variable name="url" select="data[normalize-space(@name)='url']/@value[normalize-space(.)][not(normalize-space(.) = ('-'))]"/>
+        <xsl:variable name="dst" select="data[normalize-space(@name)='dst']/@value[normalize-space(.)][not(normalize-space(.) = ('-'))]"/>
+        <xsl:variable name="referer" select="data[normalize-space(@name)='referer']/@value[normalize-space(.)][not(normalize-space(.) = ('-'))]"/>
+        <xsl:variable name="src" select="data[normalize-space(@name)='src']/@value[normalize-space(.)][not(normalize-space(.) = ('-'))]"/>
         <xsl:if test="$src or $referer or $dst or $url or $category or $action[1] = ('allow', 'block') or $action">
           <Network>
             <Open>

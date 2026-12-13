@@ -615,7 +615,7 @@ class TestBuildTranslationXsltTool {
                 .contains("EventDetail/Update/Before/User too (its old values there)"));
         assertThat(String.valueOf(result.get("xslt")))
                 .contains("<Before>")
-                .contains("*[@key='oldValue']")
+                .contains("*[normalize-space(@key)='oldValue']")
                 .doesNotContain("modifiedProperty'");
     }
 

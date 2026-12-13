@@ -139,8 +139,13 @@ final class ReadIdioms {
             }
         }
         final List<XPathNode> fields = ReadShapes.FIELDS.getOrDefault(kind, List.of());
+        final List<XPathNode> exact = ReadShapes.EXACT_FIELDS.getOrDefault(kind, List.of());
         for (int depth = 1; depth <= fields.size(); depth++) {
-            final XPathMatch match = unify(fields.get(depth - 1), node);
+            XPathMatch match = unify(fields.get(depth - 1), node);
+            if (match == null && depth <= exact.size()) {
+                // Read by its names exactly: a hand-written XSLT's read, or a clash's field's.
+                match = unify(exact.get(depth - 1), node);
+            }
             if (match != null) {
                 final List<String> names = new ArrayList<>();
                 for (int n = 1; n <= depth; n++) {

@@ -29,6 +29,7 @@ import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.draft.SplitterXml;
 import stroom.ai.impl.tools.processing.ErrorTriage;
 import stroom.ai.impl.tools.sample.DataSplitterSchema;
+import stroom.ai.impl.tools.sample.FieldNames;
 import stroom.ai.impl.tools.sample.PositionalColumns;
 import stroom.ai.impl.tools.sample.RecordLengths;
 import stroom.ai.impl.tools.sample.SampleProfiler;
@@ -658,7 +659,11 @@ class BuildDataSplitterTool extends AbstractBuiltInTool {
         final Map<String, Object> dryValues = new LinkedHashMap<>();
         final Map<String, Object> stroomValues = new LinkedHashMap<>();
         for (final String name : names) {
-            if (!Objects.equals(dry.get(name), stroom.get(name))) {
+            // A name keeping its own spelling, as one of a clash (FieldNames), is a data element Stroom writes under
+            // the normalised name beside the other's, the record here keeping the first: no difference.
+            final boolean clash = !FieldNames.isNormal(name) && dry.containsKey(name) && !stroom.containsKey(name)
+                                  && stroom.containsKey(FieldNames.normalise(name));
+            if (!clash && !Objects.equals(dry.get(name), stroom.get(name))) {
                 dryValues.put(name, dry.get(name));
                 stroomValues.put(name, stroom.get(name));
             }

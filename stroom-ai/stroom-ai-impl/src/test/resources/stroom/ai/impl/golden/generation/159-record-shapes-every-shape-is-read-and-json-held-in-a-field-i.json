@@ -213,7 +213,7 @@
    {
     "event": "login",
     "when": [
-     "*[@key='event_type'] = 'login'"
+     "*[normalize-space(@key)='event_type'] = 'login'"
     ],
     "fields": [
      "EventDetail/Authenticate/Action",
@@ -233,7 +233,7 @@
    {
     "event": "logout",
     "when": [
-     "*[@key='event_type'] = 'logout'"
+     "*[normalize-space(@key)='event_type'] = 'logout'"
     ],
     "fields": [
      "EventDetail/Authenticate/Action",
@@ -253,7 +253,7 @@
    {
     "event": "user_authentication_check",
     "when": [
-     "mcp:json-to-xml((*[@key='message'])[1])/*/*[@key='event_type'] = 'user_authentication_check'"
+     "mcp:json-to-xml((*[normalize-space(@key)='message'])[1])/*/*[normalize-space(@key)='event_type'] = 'user_authentication_check'"
     ],
     "fields": [
      "EventDetail/Authenticate/Action",
@@ -273,7 +273,7 @@
    {
     "event": "password_change",
     "when": [
-     "mcp:json-to-xml((*[@key='message'])[1])/*/*[@key='event_type'] = 'password_change'"
+     "mcp:json-to-xml((*[normalize-space(@key)='message'])[1])/*/*[normalize-space(@key)='event_type'] = 'password_change'"
     ],
     "fields": [
      "EventDetail/Authenticate/Action",

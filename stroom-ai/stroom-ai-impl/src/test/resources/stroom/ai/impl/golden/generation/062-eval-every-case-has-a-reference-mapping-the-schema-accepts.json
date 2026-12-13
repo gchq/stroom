@@ -158,7 +158,7 @@
    {
     "event": "joiner",
     "when": [
-     "data[@name='change']/@value = 'joiner'"
+     "data[normalize-space(@name)='change']/@value = 'joiner'"
     ],
     "fields": [
      "EventDetail/Create/Data[change]",
@@ -178,7 +178,7 @@
    {
     "event": "mover",
     "when": [
-     "data[@name='change']/@value = 'mover'"
+     "data[normalize-space(@name)='change']/@value = 'mover'"
     ],
     "fields": [
      "EventDetail/Description",
@@ -198,7 +198,7 @@
    {
     "event": "leaver",
     "when": [
-     "data[@name='change']/@value = 'leaver'"
+     "data[normalize-space(@name)='change']/@value = 'leaver'"
     ],
     "fields": [
      "EventDetail/Delete/Data[change]",

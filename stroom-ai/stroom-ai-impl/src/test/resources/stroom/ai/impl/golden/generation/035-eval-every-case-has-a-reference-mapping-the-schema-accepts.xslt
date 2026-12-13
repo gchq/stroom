@@ -16,7 +16,7 @@
        purpose); called by the rules that translate their records -->
   <xsl:template name="mcp_unread_fields">
     <xsl:if test="$log_unmapped_fields">
-      <xsl:for-each select="data[@name][not(@name = ('app', 'host', 'ip', 'method', 'port', 'result', 'time', 'user'))][normalize-space(string(@value))]">
+      <xsl:for-each select="data[@name][not(normalize-space(@name) = ('app', 'host', 'ip', 'method', 'port', 'result', 'time', 'user'))][normalize-space(string(@value))]">
         <xsl:variable name="mcp_unread" select="concat('mcp-unread:', @name)"/>
         <xsl:if test="not(string(stroom:get($mcp_unread)))">
           <xsl:value-of select="stroom:put($mcp_unread, 'y')"/>
@@ -29,33 +29,33 @@
        method. -->
   <xsl:template match="node()" mode="event_type_ssh_logon">
     <Event>
-      <xsl:if test="data[@name='time']/@value[normalize-space(.)]">
+      <xsl:if test="data[normalize-space(@name)='time']/@value[normalize-space(.)]">
         <EventTime>
           <TimeCreated>
-            <xsl:value-of select="stroom:format-date((let $v := (data[@name='time']/@value)[1] return if (normalize-space($v) = '') then '' else replace($v, '^\s*(\S(.*\S)?)\s*$', '$1', 's')), 'yyyy-MM-dd''T''HH:mm:ss.SSSX')"/>
+            <xsl:value-of select="stroom:format-date((let $v := (data[normalize-space(@name)='time']/@value)[1] return if (normalize-space($v) = '') then '' else replace($v, '^\s*(\S(.*\S)?)\s*$', '$1', 's')), 'yyyy-MM-dd''T''HH:mm:ss.SSSX')"/>
           </TimeCreated>
         </EventTime>
       </xsl:if>
-      <xsl:variable name="user" select="data[@name='user']/@value[normalize-space(.)]"/>
+      <xsl:variable name="user" select="data[normalize-space(@name)='user']/@value[normalize-space(.)]"/>
       <EventSource>
         <System>
           <Name>Bastion</Name>
           <Environment>Eval</Environment>
         </System>
-        <xsl:if test="data[@name='app']/@value[normalize-space(.)]">
+        <xsl:if test="data[normalize-space(@name)='app']/@value[normalize-space(.)]">
           <Generator>
-            <xsl:value-of select="(data[@name='app']/@value)[1]"/>
+            <xsl:value-of select="(data[normalize-space(@name)='app']/@value)[1]"/>
           </Generator>
         </xsl:if>
-        <xsl:if test="data[@name='host']/@value[normalize-space(.)]">
+        <xsl:if test="data[normalize-space(@name)='host']/@value[normalize-space(.)]">
           <Device>
             <HostName>
-              <xsl:value-of select="(data[@name='host']/@value)[1]"/>
+              <xsl:value-of select="(data[normalize-space(@name)='host']/@value)[1]"/>
             </HostName>
           </Device>
         </xsl:if>
-        <xsl:variable name="port" select="data[@name='port']/@value[normalize-space(.)]"/>
-        <xsl:variable name="ip" select="data[@name='ip']/@value[normalize-space(.)]"/>
+        <xsl:variable name="port" select="data[normalize-space(@name)='port']/@value[normalize-space(.)]"/>
+        <xsl:variable name="ip" select="data[normalize-space(@name)='ip']/@value[normalize-space(.)]"/>
         <xsl:if test="$ip or $port">
           <Client>
             <xsl:if test="$ip">
@@ -90,14 +90,14 @@
               </Id>
             </User>
           </xsl:if>
-          <xsl:if test="(data[@name='result']/@value)[1] = ('Accepted', 'Failed')">
+          <xsl:if test="(data[normalize-space(@name)='result']/@value)[1] = ('Accepted', 'Failed')">
             <Outcome>
               <Success>
-                <xsl:value-of select="if ((data[@name='result']/@value)[1] = 'Accepted') then 'true' else 'false'"/>
+                <xsl:value-of select="if ((data[normalize-space(@name)='result']/@value)[1] = 'Accepted') then 'true' else 'false'"/>
               </Success>
             </Outcome>
           </xsl:if>
-          <xsl:sequence select="mcp:data('method', data[@name='method']/@value)"/>
+          <xsl:sequence select="mcp:data('method', data[normalize-space(@name)='method']/@value)"/>
         </Authenticate>
       </EventDetail>
     </Event>

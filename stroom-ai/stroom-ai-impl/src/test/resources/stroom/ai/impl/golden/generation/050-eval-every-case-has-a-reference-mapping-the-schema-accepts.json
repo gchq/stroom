@@ -200,7 +200,7 @@
    {
     "event": "connected",
     "when": [
-     "data[@name='event']/@value = 'CONNECT'"
+     "data[normalize-space(@name)='event']/@value = 'CONNECT'"
     ],
     "fields": [
      "EventDetail/Description",
@@ -228,7 +228,7 @@
    {
     "event": "closed",
     "when": [
-     "data[@name='event']/@value = 'DISCONNECT'"
+     "data[normalize-space(@name)='event']/@value = 'DISCONNECT'"
     ],
     "fields": [
      "EventDetail/Description",

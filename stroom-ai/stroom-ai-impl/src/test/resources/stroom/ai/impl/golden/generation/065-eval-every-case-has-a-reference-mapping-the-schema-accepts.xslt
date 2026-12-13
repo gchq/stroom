@@ -16,7 +16,7 @@
        purpose); called by the rules that translate their records -->
   <xsl:template name="mcp_unread_fields">
     <xsl:if test="$log_unmapped_fields">
-      <xsl:for-each select="data[@name][not(@name = ('#Remark', '#Software', 'c-ip', 'cs-categories', 'cs-host', 'cs-method', 'cs-uri-path', 'cs-uri-port', 'cs-username', 'date', 's-action', 'sc-bytes', 'sc-filter-result', 'sc-status', 'time', 'x-virus-id'))][normalize-space(string(@value))]">
+      <xsl:for-each select="data[@name][not(normalize-space(@name) = ('#Remark', '#Software', 'c-ip', 'cs-categories', 'cs-host', 'cs-method', 'cs-uri-path', 'cs-uri-port', 'cs-username', 'date', 's-action', 'sc-bytes', 'sc-filter-result', 'sc-status', 'time', 'x-virus-id'))][normalize-space(string(@value))]">
         <xsl:variable name="mcp_unread" select="concat('mcp-unread:', @name)"/>
         <xsl:if test="not(string(stroom:get($mcp_unread)))">
           <xsl:value-of select="stroom:put($mcp_unread, 'y')"/>
@@ -40,18 +40,18 @@
           </TimeCreated>
         </EventTime>
       </xsl:if>
-      <xsl:variable name="c_ip" select="data[@name='c-ip']/@value[normalize-space(.)]"/>
+      <xsl:variable name="c_ip" select="data[normalize-space(@name)='c-ip']/@value[normalize-space(.)]"/>
       <EventSource>
         <System>
           <Name>Blue Coat ProxySG</Name>
           <Environment>Eval</Environment>
         </System>
-        <xsl:if test="data[@name='#Software']/@value[normalize-space(.)]">
+        <xsl:if test="data[normalize-space(@name)='#Software']/@value[normalize-space(.)]">
           <Generator>
-            <xsl:value-of select="(data[@name='#Software']/@value)[1]"/>
+            <xsl:value-of select="(data[normalize-space(@name)='#Software']/@value)[1]"/>
           </Generator>
         </xsl:if>
-        <xsl:variable name="proxy_name_parts" select="analyze-string(string((data[@name='#Remark']/@value)[1]), '^\S+ &quot;([^&quot;]*)&quot; &quot;([^&quot;]*)&quot;.*$')"/>
+        <xsl:variable name="proxy_name_parts" select="analyze-string(string((data[normalize-space(@name)='#Remark']/@value)[1]), '^\S+ &quot;([^&quot;]*)&quot; &quot;([^&quot;]*)&quot;.*$')"/>
         <xsl:variable name="proxy_ip" select="$proxy_name_parts/fn:match//fn:group[@nr=2][normalize-space(.)]"/>
         <xsl:variable name="proxy_name" select="$proxy_name_parts/fn:match//fn:group[@nr=1][normalize-space(.)]"/>
         <xsl:if test="$proxy_name or $proxy_ip">
@@ -75,10 +75,10 @@
             </IPAddress>
           </Client>
         </xsl:if>
-        <xsl:if test="data[@name='cs-username']/@value[normalize-space(.)]">
+        <xsl:if test="data[normalize-space(@name)='cs-username']/@value[normalize-space(.)]">
           <User>
             <Id>
-              <xsl:value-of select="(data[@name='cs-username']/@value)[1]"/>
+              <xsl:value-of select="(data[normalize-space(@name)='cs-username']/@value)[1]"/>
             </Id>
           </User>
         </xsl:if>
@@ -86,12 +86,12 @@
       <EventDetail>
         <TypeId>Network-WebRequest</TypeId>
         <Description>A web request passed through the proxy</Description>
-        <xsl:variable name="sc_filter_result" select="data[@name='sc-filter-result']/@value[normalize-space(.)]"/>
-        <xsl:variable name="cs_categories" select="data[@name='cs-categories']/@value[normalize-space(.)]"/>
-        <xsl:variable name="cs_uri_path" select="data[@name='cs-uri-path']/@value[normalize-space(.)]"/>
-        <xsl:variable name="cs_uri_port" select="data[@name='cs-uri-port']/@value[normalize-space(.)]"/>
-        <xsl:variable name="cs_host" select="data[@name='cs-host']/@value[normalize-space(.)]"/>
-        <xsl:if test="$c_ip or $cs_host or $cs_uri_port or $cs_uri_path or $cs_categories or $sc_filter_result[1] = ('OBSERVED', 'DENIED') or data[@name='s-action']/@value[normalize-space(.)] or data[@name='cs-method']/@value[normalize-space(.)] or data[@name='sc-status']/@value[normalize-space(.)] or data[@name='sc-bytes']/@value[normalize-space(.)] or data[@name='x-virus-id']/@value[normalize-space(.)]">
+        <xsl:variable name="sc_filter_result" select="data[normalize-space(@name)='sc-filter-result']/@value[normalize-space(.)]"/>
+        <xsl:variable name="cs_categories" select="data[normalize-space(@name)='cs-categories']/@value[normalize-space(.)]"/>
+        <xsl:variable name="cs_uri_path" select="data[normalize-space(@name)='cs-uri-path']/@value[normalize-space(.)]"/>
+        <xsl:variable name="cs_uri_port" select="data[normalize-space(@name)='cs-uri-port']/@value[normalize-space(.)]"/>
+        <xsl:variable name="cs_host" select="data[normalize-space(@name)='cs-host']/@value[normalize-space(.)]"/>
+        <xsl:if test="$c_ip or $cs_host or $cs_uri_port or $cs_uri_path or $cs_categories or $sc_filter_result[1] = ('OBSERVED', 'DENIED') or data[normalize-space(@name)='s-action']/@value[normalize-space(.)] or data[normalize-space(@name)='cs-method']/@value[normalize-space(.)] or data[normalize-space(@name)='sc-status']/@value[normalize-space(.)] or data[normalize-space(@name)='sc-bytes']/@value[normalize-space(.)] or data[normalize-space(@name)='x-virus-id']/@value[normalize-space(.)]">
           <Network>
             <Open>
               <xsl:if test="$c_ip">
@@ -128,11 +128,11 @@
                   </Permitted>
                 </Outcome>
               </xsl:if>
-              <xsl:sequence select="mcp:data('s-action', data[@name='s-action']/@value)"/>
-              <xsl:sequence select="mcp:data('method', data[@name='cs-method']/@value)"/>
-              <xsl:sequence select="mcp:data('status', data[@name='sc-status']/@value)"/>
-              <xsl:sequence select="mcp:data('bytes_sent', data[@name='sc-bytes']/@value)"/>
-              <xsl:sequence select="mcp:data('virus', data[@name='x-virus-id']/@value)"/>
+              <xsl:sequence select="mcp:data('s-action', data[normalize-space(@name)='s-action']/@value)"/>
+              <xsl:sequence select="mcp:data('method', data[normalize-space(@name)='cs-method']/@value)"/>
+              <xsl:sequence select="mcp:data('status', data[normalize-space(@name)='sc-status']/@value)"/>
+              <xsl:sequence select="mcp:data('bytes_sent', data[normalize-space(@name)='sc-bytes']/@value)"/>
+              <xsl:sequence select="mcp:data('virus', data[normalize-space(@name)='x-virus-id']/@value)"/>
             </Open>
           </Network>
         </xsl:if>

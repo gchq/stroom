@@ -144,14 +144,15 @@ class TestXsltReader extends XsltRuns {
         final RuleReading logon = reading.rules().get(0);
         final RuleReading other = reading.rules().get(1);
         assertThat(List.of(logon.name(), other.name())).containsExactly("logon", "other");
-        assertThat(XsltReader.canonical(logon.test())).isEqualTo("data[@name='action']/@value = 'login'");
+        assertThat(XsltReader.canonical(logon.test())).isEqualTo("data[normalize-space(@name)='action']/@value = '"
+                + "login'");
         final Map<List<String>, LeafReading> leaves = new HashMap<>();
         logon.leaves().forEach(leaf -> leaves.put(leaf.key(), leaf));
         // Through the shared template.
         assertThat(leaves.get(Arrays.asList("EventSource/System/Name", null)).value())
                 .isEqualTo("Acme VPN");
         assertThat(XsltReader.canonical(leaves.get(List.of("EventDetail/Authenticate/Data", "session")).expr()))
-                .isEqualTo("data[@name='sid']/@value");
+                .isEqualTo("data[normalize-space(@name)='sid']/@value");
         assertThat(other.test()).isNull();
         assertThat(reading.namespace()).isEqualTo("records:2");
     }
@@ -161,12 +162,13 @@ class TestXsltReader extends XsltRuns {
         final Map<String, HandEdit> edits = new LinkedHashMap<>();
         // A new field: a Data element written when its value is there.
         edits.put("a Data element added", new HandEdit(code -> once(code, "</Authenticate>",
-                "<xsl:if test=\"normalize-space(data[@name='host']/@value)\"><Data Name=\"host_seen\" "
-                + "Value=\"{data[@name='host']/@value}\"/></xsl:if></Authenticate>"),
+                "<xsl:if test=\"normalize-space(data[normalize-space(@name)='host']/@value)\"><Data Name=\"host_seen\" "
+                + "Value=\"{data[normalize-space(@name)='host']/@value}\"/></xsl:if></Authenticate>"),
                 List.of("rule logon: EventDetail/Authenticate/Data Data host_seen"), List.of()));
         // An element no longer written: the user in EventSource, for every rule.
         edits.put("an element removed", new HandEdit(code -> {
-            final int from = code.indexOf("<xsl:if test=\"data[@name='user']/@value[normalize-space(.)]\">\n        "
+            final int from = code.indexOf("<xsl:if test=\"data[normalize-space(@name)='user']/@value[normalize-spa"
+                    + "ce(.)]\">\n        "
                                           + "<User>");
             final int to = code.indexOf("</User>", code.indexOf("<EventSource>")) + "</User>\n      </xsl:if>".length();
             return once(code, code.substring(from, to), "");
@@ -176,7 +178,8 @@ class TestXsltReader extends XsltRuns {
         // A named template of the XSLT's own, called with a parameter (select, or text) and one left at its
         // default.
         edits.put("a template called with parameters", new HandEdit(code -> once(code, "</Authenticate>",
-                "<xsl:call-template name=\"seen\"><xsl:with-param name=\"value\" select=\"data[@name='host']/@value\"/>"
+                "<xsl:call-template name=\"seen\"><xsl:with-param name=\"value\" select=\"data[normalize-space(@na"
+                        + "me)='host']/@value\"/>"
                 + "</xsl:call-template></Authenticate>").replace("</xsl:stylesheet>", SEEN + "</xsl:stylesheet>"),
                 List.of("rule logon: EventDetail/Authenticate/Data Data host_seen",
                         "rule logon: EventDetail/Authenticate/Data Data via"), List.of()));

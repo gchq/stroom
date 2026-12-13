@@ -321,8 +321,8 @@ public final class SplitterDryRun {
                 : delimiter(spec) + "+\\s*$";
     }
 
-    // A key: with a spaced delimiter, words, dots and dashes, holding spaces only straight after the delimiter
-    // (`, Device IP Address=`; at the start or after other words one word, so neither a queue id, `4F2A1C3D9E:
+    // A key: with a spaced delimiter, words, dots and dashes, holding spaces straight after the delimiter or at the
+    // line's start (`, Device IP Address=`; after other words one word, so neither a queue id, `4F2A1C3D9E:
     // from=`, nor Cisco ISE's `CISE_Passed_Authentications 0001234501 3 2 AuthenticationMethod=` is a key); else
     // anything but the separator and the delimiter.
     private static String keyClass(final SplitterSpec spec) {
@@ -330,9 +330,12 @@ public final class SplitterDryRun {
             return "[^" + ToolText.escape(spec.pairSeparator()) + delimiterIn(spec) + "]+";
         }
         final String after = ToolText.escape(ToolText.strip(spec.delimiter())) + "\\s{0,9}";
-        // A key not after the delimiter (a line's first, or after words) one word, then any spaces before the
-        // separator (`Device IP Address = x`), taken whole: the separator follows them, never a space.
-        return "(?:(?<=" + after + ")\\w[\\w .-]*|(?<!" + after + ")\\w[\\w.-]*" + SPACES + ")";
+        // A line's first key holds spaces as later keys do (`Host Name=gw01, User Id=alice`, decided by the user
+        // 2026-12-13), each of its words starting with a letter or `_` (so a line of words and numbers before its
+        // pairs, Cisco ISE's, is no key). A key after words one word, then any spaces before the separator
+        // (`Device IP Address = x`), taken whole: the separator follows them, never a space.
+        return "(?:(?<=" + after + ")\\w[\\w .-]*|^[\\p{L}_][\\w.-]*(?: ++[\\p{L}_][\\w.-]*)*" + SPACES
+               + "|(?<!" + after + ")\\w[\\w.-]*" + SPACES + ")";
     }
 
     /// The delimiter between key=value pairs: ", ", "; " or "|" where most pairs after a record's first follow one,
@@ -599,15 +602,19 @@ public final class SplitterDryRun {
         return out.toString();
     }
 
-    /// One record's fields, as the generated Data Splitter would write them.
+    /// One record's fields, as the generated Data Splitter would write them, named as the tools read them: each
+    /// name's white space normalised ([FieldNames]).
     ///
     /// @param spec    The spec.
     /// @param text    The record's text.
-    /// @param heading The column names a header line gave, for a delimited spec with one; else null.
+    /// @param heading The column names a header line gave (as written), for a delimited spec with one; else null.
     /// @return The fields, or null when the record doesn't match (no data elements would be written).
     public static Map<String, String> applyRecord(final SplitterSpec spec, final String text,
                                                   final List<String> heading) {
-        return applyRecord(spec, text, heading, 0);
+        final Map<String, String> fields = applyRecord(spec, text, heading, 0);
+        return fields == null
+                ? null
+                : FieldNames.normalised(fields);
     }
 
     // A record's fields, after so many data elements written before them in the record (a header's before its
@@ -1061,6 +1068,12 @@ public final class SplitterDryRun {
             return null;
         }
         final List<String> sampled = records.stream().filter(record -> !ToolText.isBlank(record)).limit(200).toList();
+        if (spacedDelimiter(spec) && !sampled.isEmpty()
+            && sampled.stream().noneMatch(record -> applyKeyValue(spec, ToolText.strip(record)).isEmpty())) {
+            // Every record pairs from its start, its first key holding spaces as later keys may (`Host Name=gw01,
+            // User Id=alice`): no prefix of words.
+            return null;
+        }
         int count = -1;
         final List<List<String>> prefixes = new ArrayList<>();
         for (final String record : sampled) {
@@ -1898,10 +1911,9 @@ public final class SplitterDryRun {
         }
         List<String> heading = null;
         if (delimited && spec.headerLine() && !lines.isEmpty()) {
-            heading = new ArrayList<>();
-            for (final String cell : splitQuoted(lines.getFirst(), spec.delimiter(), spec.quote())) {
-                heading.add(asWritten(cell));
-            }
+            // As written, padding kept: a heading padded and one not, alike once trimmed, are told apart
+            // (FieldNames), where Stroom writes both under the trimmed name.
+            heading = new ArrayList<>(splitQuoted(lines.getFirst(), spec.delimiter(), spec.quote()));
             lines = lines.subList(1, lines.size());
         }
         // A part's carried field is the latest value before each record, so every record is read in order first.
@@ -1934,7 +1946,16 @@ public final class SplitterDryRun {
                 unmatched.add(ToolText.head(line, 200));
             }
         }
-        return new DryRun(records, unmatched, fieldNames(records), heading, repeats);
+        return new DryRun(records, unmatched, fieldNames(records), headingRead(heading), repeats);
+    }
+
+    // A heading as written, by the names its columns are read under (FieldNames); null for none.
+    private static List<String> headingRead(final List<String> heading) {
+        if (heading == null) {
+            return null;
+        }
+        final Map<String, String> named = FieldNames.names(heading);
+        return heading.stream().map(named::get).toList();
     }
 
     // The names a heading gives more than once (none for no heading).
@@ -1961,7 +1982,8 @@ public final class SplitterDryRun {
         final Map<String, List<String>> out = new LinkedHashMap<>();
         for (int n = 0; n < Math.min(cells.size(), heading.size()); n++) {
             if (repeated.contains(heading.get(n))) {
-                out.computeIfAbsent(heading.get(n), name -> new ArrayList<>()).add(asWritten(cells.get(n)));
+                out.computeIfAbsent(FieldNames.normalise(heading.get(n)), name -> new ArrayList<>())
+                        .add(asWritten(cells.get(n)));
             }
         }
         out.values().removeIf(values -> values.size() < 2);
@@ -2171,11 +2193,8 @@ public final class SplitterDryRun {
         final List<String> unmatched = new ArrayList<>();
         for (final String line : lines) {
             if (spec.headerDirective() != null && line.startsWith(spec.headerDirective())) {
-                heading = new ArrayList<>();
-                for (final String cell : splitQuoted(ToolText.strip(line.substring(spec.headerDirective().length())),
-                        spec.delimiter(), spec.quote())) {
-                    heading.add(asWritten(cell));
-                }
+                heading = new ArrayList<>(splitQuoted(ToolText.strip(line.substring(
+                        spec.headerDirective().length())), spec.delimiter(), spec.quote()));
                 continue;
             }
             final String directive = spec.directives().stream().filter(line::startsWith).findFirst().orElse(null);
@@ -2201,7 +2220,7 @@ public final class SplitterDryRun {
             }
         }
         records = spread(records, maxRecords);
-        return new DryRun(records, unmatched, fieldNames(records), heading);
+        return new DryRun(records, unmatched, fieldNames(records), headingRead(heading));
     }
 
 
