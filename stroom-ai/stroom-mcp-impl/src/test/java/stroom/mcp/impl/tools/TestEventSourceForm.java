@@ -506,6 +506,17 @@ class TestEventSourceForm {
     }
 
     @Test
+    void aFieldNameStartingWithTheSyntaxsWordsIsReadAndOneHoldingTheSeparatorIsSplit() {
+        assertThat(EventSourceForm.Answer.parse("field:meta:Host|x"))
+                .isEqualTo(new EventSourceForm.Answer("meta:Host", null, "x"));
+        assertThat(EventSourceForm.Answer.parse("field:field:Host|x"))
+                .isEqualTo(new EventSourceForm.Answer("field:Host", null, "x"));
+        // A '|' in a field's name can't be given in the chat: it splits there.
+        assertThat(EventSourceForm.Answer.parse("field:a|b|x")).isEqualTo(new EventSourceForm.Answer("a", null,
+                "b|x"));
+    }
+
+    @Test
     void aJsonKeyWithSpacesAtItsEndsKeepsThemFromTheMappingToTheEntryWritten() {
         // A JSON key " Pad Name " is named with its spaces (the JSON parser keeps them; the XSLT reads the key as
         // spelt). The chat syntax can't hold them (each part is read without the spaces at its ends), so an answer

@@ -89,35 +89,36 @@ class TestSampleFills {
     @Test
     void aFieldWhoseNameHoldsSpacesIsAskedItsFallbackFromTheRecordsAsReadInItsOwnRow() {
         final SplitterSpec spec = SplitterDryRun.inferSpec(SPACED_CSV).spec();
-        final Map<String, String> jsonFields = Map.of("Host Name", "web01", "device info.host name", "dev01",
-                " Pad Name ", "pad01");
-        final Map<String, String> csvFields = Map.of("Host Name", "web01", "Pad Name", "pad01");
-        for (final boolean json : List.of(true, false)) {
-            (json
-                    ? jsonFields
-                    : csvFields).forEach((field, value) -> {
-                final Map<String, Object> mapping = spacedMapping(json, field);
-                final TranslationMapping parsed = TranslationMapping.fromJson(mapping);
-                final EventSourceForm.SampleFill fill = SampleFills.readOnce(() -> SampleFills.records(parsed,
-                        List.of(json
-                                ? SPACED_JSON
-                                : SPACED_CSV), json
-                                ? null
-                                : spec));
-                assertThat(fill.values(field)).as(field).hasValue(Arrays.asList(value, null));
+        Map.of("Host Name", "web01", "device info.host name", "dev01", " Pad Name ", "pad01")
+                .forEach((field, value) -> assertAskedInItsRow(true, SPACED_JSON, null, field, value));
+        // Data Splitter trims a heading's ends: ' Pad Name ' is 'Pad Name'.
+        Map.of("Host Name", "web01", "Pad Name", "pad01")
+                .forEach((field, value) -> assertAskedInItsRow(false, SPACED_CSV, spec, field, value));
+    }
 
-                final EventSourceForm.Row row = EventSourceForm.plan(mapping, EventSourceForm.candidates(SCHEMA),
-                        EventSourceHeaders.of(List.of()), Map.of(), Map.of("System/Name", "App",
-                                "System/Environment", "Prod", "Generator", "app"), Map.of(), Set.of(), List.of(),
-                        EventSourceForm.required(SCHEMA), fill).rows().getFirst();
+    // A mapping reading Device/HostName from the field, its records read from the text as the form reads them: the
+    // field's fill, and its row asking its fallback, named as it is spelt.
+    private static void assertAskedInItsRow(final boolean json,
+                                            final String text,
+                                            final SplitterSpec spec,
+                                            final String field,
+                                            final String value) {
+        final Map<String, Object> mapping = spacedMapping(json, field);
+        final TranslationMapping parsed = TranslationMapping.fromJson(mapping);
+        final EventSourceForm.SampleFill fill = SampleFills.readOnce(() -> SampleFills.records(parsed,
+                List.of(text), spec));
+        assertThat(fill.values(field)).as(field).hasValue(Arrays.asList(value, null));
 
-                assertThat(row.options()).extracting(EventSourceForm.Option::label)
-                        .containsExactly("Record field '" + field + "'");
-                assertThat(row.typedTitle()).contains("('" + field + "' is empty in 1 of 2 sampled records)");
-                assertThat(EventSourceForm.answered(row, "Record field '" + field + "'", "unknown"))
-                        .isEqualTo(new EventSourceForm.Answer(field, null, "unknown"));
-            });
-        }
+        final EventSourceForm.Row row = EventSourceForm.plan(mapping, EventSourceForm.candidates(SCHEMA),
+                EventSourceHeaders.of(List.of()), Map.of(), Map.of("System/Name", "App", "System/Environment", "Prod",
+                        "Generator", "app"), Map.of(), Set.of(), List.of(), EventSourceForm.required(SCHEMA), fill)
+                .rows().getFirst();
+
+        assertThat(row.options()).extracting(EventSourceForm.Option::label)
+                .containsExactly("Record field '" + field + "'");
+        assertThat(row.typedTitle()).contains("('" + field + "' is empty in 1 of 2 sampled records)");
+        assertThat(EventSourceForm.answered(row, "Record field '" + field + "'", "unknown"))
+                .isEqualTo(new EventSourceForm.Answer(field, null, "unknown"));
     }
 
     // A mapping reading Device/HostName from the field given.
