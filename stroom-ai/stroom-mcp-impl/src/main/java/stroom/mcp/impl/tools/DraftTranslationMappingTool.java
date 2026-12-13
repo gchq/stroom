@@ -31,6 +31,7 @@ import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.catalogue.Catalogue;
 import stroom.ai.impl.tools.draft.DetailCheck;
 import stroom.ai.impl.tools.draft.DraftMapping;
+import stroom.ai.impl.tools.draft.NameClashes;
 import stroom.ai.impl.tools.draft.PairMatches;
 import stroom.ai.impl.tools.draft.RuleFill;
 import stroom.ai.impl.tools.draft.SourceNotes;
@@ -221,6 +222,13 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
                                                                           + "value, joined with | in the order "
                                                                           + "tried, a last plain value the "
                                                                           + "fallback."))
+                        .addProperty(FieldNameClashes.ARG, TranslationArgs.object("Only where the draft was refused "
+                                                                          + "for record fields that are one name "
+                                                                          + "once spaces are tidied, and the user "
+                                                                          + "answered in the chat: each field's "
+                                                                          + "own spelling to the new name they "
+                                                                          + "gave it, e.g. {\" user \": "
+                                                                          + "\"user_2\"}. Kept for the build."))
                         .addStringProperty(SYSTEM_NAME_ARG, "EventSource/System/Name, if the user has said: one "
                                                             + "name, or for a stream of several products a JSON "
                                                             + "object of each variant's, e.g. {\"cef\": "
@@ -410,8 +418,18 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
         final DataNameJoin join = latest == null
                 ? null
                 : DataNameJoin.of(latest.get(DataNameJoin.KEY));
+        // Record fields whose names are one name once white space is normalised: each read under the name the user
+        // gave it (kept for the build, or given in field_renames), else asked below (decided by the user 2026-12-13).
+        final Map<String, String> renames = new LinkedHashMap<>(FieldNameClashes.given(call, build == null
+                ? null
+                : buildRecords.get(), build));
         final Map<String, Object> first = drafted(samples, call, draftName, system.environment(),
-                ChangeSides.withSides(sourceNotes, sides), detailCheck, splitter, forEach, wrappers, join);
+                NameClashes.withRenames(ChangeSides.withSides(sourceNotes, sides), renames), detailCheck, splitter,
+                forEach, wrappers, join);
+        final Map<String, String> renamed = FieldNameClashes.ask(call, context, consent, NAME, build == null
+                ? null
+                : buildRecords.get(), build, first);
+        renames.putAll(renamed);
         final Map<String, String> answered = ChangeSides.ask(call, context, consent, NAME, build == null
                 ? null
                 : buildRecords.get(), build, first);
@@ -439,10 +457,11 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
             }
         }));
         final boolean wrapped = wrapperAnswer.map(answer -> answer.containsValue(true)).orElse(false);
-        final Map<String, Object> result = answered.isEmpty() && !wrapped
+        final Map<String, Object> result = answered.isEmpty() && !wrapped && renamed.isEmpty()
                 ? first
-                : drafted(samples, call, draftName, system.environment(), ChangeSides.withSides(sourceNotes, all),
-                        detailCheck, splitter, forEach, wrappers, join);
+                : drafted(samples, call, draftName, system.environment(), NameClashes.withRenames(
+                        ChangeSides.withSides(sourceNotes, all), renames), detailCheck, splitter, forEach, wrappers,
+                        join);
         ChangeSides.noted(result, sides);
         WrapperChoice.noted(result, wrappersAnswered);
         DraftMapping.withSchemaSays(result, schemaSays(context, build, version));
