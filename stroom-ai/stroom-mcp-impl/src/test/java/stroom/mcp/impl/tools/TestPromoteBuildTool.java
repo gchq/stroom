@@ -520,7 +520,8 @@ class TestPromoteBuildTool {
 
         assertThat(user.schemas()).hasSize(2);
         final Map<String, Object> first = asMap(asMap(user.schemas().getFirst().get("properties")).get("a1"));
-        assertThat(first.get("enum")).asList().containsExactly(
+        assertThat(((List<?>) first.get("oneOf")).stream().map(option -> String.valueOf(((Map<?, ?>) option)
+                .get("const"))).toList()).containsExactly(
                 "System/Feeds/Endpoint/Events/V1.0 (the feed's own folder, where the sibling feeds' Events pipelines "
                 + "are)", OTHER);
         assertThat(String.valueOf(user.schemas().getFirst()) + user.intros().getFirst())

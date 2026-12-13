@@ -104,6 +104,20 @@ public class Consent {
     public static final String REVIEW_TEXT = "_text";
     /// What [#chooseOrTypeEach] adds to a question's field's key for its text field's, e.g. `a1_typed`.
     public static final String TYPED_SUFFIX = "_typed";
+    /// The key on an open question's typed field naming its choice field and the options that show it (decided by the
+    /// user 2026-12-14): `{"field": "a1", "options": [...]}`. Clients other than Stroom's ignore it.
+    public static final String TYPED_FOR = "x-stroom-typed-for";
+    /// The key on an open question's option saying where it comes from: `records`, `header` or `suggested`.
+    public static final String SOURCE = "x-stroom-source";
+    /// The key on an open question's option holding its bare value, to show as a chip.
+    public static final String VALUE = "x-stroom-value";
+    /// The key on an open question's choice field naming the set it belongs to, at least one of whose questions must
+    /// be answered other than by [#LEAVE_OUT] (decided by the user 2026-12-14).
+    public static final String AT_LEAST_ONE = "x-stroom-at-least-one";
+    /// The key on such a field holding its [#LEAVE_OUT] option's value, so the client can tell it.
+    public static final String LEAVE_OUT_KEY = "x-stroom-leave-out";
+    /// The option leaving one question of a set out, the same everywhere.
+    public static final String LEAVE_OUT = "Leave this out";
     // The most a form's message runs to with its documents' links, well inside what a form may hold (2,000).
     private static final int LINKED_MESSAGE_LIMIT = 1_500;
     // Characters of one detail's value in a form.
@@ -522,7 +536,7 @@ public class Consent {
                                                           final String intro,
                                                           final Map<String, OpenQuestion> questions,
                                                           final int round) {
-        return askOpen(call, context, action, intro, questions, round).map(answered -> {
+        return askOpen(call, context, action, intro, questions, round, false).map(answered -> {
             final Map<String, String> answers = new LinkedHashMap<>();
             answered.forEach((key, answer) -> answers.put(key, NullSafe.isNonBlankString(answer.typed())
                     ? answer.typed()
@@ -549,7 +563,7 @@ public class Consent {
                                                                final String action,
                                                                final String intro,
                                                                final Map<String, OpenQuestion> questions) {
-        return askOpen(call, context, action, intro, questions, 1);
+        return askOpen(call, context, action, intro, questions, 1, true);
     }
 
     /// As [#chooseAndTypeEach(ToolCall, ToolCallContext, String, String, Map)], asked again in the same call: e.g.
@@ -569,7 +583,7 @@ public class Consent {
                                                                final String intro,
                                                                final Map<String, OpenQuestion> questions,
                                                                final int round) {
-        return askOpen(call, context, action, intro, questions, round);
+        return askOpen(call, context, action, intro, questions, round, true);
     }
 
     // The open questions asked in one form: each one's choice and typed text.
@@ -578,7 +592,8 @@ public class Consent {
                                                       final String action,
                                                       final String intro,
                                                       final Map<String, OpenQuestion> questions,
-                                                      final int round) {
+                                                      final int round,
+                                                      final boolean reAskable) {
         if (NullSafe.isEmptyMap(questions) || !context.userQuestions().canAsk()) {
             return Optional.empty();
         }
@@ -589,17 +604,50 @@ public class Consent {
             final String fieldKey = "a" + (fieldKeys.size() + 1);
             fieldKeys.put(fieldKey, key);
             final List<String> options = new ArrayList<>(question.options());
-            options.add(question.other());
+            // Last, unless the question places it among its options itself.
+            if (!options.contains(question.other())) {
+                options.add(question.other());
+            }
             final Map<String, Object> choice = new LinkedHashMap<>();
             choice.put("type", "string");
             choice.put("title", heading(question.text()));
-            choice.put("enum", options);
+            if (NullSafe.isNonBlankString(question.description())) {
+                choice.put("description", heading(question.description(), DESCRIPTION_LIMIT));
+            }
             choice.put("default", options.getFirst());
+            if (NullSafe.isNonBlankString(question.atLeastOne())) {
+                // One question of several of which at least one must be answered (an EventSource element any one of
+                // whose children will do): the set's name, and the option leaving this one out.
+                choice.put(AT_LEAST_ONE, question.atLeastOne());
+                if (options.contains(LEAVE_OUT)) {
+                    choice.put(LEAVE_OUT_KEY, LEAVE_OUT);
+                }
+            }
+            // Each option a titled choice (decided by the user 2026-12-14): its label as both value and title, so the
+            // answer is read as before, with a one-line reason, where it comes from and the bare value where given.
+            choice.put("oneOf", options.stream().map(option -> openChoice(option, question.notes().get(option)))
+                    .toList());
             properties.put(fieldKey, choice);
             required.add(fieldKey);
             final Map<String, Object> typed = new LinkedHashMap<>();
             typed.put("type", "string");
             typed.put("title", heading(question.typedTitle()));
+            // The options that show the typed box: another answer, and those whose typed text adds to them.
+            final List<String> revealing = new ArrayList<>(List.of(question.other()));
+            question.revealing().stream().filter(option -> !revealing.contains(option)).forEach(revealing::add);
+            final Map<String, Object> typedFor = new LinkedHashMap<>();
+            typedFor.put("field", fieldKey);
+            typedFor.put("options", List.copyOf(revealing));
+            // Where some take optional text (a fallback, blank for none), those that need it.
+            final List<String> needing = revealing.stream()
+                    .filter(option -> option.equals(question.other())
+                                      || question.notes().get(option) != null
+                                         && question.notes().get(option).needsText())
+                    .toList();
+            if (needing.size() < revealing.size()) {
+                typedFor.put("required_for", needing);
+            }
+            typed.put(TYPED_FOR, typedFor);
             properties.put(fieldKey + TYPED_SUFFIX, typed);
         });
         final Map<String, Object> schema = new LinkedHashMap<>();
@@ -611,14 +659,24 @@ public class Consent {
         final String digest = formDigest(action, questions.keySet(), String.valueOf(questions.values().stream()
                 .map(question -> question.text() + "=" + listed(question.options()) + "|" + question.other())
                 .toList()));
-        final Optional<ElicitResult> asked = askShown(call, context, action, intro,
-                inRound("answers-" + digest, round), intro, schema);
+        final Optional<ElicitResult> asked;
+        if (reAskable) {
+            // Put aside by a message in the chat: shown again when the tool is called again, not answered in the chat
+            // from then on (decided by the user 2026-12-14, for the EventSource forms).
+            final ElicitResult shown = askShownAgain(call, context, action, intro, inRound("answers-" + digest,
+                    round), schema);
+            asked = Optional.ofNullable(shown);
+        } else {
+            asked = askShown(call, context, action, intro, inRound("answers-" + digest, round), intro, schema);
+        }
         if (asked.isEmpty()) {
             return Optional.empty();
         }
         final ElicitResult answer = asked.get();
         if (answer.action() == ElicitResult.Action.CANCEL) {
-            throw new ToolRefusal(notAgreed(heading(intro), action, true));
+            throw new Cancelled(McpElicitations.sentInstead(answer)
+                    .map(sent -> McpElicitations.sentInsteadText(heading(intro), action, sent, ""))
+                    .orElseGet(() -> notAgreed(heading(intro), action, true)));
         }
         if (answer.action() != ElicitResult.Action.ACCEPT) {
             throw new Declined("The user declined: " + heading(intro));
@@ -635,6 +693,25 @@ public class Consent {
         auditLogProvider.get().processed(context.session(), null, "answer", action + ": " + heading(intro),
                 "answered: " + answers, true);
         return Optional.of(answers);
+    }
+
+    // An open question's option as a titled choice, with what its note says.
+    private static Map<String, Object> openChoice(final String option, final OptionNote note) {
+        final Map<String, Object> out = new LinkedHashMap<>();
+        out.put("const", option);
+        out.put("title", option);
+        if (note != null) {
+            if (NullSafe.isNonBlankString(note.description())) {
+                out.put("description", heading(note.description(), DESCRIPTION_LIMIT));
+            }
+            if (NullSafe.isNonBlankString(note.source())) {
+                out.put(SOURCE, note.source());
+            }
+            if (NullSafe.isNonBlankString(note.value())) {
+                out.put(VALUE, note.value());
+            }
+        }
+        return out;
     }
 
     // What an open question's answer is when the user chose none: its proposal, else its other answer.
@@ -1073,6 +1150,30 @@ public class Consent {
                             : " " + instead.strip())));
         }
         return Optional.of(answer);
+    }
+
+    // A form shown, a message sent instead of answering it given back as it came (a CANCEL), the form not put aside:
+    // null where it can't be shown now.
+    private ElicitResult askShownAgain(final ToolCall call,
+                                       final ToolCallContext context,
+                                       final String action,
+                                       final String message,
+                                       final String key,
+                                       final Map<String, Object> schema) {
+        final String topic = topic(action, message);
+        final String problem = ElicitationSchema.check(message, schema);
+        if (problem != null) {
+            notShownNow(context, action, topic, message, problem);
+            return null;
+        }
+        forget(context.session(), topic);
+        try {
+            return context.userQuestions().ask(call.name(), UserQuestions.formCallId(call.id(), key), message,
+                    schema);
+        } catch (final ToolRefusal e) {
+            notShownNow(context, action, topic, message, CLIENT_COULD_NOT_SHOW);
+            return null;
+        }
     }
 
     // The question's form put aside for the chat: its answer is taken as said there from now on, and the agent has
@@ -1766,8 +1867,65 @@ public class Consent {
     /// @param other      The last option: to answer another way, in the text field under it, e.g. `another folder
     ///                   (type it)`.
     /// @param typedTitle The text field's title, saying what to type there.
-    public record OpenQuestion(String text, List<String> options, String other, String typedTitle) {
+    /// @param notes      What the form says of an option beside its label, by its label; none for most.
+    /// @param revealing   The options beside [#other] whose typed text adds to them (e.g. a header's fallback), so
+    ///                    the text field is shown for them too.
+    /// @param description The fuller question shown on the form's page for it, 1 to 3 short plain sentences (decided
+    ///                    by the user 2026-12-14: forms are paged, the [#text] a short tab label); null for none.
+    /// @param atLeastOne  The set of questions it belongs to, at least one of which must be answered other than by
+    ///                    [Consent#LEAVE_OUT] (e.g. `Device`); null for none.
+    public record OpenQuestion(String text,
+                               List<String> options,
+                               String other,
+                               String typedTitle,
+                               Map<String, OptionNote> notes,
+                               List<String> revealing,
+                               String description,
+                               String atLeastOne) {
 
+        /// @param text       The question.
+        /// @param options    Its options, the proposal first.
+        /// @param other      The last option: to answer another way, typed.
+        /// @param typedTitle The text field's title.
+        /// @param notes      What the form says of an option, by its label, or null for none.
+        /// @param revealing  The options beside `other` that show the text field, or null for none.
+        /// @param description The fuller question shown on its page, or null.
+        /// @param atLeastOne  The set it belongs to, or null.
+        public OpenQuestion {
+            notes = NullSafe.map(notes);
+            revealing = NullSafe.list(revealing);
+        }
+
+        /// A question whose options carry no notes, its text field shown for `other` only.
+        ///
+        /// @param text       The question.
+        /// @param options    Its options, the proposal first.
+        /// @param other      The last option: to answer another way, typed.
+        /// @param typedTitle The text field's title.
+        public OpenQuestion(final String text, final List<String> options, final String other,
+                            final String typedTitle) {
+            this(text, options, other, typedTitle, Map.of(), List.of(), null, null);
+        }
+    }
+
+
+    /// What an open question's form says of an option beside its label (decided by the user 2026-12-14).
+    ///
+    /// @param description A one-line reason, or null.
+    /// @param source      Where it comes from: `records`, `header` or `suggested`; or null.
+    /// @param value       Its bare value, to show as a chip, or null.
+    /// @param needsText   True where, chosen, it needs the typed text (it shows the typed box, as
+    ///                    [OpenQuestion#other] does); false where it takes none or optional text.
+    public record OptionNote(String description, String source, String value, boolean needsText) {
+
+        /// A note of an option needing no typed text.
+        ///
+        /// @param description A one-line reason, or null.
+        /// @param source      Where it comes from, or null.
+        /// @param value       Its bare value, or null.
+        public OptionNote(final String description, final String source, final String value) {
+            this(description, source, value, false);
+        }
     }
 
 
@@ -1987,6 +2145,17 @@ public class Consent {
 
         /// @param message What the agent is told.
         Declined(final String message) {
+            super(message);
+        }
+    }
+
+
+    /// An open questions' form ([#chooseAndTypeEach]) closed unanswered, e.g. put aside by a message in the chat: not
+    /// declined, so asked again when the agent calls again.
+    static final class Cancelled extends ToolRefusal {
+
+        /// @param message What the agent is told.
+        Cancelled(final String message) {
             super(message);
         }
     }

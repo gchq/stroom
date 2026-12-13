@@ -847,6 +847,56 @@ class TestConsent {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void anOpenQuestionIsATitledChoiceWithItsTypedBoxTiedToTheOptionsShowingIt() {
+        // Decided by the user 2026-12-14: each option a titled choice (oneOf) with a reason, where it comes from and
+        // its bare value; the typed box names its choice field and the options that show it; the question a short
+        // tab label and a fuller description (forms are paged).
+        final Questions questions = new Questions(new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("a1",
+                "'Prod' (suggested)")));
+        final Map<String, Consent.OpenQuestion> asked = new LinkedHashMap<>();
+        // A question of a set at least one of which is answered, one option taking optional typed text (a fallback).
+        asked.put("System/Environment", new Consent.OpenQuestion("Environment", List.of("Header 'Env'",
+                "'Prod' (suggested)", Consent.LEAVE_OUT), "Another value", "Type another environment", Map.of(
+                "Header 'Env'", new Consent.OptionNote(null, "header", null),
+                "'Prod' (suggested)", new Consent.OptionNote("Most sources are production", "suggested", "Prod")),
+                List.of("Header 'Env'"), "Which environment the source system runs in.", "System"));
+        // An existing caller's question: no notes, its box shown for its other answer only.
+        asked.put("Events", new Consent.OpenQuestion("Where Events goes", List.of("Here"), "Another folder",
+                "The folder"));
+
+        final Map<String, Consent.OpenAnswer> answers = consent.chooseAndTypeEach(CALL, questions.context(),
+                "a_tool", "Where each value comes from.", asked).orElseThrow();
+
+        assertThat(answers).containsEntry("System/Environment", new Consent.OpenAnswer("'Prod' (suggested)", ""));
+        final Map<String, Object> properties = (Map<String, Object>) questions.forms.getFirst().get("properties");
+        final Map<String, Object> choice = (Map<String, Object>) properties.get("a1");
+        assertThat(choice).containsEntry("title", "Environment")
+                .containsEntry("description", "Which environment the source system runs in.")
+                .containsEntry("default", "Header 'Env'")
+                .containsEntry(Consent.AT_LEAST_ONE, "System")
+                .containsEntry(Consent.LEAVE_OUT_KEY, Consent.LEAVE_OUT)
+                .doesNotContainKey("enum");
+        assertThat((List<Map<String, Object>>) choice.get("oneOf")).containsExactly(
+                Map.of("const", "Header 'Env'", "title", "Header 'Env'", Consent.SOURCE, "header"),
+                Map.of("const", "'Prod' (suggested)", "title", "'Prod' (suggested)", "description",
+                        "Most sources are production", Consent.SOURCE, "suggested", Consent.VALUE, "Prod"),
+                Map.of("const", Consent.LEAVE_OUT, "title", Consent.LEAVE_OUT),
+                Map.of("const", "Another value", "title", "Another value"));
+        // The header's typed text is its fallback, optional: only another value needs it.
+        assertThat((Map<String, Object>) properties.get("a1" + Consent.TYPED_SUFFIX))
+                .containsEntry("title", "Type another environment")
+                .containsEntry(Consent.TYPED_FOR, Map.of("field", "a1", "options", List.of("Another value",
+                        "Header 'Env'"), "required_for", List.of("Another value")));
+        final Map<String, Object> plain = (Map<String, Object>) properties.get("a2");
+        assertThat(plain).doesNotContainKey("description").doesNotContainKey(Consent.AT_LEAST_ONE);
+        assertThat((List<Map<String, Object>>) plain.get("oneOf")).extracting(option -> option.get("const"))
+                .containsExactly("Here", "Another folder");
+        assertThat((Map<String, Object>) properties.get("a2" + Consent.TYPED_SUFFIX))
+                .containsEntry(Consent.TYPED_FOR, Map.of("field", "a2", "options", List.of("Another folder")));
+    }
+
+    @Test
     void valuesToEditTooManyForAFormAreShownInTheChatThenConfirmedInOneShortForm() {
         // A new version's names, a field each: past what a form holds, the form was never shown and the call could
         // never go on.
