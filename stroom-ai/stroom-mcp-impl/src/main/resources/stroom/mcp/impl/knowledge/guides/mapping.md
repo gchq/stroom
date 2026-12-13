@@ -182,6 +182,7 @@ reading keys: `input`, `json_fields`, `xml_fields`, `extract`, `pairs`, `for_eac
 | `events` | Rules, tried in order: the first whose `when` matches writes the Event |
 | `unmatched` | `warn` (default) or `skip` for records no rule matches |
 | `ignored_fields` | input fields left out of the events on purpose (Data Splitter and JSON input). Any other field no rule reads is logged in processing (WARN, once a stream, by name, classed benign; summarise_streams kind=errors lists them), so a field the sample lacked is found: map it, or list it here with the user's agreement |
+| `raw_names` | written by the draft, kept as drafted: where two of a record's field names are one name once white space is normalised (`" user "` and `"user"`), each is read by its own spelling, `[{"field": "user_2", "raw": " user "}, ...]`; every other field is read by its name normalised (padding dropped, runs of spaces one) |
 | `log_unmapped_fields` | `true` (default) logs those fields; `false` stops it. Written into the XSLT as its variable `log_unmapped_fields`, so it can be turned off in Stroom's editor too, and a save from the tools keeps it off |
 
 ## An entry

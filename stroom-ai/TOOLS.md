@@ -8301,6 +8301,30 @@ each with a rule. Several user fields in one record (`users()`) are noted with t
 actor's drafted as `EventSource/User/Id`; a correlation id shared by records (`correlated()`) is noted, each record
 mapped alone.
 
+Record field names are read with their white space normalised, as XPath's `normalize-space()` normalises it (decided
+by the user 2026-12-13, `FieldNames`): the sample readers (`SampleProfiler.flatten` per JSON key, the Data Splitter
+dry run and `StroomSplitterRun`, `SplitterSpec`'s regex names and columns) name ` user ` `user` and `Host  Name`
+`Host Name`, and every argument naming a record field (a mapping entry's `field`, `any_of`, `data`, `for_each`
+array, a condition's field, `json_fields`, `ignored_fields`, `columns`, the time zone's `field:`, an EventSource
+answer's `field:`, `source_type_field`, search_events' fields, an index plan field's name) is normalised the same
+way before it is compared or kept. The generated XSLT reads a JSON key or a Data Splitter name normalised
+(`*[normalize-space(@key)='user']`, `data[normalize-space(@name)='Host Name']`), so a padded or spaced raw name is
+read by its normalised one, and a role's name pattern (`FieldHomes`) reads white space as `_` (`User Name` is the
+user's, `Src IP` the client's address). Two names of a record alike once normalised (`" user "` and `"user"`, CSV
+headings `Host Name` and `Host  Name`) clash: the one already so spelt (else the first) takes the normalised name,
+the other keeps its own spelling (`FieldNames.names`); the draft (`NameClashes`) reads it under the user's name, else
+one proposed (`user_2`), lists the clashes (`name_clashes`), and writes them into the mapping's `raw_names`, so the
+XSLT reads each by its own spelling (`*[@key=' user ']`; the one under the normalised name normalised but none of the
+others' spellings; Data Splitter names alike once trimmed by their place, `data[@name='Host Name'][2]`). With forms
+the user is asked (`FieldNameClashes`, Consent's choose-or-type form: "These record fields are one name once spaces
+are tidied: rename one of each, or stop."; each field's options `Rename ' user ' to 'user_2'` and `Stop: draft
+nothing`, or a name typed); a name given is kept for the build (`BuildRecords` draft choice `field_renames`), so a
+later draft reads the field under it without asking; stopping refuses the draft, nothing drafted. Without forms the
+draft is refused with what to ask in the chat, and the answer comes back as `field_renames` (`{" user ":
+"user_2"}`). A Data Splitter's names alike once trimmed (a padded and an unpadded heading) are two data elements of
+one name in Stroom, so a saved converter's records (`StroomSplitterRun`) can't tell them apart: the clash is found
+where the draft reads with the spec (inferred or given as `splitter`).
+
 **From the catalogue** (`SourceNotes.applyToDraft`, `CatalogueTranslation`; DESIGN.md, Event type catalogue): once
 catalogue_event_types has confirmed every event type and the catch-all, the draft's own rules give way to one rule per
 (event type, way of recognising it), in the catalogue's order (more specific first), its `when` the way's conditions,
@@ -8435,10 +8459,14 @@ shallowest path the schema has for it outside EventDetail where no other is as s
   row, by element, `field:<name>` (several tried in turn, written as `any_of`), `meta:<Header>` or a fixed value,
   joined with `|` in the order tried, a last plain value the fallback, e.g. `meta:Environment|Production` or
   `field:host|unknown` (tried in that order: `field:host|meta:Hostname|unknown` writes the header where the field is
-  empty and the value only where the part carries no header either); each part is read without the spaces at its
-  ends, so a field named with them (a JSON key `" Host "`) is written as the mapping spells the field it reads; a
-  field whose name holds `|` can't be given this way (a name starting with `field:` or `meta:` can: `field:meta:x`);
-  kept with the build as a
+  empty and the value only where the part carries no header either); an unquoted part is read without the white
+  space at its ends, and a field's name is then normalised as every record field's is (2026-12-13: ` Host  Name `
+  is `Host Name`); a name may be quoted, `field:"a|b"|x` naming the field `a|b` with the fallback `x` (`meta:"..."`
+  likewise; inside the quotes `\"` is a quote and `\\` a backslash, nothing else is special), so a name holding `|`
+  or a quote can be given; an unquoted answer reads as before, and a name starting with `field:` or `meta:` needs no
+  quotes (`field:meta:x`); `field_renames` (only where the draft was refused for record fields that are one name
+  once spaces are tidied, and the user answered in the chat: each field's own spelling to the name they gave it,
+  e.g. `{" user ": "user_2"}`; kept with the build); kept with the build as a
   form's answers are, the fallback also as the element's
   (`event_source_fallbacks`); a fallback that is a record field the mapping reads or a header the parts carry is
   refused, saying how to fall back to it (`field:host|field:node`: a field doesn't fill the records where it is
