@@ -115,7 +115,9 @@ final class EventSourceForm {
     private static final int VALUES_SHOWN = 3;
     // A stream meta header's read, as a mapping keeps a `meta` entry.
     private static final Pattern HEADER_READ = Pattern.compile("stroom:meta\\('([^']+)'\\)");
-    private static final int VALUE_CHARS = 30;
+    // The most of a value an option shows: whole for any real value, as the paged forms' options wrap (the user,
+    // 2026-12-14: options must not truncate).
+    private static final int VALUE_CHARS = 120;
     // How an option the tool proposes ends.
     private static final String PROPOSED = " (proposed)";
     // More than this share of the sample filled makes a set's child a question of its own.

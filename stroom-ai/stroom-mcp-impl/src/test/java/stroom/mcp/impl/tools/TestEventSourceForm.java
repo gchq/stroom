@@ -67,6 +67,19 @@ class TestEventSourceForm {
     }
 
     @Test
+    void aProposedValueIsShownWholeNotCutAtThirtyCharacters() {
+        // Haiku eval 56 (2026-12-14): 'Microsoft 365 unified audit lo...' - the user asked that options don't
+        // truncate, and the paged forms' options wrap.
+        final String generator = "Microsoft 365 unified audit log";
+        final EventSourceForm.Row row = EventSourceForm.rowFor(EventSourceForm.GENERATOR, null);
+
+        assertThat(EventSourceForm.withProposal(row, generator).options())
+                .extracting(EventSourceForm.Option::label)
+                .first()
+                .isEqualTo("'" + generator + "' (proposed)");
+    }
+
+    @Test
     void theCandidatesAreLeavesTheSchemaHasAndNoCatchAll() {
         assertThat(CANDIDATES).contains("System/Name", "System/Environment", "Generator", "Device/HostName",
                         "Device/IPAddress", "Device/Location/Site", "Device/Location/TimeZoneName")
