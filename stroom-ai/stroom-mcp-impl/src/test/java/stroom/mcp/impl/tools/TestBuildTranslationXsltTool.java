@@ -1543,6 +1543,133 @@ class TestBuildTranslationXsltTool {
     }
 
     @Test
+    void aFallbackRowLeftBlankIsRefusedSayingAFallbackIsWanted() {
+        // Haiku eval 01 2026-12-13: the save's fallback row left blank was refused as "the user gave no value for
+        // Device/HostName", which reads as the element wanting a source; the agent gave a record field seven times.
+        world.world.guard().buildFolder("acme-v1");
+        world.world.records().rememberDraftChoice("acme-v1", EventSourceAnswers.EMPTY, Map.of("Device", 3));
+        world.forms = true;
+
+        final Map<String, Object> refused = world.call(tool, Map.of("mapping", withoutDefaults(), "build",
+                "acme-v1", "name", "S", "sample", LOGINS));
+
+        assertThat(String.valueOf(refused.get("error"))).as("%s", refused)
+                .contains("Nothing was saved", "left the fallback blank",
+                        "A fallback is wanted for Device/HostName (3 stepped records left it empty): the value written "
+                        + "where the records give none.",
+                        "A plain value in " + EventSourceForm.CHOICES_ARG + " is that fallback")
+                .doesNotContain("the schema requires one");
+        assertThat(world.xslt("S")).isNull();
+    }
+
+    @Test
+    void aRecordFieldGivenForAFallbackRowIsNotRefusedAgainUnchanged() {
+        // Haiku eval 01 2026-12-13: event_source_choices={"Device/HostName": "field:gateway"} after the blank row;
+        // the save showed the same form and gave the same refusal, seven times.
+        world.world.guard().buildFolder("acme-v1");
+        world.world.records().rememberDraftChoice("acme-v1", EventSourceAnswers.EMPTY, Map.of("Device", 3));
+        world.forms = true;
+        final Map<String, Object> first = world.call(tool, Map.of("mapping", withoutDefaults(), "build", "acme-v1",
+                "name", "S", "sample", LOGINS));
+        assertThat(first).containsKey("error");
+        world.asked.clear();
+
+        final Map<String, Object> again = world.call(tool, Map.of("mapping", withoutDefaults(), "build",
+                "acme-v1", "name", "S", "sample", LOGINS, EventSourceForm.CHOICES_ARG,
+                Map.of("Device/HostName", "field:host")));
+
+        assertThat(String.valueOf(again.get("error"))).as("%s; asked %s", again, world.asked)
+                .isNotEqualTo(String.valueOf(first.get("error")));
+    }
+
+    @Test
+    void aPlainValueGivenAfterAFallbackRowLeftBlankSaves() {
+        // The control: the fallback given in the chat as a plain value, after the row was left blank.
+        world.world.guard().buildFolder("acme-v1");
+        world.world.records().rememberDraftChoice("acme-v1", EventSourceAnswers.EMPTY, Map.of("Device", 3));
+        world.forms = true;
+        assertThat(world.call(tool, Map.of("mapping", withoutDefaults(), "build", "acme-v1", "name", "S",
+                "sample", LOGINS))).containsKey("error");
+
+        final Map<String, Object> saved = world.call(tool, Map.of("mapping", withoutDefaults(), "build",
+                "acme-v1", "name", "S", "sample", LOGINS, EventSourceForm.CHOICES_ARG,
+                Map.of("Device/HostName", "vpn-gateway")));
+
+        assertThat(saved).as("%s", saved).containsKey("saved");
+    }
+
+    @Test
+    void aRecordFieldGivenForAFallbackIsRefusedOnceWithNoFormShown() {
+        // Decided by the user 2026-12-13: a record field (or header) given for an element whose fallback is wanted is
+        // refused plainly on that call, before any form is shown, and nothing is kept or saved.
+        world.world.guard().buildFolder("acme-v1");
+        world.world.records().rememberDraftChoice("acme-v1", EventSourceAnswers.EMPTY, Map.of("Device", 3));
+        world.forms = true;
+
+        final Map<String, Object> refused = world.call(tool, Map.of("mapping", withoutDefaults(), "build",
+                "acme-v1", "name", "S", "sample", LOGINS, EventSourceForm.CHOICES_ARG,
+                Map.of("Device/HostName", "field:host")));
+
+        assertThat(String.valueOf(refused.get("error"))).as("%s", refused)
+                .contains("Nothing was saved", "Device/HostName (record field 'host')",
+                        "a record field or header doesn't fill the records where it is empty",
+                        "A fallback is wanted for Device/HostName (3 stepped records left it empty)",
+                        "A plain value in " + EventSourceForm.CHOICES_ARG + " is that fallback");
+        assertThat(world.asked).doesNotContain(EventSourceForm.INTRO);
+        assertThat(world.xslt("S")).isNull();
+        assertThat(world.world.records().draftChoice("acme-v1", EventSourceAnswers.FALLBACKS)).isEmpty();
+
+        // A header is refused the same way.
+        final Map<String, Object> header = world.call(tool, Map.of("mapping", withoutDefaults(), "build",
+                "acme-v1", "name", "S", "sample", LOGINS, EventSourceForm.CHOICES_ARG,
+                Map.of("Device/HostName", "meta:RemoteHost")));
+        assertThat(String.valueOf(header.get("error"))).contains("header 'RemoteHost'",
+                "doesn't fill the records where it is empty");
+        assertThat(world.asked).doesNotContain(EventSourceForm.INTRO);
+
+        // The plain value after it saves, as the fallback.
+        final Map<String, Object> saved = world.call(tool, Map.of("mapping", withoutDefaults(), "build",
+                "acme-v1", "name", "S", "sample", LOGINS, EventSourceForm.CHOICES_ARG,
+                Map.of("Device/HostName", "vpn-gateway")));
+        assertThat(saved).as("%s", saved).containsKey("saved");
+        assertThat(world.world.records().draftChoice("acme-v1", EventSourceAnswers.FALLBACKS).orElseThrow())
+                .isEqualTo(Map.of("Device/HostName", "vpn-gateway"));
+    }
+
+    @Test
+    void withoutFormsAFallbackIsAskedInTheChatSayingAFallbackIsWanted() {
+        // Decided by the user 2026-12-13: the chat note for a fallback row said "nothing in the records or headers",
+        // as for an element nothing fills; it says a fallback is wanted, and that a plain value is it.
+        world.world.guard().buildFolder("acme-v1");
+        world.world.records().rememberDraftChoice("acme-v1", EventSourceAnswers.EMPTY, Map.of("Device", 1));
+
+        final Map<String, Object> refused = world.call(tool, Map.of("mapping", withoutDefaults(), "build",
+                "acme-v1", "name", "S", "sample", LOGINS));
+
+        assertThat(String.valueOf(refused.get("error"))).as("%s", refused)
+                .contains("Nothing was saved: no form could be shown: ask the user in the chat.",
+                        "A fallback is wanted for Device/HostName (1 stepped record left it empty): the value written "
+                        + "where the records give none.",
+                        "A plain value in " + EventSourceForm.CHOICES_ARG + " is that fallback, e.g. "
+                        + "{\"Device/HostName\": \"<value>\"}.")
+                .doesNotContain("nothing in the records or headers", "the schema requires a value");
+        assertThat(world.xslt("S")).isNull();
+    }
+
+    // The test mapping with no entry's default: Device left to its records.
+    private static Map<String, Object> withoutDefaults() {
+        final Map<String, Object> mapping = TranslationWorld.mapping();
+        final List<Map<String, Object>> common = new ArrayList<>();
+        JsonValues.maps(mapping.get("common")).forEach(entry -> {
+            final Map<String, Object> copy = new LinkedHashMap<>(entry);
+            copy.remove("default");
+            common.add(copy);
+        });
+        mapping.put("common", common);
+        return mapping;
+    }
+
+    @Test
     void withoutFormsAFallbackTheUserGaveInTheChatIsTakenAsTheFallback() {
         // The chat's answer to the fallback row, a plain value, was kept as the element's answer, never as its
         // fallback: the row was asked again at every save, and the value written nowhere.
