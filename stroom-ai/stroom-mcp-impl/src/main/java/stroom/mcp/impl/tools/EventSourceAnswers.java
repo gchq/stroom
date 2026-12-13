@@ -52,7 +52,8 @@ final class EventSourceAnswers {
     /// The build record's elements whose form the user declined, or whose answer was refused twice: each with the
     /// chat's place then (`at`, absent where it isn't known).
     static final String DECLINED = "event_source_declined";
-    /// The build record's required elements step_sample found empty: each with how many records left it so.
+    /// The build record's required elements step_sample found empty (step_records and step_pipeline update it): each
+    /// with how many records left it so.
     static final String EMPTY = "event_source_empty";
     /// The build record's fallbacks the user gave for elements step_sample found empty: each element's value.
     static final String FALLBACKS = "event_source_fallbacks";

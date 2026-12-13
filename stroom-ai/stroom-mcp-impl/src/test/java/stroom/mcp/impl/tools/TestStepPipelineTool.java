@@ -295,6 +295,51 @@ class TestStepPipelineTool {
         }).build();
     }
 
+    @Test
+    void aSingleRecordStepClearsOnlyTheEmptyFindingsItsRecordFills() {
+        // Decided by the user 2026-12-13: step_pipeline over a build's pipeline updates the build's empty EventSource
+        // findings as step_sample does, but one record mustn't wipe findings about elements it doesn't show.
+        Mockito.when(world.plan.buildOf(any())).thenReturn(Optional.of("acme"));
+        Mockito.when(world.buildRecords.draftChoice("acme", EventSourceAnswers.EMPTY))
+                .thenReturn(Optional.of(Map.of("Device", 3, "System/Environment", 2)));
+        world.stepper = (stream, at) -> SteppingWorld.step(stream, at.getPartIndex(), at.getRecordIndex(),
+                withEventSource("<System><Name>S</Name></System><Device><HostName>h</HostName></Device>"));
+
+        step("{\"pipeline_uuid\": \"p-1\", \"stream_id\": 7, \"record\": 4}");
+
+        Mockito.verify(world.buildRecords).rememberDraftChoice("acme", EventSourceAnswers.EMPTY,
+                Map.of("System/Environment", 2));
+    }
+
+    @Test
+    void aSingleRecordStepAddsTheElementsItsRecordLeavesEmpty() {
+        Mockito.when(world.plan.buildOf(any())).thenReturn(Optional.of("acme"));
+        Mockito.when(world.buildRecords.draftChoice("acme", EventSourceAnswers.EMPTY))
+                .thenReturn(Optional.of(Map.of("Device", 3)));
+        world.stepper = (stream, at) -> SteppingWorld.step(stream, at.getPartIndex(), at.getRecordIndex(),
+                withEventSource("<System><Name/></System><Device><HostName/></Device>"));
+
+        step("{\"pipeline_uuid\": \"p-1\", \"stream_id\": 7, \"record\": 4}");
+
+        // Device's count is the most records found leaving it so: step_sample's 3, not this step's 1.
+        Mockito.verify(world.buildRecords).rememberDraftChoice("acme", EventSourceAnswers.EMPTY,
+                Map.of("Device", 3, "System/Name", 1));
+    }
+
+    @Test
+    void aSingleRecordStepThatChangesNoFindingKeepsNothing() {
+        Mockito.when(world.plan.buildOf(any())).thenReturn(Optional.of("acme"));
+        Mockito.when(world.buildRecords.draftChoice("acme", EventSourceAnswers.EMPTY))
+                .thenReturn(Optional.of(Map.of("System/Environment", 2)));
+        world.stepper = (stream, at) -> SteppingWorld.step(stream, at.getPartIndex(), at.getRecordIndex(),
+                withEventSource("<Device><HostName>h</HostName></Device>"));
+
+        step("{\"pipeline_uuid\": \"p-1\", \"stream_id\": 7, \"record\": 4}");
+
+        Mockito.verify(world.buildRecords, Mockito.never()).rememberDraftChoice(anyString(),
+                Mockito.eq(EventSourceAnswers.EMPTY), any());
+    }
+
     private Map<String, Object> step(final String arguments) {
         return step(arguments, world.context());
     }
@@ -311,5 +356,12 @@ class TestStepPipelineTool {
                 StepPipelineTool.NAME, arguments), context);
         assertThat(result.isError()).as(result.text()).isTrue();
         return result.text();
+    }
+
+    // An Event whose EventSource holds the given elements.
+    private static String withEventSource(final String eventSource) {
+        return "<Events xmlns=\"event-logging:3\"><Event><EventTime><TimeCreated>2026-01-01T00:00:00.000Z"
+               + "</TimeCreated></EventTime><EventSource>" + eventSource + "</EventSource><EventDetail><TypeId>Logon"
+               + "</TypeId><Authenticate><Action>Logon</Action></Authenticate></EventDetail></Event></Events>";
     }
 }

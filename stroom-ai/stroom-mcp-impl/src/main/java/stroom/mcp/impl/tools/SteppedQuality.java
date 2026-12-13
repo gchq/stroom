@@ -78,6 +78,10 @@ final class SteppedQuality {
     // The records that wrote an Event, and each finding, by its line's label, in the order first met.
     private int records;
     private final Map<String, Found> found = new LinkedHashMap<>();
+    // The Events checked, and how many of them hold a value at each element below EventSource (in its text, a child's
+    // or an attribute below it).
+    private int eventsChecked;
+    private final Map<String, Integer> withValue = new LinkedHashMap<>();
 
     /// No schema read: a required element left out isn't kept.
     SteppedQuality() {
@@ -114,6 +118,8 @@ final class SteppedQuality {
         }
         records++;
         for (final Element event : events) {
+            eventsChecked++;
+            withValues(child(event, "EventSource"), "").forEach(path -> withValue.merge(path, 1, Integer::sum));
             final String typeId = typeId(event);
             final boolean deviceEmpty = deviceWithNoValue(event);
             if (deviceEmpty) {
@@ -231,6 +237,23 @@ final class SteppedQuality {
         return out;
     }
 
+    /// The elements below EventSource (e.g. `Device`, `Device/HostName`) every Event checked holds a value at, in its
+    /// text, a child's or an attribute below it: those the records stepped fill, so a kept finding that one is empty
+    /// is stale (decided by the user 2026-12-13).
+    ///
+    /// @return The elements; none where no Event was checked.
+    Set<String> filledEventSource() {
+        final Set<String> out = new LinkedHashSet<>();
+        if (eventsChecked > 0) {
+            withValue.forEach((path, count) -> {
+                if (count == eventsChecked) {
+                    out.add(path);
+                }
+            });
+        }
+        return out;
+    }
+
     /// Adds [#EVENT_QUALITY] to a result where any record's Events failed a rule: blocking lines first.
     ///
     /// @param result A step_sample result.
@@ -299,14 +322,36 @@ final class SteppedQuality {
                 : text;
     }
 
+    // The paths (below EventSource, each with the prefix given) of the elements below parent that hold a value, once
+    // each; none for a null parent.
+    private static Set<String> withValues(final Element parent, final String prefix) {
+        final Set<String> out = new LinkedHashSet<>();
+        if (parent == null) {
+            return out;
+        }
+        for (final Element child : XmlTrees.children(parent)) {
+            if (EventsNamespaces.sameNamespace(child, parent) && hasValue(child)) {
+                final String path = prefix + child.getLocalName();
+                out.add(path);
+                out.addAll(withValues(child, path + "/"));
+            }
+        }
+        return out;
+    }
+
+    // True for an element that holds text or an attribute, itself or below it.
+    private static boolean hasValue(final Element element) {
+        return XmlTrees.descendantsAndSelf(element).stream()
+                .anyMatch(node -> !XmlTrees.text(node).isEmpty() || node.getAttributes().getLength() > 0);
+    }
+
     // True for an EventSource/Device that holds no text and no attribute anywhere.
     private static boolean deviceWithNoValue(final Element event) {
         final Element device = child(child(event, "EventSource"), "Device");
         if (device == null) {
             return false;
         }
-        return XmlTrees.descendantsAndSelf(device).stream()
-                .allMatch(node -> XmlTrees.text(node).isEmpty() && node.getAttributes().getLength() == 0);
+        return !hasValue(device);
     }
 
     private static Element child(final Element parent, final String name) {

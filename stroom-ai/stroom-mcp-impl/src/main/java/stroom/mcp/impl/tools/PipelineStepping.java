@@ -1028,6 +1028,40 @@ class PipelineStepping {
         }
     }
 
+    /// Updates the required EventSource elements kept as empty with the pipeline's build from what step_records or
+    /// step_pipeline found in the records they stepped (decided by the user 2026-12-13: seen in Haiku eval 01, a
+    /// finding of a step_sample run made while the splitter was broken was asked as a fallback after the agent had
+    /// fixed the splitter and stepped with these tools, which kept nothing). Unlike step_sample's
+    /// ([#rememberEmptyEventSource]), the findings aren't replaced whole, as these tools may step a single record: an
+    /// element they found filled is cleared, one they found empty is kept (with the most records found leaving it
+    /// so), and those they didn't see are left as they were.
+    ///
+    /// @param pipeline The pipeline stepped.
+    /// @param empty    Each element below EventSource the records left empty, with how many records did.
+    /// @param filled   The elements below EventSource every Event the records wrote holds a value at.
+    void updateEmptyEventSource(final DocRef pipeline, final Map<String, Integer> empty, final Set<String> filled) {
+        final String build = buildOf(pipeline).orElse(null);
+        if (build == null) {
+            return;
+        }
+        try {
+            final Map<String, Object> kept = new LinkedHashMap<>(buildRecords.draftChoice(build,
+                    EventSourceAnswers.EMPTY).map(JsonValues::mapOrEmpty).orElse(Map.of()));
+            final Map<String, Object> updated = new LinkedHashMap<>(kept);
+            filled.stream().filter(element -> !empty.containsKey(element)).forEach(updated::remove);
+            empty.forEach((element, records) -> updated.put(element, Math.max(records,
+                    kept.get(element) instanceof final Number before
+                            ? before.intValue()
+                            : 0)));
+            if (!updated.equals(kept)) {
+                buildRecords.rememberDraftChoice(build, EventSourceAnswers.EMPTY, updated);
+            }
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("Couldn't update build {}'s empty EventSource elements: {}", build,
+                    e.getMessage()), e);
+        }
+    }
+
     /// @param context  The call's context.
     /// @param pipeline The pipeline stepped.
     /// @param result   The tool's result.

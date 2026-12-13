@@ -33,6 +33,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -406,10 +407,60 @@ class TestStepRecordsTool {
         return (List<Map<String, Object>>) result.get("records");
     }
 
+    @Test
+    void elementsTheRecordsFillAreClearedFromTheBuildsEmptyFindingsAndOthersKept() {
+        // Decided by the user 2026-12-13 (Haiku eval 01): step_sample found Device empty while the splitter was
+        // broken; the agent fixed it and stepped with step_records, which kept nothing, so the save went on asking a
+        // fallback for a Device every record now fills. An element the records stepped don't show stays as it was.
+        Mockito.when(world.plan.buildOf(any())).thenReturn(Optional.of("acme"));
+        Mockito.when(world.buildRecords.draftChoice("acme", EventSourceAnswers.EMPTY))
+                .thenReturn(Optional.of(Map.of("Device", 3, "System/Environment", 2)));
+        world.records(2, withEventSource("<System><Name>S</Name></System><Generator>g</Generator><Device>"
+                                         + "<HostName>h</HostName></Device>"));
+
+        stepRecords("{\"pipeline_uuid\": \"p-1\", \"locations\": [{\"stream\": 7, \"record\": 0}, "
+                    + "{\"stream\": 7, \"record\": 1}]}");
+
+        Mockito.verify(world.buildRecords).rememberDraftChoice("acme", EventSourceAnswers.EMPTY,
+                Map.of("System/Environment", 2));
+    }
+
+    @Test
+    void elementsTheRecordsLeaveEmptyAreAddedToTheBuildsEmptyFindings() {
+        Mockito.when(world.plan.buildOf(any())).thenReturn(Optional.of("acme"));
+        Mockito.when(world.buildRecords.draftChoice("acme", EventSourceAnswers.EMPTY))
+                .thenReturn(Optional.of(Map.of("System/Environment", 1)));
+        world.records(2, withEventSource("<System><Name>S</Name></System><Generator>g</Generator><Device>"
+                                         + "<HostName/></Device>"));
+
+        stepRecords("{\"pipeline_uuid\": \"p-1\", \"locations\": [{\"stream\": 7, \"record\": 0}, "
+                    + "{\"stream\": 7, \"record\": 1}]}");
+
+        Mockito.verify(world.buildRecords).rememberDraftChoice("acme", EventSourceAnswers.EMPTY,
+                Map.of("System/Environment", 1, "Device", 2));
+    }
+
+    @Test
+    void aPipelineInNoBuildKeepsNoEmptyFindings() {
+        world.records(1, withEventSource("<Device><HostName/></Device>"));
+
+        stepRecords("{\"pipeline_uuid\": \"p-1\", \"locations\": [{\"stream\": 7, \"record\": 0}]}");
+
+        Mockito.verify(world.buildRecords, Mockito.never()).rememberDraftChoice(anyString(),
+                Mockito.eq(EventSourceAnswers.EMPTY), any());
+    }
+
     private Map<String, Object> stepRecords(final String arguments) {
         final ToolResult result = new StepRecordsTool(world.stepping()).execute(BuildToolCalls.call(
                 StepRecordsTool.NAME, arguments), world.context());
         assertThat(result.isError()).as(result.text()).isFalse();
         return BuildToolCalls.json(result.text());
+    }
+
+    // An Event whose EventSource holds the given elements.
+    private static String withEventSource(final String eventSource) {
+        return "<Events xmlns=\"event-logging:3\"><Event><EventTime><TimeCreated>2026-01-01T00:00:00.000Z"
+               + "</TimeCreated></EventTime><EventSource>" + eventSource + "</EventSource><EventDetail><TypeId>Logon"
+               + "</TypeId><Authenticate><Action>Logon</Action></Authenticate></EventDetail></Event></Events>";
     }
 }

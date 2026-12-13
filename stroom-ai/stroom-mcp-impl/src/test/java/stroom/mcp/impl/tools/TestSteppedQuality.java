@@ -142,6 +142,38 @@ class TestSteppedQuality {
         assertThat(quality.blocking("x")).isNull();
     }
 
+    @Test
+    void theElementsEveryEventFillsAreSaidFilled() {
+        // What step_records and step_pipeline clear from a build's empty findings (decided by the user 2026-12-13):
+        // an element filled in every Event, by its text, a child's or an attribute.
+        final SteppedQuality quality = new SteppedQuality();
+        quality.add("7:0", event("Logon", "<Device><HostName>h1</HostName><IPAddress/></Device>",
+                "2026-01-01T00:00:00.000Z"));
+        quality.add("7:1", event("Logon", "<Device><HostName>h2</HostName><MACAddress>m</MACAddress></Device>",
+                "2026-01-01T00:00:00.000Z"));
+
+        assertThat(quality.filledEventSource()).containsExactlyInAnyOrder("System", "System/Name",
+                "System/Environment", "Generator", "Device", "Device/HostName");
+    }
+
+    @Test
+    void anElementOneEventLeavesEmptyIsNotSaidFilled() {
+        final SteppedQuality quality = new SteppedQuality();
+        quality.add("7:0", event("Logon", "<Device><HostName>h1</HostName></Device>", "2026-01-01T00:00:00.000Z"));
+        quality.add("7:1", event("Logon", "<Device><HostName/></Device>", "2026-01-01T00:00:00.000Z"));
+
+        assertThat(quality.filledEventSource()).doesNotContain("Device", "Device/HostName").contains("System/Name");
+        assertThat(quality.emptyEventSource()).isEqualTo(Map.of("Device", 1));
+    }
+
+    @Test
+    void nothingIsSaidFilledWhereNoEventWasChecked() {
+        final SteppedQuality quality = new SteppedQuality();
+        quality.add("7:0", "<records/>");
+
+        assertThat(quality.filledEventSource()).isEmpty();
+    }
+
     private static String event(final String typeId, final String device, final String time) {
         return "<Events xmlns=\"event-logging:3\"><Event><EventTime><TimeCreated>" + time + "</TimeCreated>"
                + "</EventTime><EventSource><System><Name>S</Name><Environment>Prod</Environment></System>"

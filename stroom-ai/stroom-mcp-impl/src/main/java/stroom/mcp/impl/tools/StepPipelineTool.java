@@ -225,6 +225,7 @@ class StepPipelineTool extends AbstractBuiltInTool {
                 : String.valueOf(location.getRecordIndex());
         final List<ErrorTriage.Marker> markers = new ArrayList<>(SteppingWalks.markers(result, key));
         markers.addAll(SteppingVerdicts.emptyOutput(result, pipeline.outputElement(), key));
+        updateEmptyEventSource(pipeline, result, key, markers);
         final Map<String, Object> out = new LinkedHashMap<>();
         out.put("pipeline", pipeline.name());
         out.put("stream_id", streamId);
@@ -238,6 +239,22 @@ class StepPipelineTool extends AbstractBuiltInTool {
         out.put("elements", outputs);
         out.putAll(stepping.triage(markers, pipeline, null));
         return stepping.noteLowTempSpace(out);
+    }
+
+    // The record's Events checked as step_sample checks each record's (decided by the user 2026-12-13): an EventSource
+    // element the build keeps as empty that this record fills is cleared, one it leaves empty is kept, and the rest
+    // left as they were.
+    private void updateEmptyEventSource(final SteppedPipeline pipeline,
+                                        final SteppingResult result,
+                                        final String key,
+                                        final List<ErrorTriage.Marker> markers) {
+        final String output = SteppingWalks.output(result, pipeline.outputElement());
+        if (!SteppingVerdicts.writesEvents(output)) {
+            return;
+        }
+        final SteppedQuality quality = new SteppedQuality(stepping::eventSchemaOf);
+        quality.add(String.valueOf(key), output, markers.stream().map(ErrorTriage.Marker::message).toList());
+        stepping.updateEmptyEventSource(pipeline.ref(), quality.emptyEventSource(), quality.filledEventSource());
     }
 
     // The record argument: an index, or first or last.
