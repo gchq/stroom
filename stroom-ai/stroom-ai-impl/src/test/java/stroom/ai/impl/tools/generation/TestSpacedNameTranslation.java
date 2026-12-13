@@ -24,10 +24,17 @@ import stroom.ai.impl.tools.sample.SplitterDryRun;
 import stroom.ai.impl.tools.sample.SplitterSpec;
 import stroom.ai.impl.tools.sample.StroomSplitterRun;
 import stroom.ai.impl.tools.sample.ToolJson;
+import stroom.pipeline.xml.converter.ds3.ConfigFilter;
+import stroom.pipeline.xml.converter.ds3.DS3Parser;
+import stroom.pipeline.xml.converter.ds3.RootFactory;
+import stroom.pipeline.xml.converter.ds3.ref.VarMap;
 import stroom.pipeline.xml.converter.json.JSONParserFactory;
 
+import net.sf.saxon.s9api.Processor;
+import net.sf.saxon.s9api.Serializer;
 import org.junit.jupiter.api.Test;
 import org.xml.sax.InputSource;
+import org.xml.sax.XMLReader;
 
 import java.io.StringReader;
 import java.io.StringWriter;
@@ -35,6 +42,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import javax.xml.parsers.SAXParserFactory;
 import javax.xml.transform.TransformerException;
 import javax.xml.transform.TransformerFactory;
 import javax.xml.transform.sax.SAXSource;
@@ -280,6 +288,47 @@ class TestSpacedNameTranslation extends XsltRuns {
     }
 
     @Test
+    void csvHeadingsAlikeOnceNormalisedReadWithASavedConverterAreAskedAndKeepBothValues() {
+        // Asked by the user 2026-12-13: with a Data Splitter saved, the draft reads the records with it (Stroom's own
+        // parser), not with a spec's dry run.
+        final String converter = SplitterXml.converter(CSV);
+        final SplitterSpec saved = SplitterSpec.ofConverter(converter);
+        for (final String spelling : List.of(" Host Name ", "Host  Name")) {
+            final String csv = "time,Host Name," + spelling + ",User\n"
+                               + "2026-10-01T08:00:00Z,first-host,second-host,u1\n"
+                               + "2026-10-01T08:01:00Z,first-host2,second-host2,u2\n";
+
+            // The save's sample check reads the records as the draft does: alike with the spec or the converter.
+            assertThat(SplitterDryRun.dryRun(saved, csv).records()).as(spelling)
+                    .isEqualTo(SplitterDryRun.dryRun(CSV, csv).records());
+
+            final Map<String, Object> draft = DraftMapping.draft(List.of(csv), "App", "App", "Test", null, null,
+                    saved);
+
+            assertThat(JsonValues.maps(draft.get(NameClashes.CLASHES))).as(spelling + ": " + ToolJson.dumps(draft))
+                    .isNotEmpty();
+            final Map<String, Object> mapping = ready(mapOf(draft.get("mapping")));
+            final XmlElement event = children(transform(generate(mapping), stroomXml(converter, csv)), "Event")
+                    .getFirst();
+            assertThat(XmlSerialiser.toXml(event)).as(spelling + ": " + ToolJson.dumps(mapping))
+                    .contains("first-host").contains("second-host");
+        }
+    }
+
+    @Test
+    void aHeadingGivenTwiceReadWithASavedConverterKeepsEachValueAsARepeat() {
+        final String csv = "time,a,a\n2026-10-01T08:00:00Z,1,2\n";
+        final SplitterSpec saved = SplitterSpec.ofConverter(SplitterXml.converter(CSV));
+
+        final SplitterDryRun.DryRun run = SplitterDryRun.dryRun(saved, csv);
+
+        // Not a clash: one name, given twice; each value kept, as the spec's dry run keeps them.
+        assertThat(run.records()).containsExactly(Map.of("time", "2026-10-01T08:00:00Z", "a", "1"));
+        assertThat(run.repeatsOf(0)).isEqualTo(Map.of("a", List.of("1", "2")));
+        assertThat(SplitterDryRun.dryRun(CSV, csv).repeatsOf(0)).isEqualTo(run.repeatsOf(0));
+    }
+
+    @Test
     void regexNamesPaddedOrSpacedAreNamedNormalisedAndAClashOfThemKeptApart() {
         final SplitterSpec spec = SplitterSpec.builder("regex").pattern("^(\\S+) (\\S+) (\\S+) (.*)$")
                 .names(List.of("time", "Host  Name", " user ", "message")).build();
@@ -390,6 +439,29 @@ class TestSpacedNameTranslation extends XsltRuns {
             out.append("</record>");
         }
         return out.append("</records>").toString();
+    }
+
+    // The records as Stroom's Data Splitter writes them from a converter.
+    private static String stroomXml(final String converter, final String sample) {
+        try {
+            final RootFactory factory = new RootFactory();
+            final SAXParserFactory parserFactory = SAXParserFactory.newInstance();
+            parserFactory.setNamespaceAware(true);
+            final XMLReader configReader = parserFactory.newSAXParser().getXMLReader();
+            configReader.setContentHandler(new ConfigFilter(factory));
+            configReader.parse(new InputSource(new StringReader(converter)));
+            factory.compile();
+            final DS3Parser parser = new DS3Parser(factory.newInstance(new VarMap()), RootFactory.MIN_BUFFER_SIZE,
+                    factory.getBufferSize());
+            final StringWriter out = new StringWriter();
+            final Serializer serializer = new Processor(false).newSerializer(out);
+            serializer.setOutputProperty(Serializer.Property.VERSION, "1.1");
+            parser.setContentHandler(serializer.getContentHandler());
+            parser.parse(new InputSource(new StringReader(sample)));
+            return out.toString();
+        } catch (final Exception e) {
+            throw new IllegalStateException(e.getMessage(), e);
+        }
     }
 
     // JSON as XML, as Stroom's JSON reader writes it.

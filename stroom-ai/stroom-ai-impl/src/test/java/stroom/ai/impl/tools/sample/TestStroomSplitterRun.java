@@ -244,6 +244,18 @@ class TestStroomSplitterRun {
     }
 
     @Test
+    void aNameGivenAgainInARecordKeepsEachValueAsARepeat() {
+        // Stroom trims a heading's names: ' Host Name ' is written as 'Host Name', a second data element so named.
+        final StroomSplitterRun.Result run = StroomSplitterRun.run(SplitterXml.converter(CSV),
+                "time,Host Name, Host Name \n2026-10-01T08:00:00Z,first,second\n2026-10-01T08:01:00Z,third,fourth\n");
+
+        assertThat(run.records().getFirst()).isEqualTo(Map.of("time", "2026-10-01T08:00:00Z", "Host Name", "first"));
+        assertThat(run.repeatsOf(0)).isEqualTo(Map.of("Host Name", List.of("first", "second")));
+        assertThat(run.repeatsOf(1)).isEqualTo(Map.of("Host Name", List.of("third", "fourth")));
+        assertThat(run.repeatsOf(2)).isEmpty();
+    }
+
+    @Test
     void withNoSchemaHeldNothingRuns() {
         final List<StroomSplitterRun.Result> runs = StroomSplitterRun.run(DataSplitterSchemas.none(),
                 SplitterXml.converter(CSV), List.of("a,b\n1,2\n"));

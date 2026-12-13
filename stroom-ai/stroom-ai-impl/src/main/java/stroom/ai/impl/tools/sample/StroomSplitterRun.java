@@ -139,7 +139,7 @@ public final class StroomSplitterRun {
                 final List<String> errors = new ArrayList<>(check.problems());
                 errors.addAll(run.errors());
                 results.add(new Result(run.records(), errors.subList(0, Math.min(MAX_ERRORS, errors.size())),
-                        run.total() + check.problems().size()));
+                        run.total() + check.problems().size(), run.repeats()));
             } else {
                 results.add(run);
             }
@@ -181,7 +181,7 @@ public final class StroomSplitterRun {
         parser.setContentHandler(records);
         parser.setErrorHandler(new ErrorHandlerAdaptor(ELEMENT_ID, new DefaultLocationFactory(), errors));
         parser.parse(new InputSource(new StringReader(text)));
-        return new Result(records.records, errors.messages, errors.total);
+        return new Result(records.records, errors.messages, errors.total, records.repeats);
     }
 
 
@@ -195,7 +195,29 @@ public final class StroomSplitterRun {
     ///                order.
     /// @param errors  The errors and warnings it reported (at most [#MAX_ERRORS]), each with its line and column.
     /// @param total   How many it reported in all.
-    public record Result(List<Map<String, String>> records, List<String> errors, int total) {
+    /// @param repeats Each record's values of a name it gives more than once (by the name it is read under), each
+    ///                value in order, `records` holding the first; empty where none, by position as `records`.
+    public record Result(List<Map<String, String>> records,
+                         List<String> errors,
+                         int total,
+                         List<Map<String, List<String>>> repeats) {
+
+        /// A result whose records give no name more than once.
+        ///
+        /// @param records The records.
+        /// @param errors  The errors and warnings.
+        /// @param total   How many it reported in all.
+        public Result(final List<Map<String, String>> records, final List<String> errors, final int total) {
+            this(records, errors, total, List.of());
+        }
+
+        /// @param n A record's position.
+        /// @return Its names given more than once, each with its values in order ([#repeats()]); empty when none.
+        public Map<String, List<String>> repeatsOf(final int n) {
+            return n < repeats.size()
+                    ? repeats.get(n)
+                    : Map.of();
+        }
 
         /// @param message Why there are no records.
         /// @return A result of no records, with the message as its error.
@@ -213,6 +235,8 @@ public final class StroomSplitterRun {
     private static final class Records extends DefaultHandler {
 
         private final List<Map<String, String>> records = new ArrayList<>();
+        // Each record's values of a path given more than once, in order (empty where none).
+        private final List<Map<String, List<String>>> repeats = new ArrayList<>();
         // The data elements open, outermost first: a nested one is named by its path (SYSCALL/exe), as a mapping
         // field reads it.
         private final Deque<OpenData> open = new ArrayDeque<>();
@@ -220,6 +244,7 @@ public final class StroomSplitterRun {
         // place among them.
         private int topLevel;
         private Map<String, String> current;
+        private Map<String, List<String>> currentRepeats;
 
         @Override
         public void startElement(final String uri,
@@ -231,6 +256,7 @@ public final class StroomSplitterRun {
                     : localName;
             if ("record".equals(name)) {
                 current = new LinkedHashMap<>();
+                currentRepeats = new LinkedHashMap<>();
                 open.clear();
                 topLevel = 0;
             } else if ("data".equals(name) && current != null) {
@@ -251,11 +277,28 @@ public final class StroomSplitterRun {
                         ? PositionalColumns.key(place)
                         : dataName);
                 final boolean added = !current.containsKey(path);
+                if (!added && value != null) {
+                    // Given again: Stroom writes a data element for each (a heading given twice, or two alike once
+                    // Stroom trims them), each value kept.
+                    currentRepeats.computeIfAbsent(path, again -> new ArrayList<>(List.of(current.get(again))))
+                            .add(value);
+                }
                 current.putIfAbsent(path, value == null
                         ? ""
                         : value);
                 open.addLast(new OpenData(path, value == null && added));
             }
+        }
+
+        // The record's repeated paths by the names they are read under (FieldNames).
+        private Map<String, List<String>> readRepeats() {
+            if (currentRepeats.isEmpty()) {
+                return Map.of();
+            }
+            final Map<String, String> named = FieldNames.names(current.keySet());
+            final Map<String, List<String>> out = new LinkedHashMap<>();
+            currentRepeats.forEach((path, values) -> out.put(named.getOrDefault(path, path), List.copyOf(values)));
+            return out;
         }
 
         // By index: Stroom's DataAttributes fails on a name it doesn't hold (an empty value has no value
@@ -288,6 +331,7 @@ public final class StroomSplitterRun {
                 // Named as the tools read a record's fields: white space normalised, a name clashing with another
                 // once normalised kept as written (FieldNames).
                 records.add(FieldNames.normalised(current));
+                repeats.add(readRepeats());
                 current = null;
             }
         }

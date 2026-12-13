@@ -21,6 +21,9 @@ import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.workspace.DeadlineCharSequence;
 import stroom.ai.impl.workspace.PatternTimeoutException;
 import stroom.ai.impl.workspace.SafePattern;
+import stroom.util.logging.LambdaLogger;
+import stroom.util.logging.LambdaLoggerFactory;
+import stroom.util.logging.LogUtil;
 import stroom.util.shared.NullSafe;
 
 import java.util.ArrayList;
@@ -36,6 +39,7 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 /// A [SplitterSpec] inferred from a sample and run on it locally, as the Data Splitter generated from it would run in
 /// Stroom: the records as name to value, the lines that match nothing, and the field names seen (what a mapping's
@@ -44,6 +48,8 @@ import java.util.stream.Collectors;
 ///
 /// The generation of the Data Splitter XML itself is not here.
 public final class SplitterDryRun {
+
+    private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(SplitterDryRun.class);
 
     /// Kubernetes CRI container logs: `<time> <stream> <P|F> <content>`, a long message split into partial (P) lines
     /// ended by a full (F) one.
@@ -1847,21 +1853,85 @@ public final class SplitterDryRun {
         final StroomSplitterRun.Result result = StroomSplitterRun.run(converter,
                 StroomInput.separators(List.of(sample)).applyTo(sample));
         final List<Map<String, String>> all = result.records();
-        final List<Map<String, String>> records = new ArrayList<>();
+        final List<Integer> picked = new ArrayList<>();
         if (all.size() <= maxRecords) {
-            records.addAll(all);
+            IntStream.range(0, all.size()).forEach(picked::add);
         } else {
             for (int n = 0; n < maxRecords; n++) {
-                records.add(all.get((int) ((long) n * all.size() / maxRecords)));
+                picked.add((int) ((long) n * all.size() / maxRecords));
             }
+        }
+        // Only where a record gives a name more than once: read for its heading as written.
+        final List<String> heading = result.repeats().stream().allMatch(Map::isEmpty)
+                ? null
+                : headingOf(sample);
+        final List<Map<String, String>> records = new ArrayList<>();
+        final List<Map<String, List<String>>> repeats = new ArrayList<>();
+        for (final int n : picked) {
+            final Map<String, List<String>> repeated = new LinkedHashMap<>(result.repeatsOf(n));
+            records.add(byHeading(all.get(n), repeated, heading));
+            repeats.add(repeated);
         }
         final Set<String> fields = new LinkedHashSet<>();
         records.forEach(record -> fields.addAll(record.keySet()));
-        final DryRun run = new DryRun(records, List.of(), new ArrayList<>(fields), List.of());
+        final DryRun run = new DryRun(records, List.of(), new ArrayList<>(fields), heading, repeats);
         synchronized (CONVERTER_RUNS) {
             CONVERTER_RUNS.put(key, run);
         }
         return run;
+    }
+
+    // The heading the spec inferred from a sample reads, by the names its columns are read under; null for none.
+    private static List<String> headingOf(final String sample) {
+        try {
+            final SplitterSpec spec = inferSpec(sample).spec();
+            return spec == null
+                    ? null
+                    : dryRun(spec, sample, 1).heading();
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("No heading read from the sample: {}", e.getMessage()));
+            return null;
+        }
+    }
+
+    // A record of a saved converter's run, each name it gives more than once named as the sample's heading names it
+    // there (decided by the user 2026-12-13): Stroom trims a heading's names, so ` Host Name ` and `Host Name` are
+    // two data elements both named `Host Name`, the second's value lost to the record. Where the heading gives as
+    // many columns Stroom writes so as the record gives values, and names them apart (FieldNames#names), each value
+    // is read under its column's name, in the heading's order, as a spec's dry run reads them, and the name is no
+    // longer a repeat; else the record is as Stroom's run gave it, the values kept in the repeats.
+    private static Map<String, String> byHeading(final Map<String, String> record,
+                                                 final Map<String, List<String>> repeated,
+                                                 final List<String> heading) {
+        if (heading == null || repeated.isEmpty()) {
+            return record;
+        }
+        final Map<String, List<String>> apart = new LinkedHashMap<>();
+        repeated.forEach((name, values) -> {
+            final List<String> columns = heading.stream()
+                    .filter(column -> column != null && name.equals(FieldNames.normalise(asWritten(column))))
+                    .toList();
+            if (columns.size() == values.size() && new HashSet<>(columns).size() == columns.size()
+                && columns.stream().noneMatch(column -> !column.equals(name) && record.containsKey(column))) {
+                apart.put(name, columns);
+            }
+        });
+        if (apart.isEmpty()) {
+            return record;
+        }
+        final Map<String, String> out = new LinkedHashMap<>();
+        record.forEach((name, value) -> {
+            final List<String> columns = apart.get(name);
+            if (columns == null) {
+                out.put(name, value);
+                return;
+            }
+            final List<String> values = repeated.remove(name);
+            for (int i = 0; i < columns.size(); i++) {
+                out.put(columns.get(i), values.get(i));
+            }
+        });
+        return out;
     }
 
     // The patterns a spec gives, for the message if they take too long.
