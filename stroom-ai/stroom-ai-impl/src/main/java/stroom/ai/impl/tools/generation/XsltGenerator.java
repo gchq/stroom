@@ -1311,6 +1311,12 @@ public final class XsltGenerator {
         } else {
             expression = key;
         }
+        if (entry.defaultValue() != null && entry.metaFallback() != null) {
+            // The order the user gave (a record field, else a header, else a value): the stream's header where the
+            // input gives none, the default only where the stream has none of them either.
+            return "if (" + entryHas(entry) + ") then " + expression + " else (" + metaFallbackText(entry) + ", "
+                   + XPathText.literal(entry.defaultValue()) + ")[1]";
+        }
         if (entry.defaultValue() != null) {
             return XPathText.defaultText(entryHas(entry), expression, entry.defaultValue());
         }

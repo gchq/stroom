@@ -253,6 +253,11 @@ class TestEventSourceForm {
                 new EventSourceForm.Answer(null, null, "Web | shop"));
         assertThat(EventSourceForm.Answer.parse("field:host|meta:Hostname|unknown").text())
                 .isEqualTo("field:host|meta:Hostname|unknown");
+        // The entry the generator writes as the field, else the header, else the value
+        // (TestXsltGeneratorEventSourceFallbacks runs it).
+        assertThat(EventSourceForm.Answer.parse("field:host|meta:Hostname|unknown")
+                .entry("EventSource/Device/HostName")).isEqualTo(Map.of("path", "EventSource/Device/HostName",
+                "field", "host", "meta_fallback", List.of("Hostname"), "default", "unknown"));
         // Fields tried in turn, written as any_of.
         final EventSourceForm.Answer inTurn = EventSourceForm.Answer.parse("field:a|field:b|unknown");
         assertThat(inTurn).isEqualTo(new EventSourceForm.Answer("a", null, "unknown", List.of("b")));
