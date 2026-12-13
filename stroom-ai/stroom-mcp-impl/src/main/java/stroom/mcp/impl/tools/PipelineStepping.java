@@ -20,7 +20,6 @@ import stroom.ai.impl.AiAuditLog;
 import stroom.ai.impl.AiWorkspaceConfig;
 import stroom.ai.impl.tools.AbstractBuiltInTool;
 import stroom.ai.impl.tools.CallProgress;
-import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolRefusal;
@@ -39,7 +38,6 @@ import stroom.ai.impl.tools.streams.SteppingWalks;
 import stroom.ai.impl.tools.streams.SteppingWalks.Walk;
 import stroom.ai.impl.tools.streams.StreamReader;
 import stroom.ai.impl.tools.streams.StreamSummaries;
-import stroom.ai.impl.tools.validation.EventSchema;
 import stroom.ai.impl.tools.validation.OutputSchemas;
 import stroom.ai.impl.tools.validation.XmlTrees;
 import stroom.ai.impl.tools.validation.XsltChecks;
@@ -865,13 +863,6 @@ class PipelineStepping {
         return UnvalidatedOutput.of(outputSchemas, pipeline);
     }
 
-    /// @param output A record's output.
-    /// @return The model of the event-logging schema its Events are written to; empty for any other output, or where
-    /// it can't be read.
-    Optional<EventSchema> eventSchemaOf(final String output) {
-        return outputSchemas.eventSchemaOf(output);
-    }
-
     /// @param pipeline The pipeline about to be walked.
     /// @return The check of the Events as it writes them, after the XSLTs that follow its translation (a template's
     /// decoration step, say), for each record.
@@ -1001,65 +992,6 @@ class PipelineStepping {
         buildRecords.recordPassed(pipeline, BuildRecords.STEPPED, draftCode, extra)
                 .filter(outcome -> !"recorded".equals(outcome))
                 .ifPresent(outcome -> result.put("record", outcome));
-    }
-
-    /// Keeps with the pipeline's build the required EventSource elements the records stepped left empty (none clears
-    /// those kept before), so the build's next translation save asks the user for a fallback for each
-    /// ([EventSourceAnswers#EMPTY], decided by the user 2026-12-12).
-    ///
-    /// @param pipeline The pipeline stepped.
-    /// @param empty    Each element below EventSource, with how many records left it empty.
-    void rememberEmptyEventSource(final DocRef pipeline, final Map<String, Integer> empty) {
-        final String build = buildOf(pipeline).orElse(null);
-        if (build == null) {
-            return;
-        }
-        try {
-            final boolean kept = buildRecords.draftChoice(build, EventSourceAnswers.EMPTY)
-                    .map(JsonValues::mapOrEmpty)
-                    .filter(map -> !map.isEmpty())
-                    .isPresent();
-            if (!empty.isEmpty() || kept) {
-                buildRecords.rememberDraftChoice(build, EventSourceAnswers.EMPTY, new LinkedHashMap<>(empty));
-            }
-        } catch (final RuntimeException e) {
-            LOGGER.debug(() -> LogUtil.message("Couldn't keep build {}'s empty EventSource elements: {}", build,
-                    e.getMessage()), e);
-        }
-    }
-
-    /// Updates the required EventSource elements kept as empty with the pipeline's build from what step_records or
-    /// step_pipeline found in the records they stepped (decided by the user 2026-12-13: seen in Haiku eval 01, a
-    /// finding of a step_sample run made while the splitter was broken was asked as a fallback after the agent had
-    /// fixed the splitter and stepped with these tools, which kept nothing). Unlike step_sample's
-    /// ([#rememberEmptyEventSource]), the findings aren't replaced whole, as these tools may step a single record: an
-    /// element they found filled is cleared, one they found empty is kept (with the most records found leaving it
-    /// so), and those they didn't see are left as they were.
-    ///
-    /// @param pipeline The pipeline stepped.
-    /// @param empty    Each element below EventSource the records left empty, with how many records did.
-    /// @param filled   The elements below EventSource every Event the records wrote holds a value at.
-    void updateEmptyEventSource(final DocRef pipeline, final Map<String, Integer> empty, final Set<String> filled) {
-        final String build = buildOf(pipeline).orElse(null);
-        if (build == null) {
-            return;
-        }
-        try {
-            final Map<String, Object> kept = new LinkedHashMap<>(buildRecords.draftChoice(build,
-                    EventSourceAnswers.EMPTY).map(JsonValues::mapOrEmpty).orElse(Map.of()));
-            final Map<String, Object> updated = new LinkedHashMap<>(kept);
-            filled.stream().filter(element -> !empty.containsKey(element)).forEach(updated::remove);
-            empty.forEach((element, records) -> updated.put(element, Math.max(records,
-                    kept.get(element) instanceof final Number before
-                            ? before.intValue()
-                            : 0)));
-            if (!updated.equals(kept)) {
-                buildRecords.rememberDraftChoice(build, EventSourceAnswers.EMPTY, updated);
-            }
-        } catch (final RuntimeException e) {
-            LOGGER.debug(() -> LogUtil.message("Couldn't update build {}'s empty EventSource elements: {}", build,
-                    e.getMessage()), e);
-        }
     }
 
     /// @param context  The call's context.

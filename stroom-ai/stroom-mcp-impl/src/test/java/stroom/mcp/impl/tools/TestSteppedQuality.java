@@ -21,7 +21,6 @@ import org.junit.jupiter.api.Test;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -48,8 +47,6 @@ class TestSteppedQuality {
         quality.addTo(result);
         assertThat(result.get(SteppedQuality.EVENT_QUALITY)).isEqualTo(List.of(
                 "EventSource/Device: no value in 3 of 4 records (Logon 2, Logoff 1)"));
-        // What the next save asks a fallback for (decided by the user 2026-12-12).
-        assertThat(quality.emptyEventSource()).isEqualTo(Map.of("Device", 3));
     }
 
     @Test
@@ -75,8 +72,6 @@ class TestSteppedQuality {
                 "EventSource/System/Name: empty_element in 1 of 1 records (Logon 1)",
                 "EventSource/User/Id: empty_element in 1 of 1 records (Logon 1)",
                 "EventDetail/Authenticate: empty_element in 1 of 1 records (Logon 1)"));
-        // Only the required EventSource elements: not EventTime's, nor an optional one's.
-        assertThat(quality.emptyEventSource()).isEqualTo(Map.of("System/Name", 1));
     }
 
     @Test
@@ -91,87 +86,6 @@ class TestSteppedQuality {
 
         assertThat(quality.blocking("x")).isNull();
         assertThat(result).isEmpty();
-    }
-
-    @Test
-    void aRequiredEventSourceElementTheSchemaSaysIsMissingIsKeptForAFallback() {
-        // The generator leaves an empty element out, so stepping blocks on the schema's error, not on an empty
-        // element, and the save never asked a fallback (decided by the user 2026-12-12: read from the schema).
-        final SteppedQuality quality = new SteppedQuality(output -> Optional.of(TranslationWorld.SCHEMA));
-        final String noDevice = event("Logon", "", "2026-01-01T00:00:00.000Z");
-        final List<String> expected = List.of("Invalid content was found starting with element '{EventDetail}'. "
-                                              + "One of '{Device}' is expected.");
-        quality.add("7:0", noDevice, expected);
-        quality.add("7:1", noDevice, List.of("The content of element 'EventSource' is not complete. One of "
-                                             + "'{\"event-logging:3\":Device}' is expected."));
-        // A record with its Device, or one whose error names an element it writes: not missing.
-        quality.add("7:2", event("Logon", "<Device><HostName>h1</HostName></Device>", "2026-01-01T00:00:00.000Z"),
-                expected);
-        quality.add("7:3", noDevice, List.of("Invalid content was found starting with element 'Junk'"));
-
-        assertThat(quality.emptyEventSource()).isEqualTo(Map.of("Device", 2));
-        // The schema's error blocks it already: no group of its own.
-        assertThat(quality.blocking("x")).isNull();
-    }
-
-    @Test
-    void aRequiredSystemLeftOutIsKeptAsItsRequiredChildren() {
-        final SteppedQuality quality = new SteppedQuality(output -> Optional.of(TranslationWorld.SCHEMA));
-        quality.add("7:0", "<Events xmlns=\"event-logging:3\"><Event><EventTime><TimeCreated>2026-01-01T00:00:00.000Z"
-                           + "</TimeCreated></EventTime><EventSource><Generator>g</Generator><Device><HostName>h"
-                           + "</HostName></Device></EventSource></Event></Events>",
-                List.of("Invalid content was found starting with element '{Generator}'. One of '{System}' is "
-                        + "expected."));
-
-        // Each element the schema requires below it.
-        assertThat(quality.emptyEventSource()).isEqualTo(Map.of("System/Name", 1, "System/Environment", 1));
-    }
-
-    @Test
-    void anOutputThatIsNotEventsIsNeverReadForMissingElements() {
-        // An indexing pipeline's records, a reference loader's, a CEF forwarder's lines: untouched.
-        final SteppedQuality quality = new SteppedQuality(output -> Optional.of(TranslationWorld.SCHEMA));
-        final List<String> expected = List.of("One of '{Device}' is expected.");
-        quality.add("7:0", "<records xmlns=\"records:2\"><record><data name=\"Device\" value=\"\"/></record>"
-                           + "</records>", expected);
-        quality.add("7:1", "<referenceData xmlns=\"reference-data:2\"><reference><map>m</map></reference>"
-                           + "</referenceData>", expected);
-        quality.add("7:2", "<Line xmlns=\"event-logging:3\">CEF:0|x</Line>", expected);
-
-        assertThat(quality.emptyEventSource()).isEmpty();
-        assertThat(quality.blocking("x")).isNull();
-    }
-
-    @Test
-    void theElementsEveryEventFillsAreSaidFilled() {
-        // What step_records and step_pipeline clear from a build's empty findings (decided by the user 2026-12-13):
-        // an element filled in every Event, by its text, a child's or an attribute.
-        final SteppedQuality quality = new SteppedQuality();
-        quality.add("7:0", event("Logon", "<Device><HostName>h1</HostName><IPAddress/></Device>",
-                "2026-01-01T00:00:00.000Z"));
-        quality.add("7:1", event("Logon", "<Device><HostName>h2</HostName><MACAddress>m</MACAddress></Device>",
-                "2026-01-01T00:00:00.000Z"));
-
-        assertThat(quality.filledEventSource()).containsExactlyInAnyOrder("System", "System/Name",
-                "System/Environment", "Generator", "Device", "Device/HostName");
-    }
-
-    @Test
-    void anElementOneEventLeavesEmptyIsNotSaidFilled() {
-        final SteppedQuality quality = new SteppedQuality();
-        quality.add("7:0", event("Logon", "<Device><HostName>h1</HostName></Device>", "2026-01-01T00:00:00.000Z"));
-        quality.add("7:1", event("Logon", "<Device><HostName/></Device>", "2026-01-01T00:00:00.000Z"));
-
-        assertThat(quality.filledEventSource()).doesNotContain("Device", "Device/HostName").contains("System/Name");
-        assertThat(quality.emptyEventSource()).isEqualTo(Map.of("Device", 1));
-    }
-
-    @Test
-    void nothingIsSaidFilledWhereNoEventWasChecked() {
-        final SteppedQuality quality = new SteppedQuality();
-        quality.add("7:0", "<records/>");
-
-        assertThat(quality.filledEventSource()).isEmpty();
     }
 
     private static String event(final String typeId, final String device, final String time) {

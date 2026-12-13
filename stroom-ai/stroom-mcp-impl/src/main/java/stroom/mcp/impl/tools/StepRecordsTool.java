@@ -310,8 +310,7 @@ class StepRecordsTool extends AbstractBuiltInTool {
                         final List<Location> locations,
                         final Map<String, String> draftCode,
                         final String childType) {
-        final Walked walked = new Walked(stepping.unvalidatedOutput(pipeline), stepping.passedOver(pipeline),
-                new SteppedQuality(stepping::eventSchemaOf));
+        final Walked walked = new Walked(stepping.unvalidatedOutput(pipeline), stepping.passedOver(pipeline));
         final CallProgress progress = CallProgress.of(context);
         progress.say("Stepping " + locations.size() + " records through " + pipeline.name());
         int at = 0;
@@ -409,10 +408,6 @@ class StepRecordsTool extends AbstractBuiltInTool {
                     .withRecord(key));
         }
         walked.markers.addAll(found);
-        if (!sifted.passedOver() && SteppingVerdicts.writesEvents(output)) {
-            // As step_sample's: what the build's next translation save asks a fallback for, or no longer does.
-            walked.quality.add(key, output, found.stream().map(ErrorTriage.Marker::message).toList());
-        }
         entry.put("events", events);
         entry.put("errors", found.size());
         if (sifted.passedOver()) {
@@ -439,8 +434,6 @@ class StepRecordsTool extends AbstractBuiltInTool {
         final Map<String, Object> summary = stepping.triage(walked.markers, pipeline, records.size());
         SteppingVerdicts.listRecords(summary, walked.markers);
         stepping.addPassedOver(summary, walked.passedOver, pipeline);
-        stepping.updateEmptyEventSource(pipeline.ref(), walked.quality.emptyEventSource(),
-                walked.quality.filledEventSource());
         SteppingVerdicts.block(summary, stepping.unagreedUnknown(pipeline, pipeline.outputElement(),
                 walked.unknown, records.size(), draftCode, SteppingVerdicts.whatUnknownHolds(walked.unknownOutputs)));
         final List<String> missing = records.stream()
@@ -685,8 +678,6 @@ class StepRecordsTool extends AbstractBuiltInTool {
         private final UnvalidatedOutput unvalidated;
         // The records a source type group's pipeline passed over.
         private final PassedOverRecords passedOver;
-        // check_events' quality rules over the Events each record wrote.
-        private final SteppedQuality quality;
         // The record whose step the call's time ran out in, and how far Stroom's capture had got.
         private final List<Map<String, Object>> notReached = new ArrayList<>();
         // Stopped before the call's time ran out.
@@ -694,12 +685,9 @@ class StepRecordsTool extends AbstractBuiltInTool {
         // True if the stepping session of the stream it stopped in is kept, for a call made again to carry on in.
         private boolean kept;
 
-        private Walked(final UnvalidatedOutput unvalidated,
-                       final PassedOverRecords passedOver,
-                       final SteppedQuality quality) {
+        private Walked(final UnvalidatedOutput unvalidated, final PassedOverRecords passedOver) {
             this.unvalidated = unvalidated;
             this.passedOver = passedOver;
-            this.quality = quality;
         }
 
         // Stopped for the call's time, in the walk given.

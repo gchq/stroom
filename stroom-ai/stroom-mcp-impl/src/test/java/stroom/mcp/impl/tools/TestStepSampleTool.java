@@ -1032,32 +1032,12 @@ class TestStepSampleTool {
         assertThat(groups(result).getFirst().get("reason")).isEqualTo(SteppedQuality.REASON);
         assertThat(result.get(SteppedQuality.EVENT_QUALITY)).isEqualTo(List.of(
                 "EventSource/Device: no value in 2 of 2 records (Logon 2)"));
+        assertThat(String.valueOf(groups(result).getFirst())).contains("the user's fallback goes with its source",
+                EventSourceForm.CHOICES_ARG, "field:<name>|<fallback>");
         Mockito.verify(world.buildRecords, Mockito.never()).recordPassed(any(), anyString(), any(), any());
-        // Kept with the build: its next translation save asks the user for a fallback (decided 2026-12-12).
-        Mockito.verify(world.buildRecords).rememberDraftChoice("acme", EventSourceAnswers.EMPTY, Map.of("Device", 2));
-    }
-
-    @Test
-    void aRequiredDeviceTheSchemaSaysIsMissingIsKeptWithTheBuildForAFallback() {
-        // Decided by the user 2026-12-12: the generator leaves an empty Device out, so the schema filter's error,
-        // not an empty element, blocks; the element is kept as an empty one is, for the next save's fallback.
-        Mockito.when(world.plan.buildOf(any())).thenReturn(Optional.of("acme"));
-        Mockito.when(world.outputSchemas.eventSchemaOf(any())).thenReturn(Optional.of(TranslationWorld.SCHEMA));
-        final String noDevice = "<Events xmlns=\"event-logging:3\"><Event><EventTime><TimeCreated>"
-                                + "2026-01-01T00:00:00.000Z</TimeCreated></EventTime><EventSource><System><Name>S"
-                                + "</Name></System><Generator>g</Generator></EventSource><EventDetail><TypeId>Logon"
-                                + "</TypeId><Authenticate><Action>Logon</Action></Authenticate></EventDetail></Event>"
-                                + "</Events>";
-        world.stepper = (stream, at) -> at.getRecordIndex() < 2
-                ? SteppingWorld.step(stream, 0, at.getRecordIndex(), noDevice, "The content of element "
-                                                                             + "'EventSource' is not complete. One "
-                                                                             + "of '{Device}' is expected.")
-                : null;
-
-        final Map<String, Object> result = stepSample("{\"pipeline_uuid\": \"p-1\", \"stream_ids\": [7]}");
-
-        assertThat(result.get("verdict")).isEqualTo("blocking");
-        Mockito.verify(world.buildRecords).rememberDraftChoice("acme", EventSourceAnswers.EMPTY, Map.of("Device", 2));
+        // Nothing kept with the build for a save to ask from (decided by the user 2026-12-13: such a note went
+        // stale): the draft asks a fallback with its source.
+        Mockito.verify(world.buildRecords, Mockito.never()).rememberDraftChoice(any(), anyString(), any());
     }
 
     private StepSampleTool tool(final int perStream, final int cap) {
