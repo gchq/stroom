@@ -18,6 +18,7 @@ package stroom.ai.impl.tools.indexing;
 
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.generation.ModelReader;
+import stroom.ai.impl.tools.sample.FieldNames;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonValue;
@@ -151,7 +152,8 @@ public record PlannedField(String name,
                 ? List.of(String.valueOf(given))
                 : FieldPlans.LOGICAL_TYPES;
         final PlannedField field = new PlannedField(
-                fields.requiredString("name"),
+                // A field's name as the tools name fields: white space normalised (FieldNames).
+                FieldNames.normalise(fields.requiredString("name")),
                 fields.requiredLiteral("type", types),
                 constant
                         ? fields.string("source", "")

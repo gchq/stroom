@@ -53,7 +53,7 @@ public record FillTemplate(String pattern,
         if (fields == null) {
             return null;
         }
-        final FillTemplate fill = new FillTemplate(fields.requiredString("pattern"), fields.optionalString("field"),
+        final FillTemplate fill = new FillTemplate(fields.requiredString("pattern"), fields.fieldName("field"),
                 fields.optionalString("xpath"));
         if (!fields.ok()) {
             return null;

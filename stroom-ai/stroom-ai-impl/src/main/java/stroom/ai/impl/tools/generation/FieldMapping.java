@@ -205,8 +205,8 @@ public record FieldMapping(String path,
             return readGroup(reader, fields, enclosing);
         }
         final String item = readItem(fields);
-        final FieldMapping read = new FieldMapping(fields.requiredString("path"), fields.optionalString("field"),
-                fields.optionalStrings("any_of"), fields.optionalString("value"), fields.optionalString("xpath"),
+        final FieldMapping read = new FieldMapping(fields.requiredString("path"), fields.fieldName("field"),
+                fields.optionalFieldNames("any_of"), fields.optionalString("value"), fields.optionalString("xpath"),
                 fields.optionalString("meta"), fields.optionalModel("lookup", (value, at) -> Lookup.read(reader,
                         value, at)), fields.optionalString("dictionary"),
                 fields.optionalLiteral("transform", TRANSFORMS), fields.bool("repeat", false),

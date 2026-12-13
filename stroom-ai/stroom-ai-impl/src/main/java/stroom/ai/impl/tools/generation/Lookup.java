@@ -60,7 +60,7 @@ public record Lookup(String map,
         if (fields == null) {
             return null;
         }
-        final Lookup lookup = new Lookup(fields.requiredString("map"), fields.optionalString("field"),
+        final Lookup lookup = new Lookup(fields.requiredString("map"), fields.fieldName("field"),
                 fields.optionalString("xpath"), fields.optionalString("path"), fields.optionalStrings("key_fields"));
         if (!fields.ok()) {
             return null;

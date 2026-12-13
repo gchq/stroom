@@ -24,6 +24,7 @@ import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.draft.DraftMapping;
 import stroom.ai.impl.tools.generation.ZoneSource;
+import stroom.ai.impl.tools.sample.FieldNames;
 import stroom.ai.impl.tools.sample.TimePatterns;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
@@ -311,9 +312,13 @@ final class TimeSources {
         final String rest = chosen.substring((field
                 ? FIELD_SOURCE
                 : META_SOURCE).length());
-        final String name = ToolText.strip(rest.contains("|")
+        // A record field named as the tools name it: white space normalised (FieldNames).
+        final String read = rest.contains("|")
                 ? rest.substring(0, rest.indexOf('|'))
-                : rest);
+                : rest;
+        final String name = field
+                ? FieldNames.normalise(read)
+                : ToolText.strip(read);
         final String defaultZone = rest.contains("|")
                 ? ToolText.strip(rest.substring(rest.indexOf('|') + 1))
                 : "UTC";

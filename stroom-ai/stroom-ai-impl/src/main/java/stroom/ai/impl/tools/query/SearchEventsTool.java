@@ -29,6 +29,7 @@ import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
 import stroom.ai.impl.tools.ToolTables;
 import stroom.ai.impl.tools.query.IndexEvents.Find;
 import stroom.ai.impl.tools.query.IndexEvents.Term;
+import stroom.ai.impl.tools.sample.FieldNames;
 import stroom.ai.impl.workspace.ChatWorkspace;
 import stroom.ai.impl.workspace.EventsFile;
 import stroom.ai.impl.workspace.SafeJq;
@@ -356,11 +357,18 @@ public class SearchEventsTool extends AbstractWorkspaceTool {
     private ToolResult findInIndex(final ToolCall request, final ToolCallContext context) {
         final Integer limit = intArg(request, LIMIT_ARG);
         final Find find = new Find(stringArg(request, INDEX_ARG), terms(request), stringArg(request, TIME_FROM_ARG),
-                stringArg(request, TIME_TO_ARG), stringListArg(request, FIELDS_ARG),
+                stringArg(request, TIME_TO_ARG), fieldNames(stringListArg(request, FIELDS_ARG)),
                 Objects.requireNonNullElse(limit, IndexEvents.DEFAULT_HITS), booleanArg(request, ALL_STREAMS_ARG,
                 false));
         final Map<String, Object> result = indexEvents.find(context, find);
         return ToolResult.text(JsonUtil.writeValueAsString(result, false)).withStructuredContent(result);
+    }
+
+    // Fields named as the tools name them: white space normalised (FieldNames).
+    private static List<String> fieldNames(final List<String> given) {
+        return given == null
+                ? null
+                : given.stream().map(FieldNames::normalise).toList();
     }
 
     /// @param request The model's call.
@@ -383,7 +391,8 @@ public class SearchEventsTool extends AbstractWorkspaceTool {
                 || String.valueOf(term.get("field")).isBlank()) {
                 throw new WorkspaceException(WHERE_SHAPE + ", each with a field.");
             }
-            terms.add(new Term(String.valueOf(term.get("field")).strip(), condition(term.get("condition")),
+            terms.add(new Term(FieldNames.normalise(String.valueOf(term.get("field"))),
+                    condition(term.get("condition")),
                     term.get("value") == null
                             ? ""
                             : String.valueOf(term.get("value"))));

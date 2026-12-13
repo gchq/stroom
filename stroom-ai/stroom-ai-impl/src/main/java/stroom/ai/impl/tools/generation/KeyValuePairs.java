@@ -91,7 +91,7 @@ public record KeyValuePairs(String field,
         if (fields == null) {
             return null;
         }
-        final KeyValuePairs pairs = new KeyValuePairs(fields.optionalString("field"), fields.optionalString("xpath"),
+        final KeyValuePairs pairs = new KeyValuePairs(fields.fieldName("field"), fields.optionalString("xpath"),
                 fields.optionalLiteral("scope", Condition.SCOPES), fields.literal("style", PairMap.MIXED,
                 PairMap.STYLES), fields.requiredStrings("keys", 1), fields.stringMap("names"),
                 fields.optionalLiteral("transform", TRANSFORMS));

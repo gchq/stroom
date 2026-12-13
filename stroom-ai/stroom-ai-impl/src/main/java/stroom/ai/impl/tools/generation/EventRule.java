@@ -108,7 +108,7 @@ public record EventRule(String name,
                         ? null
                         : fields.optionalString("allow_unknown");
         final boolean keepUnknown = fields.bool("keep_unknown", false);
-        final List<String> data = fields.strings("data");
+        final List<String> data = fields.fieldNames("data");
         final boolean catchAll = fields.bool("catch_all", false);
         if (!fields.ok()) {
             return null;

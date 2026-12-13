@@ -58,7 +58,7 @@ public record ZoneSource(String field,
         if (fields == null) {
             return null;
         }
-        final ZoneSource source = new ZoneSource(fields.optionalString("field"), fields.optionalString("meta"),
+        final ZoneSource source = new ZoneSource(fields.fieldName("field"), fields.optionalString("meta"),
                 fields.optionalStringMap("map"), fields.optionalString("default"));
         if (!fields.ok()) {
             return null;

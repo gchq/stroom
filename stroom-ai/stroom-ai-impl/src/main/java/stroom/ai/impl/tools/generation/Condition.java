@@ -99,7 +99,7 @@ public record Condition(String field,
         if (fields == null) {
             return null;
         }
-        final Condition condition = new Condition(fields.optionalString("field"), fields.optionalString("xpath"),
+        final Condition condition = new Condition(fields.fieldName("field"), fields.optionalString("xpath"),
                 fields.optionalString("equals"), fields.optionalStrings("one_of"), fields.optionalString("matches"),
                 fields.optionalBool("present"), fields.optionalString("in_dictionary"),
                 fields.optionalString("starts_with"), fields.optionalString("contains"), fields.bool("not", false),

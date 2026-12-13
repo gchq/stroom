@@ -16,6 +16,8 @@
 
 package stroom.ai.impl.tools.generation;
 
+import stroom.ai.impl.tools.sample.FieldNames;
+
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.ArrayList;
@@ -476,6 +478,28 @@ public final class ModelReader {
             return value == null
                     ? null
                     : list(value, at(loc, key), ModelReader.this::string, 0);
+        }
+
+        /// @param key An optional field naming a record field.
+        /// @return Its value with its white space normalised, as the tools name a record's fields ([FieldNames]), or
+        /// null.
+        public String fieldName(final String key) {
+            return FieldNames.normalise(optionalString(key));
+        }
+
+        /// @param key A field holding a list of record fields' names (empty by default).
+        /// @return Its value, each name's white space normalised ([FieldNames]).
+        public List<String> fieldNames(final String key) {
+            return strings(key).stream().map(FieldNames::normalise).toList();
+        }
+
+        /// @param key An optional field holding a list of record fields' names.
+        /// @return Its value, each name's white space normalised ([FieldNames]), or null.
+        public List<String> optionalFieldNames(final String key) {
+            final List<String> given = optionalStrings(key);
+            return given == null
+                    ? null
+                    : given.stream().map(FieldNames::normalise).toList();
         }
 
         /// @param key A field holding a map of strings (empty by default).

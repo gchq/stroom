@@ -149,7 +149,7 @@ public record Extraction(String field,
         if (fields == null) {
             return null;
         }
-        final Extraction extraction = new Extraction(fields.optionalString("field"), fields.optionalString("xpath"),
+        final Extraction extraction = new Extraction(fields.fieldName("field"), fields.optionalString("xpath"),
                 fields.requiredString("regex"), fields.requiredStrings("names", 1), fields.string("flags", ""),
                 fields.optionalLiteral("scope", Condition.SCOPES));
         if (!fields.ok()) {

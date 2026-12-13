@@ -65,7 +65,7 @@ public record ItemSource(String split,
             return null;
         }
         final ItemSource read = new ItemSource(fields.optionalString("split"), fields.optionalString("on"),
-                fields.optionalString("array"), fields.optionalStringMap("zip"), fields.optionalString("item"),
+                fields.fieldName("array"), fields.optionalStringMap("zip"), fields.optionalString("item"),
                 fields.optionalLiteral("scope", List.of("record")));
         if (!fields.ok()) {
             return null;
