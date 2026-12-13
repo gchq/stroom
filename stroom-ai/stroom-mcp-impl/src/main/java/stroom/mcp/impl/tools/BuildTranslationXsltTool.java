@@ -1008,8 +1008,7 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         // The feed's Generator: given now (where no form can be shown), else the one the user gave in the draft's
         // EventSource form (decided by the user 2026-12-11: asked there, not here).
         // The feed's System Name, a fair Generator where the feed is named after its product.
-        final String systemName = HeldText.clean(JsonValues.text(NullSafe.get(registry.found(),
-                SourceTypeRegistries.Found::state, state -> state.get("system_name"))));
+        final String systemName = feedSystemName(build, registry.found(), null);
         String generator;
         if (NullSafe.isNonBlankString(request.feedGenerator())) {
             generator = request.feedGenerator().strip();
@@ -1048,6 +1047,23 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
             }
         }
         b.mapping = b.group.groupMapping();
+    }
+
+    // The feed's System Name: the one the user gave the build (a first group's, which the registry takes at its
+    // save; asked in the draft's form, not by record_source_types, from 2026-12-13), else its registry's, else the one
+    // the feed's common module writes; "" where none.
+    private String feedSystemName(final String build,
+                                  final SourceTypeRegistries.Found found,
+                                  final TranslationMapping common) {
+        final String given = groups.buildSystemName(build);
+        if (!given.isEmpty()) {
+            return given;
+        }
+        final String registered = HeldText.clean(JsonValues.text(NullSafe.get(found,
+                SourceTypeRegistries.Found::state, state -> state.get("system_name"))));
+        return NullSafe.isNonBlankString(registered)
+                ? registered
+                : commonSystemName(common);
     }
 
     // The fixed System/Name a feed's common module writes, or "" (none, a placeholder, or one read per record).
@@ -1114,9 +1130,7 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
             // The feed's System Name: its registry's, else the one the feed's common module writes (a first group's,
             // which the registry takes at its save; asked in the draft's form, not by record_source_types, from
             // 2026-12-13).
-            final String systemName = NullSafe.nonBlankStringElse(HeldText.clean(JsonValues.text(NullSafe.get(
-                    b.group.registry().found(), SourceTypeRegistries.Found::state,
-                    state -> state.get("system_name")))), commonSystemName(b.group.common()));
+            final String systemName = feedSystemName(build, b.group.registry().found(), b.group.common());
             if (NullSafe.isNonBlankString(systemName)) {
                 proposals.put(EventSourceForm.GENERATOR, systemName);
                 proposals.put(EventSourceForm.SYSTEM_NAME, systemName);

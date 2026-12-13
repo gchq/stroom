@@ -871,6 +871,39 @@ class TestSourceTypeGroups {
     }
 
     @Test
+    void aFirstGroupsFeedGeneratorThatIsTheFeedsNameIsKeptWhereTheUserGaveTheBuildTheSameSystemName() {
+        // A feed named after its product (decided before 2026-12-13): the exception read the registry's System Name,
+        // blank before the first group's save once record_source_types stopped taking it, and refused the Generator.
+        written.add(withState(registry().doc().text(), state -> state.remove("system_name")));
+        world.world.records().rememberSystem(BUILD, "PEGA", null);
+        final Map<String, Object> given = args(withValue(withGenerator(security(), FeedGenerators.PLACEHOLDER),
+                "EventSource/System/Name", "PEGA"), "PEGA security", List.of("PegaSecurityEvent"));
+        given.put("feed_generator", "PEGA");
+
+        final Map<String, Object> saved = world.call(tool, given);
+
+        assertThat(String.valueOf(saved.get("error"))).as("%s", saved).doesNotContain("is the feed's name");
+    }
+
+    @Test
+    void aFirstGroupsFormGeneratorThatIsTheFeedsNameIsNotAskedAgainWhereTheUserGaveTheSameSystemName() {
+        // As above, for the Generator answered in the draft's EventSource form: asked again before the fix.
+        written.add(withState(registry().doc().text(), state -> state.remove("system_name")));
+        world.forms = true;
+        world.answers.put("Source type group 'PEGA security'", "Into the same feed (PEGA)");
+        draftAnswered("System/Name", "PEGA");
+        draftAnswered("Generator", "PEGA");
+        world.world.records().rememberSystem(BUILD, "PEGA", null);
+
+        final Map<String, Object> saved = world.call(tool, args(withValue(withGenerator(security(),
+                "Microsoft 365 audit"), "EventSource/System/Name", "PEGA"), "PEGA security",
+                List.of("PegaSecurityEvent")));
+
+        assertThat(world.asked).noneSatisfy(intro -> assertThat(intro).contains("is the feed's name"));
+        assertThat(String.valueOf(saved)).doesNotContain("is the feed's name");
+    }
+
+    @Test
     void aPlaceholderGeneratorProposesTheFeedsSystemNameNotTheFeedsName() {
         written.add(withState(registry().doc().text(), state -> state.put("system_name", "Pega Platform")));
 

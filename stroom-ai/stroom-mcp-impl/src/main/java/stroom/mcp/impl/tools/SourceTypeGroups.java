@@ -339,6 +339,18 @@ class SourceTypeGroups {
         }
     }
 
+    /// @param build A build, or null.
+    /// @return The one System/Name the user gave the build, in its draft's EventSource form or to the draft; "" where
+    /// they gave none, a placeholder, or each source type's own.
+    String buildSystemName(final String build) {
+        final String answered = HeldText.clean(NullSafe.string(EventSourceForm.fixedValue(buildEventSource(build),
+                EventSourceForm.SYSTEM_NAME))).strip();
+        if (!answered.isEmpty() && !answered.startsWith("{") && !EventSourceForm.isPlaceholder(answered)) {
+            return answered;
+        }
+        return HeldText.clean(singleName(buildSystem(build)));
+    }
+
     /// Seeds a draft's mapping from the feed's common module ([#commonSeeds]): its Generator in place of the
     /// placeholder (a Generator the draft read from the records, or took from the source's name, is the group's
     /// own, kept), and its Device where the draft maps none.
