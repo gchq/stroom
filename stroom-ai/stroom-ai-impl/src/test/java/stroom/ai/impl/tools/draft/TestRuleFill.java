@@ -103,6 +103,29 @@ class TestRuleFill extends DraftFixtures {
         assertThat(RuleFill.lines(CheckedRecords.of(mapping, List.of(Map.of("items", List.of()))))).isEmpty();
     }
 
+    @Test
+    void aFieldsValuesAreGivenForEachTranslatedRecordNullWhereEmpty() {
+        // Decided by the user 2026-12-13: the draft's EventSource form reads where a source is empty.
+        final TranslationMapping mapping = mapping(json(MAPPING));
+        final List<Object> records = new ArrayList<>();
+        records.add(record("L", "t1", "alice", "T1", "bad password"));
+        records.add(record("L", "t2", "bob", "", "-"));
+        records.add(record("N", "t3", "noise", "", ""));
+        records.add(record("J", "t4", "", "", ""));
+
+        // The dropped record is left out; a nil value or an empty one is none.
+        assertThat(RuleFill.values(CheckedRecords.of(mapping, records), "col3")).hasValueSatisfying(values ->
+                assertThat(values).containsExactly("alice", "bob", null));
+        assertThat(RuleFill.values(CheckedRecords.of(mapping, records), "col15")).hasValueSatisfying(values ->
+                assertThat(values).containsExactly("bad password", null, null));
+        // A mapping read per item: not told.
+        final TranslationMapping perItem = mapping(json("{\"input\": \"json\", \"for_each\": \"items\", "
+                                                        + "\"events\": [{\"name\": \"a\", \"fields\": "
+                                                        + "[{\"path\": \"EventSource/User/Id\", "
+                                                        + "\"field\": \"u\"}]}]}"));
+        assertThat(RuleFill.values(CheckedRecords.of(perItem, List.of(Map.of("items", List.of()))), "u")).isEmpty();
+    }
+
     private static Map<String, Object> record(final String kind,
                                               final String time,
                                               final String user,

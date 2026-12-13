@@ -22,8 +22,10 @@ import stroom.ai.impl.tools.generation.TranslationMapping;
 import stroom.util.shared.NullSafe;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 
 /// How full each rule of a drafted mapping leaves the fields it writes, over the sample records it takes (decided by
@@ -59,15 +61,7 @@ public final class RuleFill {
             return List.of();
         }
         final List<Rule> rules = new ArrayList<>();
-        final Set<String> dropped = new LinkedHashSet<>();
-        mapping.events().stream().filter(EventRule::drop).forEach(rule -> dropped.add(rule.name()));
-        final List<Integer> translated = new ArrayList<>();
-        for (int n = 0; n < checked.size(); n++) {
-            final String rule = checked.ruleOf(n);
-            if (LocalCheck.hasText(rule) && !rule.startsWith(LocalCheck.DROP) && !dropped.contains(rule)) {
-                translated.add(n);
-            }
-        }
+        final List<Integer> translated = translated(checked);
         if (!readFromFields(mapping.common()).isEmpty()) {
             rules.add(rule(checked, COMMON, mapping.common(), translated));
         }
@@ -81,6 +75,44 @@ public final class RuleFill {
             rules.add(rule(checked, rule.name(), rule.fields(), taken));
         }
         return fitted(rules);
+    }
+
+    /// Each translated sample record's value of a record field, as the common entries read it (decided by the user
+    /// 2026-12-13: the draft's EventSource form asks a required element's fallback where the sample shows its source
+    /// isn't always filled).
+    ///
+    /// @param checked The sample's records, as the mapping reads them.
+    /// @param field   A record field.
+    /// @return The field's first value in each record a rule translates, in the records' order, null where it has
+    /// none (a nil value is none); empty where a record's value can't be told here (an extraction not run), or for a
+    /// mapping read per item.
+    public static Optional<List<String>> values(final CheckedRecords checked, final String field) {
+        if (LocalCheck.hasText(checked.mapping().forEach())) {
+            return Optional.empty();
+        }
+        final List<String> inputs = List.of(field);
+        final List<String> out = new ArrayList<>();
+        for (final int n : translated(checked)) {
+            if (untold(checked, inputs, n)) {
+                return Optional.empty();
+            }
+            out.add(firstValue(checked, checked.mapping(), inputs, n));
+        }
+        return Optional.of(Collections.unmodifiableList(out));
+    }
+
+    // The records a rule translates (not dropped), by their index.
+    private static List<Integer> translated(final CheckedRecords checked) {
+        final Set<String> dropped = new LinkedHashSet<>();
+        checked.mapping().events().stream().filter(EventRule::drop).forEach(rule -> dropped.add(rule.name()));
+        final List<Integer> translated = new ArrayList<>();
+        for (int n = 0; n < checked.size(); n++) {
+            final String rule = checked.ruleOf(n);
+            if (LocalCheck.hasText(rule) && !rule.startsWith(LocalCheck.DROP) && !dropped.contains(rule)) {
+                translated.add(n);
+            }
+        }
+        return translated;
     }
 
     /// @param lines The lines [#lines] gave.
