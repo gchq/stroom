@@ -7248,8 +7248,7 @@ record is `first`, `last`, or an index within a part. With `draft_code`, it trie
   the call's time limit (`The step ran past this session's time limit for a call (X s).` and the kept session's
   `Call again ...`, above); plus the shared refusals above.
 * **Notes**: unlike `step_sample`, it doesn't check reference data is loaded or that the stream is the feed's own,
-  and records no verdict. For a pipeline in a build it updates the build's `event_source_empty` from the record's
-  Events, as `step_records` does (below; 2026-12-13): only the elements the record shows change.
+  and records nothing.
 
 ### `step_sample`
 
@@ -7290,16 +7289,12 @@ stroom_check and sample_check apply the readers themselves (2026-12-02), so they
   schema requires a value of (below EventTime, or EventSource's System, Generator or Device; a Device with no
   value said once as `EventSource/Device: no value`) is the blocking group `Required EventSource or EventTime
   elements are empty` (2026-12-11, a colleague's SAP onboarding test: every Device of empty leaves, said only by
-  check_events after processing); the rest are reported only. The EventSource elements so found empty are kept
-  with the pipeline's build (`event_source_empty`, each with its records; a step finding none clears them;
-  `step_records` and `step_pipeline` update it too, element by element, 2026-12-13), and the
-  build's next build_translation_xslt save asks the user once for each one's fallback, the value written where the
-  records give none (2026-12-12; the blocking group's text says so). A required EventSource element the generator
-  left out (it writes no empty element, so the schema validation blocks with e.g. "One of '{Device}' is expected")
-  is kept the same way, with its records: the expected names in the record's error messages are read against the
-  required elements of the schema the Events are written to (`EventSourceForm.required`,
-  `OutputSchemas.eventSchemaOf`), and an element counts where the record's EventSource lacks it there; output that
-  isn't Events (indexing, reference data, a CEF forwarder's lines) is never read for it (2026-12-12). With a
+  check_events after processing); the rest are reported only. Nothing is kept with the build for a fallback
+  (decided by the user 2026-12-13: the build's `event_source_empty` note, kept from 2026-12-12 and asked from at the
+  next save, went stale; Haiku eval 01): the blocking group's text says the user's fallback for an EventSource
+  element goes with its source, asked when the agent drafts again (draft_translation_mapping's EventSource form), or
+  given as `event_source_choices`, e.g. `field:<name>|<fallback>`. A build holding an `event_source_empty` note from
+  before is never read. With a
   catalogue, for an events
   pipeline: `stepped_by_event_type` (records stepped of each event type stepped, by TypeId, in the catalogue's
   order) and `not_stepped` (`type_id`, `title`, `why`: `not in the sample: ...` when every stream was stepped to its
@@ -7418,13 +7413,6 @@ in one stream share a session.
     into review over stepping's complaint that it had nothing to replay.
   * A shape is not clean if any of its records has errors or (expected to) writes no Event. The build record is
     written only when every shape is clean. The plan's `next` is not added.
-  * For a pipeline in a build, the Events the records wrote update the build's `event_source_empty` (decided by the
-    user 2026-12-13; Haiku eval 01: a finding from a step_sample run made while the splitter was broken was asked as
-    a fallback after the agent fixed the splitter and stepped with step_records and step_pipeline, which kept
-    nothing). `step_sample`'s check (`SteppedQuality`) runs over them, but the findings aren't replaced whole, as
-    step_sample's are: an element every Event fills (its text, a child's or an attribute) is cleared, one found
-    empty or left out is kept (with the most records found leaving it so), and one the records don't show is left as
-    it was. Nothing is added to the result.
   * Nothing stepped because the call's time ran out first is `verdict: blocking` with the hint `No record was
     stepped: the call's time ran out before Stroom's capture of stream S reached part P record R (it had got to part
     p record r).` and what a call made again does (above); the stream's session is kept, so the calls made again
@@ -8444,8 +8432,12 @@ shallowest path the schema has for it outside EventDetail where no other is as s
   `meta_headers` fills, `{"Environment": "System/Environment", "Hostname": "Device/HostName"}`, `{}` for none;
   kept with the build; given before a draft of the build returned `meta_headers`, refused once with the headers,
   the candidate elements and the matching hint, marked with the build so the proposal given again is taken); `event_source_choices` (only where no form can be shown: the user's answer for each EventSource
-  row, by element, `field:<name>`, `meta:<Header>` or a fixed value, joined with `|` in the order tried, a last plain
-  value the fallback, e.g. `meta:Environment|Production`; kept with the build as a form's answers are; from
+  row, by element, `field:<name>` (several tried in turn, written as `any_of`), `meta:<Header>` or a fixed value,
+  joined with `|` in the order tried, a last plain value the fallback, e.g. `meta:Environment|Production` or
+  `field:host|unknown`; kept with the build as a form's answers are, the fallback also as the element's
+  (`event_source_fallbacks`); a fallback that is a record field the mapping reads or a header the parts carry is
+  refused, saying how to fall back to it (`field:host|field:node`: a field doesn't fill the records where it is
+  empty, so it is no plain-value fallback); from
   2026-12-12 also where the user answered in the chat, e.g. after putting the form aside with a message). An
   element a site's shared template writes (a `shared` call at it or above it) is never a row (2026-12-12: the
   generator can't override the template); an answer given for one is said not used in the notes, and not written;
@@ -8548,8 +8540,29 @@ records hold no object of is left out.
   of its candidates (proposed first: a record field else the header, where both fill it) and a typed box (another
   value, or with a header the value for parts lacking it). E.g.
   `Where each EventSource value comes from. Choose one for each (the first is proposed), or type another value. A
-  header is read from each part's metadata, so parts may differ.` with a row `System/Environment`: `Header
-  'Environment': Production (12 parts), Test (3 parts)` / `'Prod' (as given)` / `Another value (type it below)`.
+  header is read from each part's metadata, so parts may differ. Where a box asks a fallback, what you type there
+  goes with the record field or header chosen.` with a row `System/Environment`: `Header 'Environment': Production
+  (12 parts), Test (3 parts)` / `'Prod' (as given)` / `Another value (type it below)`.
+  A required element's row (System/Name, Environment, Generator, Device in its first child's row read from a source)
+  asks its fallback too, the value written where its source is empty, in the same row (decided by the user
+  2026-12-13, replacing the fallback the save asked from step_sample's `event_source_empty`, which went stale in Haiku
+  eval 01): where a record field it reads (or an `any_of`'s fields together) is empty in some sampled records, as the
+  mapping reads them over the records a rule translates (`RuleFill.values`; a Device counts as empty only where
+  every source read below it is), and always where it reads a header, as parts can differ; an element whose one
+  field would otherwise not be asked is asked then. A fixed value needs none. The typed box beside a record field or
+  header is its fallback (beside `Another value`, the value itself), titled e.g. `Device/HostName: a fallback where
+  the chosen source is empty ('host' is empty in 1 of 3 sampled records), or another value`. A fallback is proposed
+  first where the tool soundly can, never applied unshown: another source of the row filled in every sampled record
+  where this one is empty (`Record field 'host', else record field 'node' (proposed)`, written as `any_of`), else
+  the one value the source holds in every sampled record or part holding it, two at least (`Record field 'host',
+  else 'gw01' (proposed)`, `Header 'Generator', else 'logstash' (proposed)`); else the row asks plainly. Nothing is
+  proposed from a field's name. The user takes the proposal, chooses another source, types another fallback, or
+  takes the bare source and leaves the fallback empty. The answer is kept with the build (`event_source`, e.g.
+  `field:host|gw01`) and its fallback as the element's (`event_source_fallbacks`), which the save writes again where
+  the mapping's entries lost it, asking nothing; an answer with no fallback forgets one kept before. Without forms
+  the chat note puts each row's fallback in the one question for all: `Device/HostName: Record field 'host', else
+  'gw01' (proposed) or Record field 'host' (a fallback is asked, as 'host' is empty in 1 of 3 sampled records:
+  "field:host|gw01" takes the proposal, or give "field:host|<fallback>")`.
   Answers go into the common entries and are kept with the build (`event_source`), or for an aggregated feed's group
   copied into the feed's registry at its save, so later groups aren't asked. `event_source` in the result lists each
   element settled and how. It replaces the System Name and Environment note and the no-host Device note's ask;
@@ -9089,19 +9102,18 @@ rows' pipeline), `output_feed`, `registry` (`uuid`, `name`, `translated`) and `g
   one line ("the user declined to give ..., which the schema requires; not asked again until they say something
   new"), and not asked again until the user writes in the chat; an answer refused (a group's Generator that is the
   feed's name, also an answer kept from the draft) is asked again once with the reason in the form's message, and
-  refused plainly the second time. Where step_sample found a required EventSource element empty, its fallback is
-  asked once (below, step_sample). In a group whose feed's common module writes the element (2026-12-12), the
-  fallback is the default of the module's entry, and an answer (a header read, say) for an element where the module
-  holds a placeholder replaces it there: the module is saved again, not the group's own entry. Without a form, a
-  plain value passed in `event_source_choices` for an element whose fallback is wanted is that fallback; no fallback
-  is asked for an element a site's shared template writes. A fallback row left blank (or, without a form, to ask in
-  the chat) is refused saying a fallback is wanted (2026-12-13; Haiku eval 01: refused as "the user gave no value
-  for Device/HostName", the agent gave a record field seven times): "... A fallback is wanted for Device/HostName (3
-  stepped records left it empty): the value written where the records give none. A plain value in
-  event_source_choices is that fallback, e.g. {...}". A record field or header given in `event_source_choices` for
-  such an element is refused on that call, before any form and with nothing kept or saved: "Nothing was saved:
-  Device/HostName (record field 'host') in event_source_choices can't be the fallback: a record field or header
-  doesn't fill the records where it is empty. A fallback is wanted ...". A save without `build` or `uuid` saves nothing: a
+  refused plainly the second time. No fallback is asked at the save (decided by the user 2026-12-13): the draft asks
+  a required element's fallback beside its source (draft_translation_mapping, EventSource values), and the save
+  writes the fallbacks kept with the build (`event_source_fallbacks`) as the default of each entry at the element
+  that has none, asking nothing; nothing depends on stepping (a build's `event_source_empty` note from before is
+  never read). A source with a fallback given in `event_source_choices` (`field:host|unknown`) is kept and written
+  the same way; one whose fallback is a record field the mapping reads or a header the parts carry is refused, with
+  nothing saved or kept: "Nothing was saved: Device/HostName: 'user' is a record field, so it is no plain-value
+  fallback (it doesn't fill the records where the source is empty); to fall back to it give
+  "field:host|field:user", or give a plain value." In a group whose feed's common module writes the element
+  (2026-12-12), the fallback is the default of the module's entry, and an answer (a header read, say) for an element
+  where the module holds a placeholder replaces it there: the module is saved again, not the group's own entry. A
+  save without `build` or `uuid` saves nothing: a
   required element's placeholder is a problem there ("... still a placeholder: a save (build=, name=) asks the user
   for it in a form"), and `event_source_choices` given with no build to keep them with is said not taken
   ("event_source_choices wasn't taken: the user's answers are kept with a build, ..."). A value the schema requires
@@ -9128,7 +9140,9 @@ rows' pipeline), `output_feed`, `registry` (`uuid`, `name`, `translated`) and `g
   EventSource/Device/HostName, so the user's answer for it wasn't used ..."), said on the call that gives it only
   (neither form asks such an element); a fallback for an element whose entries keep their own default
   ("EventSource/Device/HostName keeps its own default 'unknown': the fallback 'vpn-gateway' wasn't used.") or that
-  nothing writes. A save that ends in a refusal or question round (`needs_review`, say) after the check carries
+  nothing writes; an answer whose source differs from the one the mapping writes ("... the answer record field
+  'node', else 'x' wasn't used (change it with changes=); its fallback 'x' is written where the entries have
+  none."). A save that ends in a refusal or question round (`needs_review`, say) after the check carries
   what it said: appended to the refusal ("Of the EventSource answers: ...") or in the round's `warnings`.
 * **Refuses**: a save (`build` or `uuid`) into a build whose plan has the catalogue to do (`BuildPlan.uncatalogued`,
   decided by the user 2026-12-01: a catalogue gate once a translation exists; seen in eval 140, the catalogue
