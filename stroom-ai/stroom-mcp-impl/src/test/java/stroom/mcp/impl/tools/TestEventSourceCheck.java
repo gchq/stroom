@@ -150,6 +150,29 @@ class TestEventSourceCheck {
     }
 
     @Test
+    void aSaveFinishingTheDraftsStepAsksTheFallbackOfAFieldItsSampleLeavesEmptyInTheFieldsRow() {
+        // Decided by the user 2026-12-13: the save's form, where the draft never finished its step, reads its own
+        // sample's records as the draft does, so a field some records leave empty is asked its fallback in its row.
+        final Map<String, Object> mapping = headersListed("Prod");
+        world.forms = true;
+        world.answers.put("Device/HostName: ", "gw-unknown");
+        world.answers.put("Generator: ", "");
+        world.answers.put("Generator", "Header 'Generator': logstash (2 parts)");
+
+        final Map<String, Object> saved = world.call(save, Map.of("mapping", mapping, "build", BUILD, "name", "W",
+                "sample", GAPS));
+
+        assertThat(saved).as(String.valueOf(saved)).containsKey("saved");
+        final String shown = String.valueOf(world.formsShown.get(world.asked.indexOf(EventSourceForm.INTRO)));
+        assertThat(shown).contains("title=Device/HostName: a fallback where the chosen source is empty ('host' is "
+                                   + "empty in 1 of 3 sampled records), or another value", "Record field 'host'");
+        final String uuid = String.valueOf(JsonValues.mapOrEmpty(saved.get("saved")).get("uuid"));
+        assertThat(world.xslt(uuid).getData()).contains("gw-unknown");
+        assertThat(world.world.records().draftChoice(BUILD, EventSourceForm.KEPT_KEY).orElseThrow()).asString()
+                .contains("Device/HostName=field:host|gw-unknown");
+    }
+
+    @Test
     void aFinishedDraftStepIsNotAskedAgainAtTheSave() {
         headersListed("Prod");
         world.forms = true;

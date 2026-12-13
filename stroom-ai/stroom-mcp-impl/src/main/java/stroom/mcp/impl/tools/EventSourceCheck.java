@@ -90,6 +90,8 @@ final class EventSourceCheck {
     /// @param proposals A value to propose for an element, by element (e.g. the feed's System Name), where its row
     ///                  has no option of its own.
     /// @param validator Checks an answer.
+    /// @param fill      What the save's sample records hold in each record field, read only where a row needs it,
+    ///                  as the draft reads its own ([EventSourceForm.SampleFill#NONE] where they can't be read).
     /// @param said      What the result says of answers not used, or of rows left to ask in the chat; added to.
     /// @return The given mapping with the answers written in, to plan and generate again; empty where nothing
     /// changed.
@@ -105,6 +107,7 @@ final class EventSourceCheck {
                                                  final SourceTypeScope eachNamed,
                                                  final Map<String, String> proposals,
                                                  final EventSourceAnswers.Validator validator,
+                                                 final EventSourceForm.SampleFill fill,
                                                  final List<String> said) {
         final Optional<EventSourceHeaders.Headers> unfinished = answers.unfinishedStep(build);
         if (unfinished.isEmpty()) {
@@ -151,11 +154,12 @@ final class EventSourceCheck {
             namedEach = true;
         }
         kept.putAll(chosen);
-        // The headers' fallbacks are asked with them; no record field's here, the sample's records unread.
+        // The fallbacks asked with their sources: a header's, and a record field's where the save's sample shows it
+        // empty in some records (decided by the user 2026-12-13), as the draft asks them.
         final EventSourceForm.Plan plan = EventSourceForm.plan(written, candidates, headers, matched, givenValues,
                 kept, namedEach
                         ? Set.of(EventSourceForm.SYSTEM_NAME)
-                        : Set.of(), offered, EventSourceForm.required(schema), EventSourceForm.SampleFill.NONE);
+                        : Set.of(), offered, EventSourceForm.required(schema), fill);
         final List<EventSourceForm.Row> rows = new ArrayList<>();
         for (final EventSourceForm.Row row : plan.rows()) {
             rows.add(eachNamed != null && EventSourceForm.SYSTEM_NAME.equals(row.element())

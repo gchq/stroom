@@ -29,10 +29,8 @@ import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
 import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.catalogue.Catalogue;
-import stroom.ai.impl.tools.draft.CheckedRecords;
 import stroom.ai.impl.tools.draft.DetailCheck;
 import stroom.ai.impl.tools.draft.DraftMapping;
-import stroom.ai.impl.tools.draft.LocalCheck;
 import stroom.ai.impl.tools.draft.PairMatches;
 import stroom.ai.impl.tools.draft.RuleFill;
 import stroom.ai.impl.tools.draft.SourceNotes;
@@ -1169,33 +1167,24 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
 
     // What the sample's records hold in each record field, as the mapping reads them (the build's Data Splitter, else
     // the draft's): read once, when the EventSource form first asks (decided by the user 2026-12-13: a required
-    // element's fallback is asked where the sample shows its source isn't always filled). Nothing can be told where
-    // the records can't be read.
+    // element's fallback is asked where the sample shows its source isn't always filled).
     private static EventSourceForm.SampleFill sampleFill(final Map<String, String> samples,
                                                          final SplitterSpec splitter,
                                                          final Map<String, Object> result,
                                                          final Map<String, Object> mapping) {
-        final List<CheckedRecords> read = new ArrayList<>(1);
-        return field -> {
-            if (read.isEmpty()) {
-                try {
-                    final TranslationMapping parsed = TranslationMapping.parse(withoutChoices(mapping));
-                    @SuppressWarnings("unchecked") final SplitterSpec spec = splitter != null
-                            ? splitter
-                            : result.get("splitter") instanceof final Map<?, ?> drafted
-                                    ? SplitterSpec.fromMap((Map<String, ?>) drafted)
-                                    : null;
-                    read.add(CheckedRecords.of(parsed, LocalCheck.sampleRecords(parsed,
-                            List.copyOf(samples.values()), spec).records()));
-                } catch (final RuntimeException e) {
-                    LOGGER.debug(() -> LogUtil.message("EventSource fill not read: {}", e.getMessage()));
-                    read.add(null);
-                }
-            }
-            return read.getFirst() == null
-                    ? Optional.empty()
-                    : RuleFill.values(read.getFirst(), field);
-        };
+        return SampleFills.readOnce(() -> SampleFills.records(TranslationMapping.parse(withoutChoices(mapping)),
+                List.copyOf(samples.values()), readWith(splitter, result)));
+    }
+
+    // The Data Splitter spec the sample's records are read with: the build's, else the draft's, else none.
+    @SuppressWarnings("unchecked")
+    private static SplitterSpec readWith(final SplitterSpec splitter, final Map<String, Object> result) {
+        if (splitter != null) {
+            return splitter;
+        }
+        return result.get("splitter") instanceof final Map<?, ?> drafted
+                ? SplitterSpec.fromMap((Map<String, ?>) drafted)
+                : null;
     }
 
     // Each rule's fill over the sample records it takes ([RuleFill], decided by the user 2026-12-11), as the mapping
@@ -1206,14 +1195,8 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
                                  final Map<String, Object> mapping) {
         try {
             final TranslationMapping parsed = TranslationMapping.parse(withoutChoices(mapping));
-            @SuppressWarnings("unchecked") final SplitterSpec spec = splitter != null
-                    ? splitter
-                    : result.get("splitter") instanceof final Map<?, ?> drafted
-                            ? SplitterSpec.fromMap((Map<String, ?>) drafted)
-                            : null;
-            final LocalCheck.SampleRecords found = LocalCheck.sampleRecords(parsed, List.copyOf(samples.values()),
-                    spec);
-            final List<String> lines = RuleFill.lines(CheckedRecords.of(parsed, found.records()));
+            final List<String> lines = RuleFill.lines(SampleFills.records(parsed, List.copyOf(samples.values()),
+                    readWith(splitter, result)));
             if (!lines.isEmpty()) {
                 result.put(RuleFill.KEY, lines);
             }

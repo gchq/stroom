@@ -1142,9 +1142,10 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         }
         // The draft's EventSource step, where no draft of the build finished it: its form asked here first.
         TranslationMapping given = asGiven;
+        final TranslationMapping effective = checked(b);
         final Optional<TranslationMapping> stepped = eventSource.finishDraftStep(call, context, build, schema,
-                asGiven, checked(b), groups.feedEventSource(build).orElse(null), eachNamed, proposals,
-                validator, b.eventSourceSaid);
+                asGiven, effective, groups.feedEventSource(build).orElse(null), eachNamed, proposals,
+                validator, sampleFill(b, effective), b.eventSourceSaid);
         if (stepped.isPresent()) {
             given = stepped.get();
             b.mapping = given;
@@ -1341,12 +1342,20 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         }
     }
 
-    // The mapping checked against the sample: its text, or its streams'.
-    @SuppressWarnings("unchecked")
-    private void checkSample(final ToolCallContext context, final Build b) {
+    // An aggregated feed's build with a scope: the mapping is checked against the scope's records alone, those of
+    // other source types left out as they are read, and only the scope's records are compared with the confirmed
+    // event types. A source type group's: its own source types alone, of the build's scope.
+    private Optional<SourceTypeScope> checkScope(final Build b) {
+        return b.group == null
+                ? builds.scope(buildOf(b.request))
+                : Optional.of(new SourceTypeScope(b.build, b.group.field(), SourceTypeRegistry.rows(
+                        b.group.registry().found().state()), b.group.sourceTypes()));
+    }
+
+    // The texts the save's sample check reads: those given, else the streams' (the scope's records), what was read
+    // said in the warnings.
+    private SaveSample saveSample(final Build b, final Optional<SourceTypeScope> scope, final List<String> warnings) {
         final Request request = b.request;
-        final TranslationMapping mapping = checked(b);
-        final List<String> warnings = TranslationBuilds.warnings(b.result);
         List<String> samples = request.samples();
         // A save given neither is checked against the build's own sample streams: seen in eval case 36, a save with
         // "sample": [] and no stream_ids checked no record, returned ok, and every form the check drives was skipped.
@@ -1359,14 +1368,7 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         } else {
             noteOtherSample(request, streamIds, warnings);
         }
-        // An aggregated feed's build with a scope: the mapping is checked against the scope's records alone, those of
-        // other source types left out as they are read, and only the scope's records are compared with the confirmed
-        // event types.
-        // A source type group's: its own source types alone, of the build's scope.
-        final Optional<SourceTypeScope> scope = b.group == null
-                ? builds.scope(buildOf(request))
-                : Optional.of(new SourceTypeScope(b.build, b.group.field(), SourceTypeRegistry.rows(
-                        b.group.registry().found().state()), b.group.sourceTypes()));
+        Object scopeSaid = null;
         if (samples == null && !streamIds.isEmpty()) {
             final SampleStreamTexts.Texts read = sampleStreamTexts.read(streamIds);
             final SampleStreamTexts.Scoped scoped = scope.map(found -> sampleStreamTexts.scoped(read, found))
@@ -1375,7 +1377,7 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
                     ? read
                     : scoped.texts();
             if (scoped != null) {
-                b.result.put("scope", scoped.said());
+                scopeSaid = scoped.said();
             }
             samples = new ArrayList<>(texts.texts().values());
             texts.notes().forEach(note -> warnings.add("sample: " + note));
@@ -1395,14 +1397,13 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
                 SampleTexts.checkSample(text, SAMPLE_ARG);
             }
         }
-        if (!streamIds.isEmpty()) {
-            warnings.addAll(builds.metaNotSent(mapping, streamIds));
-        }
-        warnings.addAll(lookupKeyCounts.mismatches(mapping));
-        // Data Names the mapping sent spells with leading underscores, written without them (2026-12-02).
-        NullSafe.consume(DataNames.renamedNote(b.sent), warnings::add);
-        warnings.addAll(TranslationBuilds.zoneNotKept(mapping));
-        warnings.addAll(TranslationBuilds.zoneUnknown(mapping));
+        return new SaveSample(samples, streamIds, scopeSaid);
+    }
+
+    // The Data Splitter spec the save's sample is read with: the one given, else the build's own converter, else one
+    // inferred from the sample, as build_data_splitter infers it; none for another input.
+    private ReadWith readWith(final Build b, final List<String> samples, final List<String> warnings) {
+        final Request request = b.request;
         SplitterSpec splitter = request.splitter();
         boolean inferred = false;
         if (samples != null && !samples.isEmpty() && "data_splitter".equals(b.mapping.input()) && splitter == null) {
@@ -1425,6 +1426,44 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
                              + "does); give splitter if the build's converter differs");
             }
         }
+        return new ReadWith(splitter, inferred);
+    }
+
+    // What the save's sample's records hold in each record field, for the EventSource form the save shows where the
+    // draft never finished its step: read as the sample check reads them, once, when the form first asks of a field
+    // (decided by the user 2026-12-13). What reading says is not said here: the check says it.
+    private EventSourceForm.SampleFill sampleFill(final Build b, final TranslationMapping mapping) {
+        return SampleFills.readOnce(() -> {
+            final List<String> unsaid = new ArrayList<>();
+            final List<String> texts = saveSample(b, checkScope(b), unsaid).texts();
+            return texts == null
+                    ? null
+                    : SampleFills.records(mapping, texts, readWith(b, texts, unsaid).splitter());
+        });
+    }
+
+    // The mapping checked against the sample: its text, or its streams'.
+    @SuppressWarnings("unchecked")
+    private void checkSample(final ToolCallContext context, final Build b) {
+        final Request request = b.request;
+        final TranslationMapping mapping = checked(b);
+        final List<String> warnings = TranslationBuilds.warnings(b.result);
+        final Optional<SourceTypeScope> scope = checkScope(b);
+        final SaveSample sample = saveSample(b, scope, warnings);
+        if (sample.scopeSaid() != null) {
+            b.result.put("scope", sample.scopeSaid());
+        }
+        final List<String> samples = sample.texts();
+        final List<Long> streamIds = sample.streamIds();
+        if (!streamIds.isEmpty()) {
+            warnings.addAll(builds.metaNotSent(mapping, streamIds));
+        }
+        warnings.addAll(lookupKeyCounts.mismatches(mapping));
+        // Data Names the mapping sent spells with leading underscores, written without them (2026-12-02).
+        NullSafe.consume(DataNames.renamedNote(b.sent), warnings::add);
+        warnings.addAll(TranslationBuilds.zoneNotKept(mapping));
+        warnings.addAll(TranslationBuilds.zoneUnknown(mapping));
+        final ReadWith readWith = readWith(b, samples, warnings);
         if (samples == null) {
             return;
         }
@@ -1435,8 +1474,8 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
                 ? Map.of()
                 : builds.notesInBuild(build);
         final List<String> texts = samples;
-        final SplitterSpec spec = splitter;
-        final boolean guessed = inferred;
+        final SplitterSpec spec = readWith.splitter();
+        final boolean guessed = readWith.inferred();
         // Told as it goes, as it may take a minute or more (see built).
         final Map<String, Object> check = CallProgress.of(context).whileWorking("Checking the mapping against the "
                                                                                 + "sample records", () ->
@@ -2977,5 +3016,18 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
             }
             return build + "/" + group.group();
         }
+    }
+
+
+    // The texts a save's sample check reads, null for none; the streams they were read from (none where given); what
+    // reading them for a scope said, or null.
+    private record SaveSample(List<String> texts, List<Long> streamIds, Object scopeSaid) {
+
+    }
+
+
+    // The Data Splitter spec a save's sample is read with, or null; true where it was inferred from the sample.
+    private record ReadWith(SplitterSpec splitter, boolean inferred) {
+
     }
 }
