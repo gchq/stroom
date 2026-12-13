@@ -360,6 +360,23 @@ class TestSourceTypeGroups {
     }
 
     @Test
+    void aFirstGroupsSaveWithNoSystemNameInTheRegistryOrItsCommonModuleProposesNoGenerator() {
+        // Seen in the e2e walks 2026-12-13: neither the registry nor the mapping held a fixed System/Name, and the
+        // Generator proposal's fallback threw a NullPointerException instead of proposing nothing.
+        written.add(withState(registry().doc().text(), state -> state.remove("system_name")));
+        world.forms = true;
+        world.answers.put("Source type group 'PEGA security'", "Into the same feed (PEGA)");
+        final Map<String, Object> mapping = withValue(withGenerator(security(), "Pega platform (PEGA Security)"),
+                "EventSource/System/Name", "TODO system name");
+
+        final Map<String, Object> saved = world.call(tool, args(mapping, "PEGA security",
+                List.of("PegaSecurityEvent")));
+
+        assertThat(String.valueOf(saved)).doesNotContain("NullPointerException");
+        assertThat(String.valueOf(world.formsShown)).doesNotContain("(proposed)");
+    }
+
+    @Test
     void theEnvironmentTheUserGaveTheBuildsFormIsWrittenNotAnOlderRegistrys() {
         // Decided by the user 2026-12-13: the registry's Prod, from an earlier record_source_types call, replaced the
         // user's answer in the draft's form at the save. The form's answer is the one written, and the feed's.

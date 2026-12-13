@@ -1050,17 +1050,17 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         b.mapping = b.group.groupMapping();
     }
 
-    // The fixed System/Name a feed's common module writes, or null (none, a placeholder, or one read per record).
+    // The fixed System/Name a feed's common module writes, or "" (none, a placeholder, or one read per record).
     private static String commonSystemName(final TranslationMapping common) {
         if (common == null) {
-            return null;
+            return "";
         }
         return common.common().stream()
                 .filter(entry -> "EventSource/System/Name".equals(entry.strippedPath()) && entry.value() != null
                                  && !EventSourceForm.isPlaceholder(entry.value()))
                 .map(entry -> HeldText.clean(entry.value()))
                 .findFirst()
-                .orElse(null);
+                .orElse("");
     }
 
     // The feed's Generator given as the feed's own name is refused: the name says where the events are held, not what
