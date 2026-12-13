@@ -5383,7 +5383,7 @@ kept still reads (see `SurveyDoc` under "Sample analysis").
 * **Returns**: `feed`, `format`, `formats` (the records read in each envelope format, where more than one),
   `time_range`, `streams_read`, `records_read`, `records_in` (an XML document's root
   with its namespace, which the examples inherit), `saturated`, `coverage`, `per_stream` (each stream's records,
-  parts, `parts_read` (a stream of several), `head_only`, `new_shapes`, `windows`, and any undecodable bytes), `quoted_newlines`, `kinds` (each field
+  parts, `parts_read` (a stream of several), `head_only`, `new_shapes`, `windows`, and any undecodable bytes), `quoted_newlines`, `field_name_clashes` (below), `kinds` (each field
   naming the kind of event, up to 5, with `distinct` (its values), `left_out` (those not shown) and `values`: how many
   records hold each of its commonest values, up to 100, over every shape; seen: a 790 KB survey regrouped by x-type
   and x-action with jq), `kinds_full_list` (with a build: every value is in the survey doc's Kind values section),
@@ -5411,7 +5411,12 @@ kept still reads (see `SurveyDoc` under "Sample analysis").
   readable in the streams picked; the fewer-streams form declined.
 * **Notes**: an unreadable stream (the oldest are likeliest to be on a volume Stroom can no longer read) is noted in
   `per_stream` and the survey goes on. Delimited records with quoted values over several lines are reported in
-  `quoted_newlines`, as a Data Splitter built from lines without them split each such record in processing. Stops
+  `quoted_newlines`, as a Data Splitter built from lines without them split each such record in processing. Record
+  fields of one record that are one name once white space is normalised (CSV headings `Host Name` and ` Host Name `
+  or `Host  Name`, JSON keys `"user"` and `"user "`) are named in `field_name_clashes`, from the records in scope it
+  read (`Record fields ['Host Name', ' Host Name '] are one name, 'Host Name', once white space is normalised; ...
+  The draft asks the user to rename one of each, or stop.`; `FieldNames.clashesOf`, `NameClashes.surveyNote`;
+  decided by the user 2026-12-13). It asks nothing: draft_translation_mapping asks rename or stop. Stops
   between streams and parts when its thread is interrupted (`The survey was stopped: the call was cancelled.`), and
   at the session's time limit for a call returns what it has read as `NOT COVERED YET: this session's time limit for a
   call (...) stopped the survey after N of the M streams picked ...`, the survey doc keeping it. Every stream read is

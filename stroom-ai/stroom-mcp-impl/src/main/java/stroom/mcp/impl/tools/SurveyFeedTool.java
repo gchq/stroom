@@ -33,6 +33,7 @@ import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema.IntegerSchema;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
 import stroom.ai.impl.tools.documents.DocumentAccess;
+import stroom.ai.impl.tools.draft.NameClashes;
 import stroom.ai.impl.tools.sample.FeedSampling;
 import stroom.ai.impl.tools.sample.FeedSampling.SurveyRecord;
 import stroom.ai.impl.tools.sample.FieldNames;
@@ -136,6 +137,9 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
     /// The result's key for the text fields whose values list items written `word:value` that no pairs reading
     /// reads ([UnreadItems]).
     static final String UNREAD_ITEMS = "unread_items";
+    /// The result's key for the note naming the record fields that are one name once white space is normalised
+    /// ([NameClashes#surveyNote]).
+    static final String NAME_CLASHES = "field_name_clashes";
     static final String FEED_ARG = "feed";
     static final String STREAM_TYPE_ARG = "stream_type";
     static final String STREAM_IDS_ARG = "stream_ids";
@@ -4932,6 +4936,11 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         final List<String> unreadItems = UnreadItems.notesOfChosenTexts(unreadItemsLookedAt(found, shapes));
         if (!unreadItems.isEmpty()) {
             result.put(UNREAD_ITEMS, unreadItems);
+        }
+        // Record fields that are one name once white space is normalised: named, nothing asked (the draft asks).
+        final String clashes = NameClashes.surveyNote(shapes.nameClashes());
+        if (clashes != null) {
+            result.put(NAME_CLASHES, clashes);
         }
         if (!reading.quotedNewlinesIn.isEmpty()) {
             result.put("quoted_newlines", QUOTED_NEWLINES_NOTE.replace("{streams}",

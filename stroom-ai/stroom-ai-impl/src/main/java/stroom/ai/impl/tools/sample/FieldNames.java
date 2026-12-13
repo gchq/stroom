@@ -153,6 +153,23 @@ public final class FieldNames {
         return out;
     }
 
+    /// The clashes among one record's (or one JSON object's) field names: those that are one name once normalised,
+    /// each named as the readers name it ([#names(Collection)]; a JSON input's names are read so already, each key
+    /// on its own).
+    ///
+    /// @param names A record's field names, as written or as read, in order.
+    /// @param json  True for a JSON input's field names (each key normalised), false for a Data Splitter's.
+    /// @return Each clash, by its normalised name, in the order first seen; none where every name is normal.
+    public static List<Clash> clashesOf(final Collection<String> names, final boolean json) {
+        // Most names hold no white space, and so are normal: told without normalising them.
+        if (names.stream().allMatch(name -> !holdsSpace(name) || isNormalField(name, json))) {
+            return List.of();
+        }
+        return clashes(json
+                ? names
+                : names(names).values(), json);
+    }
+
     /// @param record  A record's fields by name, as read.
     /// @param renames The new name of each field (by its name as read) the user renamed.
     /// @param <V>     The values' type.
@@ -183,6 +200,18 @@ public final class FieldNames {
         }
         return name;
     }
+
+    // Whether a name holds any of XML's white space.
+    private static boolean holdsSpace(final String name) {
+        for (int i = 0; i < name.length(); i++) {
+            final char c = name.charAt(i);
+            if (c == ' ' || c == '\t' || c == '\n' || c == '\r') {
+                return true;
+            }
+        }
+        return false;
+    }
+
 
 
     // --------------------------------------------------------------------------------

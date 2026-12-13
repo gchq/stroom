@@ -238,6 +238,26 @@ public final class NameClashes {
                 .RAW_NAMES + "); keep raw_names as drafted.";
     }
 
+    /// The survey's note of the clashes among the records it read (decided by the user 2026-12-13): it names them and
+    /// asks nothing, the draft asking the user to rename one of each, or stop.
+    ///
+    /// @param clashes The clashes.
+    /// @return The note, or null for no clash.
+    public static String surveyNote(final List<FieldNames.Clash> clashes) {
+        if (clashes.isEmpty()) {
+            return null;
+        }
+        final List<String> said = new ArrayList<>();
+        for (final FieldNames.Clash clash : clashes) {
+            said.add(clash.spellings().stream().map(ToolText::repr).toList() + " are one name, "
+                     + ToolText.repr(clash.name()) + (said.isEmpty()
+                    ? ", once white space is normalised"
+                    : ""));
+        }
+        return "Record fields " + String.join("; ", said) + ". The draft asks the user to rename one of each, or "
+               + "stop.";
+    }
+
     // Whether the records are a JSON input's: their fields are named by keys, each normalised on its own.
     private static boolean json(final DraftMapping.Records read) {
         final Object format = read.info().get("format");

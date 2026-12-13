@@ -25,6 +25,7 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -150,6 +151,9 @@ public final class Shapes {
     private int listingMost;
     private int listingKept;
     private int listingMoreKept;
+    // The record fields that are one name once white space is normalised, by that name: each spelling, as read, in
+    // the order first seen (FieldNames#clashesOf), from the records in scope.
+    private final Map<String, Set<String>> nameClashes = new LinkedHashMap<>();
 
     /// Shapes with none known, keeping two examples each.
     public Shapes() {
@@ -886,6 +890,7 @@ public final class Shapes {
                         recordNumber(firstRecord + index)));
             }
         }
+        noteNameClashes(chunk, index);
         final String text = chunk.records().get(index);
         final List<Map<String, Object>> kept = (List<Map<String, Object>>) shape.get("examples");
         final String key = exampleKey(text);
@@ -904,6 +909,29 @@ public final class Shapes {
             observer.added(view(chunk, index), text, chunk.format(), streamId, part, firstRecord + index, observed);
         }
         return isNew;
+    }
+
+    /// @return The record fields added that are one name once white space is normalised (decided by the user
+    /// 2026-12-13), each with its spellings as read, the one read under the normalised name first; in the order
+    /// first seen.
+    public List<FieldNames.Clash> nameClashes() {
+        final List<FieldNames.Clash> out = new ArrayList<>();
+        nameClashes.forEach((name, spellings) -> out.add(new FieldNames.Clash(name, List.copyOf(spellings))));
+        return out;
+    }
+
+    // A record's fields that are one name once white space is normalised, kept with those of the records before.
+    private void noteNameClashes(final RecordSplitter.Chunk chunk, final int index) {
+        final Map<String, Object> parsed = chunk.parsedAt(index);
+        if (parsed == null || parsed.isEmpty()) {
+            return;
+        }
+        final boolean json = SampleProfiler.JSON_ARRAY.equals(chunk.format())
+                             || SampleProfiler.JSON_LINES.equals(chunk.format())
+                             || SampleProfiler.JSON_OBJECT.equals(chunk.format());
+        for (final FieldNames.Clash clash : FieldNames.clashesOf(parsed.keySet(), json)) {
+            nameClashes.computeIfAbsent(clash.name(), name -> new LinkedHashSet<>()).addAll(clash.spellings());
+        }
     }
 
     // A record kept as one that may list word:value items, where its shape keeps it (keepListing).

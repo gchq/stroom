@@ -283,6 +283,47 @@ class TestSurveyFeedTool {
     }
 
     @Test
+    void recordFieldsThatAreOneNameOnceWhiteSpaceIsNormalisedAreNoted() {
+        // Decided by the user 2026-12-13: the survey says which fields clash; the draft asks rename or stop.
+        sampleFeedInABuild();
+        stream(7, "ACME-VPN", 0, "time,Host Name, Host Name ,User  Id,User Id\n"
+                                 + "2026-10-01T10:00:00Z,web01,web02,alice,a1\n"
+                                 + "2026-10-01T10:01:00Z,web03,web04,bob,b1\n", false);
+
+        final Map<String, Object> result = json(call("{\"stream_ids\": [7], \"max_streams\": 1}"));
+
+        assertThat(result.get(SurveyFeedTool.NAME_CLASHES)).isEqualTo(
+                "Record fields ['Host Name', ' Host Name '] are one name, 'Host Name', once white space is "
+                + "normalised; ['User Id', 'User  Id'] are one name, 'User Id'. The draft asks the user to "
+                + "rename one of each, or stop.");
+    }
+
+    @Test
+    void jsonKeysThatAreOneNameOnceWhiteSpaceIsNormalisedAreNoted() {
+        sampleFeedInABuild();
+        stream(7, "ACME-VPN", 0, "{\"user\": \"alice\", \"user \": \"a1\", \"device info\": {\"host  name\": \"h\", "
+                                 + "\"host name\": \"g\"}}\n{\"user\": \"bob\", \"user \": \"b1\"}\n", false);
+
+        final Map<String, Object> result = json(call("{\"stream_ids\": [7], \"max_streams\": 1}"));
+
+        assertThat(result.get(SurveyFeedTool.NAME_CLASHES)).isEqualTo(
+                "Record fields ['user', 'user '] are one name, 'user', once white space is normalised; "
+                + "['device info.host name', 'device info.host  name'] are one name, 'device info.host name'. The "
+                + "draft asks the user to rename one of each, or stop.");
+    }
+
+    @Test
+    void fieldsSpacedOrPaddedButNotClashingAreNotNoted() {
+        sampleFeedInABuild();
+        stream(7, "ACME-VPN", 0, "time, Host Name ,User  Id\n2026-10-01T10:00:00Z,web01,alice\n"
+                                 + "2026-10-01T10:01:00Z,web03,bob\n", false);
+
+        final Map<String, Object> result = json(call("{\"stream_ids\": [7], \"max_streams\": 1}"));
+
+        assertThat(result).doesNotContainKey(SurveyFeedTool.NAME_CLASHES);
+    }
+
+    @Test
     void aPartCutAtItsHeadIsReadInWindowsToItsEndTheirRecordsWhereTheyAre() {
         // Seen in testing: only the first 5,000,000 characters of a 160 MB part were surveyed, so the kinds of
         // event further in were found only once the feed was processed; and the coverage said to survey again at

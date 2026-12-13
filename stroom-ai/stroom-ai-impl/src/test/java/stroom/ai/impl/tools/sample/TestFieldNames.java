@@ -91,4 +91,19 @@ class TestFieldNames {
                 Map.entry("user", "plain"), Map.entry("user_2", "padded"), Map.entry("user_2.id", "7"));
         assertThat(FieldNames.renamed(record, Map.of())).isSameAs(record);
     }
+
+    @Test
+    void aRecordsClashesAreToldFromItsNamesAsWrittenOrAsRead() {
+        // A CSV's headings as written: the padded one keeps its spelling, as the readers name it.
+        assertThat(FieldNames.clashesOf(List.of("time", " Host Name ", "Host Name"), false)).containsExactly(
+                new FieldNames.Clash("Host Name", List.of("Host Name", " Host Name ")));
+        // Neither normal: the first takes the name, the second keeps its own; no spelling no field has.
+        assertThat(FieldNames.clashesOf(List.of(" Host Name", "Host  Name"), false)).containsExactly(
+                new FieldNames.Clash("Host Name", List.of("Host Name", "Host  Name")));
+        assertThat(FieldNames.clashesOf(List.of(" Host Name ", "User  Id", "time"), false)).isEmpty();
+        assertThat(FieldNames.clashesOf(List.of("device info.host name", "device info.host  name"), true))
+                .containsExactly(new FieldNames.Clash("device info.host name",
+                        List.of("device info.host name", "device info.host  name")));
+        assertThat(FieldNames.clashesOf(List.of("a", "b"), true)).isEmpty();
+    }
 }
