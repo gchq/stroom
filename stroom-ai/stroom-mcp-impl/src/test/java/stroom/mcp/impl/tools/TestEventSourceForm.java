@@ -163,7 +163,7 @@ class TestEventSourceForm {
         assertThat(host.options()).extracting(EventSourceForm.Option::label).containsExactly(
                 "Record field 'host', else header 'Hostname'", "Record field 'host'",
                 "Header 'Hostname': web01 (13 parts); 2 of 15 parts lack it");
-        assertThat(host.typedTitle()).contains("the value for parts without the header");
+        assertThat(host.typedTitle()).contains("for parts without the header");
         // The draft's own Generator isn't the user's: proposed, the header first.
         assertThat(row(plan, "Generator").options()).extracting(EventSourceForm.Option::label).containsExactly(
                 "Header 'Generator': logstash (15 parts)", "'Web shop app' (proposed)");
@@ -194,7 +194,7 @@ class TestEventSourceForm {
         // No Device at all: a row of its own, its typed box the host's name.
         assertThat(plan.rows()).extracting(EventSourceForm.Row::element)
                 .containsExactly("System/Environment", "Device/HostName");
-        assertThat(row(plan, "Device/HostName").typedTitle()).contains("the host name of the device");
+        assertThat(row(plan, "Device/HostName").typedTitle()).isEqualTo("Type the device's host name");
     }
 
     @Test
@@ -331,10 +331,18 @@ class TestEventSourceForm {
         // Gaps: one row, the source and its fallback; nothing to propose, so asked plainly.
         final EventSourceForm.Row host = plan(mapping, given, fill(Map.of("host", Arrays.asList("a", "b", null))))
                 .rows().getFirst();
+        // Filled in most records: a question of Device's of its own (decided by the user 2026-12-14), which may be
+        // left out.
         assertThat(host.element()).isEqualTo("Device/HostName");
-        assertThat(host.options()).extracting(EventSourceForm.Option::label).containsExactly("Record field 'host'");
-        assertThat(host.typedTitle()).isEqualTo("Device/HostName: a fallback where the chosen source is empty "
-                                                + "('host' is empty in 1 of 3 sampled records), or another value");
+        assertThat(host.set()).isEqualTo("Device");
+        assertThat(host.options()).extracting(EventSourceForm.Option::label)
+                .containsExactly("Record field 'host'", Consent.LEAVE_OUT);
+        assertThat(host.typedTitle()).isEqualTo("Type the host name for where the chosen source is empty, or "
+                                                + "another host name");
+        assertThat(EventSourceForm.description(host)).contains("the records' 'host' field fills it in 2 of 3 "
+                                                               + "sampled records", "'host' is empty in 1 of 3 "
+                                                                                    + "sampled records");
+        assertThat(host.revealing()).containsExactly("Record field 'host'");
         // The typed text beside the field is its fallback; with nothing typed, none.
         assertThat(EventSourceForm.answered(host, "Record field 'host'", "unknown"))
                 .isEqualTo(new EventSourceForm.Answer("host", null, "unknown"));
@@ -380,14 +388,19 @@ class TestEventSourceForm {
         final EventSourceForm.Row same = plan(mapping, given, fill(Map.of("host", Arrays.asList("gw", "gw", null))))
                 .rows().getFirst();
         assertThat(same.options()).extracting(EventSourceForm.Option::label).containsExactly(
-                "Record field 'host', else 'gw' (proposed)", "Record field 'host'");
+                "Record field 'host', else 'gw' (proposed)", "Record field 'host'", Consent.LEAVE_OUT);
         assertThat(same.options().getFirst().answer()).isEqualTo(new EventSourceForm.Answer("host", null, "gw"));
         // The user changes the fallback: the typed text replaces the one proposed.
         assertThat(EventSourceForm.answered(same, "Record field 'host', else 'gw' (proposed)", "other"))
                 .isEqualTo(new EventSourceForm.Answer("host", null, "other"));
-        // One record holding it is no evidence of one value.
-        assertThat(plan(mapping, given, fill(Map.of("host", Arrays.asList("gw", null, null)))).rows().getFirst()
-                .options()).extracting(EventSourceForm.Option::label).containsExactly("Record field 'host'");
+        // One record holding it is no evidence of one value; filled in only one record of three, it is an option of
+        // Device's own question.
+        final EventSourceForm.Row device = plan(mapping, given, fill(Map.of("host", Arrays.asList("gw", null,
+                null)))).rows().getFirst();
+        assertThat(device.element()).isEqualTo("Device");
+        assertThat(device.options()).extracting(EventSourceForm.Option::label)
+                .startsWith("Device/HostName: Record field 'host'", "Type a value for Device/HostName",
+                        "Type a value for Device/IPAddress");
     }
 
     @Test
@@ -402,9 +415,11 @@ class TestEventSourceForm {
                 Map.of("System/Name", "Shop"), Map.of(), Set.of(), List.of(), required,
                 EventSourceForm.SampleFill.NONE);
 
-        assertThat(row(plan, "System/Environment").typedTitle()).isEqualTo("System/Environment: a fallback where the "
-                                                                          + "chosen source is empty (a header can be "
-                                                                          + "missing from a part), or another value");
+        assertThat(row(plan, "System/Environment").typedTitle()).isEqualTo("Type the environment for where the "
+                                                                          + "chosen source is empty, or another "
+                                                                          + "environment");
+        assertThat(EventSourceForm.description(row(plan, "System/Environment")))
+                .contains("(a header can be missing from a part)");
         assertThat(row(plan, "System/Environment").options()).extracting(EventSourceForm.Option::label)
                 .containsExactly("Header 'Environment': Prod (1 part), Test (1 part)");
         assertThat(row(plan, "Generator").options()).extracting(EventSourceForm.Option::label).containsExactly(
@@ -414,7 +429,11 @@ class TestEventSourceForm {
                 Map.of("Environment", "System/Organisation"), Map.of("System/Name", "Shop",
                         "System/Environment", "Prod", "Generator", "app"), Map.of(), Set.of(), List.of(), required,
                 EventSourceForm.SampleFill.NONE);
-        assertThat(row(organisation, "System/Organisation").asksFallback()).isFalse();
+        // Nor a row (decided by the user 2026-12-14): an optional value, shown in the table.
+        assertThat(organisation.rows()).extracting(EventSourceForm.Row::element)
+                .doesNotContain("System/Organisation");
+        assertThat(organisation.optional()).containsExactly(new EventSourceForm.Extra("System/Organisation",
+                new EventSourceForm.Answer(null, "Environment", null), false));
     }
 
     @Test
@@ -431,8 +450,12 @@ class TestEventSourceForm {
         // Neither fills the second record: asked once, in the first child's row.
         final EventSourceForm.Plan gaps = plan(mapping, given, fill(Map.of("host", Arrays.asList("a", null),
                 "ip", Arrays.asList(null, null))));
-        assertThat(gaps.rows()).extracting(EventSourceForm.Row::element).containsExactly("Device/HostName");
-        assertThat(gaps.fromRecords()).containsExactly("Device/IPAddress from 'ip'");
+        // Neither fills most records: Device's own question offers both, each saying the element it fills.
+        assertThat(gaps.rows()).extracting(EventSourceForm.Row::element).containsExactly("Device");
+        assertThat(gaps.rows().getFirst().options()).extracting(EventSourceForm.Option::label)
+                .startsWith("Device/HostName: Record field 'host'", "Device/IPAddress: Record field 'ip'");
+        assertThat(gaps.rows().getFirst().at("Device/IPAddress: Record field 'ip'")).isEqualTo("Device/IPAddress");
+        assertThat(gaps.fromRecords()).isEmpty();
     }
 
     @Test
@@ -482,9 +505,11 @@ class TestEventSourceForm {
             final EventSourceForm.Row row = plan(mapping, given, fill(Map.of(name, Arrays.asList("a", null))))
                     .rows().getFirst();
             assertThat(row.options()).extracting(EventSourceForm.Option::label)
-                    .containsExactly("Record field '" + name + "'");
-            assertThat(row.typedTitle()).contains("('" + name + "' is empty in 1 of 2 sampled records)");
-            assertThat(EventSourceForm.answered(row, "Record field '" + name + "'", "unknown")).isEqualTo(answer);
+                    .startsWith("Device/HostName: Record field '" + name + "'");
+            assertThat(EventSourceForm.description(row)).contains("('" + name + "' is empty in 1 of 2 sampled "
+                                                                  + "records)");
+            assertThat(EventSourceForm.answered(row, "Device/HostName: Record field '" + name + "'", "unknown"))
+                    .isEqualTo(answer);
             EventSourceForm.apply(mapping, Map.of("Device/HostName", answer));
             assertThat(JsonValues.maps(mapping.get("common"))).containsExactly(answer.entry(
                     "EventSource/Device/HostName"));
@@ -531,9 +556,9 @@ class TestEventSourceForm {
                 .rows().getFirst();
 
         assertThat(row.options()).extracting(EventSourceForm.Option::label)
-                .containsExactly("Record field '" + normal + "'");
-        final EventSourceForm.Answer answer = EventSourceForm.answered(row, "Record field '" + normal + "'",
-                "unknown");
+                .startsWith("Device/HostName: Record field '" + normal + "'");
+        final EventSourceForm.Answer answer = EventSourceForm.answered(row, "Device/HostName: Record field '"
+                                                                            + normal + "'", "unknown");
         assertThat(answer).isEqualTo(new EventSourceForm.Answer(normal, null, "unknown"));
         // Kept as text and read again (the save, a later draft), or given in the chat however spaced: the field
         // normalised.
@@ -576,6 +601,130 @@ class TestEventSourceForm {
         assertThat(new EventSourceForm.Answer("Host Name", null, "x").text()).isEqualTo("field:Host Name|x");
         assertThatThrownBy(() -> EventSourceForm.Answer.parse("field:\"a|b|x")).isInstanceOf(ToolRefusal.class)
                 .hasMessageContaining("no closing quote");
+    }
+
+    @Test
+    void theFormAsksOnlyTheRequiredElementsAndTheOthersAreOptionalValues() {
+        // Decided by the user 2026-12-14: System/Name, Environment, Generator and Device (4.1's required) are rows;
+        // a header matched to Organisation, a record field at Version, a Device location are optional values.
+        final Map<String, Object> mapping = mapping(Map.of("path", "EventSource/System/Version", "field", "ver"),
+                Map.of("path", "EventSource/Device/Location/Site", "field", "site"));
+        final Map<String, String> matched = Map.of("Environment", "System/Organisation", "Hostname",
+                "Device/IPAddress");
+
+        final EventSourceForm.Plan plan = EventSourceForm.plan(mapping, CANDIDATES, HEADERS, matched, Map.of(),
+                Map.of(), Set.of(), List.of(), EventSourceForm.required(SCHEMA), EventSourceForm.SampleFill.NONE);
+
+        // Device's values: a question for the header matched to its address, which most parts carry (decided by
+        // the user 2026-12-14), titled by the element, and no question of Device's own.
+        assertThat(plan.rows()).extracting(EventSourceForm.Row::element).containsExactly("System/Name",
+                "System/Environment", "Generator", "Device/IPAddress");
+        final EventSourceForm.Row address = row(plan, "Device/IPAddress");
+        assertThat(address.set()).isEqualTo("Device");
+        assertThat(address.options()).extracting(EventSourceForm.Option::label).containsExactly(
+                "Header 'Hostname', else 'web01' (proposed)", "Header 'Hostname': web01 (13 parts); 2 of 15 parts "
+                                                              + "lack it", Consent.LEAVE_OUT);
+        assertThat(EventSourceForm.title(address)).isEqualTo("Device/IPAddress");
+        assertThat(EventSourceForm.description(address)).contains("One of the Device values is needed",
+                "header 'Hostname' is in 13 of 15 parts");
+        assertThat(EventSourceForm.title(row(plan, "System/Environment"))).isEqualTo("Environment");
+        // Nothing in the data for these: only suggestions could fill them.
+        assertThat(row(plan, "System/Name").hasOwnOption()).isFalse();
+        assertThat(EventSourceForm.description(row(plan, "System/Name"))).contains("EventSource/System/Name",
+                "so type it");
+        assertThat(plan.optional()).extracting(EventSourceForm.Extra::element).containsExactly(
+                "System/Organisation", "System/Version", "Device/Location/Site");
+        assertThat(plan.optional().getFirst().proposed()).isEqualTo(new EventSourceForm.Answer(null, "Environment",
+                null));
+        assertThat(plan.optional().get(1).fromRecords()).isTrue();
+        assertThat(plan.fromRecords()).isEmpty();
+        // The table the chat shows, plain cells.
+        assertThat(EventSourceForm.table(plan.optional(), HEADERS, field -> Optional.of(Arrays.asList("1.2", null,
+                "1.2")))).contains("| Element | From | Sample values | Filled in |",
+                "| System/Organisation | header 'Environment' | Production, Test | 15 of 15 parts |",
+                "| System/Version | record field 'ver' | 1.2 | 2 of 3 records |");
+    }
+
+    @Test
+    void theAgentsSuggestionsAreCheckedAgainstTheSampleAndFollowTheRowsOwnOptions() {
+        final List<EventSourceForm.Required> required = EventSourceForm.required(SCHEMA);
+        final EventSourceForm.SampleFill fill = fill(Map.of("tenant", Arrays.asList("a", null),
+                "empty", Arrays.asList(null, null)));
+        final Map<String, Object> given = new LinkedHashMap<>();
+        given.put("System/Environment", List.of(Map.of("source", "Production", "why", "a live tenant"),
+                Map.of("source", "Test")));
+        given.put("Device/Name", Map.of("source", "Microsoft 365", "why", "a cloud service with no host"));
+        given.put("System/Name", "field:tenant");
+
+        final EventSourceForm.Proposals proposals = EventSourceForm.proposals(given, required, CANDIDATES, HEADERS,
+                fill, null, true);
+
+        assertThat(proposals.of("System/Environment")).extracting(EventSourceForm.Proposal::label)
+                .containsExactly("'Production' (suggested)", "'Test' (suggested)");
+        // Device's suggestion names the value it fills.
+        assertThat(proposals.of("Device")).singleElement().satisfies(proposal -> {
+            assertThat(proposal.element()).isEqualTo("Device/Name");
+            assertThat(proposal.why()).isEqualTo("a cloud service with no host");
+        });
+        // A field some records leave empty: said with the reason.
+        assertThat(proposals.of("System/Name")).singleElement().satisfies(proposal -> {
+            assertThat(proposal.label()).isEqualTo("Record field 'tenant'");
+            assertThat(proposal.suggested()).isFalse();
+            assertThat(proposal.why()).isEqualTo("'tenant' is filled in 1 of 2 sampled records");
+        });
+        final EventSourceForm.Row device = EventSourceForm.rowFor(required.stream()
+                .filter(one -> !one.isLeaf()).findFirst().orElseThrow(), CANDIDATES, null)
+                .withProposals(proposals.of("Device"));
+        // Device's own question: the suggestion, then a value typed for each of its elements.
+        assertThat(device.set()).isEqualTo("Device");
+        assertThat(device.options()).extracting(EventSourceForm.Option::label)
+                .startsWith("Device/Name: 'Microsoft 365' (suggested)")
+                .contains("Type a value for Device/IPAddress", "Type a value for Device/Name")
+                .doesNotContain(Consent.LEAVE_OUT);
+        assertThat(device.other()).isEqualTo("Type a value for Device/HostName");
+        assertThat(device.at("Type a value for Device/Name")).isEqualTo("Device/Name");
+        assertThat(device.at(device.other())).isEqualTo("Device/HostName");
+        assertThat(device.revealing()).contains("Type a value for Device/Name")
+                .doesNotContain("Device/Name: 'Microsoft 365' (suggested)");
+        assertThat(EventSourceForm.answered(device, "Type a value for Device/Name", "Office 365"))
+                .isEqualTo(new EventSourceForm.Answer(null, null, "Office 365"));
+        assertThat(device.options().getFirst().source()).isEqualTo("suggested");
+        assertThat(device.at("Device/Name: 'Microsoft 365' (suggested)")).isEqualTo("Device/Name");
+        assertThat(device.hasOwnOption()).isFalse();
+        // After the row's own options.
+        final EventSourceForm.Row environment = EventSourceForm.rowFor("System/Environment", "Prod")
+                .withProposals(proposals.of("System/Environment"));
+        assertThat(environment.options()).extracting(EventSourceForm.Option::label).containsExactly(
+                "'Prod' (proposed)", "'Production' (suggested)", "'Test' (suggested)");
+
+        // Refused: an element not required, a field no record fills, a header no part carries, a placeholder.
+        for (final Map.Entry<Map<String, Object>, String> bad : Map.of(
+                Map.<String, Object>of("System/Organisation", "Acme"), "suggest values only for the required",
+                Map.<String, Object>of("Generator", "field:empty"), "filled in none of the 2 sampled records",
+                Map.<String, Object>of("Generator", "meta:Agent"), "header 'Agent' is carried by no sample part",
+                Map.<String, Object>of("Generator", "TODO generator"), "is a placeholder").entrySet()) {
+            assertThatThrownBy(() -> EventSourceForm.proposals(bad.getKey(), required, CANDIDATES, HEADERS, fill,
+                    null, true)).isInstanceOf(ToolRefusal.class).hasMessageContaining(bad.getValue());
+            // As kept, one that can't be read is left out, nothing refused.
+            assertThat(EventSourceForm.proposals(bad.getKey(), required, CANDIDATES, HEADERS, fill, null, false)
+                    .byRow().getOrDefault("Generator", List.of())).hasSizeLessThanOrEqualTo(1);
+        }
+    }
+
+    @Test
+    void anOptionalValueGivenNullInTheChoicesIsLeftOutAndItsEntriesTakenOut() {
+        final Map<String, Object> given = new LinkedHashMap<>();
+        given.put("System/Version", null);
+        given.put("System/Organisation", " ");
+        given.put("System/Name", "Shop");
+
+        assertThat(EventSourceForm.leftOut(given)).containsExactly("System/Version", "System/Organisation");
+        assertThat(EventSourceForm.choices(given, CANDIDATES)).containsOnlyKeys("System/Name");
+        final Map<String, Object> mapping = mapping(Map.of("path", "EventSource/System/Version", "field", "ver"),
+                Map.of("path", "EventSource/System/Name", "value", "Shop"));
+        EventSourceForm.remove(mapping, List.of("System/Version"));
+        assertThat(JsonValues.maps(mapping.get("common"))).containsExactly(Map.of("path", "EventSource/System/Name",
+                "value", "Shop"));
     }
 
     // The plan of the mapping's EventSource values with the schema's required elements and the sample's fill.

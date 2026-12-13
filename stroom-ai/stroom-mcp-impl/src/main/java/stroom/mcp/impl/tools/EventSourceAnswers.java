@@ -20,6 +20,7 @@ import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolRefusal;
+import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.sample.SourceTypeScope;
 import stroom.ai.impl.tools.sample.ToolJson;
 import stroom.util.logging.LambdaLogger;
@@ -63,6 +64,19 @@ final class EventSourceAnswers {
     /// form was answered or declined, or there was nothing to ask.
     static final String STEP = "event_source_step";
 
+    /// The key of the form's question of the optional values (and of its decline, kept as an element's).
+    static final String OPTIONAL = "optional";
+    /// The build record's optional values the user decided on: each element's `accepted` or `left out`.
+    static final String OPTIONAL_DECIDED = "event_source_optional";
+    /// The build record's optional values waiting for the agent's choices.
+    static final String OPTIONAL_PENDING = "event_source_optional_pending";
+    /// The build record's mark that a draft asked the agent for suggestions.
+    static final String PROPOSALS_ASKED = "event_source_proposals_asked";
+    /// An optional value accepted.
+    static final String ACCEPTED = "accepted";
+    /// An optional value left out.
+    static final String LEFT_OUT = "left out";
+
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(EventSourceAnswers.class);
     private static final String AT = "at";
     private static final String DONE = "done";
@@ -99,68 +113,348 @@ final class EventSourceAnswers {
               final List<EventSourceForm.Row> rows,
               final Map<String, String> reasons,
               final Validator validator) {
-        final Map<String, EventSourceForm.Answer> answers = new LinkedHashMap<>();
-        final List<EventSourceForm.Row> left = new ArrayList<>();
-        List<EventSourceForm.Row> asking = rows;
-        Map<String, String> refusedBefore = NullSafe.map(reasons);
+        return ask(call, context, action, build, rows, reasons, validator, 0);
+    }
+
+    /// As [#ask(ToolCall, ToolCallContext, String, String, List, Map, Validator)], one form a group (decided by the
+    /// user 2026-12-14): the rows of each element directly below EventSource (System, Generator, Device), in the
+    /// rows' order, one after another in the call, then a last form of the optional values shown in the chat's table
+    /// (accept all, leave them all out, or change some, typed). A declined form leaves only its group unanswered (kept
+    /// as declined) and the next forms are still shown; an answer refused is asked again once in its group's form,
+    /// refused again its rows are kept as declined and the call is refused once every form was shown.
+    ///
+    /// @param call      The call asking.
+    /// @param context   Its context.
+    /// @param action    The tool asking.
+    /// @param build     The build, or null.
+    /// @param rows      The rows to ask.
+    /// @param reasons   Why an earlier answer to a row was refused, by element.
+    /// @param validator Checks an answer.
+    /// @param optional  How many optional values the table shows: 0 for no such form.
+    /// @return The answers (each by the element it is written at), the rows left unanswered or declined, the names
+    /// typed for each source type, and what the user said of the optional values.
+    @SuppressWarnings("checkstyle:ParameterNumber")
+    Asked ask(final ToolCall call,
+              final ToolCallContext context,
+              final String action,
+              final String build,
+              final List<EventSourceForm.Row> rows,
+              final Map<String, String> reasons,
+              final Validator validator,
+              final int optional) {
+        final Map<String, List<EventSourceForm.Row>> groups = new LinkedHashMap<>();
+        rows.forEach(row -> groups.computeIfAbsent(EventSourceForm.group(row.element()), ignored -> new ArrayList<>())
+                .add(row));
+        final int forms = groups.size() + (optional > 0
+                ? 1
+                : 0);
+        final Asking asking = new Asking();
+        int at = 0;
+        for (final Map.Entry<String, List<EventSourceForm.Row>> group : groups.entrySet()) {
+            at++;
+            if (!asking.shown || asking.cancelled) {
+                asking.left.addAll(group.getValue());
+                if (asking.cancelled) {
+                    asking.unanswered.add(group.getKey());
+                }
+                continue;
+            }
+            final Set<String> before = new LinkedHashSet<>(asking.answers.keySet());
+            askGroup(call, context, action, build, group.getKey() + " (" + at + " of " + forms + ")",
+                    group.getValue(), reasons, validator, asking);
+            if (asking.cancelled) {
+                asking.unanswered.add(group.getKey());
+                continue;
+            }
+            // Kept as soon as its form is submitted: a later form put aside loses none of it (decided by the user
+            // 2026-12-14).
+            final Map<String, EventSourceForm.Answer> given = new LinkedHashMap<>(asking.answers);
+            given.keySet().removeAll(before);
+            keepSubmitted(build, given, asking);
+        }
+        OptionalAnswer optionalAnswer = null;
+        if (optional > 0 && asking.cancelled) {
+            asking.unanswered.add("Optional values");
+        } else if (optional > 0 && asking.shown) {
+            final Map<String, Consent.OpenQuestion> questions = Map.of(OPTIONAL, new Consent.OpenQuestion(
+                    "Optional values", EventSourceForm.optionalOptions(optional), EventSourceForm.CHANGE_SOME,
+                    EventSourceForm.CHANGE_TITLE, Map.of(), List.of(), EventSourceForm.optionalDescription(optional),
+                    null));
+            try {
+                final Optional<Map<String, Consent.OpenAnswer>> form = consent.chooseAndTypeEach(call, context,
+                        action, EventSourceForm.optionalIntro(forms, forms), questions, 1);
+                if (form.isEmpty()) {
+                    asking.shown = false;
+                } else {
+                    optionalAnswer = optionalAnswer(form.get().get(OPTIONAL));
+                }
+            } catch (final Consent.Declined e) {
+                declined(build, context, List.of(OPTIONAL), null);
+            } catch (final Consent.Cancelled e) {
+                asking.cancelled = true;
+                asking.unanswered.add("Optional values");
+            }
+        }
+        return new Asked(asking.answers, asking.left, asking.shown, asking.declined, asking.perType, optionalAnswer,
+                Set.copyOf(asking.leftOut), asking.refusal(), List.copyOf(asking.unanswered));
+    }
+
+    // A group's answers kept with the build as soon as its form is submitted, with what it left out, and each source
+    // type's System/Name where its tabs gave one of their own.
+    private void keepSubmitted(final String build,
+                               final Map<String, EventSourceForm.Answer> given,
+                               final Asking asking) {
+        final Map<String, EventSourceForm.Answer> keeping = new LinkedHashMap<>(given);
+        if (!asking.perType.isEmpty() && !asking.perTypeKept) {
+            final EventSourceForm.Answer name = asking.answers.getOrDefault(EventSourceForm.SYSTEM_NAME,
+                    kept(build).get(EventSourceForm.SYSTEM_NAME));
+            final Optional<Map<String, String>> each = Asked.namesEach(asking.perType, name);
+            if (each.isPresent()) {
+                keeping.remove(EventSourceForm.SYSTEM_NAME);
+                keepNamesEach(build, each.get());
+            }
+            asking.perTypeKept = true;
+        }
+        keep(build, keeping);
+        if (!asking.leftOut.isEmpty()) {
+            decideOptional(build, asking.leftOut.stream().collect(LinkedHashMap::new, (map, element) ->
+                    map.put(element, LEFT_OUT), Map::putAll));
+        }
+    }
+
+    // One group's form, its answers added to what the forms gave.
+    @SuppressWarnings("checkstyle:ParameterNumber")
+    private void askGroup(final ToolCall call,
+                          final ToolCallContext context,
+                          final String action,
+                          final String build,
+                          final String heading,
+                          final List<EventSourceForm.Row> rows,
+                          final Map<String, String> reasons,
+                          final Validator validator,
+                          final Asking asking) {
+        List<EventSourceForm.Row> askingNow = rows;
+        final Map<String, String> earlier = new LinkedHashMap<>();
+        NullSafe.map(reasons).forEach((element, why) -> {
+            if (rows.stream().anyMatch(row -> row.element().equals(element))) {
+                earlier.put(element, why);
+            }
+        });
+        Map<String, String> refusedBefore = earlier;
         int round = refusedBefore.isEmpty()
                 ? 1
                 : 2;
-        while (!asking.isEmpty()) {
+        while (!askingNow.isEmpty()) {
             final Map<String, Consent.OpenQuestion> questions = new LinkedHashMap<>();
-            asking.forEach(row -> questions.put(row.element(), new Consent.OpenQuestion(row.element(),
-                    row.options().stream().map(EventSourceForm.Option::label).toList(), EventSourceForm.OTHER,
-                    row.typedTitle())));
+            askingNow.forEach(row -> questions.put(row.element(), question(row)));
             final Optional<Map<String, Consent.OpenAnswer>> form;
             try {
-                form = consent.chooseAndTypeEach(call, context, action, intro(refusedBefore), questions, round);
+                form = consent.chooseAndTypeEach(call, context, action, intro(heading, refusedBefore), questions,
+                        round);
             } catch (final Consent.Declined e) {
-                declined(build, context, asking.stream().map(EventSourceForm.Row::element).toList(), null);
-                left.addAll(asking);
-                return new Asked(answers, left, true, true);
+                declined(build, context, askingNow.stream().map(EventSourceForm.Row::element).toList(), null);
+                asking.declined.addAll(askingNow);
+                return;
+            } catch (final Consent.Cancelled e) {
+                // Put aside (a message in the chat): not declined, so asked again on the next call.
+                asking.cancelled = true;
+                asking.left.addAll(askingNow);
+                return;
             }
             if (form.isEmpty()) {
-                left.addAll(asking);
-                return new Asked(answers, left, false, false);
+                asking.left.addAll(askingNow);
+                asking.shown = false;
+                return;
             }
             final Map<String, String> refused = new LinkedHashMap<>();
-            for (final EventSourceForm.Row row : asking) {
+            final Set<String> leftOut = new LinkedHashSet<>();
+            for (final EventSourceForm.Row row : askingNow) {
                 final Consent.OpenAnswer given = form.get().get(row.element());
+                if (EventSourceForm.isPerType(row)) {
+                    perType(row, given).ifPresent(name -> asking.perType.put(EventSourceForm.typeOf(row), name));
+                    continue;
+                }
+                if (given != null && Consent.LEAVE_OUT.equals(given.chosen())) {
+                    leftOut.add(row.element());
+                    continue;
+                }
                 final EventSourceForm.Answer answer = given == null
                         ? null
                         : EventSourceForm.answered(row, given.chosen(), given.typed());
                 if (answer == null) {
-                    left.add(row);
+                    asking.left.add(row);
                     continue;
                 }
-                final Optional<String> why = validator.refusal(row.element(), answer);
+                final String at = row.at(given.chosen());
+                final Optional<String> why = validator.refusal(at, answer);
                 if (why.isPresent()) {
                     refused.put(row.element(), why.get());
                 } else {
-                    answers.put(row.element(), answer);
+                    asking.answers.put(at, answer);
                 }
             }
+            // A set every question of which was left out (decided by the user 2026-12-14): the schema needs one of
+            // its values, so asked again, the reason said.
+            final Map<String, List<String>> bySet = new LinkedHashMap<>();
+            askingNow.stream().filter(row -> row.set() != null).forEach(row -> bySet.computeIfAbsent(row.set(),
+                    ignored -> new ArrayList<>()).add(row.element()));
+            bySet.forEach((set, elements) -> {
+                final boolean answeredBefore = asking.answers.keySet().stream()
+                        .anyMatch(element -> element.equals(set) || element.startsWith(set + "/"));
+                if (!answeredBefore && leftOut.containsAll(elements)) {
+                    elements.forEach(element -> refused.put(element, set + ": at least one of its values is "
+                                                                     + "required, so not every " + set + " question "
+                                                                     + "can be left out."));
+                }
+            });
+            leftOut.stream().filter(element -> !refused.containsKey(element)).forEach(asking.leftOut::add);
             if (refused.isEmpty()) {
-                break;
+                return;
             }
             if (round > 1) {
+                // Refused again: kept as declined, the call refused once every form was shown.
                 refused.forEach((element, why) -> declined(build, context, List.of(element), why));
-                throw new ToolRefusal("The user's answer was refused again: " + String.join(" ", refused.values())
-                                      + " Not asked again until the user says something new; their answer in the "
-                                      + "chat goes in " + EventSourceForm.CHOICES_ARG + ".");
+                asking.refused.addAll(refused.values());
+                asking.declined.addAll(askingNow.stream().filter(row -> refused.containsKey(row.element()))
+                        .toList());
+                return;
             }
-            asking = asking.stream().filter(row -> refused.containsKey(row.element())).toList();
+            askingNow = askingNow.stream().filter(row -> refused.containsKey(row.element())).toList();
             refusedBefore = refused;
             round++;
         }
-        return new Asked(answers, left, true, false);
     }
 
-    // The form's message, with the reasons earlier answers were refused.
-    private static String intro(final Map<String, String> refused) {
+    // What a source type's System/Name tab gave: its own name, or [EventSourceForm#SAME_AS]; empty for nothing.
+    private static Optional<String> perType(final EventSourceForm.Row row, final Consent.OpenAnswer given) {
+        if (given == null) {
+            return Optional.empty();
+        }
+        if (NullSafe.isNonBlankString(given.typed())) {
+            return Optional.of(given.typed().strip());
+        }
+        if (EventSourceForm.SAME_AS.equals(given.chosen())) {
+            return Optional.of(EventSourceForm.SAME_AS);
+        }
+        return row.options().stream()
+                .filter(option -> option.label().equals(given.chosen()) && option.answer() != null)
+                .map(option -> option.answer().value())
+                .findFirst();
+    }
+
+    // A row as the form asks it: a short tab label, the fuller question, each option's note, and the options whose
+    // typed text is their fallback.
+    private static Consent.OpenQuestion question(final EventSourceForm.Row row) {
+        final Map<String, Consent.OptionNote> notes = new LinkedHashMap<>();
+        row.options().forEach(option -> {
+            if (option.why() != null || option.source() != null || option.value() != null || option.typed()) {
+                notes.put(option.label(), new Consent.OptionNote(option.why(), option.source(), option.value(),
+                        option.typed()));
+            }
+        });
+        return new Consent.OpenQuestion(EventSourceForm.title(row),
+                row.options().stream().map(EventSourceForm.Option::label).toList(), row.other(),
+                row.typedTitle(), notes, row.revealing(), EventSourceForm.description(row), row.set());
+    }
+
+    // What the user said of the optional values; null where nothing.
+    private static OptionalAnswer optionalAnswer(final Consent.OpenAnswer given) {
+        if (given == null) {
+            return null;
+        }
+        if (EventSourceForm.LEAVE_ALL.equals(given.chosen())) {
+            return new OptionalAnswer(OptionalChoice.LEAVE, null);
+        }
+        if (EventSourceForm.CHANGE_SOME.equals(given.chosen()) || NullSafe.isNonBlankString(given.typed())) {
+            return NullSafe.isBlankString(given.typed())
+                    ? null
+                    : new OptionalAnswer(OptionalChoice.CHANGE, given.typed());
+        }
+        return new OptionalAnswer(OptionalChoice.ACCEPT, null);
+    }
+
+    /// @param build The build, or null.
+    /// @return The agent's suggestions kept with the build ([EventSourceForm#PROPOSALS_ARG]), as given; null where
+    /// none were given.
+    Object proposalsKept(final String build) {
+        return rawChoice(build, EventSourceForm.PROPOSALS_ARG);
+    }
+
+    /// Keeps the agent's suggestions with the build, as given.
+    ///
+    /// @param build The build, or null.
+    /// @param given The argument.
+    void keepProposals(final String build, final Object given) {
+        remember(build, EventSourceForm.PROPOSALS_ARG, given);
+    }
+
+    /// @param build The build, or null.
+    /// @return True where a draft of the build asked the agent for suggestions already (asked once a build).
+    boolean proposalsAsked(final String build) {
+        return Boolean.TRUE.equals(rawChoice(build, PROPOSALS_ASKED));
+    }
+
+    /// Marks the agent asked for suggestions for the build.
+    ///
+    /// @param build The build, or null.
+    void proposalsAsked(final String build, final boolean asked) {
+        remember(build, PROPOSALS_ASKED, asked);
+    }
+
+    /// @param build The build, or null.
+    /// @return Each optional value the user decided on for the build: `accepted` or `left out`, by element.
+    Map<String, String> optionalDecided(final String build) {
+        final Map<String, String> out = new LinkedHashMap<>();
+        choice(build, OPTIONAL_DECIDED).forEach((element, said) -> out.put(element, JsonValues.text(said)));
+        return out;
+    }
+
+    /// Keeps what the user decided of optional values, over what was kept before.
+    ///
+    /// @param build   The build, or null.
+    /// @param decided Each element's decision, `accepted` or `left out`.
+    void decideOptional(final String build, final Map<String, String> decided) {
+        if (decided.isEmpty()) {
+            return;
+        }
+        final Map<String, Object> all = new LinkedHashMap<>(choice(build, OPTIONAL_DECIDED));
+        all.putAll(decided);
+        remember(build, OPTIONAL_DECIDED, all);
+    }
+
+    /// @param build The build, or null.
+    /// @return The optional values waiting for the agent's [EventSourceForm#CHOICES_ARG] (the user chose to change
+    /// some, or no form could be shown): their elements; none where none wait.
+    List<String> optionalPending(final String build) {
+        return JsonValues.strings(rawChoice(build, OPTIONAL_PENDING));
+    }
+
+    /// Keeps the optional values waiting for the agent's choices.
+    ///
+    /// @param build    The build, or null.
+    /// @param elements Their elements; none to clear.
+    void optionalPending(final String build, final List<String> elements) {
+        remember(build, OPTIONAL_PENDING, List.copyOf(elements));
+    }
+
+    private Object rawChoice(final String build, final String key) {
+        if (NullSafe.isBlankString(build)) {
+            return null;
+        }
+        try {
+            return buildRecords.get().draftChoice(build, key).orElse(null);
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("Couldn't read build {}'s {}: {}", build, key, e.getMessage()));
+            return null;
+        }
+    }
+
+    // A group's form's message, with the reasons earlier answers were refused.
+    private static String intro(final String heading, final Map<String, String> refused) {
+        final String intro = EventSourceForm.intro(heading);
         return refused.isEmpty()
-                ? EventSourceForm.INTRO
-                : EventSourceForm.INTRO + " Asked again: " + String.join(" ", refused.values());
+                ? intro
+                : intro + " Asked again: " + String.join(" ", new LinkedHashSet<>(refused.values()));
     }
 
     /// @param build   The build, or null.
@@ -417,16 +711,103 @@ final class EventSourceAnswers {
     }
 
 
-    /// What the form gave.
+    /// What the forms gave.
     ///
     /// @param answers  Each element's answer taken.
-    /// @param left     The rows left unanswered.
-    /// @param shown    False where no form could be shown (the agent asks in the chat).
-    /// @param declined True where the user declined it.
+    /// @param left     The rows left unanswered in a form shown, or not shown (no form could be).
+    /// @param shown    False where a form couldn't be shown (the agent asks in the chat).
+    /// @param declined The rows of the forms the user declined, or whose answer was refused twice.
+    /// @param perType  What each source type's System/Name tab gave: its own name or [EventSourceForm#SAME_AS].
+    /// @param optional What the user said of the optional values, or null where nothing.
+    /// @param leftOut  The questions of a set the user left out ([Consent#LEAVE_OUT]), by element.
+    /// @param refusal    The call's refusal where an answer was refused twice, or null.
+    /// @param unanswered The groups whose forms weren't answered as a form was put aside (a message in the chat), by
+    ///                   their short names, from the one put aside; none where none was.
     record Asked(Map<String, EventSourceForm.Answer> answers,
                  List<EventSourceForm.Row> left,
                  boolean shown,
-                 boolean declined) {
+                 List<EventSourceForm.Row> declined,
+                 Map<String, String> perType,
+                 OptionalAnswer optional,
+                 Set<String> leftOut,
+                 String refusal,
+                 List<String> unanswered) {
+
+        /// @return True where the user declined a form (or an answer was refused twice).
+        boolean anyDeclined() {
+            return !declined.isEmpty();
+        }
+
+        /// @param systemName The System/Name answered or kept, or null.
+        /// @return Each source type's System/Name where a tab gave one of its own (`Same as System/Name` being the
+        /// System/Name's value); empty where every one is the same as System/Name, or that has no plain value.
+        Optional<Map<String, String>> namesEach(final EventSourceForm.Answer systemName) {
+            return namesEach(perType, systemName);
+        }
+
+        /// @param perType    What each source type's System/Name tab gave.
+        /// @param systemName The System/Name answered or kept, or null.
+        /// @return As [#namesEach(EventSourceForm.Answer)].
+        static Optional<Map<String, String>> namesEach(final Map<String, String> perType,
+                                                       final EventSourceForm.Answer systemName) {
+            if (perType.isEmpty() || perType.values().stream().allMatch(EventSourceForm.SAME_AS::equals)) {
+                return Optional.empty();
+            }
+            final String same = systemName != null && systemName.field() == null && systemName.header() == null
+                    ? systemName.value()
+                    : null;
+            final Map<String, String> out = new LinkedHashMap<>();
+            for (final Map.Entry<String, String> one : perType.entrySet()) {
+                final String name = EventSourceForm.SAME_AS.equals(one.getValue())
+                        ? same
+                        : one.getValue();
+                if (NullSafe.isBlankString(name)) {
+                    return Optional.empty();
+                }
+                out.put(one.getKey(), name);
+            }
+            return Optional.of(out);
+        }
+    }
+
+
+    // What the forms of a call have given so far.
+    private static final class Asking {
+
+        private final Map<String, EventSourceForm.Answer> answers = new LinkedHashMap<>();
+        private final List<EventSourceForm.Row> left = new ArrayList<>();
+        private final List<EventSourceForm.Row> declined = new ArrayList<>();
+        private final Map<String, String> perType = new LinkedHashMap<>();
+        private final Set<String> leftOut = new LinkedHashSet<>();
+        private final List<String> refused = new ArrayList<>();
+        private final List<String> unanswered = new ArrayList<>();
+        private boolean shown = true;
+        private boolean cancelled;
+        private boolean perTypeKept;
+
+        private String refusal() {
+            return refused.isEmpty()
+                    ? null
+                    : "The user's answer was refused again: " + String.join(" ", new LinkedHashSet<>(refused))
+                      + " Not asked again until the user says something new; their answer in the chat goes in "
+                      + EventSourceForm.CHOICES_ARG + ".";
+        }
+    }
+
+
+    /// What the user chose for the optional values.
+    enum OptionalChoice {
+        ACCEPT,
+        LEAVE,
+        CHANGE
+    }
+
+
+    /// What the user said of the optional values.
+    ///
+    /// @param choice Accept all, leave them all out, or change some.
+    /// @param words  What the user typed to change, for [OptionalChoice#CHANGE]; else null.
+    record OptionalAnswer(OptionalChoice choice, String words) {
 
     }
 }

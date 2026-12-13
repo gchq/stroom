@@ -1464,15 +1464,15 @@ class TestBuildTranslationXsltTool {
         // Decided by the user 2026-12-12: asked in the draft's EventSource form, only those rows, and saved with the
         // answers.
         world.forms = true;
-        world.answers.put("System/Name: ", "Acme VPN");
-        world.answers.put("System/Environment: ", "Prod");
+        world.answers.put("Type another name", "Acme VPN");
+        world.answers.put("Type another environment", "Prod");
 
         final Map<String, Object> result = world.call(tool, Map.of("mapping", placeholders(), "build", "acme-v1",
                 "name", "S", "sample", LOGINS));
 
         assertThat(result).as(String.valueOf(result)).containsKey("saved");
-        final String shown = String.valueOf(world.formsShown.get(world.asked.indexOf(EventSourceForm.INTRO)));
-        assertThat(shown).contains("title=System/Name,", "title=System/Environment,")
+        final String shown = EventSourceForms.shown(world);
+        assertThat(shown).contains("title=System/Name,", "title=Environment,")
                 .doesNotContain("title=Generator", "title=Device/HostName");
         final String uuid = String.valueOf(map(result.get("saved")).get("uuid"));
         assertThat(world.xslt(uuid).getData()).contains("Acme VPN", "Prod").doesNotContain("TODO");
@@ -1482,7 +1482,7 @@ class TestBuildTranslationXsltTool {
         world.asked.clear();
         assertThat(world.call(tool, Map.of("mapping", placeholders(), "uuid", uuid, "sample", LOGINS)))
                 .containsKey("saved");
-        assertThat(world.asked).doesNotContain(EventSourceForm.INTRO);
+        assertThat(world.asked).noneMatch(EventSourceForms.ANY);
     }
 
     @Test
@@ -1490,8 +1490,8 @@ class TestBuildTranslationXsltTool {
     void anAnswerGivenAtTheSaveSettlesItForTheDraftToo() {
         // Loop guard (d): the draft and the save read and write the same answers, and a redraft reuses them.
         world.forms = true;
-        world.answers.put("System/Name: ", "Acme VPN");
-        world.answers.put("System/Environment: ", "Prod");
+        world.answers.put("Type another name", "Acme VPN");
+        world.answers.put("Type another environment", "Prod");
         assertThat(world.call(tool, Map.of("mapping", placeholders(), "build", "acme-v1", "name", "S", "sample",
                 LOGINS))).containsKey("saved");
         world.asked.clear();
@@ -1501,7 +1501,7 @@ class TestBuildTranslationXsltTool {
                 "build", "acme-v1"));
 
         assertThat(String.valueOf(world.formsShown)).doesNotContain("title=System/Name,",
-                "title=System/Environment,");
+                "title=Environment,");
         assertThat(JsonValues.maps(((Map<String, Object>) draft.get("mapping")).get("common"))).contains(
                 Map.of("path", "EventSource/System/Name", "value", "Acme VPN"),
                 Map.of("path", "EventSource/System/Environment", "value", "Prod"));
@@ -1529,8 +1529,8 @@ class TestBuildTranslationXsltTool {
     void aRequiredElementNothingFillsIsAskedThoughNoPlaceholderIsWritten() {
         // Read from the schema: Generator and Device are required, whatever the draft wrote.
         world.forms = true;
-        world.answers.put("Generator: ", "vpnd");
-        world.answers.put("Device/HostName: ", "vpn01");
+        world.answers.put("Type another generator", "vpnd");
+        world.answers.put("Type the value", "vpn01");
         final Map<String, Object> mapping = TranslationWorld.mapping();
         final List<Map<String, Object>> common = new ArrayList<>(JsonValues.maps(mapping.get("common")));
         common.removeIf(entry -> String.valueOf(entry.get("path")).matches("EventSource/(Generator|Device/.*)"));
@@ -1541,8 +1541,8 @@ class TestBuildTranslationXsltTool {
                 "S", "sample", LOGINS));
 
         assertThat(result).as(String.valueOf(result)).containsKey("saved");
-        final String shown = String.valueOf(world.formsShown.get(world.asked.indexOf(EventSourceForm.INTRO)));
-        assertThat(shown).contains("title=Generator,", "title=Device/HostName,").doesNotContain("title=System/Name");
+        final String shown = EventSourceForms.shown(world);
+        assertThat(shown).contains("title=Generator,", "title=Device,").doesNotContain("title=System/Name");
         assertThat(world.xslt(String.valueOf(map(result.get("saved")).get("uuid"))).getData())
                 .contains("vpnd", "vpn01");
     }
@@ -1553,28 +1553,28 @@ class TestBuildTranslationXsltTool {
         world.forms = true;
         final ChatTalk talk = new ChatTalk();
         world.chatPlace = talk;
-        world.declined.add(EventSourceForm.INTRO);
+        world.declined.add(EventSourceForms.FORM);
 
         final String first = String.valueOf(world.call(tool, Map.of("mapping", placeholders(), "build", "acme-v1",
                 "name", "S", "sample", LOGINS)).get("error"));
         assertThat(first).contains("the user declined to give System/Name, System/Environment");
-        assertThat(world.asked).filteredOn(EventSourceForm.INTRO::equals).hasSize(1);
+        assertThat(world.asked).filteredOn(EventSourceForms.FIRST).hasSize(1);
 
         // The agent tries again: refused, the form not shown.
         talk.agentReplies();
         final String again = String.valueOf(world.call(tool, Map.of("mapping", placeholders(), "build", "acme-v1",
                 "name", "S", "sample", LOGINS)).get("error"));
         assertThat(again).isEqualTo(first);
-        assertThat(world.asked).filteredOn(EventSourceForm.INTRO::equals).hasSize(1);
+        assertThat(world.asked).filteredOn(EventSourceForms.FIRST).hasSize(1);
 
         // The user says something new: asked again.
         talk.userAsks();
         world.declined.clear();
-        world.answers.put("System/Name: ", "Acme VPN");
-        world.answers.put("System/Environment: ", "Prod");
+        world.answers.put("Type another name", "Acme VPN");
+        world.answers.put("Type another environment", "Prod");
         assertThat(world.call(tool, Map.of("mapping", placeholders(), "build", "acme-v1", "name", "S", "sample",
                 LOGINS))).containsKey("saved");
-        assertThat(world.asked).filteredOn(EventSourceForm.INTRO::equals).hasSize(2);
+        assertThat(world.asked).filteredOn(EventSourceForms.FIRST).hasSize(2);
     }
 
     @Test
@@ -1582,11 +1582,12 @@ class TestBuildTranslationXsltTool {
         // The user asks a question while the form waits: the form is put aside, the agent answers, then passes the
         // user's answer from the chat.
         world.forms = true;
-        world.sentInstead.put(EventSourceForm.INTRO, "What's a System Name?");
+        world.sentInstead.put(EventSourceForms.FORM, "What's a System Name?");
 
         final String putAside = String.valueOf(world.call(tool, Map.of("mapping", placeholders(), "build",
                 "acme-v1", "name", "S", "sample", LOGINS)).get("error"));
-        assertThat(putAside).contains("sent a message instead", "What's a System Name?")
+        // Not declined: the forms left are shown on the next save (decided by the user 2026-12-14).
+        assertThat(putAside).contains("instead of answering", "still unanswered: System")
                 .doesNotContain("declined");
 
         final Map<String, Object> saved = world.call(tool, Map.of("mapping", placeholders(), "build", "acme-v1",

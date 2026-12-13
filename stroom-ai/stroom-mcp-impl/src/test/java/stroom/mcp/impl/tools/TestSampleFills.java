@@ -116,9 +116,9 @@ class TestSampleFills {
                 .rows().getFirst();
 
         assertThat(row.options()).extracting(EventSourceForm.Option::label)
-                .containsExactly("Record field '" + field + "'");
-        assertThat(row.typedTitle()).contains("('" + field + "' is empty in 1 of 2 sampled records)");
-        assertThat(EventSourceForm.answered(row, "Record field '" + field + "'", "unknown"))
+                .startsWith("Device/HostName: Record field '" + field + "'");
+        assertThat(EventSourceForm.description(row)).contains("('" + field + "' is empty in 1 of 2 sampled records)");
+        assertThat(EventSourceForm.answered(row, "Device/HostName: Record field '" + field + "'", "unknown"))
                 .isEqualTo(new EventSourceForm.Answer(field, null, "unknown"));
     }
 

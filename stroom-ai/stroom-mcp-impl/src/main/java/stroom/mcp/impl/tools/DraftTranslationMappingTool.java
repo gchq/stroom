@@ -221,7 +221,17 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
                                                                           + "field:<name>, meta:<Header> or a "
                                                                           + "value, joined with | in the order "
                                                                           + "tried, a last plain value the "
-                                                                          + "fallback."))
+                                                                          + "fallback; null or \"\" leaves "
+                                                                          + "out an optional value."))
+                        .addProperty(EventSourceForm.PROPOSALS_ARG, TranslationArgs.object("When the result "
+                                                                          + "asks: your suggested values for the "
+                                                                          + "required EventSource elements nothing "
+                                                                          + "in the data fills, e.g. "
+                                                                          + "{\"System/Environment\": "
+                                                                          + "[{\"source\": \"Production\", "
+                                                                          + "\"why\": \"...\"}]} ({} for none); "
+                                                                          + "offered in the form, the user "
+                                                                          + "chooses."))
                         .addProperty(FieldNameClashes.ARG, TranslationArgs.object("Only where the draft was refused "
                                                                           + "for record fields that are one name "
                                                                           + "once spaces are tidied, and the user "
@@ -531,8 +541,14 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
                             + "afresh. Keep them as they are to leave them to the module; a value of this group's own "
                             + "is written by this group alone.");
         });
-        eventSourceValues(call, context, build, streamIds, version, system, bySourceType, groupScope, mapping,
-                sampleFill(samples, splitter, result, mapping), systemNotes, result);
+        final Optional<Map<String, Object>> eventSourceTable = eventSourceValues(call, context, build, streamIds,
+                version, system, bySourceType, groupScope, mapping, sampleFill(samples, splitter, result, mapping),
+                systemNotes, result, startedMs);
+        if (eventSourceTable.isPresent()) {
+            // The optional EventSource values' table shown in the chat first; the form follows on the next call
+            // (decided by the user 2026-12-14).
+            return JsonResults.of(eventSourceTable.get());
+        }
         result.put("notes", systemNotes);
         ruleFill(samples, splitter, result, mapping);
         result.put("schema_check", schemaCheck(context, build, mapping, version));
@@ -573,7 +589,7 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
     // System/Name of a group of several source types given no name is its row too: one name, or each source type's
     // own (decided by the user 2026-12-12; seen in chat 182, "as per source type").
     @SuppressWarnings("checkstyle:ParameterNumber")
-    private void eventSourceValues(final ToolCall call,
+    private Optional<Map<String, Object>> eventSourceValues(final ToolCall call,
                                    final ToolCallContext context,
                                    final String build,
                                    final List<Long> streamIds,
@@ -584,7 +600,8 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
                                    final Map<String, Object> mapping,
                                    final EventSourceForm.SampleFill fill,
                                    final List<Object> notes,
-                                   final Map<String, Object> result) {
+                                   final Map<String, Object> result,
+                                   final long startedMs) {
         final EventSchema schema = eventSchemaOrNull(context, build, version);
         final String single = SystemNames.single(system.systemName());
         final Map<String, String> given = new LinkedHashMap<>();
@@ -601,8 +618,8 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
         final Set<String> skipped = bySourceType.isEmpty()
                 ? Set.of()
                 : Set.of(EventSourceForm.SYSTEM_NAME);
-        eventSource.apply(call, context, build, streamIds, schema, given, skipped, eachNamed, mapping, fill, notes,
-                result);
+        return eventSource.apply(call, context, build, streamIds, schema, given, skipped, eachNamed, mapping, fill,
+                notes, result, startedMs);
     }
 
     // The build's schema, or null where it can't be read: the EventSource candidates are then not checked against it.

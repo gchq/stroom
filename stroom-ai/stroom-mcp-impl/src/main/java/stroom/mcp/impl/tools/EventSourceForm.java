@@ -22,12 +22,14 @@ import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.generation.DumpMode;
 import stroom.ai.impl.tools.generation.FieldMapping;
 import stroom.ai.impl.tools.sample.FieldNames;
+import stroom.ai.impl.tools.sample.SourceTypeScope;
 import stroom.ai.impl.tools.validation.EventSchema;
 import stroom.util.shared.NullSafe;
 
 import org.w3c.dom.Element;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -62,18 +64,31 @@ final class EventSourceForm {
     static final String MATCHING_HINT = "Device is the device where the event happened: a header naming another "
                                         + "party (a client, user or server) is not it. Pick the element its value "
                                         + "fits, e.g. an IP address goes to IPAddress whatever the key says.";
-    /// The form's message.
-    static final String INTRO = "Where each EventSource value comes from. Choose one for each (the first is "
-                                + "proposed), or type another value. A header is read from each part's metadata, "
-                                + "so parts may differ. Where a box asks a fallback, what you type there goes with "
-                                + "the record field or header chosen.";
+    /// The agent's suggested values for the required elements the data can't fill (decided by the user 2026-12-14).
+    static final String PROPOSALS_ARG = "event_source_proposals";
+    /// The end of each group's form's message ([#intro(String)]).
+    static final String INTRO = "where each required value comes from. Choose one for each (the first is proposed), "
+                                + "or type another. A suggested value is the assistant's, not from the data. A header "
+                                + "is read from each part's metadata, so parts may differ.";
     /// The option taking the typed value.
-    static final String OTHER = "Another value (type it below)";
+    static final String OTHER = "Another value";
     /// The first option of a row offering only headers no element was matched to (at the save): the typed value, so
     /// a header is never taken unchosen.
-    static final String NO_HEADER = "No header (type the value below)";
-    /// The group System/Name row's option for a name per source type, typed.
-    static final String EACH_SOURCE_TYPE = "A name for each source type (type them below)";
+    static final String NO_HEADER = "No header (type the value)";
+    /// The first option of a source type's System/Name tab: the group's System/Name.
+    static final String SAME_AS = "Same as System/Name";
+    // How a source type's System/Name tab's element starts.
+    private static final String PER_TYPE = "System/Name for ";
+    /// The form's question of the optional values shown in the chat's table (decided by the user 2026-12-14).
+    static final String OPTIONAL_TITLE = "Optional values (the table above)";
+    /// Its option keeping them all to be changed, typed.
+    static final String CHANGE_SOME = "Change some";
+    /// Its option leaving them all out.
+    static final String LEAVE_ALL = "Leave them all out";
+    /// Its typed box's title.
+    static final String CHANGE_TITLE = "Type what to change";
+    /// The title of a typed box for a source type's own System/Name.
+    static final String ANOTHER_NAME = "Type another name";
     /// How an answer's sources are joined, tried in order.
     static final String OR = "|";
     static final String FIELD = "field:";
@@ -85,6 +100,8 @@ final class EventSourceForm {
     static final String HOST_NAME = "Device/HostName";
     private static final String EVENT_SOURCE = "EventSource/";
     private static final String DEVICE = "Device/";
+    // The row of Device, any one of whose children will do.
+    private static final String DEVICE_ROW = "Device";
     private static final String LOCATION = "Device/Location";
     // The elements a single header or field can mean, below EventSource: no catch-alls (Tags, Data).
     private static final List<String> ELEMENTS = List.of(SYSTEM_NAME, ENVIRONMENT, "System/Organisation",
@@ -101,6 +118,16 @@ final class EventSourceForm {
     private static final int VALUE_CHARS = 30;
     // How an option the tool proposes ends.
     private static final String PROPOSED = " (proposed)";
+    // More than this share of the sample filled makes a set's child a question of its own.
+    private static final double HALF = 0.5;
+    // The most questions of a set's children.
+    private static final int MOST_PER_SET = 3;
+    // How a typed box's title says it takes the value for parts lacking a header.
+    private static final String LACKING = " for parts without the header";
+    // What a value is called in a typed box's title where the element has no word of its own.
+    private static final String VALUE = "value";
+    // How an option the agent suggests, not from the data, ends.
+    private static final String SUGGESTED = " (suggested)";
 
     private EventSourceForm() {
         // Static only.
@@ -376,6 +403,24 @@ final class EventSourceForm {
         return row(element, List.of(), List.of(), List.of(), 0, null, proposed, null);
     }
 
+    /// The row a save asks for a required element with no value: as [#rowFor(String, String)]; for a set at least one
+    /// of whose children will do (Device), the set's own question ([#setRow]).
+    ///
+    /// @param one        The required element.
+    /// @param candidates The candidate elements ([#candidates]).
+    /// @param proposed   A value to propose (not the user's), or null.
+    /// @return The row.
+    static Row rowFor(final Required one, final List<String> candidates, final String proposed) {
+        if (one.isLeaf()) {
+            return rowFor(one.row(), proposed);
+        }
+        final List<Option> options = NullSafe.isBlankString(proposed) || isPlaceholder(proposed)
+                ? List.of()
+                : List.of(new Option("'" + cut(proposed) + "'" + PROPOSED, new Answer(null, null, proposed.strip()))
+                        .at(one.row(), true));
+        return setRow(one, candidates, options, false);
+    }
+
     /// @param row      A row of the form.
     /// @param proposed A value to propose (not the user's), or null.
     /// @return The row with the value proposed first, where it has no option of its own (only the headers offered on
@@ -388,11 +433,11 @@ final class EventSourceForm {
         final List<Option> options = new ArrayList<>();
         options.add(new Option("'" + cut(proposed) + "'" + PROPOSED, new Answer(null, null, proposed.strip())));
         row.options().stream().filter(option -> !NO_HEADER.equals(option.label())).forEach(options::add);
-        return new Row(row.element(), List.copyOf(options), row.typedTitle(), row.fallbackWhy());
+        return row.withOptions(options);
     }
 
-    /// The System/Name row of a build whose scope is a group of several source types: one name for the group, the
-    /// feed's System Name proposed, or each source type's own, typed as `type=name, ...`.
+    /// The System/Name row of a build whose scope is a group of several source types: one name, the feed's System Name
+    /// proposed; each source type's own is asked beside it, a tab each ([#typeRows]).
     ///
     /// @param proposed    The feed's System Name, or null.
     /// @param sourceTypes The group's source types.
@@ -403,11 +448,67 @@ final class EventSourceForm {
             options.add(new Option("'" + cut(proposed) + "' (the feed's System Name)", new Answer(null, null,
                     proposed.strip())));
         }
-        options.add(new Option(EACH_SOURCE_TYPE, null));
-        return new Row(SYSTEM_NAME, List.copyOf(options), SYSTEM_NAME + ": another name, or each source type's: "
-                                                          + String.join(", ", sourceTypes.stream()
-                .map(type -> type + "=...")
-                .toList()));
+        return new Row(SYSTEM_NAME, List.copyOf(options), "Type the group's name");
+    }
+
+    /// The System/Name tab of each source type of a group (decided by the user 2026-12-14, in the System form beside
+    /// System/Name): `Same as System/Name` first, unless the agent suggested the source type's own name, then that
+    /// name, then another value, typed.
+    ///
+    /// @param sourceTypes The group's source types, in order.
+    /// @param suggested   The agent's suggested name of each, by source type.
+    /// @return A row each.
+    static List<Row> typeRows(final List<String> sourceTypes, final Map<String, String> suggested) {
+        final List<Row> out = new ArrayList<>();
+        for (final String type : sourceTypes) {
+            final List<Option> options = new ArrayList<>();
+            final String name = suggested.get(type);
+            final Option same = new Option(SAME_AS, null);
+            if (NullSafe.isNonBlankString(name)) {
+                options.add(new Option("'" + cut(name) + "'" + SUGGESTED, new Answer(null, null, name.strip()), null,
+                        null, true));
+            }
+            options.add(NullSafe.isNonBlankString(name)
+                    ? 1
+                    : 0, same);
+            out.add(new Row(PER_TYPE + type, List.copyOf(options), ANOTHER_NAME + " for " + type));
+        }
+        return out;
+    }
+
+    /// @param row A row of the form.
+    /// @return True where it is a source type's System/Name tab ([#typeRows]).
+    static boolean isPerType(final Row row) {
+        return row.element().startsWith(PER_TYPE);
+    }
+
+    /// @param row A source type's System/Name tab.
+    /// @return Its source type.
+    static String typeOf(final Row row) {
+        return row.element().substring(PER_TYPE.length());
+    }
+
+    /// @param element An element below EventSource (or a row's).
+    /// @return Its group: the element directly below EventSource it is in (`System`, `Generator`, `Device`).
+    static String group(final String element) {
+        final int slash = element.indexOf('/');
+        return slash < 0
+                ? element
+                : element.substring(0, slash);
+    }
+
+    /// @param heading The group and where its form is, e.g. `System (1 of 3)`.
+    /// @return A group's form's message.
+    static String intro(final String heading) {
+        return "EventSource " + heading + ": " + INTRO;
+    }
+
+    /// @param at    Which form it is.
+    /// @param forms How many the call shows.
+    /// @return The optional values' form's message.
+    static String optionalIntro(final int at, final int forms) {
+        return "EventSource optional values (" + at + " of " + forms + "): the values in the table above, which the "
+               + "schema doesn't require.";
     }
 
     /// Gives each element's entries a fallback, the value written where their source gives none, where they have
@@ -493,6 +594,137 @@ final class EventSourceForm {
         return out;
     }
 
+    /// The agent's suggested values for the required elements ([#PROPOSALS_ARG]), each checked against the sample
+    /// (decided by the user 2026-12-14): a record field some sampled record fills, a header a sample part carries, a
+    /// value that is no placeholder. What the sample shows of a field is said with the agent's reason.
+    ///
+    /// @param given      The argument: each element to a source (in [#CHOICES_ARG]'s form), an object of its
+    ///                   `source` and `why`, or a list of them.
+    /// @param required   The required elements ([#required]).
+    /// @param candidates The candidate elements ([#candidates]).
+    /// @param headers    The sample parts' headers.
+    /// @param fill       What the sample's records hold in each record field.
+    /// @param eachNamed  The scope of a group of several source types whose System/Name can be each one's, or null: a
+    ///                   System/Name given as `type=name, ...` is then each one's proposed name.
+    /// @param checked    False to read them as kept with the build: one that can't be read is left out, nothing
+    ///                   refused.
+    /// @return The proposals, by the row they are options of.
+    /// @throws ToolRefusal (where checked) for an element not proposable, an answer that can't be read, or a source
+    /// the sample doesn't hold.
+    @SuppressWarnings("checkstyle:ParameterNumber")
+    static Proposals proposals(final Object given,
+                               final List<Required> required,
+                               final List<String> candidates,
+                               final EventSourceHeaders.Headers headers,
+                               final SampleFill fill,
+                               final SourceTypeScope eachNamed,
+                               final boolean checked) {
+        final Map<String, List<Proposal>> byRow = new LinkedHashMap<>();
+        final Map<String, String> namesEach = new LinkedHashMap<>();
+        final List<String> proposable = required.isEmpty()
+                ? candidates
+                : proposable(required, candidates);
+        for (final Map.Entry<String, Object> entry : JsonValues.mapOrEmpty(given).entrySet()) {
+            final String element = element(entry.getKey());
+            if (!proposable.contains(element)) {
+                if (!checked) {
+                    continue;
+                }
+                throw new ToolRefusal(PROPOSALS_ARG + " names '" + entry.getKey() + "': suggest values only for "
+                                      + "the required elements, " + ToolText.list(proposable) + ".");
+            }
+            final Required owner = required.stream()
+                    .filter(one -> one.element().equals(element) || isChild(one, element))
+                    .findFirst()
+                    .orElse(null);
+            final String row = owner == null
+                    ? element
+                    : owner.element();
+            final String at = owner != null && !owner.isLeaf() && owner.element().equals(element)
+                    ? owner.row()
+                    : element;
+            for (final Object one : entry.getValue() instanceof final List<?> list
+                    ? list
+                    : List.of(Objects.requireNonNullElse(entry.getValue(), ""))) {
+                final Map<String, Object> each = one instanceof final Map<?, ?> map
+                        ? JsonValues.mapOrEmpty(map)
+                        : Map.of("source", one);
+                final String source = JsonValues.text(each.get("source")).strip();
+                final String why = JsonValues.text(each.get("why")).strip();
+                try {
+                    final Answer answer = Answer.parse(source);
+                    if (eachNamed != null && SYSTEM_NAME.equals(element) && answer.field() == null
+                        && answer.header() == null) {
+                        final Optional<Map<String, String>> names = SourceTypeSystemNames.typed(answer.value(),
+                                eachNamed);
+                        if (names.isPresent()) {
+                            namesEach.putAll(names.get());
+                            continue;
+                        }
+                    }
+                    final String seen = checked
+                            ? seen(answer, headers, fill)
+                            : "";
+                    byRow.computeIfAbsent(row, ignored -> new ArrayList<>()).add(new Proposal(at, answer,
+                            joined(why, seen), answer.field() == null && answer.header() == null));
+                } catch (final ToolRefusal e) {
+                    if (checked) {
+                        throw new ToolRefusal(PROPOSALS_ARG + " for " + element + ": " + e.getMessage());
+                    }
+                }
+            }
+        }
+        return new Proposals(byRow, namesEach);
+    }
+
+    private static String joined(final String why, final String seen) {
+        if (seen.isEmpty()) {
+            return NullSafe.isBlankString(why)
+                    ? null
+                    : why;
+        }
+        return NullSafe.isBlankString(why)
+                ? seen
+                : why + " (" + seen + ")";
+    }
+
+    // What the sample shows of a proposal's sources: a field's fill, where it isn't every record; refused where a
+    // field no sampled record fills, a header no part carries, or a placeholder value.
+    private static String seen(final Answer answer, final EventSourceHeaders.Headers headers, final SampleFill fill) {
+        if (answer.value() != null && isPlaceholder(answer.value())) {
+            throw new ToolRefusal("'" + answer.value() + "' is a placeholder, not a value");
+        }
+        if (answer.header() != null && headers.named(answer.header()).isEmpty()) {
+            throw new ToolRefusal("header '" + answer.header() + "' is carried by no sample part"
+                                  + (headers.headers().isEmpty()
+                    ? ""
+                    : "; they carry " + ToolText.list(headers.headers().stream()
+                            .map(EventSourceHeaders.Header::name)
+                            .toList())));
+        }
+        final List<String> fields = new ArrayList<>();
+        if (answer.field() != null) {
+            fields.add(answer.field());
+            fields.addAll(answer.orFields());
+        }
+        String seen = "";
+        for (final String field : fields) {
+            final Optional<List<String>> values = fill.values(field);
+            if (values.isEmpty() || values.get().isEmpty()) {
+                continue;
+            }
+            final long filled = values.get().stream().filter(Objects::nonNull).count();
+            if (filled == 0) {
+                throw new ToolRefusal("record field '" + field + "' is filled in none of the "
+                                      + values.get().size() + " sampled records");
+            }
+            if (filled < values.get().size() && seen.isEmpty()) {
+                seen = "'" + field + "' is filled in " + filled + " of " + values.get().size() + " sampled records";
+            }
+        }
+        return seen;
+    }
+
     /// The rows to ask, and what is settled without asking. An element the site's shared template writes is neither
     /// (its `shared` calls read, as [#unfilled] reads them). No fallback is asked.
     ///
@@ -559,6 +791,10 @@ final class EventSourceForm {
                 .anyMatch(entry -> element(JsonValues.text(entry.get("path"))).startsWith(DEVICE))
                                      || kept.keySet().stream().anyMatch(element -> element.startsWith(DEVICE));
         final List<Row> rows = new ArrayList<>();
+        final Map<String, Row> byElement = new LinkedHashMap<>();
+        final Map<String, List<String>> single = new LinkedHashMap<>();
+        final Map<String, ChildRow> childRows = new LinkedHashMap<>();
+        final Set<String> askedElements = new LinkedHashSet<>();
         final Map<String, Answer> settled = new LinkedHashMap<>();
         final List<String> fromRecords = new ArrayList<>();
         final List<String> sharedAt = sharedAt(mapping);
@@ -597,18 +833,206 @@ final class EventSourceForm {
                                   || USERS_TO_GIVE.contains(element) && sources.isEmpty()
                                      && NullSafe.isBlankString(givenValue)
                                   || HOST_NAME.equals(element) && !deviceMapped && !deviceMatched;
+            final boolean child = required.stream().anyMatch(one -> isChild(one, element));
+            if (child && (!sources.isEmpty() || !theirs.isEmpty())) {
+                // A child of a set at least one of whose children will do (Device): its own question where the set
+                // is asked and the data fill it well (decided by the user 2026-12-14).
+                childRows.put(element, new ChildRow(row(element, sources, theirs, offered, headers.parts(), givenValue,
+                        drafted, fallback), filled(sources, theirs, headers.parts(), fill)));
+            }
             if (!asked) {
                 if (sources.size() == 1) {
-                    fromRecords.add(element + " from '" + String.join("', else '", sources.getFirst()) + "'");
+                    single.put(element, sources.getFirst());
                 }
                 continue;
             }
             if (fallback != null) {
                 fallbackAsked.add(fallback.required());
             }
-            rows.add(row(element, sources, theirs, offered, headers.parts(), givenValue, drafted, fallback));
+            askedElements.add(element);
+            byElement.put(element, row(element, sources, theirs, offered, headers.parts(), givenValue, drafted,
+                    fallback));
         }
-        return new Plan(List.copyOf(rows), settled, List.copyOf(fromRecords));
+        if (required.isEmpty()) {
+            // No schema to tell what is required: every row asked, as before 2026-12-14.
+            single.forEach((element, source) -> fromRecords.add(fromRecord(element, source)));
+            return new Plan(List.copyOf(byElement.values()), settled, List.copyOf(fromRecords), List.of());
+        }
+        // Decided by the user 2026-12-14: the form asks only the required elements; the others found are shown in a
+        // table and accepted, left out or changed as a whole.
+        final List<Extra> optional = new ArrayList<>();
+        for (final Required one : required) {
+            if (one.isLeaf()) {
+                NullSafe.consume(byElement.remove(one.element()), rows::add);
+                continue;
+            }
+            final List<String> children = candidates.stream().filter(element -> isChild(one, element)).toList();
+            children.forEach(byElement::remove);
+            if (children.stream().noneMatch(askedElements::contains)) {
+                // Nothing to ask: its children read from one record field each are used as drafted.
+                continue;
+            }
+            // A question per child the data fill well, the best filled first, three at most; the rest of the data's
+            // to the optional table, or to the set's own question where there is no such child.
+            final List<ChildRow> strong = new ArrayList<>();
+            final List<ChildRow> weak = new ArrayList<>();
+            children.stream().map(childRows::get).filter(Objects::nonNull).forEach(child ->
+                    (child.filled().share() > HALF
+                            ? strong
+                            : weak).add(child));
+            strong.sort((first, second) -> Double.compare(second.filled().share(), first.filled().share()));
+            final List<ChildRow> asked = strong.subList(0, Math.min(MOST_PER_SET, strong.size()));
+            final List<ChildRow> spare = new ArrayList<>(strong.subList(asked.size(), strong.size()));
+            asked.forEach(child -> {
+                single.remove(child.row().element());
+                rows.add(child.row().inSet(one.element(), child.filled().said()));
+            });
+            if (asked.isEmpty()) {
+                final List<Option> options = new ArrayList<>();
+                weak.forEach(child -> {
+                    single.remove(child.row().element());
+                    child.row().options().stream()
+                            .filter(option -> option.answer() != null)
+                            .forEach(option -> options.add(option.at(child.row().element(), true)));
+                });
+                final String why = weak.stream()
+                        .map(child -> child.row().fallbackWhy())
+                        .filter(Objects::nonNull)
+                        .findFirst()
+                        .orElse(null);
+                final Row set = setRow(one, candidates, options, false);
+                rows.add(why == null
+                        ? set
+                        : new Row(set.element(), set.options(), "Type the value, or the fallback for where the chosen "
+                                                                + "source is empty", why, set.typedAt(), set.set(),
+                                set.other(), null));
+            } else {
+                spare.addAll(weak);
+            }
+            spare.forEach(child -> {
+                single.remove(child.row().element());
+                child.row().options().stream()
+                        .filter(option -> option.answer() != null)
+                        .findFirst()
+                        .ifPresent(option -> optional.add(new Extra(child.row().element(), option.answer(),
+                                isField(option.answer()))));
+            });
+        }
+        byElement.forEach((element, row) -> row.options().stream()
+                .filter(option -> option.answer() != null)
+                .findFirst()
+                .ifPresent(option -> optional.add(new Extra(element, option.answer(), false))));
+        single.forEach((element, source) -> {
+            if (isRequired(required, element)) {
+                fromRecords.add(fromRecord(element, source));
+            } else {
+                optional.add(new Extra(element, new Answer(source.getFirst(), null, null, source.subList(1,
+                        source.size())), true));
+            }
+        });
+        optional.sort((one, two) -> Integer.compare(candidates.indexOf(one.element()),
+                candidates.indexOf(two.element())));
+        return new Plan(List.copyOf(rows), settled, List.copyOf(fromRecords), List.copyOf(optional));
+    }
+
+    // True where the answer reads a record field alone (written as drafted).
+    private static boolean isField(final Answer answer) {
+        return answer.field() != null && answer.header() == null && answer.value() == null;
+    }
+
+    // How well an element's sources fill the sample: the best of its record fields (share of sampled records) and
+    // headers (share of parts); a field whose fill can't be told counts as filling every record.
+    private static Filled filled(final List<List<String>> sources,
+                                 final List<EventSourceHeaders.Header> theirs,
+                                 final int parts,
+                                 final SampleFill fill) {
+        Filled best = null;
+        for (final List<String> source : sources) {
+            final Optional<List<String>> values = valuesOf(fill, source);
+            final Filled one;
+            if (values.isEmpty() || values.get().isEmpty()) {
+                one = new Filled(1.0, "the records' " + quotedFields(source) + " field fills it");
+            } else {
+                final long holding = values.get().stream().filter(Objects::nonNull).count();
+                one = new Filled((double) holding / values.get().size(), "the records' " + quotedFields(source)
+                                                                         + " field fills it in " + holding + " of "
+                                                                         + values.get().size() + " sampled records");
+            }
+            if (best == null || one.share() > best.share()) {
+                best = one;
+            }
+        }
+        for (final EventSourceHeaders.Header header : theirs) {
+            final Filled one = new Filled(parts == 0
+                    ? 0
+                    : (double) header.parts() / parts, "header '" + header.name() + "' is in " + header.parts() + " of "
+                                                       + parts + " parts");
+            if (best == null || one.share() > best.share()) {
+                best = one;
+            }
+        }
+        return best;
+    }
+
+    /// The question of a set at least one of whose children will do (Device) for values the data can't give well:
+    /// the options given (each saying the child it fills), then a typed value for each child, the set's first
+    /// child's last (decided by the user 2026-12-14).
+    ///
+    /// @param one        The set.
+    /// @param candidates The candidate elements ([#candidates]).
+    /// @param options    Its options from the data, each at its child.
+    /// @param leaveOut   True to offer leaving it out (where the set has other questions).
+    /// @return The question.
+    static Row setRow(final Required one,
+                      final List<String> candidates,
+                      final List<Option> options,
+                      final boolean leaveOut) {
+        final List<Option> all = new ArrayList<>(options);
+        if (leaveOut) {
+            all.add(new Option(Consent.LEAVE_OUT, null));
+        }
+        // Its first child's first, which another value is too.
+        all.add(new Option(typeFor(one.row()), null, one.row(), null, false));
+        candidates.stream()
+                .filter(element -> isChild(one, element) && !element.equals(one.row()))
+                .forEach(element -> all.add(new Option(typeFor(element), null, element, null, false)));
+        return new Row(one.element(), distinct(all), "Type the value", null, one.row(), one.element(),
+                typeFor(one.row()), null);
+    }
+
+    // The set's option for a value typed for one of its children.
+    private static String typeFor(final String element) {
+        return "Type a value for " + element;
+    }
+
+    private static String fromRecord(final String element, final List<String> source) {
+        return element + " from '" + String.join("', else '", source) + "'";
+    }
+
+    // True where the element is a required one, or a child of a required one any one of whose children will do.
+    private static boolean isRequired(final List<Required> required, final String element) {
+        return required.stream().anyMatch(one -> one.element().equals(element) || isChild(one, element));
+    }
+
+    // True where the element is a direct leaf child of a required element any one of whose children will do (e.g.
+    // Device/Name of Device); a deeper one (Device/Location/Site) is not its row's.
+    private static boolean isChild(final Required one, final String element) {
+        return !one.isLeaf() && element.startsWith(one.element() + "/")
+               && element.indexOf('/', one.element().length() + 1) < 0;
+    }
+
+    /// @param required The required elements ([#required]).
+    /// @return The elements the agent may suggest values for ([#PROPOSALS_ARG]): each required leaf, and each
+    /// required element any one of whose children will do (Device) with its direct children.
+    static List<String> proposable(final List<Required> required, final List<String> candidates) {
+        final List<String> out = new ArrayList<>();
+        for (final Required one : required) {
+            out.add(one.element());
+            if (!one.isLeaf()) {
+                candidates.stream().filter(element -> isChild(one, element)).forEach(out::add);
+            }
+        }
+        return List.copyOf(out);
     }
 
     // The fallback a required element's row asks, with what it proposes; null where it asks none: not required (nor
@@ -823,7 +1247,6 @@ final class EventSourceForm {
         } else if (NullSafe.isNonBlankString(drafted) && !drafted.strip().startsWith("TODO")) {
             options.add(new Option("'" + cut(drafted) + "'" + PROPOSED, new Answer(null, null, drafted.strip())));
         }
-        final boolean ownOptions = !options.isEmpty();
         for (final EventSourceHeaders.Header header : offered) {
             if (theirs.contains(header)) {
                 continue;
@@ -838,16 +1261,91 @@ final class EventSourceForm {
                     ? fallback
                     : null)));
         }
-        final String typedTitle = element + (asked != null
-                ? ": a fallback where the chosen source is empty (" + asked.why() + "), or another value"
-                : lacking
-                        ? ": another value, or the value for parts without the header"
-                        : HOST_NAME.equals(element) && !ownOptions
-                                ? ": the host name of the device where the events happen"
-                                : ": another value");
-        return new Row(element, distinct(options), typedTitle, asked == null
+        return new Row(element, distinct(options), typedTitle(element, asked != null, lacking), asked == null
                 ? null
                 : asked.why());
+    }
+
+    // A row's typed box's title, in plain words (decided by the user 2026-12-14): what to type, the fallback beside a
+    // source where the row asks one.
+    private static String typedTitle(final String element, final boolean fallback, final boolean lacking) {
+        final String noun = noun(element);
+        if (fallback) {
+            return "Type the " + noun + " for where the chosen source is empty, or another " + noun;
+        }
+        if (lacking) {
+            return "Type the " + noun + LACKING + ", or another " + noun;
+        }
+        return HOST_NAME.equals(element)
+                ? "Type the device's host name"
+                : "Type another " + noun + (VALUE.equals(noun)
+                        ? " for " + element
+                        : "");
+    }
+
+    /// @param row A row of the form.
+    /// @return Its short tab label (decided by the user 2026-12-14: forms are paged): `System/Name`, `Environment`,
+    /// `Generator`, `Device`, else its element.
+    static String title(final Row row) {
+        if (isPerType(row)) {
+            return typeOf(row);
+        }
+        return ENVIRONMENT.equals(row.element())
+                ? "Environment"
+                : row.element();
+    }
+
+    /// @param row A row of the form.
+    /// @return The fuller question shown on its page, plain text: what the element is, where it is written, and what
+    /// its options are based on.
+    static String description(final Row row) {
+        if (row.set() != null && !row.set().equals(row.element())) {
+            return "One of the " + row.set() + " values is needed (EventSource/" + row.set() + ")"
+                   + (row.evidence() == null
+                    ? ""
+                    : "; " + row.evidence()) + ". Choose how this one is filled, or leave it out." + (row.asksFallback()
+                    ? " A value typed with a source is used where it is empty (" + row.fallbackWhy() + ")."
+                    : "");
+        }
+        final String what = switch (row.element()) {
+            case SYSTEM_NAME -> "The name of the system these events come from, written to EventSource/System/Name "
+                                + "in every event.";
+            case ENVIRONMENT -> "Which environment the source system runs in (e.g. production or test), written to "
+                                + "EventSource/System/Environment in every event.";
+            case GENERATOR -> "The software that wrote these records (e.g. an agent or a log forwarder), written to "
+                              + "EventSource/Generator in every event.";
+            case DEVICE_ROW -> "The device the events happen on (a host, or a named service with no host), written "
+                             + "to EventSource/Device; each option names the value it fills, and a typed value goes "
+                             + "to the element chosen.";
+            default -> "The value written to EventSource/" + row.element() + " in every event.";
+        };
+        if (isPerType(row)) {
+            return "The System/Name written in the events of the " + typeOf(row) + " source type: the same as "
+                   + "System/Name, or a name of its own.";
+        }
+        final String basis;
+        if (row.hasOwnOption()) {
+            basis = row.asksFallback()
+                    ? "Options come from the records or headers; a value typed with one is used where it is empty ("
+                      + row.fallbackWhy() + ")."
+                    : "The options come from the records, the headers or values given.";
+        } else if (row.options().stream().anyMatch(Option::suggested)) {
+            basis = "Nothing in the records or headers says, so the options are suggestions.";
+        } else {
+            basis = "Nothing in the records or headers says, so type it.";
+        }
+        return what + " " + basis;
+    }
+
+    // What a value of the element is called in a typed box's title.
+    private static String noun(final String element) {
+        return switch (element) {
+            case SYSTEM_NAME -> "name";
+            case ENVIRONMENT -> "environment";
+            case GENERATOR -> "generator";
+            case HOST_NAME -> "host name";
+            default -> VALUE;
+        };
     }
 
     // A source's option, e.g. `Record field 'a'` or `Record field 'a', else record field 'b'`.
@@ -993,8 +1491,19 @@ final class EventSourceForm {
     /// @return The note telling the agent to ask them in the chat, where no form can be shown.
     static String chatNote(final List<Row> rows) {
         final List<String> each = new ArrayList<>();
-        for (final Row row : rows) {
-            final List<String> labels = row.options().stream().map(Option::label).toList();
+        final List<String> types = rows.stream().filter(EventSourceForm::isPerType).map(EventSourceForm::typeOf)
+                .toList();
+        if (!types.isEmpty()) {
+            // Each source type's own System/Name: given as one answer for System/Name.
+            each.add("System/Name may be each source type's own, given as \"" + String.join(", ", types.stream()
+                    .map(type -> type + "=<name>")
+                    .toList()) + "\"");
+        }
+        for (final Row row : rows.stream().filter(row -> !isPerType(row)).toList()) {
+            final List<String> labels = row.options().stream()
+                    .filter(option -> option.answer() != null)
+                    .map(Option::label)
+                    .toList();
             each.add(row.element() + ": " + (labels.isEmpty()
                     ? "nothing in the records or headers"
                     : String.join(" or ", labels)) + fallbackAsk(row));
@@ -1004,9 +1513,10 @@ final class EventSourceForm {
                + CHOICES_ARG + "={\"<element>\": \"<answer>\"}: " + FIELD + "<name>, " + META + "<Header> or a "
                + "value, joined with " + OR + " in the order tried, a last plain value the fallback (e.g. "
                + "\"System/Environment\": \"meta:Environment|Production\")." + (rows.stream()
-                .anyMatch(row -> row.element().startsWith(DEVICE))
+                .anyMatch(row -> row.element().startsWith(DEVICE) || DEVICE_ROW.equals(row.element()))
                 ? " Device is the device where the event happened, required by the schema (never offer to leave it "
-                  + "out): its host's name goes to " + HOST_NAME + ", a device named rather than a host (a door, a "
+                  + "out), given by the element it fills: its host's name goes to " + HOST_NAME + ", a device named "
+                  + "rather than a host (a door, a "
                   + "cloud service) to Device/Name; stroom:meta('RemoteAddress'), the sender's address, only as a "
                   + "last resort."
                 : "");
@@ -1033,6 +1543,16 @@ final class EventSourceForm {
                 .orElse("the source, then " + OR + "<fallback>") + ")";
     }
 
+    /// @param unanswered The groups whose forms were left unanswered as one was put aside, by their short names.
+    /// @param tool       The tool to call again.
+    /// @return The note saying so (decided by the user 2026-12-14): the user's message answered first, the forms left
+    /// shown when the tool is called again.
+    static String putAside(final List<String> unanswered, final String tool) {
+        return "The user wrote in the chat instead of answering the EventSource form; still unanswered: "
+               + String.join(", ", unanswered) + ". Answer them, then, when they want the questions again, call " + tool
+               + " again with the same arguments: only these forms are shown.";
+    }
+
     /// @param given The argument: each element's answer as the user said it in the chat.
     /// @param candidates The candidate elements ([#candidates]).
     /// @return Each element's answer.
@@ -1045,9 +1565,98 @@ final class EventSourceForm {
                 throw new ToolRefusal(CHOICES_ARG + " names '" + entry.getKey() + "', which is not an EventSource "
                                       + "element asked here: give one of " + ToolText.list(candidates) + ".");
             }
-            out.put(element, Answer.parse(JsonValues.text(entry.getValue())));
+            if (entry.getValue() != null && !JsonValues.text(entry.getValue()).isBlank()) {
+                out.put(element, Answer.parse(JsonValues.text(entry.getValue())));
+            }
         }
         return out;
+    }
+
+    /// @param given The argument: each element's answer as the user said it in the chat.
+    /// @return The elements given null or a blank answer: an optional value the user left out (decided by the user
+    /// 2026-12-14; blank too, as some clients drop a null).
+    static Set<String> leftOut(final Map<String, Object> given) {
+        final Set<String> out = new LinkedHashSet<>();
+        NullSafe.map(given).forEach((element, answer) -> {
+            if (answer == null || JsonValues.text(answer).isBlank()) {
+                out.add(element(element));
+            }
+        });
+        return out;
+    }
+
+    /// Takes out the mapping's common entries at the elements (optional values the user left out).
+    ///
+    /// @param mapping  A mapping, as JSON, changed in place.
+    /// @param elements The elements below EventSource.
+    static void remove(final Map<String, Object> mapping, final Collection<String> elements) {
+        if (elements.isEmpty()) {
+            return;
+        }
+        final List<Map<String, Object>> common = new ArrayList<>(JsonValues.maps(mapping.get("common")));
+        if (common.removeIf(entry -> elements.contains(element(JsonValues.text(entry.get("path")))))) {
+            mapping.put("common", common);
+        }
+    }
+
+    /// The table of optional values shown in the chat before the form (decided by the user 2026-12-14).
+    ///
+    /// @param optional The optional values ([Plan#optional]).
+    /// @param headers  The sample parts' headers.
+    /// @param fill     What the sample's records hold in each record field.
+    /// @return The table, Markdown, with a heading line.
+    static String table(final List<Extra> optional,
+                        final EventSourceHeaders.Headers headers,
+                        final SampleFill fill) {
+        final StringBuilder out = new StringBuilder("Optional EventSource values found (the schema doesn't require "
+                                                    + "them):\n\n| Element | From | Sample values | Filled in |\n"
+                                                    + "|---|---|---|---|\n");
+        for (final Extra extra : optional) {
+            final Answer answer = extra.proposed();
+            final String samples;
+            final String filled;
+            if (answer.field() != null) {
+                final Optional<List<String>> values = fill.values(answer.field());
+                samples = values.map(list -> String.join(", ", list.stream()
+                        .filter(Objects::nonNull)
+                        .map(EventSourceForm::cut)
+                        .distinct()
+                        .limit(VALUES_SHOWN)
+                        .toList())).orElse("");
+                filled = values.map(list -> list.stream().filter(Objects::nonNull).count() + " of " + list.size()
+                                            + " records").orElse("");
+            } else if (answer.header() != null) {
+                final Optional<EventSourceHeaders.Header> header = headers.named(answer.header());
+                samples = header.map(found -> String.join(", ", found.values().keySet().stream()
+                        .map(EventSourceForm::cut)
+                        .limit(VALUES_SHOWN)
+                        .toList())).orElse("");
+                filled = header.map(found -> found.parts() + " of " + headers.parts() + " parts").orElse("");
+            } else {
+                samples = NullSafe.string(answer.value());
+                filled = "every record";
+            }
+            out.append("| ").append(CatalogueTables.cell(extra.element()))
+                    .append(" | ").append(CatalogueTables.cell(answer.said()))
+                    .append(" | ").append(CatalogueTables.cell(samples))
+                    .append(" | ").append(CatalogueTables.cell(filled)).append(" |\n");
+        }
+        return out.toString().stripTrailing();
+    }
+
+    /// @param count How many optional values the table shows.
+    /// @return The form's options for them, accepting first; [#CHANGE_SOME] is the typed one.
+    static List<String> optionalOptions(final int count) {
+        return List.of("Accept all " + count, LEAVE_ALL);
+    }
+
+    /// @param count How many optional values the table shows.
+    /// @return The form's fuller question for them.
+    static String optionalDescription(final int count) {
+        return "The table above lists " + count + " EventSource value" + (count == 1
+                ? ""
+                : "s") + " the schema doesn't require, found in the records or headers. Accept all, leave them all "
+               + "out, or change some (say which and how).";
     }
 
     /// @param kept Answers as kept (each element's answer text).
@@ -1247,12 +1856,53 @@ final class EventSourceForm {
 
     /// One row of the form.
     ///
-    /// @param element     The element below EventSource.
+    /// @param element     The element below EventSource, or a required element any one of whose children will do
+    ///                    (`Device`), whose options each say the child they fill.
     /// @param options     Its candidates, the proposal first.
     /// @param typedTitle  The typed box's title.
     /// @param fallbackWhy Why the row asks a fallback with its source (e.g. `'host' is empty in 1 of 3 sampled
     ///                    records`), the typed text beside a record field its fallback; null where it asks none.
-    record Row(String element, List<Option> options, String typedTitle, String fallbackWhy) {
+    /// @param typedAt     The element a typed value (another value) is written at: the row's element, or for
+    ///                    `Device` its first child (`Device/HostName`).
+    /// @param set         The set at least one of whose children will do (`Device`) this row is a question of, or
+    ///                    null.
+    /// @param other       The option taking a typed value (another value; for a set's own question, a value for its
+    ///                    first child).
+    /// @param evidence    How well the data fill a set's child, said (e.g. `the records' 'host' field fills it in 2
+    ///                    of 3 sampled records`), or null.
+    record Row(String element,
+               List<Option> options,
+               String typedTitle,
+               String fallbackWhy,
+               String typedAt,
+               String set,
+               String other,
+               String evidence) {
+
+        /// A row of one element, in no set.
+        ///
+        /// @param element     The element below EventSource.
+        /// @param options     Its candidates, the proposal first.
+        /// @param typedTitle  The typed box's title.
+        /// @param fallbackWhy Why the row asks a fallback with its source, or null.
+        /// @param typedAt     The element a typed value is written at.
+        Row(final String element,
+            final List<Option> options,
+            final String typedTitle,
+            final String fallbackWhy,
+            final String typedAt) {
+            this(element, options, typedTitle, fallbackWhy, typedAt, null, OTHER, null);
+        }
+
+        /// A row of one element.
+        ///
+        /// @param element     The element below EventSource.
+        /// @param options     Its candidates, the proposal first.
+        /// @param typedTitle  The typed box's title.
+        /// @param fallbackWhy Why the row asks a fallback with its source, or null.
+        Row(final String element, final List<Option> options, final String typedTitle, final String fallbackWhy) {
+            this(element, options, typedTitle, fallbackWhy, element);
+        }
 
         /// A row asking no fallback.
         ///
@@ -1267,14 +1917,193 @@ final class EventSourceForm {
         boolean asksFallback() {
             return fallbackWhy != null;
         }
+
+        /// @param chosen The label of the option chosen, or another value.
+        /// @return The element the answer is written at: the option's, else [#typedAt].
+        String at(final String chosen) {
+            return options.stream()
+                    .filter(option -> option.label().equals(chosen) && option.element() != null)
+                    .map(Option::element)
+                    .findFirst()
+                    .orElse(typedAt);
+        }
+
+        /// @return The options showing the typed box as well as [#other]: those whose typed text is their fallback
+        /// (a header, or a record field in a row asking a fallback), and a set's options typing a child's value.
+        List<String> revealing() {
+            return options.stream()
+                    .filter(option -> option.typed() || option.answer() != null
+                                                        && (option.answer().header() != null
+                                                            || asksFallback() && option.answer().field() != null))
+                    .map(Option::label)
+                    .toList();
+        }
+
+        /// @return True where an option comes from the data or the user (a record field, a header, a value given or
+        /// drafted), not only the agent's suggestions or a typed value.
+        boolean hasOwnOption() {
+            return options.stream().anyMatch(option -> option.answer() != null && !option.suggested());
+        }
+
+        /// @param replaced Its options.
+        /// @return The row with the options given.
+        Row withOptions(final List<Option> replaced) {
+            return new Row(element, List.copyOf(replaced), typedTitle, fallbackWhy, typedAt, set, other, evidence);
+        }
+
+        // The row as a question of a set: its leave-out option before another value, how well the data fill it.
+        Row inSet(final String in, final String said) {
+            final List<Option> out = new ArrayList<>(options);
+            out.add(new Option(Consent.LEAVE_OUT, null));
+            return new Row(element, List.copyOf(out), typedTitle, fallbackWhy, typedAt, in, other, said);
+        }
+
+        /// @param proposals The agent's suggestions for the row ([#PROPOSALS_ARG]), each with the element it fills.
+        /// @return The row with them after its own options and before leaving it out or typing a value (one the same
+        /// as an option of its own left out).
+        Row withProposals(final List<Proposal> proposals) {
+            final List<Option> out = new ArrayList<>(options);
+            int at = 0;
+            while (at < out.size() && out.get(at).answer() != null) {
+                at++;
+            }
+            for (final Proposal proposal : proposals) {
+                final boolean child = !proposal.element().equals(element);
+                final String label = (child
+                        ? proposal.element() + ": "
+                        : "") + proposal.label();
+                if (out.stream().noneMatch(option -> option.answer() != null
+                                                     && option.answer().equals(proposal.answer())
+                                                     && Objects.equals(option.element(), child
+                        ? proposal.element()
+                        : option.element()))) {
+                    out.add(at++, new Option(label, proposal.answer(), child
+                            ? proposal.element()
+                            : null, proposal.why(), proposal.suggested()));
+                }
+            }
+            return withOptions(distinct(out));
+        }
     }
 
 
     /// One candidate of a row.
     ///
-    /// @param label  As the form shows it.
-    /// @param answer What it writes.
-    record Option(String label, Answer answer) {
+    /// @param label     As the form shows it.
+    /// @param answer    What it writes.
+    /// @param element   The element it fills, where its row is a required element's any one of whose children will
+    ///                  do (`Device/Name` of `Device`); null for its row's own.
+    /// @param why       A one-line reason (the agent's for a suggestion), or null.
+    /// @param suggested True where it is the agent's suggested value, not from the data.
+    record Option(String label, Answer answer, String element, String why, boolean suggested) {
+
+        /// An option of the data.
+        ///
+        /// @param label  As the form shows it.
+        /// @param answer What it writes.
+        Option(final String label, final Answer answer) {
+            this(label, answer, null, null, false);
+        }
+
+        // The option filling a child of its row's element, its label saying which.
+        Option at(final String child, final boolean prefixed) {
+            return new Option(prefixed && !label.startsWith(child + ": ")
+                    ? child + ": " + label
+                    : label, answer, child, why, suggested);
+        }
+
+        /// @return Where it comes from, as the form marks it: `records`, `header`, `suggested`, or null for a value
+        /// given or drafted.
+        String source() {
+            if (answer == null) {
+                return null;
+            }
+            if (answer.field() != null) {
+                return "records";
+            }
+            if (answer.header() != null) {
+                return "header";
+            }
+            return suggested
+                    ? "suggested"
+                    : null;
+        }
+
+        /// @return True where it takes a value typed for its element (a set's question), the typed text needed.
+        boolean typed() {
+            return answer == null && element != null;
+        }
+
+        /// @return Its bare value, where it writes a fixed one; else null.
+        String value() {
+            return answer != null && answer.field() == null && answer.header() == null
+                    ? answer.value()
+                    : null;
+        }
+    }
+
+
+    /// A value the agent suggests for a required element ([#PROPOSALS_ARG]), checked against the sample.
+    ///
+    /// @param element   The element it fills (for `Device`, the child named, else `Device/HostName`).
+    /// @param answer    What it writes.
+    /// @param why       The agent's short reason, with what the sample shows of it.
+    /// @param suggested True where it is a plain value (not from the data).
+    record Proposal(String element, Answer answer, String why, boolean suggested) {
+
+        /// @return The option's label: where it comes from, a plain value marked as suggested.
+        String label() {
+            final String said = answer.said();
+            final String text = Character.toUpperCase(said.charAt(0)) + said.substring(1);
+            return suggested
+                    ? "'" + cut(answer.value()) + "'" + SUGGESTED
+                    : text;
+        }
+    }
+
+
+    // A set's child's row, with how well the data fill it.
+    private record ChildRow(Row row, Filled filled) {
+
+    }
+
+
+    // How well the data fill an element: the share of the sample, and said.
+    private record Filled(double share, String said) {
+
+    }
+
+
+    /// The agent's suggestions, checked ([#proposals]).
+    ///
+    /// @param byRow     Each row's suggestions, by its element (`Device` for its children's).
+    /// @param namesEach A group's System/Name suggested for each of its source types, by source type; none where not.
+    record Proposals(Map<String, List<Proposal>> byRow, Map<String, String> namesEach) {
+
+        /// No suggestions.
+        static final Proposals NONE = new Proposals(Map.of(), Map.of());
+
+        /// @return True where there is none.
+        boolean isEmpty() {
+            return byRow.isEmpty() && namesEach.isEmpty();
+        }
+
+        /// @param row A row's element.
+        /// @return Its suggestions.
+        List<Proposal> of(final String row) {
+            return byRow.getOrDefault(row, List.of());
+        }
+    }
+
+
+    /// An EventSource element that isn't required, with what the draft found for it (decided by the user 2026-12-14):
+    /// shown in the chat's table, accepted, left out or changed as a whole, never a row of the form.
+    ///
+    /// @param element     The element below EventSource.
+    /// @param proposed    What accepting it writes.
+    /// @param fromRecords True where a record field alone fills it, as drafted: accepted, the draft is kept; left out,
+    ///                    its entries are taken out.
+    record Extra(String element, Answer proposed, boolean fromRecords) {
 
     }
 
@@ -1298,7 +2127,9 @@ final class EventSourceForm {
     /// @param rows        The rows, in the candidates' order.
     /// @param settled     The answers kept from before, or given now.
     /// @param fromRecords The elements one record field alone fills, each said with its field.
-    record Plan(List<Row> rows, Map<String, Answer> settled, List<String> fromRecords) {
+    /// @param optional    The elements that aren't required with something found for them, in the candidates' order:
+    ///                    not rows (none where there is no schema to tell).
+    record Plan(List<Row> rows, Map<String, Answer> settled, List<String> fromRecords, List<Extra> optional) {
 
     }
 

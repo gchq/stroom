@@ -175,7 +175,7 @@ class TestDraftTranslationMappingTool {
         assertThat(notes).noneSatisfy(note -> assertThat(note).startsWith(DraftMapping.NO_HOST_NOTE));
         assertThat(notes).filteredOn(note -> note.startsWith("EventSource values for the user to settle"))
                 .singleElement().asString()
-                .contains("Device/HostName: nothing in the records or headers", "its host's name goes to "
+                .contains("Device: nothing in the records or headers", "its host's name goes to "
                                                                                 + "Device/HostName",
                         "stroom:meta('RemoteAddress'), the sender's address, only as a last resort",
                         EventSourceForm.CHOICES_ARG);
@@ -1054,27 +1054,29 @@ class TestDraftTranslationMappingTool {
 
     @Test
     @SuppressWarnings("unchecked")
-    void aGroupOfSourceTypesNotYetNamedIsAskedOneNameOrEachSourceTypesOwnInTheEventSourceForm() {
-        // Decided by the user 2026-12-12: a row of the EventSource form, not a note for the agent to ask in the chat.
+    void aGroupOfSourceTypesNotYetNamedIsAskedOneNameAndEachSourceTypesOwnInTheSystemForm() {
+        // Decided by the user 2026-12-14: System/Name and a tab each source type, 'Same as System/Name' first.
         scopedOverDbAndWeb(List.of(new SourceTypeRows.Row("db", SourceTypeRows.VALUE, "db"),
                 new SourceTypeRows.Row("web", SourceTypeRows.VALUE, "web")));
         world.forms = true;
-        world.answers.put("System/Name: ", "db=Acme DB, web=Acme Web");
-        world.answers.put("System/Name", EventSourceForm.EACH_SOURCE_TYPE);
+        world.answers.put("Type the group's name", "Acme");
+        world.answers.put("Type another name for web", "Acme Web");
 
-        final Map<String, Object> draft = world.call(tool, Map.of("stream_ids", List.of(7), "build", "acme-v1"));
+        final Map<String, Object> draft = world.call(tool, Map.of("stream_ids", List.of(7), "build", "acme-v1",
+                EventSourceForm.PROPOSALS_ARG, Map.of()));
 
-        final String shown = String.valueOf(world.formsShown.get(world.asked.indexOf(EventSourceForm.INTRO)));
-        assertThat(shown).contains("title=System/Name", EventSourceForm.EACH_SOURCE_TYPE, "db=..., web=...");
+        final String shown = EventSourceForms.shown(world);
+        assertThat(shown).contains("title=System/Name", "title=db,", "title=web,", EventSourceForm.SAME_AS);
+        // The db tab left as the same: the group's name.
         assertThat(systemNameEntry((Map<String, Object>) draft.get("mapping"))).containsEntry("field", "source")
-                .containsEntry("map", Map.of("db", "Acme DB", "web", "Acme Web"));
+                .containsEntry("map", Map.of("db", "Acme", "web", "Acme Web"));
         assertThat(ToolJson.dumps(draft.get("notes"))).doesNotContain("each source type's own");
         // Kept as the build's System/Name per source type, as system_name keeps it: a redraft writes it so, unasked.
         world.asked.clear();
         world.formsShown.clear();
         final Map<String, Object> again = world.call(tool, Map.of("stream_ids", List.of(7), "build", "acme-v1"));
         assertThat(systemNameEntry((Map<String, Object>) again.get("mapping")))
-                .containsEntry("map", Map.of("db", "Acme DB", "web", "Acme Web"));
+                .containsEntry("map", Map.of("db", "Acme", "web", "Acme Web"));
         assertThat(String.valueOf(world.formsShown)).doesNotContain("title=System/Name,");
     }
 
@@ -1084,9 +1086,10 @@ class TestDraftTranslationMappingTool {
         scopedOverDbAndWeb(List.of(new SourceTypeRows.Row("db", SourceTypeRows.VALUE, "db"),
                 new SourceTypeRows.Row("web", SourceTypeRows.VALUE, "web")));
         world.forms = true;
-        world.answers.put("System/Name: ", "Acme");
+        world.answers.put("Type the group's name", "Acme");
 
-        final Map<String, Object> draft = world.call(tool, Map.of("stream_ids", List.of(7), "build", "acme-v1"));
+        final Map<String, Object> draft = world.call(tool, Map.of("stream_ids", List.of(7), "build", "acme-v1",
+                EventSourceForm.PROPOSALS_ARG, Map.of()));
 
         assertThat(systemNameEntry((Map<String, Object>) draft.get("mapping"))).containsEntry("value", "Acme");
         assertThat(world.world.records().system("acme-v1").orElseThrow()).containsEntry("system_name", "Acme");
@@ -1097,12 +1100,13 @@ class TestDraftTranslationMappingTool {
         scopedOverDbAndWeb(List.of(new SourceTypeRows.Row("db", SourceTypeRows.VALUE, "db"),
                 new SourceTypeRows.Row("web", SourceTypeRows.VALUE, "web")));
         world.forms = true;
-        world.answers.put("System/Name: ", "db=Acme DB");
+        // A typed name for each that leaves one out (the chat syntax, type=name, still read in the typed box).
+        world.answers.put("Type the group's name", "db=Acme DB");
 
         final String refused = String.valueOf(world.call(tool, Map.of("stream_ids", List.of(7), "build",
-                "acme-v1")).get("error"));
+                "acme-v1", EventSourceForm.PROPOSALS_ARG, Map.of())).get("error"));
 
-        assertThat(world.asked).filteredOn(intro -> intro.startsWith(EventSourceForm.INTRO)).hasSize(2);
+        assertThat(world.asked).filteredOn(intro -> intro.startsWith("EventSource System")).hasSize(2);
         assertThat(world.asked).anySatisfy(intro -> assertThat(intro).contains("Asked again:", "no name for ['web']"));
         assertThat(refused).contains("refused again", "no name for ['web']", EventSourceForm.CHOICES_ARG);
         // Not asked again until the user says something new: the next draft leaves it as drafted.
@@ -1123,8 +1127,8 @@ class TestDraftTranslationMappingTool {
 
         final Map<String, Object> draft = world.call(tool, Map.of("stream_ids", List.of(7), "build", "acme-v1"));
 
-        assertThat(ToolJson.dumps(draft.get("notes"))).contains("System/Name: " + EventSourceForm.EACH_SOURCE_TYPE,
-                EventSourceForm.CHOICES_ARG);
+        assertThat(ToolJson.dumps(draft.get("notes"))).contains("System/Name may be each source type's own",
+                "db=<name>, web=<name>", EventSourceForm.CHOICES_ARG);
     }
 
     @Test
@@ -1155,7 +1159,7 @@ class TestDraftTranslationMappingTool {
         // Nor offered.
         final Map<String, Object> draft = world.call(tool, Map.of("stream_ids", List.of(7), "build", "acme-v1"));
         assertThat(ToolJson.dumps(draft.get("notes"))).doesNotContain("each source type's own")
-                .doesNotContain(EventSourceForm.EACH_SOURCE_TYPE);
+                .doesNotContain("System/Name may be each source type's own");
     }
 
     @Test
@@ -1668,7 +1672,7 @@ class TestDraftTranslationMappingTool {
     // The last form shown but the EventSource form, which the draft asks after its other forms.
     private Map<String, Object> lastFormBeforeEventSource() {
         for (int i = world.formsShown.size() - 1; i >= 0; i--) {
-            if (!world.asked.get(i).startsWith(EventSourceForm.INTRO)) {
+            if (!world.asked.get(i).startsWith(EventSourceForms.FORM)) {
                 return world.formsShown.get(i);
             }
         }

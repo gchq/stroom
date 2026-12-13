@@ -41,6 +41,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Stream;
 
 /// build_translation_xslt's EventSource check (decided by the user 2026-12-12): every EventSource element the build's
 /// schema requires a value at that the mapping leaves without one (nothing in the mapping, the record fields, the
@@ -161,41 +162,59 @@ final class EventSourceCheck {
                 kept, namedEach
                         ? Set.of(EventSourceForm.SYSTEM_NAME)
                         : Set.of(), offered, EventSourceForm.required(schema), fill);
+        final EventSourceForm.Proposals suggested = suggested(build, schema, headers, fill, eachNamed);
         final List<EventSourceForm.Row> rows = new ArrayList<>();
         for (final EventSourceForm.Row row : plan.rows()) {
-            rows.add(eachNamed != null && EventSourceForm.SYSTEM_NAME.equals(row.element())
+            final boolean each = eachNamed != null && EventSourceForm.SYSTEM_NAME.equals(row.element());
+            final List<String> types = each
+                    ? eachNamed.names().stream().sorted(ToolText::compare).toList()
+                    : List.of();
+            rows.add((each
                     ? EventSourceForm.groupNameRow(feed == null
                     ? null
-                    : feed.systemName(), eachNamed.names().stream().sorted(ToolText::compare).toList())
-                    : EventSourceForm.withProposal(row, proposals.get(row.element())));
+                    : feed.systemName(), types)
+                    : EventSourceForm.withProposal(row, proposals.get(row.element())))
+                    .withProposals(suggested.of(row.element())));
+            rows.addAll(EventSourceForm.typeRows(types, suggested.namesEach()));
         }
+        EventSourceStep.withSetQuestions(rows, suggested, EventSourceForm.required(schema), candidates);
         // Declined before, and the user has said nothing since: not asked again.
         final Set<String> declined = answers.stillDeclined(build, context);
         final List<String> notAsked = new ArrayList<>(rows.stream()
                 .map(EventSourceForm.Row::element)
                 .filter(declined::contains)
                 .toList());
-        rows.removeIf(row -> declined.contains(row.element()));
+        rows.removeIf(row -> declined.contains(row.element())
+                             || EventSourceForm.isPerType(row) && declined.contains(EventSourceForm.SYSTEM_NAME));
+        // Each by its row's child and by itself (Device's row is Device's own).
         final List<String> unfilled = EventSourceForm.unfilled(written, EventSourceForm.required(schema)).stream()
-                .map(EventSourceForm.Required::row)
+                .flatMap(one -> Stream.of(one.row(), one.element()))
                 .toList();
         final Map<String, EventSourceForm.Answer> answered = new LinkedHashMap<>(chosen);
         Map<String, String> namesEach = Map.of();
         boolean finished = true;
+        String refusal = null;
+        final Set<String> leftOut = new LinkedHashSet<>();
         final List<EventSourceForm.Row> blank = new ArrayList<>();
         List<EventSourceForm.Row> toAskInChat = List.of();
         if (!rows.isEmpty()) {
             final EventSourceAnswers.Asked asked = answers.ask(call, context, BuildTranslationXsltTool.NAME, build,
                     rows, Map.of(), both(both(EventSourceStep.validator(eachNamed), validator), sourcesAsFallbacks));
-            if (asked.declined()) {
-                asked.left().forEach(row -> notAsked.add(row.element()));
-            } else if (!asked.shown()) {
+            asked.declined().forEach(row -> notAsked.add(row.element()));
+            if (!asked.unanswered().isEmpty()) {
+                // A form put aside by a message in the chat: nothing saved, the next save shows the forms left.
+                answers.keep(build, asked.answers());
+                throw new ToolRefusal("Nothing was saved. " + EventSourceForm.putAside(asked.unanswered(),
+                        BuildTranslationXsltTool.NAME));
+            }
+            if (!asked.shown()) {
                 // No form: the agent asks in the chat, and the next save takes event_source_choices.
                 finished = false;
                 toAskInChat = asked.left();
             } else {
                 blank.addAll(asked.left());
             }
+            refusal = asked.refusal();
             for (final Map.Entry<String, EventSourceForm.Answer> answer : asked.answers().entrySet()) {
                 final Optional<Map<String, String>> each = EventSourceForm.SYSTEM_NAME.equals(answer.getKey())
                         ? EventSourceAnswers.namesEach(answer.getValue(), eachNamed)
@@ -206,6 +225,20 @@ final class EventSourceCheck {
                     answered.put(answer.getKey(), answer.getValue());
                 }
             }
+            final Optional<Map<String, String>> each = asked.namesEach(asked.answers().getOrDefault(
+                    EventSourceForm.SYSTEM_NAME, kept.get(EventSourceForm.SYSTEM_NAME)));
+            if (each.isPresent()) {
+                namesEach = each.get();
+                answered.remove(EventSourceForm.SYSTEM_NAME);
+            }
+            leftOut.addAll(asked.leftOut());
+        }
+        if (!leftOut.isEmpty()) {
+            answers.decideOptional(build, leftOut.stream().collect(LinkedHashMap::new, (map, element) ->
+                    map.put(element, EventSourceAnswers.LEFT_OUT), Map::putAll));
+        }
+        if (refusal != null) {
+            throw new ToolRefusal(refusal);
         }
         answers.keep(build, answered);
         if (!namesEach.isEmpty()) {
@@ -246,15 +279,37 @@ final class EventSourceCheck {
                 writable.put(element, answer);
             }
         });
-        if (writable.isEmpty() && namesEach.isEmpty()) {
+        if (writable.isEmpty() && namesEach.isEmpty() && leftOut.isEmpty()) {
             return Optional.empty();
         }
         final Map<String, Object> json = JsonValues.deepCopy(given.toJson(DumpMode.COMPACT));
+        EventSourceForm.remove(json, leftOut);
         EventSourceForm.apply(json, writable);
         if (!namesEach.isEmpty()) {
             SourceTypeSystemNames.apply(json, eachNamed, namesEach);
         }
         return Optional.of(TranslationMapping.parse(json));
+    }
+
+    // The agent's suggestions kept with the build, read as the draft reads them (a field's or header's checks only
+    // where the sample is at hand).
+    private EventSourceForm.Proposals suggested(final String build,
+                                                final EventSchema schema,
+                                                final EventSourceHeaders.Headers headers,
+                                                final EventSourceForm.SampleFill fill,
+                                                final SourceTypeScope eachNamed) {
+        return EventSourceForm.proposals(answers.proposalsKept(build), EventSourceForm.required(schema),
+                EventSourceForm.candidates(schema), headers, fill, eachNamed, false);
+    }
+
+    // The answer kept for a required element: at it, or for one any one of whose children will do, at a child.
+    private static Optional<Map.Entry<String, EventSourceForm.Answer>> keptFor(
+            final Map<String, EventSourceForm.Answer> kept,
+            final EventSourceForm.Required one) {
+        return kept.entrySet().stream()
+                .filter(entry -> entry.getKey().equals(one.row()) || !one.isLeaf()
+                                                                      && entry.getKey().startsWith(one.element() + "/"))
+                .findFirst();
     }
 
     // The refusal of a save whose form the user left rows blank in that the schema requires a value at.
@@ -418,25 +473,39 @@ final class EventSourceCheck {
             namesEach = keptNamesEach(build, eachNamed);
         }
 
+        final EventSourceForm.Proposals suggested = suggested(build, schema, EventSourceHeaders.of(List.of()),
+                EventSourceForm.SampleFill.NONE, eachNamed);
         final Map<String, EventSourceForm.Answer> toApply = new LinkedHashMap<>();
         final List<EventSourceForm.Row> rows = new ArrayList<>();
         boolean namesToApply = false;
         for (final EventSourceForm.Required one : unfilled) {
+            final Optional<Map.Entry<String, EventSourceForm.Answer>> keptFor = keptFor(kept, one);
             if (EventSourceForm.SYSTEM_NAME.equals(one.row()) && !namesEach.isEmpty()) {
                 namesToApply = true;
-            } else if (kept.containsKey(one.row())) {
-                toApply.put(one.row(), kept.get(one.row()));
+            } else if (keptFor.isPresent()) {
+                toApply.put(keptFor.get().getKey(), keptFor.get().getValue());
             } else {
-                rows.add(EventSourceForm.SYSTEM_NAME.equals(one.row()) && eachNamed != null
-                        ? EventSourceForm.groupNameRow(proposals.get(one.row()), eachNamed.names().stream()
-                        .sorted(ToolText::compare)
-                        .toList())
-                        : EventSourceForm.rowFor(one.row(), proposals.get(one.row())));
+                final boolean each = EventSourceForm.SYSTEM_NAME.equals(one.row()) && eachNamed != null;
+                final List<String> types = each
+                        ? eachNamed.names().stream().sorted(ToolText::compare).toList()
+                        : List.of();
+                rows.add((each
+                        ? EventSourceForm.groupNameRow(proposals.get(one.row()), types)
+                        : EventSourceForm.rowFor(one, EventSourceForm.candidates(schema), proposals.get(one.row())))
+                        .withProposals(suggested.of(one.element())));
+                rows.addAll(EventSourceForm.typeRows(types, suggested.namesEach()));
             }
         }
         for (final String element : recordOnly) {
             if (!kept.containsKey(element)) {
-                rows.add(EventSourceForm.rowFor(element, proposals.get(element)));
+                final Optional<EventSourceForm.Required> owner = required.stream()
+                        .filter(one -> one.row().equals(element) && !one.isLeaf())
+                        .findFirst();
+                final EventSourceForm.Row row = owner.isPresent()
+                        ? EventSourceForm.rowFor(owner.get(), EventSourceForm.candidates(schema),
+                        proposals.get(element))
+                        : EventSourceForm.rowFor(element, proposals.get(element));
+                rows.add(row.withProposals(suggested.of(row.element())));
             }
         }
 
@@ -459,8 +528,16 @@ final class EventSourceCheck {
             });
             final EventSourceAnswers.Asked asked = answers.ask(call, context, BuildTranslationXsltTool.NAME, build,
                     rows, askedAgain, checks);
-            if (asked.declined()) {
-                throw new ToolRefusal(EventSourceAnswers.declinedRefusal(asked.left().stream()
+            if (!asked.unanswered().isEmpty()) {
+                // A form put aside by a message in the chat: the answers of the forms submitted are kept already.
+                throw new ToolRefusal("Nothing was saved. " + EventSourceForm.putAside(asked.unanswered(),
+                        BuildTranslationXsltTool.NAME));
+            }
+            if (asked.refusal() != null) {
+                throw new ToolRefusal(asked.refusal());
+            }
+            if (asked.anyDeclined()) {
+                throw new ToolRefusal(EventSourceAnswers.declinedRefusal(asked.declined().stream()
                         .map(EventSourceForm.Row::element)
                         .toList()));
             }
@@ -472,6 +549,13 @@ final class EventSourceCheck {
                         : new ToolRefusal("Nothing was saved: the schema requires a value the user hasn't given. "
                                           + EventSourceForm.chatNote(asked.left()));
             }
+            final Optional<Map<String, String>> typedEach = asked.namesEach(asked.answers().getOrDefault(
+                    EventSourceForm.SYSTEM_NAME, kept.get(EventSourceForm.SYSTEM_NAME)));
+            if (typedEach.isPresent()) {
+                namesEach = typedEach.get();
+                namesToApply = true;
+                answers.keepNamesEach(build, namesEach);
+            }
             for (final Map.Entry<String, EventSourceForm.Answer> one : asked.answers().entrySet()) {
                 final String element = one.getKey();
                 final EventSourceForm.Answer answer = one.getValue();
@@ -482,7 +566,7 @@ final class EventSourceCheck {
                     namesEach = each.get();
                     namesToApply = true;
                     answers.keepNamesEach(build, namesEach);
-                } else {
+                } else if (!(typedEach.isPresent() && EventSourceForm.SYSTEM_NAME.equals(element))) {
                     recorded.put(element, answer);
                     if (!recordOnly.contains(element)) {
                         toApply.put(element, answer);

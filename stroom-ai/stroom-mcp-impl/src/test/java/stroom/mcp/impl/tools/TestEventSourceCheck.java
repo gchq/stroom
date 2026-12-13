@@ -38,6 +38,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 class TestEventSourceCheck {
 
     private static final String BUILD = "web-v1";
+    // The start of the Device row's typed box's title where it asks a fallback.
+    private static final String DEVICE_FALLBACK = "Type the host name for where the chosen source is empty";
     private static final String RECORDS = """
             {"time": "2026-10-01T10:00:00Z", "host": "web01", "user": "alice", "action": "login"}
             {"time": "2026-10-01T10:01:00Z", "host": "web02", "user": "bob", "action": "logout"}
@@ -84,17 +86,15 @@ class TestEventSourceCheck {
         Mockito.when(world.sampleStreamTexts.partHeaders(List.of(7L))).thenReturn(List.of(uploaded));
         final Map<String, Object> mapping = headersListed();
         world.forms = true;
-        world.answers.put("System/Environment: ", "");
-        world.answers.put("System/Environment", "Header 'Environment': Production (1 part)");
-        world.answers.put("Generator: ", "");
+        world.answers.put("Environment", "Header 'Environment': Production (1 part)");
         world.answers.put("Generator", "Header 'Generator': logstash (1 part)");
 
         final Map<String, Object> saved = world.call(save, Map.of("mapping", mapping, "build", BUILD, "name", "W",
                 "sample", RECORDS));
 
         assertThat(saved).as(String.valueOf(saved)).containsKey("saved");
-        assertThat(world.asked).filteredOn(EventSourceForm.INTRO::equals).hasSize(1);
-        final String shown = String.valueOf(world.formsShown.get(world.asked.indexOf(EventSourceForm.INTRO)));
+        assertThat(world.asked).filteredOn(EventSourceForms.FIRST).hasSize(1);
+        final String shown = EventSourceForms.shown(world);
         assertThat(shown).contains("Header 'Environment': Production (1 part)", "Header 'Generator': logstash (1 part)")
                 .doesNotContain("UploadedBy");
     }
@@ -105,22 +105,20 @@ class TestEventSourceCheck {
         // again, so no form was shown and it asked the Environment itself.
         final Map<String, Object> mapping = headersListed();
         world.forms = true;
-        world.answers.put("System/Environment: ", "");
-        world.answers.put("System/Environment", "Header 'Environment': Production (1 part), Test (1 part)");
-        world.answers.put("Generator: ", "");
+        world.answers.put("Environment", "Header 'Environment': Production (1 part), Test (1 part)");
         world.answers.put("Generator", "Header 'Generator': logstash (2 parts)");
 
         final Map<String, Object> saved = world.call(save, Map.of("mapping", mapping, "build", BUILD, "name", "W",
                 "sample", RECORDS));
 
         assertThat(saved).as(String.valueOf(saved)).containsKey("saved");
-        assertThat(world.asked).filteredOn(EventSourceForm.INTRO::equals).hasSize(1);
-        final String shown = String.valueOf(world.formsShown.get(world.asked.indexOf(EventSourceForm.INTRO)));
+        assertThat(world.asked).filteredOn(EventSourceForms.FIRST).hasSize(1);
+        final String shown = EventSourceForms.shown(world);
         // The draft's rows, each header no element was matched to offered on them; a row with no option of its own
         // proposes the typed value, never a header.
-        assertThat(shown).contains("title=System/Environment,", "title=Generator,",
+        assertThat(shown).contains("title=Environment,", "title=Generator,",
                 "Header 'Environment': Production (1 part), Test (1 part)", "Header 'Generator': logstash (2 parts)",
-                EventSourceForm.NO_HEADER).doesNotContain("title=Device/HostName,");
+                EventSourceForm.NO_HEADER).doesNotContain("title=Device,");
         final String uuid = String.valueOf(JsonValues.mapOrEmpty(saved.get("saved")).get("uuid"));
         assertThat(world.xslt(uuid).getData()).contains("stroom:meta('Environment')", "stroom:meta('Generator')");
         // Kept as the draft keeps them, and the step finished: the next save asks nothing.
@@ -131,7 +129,7 @@ class TestEventSourceCheck {
         world.asked.clear();
         assertThat(world.call(save, Map.of("mapping", mapping, "uuid", uuid, "sample", RECORDS)))
                 .containsKey("saved");
-        assertThat(world.asked).doesNotContain(EventSourceForm.INTRO);
+        assertThat(world.asked).noneMatch(EventSourceForms.ANY);
     }
 
     @Test
@@ -146,7 +144,7 @@ class TestEventSourceCheck {
         assertThat(refused).isEqualTo("Nothing was saved: the user gave no value for System/Environment in the "
                                       + "EventSource form, and the schema requires one; their answer in the chat "
                                       + "goes in " + EventSourceForm.CHOICES_ARG + ".");
-        assertThat(world.asked).filteredOn(EventSourceForm.INTRO::equals).hasSize(1);
+        assertThat(world.asked).filteredOn(EventSourceForms.FIRST).hasSize(1);
     }
 
     @Test
@@ -155,17 +153,16 @@ class TestEventSourceCheck {
         // sample's records as the draft does, so a field some records leave empty is asked its fallback in its row.
         final Map<String, Object> mapping = headersListed("Prod");
         world.forms = true;
-        world.answers.put("Device/HostName: ", "gw-unknown");
-        world.answers.put("Generator: ", "");
+        world.answers.put(DEVICE_FALLBACK, "gw-unknown");
         world.answers.put("Generator", "Header 'Generator': logstash (2 parts)");
 
         final Map<String, Object> saved = world.call(save, Map.of("mapping", mapping, "build", BUILD, "name", "W",
                 "sample", GAPS));
 
         assertThat(saved).as(String.valueOf(saved)).containsKey("saved");
-        final String shown = String.valueOf(world.formsShown.get(world.asked.indexOf(EventSourceForm.INTRO)));
-        assertThat(shown).contains("title=Device/HostName: a fallback where the chosen source is empty ('host' is "
-                                   + "empty in 1 of 3 sampled records), or another value", "Record field 'host'");
+        final String shown = EventSourceForms.shown(world);
+        assertThat(shown).contains("title=" + DEVICE_FALLBACK + ", or another host name",
+                "('host' is empty in 1 of 3 sampled records)", "title=Device/HostName,", "Record field 'host'");
         final String uuid = String.valueOf(JsonValues.mapOrEmpty(saved.get("saved")).get("uuid"));
         assertThat(world.xslt(uuid).getData()).contains("gw-unknown");
         assertThat(world.world.records().draftChoice(BUILD, EventSourceForm.KEPT_KEY).orElseThrow()).asString()
@@ -179,14 +176,14 @@ class TestEventSourceCheck {
         final Map<String, Object> drafted = world.call(draft, Map.of("stream_ids", List.of(7), "build", BUILD,
                 "system_name", "Web shop", "environment", "Prod", "source_name", "Web shop app",
                 EventSourceForm.HEADERS_ARG, Map.of()));
-        assertThat(world.asked).contains(EventSourceForm.INTRO);
+        assertThat(world.asked).anyMatch(EventSourceForms.ANY);
         assertThat(world.world.records().draftChoice(BUILD, EventSourceAnswers.STEP).orElseThrow())
                 .isEqualTo(Map.of("done", true));
         world.asked.clear();
 
         world.call(save, Map.of("mapping", drafted.get("mapping"), "build", BUILD, "name", "W", "sample", RECORDS));
 
-        assertThat(world.asked).doesNotContain(EventSourceForm.INTRO);
+        assertThat(world.asked).noneMatch(EventSourceForms.ANY);
     }
 
     @Test
@@ -195,7 +192,7 @@ class TestEventSourceCheck {
         world.forms = true;
         final ChatTalk talk = new ChatTalk();
         world.chatPlace = talk;
-        world.declined.add(EventSourceForm.INTRO);
+        world.declined.add(EventSourceForms.FORM);
 
         final Map<String, Object> saved = world.call(save, Map.of("mapping", mapping, "build", BUILD, "name", "W",
                 "sample", RECORDS));
@@ -209,13 +206,13 @@ class TestEventSourceCheck {
         // Saved again with nothing new from the user: not asked.
         talk.agentReplies();
         world.call(save, Map.of("mapping", mapping, "uuid", uuid, "sample", RECORDS));
-        assertThat(world.asked).filteredOn(EventSourceForm.INTRO::equals).hasSize(1);
+        assertThat(world.asked).filteredOn(EventSourceForms.FIRST).hasSize(1);
 
         // The user speaks: the step finished, the draft's answers stand; nothing asked again at the save.
         talk.userAsks();
         world.declined.clear();
         world.call(save, Map.of("mapping", mapping, "uuid", uuid, "sample", RECORDS));
-        assertThat(world.asked).filteredOn(EventSourceForm.INTRO::equals).hasSize(1);
+        assertThat(world.asked).filteredOn(EventSourceForms.FIRST).hasSize(1);
     }
 
     @Test
@@ -223,7 +220,7 @@ class TestEventSourceCheck {
         // An MCP client: where the chat stands isn't known, so only event_source_choices settles it.
         final Map<String, Object> mapping = headersListed("Prod");
         world.forms = true;
-        world.declined.add(EventSourceForm.INTRO);
+        world.declined.add(EventSourceForms.FORM);
         final Map<String, Object> saved = world.call(save, Map.of("mapping", mapping, "build", BUILD, "name", "W",
                 "sample", RECORDS));
         final String uuid = String.valueOf(JsonValues.mapOrEmpty(saved.get("saved")).get("uuid"));
@@ -231,7 +228,7 @@ class TestEventSourceCheck {
 
         world.call(save, Map.of("mapping", mapping, "uuid", uuid, "sample", RECORDS));
 
-        assertThat(world.asked).filteredOn(EventSourceForm.INTRO::equals).hasSize(1);
+        assertThat(world.asked).filteredOn(EventSourceForms.FIRST).hasSize(1);
     }
 
     @Test
@@ -243,7 +240,7 @@ class TestEventSourceCheck {
                 "W", "sample", RECORDS)).get("error"));
 
         assertThat(refused).startsWith("Nothing was saved").contains("EventSource values for the user to settle",
-                "System/Environment: " + EventSourceForm.NO_HEADER + " or Header 'Environment'",
+                "System/Environment: Header 'Environment'",
                 EventSourceForm.CHOICES_ARG);
 
         final Map<String, Object> answered = world.call(save, Map.of("mapping", mapping, "build", BUILD, "name",
@@ -318,7 +315,7 @@ class TestEventSourceCheck {
         Mockito.when(world.sampleStreamTexts.read(List.of(8L))).thenReturn(new SampleStreamTexts.Texts(
                 Map.of("stream 8", GAPS), List.of()));
         world.forms = true;
-        world.answers.put("Device/HostName: ", "gw-unknown");
+        world.answers.put(DEVICE_FALLBACK, "gw-unknown");
         final Map<String, Object> drafted = world.call(draft, Map.of("stream_ids", List.of(8), "build", BUILD,
                 "system_name", "Web shop", "environment", "Prod", "source_name", "Web shop app"));
         final Map<String, Object> mapping = JsonValues.mapOrEmpty(drafted.get("mapping"));
@@ -337,7 +334,7 @@ class TestEventSourceCheck {
                 "sample", GAPS));
 
         assertThat(saved).as(String.valueOf(saved)).containsKey("saved");
-        assertThat(world.asked).doesNotContain(EventSourceForm.INTRO);
+        assertThat(world.asked).noneMatch(EventSourceForms.ANY);
         final String uuid = String.valueOf(JsonValues.mapOrEmpty(saved.get("saved")).get("uuid"));
         assertThat(world.xslt(uuid).getData()).contains("gw-unknown");
     }
@@ -354,7 +351,7 @@ class TestEventSourceCheck {
                 "name", "S", "sample", LOGINS));
 
         assertThat(saved).as(String.valueOf(saved)).containsKey("saved");
-        assertThat(world.asked).doesNotContain(EventSourceForm.INTRO);
+        assertThat(world.asked).noneMatch(EventSourceForms.ANY);
     }
 
     @Test
@@ -382,7 +379,7 @@ class TestEventSourceCheck {
         world.forms = true;
         assertThat(world.call(save, Map.of("mapping", withoutDefaults(), "uuid", uuid, "sample", LOGINS)))
                 .containsKey("saved");
-        assertThat(world.asked).doesNotContain(EventSourceForm.INTRO);
+        assertThat(world.asked).noneMatch(EventSourceForms.ANY);
         assertThat(world.xslt(uuid).getData()).contains("vpn-gateway");
     }
 

@@ -424,11 +424,7 @@ class TestSourceTypeGroups {
                 .get("common"));
         assertThat(common).as("%s", draft).contains(Map.of("path", "EventSource/System/Environment", "value",
                 "Prod"), Map.of("path", "EventSource/System/Name", "value", "PEGA"));
-        final int form = world.asked.indexOf(EventSourceForm.INTRO);
-        if (form >= 0) {
-            assertThat(String.valueOf(world.formsShown.get(form))).doesNotContain("title=System/Environment",
-                    "title=System/Name");
-        }
+        assertThat(EventSourceForms.shown(world)).doesNotContain("title=Environment", "title=System/Name");
     }
 
     @Test
@@ -440,24 +436,25 @@ class TestSourceTypeGroups {
             state.remove("system_name");
         }));
         world.forms = true;
-        world.answers.put("System/Environment: ", "Staging");
-        world.answers.put("System/Name: ", "PEGA");
-        world.answers.put("Generator: ", "PEGA audit trail");
+        world.answers.put("Type another environment", "Staging");
+        world.answers.put("Type another name", "PEGA");
+        world.answers.put("Type another generator", "PEGA audit trail");
         world.answers.put("Source type group 'PEGA security'", "Into the same feed (PEGA)");
 
         final Map<String, Object> first = world.call(world.draftTool(), Map.of("build", BUILD, "samples",
-                List.of(NO_HOST_RECORDS), "schema_version", TranslationWorld.VERSION));
+                List.of(NO_HOST_RECORDS), "schema_version", TranslationWorld.VERSION, EventSourceForm.PROPOSALS_ARG,
+                Map.of()));
 
-        assertThat(world.asked).filteredOn(EventSourceForm.INTRO::equals).hasSize(1);
-        assertThat(String.valueOf(world.formsShown.get(world.asked.indexOf(EventSourceForm.INTRO))))
-                .contains("title=System/Environment");
+        assertThat(world.asked).filteredOn(EventSourceForms.FIRST).hasSize(1);
+        assertThat(EventSourceForms.shown(world))
+                .contains("title=Environment");
         assertThat(JsonValues.maps(JsonValues.mapOrEmpty(first.get("mapping")).get("common"))).as("%s", first)
                 .contains(Map.of("path", "EventSource/System/Environment", "value", "Staging"));
         final Map<String, Object> saved = world.call(tool, args(withGenerator(withValue(security(),
                 "EventSource/System/Environment", "Staging"), "PEGA audit trail"), "PEGA security",
                 List.of("PegaSecurityEvent")));
         assertThat(saved.get("problems")).as("%s", saved).isEqualTo(List.of());
-        assertThat(world.asked).filteredOn(EventSourceForm.INTRO::equals).hasSize(1);
+        assertThat(world.asked).filteredOn(EventSourceForms.FIRST).hasSize(1);
         assertThat(valueAt(keptMapping(world.xslt(xsltsInBuild().get("PEGA - Common"))),
                 "EventSource/System/Environment")).isEqualTo("Staging");
         assertThat(SourceTypeRegistry.read(written.getLast())).containsEntry("environment", "Staging");
@@ -467,7 +464,7 @@ class TestSourceTypeGroups {
         world.world.records().rememberSystem(BUILD, null, null);
         world.asked.clear();
         world.formsShown.clear();
-        world.answers.remove("System/Environment: ");
+        world.answers.remove("Type another environment");
         world.answers.put("Source type group 'PEGA integration'", "Into the same feed (PEGA)");
         final Map<String, Object> later = world.call(world.draftTool(), Map.of("build", BUILD, "samples",
                 List.of(NO_HOST_RECORDS), "schema_version", TranslationWorld.VERSION));
@@ -475,13 +472,13 @@ class TestSourceTypeGroups {
         assertThat(JsonValues.maps(JsonValues.mapOrEmpty(later.get("mapping")).get("common"))).as("%s", later)
                 .contains(Map.of("path", "EventSource/System/Environment", "value", "Staging"));
         assertThat(world.formsShown).noneSatisfy(form -> assertThat(String.valueOf(form))
-                .contains("title=System/Environment"));
+                .contains("title=Environment"));
         final Map<String, Object> laterSaved = world.call(tool, args(withGenerator(withValue(integration(),
                 "EventSource/System/Environment", "Staging"), "PEGA audit trail"), "PEGA integration",
                 List.of("PegaIntegration")));
         assertThat(laterSaved.get("problems")).as("%s", laterSaved).isEqualTo(List.of());
         assertThat(world.formsShown).noneSatisfy(form -> assertThat(String.valueOf(form))
-                .contains("title=System/Environment"));
+                .contains("title=Environment"));
         assertThat(world.xslt(xsltsInBuild().get("PEGA PEGA integration V1.0")).getData()).doesNotContain("Test");
         assertThat(SourceTypeRegistry.read(written.getLast())).containsEntry("environment", "Staging");
     }
@@ -824,7 +821,7 @@ class TestSourceTypeGroups {
         final Map<String, Object> saved = world.call(tool, args(withGenerator(security(), "Microsoft 365 audit"),
                 "PEGA security", List.of("PegaSecurityEvent")));
 
-        assertThat(world.asked).anySatisfy(intro -> assertThat(intro).startsWith(EventSourceForm.INTRO)
+        assertThat(world.asked).anySatisfy(intro -> assertThat(intro).startsWith(EventSourceForms.FORM)
                 .contains("Asked again: 'pega' is the feed's name"));
         assertThat(saved.get("problems")).as("%s", saved).isEqualTo(List.of());
         // The proposal taken: the feed's System Name.
@@ -838,7 +835,7 @@ class TestSourceTypeGroups {
         written.add(withState(registry().doc().text(), state -> state.put("system_name", "Pega Platform")));
         world.forms = true;
         world.answers.put("Source type group 'PEGA security'", "Into the same feed (PEGA)");
-        world.answers.put("Generator: ", "PEGA");
+        world.answers.put("Type another generator", "PEGA");
         draftAnswered("Generator", "pega");
 
         final String refused = String.valueOf(world.call(tool, args(withGenerator(security(),
@@ -851,7 +848,7 @@ class TestSourceTypeGroups {
         world.asked.clear();
         final Map<String, Object> next = world.call(tool, args(withGenerator(security(), "Microsoft 365 audit"),
                 "PEGA security", List.of("PegaSecurityEvent")));
-        assertThat(world.asked).noneSatisfy(intro -> assertThat(intro).startsWith(EventSourceForm.INTRO));
+        assertThat(world.asked).noneMatch(EventSourceForms.ANY);
         assertThat(JsonValues.strings(JsonValues.mapOrEmpty(next.get("group")).get("notes")))
                 .anySatisfy(note -> assertThat(note).contains("'Microsoft 365 audit' is not one the user gave"));
     }
@@ -973,14 +970,14 @@ class TestSourceTypeGroups {
         // The placeholder never becomes the common module's Generator: the feed's own is asked for in the form.
         world.forms = true;
         world.answers.put("Source type group 'PEGA security'", "Into the same feed (PEGA)");
-        world.answers.put("Generator: ", "PEGA audit trail");
+        world.answers.put("Type another generator", "PEGA audit trail");
         final Map<String, Object> mapping = withGenerator(security(), FeedGenerators.PLACEHOLDER);
 
         final Map<String, Object> saved = world.call(tool, args(mapping, "PEGA security",
                 List.of("PegaSecurityEvent")));
 
         assertThat(saved.get("problems")).as("%s", saved).isEqualTo(List.of());
-        final String shown = String.valueOf(world.formsShown.get(world.asked.indexOf(EventSourceForm.INTRO)));
+        final String shown = EventSourceForms.shown(world);
         assertThat(shown).contains("title=Generator,").doesNotContain("title=System/Name");
         assertThat(world.xslt(xsltsInBuild().get("PEGA - Common")).getData()).contains("PEGA audit trail")
                 .doesNotContain(FeedGenerators.PLACEHOLDER);
@@ -1018,7 +1015,7 @@ class TestSourceTypeGroups {
                 FeedGenerators.PLACEHOLDER), "PEGA integration", List.of("PegaIntegration")));
 
         assertThat(saved.get("problems")).as("%s", saved).isEqualTo(List.of());
-        assertThat(world.asked).noneSatisfy(intro -> assertThat(intro).startsWith(EventSourceForm.INTRO));
+        assertThat(world.asked).noneMatch(EventSourceForms.ANY);
         final XsltDoc group = world.xslt(xsltsInBuild().get("PEGA PEGA integration V1.0"));
         assertThat(group.getData()).contains("pega_common_generator").doesNotContain(FeedGenerators.PLACEHOLDER);
     }
@@ -1039,7 +1036,7 @@ class TestSourceTypeGroups {
         final Map<String, Object> saved = world.call(tool, regenerated(integration));
 
         assertThat(saved.get("problems")).as("%s", saved).isEqualTo(List.of());
-        assertThat(world.asked).doesNotContain(EventSourceForm.INTRO);
+        assertThat(world.asked).noneMatch(EventSourceForms.ANY);
         final XsltDoc common = world.xslt(xsltsInBuild().get("PEGA - Common"));
         assertThat(common.getData()).contains("unknown-host");
         assertThat(keptMapping(common).common()).anySatisfy(entry -> {
@@ -1060,7 +1057,7 @@ class TestSourceTypeGroups {
         // Kept with the build: a later save neither asks again nor loses it, and a redraft starts from it.
         world.asked.clear();
         assertThat(world.call(tool, regenerated(integration)).get("problems")).isEqualTo(List.of());
-        assertThat(world.asked).doesNotContain(EventSourceForm.INTRO);
+        assertThat(world.asked).noneMatch(EventSourceForms.ANY);
         assertThat(world.xslt(xsltsInBuild().get("PEGA - Common")).getData()).contains("unknown-host");
         final Map<String, Object> draft = world.call(world.draftTool(), Map.of("build", BUILD, "samples",
                 List.of(NO_HOST_RECORDS), "schema_version", TranslationWorld.VERSION));
@@ -1105,7 +1102,7 @@ class TestSourceTypeGroups {
                 FeedGenerators.PLACEHOLDER), "PEGA integration", List.of("PegaIntegration")));
 
         assertThat(saved.get("problems")).as("%s", saved).isEqualTo(List.of());
-        assertThat(world.asked).noneSatisfy(intro -> assertThat(intro).startsWith(EventSourceForm.INTRO));
+        assertThat(world.asked).noneMatch(EventSourceForms.ANY);
         assertThat(world.xslt(common).getData()).contains("stroom:meta('Generator')")
                 .doesNotContain(FeedGenerators.PLACEHOLDER);
         final XsltDoc group = world.xslt(xsltsInBuild().get("PEGA PEGA integration V1.0"));
@@ -1267,11 +1264,7 @@ class TestSourceTypeGroups {
                 .contains(Map.of("path", "EventSource/System/Environment", "meta", "Environment", "default",
                                 "Production"),
                         Map.of("path", "EventSource/Generator", "meta", "Generator"));
-        final int form = world.asked.indexOf(EventSourceForm.INTRO);
-        if (form >= 0) {
-            assertThat(String.valueOf(world.formsShown.get(form))).doesNotContain("title=System/Environment",
-                    "title=Generator");
-        }
+        assertThat(EventSourceForms.shown(world)).doesNotContain("title=Environment", "title=Generator");
     }
 
     @Test
