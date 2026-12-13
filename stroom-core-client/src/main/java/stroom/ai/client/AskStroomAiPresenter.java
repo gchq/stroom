@@ -152,10 +152,12 @@ import com.google.gwt.core.client.Scheduler;
 import com.google.gwt.dom.client.Document;
 import com.google.gwt.dom.client.Element;
 import com.google.gwt.dom.client.InputElement;
+import com.google.gwt.dom.client.NativeEvent;
 import com.google.gwt.dom.client.NodeList;
 import com.google.gwt.dom.client.Style.Display;
 import com.google.gwt.dom.client.Style.Unit;
 import com.google.gwt.dom.client.TextAreaElement;
+import com.google.gwt.event.dom.client.ChangeEvent;
 import com.google.gwt.event.dom.client.ClickEvent;
 import com.google.gwt.event.dom.client.KeyCodes;
 import com.google.gwt.event.dom.client.KeyDownEvent;
@@ -652,6 +654,13 @@ public class AskStroomAiPresenter
                             download.getAttribute(AiDownloadCards.FILE_ATTRIBUTE));
                     return;
                 }
+                // Choosing an option of a form's question: its box clicked, or its radio button or tick box
+                // chosen with the keyboard.
+                final Element optionBox = AiFormPager.optionBox(target);
+                if (optionBox != null) {
+                    onFormOptionClicked(e.getNativeEvent(), target, optionBox);
+                    return;
+                }
                 final Element button = ElementUtil.findParent(target, element ->
                         element.getTagName().equalsIgnoreCase("button"), 5);
                 if (button != null) {
@@ -702,13 +711,19 @@ public class AskStroomAiPresenter
                         return;
                     }
 
-                    // Answering, or going back to, one of the agent's questions.
-                    if (button.hasAttribute(AiElicitationCard.OPTION_ATTRIBUTE)) {
-                        onQuestionAnswered(button, button.getAttribute(AiElicitationCard.OPTION_ATTRIBUTE));
+                    // Moving through a form's pages: Back, Next, a tab, or a line of the Review page.
+                    if (button.hasAttribute(AiElicitationCard.BACK_ATTRIBUTE)) {
+                        AiFormPager.back(button, formQuestions(button));
                         return;
                     }
-                    if (button.hasAttribute(AiElicitationCard.BACK_ATTRIBUTE)) {
-                        onQuestionBack(button);
+                    if (button.hasAttribute(AiElicitationCard.NEXT_ATTRIBUTE)) {
+                        onFormNext(button);
+                        return;
+                    }
+                    if (button.hasAttribute(AiElicitationCard.TAB_ATTRIBUTE)) {
+                        AiFormPager.show(AiFormPager.form(button),
+                                Integer.parseInt(button.getAttribute(AiElicitationCard.TAB_ATTRIBUTE)),
+                                formQuestions(button));
                         return;
                     }
                     if (button.hasAttribute(AiElicitationCard.SEND_ATTRIBUTE)) {
@@ -830,7 +845,24 @@ public class AskStroomAiPresenter
                 e.preventDefault();
                 final String answer = textOf(target).trim();
                 if (!answer.isEmpty()) {
-                    onQuestionAnswered(target, answer);
+                    onFormStep(target, AiFormPager.ownAnswer(target, answer));
+                }
+                return;
+            }
+            final Element form = e.getNativeKeyCode() == KeyCodes.KEY_ENTER && isFormInput(target)
+                    ? AiFormPager.form(target)
+                    : null;
+            if (AiFormPager.isPaged(form)) {
+                // Enter on a page of a form moves on, as Next does.
+                e.preventDefault();
+                onFormNext(target);
+                return;
+            }
+            if (AiFormPager.isQuestions(form) && hasClass(target, AiElicitationCard.MARK_CLASS)) {
+                // A single question answered by a click: Enter on the option chosen sends it.
+                e.preventDefault();
+                if (InputElement.as(target).isChecked()) {
+                    onFormStep(target, AiFormPager.Step.SUBMIT);
                 }
                 return;
             }
@@ -873,6 +905,14 @@ public class AskStroomAiPresenter
                 fitToLines(target);
             }
         }, KeyUpEvent.getType()));
+        // An option of a form's question chosen in a way that isn't a click (e.g. an arrow key moving a radio
+        // button), or a drop-down list changed: its page and tabs brought up to date.
+        registerHandler(getView().getMarkdownContainer().addDomHandler(e -> {
+            final Element target = e.getNativeEvent().getEventTarget().cast();
+            if (AiFormPager.page(target) != null && AiFormPager.form(target) != null) {
+                AiFormPager.changed(target, formQuestions(target));
+            }
+        }, ChangeEvent.getType()));
 
         // The tab the user is on can be attached to the chat, starting with the one active now.
         onActiveTabChange(contentManager.getSelectedTab());
@@ -2347,11 +2387,29 @@ public class AskStroomAiPresenter
         final AiElicitationForm.Field yesNo = questions
                 ? null
                 : AiElicitationCard.yesNoQuestion(fields);
+        // A question to a page, with tabs and a Review page holding Submit, for two questions or more; a form of
+        // boxes for text only (e.g. an approval's details) stays one page, as does a single question.
+        final boolean paged = AiFormPages.asPages(fields) || (questions && AiFormPages.questions(fields).size() > 1);
+        final boolean onePage = !paged && AiFormPages.questions(fields).size() == 1;
+        final String formId = String.valueOf(msg.getId());
+        final Consumer<HtmlBuilder> submitButton = nav -> {
+            final boolean canSubmit = AiFormPages.canSubmit(AiFormPages.questions(fields),
+                    AiFormPages.initialAnswers(AiFormPages.questions(fields)));
+            final List<Attribute> attributes = new ArrayList<>(List.of(
+                    Attribute.className("allow-focus ai-approval-button ai-approval-button--approve "
+                                        + AiElicitationCard.SUBMIT_CLASS),
+                    new Attribute(ELICITATION_ATTRIBUTE, formId),
+                    new Attribute(ELICITATION_ACTION_ATTRIBUTE, "ACCEPT")));
+            if (!canSubmit) {
+                attributes.add(new Attribute("disabled", "disabled"));
+            }
+            nav.elem("Submit", BUTTON, attributes.toArray(new Attribute[0]));
+        };
         hb.div(card -> {
             if (pending && questions) {
                 card.div(AiElicitationCard.firstLine(message, "Some questions for you"),
                         Attribute.className("ai-approval-title"));
-                AiElicitationCard.appendQuestions(card, fields);
+                AiElicitationCard.appendPages(card, fields, formId, true, submitButton);
             } else if (pending) {
                 card.div(server + " needs your input", Attribute.className("ai-approval-title"));
                 // As Markdown, sanitised as the chat's answers are.
@@ -2360,6 +2418,8 @@ public class AskStroomAiPresenter
                         Attribute.className("ai-elicitation-message"));
                 if (yesNo != null) {
                     AiElicitationCard.appendYesNoQuestion(card, yesNo, message);
+                } else if (paged || onePage) {
+                    AiElicitationCard.appendPages(card, fields, formId, false, submitButton);
                 } else {
                     AiElicitationCard.appendFields(card, fields);
                 }
@@ -2392,6 +2452,12 @@ public class AskStroomAiPresenter
                             new Attribute(ELICITATION_ACTION_ATTRIBUTE, "ACCEPT"),
                             new Attribute(ELICITATION_FIELD_ATTRIBUTE, yesNo.getName()),
                             new Attribute(ELICITATION_VALUE_ATTRIBUTE, "false"));
+                } else if (pending && paged) {
+                    // Submit is on the Review page.
+                    footer.elem("Decline", BUTTON,
+                            Attribute.className("allow-focus ai-approval-button ai-approval-button--deny"),
+                            new Attribute(ELICITATION_ATTRIBUTE, String.valueOf(msg.getId())),
+                            new Attribute(ELICITATION_ACTION_ATTRIBUTE, "DECLINE"));
                 } else if (pending) {
                     footer.elem("Submit", BUTTON,
                             Attribute.className("allow-focus ai-approval-button ai-approval-button--approve"),
@@ -2454,44 +2520,65 @@ public class AskStroomAiPresenter
                 }, getView());
     }
 
-    /**
-     * Takes the answer to one of the agent's questions, then shows the next question, or after the last, sends
-     * the answers.
-     *
-     * @param within An element of the question, e.g. the answer clicked.
-     * @param answer The answer.
-     */
-    private void onQuestionAnswered(final Element within, final String answer) {
-        final Element question = ElementUtil.findParent(within, element ->
-                element.hasClassName(AiElicitationCard.QUESTION_CLASS), 4);
-        final Element card = question != null
-                ? ElementUtil.findParent(question, element -> element.hasAttribute(MESSAGE_ID_ATTRIBUTE), 4)
-                : null;
-        if (card == null) {
+    // An option of a form's question chosen: its box clicked (the browser's own choosing is stopped, and done
+    // here, so it is done once), or its radio button or tick box chosen with the keyboard (Space or an arrow key,
+    // which the browser has already done).
+    private void onFormOptionClicked(final NativeEvent event, final Element target, final Element box) {
+        final InputElement input = AiFormPager.mark(box);
+        if (input == null) {
             return;
         }
-        final NodeList<Element> inputs = question.getElementsByTagName("input");
-        for (int i = 0; i < inputs.getLength(); i++) {
-            if (inputs.getItem(i).hasAttribute(AiElicitationCard.FIELD_ATTRIBUTE)) {
-                InputElement.as(inputs.getItem(i)).setValue(answer);
+        final boolean byPointer = !target.equals(input);
+        if (byPointer) {
+            event.preventDefault();
+            if ("checkbox".equals(input.getType())) {
+                input.setChecked(!input.isChecked());
+            } else {
+                input.setChecked(true);
+            }
+            input.focus();
+        }
+        onFormStep(box, AiFormPager.choose(box, byPointer, formQuestions(box)));
+    }
+
+    // Next on a form's page, or Enter: the user's own answer typed but not sent is taken first.
+    private void onFormNext(final Element within) {
+        final String own = AiFormPager.unsentOwnAnswer(within);
+        if (!own.isEmpty()) {
+            AiFormPager.ownAnswer(within, own);
+        }
+        AiFormPager.next(within, formQuestions(within));
+    }
+
+    // What to do after an answer to a form's question: move on, send the form, or nothing.
+    private void onFormStep(final Element within, final AiFormPager.Step step) {
+        if (step == AiFormPager.Step.NEXT) {
+            AiFormPager.next(within, formQuestions(within));
+        } else if (step == AiFormPager.Step.SUBMIT) {
+            final Element card = ElementUtil.findParent(within, element ->
+                    element.hasAttribute(MESSAGE_ID_ATTRIBUTE), 14);
+            if (card != null) {
+                onAnswerForm(within, Integer.parseInt(card.getAttribute(MESSAGE_ID_ATTRIBUTE)), "ACCEPT");
             }
         }
-        // Shown as chosen, for if the user comes back to it.
-        final NodeList<Element> options = question.getElementsByTagName("button");
-        for (int i = 0; i < options.getLength(); i++) {
-            final Element option = options.getItem(i);
-            option.setClassName(option.getClassName().replace(" ai-question-option--chosen", "")
-                                + (answer.equals(option.getAttribute(AiElicitationCard.OPTION_ATTRIBUTE))
-                    ? " ai-question-option--chosen"
-                    : ""));
-        }
-        final Element next = question.getNextSiblingElement();
-        if (next != null && next.hasClassName(AiElicitationCard.QUESTION_CLASS)) {
-            question.addClassName(AiElicitationCard.LATER_CLASS);
-            next.removeClassName(AiElicitationCard.LATER_CLASS);
-        } else {
-            onAnswerForm(question, Integer.parseInt(card.getAttribute(MESSAGE_ID_ATTRIBUTE)), "ACCEPT");
-        }
+    }
+
+    // The questions of the form an element is in, read from its message.
+    private List<AiFormPages.Question> formQuestions(final Element within) {
+        final Element card = ElementUtil.findParent(within, element ->
+                element.hasAttribute(MESSAGE_ID_ATTRIBUTE), 14);
+        final AiChatMessage msg = card != null
+                ? renderedMessages.get(Integer.parseInt(card.getAttribute(MESSAGE_ID_ATTRIBUTE)))
+                : null;
+        return msg != null
+                ? AiFormPages.questions(AiElicitationForm.fields(msg.getMessage()))
+                : List.of();
+    }
+
+    // True for an element the user answers a form's question in.
+    private static boolean isFormInput(final Element element) {
+        final String tag = element.getTagName();
+        return "input".equalsIgnoreCase(tag) || "textarea".equalsIgnoreCase(tag) || "select".equalsIgnoreCase(tag);
     }
 
     // The Send button beside the box for the user's own answer: the same as pressing Enter in the box.
@@ -2508,7 +2595,7 @@ public class AskStroomAiPresenter
                 if (answer.isEmpty()) {
                     input.focus();
                 } else {
-                    onQuestionAnswered(input, answer);
+                    onFormStep(input, AiFormPager.ownAnswer(input, answer));
                 }
                 return;
             }
@@ -2537,18 +2624,6 @@ public class AskStroomAiPresenter
         box.getStyle().setProperty("height", "0");
         final int borders = box.getOffsetHeight() - box.getClientHeight();
         box.getStyle().setHeight(box.getScrollHeight() + borders, Unit.PX);
-    }
-
-    private void onQuestionBack(final Element within) {
-        final Element question = ElementUtil.findParent(within, element ->
-                element.hasClassName(AiElicitationCard.QUESTION_CLASS), 4);
-        final Element previous = question != null
-                ? question.getPreviousSiblingElement()
-                : null;
-        if (previous != null && previous.hasClassName(AiElicitationCard.QUESTION_CLASS)) {
-            question.addClassName(AiElicitationCard.LATER_CLASS);
-            previous.removeClassName(AiElicitationCard.LATER_CLASS);
-        }
     }
 
     private static Element findFormSubmit(final Element card) {

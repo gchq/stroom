@@ -38,6 +38,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 
 /// The fields of a form an MCP tool asked the user to fill in (MCP elicitation), shown in the chat's card for it:
 /// a text box for text and numbers, a list for a choice of one, and tick boxes for true/false and for a choice of
@@ -62,6 +63,51 @@ final class AiElicitationCard {
     /// The class of a question not being shown.
     static final String LATER_CLASS = "ai-question--later";
 
+    /// The class of a form's questions.
+    static final String FORM_CLASS = "ai-form";
+    /// On a form of two questions or more, asked a page each.
+    static final String PAGED_CLASS = "ai-form--paged";
+    /// On a form: true for questions answered by a click.
+    static final String QUESTIONS_ATTRIBUTE = "data-form-questions";
+    /// On each page: its position, the Review page last.
+    static final String PAGE_ATTRIBUTE = "data-form-page";
+    /// On each tab, and each line of the Review page: the page it shows.
+    static final String TAB_ATTRIBUTE = "data-form-tab";
+    /// The class of a tab.
+    static final String TAB_CLASS = "ai-form-tab";
+    /// The class of a tab's mark.
+    static final String TAB_MARK_CLASS = "ai-form-tab-mark";
+    /// On each Next button.
+    static final String NEXT_ATTRIBUTE = "data-form-next";
+    /// The class of a page's Back and Next buttons' row.
+    static final String NAV_CLASS = "ai-form-nav";
+    /// The class of the Review page.
+    static final String REVIEW_CLASS = "ai-form-review";
+    /// The class of the Review page's lines.
+    static final String REVIEW_LINES_CLASS = "ai-form-review-lines";
+    /// On a page that has been answered: a choice made, or passed with Next.
+    static final String ANSWERED_CLASS = "ai-form-page--answered";
+    /// The class of an option's box.
+    static final String OPTION_CLASS = "ai-form-option";
+    /// The class of an option's radio button or tick box.
+    static final String MARK_CLASS = "ai-form-mark";
+    /// On an option chosen.
+    static final String CHOSEN_CLASS = "ai-question-option--chosen";
+    /// The class of a box to type a value in that belongs to a choice.
+    static final String TYPED_CLASS = "ai-form-typed";
+    /// On a box to type a value in while no option chosen calls for it.
+    static final String TYPED_HIDDEN_CLASS = "ai-form-typed--hidden";
+    /// On an option that shows its choice's box to type a value in.
+    static final String REVEALS_ATTRIBUTE = "data-reveals-typed";
+    /// The class of a page's heading, over the question its field's description asks.
+    static final String PAGE_TITLE_CLASS = "ai-form-page-title";
+    /// The class of the question a field's description asks.
+    static final String PAGE_QUESTION_CLASS = "ai-form-page-question";
+    /// The class of the Submit button on the Review page.
+    static final String SUBMIT_CLASS = "ai-form-submit";
+    /// The kind of the hidden input holding the user's own answer to a question.
+    static final String OWN = "own";
+
     private static final SafeHtml INPUT = SafeHtmlUtils.fromSafeConstant("input");
     private static final SafeHtml TEXTAREA = SafeHtmlUtils.fromSafeConstant("textarea");
     /// On a box for free text: it starts one line high and grows with each line the user adds, to five, then
@@ -71,10 +117,10 @@ final class AiElicitationCard {
     private static final SafeHtml OPTION = SafeHtmlUtils.fromSafeConstant("option");
     private static final SafeHtml LABEL = SafeHtmlUtils.fromSafeConstant("label");
     private static final SafeHtml BUTTON = SafeHtmlUtils.fromSafeConstant("button");
-    private static final String TEXT = "text";
-    private static final String CHOICE = "choice";
-    private static final String FLAG = "flag";
-    private static final String SEVERAL = "several";
+    static final String TEXT = "text";
+    static final String CHOICE = "choice";
+    static final String FLAG = "flag";
+    static final String SEVERAL = "several";
 
     private AiElicitationCard() {
         // Static only.
@@ -148,13 +194,20 @@ final class AiElicitationCard {
         if (field.getDescription() != null) {
             row.div(field.getDescription(), Attribute.className("ai-elicitation-description"));
         }
+        if (flag) {
+            checkBox(row, field.getTitle() + required, field, FLAG, "true", "true".equals(field.getDefault()));
+        } else {
+            appendInput(row, field);
+        }
+    }
+
+    // A field's input: tick boxes for a choice of several, a drop-down list for a choice of one, and a box for text.
+    private static void appendInput(final HtmlBuilder row, final AiElicitationForm.Field field) {
         if (field.isMulti()) {
             for (final int i : recommendedFirst(field.getValues(), field.getDefaults())) {
                 checkBox(row, field.getLabels().get(i), field, SEVERAL, field.getValues().get(i),
                         field.getDefaults().contains(field.getValues().get(i)));
             }
-        } else if (flag) {
-            checkBox(row, field.getTitle() + required, field, FLAG, "true", "true".equals(field.getDefault()));
         } else if (!field.getValues().isEmpty() && !field.isCustom()) {
             row.elem(select -> {
                 if (!field.isRequired()) {
@@ -222,83 +275,301 @@ final class AiElicitationCard {
         return "";
     }
 
-    /// Adds questions from Stroom AI's agent (its ask_user tool), shown one at a time: each with its answers to
-    /// click (the recommended one marked), a box for the user's own answer if they may give one (sent with Enter or
-    /// the Send button beside it), and Back.
-    /// Choosing an answer moves on to the next question, and after the last, sends the answers.
+    /// Adds a form's questions, one to a page: a page's options as boxes to click (a choice of one, with its box to
+    /// type a value in shown under them while a chosen option calls for it), tick boxes in the same boxes for a
+    /// choice of several, a drop-down list for a long choice of one, and a box for text. With two questions or
+    /// more, a row of tabs above, one to each question and a last for Review, Back and Next on each page, and the
+    /// form's Submit on the Review page, which lists each answer. Stroom AI's agent's questions (its ask_user tool)
+    /// also have a box for the user's own answer, sent with Enter or the Send button beside it.
     ///
-    /// @param hb     Where to add them.
-    /// @param fields The questions, as the form's fields.
-    static void appendQuestions(final HtmlBuilder hb, final List<AiElicitationForm.Field> fields) {
-        hb.div(all -> {
-            for (int i = 0; i < fields.size(); i++) {
-                final AiElicitationForm.Field field = fields.get(i);
-                final int number = i + 1;
-                final boolean first = i == 0;
-                all.div(question -> {
-                    if (fields.size() > 1) {
-                        question.div("Question " + number + " of " + fields.size(),
-                                Attribute.className("ai-question-progress"));
-                    }
-                    question.div(field.getTitle(), Attribute.className("ai-question-text"));
-                    question.div(options -> {
-                        for (final int j : recommendedFirst(field.getValues(), field.getDefaults())) {
-                            final String value = field.getValues().get(j);
-                            final boolean recommended = value.equals(field.getDefault());
-                            final String label = field.getLabels().get(j);
-                            final String description = field.getOptionDescription(j);
-                            options.elem(option -> {
-                                if (description != null) {
-                                    // What the answer means, under it.
-                                    option.span(text -> {
-                                        text.span(label, Attribute.className("ai-question-option-label"));
-                                        text.span(description, Attribute.className("ai-question-option-description"));
-                                    }, Attribute.className("ai-question-option-text"));
-                                } else {
-                                    option.span(label);
-                                }
-                                if (recommended) {
-                                    option.span("Recommended", Attribute.className("ai-question-recommended"));
-                                }
-                            }, BUTTON, Attribute.className("allow-focus ai-question-option"
-                                                           + (recommended
-                                    ? " ai-question-option--recommended"
-                                    : "")),
-                                    new Attribute(OPTION_ATTRIBUTE, value));
-                        }
-                    }, Attribute.className("ai-question-options"));
-                    if (field.isCustom() || field.getValues().isEmpty()) {
-                        // The user's own answer, sent with Enter or the Send button beside it.
-                        question.div(custom -> {
-                            custom.elem("", TEXTAREA, Attribute.className("allow-focus ai-elicitation-input "
-                                                                          + CUSTOM_ANSWER_CLASS + " "
-                                                                          + GROWING_CLASS),
-                                    new Attribute("rows", "1"),
-                                    new Attribute("placeholder", field.getValues().isEmpty()
-                                            ? "Type your answer"
-                                            : "Or type your own answer"));
-                            custom.elem("Send", BUTTON,
-                                    Attribute.className("allow-focus ai-question-send"),
-                                    new Attribute("title", "Send this answer (Enter)"),
-                                    new Attribute(SEND_ATTRIBUTE, "true"));
-                        }, Attribute.className("ai-question-custom-row"));
-                    }
-                    if (!first) {
-                        // On its own line under the answers, not beside the typed answer.
-                        question.div(nav -> nav.elem("Back", BUTTON,
-                                        Attribute.className("allow-focus ai-question-back"),
-                                        new Attribute(BACK_ATTRIBUTE, "true")),
-                                Attribute.className("ai-question-nav"));
-                    }
-                    // Holds the answer given, which is what is sent.
-                    question.elem(INPUT, new Attribute("type", "hidden"),
-                            new Attribute(FIELD_ATTRIBUTE, field.getName()),
-                            new Attribute(KIND_ATTRIBUTE, TEXT));
-                }, Attribute.className("ai-question" + (first
-                        ? ""
-                        : " ai-question--later")));
+    /// @param hb           Where to add them.
+    /// @param fields       The form's fields.
+    /// @param formId       What tells this form apart from others in the chat (its message's id), for its radio
+    ///                     buttons' groups.
+    /// @param asQuestions  True for questions answered by a click (the agent's, or a server's form of suggested
+    ///                     answers): with one question, choosing an answer sends it.
+    /// @param submitButton Adds the Submit button to the Review page, or null with one question.
+    static void appendPages(final HtmlBuilder hb,
+                            final List<AiElicitationForm.Field> fields,
+                            final String formId,
+                            final boolean asQuestions,
+                            final Consumer<HtmlBuilder> submitButton) {
+        final List<AiFormPages.Question> questions = AiFormPages.questions(fields);
+        final boolean paged = questions.size() > 1;
+        final Map<String, List<String>> answers = AiFormPages.initialAnswers(questions);
+        hb.div(form -> {
+            if (paged) {
+                appendTabs(form, questions, answers);
             }
-        }, Attribute.className("ai-questions"));
+            for (int i = 0; i < questions.size(); i++) {
+                appendPage(form, questions.get(i), i, questions.size(), formId, asQuestions);
+            }
+            if (paged) {
+                form.div(review -> {
+                    review.div("Review your answers", Attribute.className("ai-question-text"));
+                    review.div(lines -> appendReviewLines(lines, questions, answers),
+                            Attribute.className(REVIEW_LINES_CLASS));
+                    review.div(nav -> {
+                        nav.elem("Back", BUTTON, Attribute.className("allow-focus ai-form-nav-button"),
+                                new Attribute(BACK_ATTRIBUTE, "true"));
+                        if (submitButton != null) {
+                            submitButton.accept(nav);
+                        }
+                    }, Attribute.className(NAV_CLASS));
+                }, Attribute.className(QUESTION_CLASS + " " + REVIEW_CLASS + " " + LATER_CLASS),
+                        new Attribute(PAGE_ATTRIBUTE, String.valueOf(questions.size())));
+            }
+        }, Attribute.className(FORM_CLASS + (paged
+                        ? " " + PAGED_CLASS
+                        : "")),
+                new Attribute(QUESTIONS_ATTRIBUTE, String.valueOf(asQuestions)));
+    }
+
+    private static void appendTabs(final HtmlBuilder form,
+                                   final List<AiFormPages.Question> questions,
+                                   final Map<String, List<String>> answers) {
+        form.div(tabs -> {
+            for (int i = 0; i < questions.size(); i++) {
+                final AiFormPages.Question question = questions.get(i);
+                final AiFormPages.TabState state = AiFormPages.tabState(i == 0, false,
+                        AiFormPages.isProposed(question, answers));
+                appendTab(tabs, i, question.field().getTitle(), state);
+            }
+            appendTab(tabs, questions.size(), "Review", null);
+        }, Attribute.className("ai-form-tabs"), new Attribute("role", "tablist"));
+    }
+
+    private static void appendTab(final HtmlBuilder tabs,
+                                  final int page,
+                                  final String title,
+                                  final AiFormPages.TabState state) {
+        tabs.elem(tab -> {
+            tab.span(state != null
+                            ? state.getMark()
+                            : "",
+                    Attribute.className(TAB_MARK_CLASS), new Attribute("aria-hidden", "true"));
+            tab.span(title, Attribute.className("ai-form-tab-title"));
+        }, BUTTON, Attribute.className("allow-focus " + TAB_CLASS + (state != null
+                        ? " " + state.getClassName()
+                        : " ai-form-tab--review")),
+                new Attribute("role", "tab"),
+                new Attribute("aria-selected", String.valueOf(state == AiFormPages.TabState.CURRENT)),
+                Attribute.title(title),
+                new Attribute(TAB_ATTRIBUTE, String.valueOf(page)));
+    }
+
+    /// Adds the lines of the Review page: each question's title and its answer, a line each, clicked to go back to
+    /// its page.
+    ///
+    /// @param hb        Where to add them.
+    /// @param questions The form's questions.
+    /// @param answers   What each field holds, by name.
+    static void appendReviewLines(final HtmlBuilder hb,
+                                  final List<AiFormPages.Question> questions,
+                                  final Map<String, List<String>> answers) {
+        for (final AiFormPages.ReviewLine line : AiFormPages.reviewLines(questions, answers)) {
+            hb.elem(button -> {
+                button.span(line.title(), Attribute.className("ai-form-review-title"));
+                button.span(line.answer(), Attribute.className("ai-form-review-answer" + (line.answered()
+                        ? ""
+                        : " ai-form-review-answer--missing")));
+            }, BUTTON, Attribute.className("allow-focus ai-form-review-line"),
+                    Attribute.title("Change this answer"),
+                    new Attribute(TAB_ATTRIBUTE, String.valueOf(line.page())));
+        }
+    }
+
+    private static void appendPage(final HtmlBuilder form,
+                                   final AiFormPages.Question question,
+                                   final int index,
+                                   final int count,
+                                   final String formId,
+                                   final boolean asQuestions) {
+        final AiElicitationForm.Field field = question.field();
+        form.div(page -> {
+            appendPageHeading(page, field, asQuestions);
+            if (AiFormPages.asOptionBoxes(field)) {
+                appendOptionBoxes(page, question, formId);
+            } else if (field.isFlag()) {
+                page.div(options -> optionBox(options, field, "checkbox", FLAG, "true", "Yes", null,
+                                "true".equals(field.getDefault()), false, false, null),
+                        Attribute.className("ai-question-options"));
+            } else {
+                appendInput(page, field);
+            }
+            if (question.typed() != null) {
+                appendTypedBox(page, question);
+            }
+            if (field.isCustom() || (asQuestions && field.getValues().isEmpty())) {
+                appendOwnAnswer(page, field);
+            }
+            if (count > 1) {
+                page.div(nav -> {
+                    if (index > 0) {
+                        nav.elem("Back", BUTTON, Attribute.className("allow-focus ai-form-nav-button"),
+                                new Attribute(BACK_ATTRIBUTE, "true"));
+                    }
+                    nav.elem(index == count - 1
+                                    ? "Review"
+                                    : "Next", BUTTON,
+                            Attribute.className("allow-focus ai-form-nav-button ai-form-nav-button--next"),
+                            new Attribute(NEXT_ATTRIBUTE, "true"));
+                }, Attribute.className(NAV_CLASS));
+            }
+        }, Attribute.className(QUESTION_CLASS + (index == 0
+                        ? ""
+                        : " " + LATER_CLASS)),
+                new Attribute(PAGE_ATTRIBUTE, String.valueOf(index)));
+    }
+
+    /// Adds a page's heading: a field's title (its tab's label) as the question, or, when the field has a
+    /// description, the title as a heading over the description, which then asks the question.
+    ///
+    /// @param page        Where to add it.
+    /// @param field       The page's field.
+    /// @param asQuestions True for the agent's questions, which mark none as required.
+    static void appendPageHeading(final HtmlBuilder page,
+                                  final AiElicitationForm.Field field,
+                                  final boolean asQuestions) {
+        final String title = field.getTitle() + (field.isRequired() && !asQuestions
+                ? " *"
+                : "");
+        if (NullSafe.isBlankString(field.getDescription())) {
+            page.div(title, Attribute.className("ai-question-text"));
+        } else {
+            page.div(title, Attribute.className(PAGE_TITLE_CLASS));
+            page.div(field.getDescription(), Attribute.className("ai-question-text " + PAGE_QUESTION_CLASS));
+        }
+    }
+
+    private static void appendOptionBoxes(final HtmlBuilder page,
+                                          final AiFormPages.Question question,
+                                          final String formId) {
+        final AiElicitationForm.Field field = question.field();
+        final List<String> chosen = AiFormPages.initialAnswer(field);
+        final String group = "ai-form-" + formId + "-" + field.getName();
+        page.div(options -> {
+            for (final int i : recommendedFirst(field.getValues(), field.getDefaults())) {
+                final AiElicitationForm.Choice choice = field.getChoices().get(i);
+                final boolean recommended = field.getDefaults().contains(choice.value());
+                optionBox(options, field, field.isMulti()
+                                ? "checkbox"
+                                : "radio",
+                        field.isMulti()
+                                ? SEVERAL
+                                : CHOICE,
+                        choice.value(), choice.label(), choice,
+                        chosen.contains(choice.value()), recommended,
+                        AiFormPages.revealsTyped(question, choice.value()),
+                        field.isMulti()
+                                ? null
+                                : group);
+            }
+        }, Attribute.className("ai-question-options"), new Attribute("role", field.isMulti()
+                ? "group"
+                : "radiogroup"), new Attribute("aria-label", field.getTitle()));
+    }
+
+    // An option: an outlined box holding its themed radio button or tick box (the browser's own, drawn by CSS, so
+    // the keyboard and screen readers work as for any), its label, what it means, the bare value it stands for,
+    // where that came from, and Recommended if it is the server's proposal. The box is the input's label, so a
+    // click anywhere on it chooses it.
+    private static void optionBox(final HtmlBuilder options,
+                                  final AiElicitationForm.Field field,
+                                  final String inputType,
+                                  final String kind,
+                                  final String value,
+                                  final String label,
+                                  final AiElicitationForm.Choice choice,
+                                  final boolean checked,
+                                  final boolean recommended,
+                                  final boolean revealsTyped,
+                                  final String group) {
+        options.elem(box -> {
+            final List<Attribute> attributes = new ArrayList<>(List.of(
+                    Attribute.className("allow-focus " + MARK_CLASS),
+                    new Attribute("type", inputType),
+                    new Attribute("value", value),
+                    new Attribute(FIELD_ATTRIBUTE, field.getName()),
+                    new Attribute(KIND_ATTRIBUTE, kind),
+                    new Attribute(OPTION_ATTRIBUTE, value)));
+            if (group != null) {
+                attributes.add(new Attribute("name", group));
+            }
+            if (checked) {
+                attributes.add(new Attribute("checked", "checked"));
+            }
+            if (revealsTyped) {
+                attributes.add(new Attribute(REVEALS_ATTRIBUTE, "true"));
+            }
+            box.elem(INPUT, attributes.toArray(new Attribute[0]));
+            box.span(text -> {
+                text.span(line -> {
+                    line.span(label, Attribute.className("ai-question-option-label"));
+                    if (choice != null && choice.shownValue() != null) {
+                        line.span(choice.shownValue(), Attribute.className("ai-form-chip"));
+                    }
+                    if (choice != null && choice.source() != null) {
+                        line.span(choice.source(), Attribute.className("ai-form-source"));
+                    }
+                }, Attribute.className("ai-form-option-line"));
+                if (choice != null && choice.description() != null) {
+                    text.span(choice.description(), Attribute.className("ai-question-option-description"));
+                }
+            }, Attribute.className("ai-question-option-text"));
+            if (recommended) {
+                box.span("Recommended", Attribute.className("ai-question-recommended"));
+            }
+        }, LABEL, Attribute.className("ai-question-option " + OPTION_CLASS
+                                      + (recommended
+                ? " ai-question-option--recommended"
+                : "")
+                                      + (checked
+                ? " " + CHOSEN_CLASS
+                : "")));
+    }
+
+    // The box to type a value in that belongs to a choice: under its options, hidden unless the chosen option
+    // calls for it.
+    private static void appendTypedBox(final HtmlBuilder page, final AiFormPages.Question question) {
+        final AiElicitationForm.Field typed = question.typed();
+        final boolean shown = AiFormPages.revealsTyped(question, question.field().getDefault())
+                              && question.field().getValues().contains(question.field().getDefault());
+        page.div(box -> {
+            box.div(typed.getTitle(), Attribute.className("ai-elicitation-label"));
+            if (typed.getDescription() != null) {
+                box.div(typed.getDescription(), Attribute.className("ai-elicitation-description"));
+            }
+            box.elem(NullSafe.string(typed.getDefault()), TEXTAREA,
+                    Attribute.className("allow-focus ai-elicitation-input " + GROWING_CLASS),
+                    new Attribute("rows", "1"),
+                    new Attribute("aria-label", typed.getTitle()),
+                    new Attribute(FIELD_ATTRIBUTE, typed.getName()),
+                    new Attribute(KIND_ATTRIBUTE, TEXT));
+        }, Attribute.className(TYPED_CLASS + (shown
+                ? ""
+                : " " + TYPED_HIDDEN_CLASS)));
+    }
+
+    // The user's own answer to a question, sent with Enter or the Send button beside it, held for sending in a
+    // hidden input that, once it holds an answer, is sent rather than an option.
+    private static void appendOwnAnswer(final HtmlBuilder page, final AiElicitationForm.Field field) {
+        page.div(custom -> {
+            custom.elem("", TEXTAREA, Attribute.className("allow-focus ai-elicitation-input "
+                                                          + CUSTOM_ANSWER_CLASS + " "
+                                                          + GROWING_CLASS),
+                    new Attribute("rows", "1"),
+                    new Attribute("placeholder", field.getValues().isEmpty()
+                            ? "Type your answer"
+                            : "Or type your own answer"));
+            custom.elem("Send", BUTTON,
+                    Attribute.className("allow-focus ai-question-send"),
+                    new Attribute("title", "Send this answer (Enter)"),
+                    new Attribute(SEND_ATTRIBUTE, "true"));
+        }, Attribute.className("ai-question-custom-row"));
+        page.elem(INPUT, new Attribute("type", "hidden"),
+                new Attribute(FIELD_ATTRIBUTE, field.getName()),
+                new Attribute(KIND_ATTRIBUTE, OWN));
     }
 
     /// @param values      A field's options.
@@ -549,7 +820,34 @@ final class AiElicitationCard {
     /// @return Each field's value as text, by name: a choice of several as a JSON list.
     static Map<String, String> values(final Element card) {
         final Map<String, String> values = new HashMap<>();
-        final Map<String, JSONArray> several = new HashMap<>();
+        final List<String> several = new ArrayList<>();
+        final Map<String, List<String>> answers = answers(card, several);
+        answers.forEach((name, answer) -> {
+            if (several.contains(name)) {
+                final JSONArray chosen = new JSONArray();
+                for (final String value : answer) {
+                    chosen.set(chosen.size(), new JSONString(value));
+                }
+                values.put(name, chosen.toString());
+            } else {
+                values.put(name, answer.isEmpty()
+                        ? ""
+                        : answer.get(0));
+            }
+        });
+        return values;
+    }
+
+    /// Reads what the user has entered in a card's form.
+    ///
+    /// @param card    The card's element.
+    /// @param several Where to add the name of each choice of several.
+    /// @return Each field's values, by name: one for anything but a choice of several. A choice of one with
+    /// nothing chosen is blank, the user's own answer to a question is taken over the option chosen, and a box to
+    /// type a value in that no chosen option shows is blank.
+    static Map<String, List<String>> answers(final Element card, final List<String> several) {
+        final Map<String, List<String>> answers = new HashMap<>();
+        final Map<String, String> own = new HashMap<>();
         final NodeList<Element> inputs = card.getElementsByTagName("input");
         for (int i = 0; i < inputs.getLength(); i++) {
             final InputElement input = InputElement.as(inputs.getItem(i));
@@ -559,23 +857,45 @@ final class AiElicitationCard {
                 continue;
             }
             if (TEXT.equals(kind)) {
-                values.put(name, input.getValue());
+                answers.put(name, List.of(input.getValue()));
             } else if (FLAG.equals(kind)) {
-                values.put(name, String.valueOf(input.isChecked()));
-            } else if (SEVERAL.equals(kind)) {
-                final JSONArray chosen = several.computeIfAbsent(name, k -> new JSONArray());
+                answers.put(name, List.of(String.valueOf(input.isChecked())));
+            } else if (CHOICE.equals(kind)) {
                 if (input.isChecked()) {
-                    chosen.set(chosen.size(), new JSONString(input.getValue()));
+                    answers.put(name, List.of(input.getValue()));
+                } else {
+                    answers.putIfAbsent(name, List.of(""));
                 }
+            } else if (OWN.equals(kind)) {
+                own.put(name, input.getValue());
+            } else if (SEVERAL.equals(kind)) {
+                if (!several.contains(name)) {
+                    several.add(name);
+                }
+                final List<String> chosen = new ArrayList<>(answers.getOrDefault(name, List.of()));
+                if (input.isChecked()) {
+                    chosen.add(input.getValue());
+                }
+                answers.put(name, chosen);
             }
         }
-        several.forEach((name, chosen) -> values.put(name, chosen.toString()));
+        own.forEach((name, answer) -> {
+            if (!answer.isEmpty()) {
+                answers.put(name, List.of(answer));
+            } else {
+                answers.putIfAbsent(name, List.of(""));
+            }
+        });
         final NodeList<Element> areas = card.getElementsByTagName("textarea");
         for (int i = 0; i < areas.getLength(); i++) {
             final TextAreaElement area = TextAreaElement.as(areas.getItem(i));
             final String name = area.getAttribute(FIELD_ATTRIBUTE);
             if (name != null && !name.isEmpty() && TEXT.equals(area.getAttribute(KIND_ATTRIBUTE))) {
-                values.put(name, area.getValue());
+                final Element parent = area.getParentElement();
+                final boolean hidden = parent != null && parent.hasClassName(TYPED_HIDDEN_CLASS);
+                answers.put(name, List.of(hidden
+                        ? ""
+                        : area.getValue()));
             }
         }
         final NodeList<Element> selects = card.getElementsByTagName("select");
@@ -583,9 +903,9 @@ final class AiElicitationCard {
             final SelectElement select = SelectElement.as(selects.getItem(i));
             final String name = select.getAttribute(FIELD_ATTRIBUTE);
             if (name != null && !name.isEmpty()) {
-                values.put(name, select.getValue());
+                answers.put(name, List.of(select.getValue()));
             }
         }
-        return values;
+        return answers;
     }
 }

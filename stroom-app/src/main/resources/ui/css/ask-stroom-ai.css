@@ -1710,6 +1710,258 @@
     cursor: pointer;
 }
 
+/* A form's questions, a page each when there are two or more: a row of tabs, one to each question and a last for
+   Review, over the page shown. */
+.ai-form {
+    margin: 6px 0 8px;
+}
+
+.ai-form-tabs {
+    display: flex;
+    gap: 2px;
+    overflow-x: auto;
+    margin-bottom: 8px;
+    border-bottom: 1px solid var(--control__border-color);
+}
+
+.ai-form-tab {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex: none;
+    max-width: 14em;
+    padding: 3px 8px;
+    border: none;
+    border-bottom: 2px solid transparent;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+}
+
+.ai-form-tab:hover,
+.ai-form-tab:focus-visible {
+    background: var(--curve-tab__background-color--hover);
+}
+
+.ai-form-tab-title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ai-form-tab-mark {
+    flex: none;
+    font-size: var(--ai-font-size--meta);
+}
+
+.ai-form-tab--current {
+    border-bottom-color: var(--primary);
+}
+
+.ai-form-tab--answered .ai-form-tab-mark {
+    color: var(--primary);
+}
+
+.ai-form-tab--proposed .ai-form-tab-mark,
+.ai-form-tab--not-visited .ai-form-tab-mark {
+    color: var(--control__text-color--disabled);
+}
+
+/* A page's heading over the question its field's description asks, when it has one. */
+.ai-form-page-title {
+    font-weight: 600;
+    margin-bottom: 2px;
+}
+
+.ai-form-page-question {
+    margin-bottom: 8px;
+}
+
+/* An option: an outlined box (as the agent's question's options) holding its radio button or tick box. */
+.ai-form-option {
+    align-items: flex-start;
+}
+
+.ai-form-option:has(.ai-form-mark:checked) {
+    background: rgba(var(--blue-500-rgb), 0.18);
+}
+
+.ai-form-option:has(.ai-form-mark:focus-visible) {
+    background: var(--curve-tab__background-color--hover);
+    border-color: var(--blue-300);
+}
+
+.ai-form-option-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 6px;
+    min-width: 0;
+}
+
+/* The browser's own radio button and tick box (kept for the keyboard and screen readers) drawn in the theme's
+   colours, as Stroom's tick boxes are. A click lands on the option's box, never on the input itself. */
+.ai-form-mark {
+    appearance: none;
+    -webkit-appearance: none;
+    flex: none;
+    display: grid;
+    place-content: center;
+    width: 16px;
+    height: 16px;
+    margin: 2px 0 0;
+    border: 1px solid var(--control__border-color);
+    background-color: var(--control__background-color);
+    pointer-events: none;
+}
+
+.ai-form-mark:focus-visible {
+    outline: 2px solid rgba(var(--blue-500-rgb), 0.6);
+    outline-offset: 1px;
+}
+
+.ai-form-mark[type="radio"] {
+    border-radius: 50%;
+}
+
+.ai-form-mark[type="radio"]::before {
+    content: "";
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background-color: var(--primary);
+    transform: scale(0);
+}
+
+.ai-form-mark[type="radio"]:checked {
+    border-color: var(--primary);
+}
+
+.ai-form-mark[type="radio"]:checked::before {
+    transform: scale(1);
+}
+
+.ai-form-mark[type="checkbox"] {
+    border-radius: .25rem;
+}
+
+.ai-form-mark[type="checkbox"]:checked {
+    border-color: var(--primary);
+    background-color: var(--primary);
+}
+
+.ai-form-mark[type="checkbox"]:checked::before {
+    content: "";
+    width: 4px;
+    height: 8px;
+    margin-top: -2px;
+    border: solid white;
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+}
+
+/* The bare value an option stands for, and where it came from. */
+.ai-form-chip {
+    font-family: monospace;
+    font-size: var(--ai-font-size--small);
+    padding: 0 4px;
+    border-radius: 3px;
+    background: rgba(var(--blue-500-rgb), 0.12);
+    overflow-wrap: anywhere;
+}
+
+.ai-form-source {
+    font-size: var(--ai-font-size--meta);
+    padding: 0 6px;
+    border-radius: 999px;
+    border: 1px solid var(--control__border-color);
+    color: var(--text-color--secondary);
+    white-space: nowrap;
+}
+
+/* The box to type a value in that belongs to a choice, shown while a chosen option calls for it. */
+.ai-form-typed {
+    margin: 0 0 6px;
+}
+
+.ai-form-typed--hidden {
+    display: none;
+}
+
+.ai-form-nav {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 6px 0;
+}
+
+.ai-form-nav-button {
+    padding: 4px 12px;
+    border: 1px solid var(--control__border-color);
+    border-radius: 4px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+}
+
+.ai-form-nav-button:hover,
+.ai-form-nav-button:focus-visible {
+    background: var(--curve-tab__background-color--hover);
+    border-color: var(--blue-300);
+}
+
+.ai-form-nav-button--next {
+    border-color: rgba(var(--blue-500-rgb), 0.7);
+}
+
+/* The Review page: each question's title and answer, a line each, clicked to change it. */
+.ai-form-review-lines {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin-bottom: 6px;
+}
+
+.ai-form-review-line {
+    display: flex;
+    gap: 8px;
+    width: 100%;
+    text-align: left;
+    padding: 3px 6px;
+    border: none;
+    border-radius: 4px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+    white-space: normal;
+}
+
+.ai-form-review-line:hover,
+.ai-form-review-line:focus-visible {
+    background: var(--curve-tab__background-color--hover);
+}
+
+.ai-form-review-title {
+    flex: none;
+    max-width: 40%;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.ai-form-review-answer {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.ai-form-review-answer--missing {
+    color: var(--control__text-color--disabled);
+    font-style: italic;
+}
+
 /* ---- Edit MCP Tool Server dialog ---- */
 
 /* Why the model IDs couldn't be suggested, under the model ID field. */

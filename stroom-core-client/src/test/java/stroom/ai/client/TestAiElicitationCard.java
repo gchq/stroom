@@ -26,6 +26,18 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class TestAiElicitationCard {
 
+    private static final AiElicitationForm.Field NAME = TestAiFormPages.choice("a1", "System/Name", true,
+            "acme-fw",
+            AiElicitationForm.choice("acme-fw", "Acme Firewall", "Seen in 412 records", "records", "AcmeFW"),
+            AiElicitationForm.choice("acme", "Acme", null, "header", null),
+            AiElicitationForm.choice("other", "Type my own", null, null, null));
+    private static final AiElicitationForm.Field NAME_TYPED = TestAiFormPages.typed("a1_typed", "Your own name",
+            "a1", "other");
+    private static final AiElicitationForm.Field ENVIRONMENT = TestAiFormPages.choice("a2", "Environment", false,
+            null,
+            AiElicitationForm.choice("prod", "Production", null, null, null),
+            AiElicitationForm.choice("test", "Test", null, null, null));
+
     @Test
     void theTitleIsTheQuestionsFirstLine() {
         assertThat(AiElicitationCard.firstLine("""
@@ -152,9 +164,154 @@ class TestAiElicitationCard {
                 .contains("<input class=\"allow-focus ai-elicitation-input\" type=\"text\"");
 
         final HtmlBuilder questions = new HtmlBuilder();
-        AiElicitationCard.appendQuestions(questions, List.of(AiElicitationForm.Field.text("q1", "Which zone?", null,
-                true)));
+        AiElicitationCard.appendPages(questions, List.of(AiElicitationForm.Field.text("q1", "Which zone?", null,
+                true)), "7", true, null);
         assertThat(questions.toSafeHtml().asString())
                 .contains("ai-question-custom ai-textarea-grow\" rows=\"1\" placeholder=\"Type your answer\"");
+    }
+
+    @Test
+    void aPagedFormHasATabForEachQuestionAndReview() {
+        final String html = pages(List.of(NAME, NAME_TYPED, ENVIRONMENT));
+
+        // One tab per question (the typed box is on its choice's page), then Review; the first is current, the
+        // proposal's untouched tabs are muted ticks.
+        assertThat(count(html, "role=\"tab\"")).isEqualTo(3);
+        assertThat(html).contains("ai-form-tab ai-form-tab--current\" role=\"tab\" aria-selected=\"true\" "
+                                  + "title=\"System/Name\" data-form-tab=\"0\"")
+                .contains("ai-form-tab--not-visited\" role=\"tab\" aria-selected=\"false\" "
+                          + "title=\"Environment\" data-form-tab=\"1\"")
+                .contains("title=\"Review\" data-form-tab=\"2\"")
+                .contains("<span class=\"ai-form-tab-title\">System/Name</span>");
+        // Pages: the first shown, the rest and Review later; Back and Next/Review on each; Submit on Review.
+        assertThat(html).contains("class=\"ai-question\" data-form-page=\"0\"")
+                .contains("class=\"ai-question ai-question--later\" data-form-page=\"1\"")
+                .contains("class=\"ai-question ai-form-review ai-question--later\" data-form-page=\"2\"")
+                .contains(">Next</button>")
+                .contains(">Review</button>")
+                .contains("SUBMIT");
+        // The Review page's lines, from the proposal.
+        assertThat(html).contains("<span class=\"ai-form-review-title\">System/Name</span>"
+                                  + "<span class=\"ai-form-review-answer\">Acme Firewall</span>");
+    }
+
+    @Test
+    void optionsAreThemedRadioButtonsSendingTheirConst() {
+        final String html = pages(List.of(NAME, NAME_TYPED, ENVIRONMENT));
+
+        // Sent as today: the field's name and the option's const.
+        assertThat(html).contains("<input class=\"allow-focus ai-form-mark\" type=\"radio\" value=\"acme-fw\" "
+                                  + "data-form-field=\"a1\" data-form-kind=\"choice\" "
+                                  + "data-question-option=\"acme-fw\" name=\"ai-form-7-a1\" checked=\"checked\">")
+                .contains("value=\"other\" data-form-field=\"a1\" data-form-kind=\"choice\" "
+                          + "data-question-option=\"other\" name=\"ai-form-7-a1\" data-reveals-typed=\"true\">");
+        // The proposal is chosen and recommended, with its chip, source and description.
+        assertThat(html).contains("ai-question-option ai-form-option ai-question-option--recommended "
+                                  + "ai-question-option--chosen")
+                .contains("<span class=\"ai-form-chip\">AcmeFW</span><span class=\"ai-form-source\">Records"
+                          + "</span>")
+                .contains("<span class=\"ai-question-option-description\">Seen in 412 records</span>")
+                .contains(">Recommended</span>")
+                .doesNotContain("<select");
+        // The typed box, sent as a1_typed, is hidden as the proposal doesn't call for it.
+        assertThat(html).contains("<div class=\"ai-form-typed ai-form-typed--hidden\">")
+                .contains("data-form-field=\"a1_typed\" data-form-kind=\"text\"");
+    }
+
+    @Test
+    void theTypedBoxShowsWhenTheProposalCallsForIt() {
+        final AiElicitationForm.Field proposingOwn = TestAiFormPages.choice("a1", "System/Name", true, "other",
+                AiElicitationForm.choice("acme", null, null, null, null),
+                AiElicitationForm.choice("other", "Type my own", null, null, null));
+
+        assertThat(pages(List.of(proposingOwn, NAME_TYPED))).contains("<div class=\"ai-form-typed\">");
+    }
+
+    @Test
+    void aLongListIsADropDownList() {
+        final AiElicitationForm.Choice[] choices = new AiElicitationForm.Choice[9];
+        for (int i = 0; i < choices.length; i++) {
+            choices[i] = AiElicitationForm.choice("v" + i, null, null, null, null);
+        }
+        final String html = pages(List.of(TestAiFormPages.choice("long", "Long", true, null, choices),
+                ENVIRONMENT));
+
+        assertThat(html).contains("<select class=\"allow-focus ai-elicitation-input\" data-form-field=\"long\" "
+                                  + "data-form-kind=\"choice\">");
+    }
+
+    @Test
+    void aSingleQuestionHasNoTabsNorReview() {
+        final String html = pages(List.of(NAME, NAME_TYPED));
+
+        assertThat(html).doesNotContain("role=\"tab\"")
+                .doesNotContain("ai-form-review")
+                .doesNotContain(">Next</button>")
+                .doesNotContain("SUBMIT")
+                .contains("class=\"ai-form\" data-form-questions=\"false\"")
+                .contains("type=\"radio\"");
+    }
+
+    @Test
+    void aSeveralChoiceHasThemedTickBoxes() {
+        final AiElicitationForm.Field several = new AiElicitationForm.Field("s", "Fields", null, "array", null,
+                false, true, List.of(AiElicitationForm.choice("x", "Ex", null, null, null)), List.of("x"), false,
+                null);
+
+        assertThat(pages(List.of(several, ENVIRONMENT)))
+                .contains("<input class=\"allow-focus ai-form-mark\" type=\"checkbox\" value=\"x\" "
+                          + "data-form-field=\"s\" data-form-kind=\"several\" data-question-option=\"x\" "
+                          + "checked=\"checked\">")
+                .contains("role=\"group\"");
+    }
+
+    @Test
+    void aPageWithADescriptionAsksItUnderItsTitle() {
+        final AiElicitationForm.Field described = new AiElicitationForm.Field("a2", "Environment",
+                "Which environment do these records come from? It sets the feed's name.", "string", null, false,
+                false, ENVIRONMENT.getChoices(), List.of(), false, null);
+        final String html = pages(List.of(NAME, described));
+
+        // The title is the heading (and the tab's and Review line's label); the description asks the question.
+        assertThat(html).contains("<div class=\"ai-form-page-title\">Environment</div>"
+                                  + "<div class=\"ai-question-text ai-form-page-question\">Which environment do "
+                                  + "these records come from? It sets the feed&#39;s name.</div>")
+                .contains("<span class=\"ai-form-tab-title\">Environment</span>")
+                .contains("<span class=\"ai-form-review-title\">Environment</span>");
+        // Without a description, the title is the question, as before.
+        assertThat(html).contains("<div class=\"ai-question-text\">System/Name *</div>");
+    }
+
+    @Test
+    void theAgentsQuestionsArePagedWithTheirOwnAnswerBox() {
+        final AiElicitationForm.Field zone = new AiElicitationForm.Field("q1", "Which zone?", null, "string",
+                null, false, false, List.of(AiElicitationForm.choice("UTC", null, "Logs say Z", null, null)),
+                List.of("UTC"), true, null);
+        final HtmlBuilder hb = new HtmlBuilder();
+        AiElicitationCard.appendPages(hb, List.of(zone, AiElicitationForm.Field.text("q2", "Anything else?", null,
+                true)), "9", true, nav -> nav.span("SUBMIT"));
+        final String html = hb.toSafeHtml().asString();
+
+        assertThat(html).contains("data-form-questions=\"true\"")
+                .contains("placeholder=\"Or type your own answer\"")
+                .contains("<input type=\"hidden\" data-form-field=\"q1\" data-form-kind=\"own\">")
+                .contains("Logs say Z")
+                // No * on the agent's questions.
+                .contains("<div class=\"ai-question-text\">Which zone?</div>")
+                .contains("data-form-tab=\"2\"");
+    }
+
+    private static String pages(final List<AiElicitationForm.Field> fields) {
+        final HtmlBuilder hb = new HtmlBuilder();
+        AiElicitationCard.appendPages(hb, fields, "7", false, nav -> nav.span("SUBMIT"));
+        return hb.toSafeHtml().asString();
+    }
+
+    private static int count(final String text, final String part) {
+        int count = 0;
+        for (int i = text.indexOf(part); i >= 0; i = text.indexOf(part, i + 1)) {
+            count++;
+        }
+        return count;
     }
 }
