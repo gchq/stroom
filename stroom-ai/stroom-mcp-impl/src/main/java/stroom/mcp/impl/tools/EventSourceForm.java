@@ -21,6 +21,7 @@ import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.generation.DumpMode;
 import stroom.ai.impl.tools.generation.FieldMapping;
+import stroom.ai.impl.tools.sample.FieldNames;
 import stroom.ai.impl.tools.validation.EventSchema;
 import stroom.util.shared.NullSafe;
 
@@ -281,8 +282,7 @@ final class EventSourceForm {
     /// @param answer  An answer.
     /// @return True where a common entry at the element writes just what the answer does.
     static boolean writes(final Map<String, Object> mapping, final String element, final Answer answer) {
-        final Answer spelt = answer.spelt(fieldsRead(mapping));
-        final Map<String, Object> wanted = normalised(spelt.entry(EVENT_SOURCE + element));
+        final Map<String, Object> wanted = normalised(answer.entry(EVENT_SOURCE + element));
         return JsonValues.maps(mapping.get("common")).stream()
                 .filter(one -> element.equals(element(JsonValues.text(one.get("path")))))
                 .anyMatch(one -> wanted.equals(normalised(one)));
@@ -315,12 +315,10 @@ final class EventSourceForm {
             return Optional.empty();
         }
         final List<String> anyOf = JsonValues.strings(entry.get("any_of"));
-        // A field's name as it is spelt: a JSON key keeps the spaces at its ends.
-        final String field = anyOf.isEmpty()
-                ? NullSafe.isBlankString(JsonValues.text(entry.get("field")))
-                        ? null
-                        : JsonValues.text(entry.get("field"))
-                : anyOf.getFirst();
+        // A field's name as the tools read it: white space normalised (FieldNames).
+        final String field = FieldNames.normalise(anyOf.isEmpty()
+                ? blankToNull(JsonValues.text(entry.get("field")))
+                : anyOf.getFirst());
         final List<String> fallbackHeaders = JsonValues.strings(entry.get("meta_fallback"));
         final String header = blankToNull(field != null && !fallbackHeaders.isEmpty()
                 ? fallbackHeaders.getFirst()
@@ -906,14 +904,14 @@ final class EventSourceForm {
                 .toList();
     }
 
-    // The record fields an entry reads: its field, or its any_of's, each as it is spelt (a JSON key keeps the spaces
-    // at its ends).
+    // The record fields an entry reads: its field, or its any_of's, each named as the tools read it (FieldNames).
     private static List<String> inputs(final Map<String, Object> entry) {
-        final String field = JsonValues.text(entry.get("field"));
-        if (!field.isBlank()) {
+        final String field = FieldNames.normalise(JsonValues.text(entry.get("field")));
+        if (!field.isEmpty()) {
             return List.of(field);
         }
-        return JsonValues.strings(entry.get("any_of")).stream().filter(each -> !each.isBlank()).toList();
+        return JsonValues.strings(entry.get("any_of")).stream().filter(each -> !each.isBlank())
+                .map(FieldNames::normalise).toList();
     }
 
     // The fixed value the mapping's common entries write at the element, or null.
@@ -965,9 +963,7 @@ final class EventSourceForm {
     /// @param answers Each element's answer.
     static void apply(final Map<String, Object> mapping, final Map<String, Answer> answers) {
         final List<Map<String, Object>> common = new ArrayList<>(JsonValues.maps(mapping.get("common")));
-        final Set<String> read = fieldsRead(mapping);
-        answers.forEach((element, given) -> {
-            final Answer answer = given.spelt(read);
+        answers.forEach((element, answer) -> {
             int at = -1;
             for (int i = common.size() - 1; i >= 0; i--) {
                 if (element.equals(element(JsonValues.text(common.get(i).get("path"))))) {
@@ -991,15 +987,6 @@ final class EventSourceForm {
             }
         });
         mapping.put("common", common);
-    }
-
-    // The record fields the mapping's entries read, each as it is spelt.
-    private static Set<String> fieldsRead(final Map<String, Object> mapping) {
-        final List<Map<String, Object>> entries = new ArrayList<>(JsonValues.maps(mapping.get("common")));
-        JsonValues.maps(mapping.get("events")).forEach(rule -> entries.addAll(JsonValues.maps(rule.get("fields"))));
-        final Set<String> read = new LinkedHashSet<>();
-        entries.forEach(entry -> read.addAll(inputs(entry)));
-        return read;
     }
 
     /// @param rows The rows left to ask.
@@ -1114,7 +1101,9 @@ final class EventSourceForm {
         /// @param value    The fixed value or the fallback, or null.
         /// @param orFields The record fields tried after the field, or null for none.
         Answer {
-            orFields = List.copyOf(NullSafe.list(orFields));
+            // Record fields named as the tools read them: white space normalised (FieldNames).
+            field = FieldNames.normalise(field);
+            orFields = NullSafe.list(orFields).stream().map(FieldNames::normalise).toList();
         }
 
         /// One record field at most.
@@ -1128,7 +1117,10 @@ final class EventSourceForm {
 
         /// Reads an answer as [#CHOICES_ARG] gives it: `field:<name>` (more than one tried in turn),
         /// `meta:<Header>` or a value, joined with `|` in the order tried (fields before a header), a last plain value
-        /// the fallback.
+        /// the fallback. A name may be quoted (`field:"a|b"`, `meta:"x"`), so it can hold `|` (decided by the user
+        /// 2026-12-13): inside the quotes `\"` is a quote and `\\` a backslash, and nothing else is special. An
+        /// unquoted part is read without the white space at its ends; a field's name is then normalised as the tools
+        /// name a record's fields ([FieldNames]).
         ///
         /// @param text The answer.
         /// @return It read.
@@ -1143,23 +1135,25 @@ final class EventSourceForm {
             final List<String> orFields = new ArrayList<>();
             String header = null;
             String value = null;
-            final List<String> parts = List.of(given.split("\\" + OR, -1));
-            for (int i = 0; i < parts.size(); i++) {
-                final String part = parts.get(i).strip();
-                if (part.startsWith(FIELD) && field == null && header == null) {
-                    field = part.substring(FIELD.length()).strip();
-                } else if (part.startsWith(FIELD) && header == null) {
-                    orFields.add(part.substring(FIELD.length()).strip());
-                } else if (part.startsWith(META) && header == null) {
-                    header = part.substring(META.length()).strip();
-                } else if (part.startsWith(FIELD) || part.startsWith(META)) {
+            int at = 0;
+            while (at <= given.length()) {
+                final Part part = Part.read(given, at);
+                final String read = part.text();
+                if (read.startsWith(FIELD) && field == null && header == null) {
+                    field = part.name(FIELD.length());
+                } else if (read.startsWith(FIELD) && header == null) {
+                    orFields.add(part.name(FIELD.length()));
+                } else if (read.startsWith(META) && header == null) {
+                    header = part.name(META.length());
+                } else if (read.startsWith(FIELD) || read.startsWith(META)) {
                     throw new ToolRefusal("EventSource answer '" + given + "': fields and then one header, in that "
                                           + "order, before any value");
                 } else {
                     // The rest is the value, whatever it holds.
-                    value = String.join(OR, parts.subList(i, parts.size())).strip();
+                    value = given.substring(at).strip();
                     break;
                 }
+                at = part.end() + 1;
             }
             if ("".equals(field) || orFields.contains("") || "".equals(header) || "".equals(value)) {
                 throw new ToolRefusal("EventSource answer '" + given + "': a field, header or value is empty");
@@ -1170,15 +1164,15 @@ final class EventSourceForm {
             return new Answer(field, header, value, orFields);
         }
 
-        /// @return It as [#parse] reads it.
+        /// @return It as [#parse] reads it, a name that needs it quoted.
         String text() {
             final List<String> parts = new ArrayList<>();
             if (field != null) {
-                parts.add(FIELD + field);
+                parts.add(FIELD + Part.quoted(field));
             }
-            orFields.forEach(each -> parts.add(FIELD + each));
+            orFields.forEach(each -> parts.add(FIELD + Part.quoted(each)));
             if (header != null) {
-                parts.add(META + header);
+                parts.add(META + Part.quoted(header));
             }
             if (value != null) {
                 parts.add(value);
@@ -1220,33 +1214,6 @@ final class EventSourceForm {
             return fallback() == null
                     ? this
                     : new Answer(field, header, null, orFields);
-        }
-
-        /// The chat syntax reads each part without the spaces at its ends, so a field whose name has them (a JSON
-        /// key such as `" Host "`) is given without them: it takes the spelling of the one field the mapping reads
-        /// that is the same without them, where the mapping reads none spelt as given.
-        ///
-        /// @param read The record fields the mapping reads, each as it is spelt.
-        /// @return It with its fields spelt as the mapping reads them.
-        Answer spelt(final Set<String> read) {
-            if (field == null) {
-                return this;
-            }
-            return new Answer(spelt(field, read), header, value, orFields.stream()
-                    .map(each -> spelt(each, read))
-                    .toList());
-        }
-
-        private static String spelt(final String name, final Set<String> read) {
-            if (read.contains(name)) {
-                return name;
-            }
-            final List<String> same = read.stream()
-                    .filter(each -> each.strip().equals(name.strip()))
-                    .toList();
-            return same.size() == 1
-                    ? same.getFirst()
-                    : name;
         }
 
         /// @param path The element's path below Event.
@@ -1353,5 +1320,76 @@ final class EventSourceForm {
     // The fallback a row asks: for which required element, why, and the options proposing one.
     private record Fallback(String required, String why, List<Option> proposals) {
 
+    }
+
+
+    // One part of an answer in the chat syntax, from where it starts to the `|` after it (or the end): a field's or
+    // header's name quoted where it holds `|` (`field:"a|b"`).
+    private record Part(String given, int start, int end, String quotedName) {
+
+        private static final char QUOTE = '"';
+        private static final char ESCAPE = '\\';
+
+        // The part starting at `at`: a quoted name read to its closing quote, anything else to the next `|`.
+        static Part read(final String given, final int at) {
+            final String rest = given.substring(Math.min(at, given.length()));
+            final String lead = rest.stripLeading();
+            final int from = at + rest.length() - lead.length();
+            for (final String prefix : List.of(FIELD, META)) {
+                if (lead.startsWith(prefix) && lead.substring(prefix.length()).stripLeading().indexOf(QUOTE) == 0) {
+                    final int open = given.indexOf(QUOTE, from + prefix.length());
+                    final StringBuilder name = new StringBuilder();
+                    int i = open + 1;
+                    while (i < given.length() && given.charAt(i) != QUOTE) {
+                        if (given.charAt(i) == ESCAPE && i + 1 < given.length()
+                            && (given.charAt(i + 1) == QUOTE || given.charAt(i + 1) == ESCAPE)) {
+                            i++;
+                        }
+                        name.append(given.charAt(i));
+                        i++;
+                    }
+                    if (i >= given.length()) {
+                        throw new ToolRefusal("EventSource answer '" + given + "': a quoted name has no closing "
+                                              + "quote");
+                    }
+                    final int bar = given.indexOf(OR, i + 1);
+                    final int end = bar < 0
+                            ? given.length()
+                            : bar;
+                    if (!given.substring(i + 1, end).isBlank()) {
+                        throw new ToolRefusal("EventSource answer '" + given + "': nothing but | after a quoted "
+                                              + "name");
+                    }
+                    return new Part(given, from, end, name.toString());
+                }
+            }
+            final int bar = given.indexOf(OR, from);
+            return new Part(given, from, bar < 0
+                    ? given.length()
+                    : bar, null);
+        }
+
+        // The part's text, up to the `|` after it, without the white space at its ends.
+        String text() {
+            return given.substring(start, end).strip();
+        }
+
+        // The name after the prefix: the quoted one as given, else the text after the prefix without the white space
+        // at its ends.
+        String name(final int prefix) {
+            return quotedName != null
+                    ? quotedName
+                    : text().substring(prefix).strip();
+        }
+
+        // A name as the chat syntax gives it: quoted (its quotes and backslashes escaped) where it holds `|`, a quote
+        // or a backslash, or white space at its ends, or starts with a quote.
+        static String quoted(final String name) {
+            if (name.indexOf('|') < 0 && name.indexOf(QUOTE) < 0 && name.indexOf(ESCAPE) < 0
+                && name.equals(name.strip())) {
+                return name;
+            }
+            return QUOTE + name.replace("\\", "\\\\").replace("\"", "\\\"") + QUOTE;
+        }
     }
 }

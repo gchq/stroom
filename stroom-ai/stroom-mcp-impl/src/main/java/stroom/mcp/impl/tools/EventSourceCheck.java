@@ -24,6 +24,7 @@ import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.generation.DumpMode;
 import stroom.ai.impl.tools.generation.TranslationMapping;
+import stroom.ai.impl.tools.sample.FieldNames;
 import stroom.ai.impl.tools.sample.SourceTypeScope;
 import stroom.ai.impl.tools.sample.ToolJson;
 import stroom.ai.impl.tools.validation.EventSchema;
@@ -278,15 +279,15 @@ final class EventSourceCheck {
         final List<Map<String, Object>> entries = new ArrayList<>(JsonValues.maps(mapping.get("common")));
         JsonValues.maps(mapping.get("events")).forEach(rule -> entries.addAll(JsonValues.maps(rule.get("fields"))));
         entries.forEach(entry -> {
-            final String field = JsonValues.text(entry.get("field")).strip();
+            // Each named as the tools read it, as an answer's fallback is: white space normalised (FieldNames).
+            final String field = FieldNames.normalise(JsonValues.text(entry.get("field")));
             if (!field.isEmpty()) {
                 fields.add(field);
             }
-            // Each read without the spaces at its ends, as an answer's fallback is.
-            JsonValues.strings(entry.get("any_of")).forEach(each -> fields.add(each.strip()));
+            JsonValues.strings(entry.get("any_of")).forEach(each -> fields.add(FieldNames.normalise(each)));
         });
         return (element, answer) -> {
-            final String fallback = NullSafe.trim(answer.fallback());
+            final String fallback = FieldNames.normalise(NullSafe.string(answer.fallback()));
             if (fallback.isEmpty()) {
                 return Optional.empty();
             }

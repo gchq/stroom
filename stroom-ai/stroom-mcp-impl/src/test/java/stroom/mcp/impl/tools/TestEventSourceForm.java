@@ -517,32 +517,65 @@ class TestEventSourceForm {
     }
 
     @Test
-    void aJsonKeyWithSpacesAtItsEndsKeepsThemFromTheMappingToTheEntryWritten() {
-        // A JSON key " Pad Name " is named with its spaces (the JSON parser keeps them; the XSLT reads the key as
-        // spelt). The chat syntax can't hold them (each part is read without the spaces at its ends), so an answer
-        // naming 'Pad Name' is written with the spelling of the field the mapping reads.
+    void aJsonKeyWithSpacesAtItsEndsIsNamedNormalisedFromTheMappingToTheEntryWritten() {
+        // A JSON key " Pad Name " is named with its white space normalised, 'Pad Name', everywhere (decided by the
+        // user 2026-12-13): the records as read, the mapping's entries, the form's options and an answer, however
+        // the answer spells it; the XSLT reads the key normalised.
         final String spaced = " Pad Name ";
+        final String normal = "Pad Name";
         final Map<String, Object> mapping = mapping(Map.of("path", "EventSource/Device/HostName", "field", spaced));
         final Map<String, String> given = Map.of("System/Name", "Shop", "System/Environment", "Prod", "Generator",
                 "app");
 
-        final EventSourceForm.Row row = plan(mapping, given, fill(Map.of(spaced, Arrays.asList("a", null))))
+        final EventSourceForm.Row row = plan(mapping, given, fill(Map.of(normal, Arrays.asList("a", null))))
                 .rows().getFirst();
 
         assertThat(row.options()).extracting(EventSourceForm.Option::label)
-                .containsExactly("Record field '" + spaced + "'");
-        final EventSourceForm.Answer answer = EventSourceForm.answered(row, "Record field '" + spaced + "'",
+                .containsExactly("Record field '" + normal + "'");
+        final EventSourceForm.Answer answer = EventSourceForm.answered(row, "Record field '" + normal + "'",
                 "unknown");
-        assertThat(answer).isEqualTo(new EventSourceForm.Answer(spaced, null, "unknown"));
-        // Kept as text and read again (the save, a later draft), or given in the chat: the field the mapping reads.
+        assertThat(answer).isEqualTo(new EventSourceForm.Answer(normal, null, "unknown"));
+        // Kept as text and read again (the save, a later draft), or given in the chat however spaced: the field
+        // normalised.
         for (final EventSourceForm.Answer again : List.of(EventSourceForm.Answer.parse(answer.text()),
-                EventSourceForm.Answer.parse("field:Pad Name|unknown"))) {
+                EventSourceForm.Answer.parse("field:Pad Name|unknown"),
+                EventSourceForm.Answer.parse("field:\"  Pad   Name \"|unknown"))) {
             final Map<String, Object> written = mapping(Map.of("path", "EventSource/Device/HostName", "field",
                     spaced), Map.of("path", "EventDetail/Unknown/Data", "data_name", "Pad Name", "field", spaced));
             EventSourceForm.apply(written, Map.of("Device/HostName", again));
             assertThat(JsonValues.maps(written.get("common")).getFirst()).isEqualTo(Map.of("path",
-                    "EventSource/Device/HostName", "field", spaced, "default", "unknown"));
+                    "EventSource/Device/HostName", "field", normal, "default", "unknown"));
         }
+    }
+
+    @Test
+    void aQuotedNameMayHoldTheSeparatorAQuoteOrSpacesAndRoundTrips() {
+        // Decided by the user 2026-12-13: field:"a|b"|x names field a|b, fallback x; meta:"..." likewise.
+        assertThat(EventSourceForm.Answer.parse("field:\"a|b\"|x")).isEqualTo(new EventSourceForm.Answer("a|b",
+                null, "x"));
+        assertThat(EventSourceForm.Answer.parse("field:\"a|b\"|meta:\"Host|Name\"|x")).isEqualTo(
+                new EventSourceForm.Answer("a|b", "Host|Name", "x"));
+        assertThat(EventSourceForm.Answer.parse("field:\"say \\\"hi\\\"\"|x").field()).isEqualTo("say \"hi\"");
+        assertThat(EventSourceForm.Answer.parse("field:\"back\\\\slash\"").field()).isEqualTo("back\\slash");
+        // Spaces inside the quotes are the name's, normalised as a field's name is.
+        assertThat(EventSourceForm.Answer.parse("field:\" Host  Name \"|x").field()).isEqualTo("Host Name");
+        // Unquoted answers parse as before.
+        assertThat(EventSourceForm.Answer.parse("field:a|b|x")).isEqualTo(new EventSourceForm.Answer("a", null,
+                "b|x"));
+        assertThat(EventSourceForm.Answer.parse("field: Host Name |meta:Hostname|unknown")).isEqualTo(
+                new EventSourceForm.Answer("Host Name", "Hostname", "unknown"));
+        // Written back quoted where the name needs it, and read back the same.
+        for (final EventSourceForm.Answer answer : List.of(new EventSourceForm.Answer("a|b", null, "x"),
+                new EventSourceForm.Answer("say \"hi\"", "Host|Name", "x"),
+                new EventSourceForm.Answer("back\\slash", null, null),
+                new EventSourceForm.Answer("Host Name", null, "x", List.of("c|d")),
+                new EventSourceForm.Answer(null, " Pad ", "x"))) {
+            assertThat(EventSourceForm.Answer.parse(answer.text())).as(answer.text()).isEqualTo(answer);
+        }
+        assertThat(new EventSourceForm.Answer("a|b", null, "x").text()).isEqualTo("field:\"a|b\"|x");
+        assertThat(new EventSourceForm.Answer("Host Name", null, "x").text()).isEqualTo("field:Host Name|x");
+        assertThatThrownBy(() -> EventSourceForm.Answer.parse("field:\"a|b|x")).isInstanceOf(ToolRefusal.class)
+                .hasMessageContaining("no closing quote");
     }
 
     // The plan of the mapping's EventSource values with the schema's required elements and the sample's fill.

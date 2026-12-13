@@ -89,9 +89,10 @@ class TestSampleFills {
     @Test
     void aFieldWhoseNameHoldsSpacesIsAskedItsFallbackFromTheRecordsAsReadInItsOwnRow() {
         final SplitterSpec spec = SplitterDryRun.inferSpec(SPACED_CSV).spec();
-        Map.of("Host Name", "web01", "device info.host name", "dev01", " Pad Name ", "pad01")
+        // A JSON key's white space is normalised as it is read (decided by the user 2026-12-13): ' Pad Name ' is
+        // 'Pad Name', as a CSV heading is.
+        Map.of("Host Name", "web01", "device info.host name", "dev01", "Pad Name", "pad01")
                 .forEach((field, value) -> assertAskedInItsRow(true, SPACED_JSON, null, field, value));
-        // Data Splitter trims a heading's ends: ' Pad Name ' is 'Pad Name'.
         Map.of("Host Name", "web01", "Pad Name", "pad01")
                 .forEach((field, value) -> assertAskedInItsRow(false, SPACED_CSV, spec, field, value));
     }

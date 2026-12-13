@@ -18,6 +18,8 @@ package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.draft.DraftMapping;
+import stroom.ai.impl.tools.generation.TranslationMapping;
+import stroom.ai.impl.tools.generation.XsltGenerator;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -304,9 +306,10 @@ class TestEventSourceStep {
 
     // The draft of the records given, with the user's System/Name and Environment, and the arguments given.
     @Test
-    void aChatAnswerNamingAFieldWithSpacesIsWrittenAsTheRecordsSpellIt() {
-        // Asked by the user 2026-12-13: a JSON key or CSV heading with spaces in it, or at its ends (a JSON key keeps
-        // them; Data Splitter trims a heading's), given in the chat syntax, which reads each part without them.
+    void aChatAnswerNamingAFieldWithSpacesIsWrittenAsTheToolsNameIt() {
+        // Asked by the user 2026-12-13: a JSON key or CSV heading with spaces in it, or at its ends, given in the
+        // chat syntax: the field is named with its white space normalised, as the records are read (the XSLT reads
+        // the key normalised).
         final String json = """
                 {"time": "2026-10-01T10:00:00Z", "Host Name": "web01", " Pad Name ": "p1", "user": "alice", \
                 "action": "login"}
@@ -319,7 +322,7 @@ class TestEventSourceStep {
                 """;
         final Map<String, String> expected = new LinkedHashMap<>();
         expected.put(json + "Host Name", "Host Name");
-        expected.put(json + "Pad Name", " Pad Name ");
+        expected.put(json + "Pad Name", "Pad Name");
         expected.put(csv + "Host Name", "Host Name");
         expected.put(csv + "Pad Name", "Pad Name");
         expected.forEach((given, field) -> {
@@ -335,6 +338,25 @@ class TestEventSourceStep {
             assertThat(common(answered)).as(given).contains(Map.of("path", "EventSource/Device/HostName", "field",
                     field, "default", "unknown"));
         });
+    }
+
+    @Test
+    void aQuotedChatAnswerNamesAFieldHoldingTheSeparatorWrittenToTheMappingAndRead() {
+        // Decided by the user 2026-12-13: field:"a|b"|x names the field a|b, with the fallback x.
+        final String json = """
+                {"time": "2026-10-01T10:00:00Z", "host|name": "web01", "user": "alice", "action": "login"}
+                {"time": "2026-10-01T10:01:00Z", "host|name": "", "user": "bob", "action": "logout"}
+                """;
+
+        final Map<String, Object> answered = draft(json, Map.of(EventSourceForm.CHOICES_ARG, Map.of(
+                "Device/HostName", "field:\"host|name\"|unknown", "Generator", "Web shop app")));
+
+        assertThat(answered).as("%s", answered).doesNotContainKey("error");
+        assertThat(common(answered)).contains(Map.of("path", "EventSource/Device/HostName", "field", "host|name",
+                "default", "unknown"));
+        final XsltGenerator.Generated generated = XsltGenerator.generate(TranslationMapping.fromJson(
+                JsonValues.mapOrEmpty(answered.get("mapping"))), TranslationWorld.SCHEMA, "4.1.0");
+        assertThat(generated.xslt()).as("%s", generated.problems()).contains("*[normalize-space(@key)='host|name']");
     }
 
     private Map<String, Object> draft(final String records, final Map<String, Object> more) {
