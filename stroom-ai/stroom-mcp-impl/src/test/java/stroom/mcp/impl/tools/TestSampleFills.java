@@ -17,12 +17,17 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.generation.TranslationMapping;
+import stroom.ai.impl.tools.sample.SplitterDryRun;
+import stroom.ai.impl.tools.sample.SplitterSpec;
+import stroom.ai.impl.tools.validation.EventSchema;
 
 import org.junit.jupiter.api.Test;
 
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -31,6 +36,20 @@ import static org.assertj.core.api.Assertions.assertThat;
 /// read it alike.
 class TestSampleFills {
 
+    private static final EventSchema SCHEMA = EventSchema.parse(TranslationWorld.resource("event-logging-v4.1.0.xsd"));
+    // Keys holding spaces: inside, nested, and at a key's ends (asked by the user 2026-12-13).
+    private static final String SPACED_JSON = """
+            {"time": "2026-10-01T10:00:00Z", "Host Name": "web01", "device info": {"host name": "dev01"}, \
+            " Pad Name ": "pad01", "action": "login"}
+            {"time": "2026-10-01T10:01:00Z", "Host Name": "", "device info": {"host name": ""}, " Pad Name ": "", \
+            "action": "logout"}
+            """;
+    // Headings holding spaces: inside, and at a heading's ends (which Data Splitter trims).
+    private static final String SPACED_CSV = """
+            time,Host Name, Pad Name ,action
+            2026-10-01T10:00:00Z,web01,pad01,login
+            2026-10-01T10:01:00Z,,,logout
+            """;
     private static final String RECORDS = """
             {"time": "2026-10-01T10:00:00Z", "host": "web01", "action": "login"}
             {"time": "2026-10-01T10:01:00Z", "host": "", "action": "logout"}
@@ -65,6 +84,54 @@ class TestSampleFills {
         assertThat(failing.values("host")).isEmpty();
         assertThat(reads).hasValue(1);
         assertThat(none.values("host")).isEmpty();
+    }
+
+    @Test
+    void aFieldWhoseNameHoldsSpacesIsAskedItsFallbackFromTheRecordsAsReadInItsOwnRow() {
+        final SplitterSpec spec = SplitterDryRun.inferSpec(SPACED_CSV).spec();
+        final Map<String, String> jsonFields = Map.of("Host Name", "web01", "device info.host name", "dev01",
+                " Pad Name ", "pad01");
+        final Map<String, String> csvFields = Map.of("Host Name", "web01", "Pad Name", "pad01");
+        for (final boolean json : List.of(true, false)) {
+            (json
+                    ? jsonFields
+                    : csvFields).forEach((field, value) -> {
+                final Map<String, Object> mapping = spacedMapping(json, field);
+                final TranslationMapping parsed = TranslationMapping.fromJson(mapping);
+                final EventSourceForm.SampleFill fill = SampleFills.readOnce(() -> SampleFills.records(parsed,
+                        List.of(json
+                                ? SPACED_JSON
+                                : SPACED_CSV), json
+                                ? null
+                                : spec));
+                assertThat(fill.values(field)).as(field).hasValue(Arrays.asList(value, null));
+
+                final EventSourceForm.Row row = EventSourceForm.plan(mapping, EventSourceForm.candidates(SCHEMA),
+                        EventSourceHeaders.of(List.of()), Map.of(), Map.of("System/Name", "App",
+                                "System/Environment", "Prod", "Generator", "app"), Map.of(), Set.of(), List.of(),
+                        EventSourceForm.required(SCHEMA), fill).rows().getFirst();
+
+                assertThat(row.options()).extracting(EventSourceForm.Option::label)
+                        .containsExactly("Record field '" + field + "'");
+                assertThat(row.typedTitle()).contains("('" + field + "' is empty in 1 of 2 sampled records)");
+                assertThat(EventSourceForm.answered(row, "Record field '" + field + "'", "unknown"))
+                        .isEqualTo(new EventSourceForm.Answer(field, null, "unknown"));
+            });
+        }
+    }
+
+    // A mapping reading Device/HostName from the field given.
+    private static Map<String, Object> spacedMapping(final boolean json, final String field) {
+        final Map<String, Object> mapping = new LinkedHashMap<>();
+        mapping.put("input", json
+                ? "json"
+                : "data_splitter");
+        mapping.put("common", List.of(
+                Map.of("path", "EventTime/TimeCreated", "field", "time"),
+                Map.of("path", "EventSource/Device/HostName", "field", field)));
+        mapping.put("events", List.of(Map.of("name", "all", "allow_unknown", "a test", "fields", List.of(
+                Map.of("path", "EventDetail/TypeId", "field", "action")))));
+        return mapping;
     }
 
     private static TranslationMapping mapping() {

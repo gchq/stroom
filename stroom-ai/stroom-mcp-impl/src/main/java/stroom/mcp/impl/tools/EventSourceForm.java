@@ -281,7 +281,8 @@ final class EventSourceForm {
     /// @param answer  An answer.
     /// @return True where a common entry at the element writes just what the answer does.
     static boolean writes(final Map<String, Object> mapping, final String element, final Answer answer) {
-        final Map<String, Object> wanted = normalised(answer.entry(EVENT_SOURCE + element));
+        final Answer spelt = answer.spelt(fieldsRead(mapping));
+        final Map<String, Object> wanted = normalised(spelt.entry(EVENT_SOURCE + element));
         return JsonValues.maps(mapping.get("common")).stream()
                 .filter(one -> element.equals(element(JsonValues.text(one.get("path")))))
                 .anyMatch(one -> wanted.equals(normalised(one)));
@@ -314,8 +315,11 @@ final class EventSourceForm {
             return Optional.empty();
         }
         final List<String> anyOf = JsonValues.strings(entry.get("any_of"));
+        // A field's name as it is spelt: a JSON key keeps the spaces at its ends.
         final String field = anyOf.isEmpty()
-                ? blankToNull(JsonValues.text(entry.get("field")))
+                ? NullSafe.isBlankString(JsonValues.text(entry.get("field")))
+                        ? null
+                        : JsonValues.text(entry.get("field"))
                 : anyOf.getFirst();
         final List<String> fallbackHeaders = JsonValues.strings(entry.get("meta_fallback"));
         final String header = blankToNull(field != null && !fallbackHeaders.isEmpty()
@@ -902,10 +906,11 @@ final class EventSourceForm {
                 .toList();
     }
 
-    // The record fields an entry reads: its field, or its any_of's.
+    // The record fields an entry reads: its field, or its any_of's, each as it is spelt (a JSON key keeps the spaces
+    // at its ends).
     private static List<String> inputs(final Map<String, Object> entry) {
-        final String field = JsonValues.text(entry.get("field")).strip();
-        if (!field.isEmpty()) {
+        final String field = JsonValues.text(entry.get("field"));
+        if (!field.isBlank()) {
             return List.of(field);
         }
         return JsonValues.strings(entry.get("any_of")).stream().filter(each -> !each.isBlank()).toList();
@@ -960,7 +965,9 @@ final class EventSourceForm {
     /// @param answers Each element's answer.
     static void apply(final Map<String, Object> mapping, final Map<String, Answer> answers) {
         final List<Map<String, Object>> common = new ArrayList<>(JsonValues.maps(mapping.get("common")));
-        answers.forEach((element, answer) -> {
+        final Set<String> read = fieldsRead(mapping);
+        answers.forEach((element, given) -> {
+            final Answer answer = given.spelt(read);
             int at = -1;
             for (int i = common.size() - 1; i >= 0; i--) {
                 if (element.equals(element(JsonValues.text(common.get(i).get("path"))))) {
@@ -984,6 +991,15 @@ final class EventSourceForm {
             }
         });
         mapping.put("common", common);
+    }
+
+    // The record fields the mapping's entries read, each as it is spelt.
+    private static Set<String> fieldsRead(final Map<String, Object> mapping) {
+        final List<Map<String, Object>> entries = new ArrayList<>(JsonValues.maps(mapping.get("common")));
+        JsonValues.maps(mapping.get("events")).forEach(rule -> entries.addAll(JsonValues.maps(rule.get("fields"))));
+        final Set<String> read = new LinkedHashSet<>();
+        entries.forEach(entry -> read.addAll(inputs(entry)));
+        return read;
     }
 
     /// @param rows The rows left to ask.
@@ -1204,6 +1220,33 @@ final class EventSourceForm {
             return fallback() == null
                     ? this
                     : new Answer(field, header, null, orFields);
+        }
+
+        /// The chat syntax reads each part without the spaces at its ends, so a field whose name has them (a JSON
+        /// key such as `" Host "`) is given without them: it takes the spelling of the one field the mapping reads
+        /// that is the same without them, where the mapping reads none spelt as given.
+        ///
+        /// @param read The record fields the mapping reads, each as it is spelt.
+        /// @return It with its fields spelt as the mapping reads them.
+        Answer spelt(final Set<String> read) {
+            if (field == null) {
+                return this;
+            }
+            return new Answer(spelt(field, read), header, value, orFields.stream()
+                    .map(each -> spelt(each, read))
+                    .toList());
+        }
+
+        private static String spelt(final String name, final Set<String> read) {
+            if (read.contains(name)) {
+                return name;
+            }
+            final List<String> same = read.stream()
+                    .filter(each -> each.strip().equals(name.strip()))
+                    .toList();
+            return same.size() == 1
+                    ? same.getFirst()
+                    : name;
         }
 
         /// @param path The element's path below Event.

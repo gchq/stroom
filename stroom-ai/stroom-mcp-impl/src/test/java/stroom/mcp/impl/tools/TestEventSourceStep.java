@@ -303,6 +303,40 @@ class TestEventSourceStep {
     }
 
     // The draft of the records given, with the user's System/Name and Environment, and the arguments given.
+    @Test
+    void aChatAnswerNamingAFieldWithSpacesIsWrittenAsTheRecordsSpellIt() {
+        // Asked by the user 2026-12-13: a JSON key or CSV heading with spaces in it, or at its ends (a JSON key keeps
+        // them; Data Splitter trims a heading's), given in the chat syntax, which reads each part without them.
+        final String json = """
+                {"time": "2026-10-01T10:00:00Z", "Host Name": "web01", " Pad Name ": "p1", "user": "alice", \
+                "action": "login"}
+                {"time": "2026-10-01T10:01:00Z", "Host Name": "", " Pad Name ": "", "user": "bob", "action": "logout"}
+                """;
+        final String csv = """
+                time,Host Name, Pad Name ,user,action
+                2026-10-01T10:00:00Z,web01,p1,alice,login
+                2026-10-01T10:01:00Z,,,bob,logout
+                """;
+        final Map<String, String> expected = new LinkedHashMap<>();
+        expected.put(json + "Host Name", "Host Name");
+        expected.put(json + "Pad Name", " Pad Name ");
+        expected.put(csv + "Host Name", "Host Name");
+        expected.put(csv + "Pad Name", "Pad Name");
+        expected.forEach((given, field) -> {
+            final String records = given.startsWith("{")
+                    ? json
+                    : csv;
+            final String name = given.substring(records.length());
+
+            final Map<String, Object> answered = draft(records, Map.of(EventSourceForm.CHOICES_ARG, Map.of(
+                    "Device/HostName", "field:" + name + "|unknown", "Generator", "Web shop app")));
+
+            assertThat(answered).as("%s", answered).doesNotContainKey("error");
+            assertThat(common(answered)).as(given).contains(Map.of("path", "EventSource/Device/HostName", "field",
+                    field, "default", "unknown"));
+        });
+    }
+
     private Map<String, Object> draft(final String records, final Map<String, Object> more) {
         Mockito.when(world.sampleStreamTexts.read(List.of(8L))).thenReturn(new SampleStreamTexts.Texts(
                 Map.of("stream 8", records), List.of()));

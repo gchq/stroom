@@ -282,7 +282,8 @@ final class EventSourceCheck {
             if (!field.isEmpty()) {
                 fields.add(field);
             }
-            fields.addAll(JsonValues.strings(entry.get("any_of")));
+            // Each read without the spaces at its ends, as an answer's fallback is.
+            JsonValues.strings(entry.get("any_of")).forEach(each -> fields.add(each.strip()));
         });
         return (element, answer) -> {
             final String fallback = NullSafe.trim(answer.fallback());

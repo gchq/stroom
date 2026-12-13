@@ -451,6 +451,89 @@ class TestEventSourceForm {
                                            + "empty in 1 of 3 sampled records: give \"field:host|<fallback>\")");
     }
 
+    @Test
+    void aFieldNameHoldingSpacesIsReadWrittenAndAskedAsItIsSpelt() {
+        // Asked by the user 2026-12-13: a JSON key "Host Name" or {"device info": {"host name": ...}} (named
+        // `device info.host name`), a CSV heading "Host Name" (Data Splitter trims a heading's ends).
+        for (final String name : List.of("Host Name", "device info.host name")) {
+            // (a) The chat syntax reads it whole, the space after the separator's colon aside.
+            final EventSourceForm.Answer answer = EventSourceForm.Answer.parse("field:" + name + "|unknown");
+            assertThat(answer).isEqualTo(new EventSourceForm.Answer(name, null, "unknown"));
+            assertThat(answer.text()).isEqualTo("field:" + name + "|unknown");
+            assertThat(EventSourceForm.Answer.parse(answer.text())).isEqualTo(answer);
+            assertThat(EventSourceForm.Answer.parse("field: " + name + " | unknown")).isEqualTo(answer);
+            final EventSourceForm.Answer inTurn = EventSourceForm.Answer.parse("field:" + name
+                                                                               + "|field:Other Host|meta:Hostname|x");
+            assertThat(inTurn).isEqualTo(new EventSourceForm.Answer(name, "Hostname", "x", List.of("Other Host")));
+            assertThat(EventSourceForm.Answer.parse(inTurn.text())).isEqualTo(inTurn);
+            // (c) The entry written: the name as it is spelt, in field and any_of.
+            assertThat(answer.entry("EventSource/Device/HostName")).isEqualTo(Map.of("path",
+                    "EventSource/Device/HostName", "field", name, "default", "unknown"));
+            assertThat(inTurn.entry("EventSource/Device/HostName")).isEqualTo(Map.of("path",
+                    "EventSource/Device/HostName", "any_of", List.of(name, "Other Host"), "meta_fallback",
+                    List.of("Hostname"), "default", "x"));
+            FieldMapping.fromJson(inTurn.entry("EventSource/Device/HostName"));
+
+            // (b) The draft's row: its label and the answer it gives back.
+            final Map<String, Object> mapping = mapping(Map.of("path", "EventSource/Device/HostName", "field",
+                    name));
+            final Map<String, String> given = Map.of("System/Name", "Shop", "System/Environment", "Prod",
+                    "Generator", "app");
+            final EventSourceForm.Row row = plan(mapping, given, fill(Map.of(name, Arrays.asList("a", null))))
+                    .rows().getFirst();
+            assertThat(row.options()).extracting(EventSourceForm.Option::label)
+                    .containsExactly("Record field '" + name + "'");
+            assertThat(row.typedTitle()).contains("('" + name + "' is empty in 1 of 2 sampled records)");
+            assertThat(EventSourceForm.answered(row, "Record field '" + name + "'", "unknown")).isEqualTo(answer);
+            EventSourceForm.apply(mapping, Map.of("Device/HostName", answer));
+            assertThat(JsonValues.maps(mapping.get("common"))).containsExactly(answer.entry(
+                    "EventSource/Device/HostName"));
+
+            // (e) A fallback that is the field's name is no plain value; one differing in case is another name (JSON
+            // keys and headings are case-sensitive), so a plain value; one differing only in the spaces at its ends
+            // is read without them, so the field's name.
+            final EventSourceAnswers.Validator check = EventSourceCheck.sourcesAsFallbacks(mapping(Map.of("path",
+                    "EventSource/Device/HostName", "field", name)), List.of());
+            assertThat(check.refusal("Device/HostName", EventSourceForm.Answer.parse("field:host|" + name)))
+                    .hasValueSatisfying(problem -> assertThat(problem).contains("'" + name + "' is a record field",
+                            "\"field:host|field:" + name + "\""));
+            assertThat(check.refusal("Device/HostName", EventSourceForm.Answer.parse("field:host| " + name + " ")))
+                    .isPresent();
+            assertThat(check.refusal("Device/HostName", EventSourceForm.Answer.parse("field:host|"
+                                                                                     + name.toUpperCase())))
+                    .isEmpty();
+        }
+    }
+
+    @Test
+    void aJsonKeyWithSpacesAtItsEndsKeepsThemFromTheMappingToTheEntryWritten() {
+        // A JSON key " Pad Name " is named with its spaces (the JSON parser keeps them; the XSLT reads the key as
+        // spelt). The chat syntax can't hold them (each part is read without the spaces at its ends), so an answer
+        // naming 'Pad Name' is written with the spelling of the field the mapping reads.
+        final String spaced = " Pad Name ";
+        final Map<String, Object> mapping = mapping(Map.of("path", "EventSource/Device/HostName", "field", spaced));
+        final Map<String, String> given = Map.of("System/Name", "Shop", "System/Environment", "Prod", "Generator",
+                "app");
+
+        final EventSourceForm.Row row = plan(mapping, given, fill(Map.of(spaced, Arrays.asList("a", null))))
+                .rows().getFirst();
+
+        assertThat(row.options()).extracting(EventSourceForm.Option::label)
+                .containsExactly("Record field '" + spaced + "'");
+        final EventSourceForm.Answer answer = EventSourceForm.answered(row, "Record field '" + spaced + "'",
+                "unknown");
+        assertThat(answer).isEqualTo(new EventSourceForm.Answer(spaced, null, "unknown"));
+        // Kept as text and read again (the save, a later draft), or given in the chat: the field the mapping reads.
+        for (final EventSourceForm.Answer again : List.of(EventSourceForm.Answer.parse(answer.text()),
+                EventSourceForm.Answer.parse("field:Pad Name|unknown"))) {
+            final Map<String, Object> written = mapping(Map.of("path", "EventSource/Device/HostName", "field",
+                    spaced), Map.of("path", "EventDetail/Unknown/Data", "data_name", "Pad Name", "field", spaced));
+            EventSourceForm.apply(written, Map.of("Device/HostName", again));
+            assertThat(JsonValues.maps(written.get("common")).getFirst()).isEqualTo(Map.of("path",
+                    "EventSource/Device/HostName", "field", spaced, "default", "unknown"));
+        }
+    }
+
     // The plan of the mapping's EventSource values with the schema's required elements and the sample's fill.
     private static EventSourceForm.Plan plan(final Map<String, Object> mapping,
                                              final Map<String, String> given,
