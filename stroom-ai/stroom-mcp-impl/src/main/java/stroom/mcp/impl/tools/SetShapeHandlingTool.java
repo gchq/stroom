@@ -188,10 +188,16 @@ class SetShapeHandlingTool extends AbstractBuiltInTool {
         result.put("left_untranslated", left);
         // The survey's examples of these kinds, to step with step_records.
         result.put("locations", locations(shapes, signatures, DROP.equals(handling)));
+        // Decided by the user (2026-12-15): the drop goes in the catalogue, whose drop rules the translation drafted
+        // from it carries (seen in an eval: told to add it to the mapping, the agent did, and the catalogue left the
+        // records uncatalogued); the mapping only where the build has no catalogue.
         result.put("hint", DROP.equals(handling)
-                ? "Add a drop rule for these kinds to the mapping (EventRule with drop=true and conditions that "
-                  + "match them), regenerate, and step_records over the survey's locations: those records should "
-                  + "produce no Event."
+                ? "Add a drop rule for these kinds to the catalogue (" + CatalogueEventTypesTool.NAME + " proposals="
+                  + "[{op: add, type_id: <a short label>, drop: true, recognised_by: [{when: conditions that match "
+                  + "them}]}], on the user's word): the translation drafted from it ("
+                  + DraftTranslationMappingTool.NAME + ") drops them. Where the build has no catalogue, add it to "
+                  + "the mapping (EventRule with drop=true and those conditions). Regenerate, and step_records over "
+                  + "the survey's locations: those records should produce no Event."
                 : "Add rules to translate these kinds, regenerate and step_records over their locations.");
         return plan.withNext(context, build, result);
     }

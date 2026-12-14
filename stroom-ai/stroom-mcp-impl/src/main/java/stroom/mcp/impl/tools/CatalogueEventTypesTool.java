@@ -1702,7 +1702,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                      + "kind): the catch-all translates them as Unknown" + (check.uncatalogued().dropped() > 0
                     ? ", but the " + check.uncatalogued().dropped() + " the build's mapping's drop rules drop "
                       + "(check.uncatalogued.dropped_by_mapping)"
-                    : "") + "; propose event types for those that are events of their own.");
+                    : "") + "; propose event types for those that are events of their own, and a drop: true rule "
+                     + "for those the user says to drop.");
         }
         if (said.isEmpty() || recorded && refused.isEmpty() && !check.refused()) {
             said.add("When the catalogue is right, " + NAME + " confirm=true puts it to the user a set at a time "

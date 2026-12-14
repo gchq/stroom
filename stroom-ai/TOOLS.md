@@ -5798,8 +5798,11 @@ Records | Share`, status `needs_showing`: Stroom AI's chat shows it itself, anot
 again with `confirm: true`, the user confirms in a short plain form that refers to it (asked for by the user: the
 kinds had run together in the form's message, cut short).
 Afterwards `survey_feed` marks those kinds and gives their locations `expect: none`, and `step_records` counts such a
-record clean when it produces no Event (and flags it if it does). The mapping still needs a drop rule for them
-(`build_translation_xslt`), so they don't reach the "no mapping matched" warning.
+record clean when it produces no Event (and flags it if it does). The translation still needs a drop rule for them,
+so they don't reach the "no mapping matched" warning: the `hint` points to the catalogue (`catalogue_event_types`,
+`op: add` with `drop: true`, a short label as `type_id` and `recognised_by`), whose drop rules the translation drafted
+from it carries; to the mapping (an events rule with `drop: true`) only where the build has no catalogue (decided by
+the user, 2026-12-15).
 
 * **Arguments**: `build`, `feed`, `shapes` (signatures, or text found in exactly one signature, e.g.
   `loggerName=org.jgroups`), `handling` (`drop` or `translate`), all required; `reason` (required for `drop`);

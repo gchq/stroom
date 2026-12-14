@@ -95,7 +95,10 @@ class TestSetShapeHandlingTool {
                 "cluster housekeeping, no security value")));
         final List<?> locations = (List<?>) done.get("locations");
         assertThat(locations).hasSize(2).allMatch(location -> "none".equals(((Map<?, ?>) location).get("expect")));
-        assertThat(String.valueOf(done.get("hint"))).startsWith("Add a drop rule for these kinds");
+        // Decided by the user (2026-12-15): the drop goes in the catalogue; the mapping only without one.
+        assertThat(String.valueOf(done.get("hint"))).startsWith("Add a drop rule for these kinds to the catalogue")
+                .contains("catalogue_event_types", "op: add", "drop: true",
+                        "Where the build has no catalogue, add it to the mapping");
         assertThat(done).containsKey("next");
         assertThat(SurveyDoc.dropped(SurveyDoc.readState(world.body(uuid))))
                 .containsEntry(signature, "cluster housekeeping, no security value");

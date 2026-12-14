@@ -248,6 +248,10 @@ class TestE2eCatalogueEventTypes extends AbstractE2eTest {
         final List<Map<String, Object>> shapes = list(uncatalogued, "shapes");
         assertThat(shapes).isNotEmpty().allSatisfy(shape -> assertThat(list(shape, "examples")).isNotEmpty());
         assertThat(shapes.stream().mapToLong(shape -> number(shape.get("records"))).sum()).isEqualTo(17);
+        // Decided by the user (2026-12-15): those the user says to drop go in the catalogue, as drop rules.
+        assertThat(String.valueOf(checked.get("hint"))).contains("propose event types for those that are events of "
+                                                                 + "their own, and a drop: true rule for those the "
+                                                                 + "user says to drop");
     }
 
     // ### The regex guard: a lookaround (not XPath), a regex past the length cap, and a regex over a value past
