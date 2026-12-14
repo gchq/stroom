@@ -121,7 +121,8 @@ public class IndexWriterConfig extends AbstractConfig implements IsStroomConfig 
     @JsonProperty
     @JsonPropertyDescription("The longest shutting down waits for the open index shard writers to close. " +
             "When this time is reached the shards that have not closed are logged and shutdown carries on. " +
-            "Their status is reset when the node next starts. " +
+            "Documents added to them since their last flush may be lost, and their status is reset when the " +
+            "node next starts. " +
             "A value of '0', 'PT0' or less means wait without limit.")
     public StroomDuration getShutdownTimeout() {
         return shutdownTimeout;

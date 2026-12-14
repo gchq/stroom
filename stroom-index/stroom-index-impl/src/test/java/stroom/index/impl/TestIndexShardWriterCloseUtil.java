@@ -34,20 +34,20 @@ class TestIndexShardWriterCloseUtil {
     void testNothingBeingAdded() {
         final AtomicInteger adding = new AtomicInteger(0);
 
-        assertThat(IndexShardWriterCloseUtil.waitForAddsToFinish(adding, "writer"))
-                .isTrue();
+        assertThat(CompletableFuture.runAsync(() ->
+                IndexShardWriterCloseUtil.waitForAddsToFinish(adding, "writer")))
+                .succeedsWithin(HANG_LIMIT);
     }
 
     @Test
     void testAddFinishingEndsWait() {
         final AtomicInteger adding = new AtomicInteger(1);
 
-        final CompletableFuture<Boolean> future = CompletableFuture.supplyAsync(() ->
+        final CompletableFuture<Void> future = CompletableFuture.runAsync(() ->
                 IndexShardWriterCloseUtil.waitForAddsToFinish(adding, "writer"));
         adding.decrementAndGet();
 
-        assertThat(future).succeedsWithin(HANG_LIMIT)
-                .isEqualTo(true);
+        assertThat(future).succeedsWithin(HANG_LIMIT);
     }
 
     @Test
@@ -55,33 +55,38 @@ class TestIndexShardWriterCloseUtil {
         // Lucene must not close while docs are being added, so warnings never end the wait.
         final AtomicInteger adding = new AtomicInteger(1);
 
-        final CompletableFuture<Boolean> future = CompletableFuture.supplyAsync(() ->
+        final CompletableFuture<Void> future = CompletableFuture.runAsync(() ->
                 IndexShardWriterCloseUtil.waitForAddsToFinish(adding, "writer", Duration.ofMillis(20)));
 
         assertThat(future).failsWithin(Duration.ofMillis(300));
         adding.decrementAndGet();
-        assertThat(future).succeedsWithin(HANG_LIMIT)
-                .isEqualTo(true);
+        assertThat(future).succeedsWithin(HANG_LIMIT);
     }
 
     @Test
-    void testInterruptEndsWait() throws InterruptedException {
+    void testInterruptDoesNotEndWait() throws InterruptedException {
+        // An interrupt must not let the writer close while a doc is still being added.
         final AtomicInteger adding = new AtomicInteger(1);
-        final AtomicBoolean result = new AtomicBoolean(true);
+        final AtomicBoolean finished = new AtomicBoolean(false);
         final AtomicBoolean interruptKept = new AtomicBoolean(false);
 
         final Thread thread = new Thread(() -> {
-            result.set(IndexShardWriterCloseUtil.waitForAddsToFinish(adding, "writer"));
+            IndexShardWriterCloseUtil.waitForAddsToFinish(adding, "writer");
             interruptKept.set(Thread.currentThread().isInterrupted());
+            finished.set(true);
         });
         thread.start();
         thread.interrupt();
-        thread.join(HANG_LIMIT.toMillis());
 
-        assertThat(thread.isAlive())
+        // Still waiting after the interrupt.
+        thread.join(300);
+        assertThat(finished.get())
                 .isFalse();
-        assertThat(result.get())
-                .isFalse();
+
+        adding.decrementAndGet();
+        thread.join(HANG_LIMIT.toMillis());
+        assertThat(finished.get())
+                .isTrue();
         assertThat(interruptKept.get())
                 .isTrue();
     }

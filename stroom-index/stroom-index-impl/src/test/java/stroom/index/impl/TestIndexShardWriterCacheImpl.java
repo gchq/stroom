@@ -59,6 +59,7 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -438,28 +439,58 @@ class TestIndexShardWriterCacheImpl {
     }
 
     @Test
-    void testLateEvictionCloseLeavesReopenedWriterOpen() {
+    void testReopenWhileEarlierWriterStuckInDirectFlushFailsFast() {
+        // A flush started by flush(id), as the UI's flush action does, is not one flushAll() knows about.
+        // Reopening must still not wait on it, as that would happen inside the cache's map lock.
+        writerFactory = BlockingWriter::new;
+        final BlockingWriter stuckWriter = (BlockingWriter) indexShardWriterCache.getOrOpenWriter(1);
+        final CompletableFuture<Void> directFlush = CompletableFuture.runAsync(() ->
+                indexShardWriterCache.flush(1));
+
+        try {
+            waitFor(() -> stuckWriter.flushCount.get() == 1);
+            // The close task now holds the shard's lock while it waits for the stuck flush.
+            indexShardWriterCache.close(stuckWriter);
+
+            final CompletableFuture<IndexShardWriter> reopen = CompletableFuture.supplyAsync(() ->
+                    indexShardWriterCache.getOrOpenWriter(1));
+            assertThat(reopen).failsWithin(HANG_LIMIT)
+                    .withThrowableOfType(ExecutionException.class)
+                    .withCauseInstanceOf(IndexShardBusyException.class);
+        } finally {
+            stuckWriter.release.countDown();
+        }
+
+        assertThat(directFlush).succeedsWithin(HANG_LIMIT);
+        waitFor(() -> stuckWriter.closeCount.get() == 1);
+    }
+
+    @Test
+    void testReopenBeforeEvictionCloseRunsReportsBusyThenOpens() {
         final IndexShardWriter first = indexShardWriterCache.getOrOpenWriter(1);
-        // The cache drops the entry but its close has not run yet.
+        // The cache drops the entry, but its close has not been called yet.
         writers.remove(1L);
 
-        // Opening again closes the earlier writer first.
+        // Opening again can't wait for the earlier writer to close, so it reports the shard busy, and makes
+        // sure that writer is being closed.
+        assertThatThrownBy(() -> indexShardWriterCache.getOrOpenWriter(1))
+                .isInstanceOf(IndexShardBusyException.class);
+        waitFor(() -> openedWriter(1, 0).closeCount.get() == 1);
+        waitFor(() -> pendingTasks.get() == 0);
+
         final IndexShardWriter second = indexShardWriterCache.getOrOpenWriter(1);
         assertThat(second)
                 .isNotSameAs(first);
-        assertThat(openedWriter(1, 0).closeCount.get())
-                .isEqualTo(1);
 
-        // The late close for the first writer must not close the second one.
+        // The late close for the first writer must not close the second one, or the first one again.
         removalListener.accept(1L, first);
         waitFor(() -> pendingTasks.get() == 0);
+        assertThat(openedWriter(1, 0).closeCount.get())
+                .isEqualTo(1);
         assertThat(openedWriter(1, 1).closeCount.get())
                 .isZero();
 
         assertThat(shutdownAsync()).succeedsWithin(HANG_LIMIT);
-        assertThat(openedWriter(1, 0).closeCount.get())
-                .isEqualTo(1);
-        // Closed once, by shutdown, and not by the late close.
         assertThat(openedWriter(1, 1).closeCount.get())
                 .isEqualTo(1);
     }

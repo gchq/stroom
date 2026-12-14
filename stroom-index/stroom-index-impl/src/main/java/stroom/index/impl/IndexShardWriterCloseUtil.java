@@ -38,16 +38,15 @@ public final class IndexShardWriterCloseUtil {
 
     /// Wait for documents that are still being added to a writer to finish, so the writer can be closed.
     ///
-    /// Lucene must not close a writer while documents are being added to it, so there is no time limit.
-    /// Instead a warning is logged every minute while the wait goes on, so a stuck close can be seen.
-    /// The wait ends early if the thread is interrupted, leaving the interrupt flag set.
+    /// Lucene must not close a writer while documents are being added to it, so there is no time limit,
+    /// and an interrupt does not end the wait either. The interrupt flag is set again once the wait is over.
+    /// A warning is logged every minute while the wait goes on, so a stuck close can be seen.
     ///
     /// @param adding The number of documents being added to the writer right now.
     /// @param writer The writer being closed, used only in log messages.
-    /// @return True if no documents are still being added, false if the wait was interrupted.
-    public static boolean waitForAddsToFinish(final AtomicInteger adding,
-                                              final Object writer) {
-        return waitForAddsToFinish(adding, writer, DEFAULT_WARN_INTERVAL);
+    public static void waitForAddsToFinish(final AtomicInteger adding,
+                                           final Object writer) {
+        waitForAddsToFinish(adding, writer, DEFAULT_WARN_INTERVAL);
     }
 
     /// As {@link #waitForAddsToFinish(AtomicInteger, Object)}, with the time between warnings given.
@@ -55,14 +54,14 @@ public final class IndexShardWriterCloseUtil {
     /// @param adding       The number of documents being added to the writer right now.
     /// @param writer       The writer being closed, used only in log messages.
     /// @param warnInterval How often to log a warning while the wait goes on.
-    /// @return True if no documents are still being added, false if the wait was interrupted.
-    static boolean waitForAddsToFinish(final AtomicInteger adding,
-                                       final Object writer,
-                                       final Duration warnInterval) {
+    static void waitForAddsToFinish(final AtomicInteger adding,
+                                    final Object writer,
+                                    final Duration warnInterval) {
         Objects.requireNonNull(adding);
         Objects.requireNonNull(warnInterval);
         final long startNanos = System.nanoTime();
         long nextWarnNanos = startNanos + warnInterval.toNanos();
+        boolean interrupted = false;
 
         while (adding.get() > 0) {
             final long nowNanos = System.nanoTime();
@@ -84,12 +83,14 @@ public final class IndexShardWriterCloseUtil {
             try {
                 Thread.sleep(Math.min(MAX_SLEEP_MS, Math.max(1, warnInterval.toMillis())));
             } catch (final InterruptedException e) {
-                LOGGER.debug(() -> "Interrupted waiting for docs to be added. " + writer);
-                // Keep the interrupt for the caller.
-                Thread.currentThread().interrupt();
-                return false;
+                // Closing now would lose the documents being added, so keep waiting.
+                LOGGER.debug(() -> "Interrupted waiting for docs to be added, still waiting. " + writer);
+                interrupted = true;
             }
         }
-        return true;
+        if (interrupted) {
+            // Keep the interrupt for the caller.
+            Thread.currentThread().interrupt();
+        }
     }
 }

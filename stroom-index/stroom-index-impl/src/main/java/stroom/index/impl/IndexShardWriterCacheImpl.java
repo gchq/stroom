@@ -78,8 +78,10 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
     // The writers that are open or still closing, by shard id. Change it only while holding the shard's lock.
     private final Map<Long, IndexShardWriter> openShards = new ConcurrentHashMap<>();
     // One lock per shard, so opening and closing a shard never holds a lock shared with other shards.
-    // A lock is a few bytes, and kept for the life of the node, so each shard is always guarded by the same one.
-    private final Map<Long, ReentrantLock> shardLocks = new ConcurrentHashMap<>();
+    // An entry only lives while a thread is using it, so the map does not grow with every shard ever opened.
+    private final Map<Long, ShardLock> shardLocks = new ConcurrentHashMap<>();
+    // The writers with a close queued or running, so a writer is never queued to close twice at once.
+    private final Set<IndexShardWriter> closingWriters = ConcurrentHashMap.newKeySet();
     // The shards with a flush that flushAll() started and that has not ended yet.
     private final Set<Long> flushingShardIds = ConcurrentHashMap.newKeySet();
     private final Provider<IndexWriterConfig> indexWriterConfigProvider;
@@ -132,33 +134,54 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
      * @return A writer for the index shard.
      */
     private IndexShardWriter open(final long indexShardId) {
-        // An earlier writer for this shard must be closed first, and that close can't start until the earlier
-        // writer's flush ends. If that flush is still going it may be stuck, so fail now rather than block the
-        // caller, which then moves on to another shard.
-        if (openShards.containsKey(indexShardId) && isFlushing(indexShardId)) {
-            throw new IndexException(LogUtil.message(
-                    "Unable to open index shard {} as a flush of its earlier writer has not finished",
-                    indexShardId));
-        }
-
-        final ReentrantLock lock = getShardLock(indexShardId);
-        lock.lock();
+        // This runs inside the cache's own map lock, which other shards share, so it must never wait on this
+        // shard. If the shard is busy, say so, and the caller can come back later or use another shard.
+        final ShardLock shardLock = acquireShardLock(indexShardId);
         try {
-            final IndexShardWriter previous = openShards.get(indexShardId);
-            if (previous != null) {
-                closeWriter(previous);
-                openShards.remove(indexShardId, previous);
+            if (!shardLock.lock.tryLock()) {
+                throw busy(indexShardId);
             }
-            final IndexShardWriter writer = openWriter(indexShardId);
-            openShards.put(indexShardId, writer);
-            return writer;
+            try {
+                final IndexShardWriter previous = openShards.get(indexShardId);
+                if (previous != null) {
+                    // The earlier writer has left the cache, so its close is queued or running. Make sure of
+                    // that, as the shard can't open again until the close has finished.
+                    close(indexShardId, previous, executor);
+                    throw busy(indexShardId);
+                }
+                final IndexShardWriter writer = openWriter(indexShardId);
+                openShards.put(indexShardId, writer);
+                return writer;
+            } finally {
+                shardLock.lock.unlock();
+            }
         } finally {
-            lock.unlock();
+            releaseShardLock(indexShardId, shardLock);
         }
     }
 
-    private ReentrantLock getShardLock(final long indexShardId) {
-        return shardLocks.computeIfAbsent(indexShardId, k -> new ReentrantLock());
+    private static IndexShardBusyException busy(final long indexShardId) {
+        return new IndexShardBusyException(LogUtil.message(
+                "Unable to open index shard {} yet as its earlier writer is still closing", indexShardId));
+    }
+
+    private ShardLock acquireShardLock(final long indexShardId) {
+        return shardLocks.compute(indexShardId, (k, v) -> {
+            final ShardLock shardLock = v != null
+                    ? v
+                    : new ShardLock();
+            shardLock.users++;
+            return shardLock;
+        });
+    }
+
+    private void releaseShardLock(final long indexShardId, final ShardLock shardLock) {
+        shardLocks.computeIfPresent(indexShardId, (k, v) -> {
+            v.users--;
+            return v.users == 0
+                    ? null
+                    : v;
+        });
     }
 
     private IndexShardWriter openWriter(final long indexShardId) {
@@ -386,6 +409,13 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
     private void close(final long indexShardId,
                        final IndexShardWriter indexShardWriter,
                        final Executor executor) {
+        final IndexShardWriter writerToClose = indexShardWriter != null
+                ? indexShardWriter
+                : openShards.get(indexShardId);
+        if (writerToClose == null || !closingWriters.add(writerToClose)) {
+            // Nothing to close, or its close is already queued or running.
+            return;
+        }
         securityContext.asProcessingUser(() -> {
             try {
                 // Close the shard.
@@ -395,18 +425,20 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
                         taskContext -> {
                             taskContext.info(() -> "Closing writer for index shard " +
                                                    indexShardId);
-                            closeIfStillOpen(indexShardId, indexShardWriter);
+                            closeIfStillOpen(indexShardId, writerToClose);
                         });
                 CompletableFuture
                         .runAsync(
                                 supplier,
                                 executor)
                         .whenComplete((r, t) -> {
+                            closingWriters.remove(writerToClose);
                             if (t != null) {
                                 LOGGER.error(t::getMessage, t);
                             }
                         });
             } catch (final Exception e) {
+                closingWriters.remove(writerToClose);
                 LOGGER.error(e::getMessage, e);
             }
         });
@@ -476,8 +508,9 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
         while (!openShards.isEmpty()) {
             if (hasLimit && System.nanoTime() - startNanos >= shutdownTimeout.toNanos()) {
                 LOGGER.error(() -> LogUtil.message(
-                        "Gave up waiting for index shard(s) {} to close after {}. Their status is reset " +
-                        "when this node next starts. Configure this with property " +
+                        "Gave up waiting for index shard(s) {} to close after {}. Documents added to them " +
+                        "since their last flush may be lost. Their status is reset when this node next " +
+                        "starts. Configure this with property " +
                         "stroom.index.writer.shutdownTimeout",
                         openShards.keySet().stream().sorted().toList(),
                         shutdownTimeout));
@@ -489,20 +522,22 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
         }
     }
 
-    /// Close a writer that has left the cache, unless the shard has been opened again since, in which case
-    /// opening it closed this writer already.
+    /// Close a writer that has left the cache, if an earlier close has not already done so.
     private void closeIfStillOpen(final long indexShardId,
                                   final IndexShardWriter indexShardWriter) {
-        final ReentrantLock lock = getShardLock(indexShardId);
-        lock.lock();
+        final ShardLock shardLock = acquireShardLock(indexShardId);
         try {
-            final IndexShardWriter open = openShards.get(indexShardId);
-            if (open != null && (indexShardWriter == null || open == indexShardWriter)) {
-                closeWriter(open);
-                openShards.remove(indexShardId, open);
+            shardLock.lock.lock();
+            try {
+                if (openShards.get(indexShardId) == indexShardWriter) {
+                    closeWriter(indexShardWriter);
+                    openShards.remove(indexShardId, indexShardWriter);
+                }
+            } finally {
+                shardLock.lock.unlock();
             }
         } finally {
-            lock.unlock();
+            releaseShardLock(indexShardId, shardLock);
         }
     }
 
@@ -545,5 +580,16 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
                 LOGGER.error(e::getMessage, e);
             }
         }
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    private static final class ShardLock {
+
+        private final ReentrantLock lock = new ReentrantLock();
+        // The threads using this lock. Only read or changed inside the shardLocks map's compute methods.
+        private int users;
     }
 }

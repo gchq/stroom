@@ -28,6 +28,7 @@ import stroom.index.shared.LuceneVersionUtil;
 import stroom.node.mock.MockNodeInfo;
 
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -39,6 +40,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.verification.VerificationMode;
 
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.UUID;
 import java.util.stream.Stream;
 
@@ -142,5 +144,49 @@ class TestActiveShards {
 
         // then verify whether the document is added to the associated shard writer or not
         Mockito.verify(myIndexShardWriter, isDocumentAdded).addDocument(any());
+    }
+
+    @Test
+    void testBusyShardIsWaitedForNotReplaced() {
+        // Before #6226 a shard that could not open right away was dropped and a new shard started.
+        final IndexShard myIndexShard = createShard();
+        Mockito.lenient().when(indexShardWriterCache.getOrOpenWriter(anyLong())).thenReturn(anotherIndexShardWriter);
+        Mockito.lenient().when(indexShardWriterCache.getOrOpenWriter(myIndexShard.getId()))
+                .thenThrow(new IndexShardBusyException("busy"))
+                .thenThrow(new IndexShardBusyException("busy"))
+                .thenReturn(myIndexShardWriter);
+
+        final ActiveShards activeShards = new ActiveShards(nodeInfo, indexShardWriterCache, indexShardDao,
+                indexShardCreator, 1, 10, indexShardKey, Duration.ofSeconds(10));
+        activeShards.addDocument(new IndexDocument());
+
+        Mockito.verify(myIndexShardWriter, times(1)).addDocument(any());
+        Mockito.verify(anotherIndexShardWriter, never()).addDocument(any());
+    }
+
+    @Test
+    void testShardBusyTooLongIsBypassed() {
+        final IndexShard myIndexShard = createShard();
+        Mockito.lenient().when(indexShardWriterCache.getOrOpenWriter(anyLong())).thenReturn(anotherIndexShardWriter);
+        Mockito.lenient().when(indexShardWriterCache.getOrOpenWriter(myIndexShard.getId()))
+                .thenThrow(new IndexShardBusyException("busy"));
+
+        final ActiveShards activeShards = new ActiveShards(nodeInfo, indexShardWriterCache, indexShardDao,
+                indexShardCreator, 1, 10, indexShardKey, Duration.ofMillis(200));
+        activeShards.addDocument(new IndexDocument());
+
+        // Once the wait is over a new shard takes the document.
+        Mockito.verify(myIndexShardWriter, never()).addDocument(any());
+        Mockito.verify(anotherIndexShardWriter, times(1)).addDocument(any());
+    }
+
+    private IndexShard createShard() {
+        final IndexShard indexShard = indexShardDao.create(
+                indexShardKey,
+                NOT_FULL.state(VolumeUseState.ACTIVE).build(),
+                nodeInfo.getThisNodeName(),
+                LuceneVersionUtil.CURRENT_LUCENE_VERSION.getDisplayValue());
+        indexShardDao.setStatus(indexShard.getId(), IndexShardStatus.CLOSED);
+        return indexShard;
     }
 }
