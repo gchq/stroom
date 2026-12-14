@@ -24,6 +24,7 @@ import io.modelcontextprotocol.spec.McpSchema.CallToolRequest;
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
 import io.modelcontextprotocol.spec.McpSchema.ListToolsResult;
 import io.modelcontextprotocol.spec.McpSchema.ProgressNotification;
+import io.modelcontextprotocol.spec.McpSchema.ServerCapabilities;
 import io.modelcontextprotocol.spec.McpSchema.TextContent;
 import io.modelcontextprotocol.spec.McpSchema.Tool;
 import org.junit.jupiter.api.Test;
@@ -138,6 +139,27 @@ class TestMcpToolset {
         // Without a model, nothing is said of it.
         call("3");
         assertThat(request.getAllValues().get(2).meta()).isNull();
+    }
+
+    @Test
+    void theResourceToolsArgumentNamesAreSnakeCase() {
+        // The resource tools aren't Stroom's tools, so TestToolArgumentNames doesn't see them (#5848).
+        // TEMPORARY: mcpServer is renamed with the workspace and content tools.
+        final Set<String> notYetRenamed = Set.of("mcpServer");
+        Mockito.when(client.listTools()).thenReturn(new ListToolsResult(List.of(), null));
+        Mockito.when(client.getServerCapabilities()).thenReturn(ServerCapabilities.builder()
+                .resources(false, false)
+                .build());
+
+        final List<String> names = toolset.tools(Set.of()).keySet().stream()
+                .filter(specification -> specification.parameters() != null)
+                .flatMap(specification -> specification.parameters().properties().keySet().stream())
+                .toList();
+
+        assertThat(names).isNotEmpty();
+        assertThat(names)
+                .filteredOn(name -> !name.matches("[a-z][a-z0-9]*(_[a-z0-9]+)*") && !notYetRenamed.contains(name))
+                .isEmpty();
     }
 
     private String call(final String callId) {
