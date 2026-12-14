@@ -45,6 +45,7 @@ import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
 import stroom.util.shared.NullSafe;
+import stroom.util.shared.Severity;
 
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
 import co.elastic.clients.elasticsearch._types.SlicedScroll;
@@ -62,6 +63,7 @@ import dev.langchain4j.data.segment.TextSegment;
 import dev.langchain4j.model.scoring.ScoringModel;
 import dev.langchain4j.rag.content.Content;
 import dev.langchain4j.rag.content.ContentMetadata;
+import dev.langchain4j.rag.content.aggregator.ContentAggregator;
 import dev.langchain4j.rag.content.aggregator.ReRankingContentAggregator;
 import dev.langchain4j.rag.query.Query;
 import jakarta.inject.Inject;
@@ -81,6 +83,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Map.Entry;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -95,6 +98,8 @@ public class ElasticSearchTaskHandler {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(ElasticSearchTaskHandler.class);
     private static final Pattern RERANK_VECTOR_FIELD_NAME_PATTERN = Pattern.compile("^(.+)\\.[^.]+$");
+    // Each rerank text costs a model call per batch of hits, so a long dictionary is not reranked.
+    static final int MAX_RERANK_TEXTS = 10;
     private static final char FIELD_PATH_SEPARATOR = '.';
     public static final ThreadPool SCROLL_REQUEST_THREAD_POOL =
             new ThreadPoolImpl("Elasticsearch Scroll Request");
@@ -136,6 +141,7 @@ public class ElasticSearchTaskHandler {
         if (!taskContext.isTerminated()) {
             taskContext.reset();
             taskContext.info(() -> LogUtil.message("Searching Elasticsearch index {}", elasticIndex.getName()));
+            queryBuilder.getWarnings().forEach(warning -> errorConsumer.add(Severity.WARNING, () -> warning));
 
             final ElasticClusterDoc elasticCluster = elasticClusterStore.readDocument(elasticIndex.getClusterRef());
             final DocRef rerankModelRef = elasticIndex.getRerankModelRef();
@@ -265,11 +271,23 @@ public class ElasticSearchTaskHandler {
             if (rerankModel != null) {
                 // Limit the returned fields to what the values consumers require, plus any knn query text fields.
                 // These need to be added, as the original text field values are needed for computing relevance scores.
-                for (final String vectorFieldName : queryParams.getKnnFieldQueries().keySet()) {
+                for (final Entry<String, Set<String>> entry : queryParams.getKnnFieldQueries().entrySet()) {
+                    final String vectorFieldName = entry.getKey();
                     final String textFieldName = getSuffixedFieldName(vectorFieldName,
                             elasticIndex.getRerankTextFieldSuffix());
                     final String scoreFieldName = getSuffixedFieldName(vectorFieldName,
                             elasticIndex.getRerankScoreFieldSuffix());
+                    final int textCount = entry.getValue().size();
+                    if (textCount > MAX_RERANK_TEXTS) {
+                        // Each text costs a model call per batch of hits, so the field is not
+                        // reranked, and its hits are not cut off by the rerank score minimum.
+                        errorConsumer.add(Severity.WARNING, () ->
+                                "Field '" + scoreFieldName + "' will not be scored because the query has "
+                                + textCount + " texts for vector field '" + vectorFieldName
+                                + "', and each needs a call to the rerank model for every batch of hits. "
+                                + "At most " + MAX_RERANK_TEXTS + " can be reranked.");
+                        continue;
+                    }
                     if (Objects.requireNonNullElse(elasticIndex.getRerankScoreMinimum(), 0F) > 0F &&
                         !fieldNames.contains(scoreFieldName)) {
                         throw new UnsupportedOperationException(
@@ -347,7 +365,7 @@ public class ElasticSearchTaskHandler {
             // Map rerank fields to document IDs to relevance scores, to determine whether each reranked hit
             // meets the relevance score threshold.
             final Map<String, Map<String, Double>> fieldToDocIdScores = new HashMap<>();
-            final boolean performRerank = rerankModel != null && !queryParams.getKnnFieldQueries().isEmpty();
+            final boolean performRerank = rerankModel != null && !rerankScoreFieldNames.isEmpty();
             if (performRerank) {
                 for (final String fieldName : rerankScoreFieldNames) {
                     final Map<String, Double> docIdToScoreMap = fieldToDocIdScores
@@ -483,11 +501,10 @@ public class ElasticSearchTaskHandler {
                 .minScore(elasticIndex.getRerankScoreMinimum().doubleValue())
                 .build();
 
-        final Map<Query, Collection<List<Content>>> queryContentMap = new HashMap<>();
-        final String knnQueryTerm = queryParams.getKnnFieldQueries().get(vectorFieldName);
+        final Set<String> knnQueryTerms = queryParams.getKnnFieldQueries().get(vectorFieldName);
         final List<Content> fieldValues = new ArrayList<>();
 
-        if (knnQueryTerm != null) {
+        if (knnQueryTerms != null) {
             for (final Hit<ObjectNode> searchHit : searchHits) {
                 // The reranker source text may itself live inside a nested object, so resolve it using the
                 // same nested-aware extraction used for result values rather than a flat map lookup.
@@ -512,13 +529,34 @@ public class ElasticSearchTaskHandler {
                 }
             }
 
-            queryContentMap.put(Query.from(knnQueryTerm), List.of(fieldValues));
+            scoreAgainstEveryText(rerankAggregator, knnQueryTerms, fieldValues, docIdToScoreMap);
         }
+    }
 
-        final List<Content> rankedContent = rerankAggregator.aggregate(queryContentMap);
-        for (final Content content : rankedContent) {
-            final Double score = (Double) content.metadata().get(ContentMetadata.RERANKED_SCORE);
-            docIdToScoreMap.put(content.textSegment().metadata().getString("id"), score);
+    /// Scores each hit against every text and keeps the hit's highest score. The aggregator scores
+    /// one query per call, so each text is a call. A hit below the minimum score for every text gets
+    /// no entry.
+    ///
+    /// @param rerankAggregator Scores the hits against one text.
+    /// @param texts            The texts the vector field was searched for.
+    /// @param hits             The text of each hit, with its document id in the `id` metadata.
+    /// @param docIdToScoreMap  Receives the highest score of each hit that has one, by document id.
+    static void scoreAgainstEveryText(final ContentAggregator rerankAggregator,
+                                      final Set<String> texts,
+                                      final List<Content> hits,
+                                      final Map<String, Double> docIdToScoreMap) {
+        for (final String text : texts) {
+            final Map<Query, Collection<List<Content>>> queryContentMap = new HashMap<>();
+            queryContentMap.put(Query.from(text), List.of(hits));
+            final List<Content> rankedContent = rerankAggregator.aggregate(queryContentMap);
+            for (final Content content : rankedContent) {
+                final Object score = content.metadata().get(ContentMetadata.RERANKED_SCORE);
+                if (score instanceof final Number number) {
+                    docIdToScoreMap.merge(content.textSegment().metadata().getString("id"),
+                            number.doubleValue(),
+                            Math::max);
+                }
+            }
         }
     }
 

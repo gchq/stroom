@@ -112,39 +112,48 @@ public class MockAiService implements AiService {
         return aiService.getChatModel(modelDoc);
     }
 
+    /// Returns an embedding model that answers from the cached embeddings and asks the real model only
+    /// for texts it has not seen. Every text in a call gets its own embedding, in the same order.
     @Override
     public synchronized EmbeddingModel getEmbeddingModel(final OpenAIModelDoc modelDoc) {
         final EmbeddingModel innerProxy = aiService.getEmbeddingModel(modelDoc);
         return textSegments -> {
-            final TextSegment textSegment = textSegments.getFirst();
-            final String text = writeTextSegment(textSegment);
-            String embeddings = cache.get(text);
-            if (embeddings == null) {
-                final Embedding embedding = innerProxy.embedAll(textSegments).content().getFirst();
-                embeddings = writeEmbedding(embedding);
-                cache.put(text, embeddings);
-
-                try {
-                    // Dump it all.
-                    final StringBuilder sb = new StringBuilder();
-                    cache.entrySet()
-                            .stream()
-                            .sorted(Map.Entry.comparingByKey())
-                            .forEach(entry -> {
-                                sb.append(entry.getKey());
-                                sb.append("\n");
-                                sb.append(entry.getValue());
-                                sb.append("\n");
-                            });
-
-                    Files.writeString(EMBEDDING_CACHE, sb.toString());
-                } catch (final IOException e) {
-                    throw new UncheckedIOException(e);
+            final List<TextSegment> missing = textSegments.stream()
+                    .filter(textSegment -> !cache.containsKey(writeTextSegment(textSegment)))
+                    .distinct()
+                    .toList();
+            if (!missing.isEmpty()) {
+                final List<Embedding> embeddings = innerProxy.embedAll(missing).content();
+                for (int i = 0; i < missing.size(); i++) {
+                    cache.put(writeTextSegment(missing.get(i)), writeEmbedding(embeddings.get(i)));
                 }
+                writeCache();
             }
 
-            return new Response<>(List.of(readEmbedding(embeddings)));
+            return new Response<>(textSegments.stream()
+                    .map(textSegment -> readEmbedding(cache.get(writeTextSegment(textSegment))))
+                    .toList());
         };
+    }
+
+    private void writeCache() {
+        try {
+            // Dump it all.
+            final StringBuilder sb = new StringBuilder();
+            cache.entrySet()
+                    .stream()
+                    .sorted(Map.Entry.comparingByKey())
+                    .forEach(entry -> {
+                        sb.append(entry.getKey());
+                        sb.append("\n");
+                        sb.append(entry.getValue());
+                        sb.append("\n");
+                    });
+
+            Files.writeString(EMBEDDING_CACHE, sb.toString());
+        } catch (final IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 
     @Override
