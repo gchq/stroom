@@ -141,6 +141,25 @@ class TestToolCallGuard {
     }
 
     @Test
+    void anOldNameThatIsNotThePlainSnakeCaseOfTheNewOneIsOnlyIgnored() {
+        // #5848: grep's and search_history's maxResults became limit, and find_in_content's matchCase became
+        // ignore_case (the opposite sense). Neither old name is read as the new one: a saved call giving it runs
+        // with the default (at most the default number of lines, case ignored), saying it was ignored.
+        final StroomTool tool = tool("find_in_content", ObjectSchema.builder()
+                .addStringProperty("pattern", "The text to find.")
+                .addBooleanProperty("ignore_case", "False to match case (default true).")
+                .addIntegerProperty("limit", "The most matching documents.")
+                .build(), call -> ToolResult.text("{\"ok\":true}"));
+
+        final ToolResult result = call(tool, "{\"pattern\":\"x\",\"matchCase\":true,\"maxResults\":3}");
+
+        assertThat(calls).containsExactly("{\"pattern\":\"x\"}");
+        assertThat(result.text()).isEqualTo("{\"argument_notes\":[\"Ignored unknown argument(s) [matchCase, "
+                                            + "maxResults]: this tool takes [ignore_case, limit, pattern].\"],"
+                                            + "\"ok\":true}");
+    }
+
+    @Test
     void aNameNarrowsWhenAWholeWordOfItNamesAFilterOrScope() {
         assertThat(List.of("streamId", "STREAM_IDS", "time-from", "feedName", "eventIDs", "where", "user"))
                 .allMatch(ToolCallGuard::narrows);
@@ -213,13 +232,13 @@ class TestToolCallGuard {
         final StroomTool tool = table();
 
         call(tool, JsonUtil.writeValueAsString(Map.of(
-                "aggregates", "[{\"function\": \"count\", \"as\": \"n\"}], \"groupBy\": [\"code\"], "
+                "aggregates", "[{\"function\": \"count\", \"as\": \"n\"}], \"group_by\": [\"code\"], "
                               + "\"path\": \"/outputs/other.md\"}",
                 "path", "/outputs/given.md"), false));
 
         assertThat(JsonUtil.readValue(calls.getFirst(), Map.class)).isEqualTo(Map.of(
                 "aggregates", List.of(Map.of("function", "count", "as", "n")),
-                "groupBy", List.of("code"),
+                "group_by", List.of("code"),
                 "path", "/outputs/given.md"));
     }
 
@@ -702,7 +721,7 @@ class TestToolCallGuard {
         return tool("table", ObjectSchema.builder()
                 .addProperty("eval", ArraySchema.builder().items(ObjectSchema.builder().build()).build())
                 .addProperty("aggregates", ArraySchema.builder().items(ObjectSchema.builder().build()).build())
-                .addProperty("groupBy", ArraySchema.builder().items(StringSchema.builder().build()).build())
+                .addProperty("group_by", ArraySchema.builder().items(StringSchema.builder().build()).build())
                 .addIntegerProperty("limit", "The most rows.")
                 .addStringProperty("path", "The table.")
                 .build(), call -> ToolResult.text("done"));
