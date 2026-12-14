@@ -11046,7 +11046,8 @@ was agreed, the user was asked for the example once more): no form and no `needs
 with the template's name, `review_id` and `agreed_at`, and a hint pointing at `check_index_template reviewed=<id>`
 (`TemplateReviews.agreedFor` keeps its request for the session under that id), which checks it against what the
 pipeline writes now (its component templates found in the build, below) and, where the indexing XSLT changed
-since, has the user confirm it again; a new one is built
+to code it was never agreed for, has the user confirm it again (the last 10 versions agreed with the same template
+are kept, so code reverted to one of them needs no new agreement); a new one is built
 only if the user asks (`example_template=`, or `without_example=true`). Its feed isn't required, as nothing is
 asked for or kept. A template agreed for another index (renamed since) doesn't answer it. With neither an example
 nor an agreed template, nothing is built: the reply (`agreed: false`, `needs: example_template`) says to ask the user to paste one
@@ -11112,7 +11113,8 @@ for its current index and code.
     its time.
   * The user's standing instructions (AGENTS docs' Component templates) include or exclude components; the user's
     own nomination wins over an exclusion.
-  * A template already agreed for the same index, cluster, components and XSLT digest, its body equal as JSON with
+  * A template already agreed for the same index, cluster, components and XSLT digest (any of the last 10 it was
+    agreed for), its body equal as JSON with
     sorted keys, stays agreed without another review (seen in Ask Stroom AI: a committed template checked again,
     and the user asked to confirm it a second time).
   * The confirmation form is a few lines (name, patterns, priority, data stream, components, fields mapped, what

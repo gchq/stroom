@@ -20,8 +20,11 @@ import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.documents.DocumentAccess;
 import stroom.ai.impl.tools.documents.KeptMapping;
+import stroom.ai.impl.tools.indexing.IndexTemplates;
+import stroom.ai.impl.tools.indexing.IndexTemplates.NamedTemplate;
 import stroom.ai.impl.tools.processing.MergedPipeline;
 import stroom.ai.impl.tools.processing.MergedPipeline.TranslationDoc;
+import stroom.ai.impl.tools.sample.ToolJson;
 import stroom.docref.DocRef;
 import stroom.pipeline.shared.PipelineDoc;
 import stroom.pipeline.shared.XsltDoc;
@@ -47,6 +50,14 @@ class IndexTemplateAgreements {
     static final String AGREED_TEMPLATE = "agreed index template";
     /// The destination's key for its Elastic Cluster doc's UUID.
     static final String CLUSTER_UUID = "cluster uuid";
+    /// The agreed template's key for the digest of the indexing XSLT code it was last agreed for.
+    static final String XSLT = "xslt";
+    /// The agreed template's key for the digests of the earlier code it was agreed for, oldest first: code
+    /// reverted to any of these needs no new agreement (decided by the user 2026-12-15).
+    static final String EARLIER_XSLTS = "earlier_xslts";
+    /// How many digests of agreed code are kept with a template, the last one included: enough for a few
+    /// reverts, while the description stays small.
+    static final int KEPT_DIGESTS = 10;
 
     private final PipelineShapes pipelineShapes;
     private final DocumentAccess documentAccess;
@@ -120,7 +131,7 @@ class IndexTemplateAgreements {
                                + "confirmed), committed and the sample indexed and verified, the build is not "
                                + "ready for promotion.");
         }
-        if (!Objects.equals(agreed.get("xslt"), indexingXsltDigest(pipeline.getUuid()))) {
+        if (!agreedDigests(agreed).contains(indexingXsltDigest(pipeline.getUuid()))) {
             final String devTools = NullSafe.string(NullSafe.get(agreed.get("dev_tools"), String::valueOf));
             return Optional.of("The indexing XSLT changed since index template '" + agreed.get("name") + "' was "
                                + "agreed: check_index_template with it (and its component templates "
@@ -132,6 +143,66 @@ class IndexTemplateAgreements {
                                + "template:\n" + devTools.substring(0, Math.min(4000, devTools.length())));
         }
         return Optional.empty();
+    }
+
+    /// @param agreed The agreed template as kept in a pipeline's description (empty for none).
+    /// @return The digests of every indexing XSLT code it was agreed for, oldest first and the last agreed last.
+    static List<String> agreedDigests(final Map<String, Object> agreed) {
+        final List<String> digests = new ArrayList<>(JsonValues.strings(agreed.get(EARLIER_XSLTS)));
+        final Object last = agreed.get(XSLT);
+        if (last != null) {
+            digests.add(String.valueOf(last));
+        }
+        return digests;
+    }
+
+    /// Puts the code a template is now agreed for in what is to be kept for it, with the code the same template
+    /// was agreed for before: seen in an eval run, the indexing XSLT was reverted to code the user had agreed, and
+    /// they were asked to agree it again. Only the last [#KEPT_DIGESTS] are kept. A different template (its name,
+    /// request, component templates, index or cluster, or whether it is the user's own) starts afresh: it was never
+    /// agreed for the earlier code.
+    ///
+    /// @param kept   The agreed template kept until now (empty for none).
+    /// @param agreed What is to be kept from now on, without the digests; they are put in it.
+    /// @param digest The digest of the code it is agreed for now.
+    static void putDigests(final Map<String, Object> kept, final Map<String, Object> agreed, final String digest) {
+        final List<String> digests = new ArrayList<>();
+        if (sameTemplate(kept, agreed)) {
+            agreedDigests(kept).stream()
+                    .filter(earlier -> !earlier.equals(digest))
+                    .forEach(digests::add);
+        }
+        final List<String> earlier = digests.subList(Math.max(0, digests.size() - (KEPT_DIGESTS - 1)),
+                digests.size());
+        agreed.put(XSLT, digest);
+        if (earlier.isEmpty()) {
+            agreed.remove(EARLIER_XSLTS);
+        } else {
+            agreed.put(EARLIER_XSLTS, new ArrayList<>(earlier));
+        }
+    }
+
+    // Whether two agreements are of the same template, for the same index and cluster.
+    private static boolean sameTemplate(final Map<String, Object> kept, final Map<String, Object> agreed) {
+        return !kept.isEmpty()
+               && List.of("name", "index", "cluster").stream()
+                       .allMatch(key -> JsonValues.text(kept.get(key)).equals(JsonValues.text(agreed.get(key))))
+               && request(kept).equals(request(agreed))
+               && JsonValues.strings(kept.get("component_templates")).stream().sorted().toList()
+                       .equals(JsonValues.strings(agreed.get("component_templates")).stream().sorted().toList())
+               && JsonValues.truthy(kept.get("by_user")) == JsonValues.truthy(agreed.get("by_user"));
+    }
+
+    // The template's request, however it was laid out: its name and body with sorted keys (as kept, for one that
+    // won't parse, or none for the user's own).
+    private static String request(final Map<String, Object> agreed) {
+        final String devTools = JsonValues.text(agreed.get("dev_tools"));
+        try {
+            final NamedTemplate parsed = IndexTemplates.parseTemplate(devTools);
+            return parsed.name() + "\n" + ToolJson.dumpsSortedKeys(parsed.body());
+        } catch (final IllegalArgumentException e) {
+            return devTools;
+        }
     }
 
     /// @param pipelineUuid An indexing pipeline.

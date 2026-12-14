@@ -171,9 +171,9 @@ class TemplateReviews {
         // Those it composes, as given: a later session checks it without asking the user for them again
         // (decided by the user 2026-12-06).
         agreed.put(COMPONENT_REQUESTS, IndexExamples.asRequests(composedComponents(body, components)));
-        agreed.put("xslt", digest);
         agreed.put("agreed", clock.get().truncatedTo(ChronoUnit.SECONDS).toString());
         agreed.put("dev_tools", devTools);
+        IndexTemplateAgreements.putDigests(kept, agreed, digest);
         pipelineDocs.write(doc.copy().description(KeptMapping.withAgreedTemplate(doc.getDescription(), agreed))
                 .build());
         return Optional.empty();
@@ -200,7 +200,8 @@ class TemplateReviews {
             return Optional.empty();
         }
         memory.showTemplate(devTools);
-        final boolean xsltChanged = !Objects.equals(kept.get("xslt"), agreements.indexingXsltDigest(pipelineUuid));
+        final boolean xsltChanged = !IndexTemplateAgreements.agreedDigests(kept)
+                .contains(agreements.indexingXsltDigest(pipelineUuid));
         return Optional.of(new Agreed(String.valueOf(kept.get("name")), Consent.reviewId(devTools),
                 kept.get("agreed") == null
                         ? null
@@ -431,7 +432,8 @@ class TemplateReviews {
                         + destination.get("cluster"), pipeline)));
     }
 
-    // Whether the template kept with the pipeline is this one, for the same index, cluster, components and code.
+    // Whether the template kept with the pipeline is this one, for the same index, cluster and components, agreed
+    // for this code (now or before).
     private static boolean sameAsAgreed(final Map<String, Object> kept,
                                         final String name,
                                         final Map<String, Object> body,
@@ -456,7 +458,7 @@ class TemplateReviews {
                && Objects.equals(kept.get("index"), destination.get("index name"))
                && Objects.equals(kept.get("cluster"), destination.get("cluster"))
                && keptComponents.equals(components.keySet().stream().sorted().toList())
-               && Objects.equals(kept.get("xslt"), digest);
+               && IndexTemplateAgreements.agreedDigests(kept).contains(digest);
     }
 
     // The component templates given that the template composes, with their bodies.

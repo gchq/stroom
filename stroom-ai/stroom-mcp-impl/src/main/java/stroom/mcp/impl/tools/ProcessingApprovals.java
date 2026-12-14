@@ -137,10 +137,11 @@ class ProcessingApprovals {
             agreed.put("index", index);
             agreed.put("cluster", cluster);
             agreed.put("component_templates", List.of());
-            agreed.put("xslt", agreements.indexingXsltDigest(pipeline.getUuid()));
             agreed.put("agreed", AGREED_AT.format(Instant.now().truncatedTo(ChronoUnit.SECONDS)));
             agreed.put("dev_tools", "");
             agreed.put("by_user", true);
+            IndexTemplateAgreements.putDigests(KeptMapping.readAgreedTemplate(doc.getDescription()).orElse(Map.of()),
+                    agreed, agreements.indexingXsltDigest(pipeline.getUuid()));
             current = pipelineDocs.write(doc.copy()
                     .description(KeptMapping.withAgreedTemplate(doc.getDescription(), agreed))
                     .build());

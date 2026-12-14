@@ -42,6 +42,7 @@ import stroom.ai.impl.tools.sample.ToolJson;
 import stroom.docref.DocRef;
 import stroom.mcp.impl.BundledKnowledge;
 import stroom.pipeline.shared.PipelineDoc;
+import stroom.pipeline.shared.XsltDoc;
 import stroom.search.elastic.shared.ElasticIndexDoc;
 import stroom.security.api.SecurityContext;
 import stroom.util.json.JsonUtil;
@@ -334,6 +335,46 @@ class TestIndexTemplateTools {
                           + reviewId + "'");
         // Given an example, or without_example: a template is built as asked.
         assertThat(propose(args("plan", plan().toJson(), "without_example", true))).containsKey("dev_tools");
+    }
+
+    @Test
+    void testCodeRevertedToAnyVersionTheTemplateWasAgreedForNeedsNoNewAgreement() {
+        // Decided by the user 2026-12-15 (Haiku eval case 142): agreed for code A, then again for B; the XSLT was
+        // reverted to A, and the user was asked to agree the template for it once more.
+        final String devTools = "PUT _index_template/ecs-acme-v2\n" + ToolJson.dumps(template(good()));
+        indexingCode("<xsl:stylesheet>A</xsl:stylesheet>");
+        agreed("ecs-acme-v2", devTools, world.agreements.indexingXsltDigest(P1.getUuid()));
+        assertThat(agreementProblem()).isEmpty();
+
+        // B: confirmed again, in a form.
+        indexingCode("<xsl:stylesheet>B</xsl:stylesheet>");
+        assertThat(agreementProblem()).hasValueSatisfying(problem -> assertThat(problem)
+                .contains("The indexing XSLT changed since index template 'ecs-acme-v2' was agreed"));
+        final Map<String, Object> shown = check(args("template", devTools));
+        assertThat(shown).containsEntry("status", "needs_review");
+        final BuildToolCalls.FormUser confirms = BuildToolCalls.user(Map.of("value", true));
+        assertThat(check(args("template", devTools, "reviewed", shown.get("review_id")), confirms))
+                .containsEntry("agreed", true);
+        assertThat(confirms.forms()).hasSize(1);
+        assertThat(agreementProblem()).isEmpty();
+
+        // Back to A: agreed already, nothing asked.
+        indexingCode("<xsl:stylesheet>A</xsl:stylesheet>");
+        assertThat(agreementProblem()).isEmpty();
+        final BuildToolCalls.FormUser unasked = BuildToolCalls.user(Map.of("value", true));
+        assertThat(check(args("template", devTools), unasked)).containsEntry("agreed", true)
+                .doesNotContainKey("status");
+        assertThat(unasked.forms()).isEmpty();
+        assertThat(String.valueOf(propose(args("plan", plan().toJson())).get("hint")))
+                .doesNotContain("XSLT changed");
+
+        // C, never agreed: changed since, and shown for review again.
+        indexingCode("<xsl:stylesheet>C</xsl:stylesheet>");
+        assertThat(agreementProblem()).hasValueSatisfying(problem -> assertThat(problem)
+                .contains("The indexing XSLT changed since index template 'ecs-acme-v2' was agreed"));
+        assertThat(check(args("template", devTools))).containsEntry("status", "needs_review");
+        assertThat(String.valueOf(propose(args("plan", plan().toJson())).get("hint")))
+                .contains("The indexing XSLT changed since it was agreed");
     }
 
     @Test
@@ -905,6 +946,25 @@ class TestIndexTemplateTools {
         agreed.put("dev_tools", devTools);
         world.world.docs.put(P1.getUuid(), world.pipelineDoc(P1.getUuid()).copy()
                 .description(KeptMapping.withAgreedTemplate("Indexes Acme.", agreed)).build());
+    }
+
+    // The indexing pipeline p1 running an XSLT of this code.
+    private void indexingCode(final String code) {
+        final DocRef xslt = new DocRef(XsltDoc.TYPE, "ix", "Acme indexing");
+        world.world.docs.put(xslt.getUuid(), XsltDoc.builder().uuid(xslt.getUuid()).name(xslt.getName())
+                .version("v0").data(code).build());
+        world.layers(P1.getUuid(), world.layer(P1.getUuid(), "xsltFilter", "XSLTFilter", "elasticIndexingFilter",
+                        "ElasticIndexingFilter")
+                .property("xsltFilter", "xslt", xslt)
+                .property("elasticIndexingFilter", "indexName", "ecs-acme-v2")
+                .property("elasticIndexingFilter", "cluster", ProcessingWorld.CLUSTER));
+    }
+
+    private Optional<String> agreementProblem() {
+        final Map<String, Object> destination = new LinkedHashMap<>();
+        destination.put("index name", "ecs-acme-v2");
+        destination.put("cluster", "ES_DEV");
+        return world.agreements.agreementProblem(world.pipelineDoc(P1.getUuid()), destination);
     }
 
     private static FieldPlan plan() {
