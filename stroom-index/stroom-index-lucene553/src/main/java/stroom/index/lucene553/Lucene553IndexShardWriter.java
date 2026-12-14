@@ -21,6 +21,7 @@ import stroom.index.impl.IndexDocument;
 import stroom.index.impl.IndexShardDao;
 import stroom.index.impl.IndexShardUtil;
 import stroom.index.impl.IndexShardWriter;
+import stroom.index.impl.IndexShardWriterCloseUtil;
 import stroom.index.impl.ShardFullException;
 import stroom.index.impl.UncheckedLockObtainException;
 import stroom.index.lucene553.analyser.AnalyzerFactory;
@@ -75,6 +76,7 @@ class Lucene553IndexShardWriter implements IndexShardWriter {
 
     private final IndexShardDao indexShardDao;
     private final StroomDuration slowIndexWriteWarningThreshold;
+    private final StroomDuration closeTimeout;
     /**
      * When we are in debug mode we track some important info from the LUCENE
      * log so that we can report some debug info
@@ -136,6 +138,11 @@ class Lucene553IndexShardWriter implements IndexShardWriter {
                     indexConfig,
                     IndexConfig::getIndexWriterConfig,
                     stroom.index.impl.IndexWriterConfig::getSlowIndexWriteWarningThreshold,
+                    StroomDuration.ZERO);
+            this.closeTimeout = NullSafe.getOrElse(
+                    indexConfig,
+                    IndexConfig::getIndexWriterConfig,
+                    stroom.index.impl.IndexWriterConfig::getCloseTimeout,
                     StroomDuration.ZERO);
             this.indexShardId = indexShard.getId();
             this.creationTime = System.currentTimeMillis();
@@ -344,18 +351,8 @@ class Lucene553IndexShardWriter implements IndexShardWriter {
 
             try {
                 // Perform close.
-                // Wait for us to stop adding docs.
-                try {
-                    while (adding.get() > 0) {
-                        LOGGER.debug(() -> "Waiting for " + adding.get() +
-                                           " docs to finish being added before we can close this shard");
-                        Thread.sleep(1000);
-                    }
-                } catch (final InterruptedException e) {
-                    LOGGER.debug(() -> "Interrupted waiting for docs to be added. " + this);
-                    // Interrupt this thread again.
-                    Thread.currentThread().interrupt();
-                }
+                // Wait for us to stop adding docs, but not forever.
+                IndexShardWriterCloseUtil.waitForAddsToFinish(adding, closeTimeout, this);
 
                 try {
                     indexWriter.close();

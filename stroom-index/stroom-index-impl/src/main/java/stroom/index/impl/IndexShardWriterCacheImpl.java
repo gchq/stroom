@@ -38,7 +38,10 @@ import stroom.util.concurrent.UncheckedInterruptedException;
 import stroom.util.io.PathCreator;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
+import stroom.util.logging.LogUtil;
+import stroom.util.shared.NullSafe;
 import stroom.util.shared.ResultPage;
+import stroom.util.time.StroomDuration;
 
 import jakarta.inject.Inject;
 import jakarta.inject.Provider;
@@ -72,6 +75,9 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
     private final IndexShardDao indexShardDao;
     private final StroomCache<Long, IndexShardWriter> cache;
     private final Map<Long, IndexShardWriter> openShards = new ConcurrentHashMap<>();
+    // The shards with a flush that flushAll() started and that has not ended yet.
+    private final Set<Long> flushingShardIds = ConcurrentHashMap.newKeySet();
+    private final Provider<IndexWriterConfig> indexWriterConfigProvider;
     private final Executor executor;
     private final TaskContextFactory taskContextFactory;
     private final SecurityContext securityContext;
@@ -90,6 +96,7 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
                                      final Provider<LuceneProviderFactory> luceneProviderFactoryProvider,
                                      final CacheManager cacheManager) {
         this.nodeInfo = nodeInfo;
+        this.indexWriterConfigProvider = indexWriterConfigProvider;
         this.luceneIndexDocCache = luceneIndexDocCache;
         this.indexShardDao = indexShardDao;
         this.executor = executorProvider.get(THREAD_POOL);
@@ -229,32 +236,69 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
 
     /**
      * This is called by the lifecycle service and will call flush on all open writers.
+     * It waits for the flushes no longer than {@link IndexWriterConfig#getFlushTimeout()}.
      */
     @Override
     public void flushAll() {
         LOGGER.logDurationIfDebugEnabled(() -> {
-            try {
-                final Set<Long> openWritersIdSet = new HashSet<>(cache.keySet());
-                if (!openWritersIdSet.isEmpty()) {
-                    // Flush all writers.
-                    final CountDownLatch countDownLatch = new CountDownLatch(openWritersIdSet.size());
-                    openWritersIdSet.forEach(indexShardId -> {
+            final Set<Long> openWritersIdSet = new HashSet<>(cache.keySet());
+            if (!openWritersIdSet.isEmpty()) {
+                // The shards this run is waiting on, removed as each flush ends, however it ends.
+                final Set<Long> pendingShardIds = ConcurrentHashMap.newKeySet();
+                final CountDownLatch countDownLatch = new CountDownLatch(openWritersIdSet.size());
+                openWritersIdSet.forEach(indexShardId -> {
+                    if (!flushingShardIds.add(indexShardId)) {
+                        // A flush from an earlier run has not finished, so don't queue another behind it.
+                        LOGGER.warn("Not flushing index shard {} as an earlier flush of it has not finished",
+                                indexShardId);
+                        countDownLatch.countDown();
+                    } else {
+                        pendingShardIds.add(indexShardId);
+                        final Runnable onFlushEnd = () -> {
+                            flushingShardIds.remove(indexShardId);
+                            pendingShardIds.remove(indexShardId);
+                            countDownLatch.countDown();
+                        };
                         try {
-                            flush(indexShardId, executor)
-                                    .thenRun(countDownLatch::countDown);
+                            flush(indexShardId, executor).whenComplete((result, throwable) -> {
+                                if (throwable != null) {
+                                    LOGGER.error(throwable::getMessage, throwable);
+                                }
+                                onFlushEnd.run();
+                            });
                         } catch (final RuntimeException e) {
                             LOGGER.error(e::getMessage, e);
-                            countDownLatch.countDown();
+                            onFlushEnd.run();
                         }
-                    });
-                    countDownLatch.await();
-                }
-            } catch (final InterruptedException e) {
-                LOGGER.trace(e::getMessage, e);
-                // Continue to interrupt this thread.
-                Thread.currentThread().interrupt();
+                    }
+                });
+                awaitFlushes(countDownLatch, pendingShardIds);
             }
         }, "flushAll()");
+    }
+
+    private void awaitFlushes(final CountDownLatch countDownLatch,
+                              final Set<Long> pendingShardIds) {
+        final StroomDuration flushTimeout = NullSafe.getOrElse(
+                indexWriterConfigProvider.get(),
+                IndexWriterConfig::getFlushTimeout,
+                StroomDuration.ZERO);
+        try {
+            if (flushTimeout.isZero()) {
+                countDownLatch.await();
+            } else if (!countDownLatch.await(flushTimeout.toMillis(), TimeUnit.MILLISECONDS)) {
+                LOGGER.error(() -> LogUtil.message(
+                        "Gave up waiting for index shard(s) {} to flush after {}. Their flushes carry on and " +
+                        "later flushes of these shards are skipped until they finish. " +
+                        "Configure this with property stroom.index.writer.flushTimeout",
+                        pendingShardIds.stream().sorted().toList(),
+                        flushTimeout));
+            }
+        } catch (final InterruptedException e) {
+            LOGGER.trace(e::getMessage, e);
+            // Continue to interrupt this thread.
+            Thread.currentThread().interrupt();
+        }
     }
 
     /**

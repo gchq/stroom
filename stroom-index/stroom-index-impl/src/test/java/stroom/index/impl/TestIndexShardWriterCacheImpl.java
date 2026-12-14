@@ -1,0 +1,325 @@
+/*
+ * Copyright 2026 Crown Copyright
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package stroom.index.impl;
+
+import stroom.cache.api.CacheManager;
+import stroom.cache.api.StroomCache;
+import stroom.node.api.NodeInfo;
+import stroom.security.mock.MockSecurityContext;
+import stroom.task.api.ExecutorProvider;
+import stroom.task.api.SimpleTaskContextFactory;
+import stroom.task.shared.ThreadPool;
+import stroom.util.io.PathCreator;
+import stroom.util.time.StroomDuration;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.mockito.junit.jupiter.MockitoSettings;
+import org.mockito.quality.Strictness;
+
+import java.time.Duration;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+@MockitoSettings(strictness = Strictness.LENIENT)
+class TestIndexShardWriterCacheImpl {
+
+    // Long enough that a flushAll() that hangs fails the test rather than passing by luck.
+    private static final Duration HANG_LIMIT = Duration.ofSeconds(10);
+
+    @Mock
+    private NodeInfo nodeInfo;
+    @Mock
+    private LuceneIndexDocCache luceneIndexDocCache;
+    @Mock
+    private IndexShardDao indexShardDao;
+    @Mock
+    private ExecutorProvider executorProvider;
+    @Mock
+    private PathCreator pathCreator;
+    @Mock
+    private LuceneProviderFactory luceneProviderFactory;
+    @Mock
+    private CacheManager cacheManager;
+    @Mock
+    private StroomCache<Long, IndexShardWriter> cache;
+
+    private final Map<Long, IndexShardWriter> writers = new HashMap<>();
+    private ExecutorService executorService;
+    private IndexWriterConfig indexWriterConfig;
+    private IndexShardWriterCacheImpl indexShardWriterCache;
+
+    @BeforeEach
+    void setUp() {
+        executorService = Executors.newFixedThreadPool(3);
+        when(executorProvider.get(any(ThreadPool.class))).thenReturn(executorService);
+        doReturn(cache).when(cacheManager).create(anyString(), any(), any());
+        when(cache.keySet()).thenAnswer(invocation -> writers.keySet());
+        when(cache.getIfPresent(anyLong())).thenAnswer(invocation ->
+                Optional.ofNullable(writers.get(invocation.<Long>getArgument(0))));
+        indexWriterConfig = new IndexWriterConfig();
+
+        indexShardWriterCache = new IndexShardWriterCacheImpl(
+                nodeInfo,
+                () -> indexWriterConfig,
+                luceneIndexDocCache,
+                indexShardDao,
+                executorProvider,
+                new SimpleTaskContextFactory(),
+                new MockSecurityContext(),
+                pathCreator,
+                () -> luceneProviderFactory,
+                cacheManager);
+    }
+
+    @AfterEach
+    void tearDown() throws InterruptedException {
+        executorService.shutdownNow();
+        assertThat(executorService.awaitTermination(10, TimeUnit.SECONDS))
+                .isTrue();
+    }
+
+    @Test
+    void testFlushAll_flushesEveryWriter() {
+        final CountingWriter writer1 = new CountingWriter(1);
+        final CountingWriter writer2 = new CountingWriter(2);
+        addWriters(writer1, writer2);
+
+        assertThat(flushAllAsync()).succeedsWithin(HANG_LIMIT);
+
+        assertThat(writer1.flushCount.get())
+                .isEqualTo(1);
+        assertThat(writer2.flushCount.get())
+                .isEqualTo(1);
+    }
+
+    @Test
+    void testFlushAll_noWriters() {
+        assertThat(flushAllAsync()).succeedsWithin(HANG_LIMIT);
+    }
+
+    @Test
+    void testFlushAll_flushThrowingErrorDoesNotHang() {
+        // An Error gets past the RuntimeException catch in the flush task, so the flush's future fails.
+        // Before #6226 that left the latch above zero and flushAll() waited forever.
+        indexWriterConfig = configWithFlushTimeout(StroomDuration.ZERO);
+        final CountingWriter failingWriter = new CountingWriter(1) {
+            @Override
+            public void flush() {
+                super.flush();
+                throw new Error("Flush failed");
+            }
+        };
+        final CountingWriter goodWriter = new CountingWriter(2);
+        addWriters(failingWriter, goodWriter);
+
+        assertThat(flushAllAsync()).succeedsWithin(HANG_LIMIT);
+
+        assertThat(failingWriter.flushCount.get())
+                .isEqualTo(1);
+        assertThat(goodWriter.flushCount.get())
+                .isEqualTo(1);
+
+        // The failed shard is not left marked as flushing, so the next run flushes it again.
+        assertThat(flushAllAsync()).succeedsWithin(HANG_LIMIT);
+        assertThat(failingWriter.flushCount.get())
+                .isEqualTo(2);
+    }
+
+    @Test
+    void testFlushAll_stuckFlushTimesOut() {
+        indexWriterConfig = configWithFlushTimeout(StroomDuration.ofMillis(200));
+        final BlockingWriter stuckWriter = new BlockingWriter(1);
+        final CountingWriter goodWriter = new CountingWriter(2);
+        addWriters(stuckWriter, goodWriter);
+
+        try {
+            assertThat(flushAllAsync()).succeedsWithin(HANG_LIMIT);
+
+            assertThat(stuckWriter.flushCount.get())
+                    .isEqualTo(1);
+            assertThat(goodWriter.flushCount.get())
+                    .isEqualTo(1);
+        } finally {
+            stuckWriter.release.countDown();
+        }
+    }
+
+    @Test
+    void testFlushAll_skipsShardStillFlushingFromEarlierRun() throws InterruptedException {
+        indexWriterConfig = configWithFlushTimeout(StroomDuration.ofMillis(200));
+        final BlockingWriter stuckWriter = new BlockingWriter(1);
+        final CountingWriter goodWriter = new CountingWriter(2);
+        addWriters(stuckWriter, goodWriter);
+
+        try {
+            assertThat(flushAllAsync()).succeedsWithin(HANG_LIMIT);
+            assertThat(flushAllAsync()).succeedsWithin(HANG_LIMIT);
+
+            // The stuck shard is not queued again behind its own unfinished flush.
+            assertThat(stuckWriter.flushCount.get())
+                    .isEqualTo(1);
+            assertThat(goodWriter.flushCount.get())
+                    .isEqualTo(2);
+        } finally {
+            stuckWriter.release.countDown();
+        }
+
+        // Once the earlier flush ends, the shard is flushed again.
+        assertThat(stuckWriter.finished.await(HANG_LIMIT.toMillis(), TimeUnit.MILLISECONDS))
+                .isTrue();
+        indexWriterConfig = configWithFlushTimeout(StroomDuration.ZERO);
+        assertThat(flushAllAsync()).succeedsWithin(HANG_LIMIT);
+        assertThat(stuckWriter.flushCount.get())
+                .isEqualTo(2);
+    }
+
+    @Test
+    void testFlushAll_zeroTimeoutWaitsForFlushesToFinish() {
+        indexWriterConfig = configWithFlushTimeout(StroomDuration.ZERO);
+        final BlockingWriter slowWriter = new BlockingWriter(1);
+        addWriters(slowWriter);
+
+        final CompletableFuture<Void> future = flushAllAsync();
+        try {
+            // Still waiting, as there is no limit.
+            assertThat(future).failsWithin(Duration.ofMillis(300));
+        } finally {
+            slowWriter.release.countDown();
+        }
+
+        assertThat(future).succeedsWithin(HANG_LIMIT);
+        assertThat(slowWriter.finished.getCount())
+                .isZero();
+    }
+
+    private CompletableFuture<Void> flushAllAsync() {
+        // Run on its own thread so a hang fails the assertion instead of the whole test run.
+        return CompletableFuture.runAsync(indexShardWriterCache::flushAll);
+    }
+
+    private void addWriters(final IndexShardWriter... indexShardWriters) {
+        for (final IndexShardWriter indexShardWriter : indexShardWriters) {
+            writers.put(indexShardWriter.getIndexShardId(), indexShardWriter);
+        }
+    }
+
+    private static IndexWriterConfig configWithFlushTimeout(final StroomDuration flushTimeout) {
+        return new IndexWriterConfig(
+                null,
+                null,
+                null,
+                StroomDuration.ZERO,
+                flushTimeout,
+                null);
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    private static class CountingWriter implements IndexShardWriter {
+
+        private final long indexShardId;
+        final AtomicInteger flushCount = new AtomicInteger();
+
+        CountingWriter(final long indexShardId) {
+            this.indexShardId = indexShardId;
+        }
+
+        @Override
+        public void addDocument(final IndexDocument document) {
+            // Not used.
+        }
+
+        @Override
+        public void flush() {
+            flushCount.incrementAndGet();
+        }
+
+        @Override
+        public void close() {
+            // Not used.
+        }
+
+        @Override
+        public long getIndexShardId() {
+            return indexShardId;
+        }
+
+        @Override
+        public long getCreationTime() {
+            return 0;
+        }
+
+        @Override
+        public void setMaxDocumentCount(final int maxDocumentCount) {
+            // Not used.
+        }
+
+        @Override
+        public int getDocumentCount() {
+            return 0;
+        }
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    private static class BlockingWriter extends CountingWriter {
+
+        final CountDownLatch release = new CountDownLatch(1);
+        final CountDownLatch finished = new CountDownLatch(1);
+
+        BlockingWriter(final long indexShardId) {
+            super(indexShardId);
+        }
+
+        @Override
+        public void flush() {
+            super.flush();
+            try {
+                // Stand in for a flush stuck on a lock or on IO.
+                release.await();
+            } catch (final InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } finally {
+                finished.countDown();
+            }
+        }
+    }
+}
