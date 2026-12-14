@@ -296,12 +296,14 @@ public final class SurveyDoc {
                 : null;
     }
 
-    /// Shape signatures for the names given: exact signatures, or text found in exactly one signature.
+    /// The kinds of event named (decided by the user, 2026-12-15): a kind's key, its kind pairs (`Operation=Send`, or
+    /// `Workload=Exchange` naming every kind holding that pair, all of them shown in the table the user confirms), or
+    /// text found in exactly one key (`loggerName=org.jgroups`, a text template's words).
     ///
     /// @param state A survey state.
-    /// @param names Signatures, or text in them, e.g. `loggerName=org.jgroups`.
-    /// @return The signatures, each once, in order.
-    /// @throws ToolRefusal for a name in no signature or in several.
+    /// @param names Keys, pairs, or text in them.
+    /// @return The kinds' keys, each once, in order.
+    /// @throws ToolRefusal for a name naming no kind, or text found in several.
     public static List<String> resolve(final Map<String, Object> state, final List<String> names) {
         final Map<String, Object> shapes = shapes(state);
         final Set<String> out = new LinkedHashSet<>();
@@ -310,10 +312,26 @@ public final class SurveyDoc {
                 out.add(name);
                 continue;
             }
+            final List<String> asked = KindKeys.pairs(name.strip());
+            if (!asked.isEmpty()) {
+                final List<String> holding = shapes.keySet().stream()
+                        .filter(key -> KindKeys.pairs(key).containsAll(asked))
+                        .toList();
+                if (!holding.isEmpty()) {
+                    out.addAll(holding);
+                    continue;
+                }
+            }
             final List<String> hits = shapes.keySet().stream().filter(signature -> signature.contains(name)).toList();
             if (hits.size() != 1) {
-                throw new ToolRefusal("'" + name + "' matches " + hits.size() + " kinds of event in the survey; "
-                                      + "give the exact signature");
+                throw new ToolRefusal("'" + name + "' matches " + hits.size() + " kinds of event in the survey"
+                                      + (hits.isEmpty()
+                        ? ""
+                        : " (" + String.join("; ", hits.stream().limit(5).map(hit -> ToolText.head(hit, 80))
+                        .toList()) + (hits.size() > 5
+                        ? "; ..."
+                        : "") + ")")
+                                      + "; give a kind as survey_feed's kinds give it, or its pairs (Operation=Send)");
             }
             out.add(hits.getFirst());
         }

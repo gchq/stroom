@@ -295,7 +295,8 @@ class TestSurveyDoc {
         assertThat(signatures).containsExactly("fields:a | loggerName=org.jgroups.TCP");
         assertThatThrownBy(() -> SurveyDoc.resolve(state, List.of("loggerName=")))
                 .isInstanceOf(ToolRefusal.class)
-                .hasMessage("'loggerName=' matches 2 kinds of event in the survey; give the exact signature");
+                .hasMessageStartingWith("'loggerName=' matches 2 kinds of event in the survey (fields:a | "
+                                        + "loggerName=org.jgroups.TCP; fields:a | loggerName=org.keycloak.events)");
         SurveyDoc.setHandling(state, signatures, "drop", "cluster chatter", "now");
         assertThat(SurveyDoc.dropped(state)).isEqualTo(Map.of("fields:a | loggerName=org.jgroups.TCP",
                 "cluster chatter"));
@@ -785,5 +786,25 @@ class TestSurveyDoc {
         assertThat(doc.length()).isLessThanOrEqualTo(SurveyDoc.MAX_DOC_CHARS);
         assertThat(JsonValues.mapOrEmpty(SurveyDoc.readState(doc).get("shapes"))).hasSize(400);
         assertThat(doc).contains("1:0:2");
+    }
+
+    @Test
+    void aKindIsNamedByItsPairsAndAPairSeveralHoldNamesThemAll() {
+        final Map<String, Object> state = SampleProfiler.map("shapes", SampleProfiler.map(
+                "Operation=Send, Workload=Exchange", SampleProfiler.map("count", 1),
+                "Operation=New-InboxRule, Workload=Exchange", SampleProfiler.map("count", 1),
+                "Operation=TenantHeartbeat", SampleProfiler.map("count", 1),
+                "Operation=TenantHeartbeatAgain", SampleProfiler.map("count", 1)));
+
+        assertThat(SurveyDoc.resolve(state, List.of("Operation=TenantHeartbeat")))
+                .containsExactly("Operation=TenantHeartbeat");
+        assertThat(SurveyDoc.resolve(state, List.of("Workload=Exchange")))
+                .containsExactly("Operation=Send, Workload=Exchange", "Operation=New-InboxRule, Workload=Exchange");
+        assertThat(SurveyDoc.resolve(state, List.of("Operation=Send, Workload=Exchange")))
+                .containsExactly("Operation=Send, Workload=Exchange");
+        assertThatThrownBy(() -> SurveyDoc.resolve(state, List.of("Tenant")))
+                .isInstanceOf(ToolRefusal.class)
+                .hasMessageContaining("matches 2 kinds")
+                .hasMessageContaining("Operation=TenantHeartbeat");
     }
 }

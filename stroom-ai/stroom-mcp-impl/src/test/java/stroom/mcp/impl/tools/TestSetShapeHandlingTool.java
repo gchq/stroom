@@ -54,7 +54,7 @@ class TestSetShapeHandlingTool {
     @Test
     void droppingKindsIsConfirmedThenKeptInTheSurveyDoc() {
         final String uuid = survey();
-        final String shown = "{\"build\": \"acme-v1\", \"feed\": \"ACME\", \"shapes\": [\"org.jgroups\"], "
+        final String shown = "{\"build\": \"acme-v1\", \"feed\": \"ACME\", \"kinds\": [\"org.jgroups\"], "
                              + "\"handling\": \"drop\", \"reason\": \"cluster housekeeping, no security value\"";
 
         // First the kinds as a table for the chat (asked for by the user: seen, the kinds run together in the
@@ -89,7 +89,7 @@ class TestSetShapeHandlingTool {
         });
 
         assertThat(done.get("handling")).isEqualTo("drop");
-        final String signature = String.valueOf(((List<?>) done.get("shapes")).getFirst());
+        final String signature = String.valueOf(((List<?>) done.get("kinds")).getFirst());
         assertThat(signature).contains("org.jgroups");
         assertThat(done.get("left_untranslated")).isEqualTo(List.of(Map.of("kind", signature, "reason",
                 "cluster housekeeping, no security value")));
@@ -108,9 +108,9 @@ class TestSetShapeHandlingTool {
     void translatingKindsAgainUndoesTheDrop() {
         survey();
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true));
-        call("{\"build\": \"acme-v1\", \"feed\": \"ACME\", \"shapes\": \"org.jgroups\", \"handling\": \"drop\", "
+        call("{\"build\": \"acme-v1\", \"feed\": \"ACME\", \"kinds\": \"org.jgroups\", \"handling\": \"drop\", "
              + "\"reason\": \"noise\", \"confirm\": true}", user.context());
-        final String translate = "{\"build\": \"acme-v1\", \"feed\": \"ACME\", \"shapes\": \"org.jgroups\", "
+        final String translate = "{\"build\": \"acme-v1\", \"feed\": \"ACME\", \"kinds\": \"org.jgroups\", "
                                  + "\"handling\": \"translate\", \"confirm\": true}";
 
         final Map<String, Object> done = json(call(translate, user.context()));
@@ -124,19 +124,35 @@ class TestSetShapeHandlingTool {
 
     @Test
     void whatCantBeDoneIsRefusedSayingWhy() {
-        assertThat(call("{\"build\": \"acme-v1\", \"feed\": \"ACME\", \"shapes\": [\"x\"], \"handling\": "
+        assertThat(call("{\"build\": \"acme-v1\", \"feed\": \"ACME\", \"kinds\": [\"x\"], \"handling\": "
                         + "\"drop\", \"reason\": \"r\"}", BuildToolCalls.context()).text())
                 .isEqualTo("No survey of 'ACME' in build 'acme-v1': run survey_feed with build first");
         survey();
-        assertThat(call("{\"build\": \"acme-v1\", \"feed\": \"ACME\", \"shapes\": [\"loggerName\"], "
+        assertThat(call("{\"build\": \"acme-v1\", \"feed\": \"ACME\", \"kinds\": [\"loggerName\"], "
                         + "\"handling\": \"drop\", \"reason\": \"r\"}", BuildToolCalls.context()).text())
-                .isEqualTo("'loggerName' matches 2 kinds of event in the survey; give the exact signature");
-        assertThat(call("{\"build\": \"acme-v1\", \"feed\": \"ACME\", \"shapes\": [\"org.jgroups\"], "
+                .startsWith("'loggerName' matches 2 kinds of event in the survey (loggerName=org.jgroups.protocols; "
+                            + "loggerName=com.acme.auth)")
+                .endsWith("give a kind as survey_feed's kinds give it, or its pairs (Operation=Send)");
+        assertThat(call("{\"build\": \"acme-v1\", \"feed\": \"ACME\", \"kinds\": [\"org.jgroups\"], "
                         + "\"handling\": \"drop\"}", BuildToolCalls.context()).text())
                 .isEqualTo("Give the reason for leaving these records untranslated (the user's words)");
-        assertThat(call("{\"build\": \"acme-v1\", \"feed\": \"ACME\", \"shapes\": [\"org.jgroups\"], "
+        assertThat(call("{\"build\": \"acme-v1\", \"feed\": \"ACME\", \"kinds\": [\"org.jgroups\"], "
                         + "\"handling\": \"ignore\"}", BuildToolCalls.context()).text())
                 .isEqualTo("handling must be 'drop' or 'translate'");
+    }
+
+    @Test
+    void aKindIsNamedByItsPair() {
+        // Decided by the user 2026-12-15: an agent names a kind by its pair, as survey_feed's kinds give it.
+        survey();
+
+        final Map<String, Object> table = json(call("{\"build\": \"acme-v1\", \"feed\": \"ACME\", \"kinds\": "
+                                                    + "[\"loggerName=com.acme.auth\"], \"handling\": \"drop\", "
+                                                    + "\"reason\": \"r\"}", BuildToolCalls.user(Map.of("value", true))
+                .chatContext()));
+
+        assertThat(String.valueOf(table.get("table"))).contains("loggerName=com.acme.auth")
+                .doesNotContain("org.jgroups");
     }
 
     @Test

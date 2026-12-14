@@ -47,7 +47,7 @@ class SetShapeHandlingTool extends AbstractBuiltInTool {
     static final String NAME = "set_shape_handling";
     static final String BUILD_ARG = "build";
     static final String FEED_ARG = "feed";
-    static final String SHAPES_ARG = "shapes";
+    static final String KINDS_ARG = "kinds";
     static final String HANDLING_ARG = "handling";
     static final String REASON_ARG = "reason";
     static final String DROP = "drop";
@@ -108,9 +108,10 @@ class SetShapeHandlingTool extends AbstractBuiltInTool {
                 .parameters(ObjectSchema.builder()
                         .addStringProperty(BUILD_ARG, "The build holding the feed's survey doc.")
                         .addStringProperty(FEED_ARG, "The surveyed feed.")
-                        .addProperty(SHAPES_ARG, stringArraySchema("Kinds of event: their signatures from "
-                                                                   + "survey_feed, or text found in exactly one "
-                                                                   + "signature, e.g. 'loggerName=org.jgroups'."))
+                        .addProperty(KINDS_ARG, stringArraySchema("Kinds of event: each as survey_feed's "
+                                                                  + "kinds give it, or its pairs (e.g. "
+                                                                  + "'Operation=Send'; a pair several kinds hold "
+                                                                  + "names them all), or text found in exactly one."))
                         .addEnumProperty(HANDLING_ARG, List.of(DROP, TRANSLATE), "drop: the pipeline deliberately "
                                                                                  + "writes no Event for these "
                                                                                  + "records; translate: undo that.")
@@ -119,7 +120,7 @@ class SetShapeHandlingTool extends AbstractBuiltInTool {
                         .addBooleanProperty(CONFIRM_ARG, "True once the table of these kinds (from the call "
                                                          + "without it) is shown: the user confirms in a short "
                                                          + "form.")
-                        .required(BUILD_ARG, FEED_ARG, SHAPES_ARG, HANDLING_ARG)
+                        .required(BUILD_ARG, FEED_ARG, KINDS_ARG, HANDLING_ARG)
                         .build())
                 .build();
     }
@@ -137,7 +138,7 @@ class SetShapeHandlingTool extends AbstractBuiltInTool {
     private Map<String, Object> setHandling(final ToolCall call, final ToolCallContext context) {
         final String build = required(call, BUILD_ARG);
         final String feed = required(call, FEED_ARG);
-        final List<String> names = stringListArg(call, SHAPES_ARG);
+        final List<String> names = stringListArg(call, KINDS_ARG);
         final String handling = stringArg(call, HANDLING_ARG);
         if (!DROP.equals(handling) && !TRANSLATE.equals(handling)) {
             throw new ToolRefusal("handling must be 'drop' or 'translate'");
@@ -184,7 +185,7 @@ class SetShapeHandlingTool extends AbstractBuiltInTool {
         final Map<String, Object> result = new LinkedHashMap<>();
         result.put("feed", feed);
         result.put("handling", handling);
-        result.put("shapes", signatures);
+        result.put("kinds", signatures);
         result.put("left_untranslated", left);
         // The survey's examples of these kinds, to step with step_records.
         result.put("locations", locations(shapes, signatures, DROP.equals(handling)));
