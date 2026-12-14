@@ -938,7 +938,7 @@ final class EventSourceForm {
                         ? set
                         : new Row(set.element(), set.options(), "Type the value, or the fallback for where the chosen "
                                                                 + "source is empty", why, set.typedAt(), set.set(),
-                                set.other(), null));
+                                set.other(), null, set.typedElements()));
             } else {
                 spare.addAll(weak);
             }
@@ -1008,8 +1008,9 @@ final class EventSourceForm {
     }
 
     /// The question of a set at least one of whose children will do (Device) for values the data can't give well:
-    /// the options given (each saying the child it fills), then a typed value for each child, the set's first
-    /// child's last (decided by the user 2026-12-14).
+    /// the options given (each saying the child it fills), then one other value, typed, with a choice of which child
+    /// it is beside the typed box, the set's first child proposed (decided by the user 2026-12-14, in place of an
+    /// option typing a value for each child: seen in eval 56, five of them).
     ///
     /// @param one        The set.
     /// @param candidates The candidate elements ([#candidates]).
@@ -1024,18 +1025,27 @@ final class EventSourceForm {
         if (leaveOut) {
             all.add(new Option(Consent.LEAVE_OUT, null));
         }
-        // Its first child's first, which another value is too.
-        all.add(new Option(typeFor(one.row()), null, one.row(), null, false));
+        // Its first child's first.
+        final List<String> children = new ArrayList<>(List.of(one.row()));
         candidates.stream()
                 .filter(element -> isChild(one, element) && !element.equals(one.row()))
-                .forEach(element -> all.add(new Option(typeFor(element), null, element, null, false)));
-        return new Row(one.element(), distinct(all), "Type the value", null, one.row(), one.element(),
-                typeFor(one.row()), null);
+                .forEach(children::add);
+        return new Row(one.element(), distinct(all), "Type the value", null, one.row(), one.element(), OTHER, null,
+                children);
     }
 
-    // The set's option for a value typed for one of its children.
-    private static String typeFor(final String element) {
-        return "Type a value for " + element;
+    /// @param row A set's question ([#setRow]).
+    /// @return What a value typed for it may be: each of the set's children it can be written at, by element, with
+    /// its short label (`Device/Name`: `Name`), the first proposed; null for a row of one element.
+    static Consent.Targets targets(final Row row) {
+        if (row.typedElements().isEmpty()) {
+            return null;
+        }
+        final Map<String, String> labels = new LinkedHashMap<>();
+        row.typedElements().forEach(element -> labels.put(element, element.startsWith(row.set() + "/")
+                ? element.substring(row.set().length() + 1)
+                : element));
+        return new Consent.Targets("Which " + row.set() + " value it is", labels);
     }
 
     private static String fromRecord(final String element, final List<String> source) {
@@ -1353,8 +1363,8 @@ final class EventSourceForm {
             case GENERATOR -> "The software that wrote these records (e.g. an agent or a log forwarder), written to "
                               + "EventSource/Generator in every event.";
             case DEVICE_ROW -> "The device the events happen on (a host, or a named service with no host), written "
-                             + "to EventSource/Device; each option names the value it fills, and a typed value goes "
-                             + "to the element chosen.";
+                             + "to EventSource/Device; each option names the value it fills, and another value goes "
+                             + "to the one chosen beside it.";
             default -> "The value written to EventSource/" + row.element() + " in every event.";
         };
         if (isPerType(row)) {
@@ -1908,6 +1918,8 @@ final class EventSourceForm {
     ///                    first child).
     /// @param evidence    How well the data fill a set's child, said (e.g. `the records' 'host' field fills it in 2
     ///                    of 3 sampled records`), or null.
+    /// @param typedElements For a set's own question, the elements a value typed for [#other] may be written at, the
+    ///                    user choosing which beside the typed box ([#targets]), [#typedAt] first; none for others.
     record Row(String element,
                List<Option> options,
                String typedTitle,
@@ -1915,7 +1927,44 @@ final class EventSourceForm {
                String typedAt,
                String set,
                String other,
-               String evidence) {
+               String evidence,
+               List<String> typedElements) {
+
+        /// @param element       The element below EventSource, or a required element any one of whose children will
+        ///                      do.
+        /// @param options       Its candidates, the proposal first.
+        /// @param typedTitle    The typed box's title.
+        /// @param fallbackWhy   Why the row asks a fallback with its source, or null.
+        /// @param typedAt       The element a typed value is written at, unless another of [#typedElements] is
+        ///                      chosen.
+        /// @param set           The set this row is a question of, or null.
+        /// @param other         The option taking a typed value.
+        /// @param evidence      How well the data fill a set's child, said, or null.
+        /// @param typedElements The elements a typed value may be written at, or null for none.
+        Row {
+            typedElements = NullSafe.list(typedElements);
+        }
+
+        /// A row whose typed value is written at [#typedAt] only.
+        ///
+        /// @param element     The element below EventSource, or a required element any one of whose children will do.
+        /// @param options     Its candidates, the proposal first.
+        /// @param typedTitle  The typed box's title.
+        /// @param fallbackWhy Why the row asks a fallback with its source, or null.
+        /// @param typedAt     The element a typed value is written at.
+        /// @param set         The set this row is a question of, or null.
+        /// @param other       The option taking a typed value.
+        /// @param evidence    How well the data fill a set's child, said, or null.
+        Row(final String element,
+            final List<Option> options,
+            final String typedTitle,
+            final String fallbackWhy,
+            final String typedAt,
+            final String set,
+            final String other,
+            final String evidence) {
+            this(element, options, typedTitle, fallbackWhy, typedAt, set, other, evidence, List.of());
+        }
 
         /// A row of one element, in no set.
         ///
@@ -1959,20 +2008,30 @@ final class EventSourceForm {
         /// @param chosen The label of the option chosen, or another value.
         /// @return The element the answer is written at: the option's, else [#typedAt].
         String at(final String chosen) {
+            return at(chosen, null);
+        }
+
+        /// @param chosen The label of the option chosen, or another value.
+        /// @param target Which of [#typedElements] the user chose a typed value is for, or null.
+        /// @return The element the answer is written at: the option's, else the target chosen for a value typed, else
+        /// [#typedAt].
+        String at(final String chosen, final String target) {
             return options.stream()
                     .filter(option -> option.label().equals(chosen) && option.element() != null)
                     .map(Option::element)
                     .findFirst()
-                    .orElse(typedAt);
+                    .orElse(target != null && typedElements.contains(target)
+                            ? target
+                            : typedAt);
         }
 
         /// @return The options showing the typed box as well as [#other]: those whose typed text is their fallback
-        /// (a header, or a record field in a row asking a fallback), and a set's options typing a child's value.
+        /// (a header, or a record field in a row asking a fallback).
         List<String> revealing() {
             return options.stream()
-                    .filter(option -> option.typed() || option.answer() != null
-                                                        && (option.answer().header() != null
-                                                            || asksFallback() && option.answer().field() != null))
+                    .filter(option -> option.answer() != null
+                                      && (option.answer().header() != null
+                                          || asksFallback() && option.answer().field() != null))
                     .map(Option::label)
                     .toList();
         }
@@ -1986,14 +2045,16 @@ final class EventSourceForm {
         /// @param replaced Its options.
         /// @return The row with the options given.
         Row withOptions(final List<Option> replaced) {
-            return new Row(element, List.copyOf(replaced), typedTitle, fallbackWhy, typedAt, set, other, evidence);
+            return new Row(element, List.copyOf(replaced), typedTitle, fallbackWhy, typedAt, set, other, evidence,
+                    typedElements);
         }
 
         // The row as a question of a set: its leave-out option before another value, how well the data fill it.
         Row inSet(final String in, final String said) {
             final List<Option> out = new ArrayList<>(options);
             out.add(new Option(Consent.LEAVE_OUT, null));
-            return new Row(element, List.copyOf(out), typedTitle, fallbackWhy, typedAt, in, other, said);
+            return new Row(element, List.copyOf(out), typedTitle, fallbackWhy, typedAt, in, other, said,
+                    typedElements);
         }
 
         /// @param proposals The agent's suggestions for the row ([#PROPOSALS_ARG]), each with the element it fills.
@@ -2065,11 +2126,6 @@ final class EventSourceForm {
             return suggested
                     ? "suggested"
                     : null;
-        }
-
-        /// @return True where it takes a value typed for its element (a set's question), the typed text needed.
-        boolean typed() {
-            return answer == null && element != null;
         }
 
         /// @return Its bare value, where it writes a fixed one; else null.

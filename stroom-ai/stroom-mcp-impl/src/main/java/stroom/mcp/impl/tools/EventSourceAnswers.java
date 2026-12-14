@@ -284,7 +284,7 @@ final class EventSourceAnswers {
                     asking.left.add(row);
                     continue;
                 }
-                final String at = row.at(given.chosen());
+                final String at = row.at(given.chosen(), given.target());
                 final Optional<String> why = validator.refusal(at, answer);
                 if (why.isPresent()) {
                     refused.put(row.element(), why.get());
@@ -341,19 +341,19 @@ final class EventSourceAnswers {
                 .findFirst();
     }
 
-    // A row as the form asks it: a short tab label, the fuller question, each option's note, and the options whose
-    // typed text is their fallback.
+    // A row as the form asks it: a short tab label, the fuller question, each option's note, the options whose typed
+    // text is their fallback, and for a set's own question which of its values a typed one is.
     private static Consent.OpenQuestion question(final EventSourceForm.Row row) {
         final Map<String, Consent.OptionNote> notes = new LinkedHashMap<>();
         row.options().forEach(option -> {
-            if (option.why() != null || option.source() != null || option.value() != null || option.typed()) {
-                notes.put(option.label(), new Consent.OptionNote(option.why(), option.source(), option.value(),
-                        option.typed()));
+            if (option.why() != null || option.source() != null || option.value() != null) {
+                notes.put(option.label(), new Consent.OptionNote(option.why(), option.source(), option.value()));
             }
         });
         return new Consent.OpenQuestion(EventSourceForm.title(row),
                 row.options().stream().map(EventSourceForm.Option::label).toList(), row.other(),
-                row.typedTitle(), notes, row.revealing(), EventSourceForm.description(row), row.set());
+                row.typedTitle(), notes, row.revealing(), EventSourceForm.description(row), row.set(),
+                EventSourceForm.targets(row));
     }
 
     // What the user said of the optional values; null where nothing.

@@ -415,8 +415,8 @@ class TestEventSourceForm {
                 null)))).rows().getFirst();
         assertThat(device.element()).isEqualTo("Device");
         assertThat(device.options()).extracting(EventSourceForm.Option::label)
-                .startsWith("Device/HostName: Record field 'host'", "Type a value for Device/HostName",
-                        "Type a value for Device/IPAddress");
+                .containsExactly("Device/HostName: Record field 'host'");
+        assertThat(device.other()).isEqualTo(EventSourceForm.OTHER);
     }
 
     @Test
@@ -691,18 +691,26 @@ class TestEventSourceForm {
         final EventSourceForm.Row device = EventSourceForm.rowFor(required.stream()
                 .filter(one -> !one.isLeaf()).findFirst().orElseThrow(), CANDIDATES, null)
                 .withProposals(proposals.of("Device"));
-        // Device's own question: the suggestion, then a value typed for each of its elements.
+        // Device's own question: the suggestion, then one other value, typed, with which of Device's values it is
+        // chosen beside it (decided by the user 2026-12-14).
         assertThat(device.set()).isEqualTo("Device");
         assertThat(device.options()).extracting(EventSourceForm.Option::label)
-                .startsWith("Device/Name: 'Microsoft 365' (suggested)")
-                .contains("Type a value for Device/IPAddress", "Type a value for Device/Name")
-                .doesNotContain(Consent.LEAVE_OUT);
-        assertThat(device.other()).isEqualTo("Type a value for Device/HostName");
-        assertThat(device.at("Type a value for Device/Name")).isEqualTo("Device/Name");
+                .containsExactly("Device/Name: 'Microsoft 365' (suggested)");
+        assertThat(device.other()).isEqualTo(EventSourceForm.OTHER);
+        assertThat(device.typedElements()).containsExactly("Device/HostName", "Device/IPAddress",
+                "Device/MACAddress", "Device/Name", "Device/Id");
+        assertThat(EventSourceForm.targets(device).labels()).containsExactly(Map.entry("Device/HostName",
+                        "HostName"), Map.entry("Device/IPAddress", "IPAddress"), Map.entry("Device/MACAddress",
+                        "MACAddress"), Map.entry("Device/Name", "Name"), Map.entry("Device/Id", "Id"));
+        assertThat(device.at(EventSourceForm.OTHER, "Device/Name")).isEqualTo("Device/Name");
+        // None chosen, or one not Device's: its first.
         assertThat(device.at(device.other())).isEqualTo("Device/HostName");
-        assertThat(device.revealing()).contains("Type a value for Device/Name")
-                .doesNotContain("Device/Name: 'Microsoft 365' (suggested)");
-        assertThat(EventSourceForm.answered(device, "Type a value for Device/Name", "Office 365"))
+        assertThat(device.at(EventSourceForm.OTHER, "System/Name")).isEqualTo("Device/HostName");
+        // An option of its own is written where it says, whatever is chosen beside the typed box.
+        assertThat(device.at("Device/Name: 'Microsoft 365' (suggested)", "Device/IPAddress"))
+                .isEqualTo("Device/Name");
+        assertThat(device.revealing()).isEmpty();
+        assertThat(EventSourceForm.answered(device, EventSourceForm.OTHER, "Office 365"))
                 .isEqualTo(new EventSourceForm.Answer(null, null, "Office 365"));
         assertThat(device.options().getFirst().source()).isEqualTo("suggested");
         assertThat(device.at("Device/Name: 'Microsoft 365' (suggested)")).isEqualTo("Device/Name");
@@ -725,6 +733,31 @@ class TestEventSourceForm {
             assertThat(EventSourceForm.proposals(bad.getKey(), required, CANDIDATES, HEADERS, fill, null, false)
                     .byRow().getOrDefault("Generator", List.of())).hasSizeLessThanOrEqualTo(1);
         }
+    }
+
+    @Test
+    void aSetsOwnQuestionBesideItsValuesQuestionsTakesOneOtherValueForTheValueChosen() {
+        // A set some of whose values the data fill well (a question each) and the agent suggested another for: its
+        // own question follows them, with leaving it out and one other value (decided by the user 2026-12-14).
+        final List<EventSourceForm.Required> required = EventSourceForm.required(SCHEMA);
+        final List<EventSourceForm.Row> rows = new ArrayList<>(plan(mapping(Map.of("path",
+                "EventSource/Device/HostName", "field", "host")), Map.of("System/Name", "Shop",
+                "System/Environment", "Prod", "Generator", "app"), fill(Map.of("host", Arrays.asList("a", "b",
+                null)))).rows());
+        final EventSourceForm.Proposals proposals = EventSourceForm.proposals(Map.of("Device/Name", "Shop cloud"),
+                required, CANDIDATES, HEADERS, fill(Map.of()), null, true);
+
+        EventSourceStep.withSetQuestions(rows, proposals, required, CANDIDATES);
+
+        assertThat(rows).extracting(EventSourceForm.Row::element).containsExactly("Device/HostName", "Device");
+        final EventSourceForm.Row device = rows.getLast();
+        assertThat(device.options()).extracting(EventSourceForm.Option::label).containsExactly(
+                "Device/Name: 'Shop cloud' (suggested)", Consent.LEAVE_OUT);
+        assertThat(device.other()).isEqualTo(EventSourceForm.OTHER);
+        assertThat(device.typedElements()).startsWith("Device/HostName").contains("Device/Name");
+        assertThat(device.at(EventSourceForm.OTHER, "Device/IPAddress")).isEqualTo("Device/IPAddress");
+        // A question of one element has no choice of where its typed value goes.
+        assertThat(EventSourceForm.targets(rows.getFirst())).isNull();
     }
 
     @Test

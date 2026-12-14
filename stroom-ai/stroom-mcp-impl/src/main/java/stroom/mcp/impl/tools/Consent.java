@@ -107,6 +107,10 @@ public class Consent {
     /// The key on an open question's typed field naming its choice field and the options that show it (decided by the
     /// user 2026-12-14): `{"field": "a1", "options": [...]}`. Clients other than Stroom's ignore it.
     public static final String TYPED_FOR = "x-stroom-typed-for";
+    /// What [#chooseAndTypeEach] adds to a question's field's key for the choice of what its typed value is for (its
+    /// [OpenQuestion#targets]), e.g. `a1_element`: a choice of one, shown with the text field for the question's
+    /// other answer (its [#TYPED_FOR] says so).
+    public static final String TARGET_SUFFIX = "_element";
     /// The key on an open question's option saying where it comes from: `records`, `header` or `suggested`.
     public static final String SOURCE = "x-stroom-source";
     /// The key on an open question's option holding its bare value, to show as a chip.
@@ -649,6 +653,9 @@ public class Consent {
             }
             typed.put(TYPED_FOR, typedFor);
             properties.put(fieldKey + TYPED_SUFFIX, typed);
+            if (question.targets() != null && !question.targets().labels().isEmpty()) {
+                properties.put(fieldKey + TARGET_SUFFIX, targetChoice(fieldKey, question));
+            }
         });
         final Map<String, Object> schema = new LinkedHashMap<>();
         schema.put("type", "object");
@@ -688,11 +695,46 @@ public class Consent {
             final String chosen = NullSafe.trim(NullSafe.get(content.get(fieldKey), String::valueOf));
             // A client showing the choice as a text box may send the user's own words in it.
             answers.put(key, new OpenAnswer(NullSafe.nonBlankStringElse(chosen, firstOption(questions.get(key))),
-                    NullSafe.string(typed)));
+                    NullSafe.string(typed), target(questions.get(key), content.get(fieldKey + TARGET_SUFFIX))));
         });
         auditLogProvider.get().processed(context.session(), null, "answer", action + ": " + heading(intro),
                 "answered: " + answers, true);
         return Optional.of(answers);
+    }
+
+    // The choice of what an open question's typed value is for: its targets, the first proposed, shown with the text
+    // field for its other answer (needed then); not required, so a client not showing it sends the proposal or none.
+    private static Map<String, Object> targetChoice(final String fieldKey, final OpenQuestion question) {
+        final Map<String, Object> choice = new LinkedHashMap<>();
+        choice.put("type", "string");
+        choice.put("title", heading(question.targets().title()));
+        choice.put("default", question.targets().labels().keySet().iterator().next());
+        final List<Map<String, Object>> oneOf = new ArrayList<>();
+        question.targets().labels().forEach((value, label) -> {
+            final Map<String, Object> one = new LinkedHashMap<>();
+            one.put("const", value);
+            one.put("title", label);
+            oneOf.add(one);
+        });
+        choice.put("oneOf", oneOf);
+        final Map<String, Object> typedFor = new LinkedHashMap<>();
+        typedFor.put("field", fieldKey);
+        typedFor.put("options", List.of(question.other()));
+        typedFor.put("required_for", List.of(question.other()));
+        choice.put(TYPED_FOR, typedFor);
+        return choice;
+    }
+
+    // Which of the question's targets the answer's typed value is for: the one chosen, else the first; null where
+    // it has none.
+    private static String target(final OpenQuestion question, final Object chosen) {
+        if (question == null || question.targets() == null || question.targets().labels().isEmpty()) {
+            return null;
+        }
+        final String given = NullSafe.trim(NullSafe.get(chosen, String::valueOf));
+        return question.targets().labels().containsKey(given)
+                ? given
+                : question.targets().labels().keySet().iterator().next();
     }
 
     // An open question's option as a titled choice, with what its note says.
@@ -1874,6 +1916,8 @@ public class Consent {
     ///                    by the user 2026-12-14: forms are paged, the [#text] a short tab label); null for none.
     /// @param atLeastOne  The set of questions it belongs to, at least one of which must be answered other than by
     ///                    [Consent#LEAVE_OUT] (e.g. `Device`); null for none.
+    /// @param targets     What a value typed for [#other] may be (e.g. which of Device's values), chosen beside the
+    ///                    text field ([Consent#TARGET_SUFFIX]); null for none.
     public record OpenQuestion(String text,
                                List<String> options,
                                String other,
@@ -1881,7 +1925,8 @@ public class Consent {
                                Map<String, OptionNote> notes,
                                List<String> revealing,
                                String description,
-                               String atLeastOne) {
+                               String atLeastOne,
+                               Targets targets) {
 
         /// @param text       The question.
         /// @param options    Its options, the proposal first.
@@ -1891,9 +1936,31 @@ public class Consent {
         /// @param revealing  The options beside `other` that show the text field, or null for none.
         /// @param description The fuller question shown on its page, or null.
         /// @param atLeastOne  The set it belongs to, or null.
+        /// @param targets     What a value typed for `other` may be, or null.
         public OpenQuestion {
             notes = NullSafe.map(notes);
             revealing = NullSafe.list(revealing);
+        }
+
+        /// A question whose typed value has one target, its own.
+        ///
+        /// @param text        The question.
+        /// @param options     Its options, the proposal first.
+        /// @param other       The last option: to answer another way, typed.
+        /// @param typedTitle  The text field's title.
+        /// @param notes       What the form says of an option, by its label, or null for none.
+        /// @param revealing   The options beside `other` that show the text field, or null for none.
+        /// @param description The fuller question shown on its page, or null.
+        /// @param atLeastOne  The set it belongs to, or null.
+        public OpenQuestion(final String text,
+                            final List<String> options,
+                            final String other,
+                            final String typedTitle,
+                            final Map<String, OptionNote> notes,
+                            final List<String> revealing,
+                            final String description,
+                            final String atLeastOne) {
+            this(text, options, other, typedTitle, notes, revealing, description, atLeastOne, null);
         }
 
         /// A question whose options carry no notes, its text field shown for `other` only.
@@ -1904,7 +1971,22 @@ public class Consent {
         /// @param typedTitle The text field's title.
         public OpenQuestion(final String text, final List<String> options, final String other,
                             final String typedTitle) {
-            this(text, options, other, typedTitle, Map.of(), List.of(), null, null);
+            this(text, options, other, typedTitle, Map.of(), List.of(), null, null, null);
+        }
+    }
+
+
+    /// What a value typed for an open question's [OpenQuestion#other] may be, chosen beside its text field (decided by
+    /// the user 2026-12-14, for Device's values: one "Another value" in place of an option for each).
+    ///
+    /// @param title  The choice's title.
+    /// @param labels Each target's label, by its value, the proposal first.
+    public record Targets(String title, Map<String, String> labels) {
+
+        /// @param title  The choice's title.
+        /// @param labels Each target's label, by its value, the proposal first.
+        public Targets {
+            labels = Collections.unmodifiableMap(new LinkedHashMap<>(labels));
         }
     }
 
@@ -1933,8 +2015,16 @@ public class Consent {
     ///
     /// @param chosen The option chosen: one of its options, or its [OpenQuestion#other].
     /// @param typed  What the user typed, trimmed; blank when nothing.
-    public record OpenAnswer(String chosen, String typed) {
+    /// @param target Which of its [OpenQuestion#targets] the typed value is for; null where it has none.
+    public record OpenAnswer(String chosen, String typed, String target) {
 
+        /// An answer with no target.
+        ///
+        /// @param chosen The option chosen.
+        /// @param typed  What the user typed, trimmed; blank when nothing.
+        public OpenAnswer(final String chosen, final String typed) {
+            this(chosen, typed, null);
+        }
     }
 
     /// What a tool asks the user to agree to.

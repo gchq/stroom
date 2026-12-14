@@ -897,6 +897,56 @@ class TestConsent {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void anOpenQuestionsTargetsAreAChoiceShownWithItsTypedBoxForItsOtherAnswer() {
+        // Decided by the user 2026-12-14: one "Another value" for Device, with which of its values it is chosen
+        // beside the typed box, in place of an option typing each.
+        final Map<String, Object> content = new LinkedHashMap<>();
+        content.put("a1", "Another value");
+        content.put("a1" + Consent.TYPED_SUFFIX, "Office 365");
+        content.put("a1" + Consent.TARGET_SUFFIX, "Device/Name");
+        // Another question's target sent by a client: none to choose, so none read.
+        content.put("a2" + Consent.TARGET_SUFFIX, "Device/Name");
+        final Questions questions = new Questions(new ElicitResult(ElicitResult.Action.ACCEPT, content));
+        final Map<String, String> labels = new LinkedHashMap<>();
+        labels.put("Device/HostName", "HostName");
+        labels.put("Device/Name", "Name");
+        final Map<String, Consent.OpenQuestion> asked = new LinkedHashMap<>();
+        asked.put("Device", new Consent.OpenQuestion("Device", List.of(), "Another value", "Type the value",
+                Map.of(), List.of(), null, "Device", new Consent.Targets("Which Device value it is", labels)));
+        asked.put("Events", new Consent.OpenQuestion("Where Events goes", List.of("Here"), "Another folder",
+                "The folder"));
+
+        final Map<String, Consent.OpenAnswer> answers = consent.chooseAndTypeEach(CALL, questions.context(),
+                "a_tool", "Where each value comes from.", asked).orElseThrow();
+
+        assertThat(answers).containsEntry("Device", new Consent.OpenAnswer("Another value", "Office 365",
+                "Device/Name")).containsEntry("Events", new Consent.OpenAnswer("Here", ""));
+        final Map<String, Object> properties = (Map<String, Object>) questions.forms.getFirst().get("properties");
+        // Not required: a client not showing it sends the proposal, or nothing.
+        assertThat((List<String>) questions.forms.getFirst().get("required")).containsExactly("a1", "a2");
+        assertThat((Map<String, Object>) properties.get("a1" + Consent.TARGET_SUFFIX)).isEqualTo(Map.of(
+                "type", "string",
+                "title", "Which Device value it is",
+                "default", "Device/HostName",
+                "oneOf", List.of(Map.of("const", "Device/HostName", "title", "HostName"),
+                        Map.of("const", "Device/Name", "title", "Name")),
+                Consent.TYPED_FOR, Map.of("field", "a1", "options", List.of("Another value"), "required_for",
+                        List.of("Another value"))));
+        assertThat(properties).doesNotContainKey("a2" + Consent.TARGET_SUFFIX);
+
+        // None chosen, or one not offered: the first.
+        content.remove("a1" + Consent.TARGET_SUFFIX);
+        assertThat(consent.chooseAndTypeEach(CALL, new Questions(new ElicitResult(ElicitResult.Action.ACCEPT,
+                content)).context(), "a_tool", "Where each value comes from, again.", asked).orElseThrow()
+                .get("Device").target()).isEqualTo("Device/HostName");
+        content.put("a1" + Consent.TARGET_SUFFIX, "System/Name");
+        assertThat(consent.chooseAndTypeEach(CALL, new Questions(new ElicitResult(ElicitResult.Action.ACCEPT,
+                content)).context(), "a_tool", "Where each value comes from, once more.", asked).orElseThrow()
+                .get("Device").target()).isEqualTo("Device/HostName");
+    }
+
+    @Test
     void valuesToEditTooManyForAFormAreShownInTheChatThenConfirmedInOneShortForm() {
         // A new version's names, a field each: past what a form holds, the form was never shown and the call could
         // never go on.

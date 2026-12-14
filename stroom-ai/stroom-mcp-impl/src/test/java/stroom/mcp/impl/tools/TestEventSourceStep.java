@@ -60,6 +60,11 @@ class TestEventSourceStep {
             {"time": "2026-10-01T10:00:00Z", "host": "web01", "env": "Staging", "user": "alice", "action": "login"}
             {"time": "2026-10-01T10:01:00Z", "host": "web02", "env": "Staging", "user": "bob", "action": "logout"}
             """;
+    // Records naming no host.
+    private static final String NO_HOST = """
+            {"time": "2026-10-01T10:00:00Z", "user": "alice", "action": "login"}
+            {"time": "2026-10-01T10:01:00Z", "user": "bob", "action": "logout"}
+            """;
 
     private final TranslationWorld world = new TranslationWorld();
     private final DraftTranslationMappingTool tool = world.draftTool();
@@ -567,6 +572,28 @@ class TestEventSourceStep {
         final String shown = EventSourceForms.shown(world);
         assertThat(shown).contains("title=System/Name").doesNotContain("TODO", "(suggested)");
         assertThat(common(draft)).contains(Map.of("path", "EventSource/System/Name", "value", "Web shop"));
+    }
+
+    @Test
+    void aDeviceNothingFillsOffersOneAnotherValueAndAChoiceOfWhichValueItIs() {
+        // Seen in eval 56: the Device question listed a "Type a value for Device/..." option per value (five).
+        // Decided by the user 2026-12-14: one "Another value", which shows a choice of which value beside the typed
+        // box.
+        world.forms = true;
+        world.answers.put("Device", EventSourceForm.OTHER);
+        world.answers.put("Which Device value", "Device/Name");
+        world.answers.put("Type the value", "Office 365");
+
+        final Map<String, Object> draft = draft(NO_HOST, Map.of(EventSourceForm.PROPOSALS_ARG, Map.of()));
+
+        final String shown = EventSourceForms.shown(world);
+        assertThat(shown).doesNotContain("Type a value for").contains(
+                "default=Device/HostName, oneOf=[{const=Device/HostName, title=HostName}",
+                "{const=Device/Name, title=Name}",
+                "x-stroom-typed-for={field=a1, options=[" + EventSourceForm.OTHER + "], required_for=["
+                + EventSourceForm.OTHER + "]}");
+        assertThat(common(draft)).contains(Map.of("path", "EventSource/Device/Name", "value", "Office 365"))
+                .noneMatch(entry -> "EventSource/Device/HostName".equals(entry.get("path")));
     }
 
     // The draft called as an agent following its hint does: again with the same arguments where it shows a table
