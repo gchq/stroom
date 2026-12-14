@@ -3266,8 +3266,8 @@ public final class XsltGenerator {
     // 1,000 lines of each severity to a stream's Error stream, and a stream's kept-Unknown lines (INFO, one a record)
     // used them all, so a field first seen later went unreported (seen in the e2e suite). Error triage classes these
     // lines benign, so stepping stays clean though many a mapping leaves fields out (a syslog header's, say).
-    // Read from the templates written: the names their xpaths read. Data Splitter and JSON records only, whose
-    // fields are named.
+    // Read from the mapping's read paths ([ReadPaths]), or, where they aren't every read, from the templates written:
+    // the names their xpaths read. Data Splitter and JSON records only, whose fields are named.
     private void warnOfUnreadFields(final XmlElement sheet,
                                     final XmlElement eventTemplate,
                                     final List<XmlElement> templates) {
@@ -3282,26 +3282,10 @@ public final class XsltGenerator {
             return;
         }
         final boolean data = "data_splitter".equals(m.input());
-        final Pattern named = data
-                ? DATA_NAME_READ
-                : JSON_KEY_READ;
-        final Set<String> read = new TreeSet<>(m.ignoredFields());
-        if (module != null) {
-            // A group's records' fields its record test (the source type field) and the common module's parts read.
-            Optional.ofNullable(module.field()).filter(XsltGenerator::isSet)
-                    .ifPresent(field -> read.add(ToolText.split(ToolText.split(field, ".").getFirst(), "/")
-                            .getFirst()));
-            module.parts().forEach(part -> read.addAll(part.reads()));
-        }
-        final List<XmlElement> scanned = new ArrayList<>(templates);
-        // With for_each, the record's own template reads the items' field.
-        scanned.add(eventTemplate);
-        for (final XmlElement template : scanned) {
-            final Matcher matcher = named.matcher(XmlSerialiser.toXml(template));
-            while (matcher.find()) {
-                read.add(matcher.group(2));
-            }
-        }
+        final Set<String> paths = readPaths();
+        final Set<String> read = seesEveryRead()
+                ? recordReads(paths, data, eventTemplate, templates)
+                : templateReads(eventTemplate, templates, data);
         final String attribute = data
                 ? "@name"
                 : "@key";
@@ -3341,8 +3325,8 @@ public final class XsltGenerator {
         first.addElement(XSL, "sequence", "select", "stroom:log('WARN', concat(" + XPathText.literal(UNREAD_FIELD)
                                                     + ", " + attribute + ", " + XPathText.literal(UNREAD_FIELD_END)
                                                     + "))");
-        if (!data) {
-            warnOfUnreadNestedFields(each.parent(), nils);
+        if (!data && seesEveryRead()) {
+            warnOfUnreadNestedFields(each.parent(), nils, paths);
         }
         sheet.append(new XmlComment(XsltComments.comment(unreadTemplate() + ": a field of the record no rule reads, "
                                                          + "logged once a stream (ignored_fields: left out on "
@@ -3351,20 +3335,120 @@ public final class XsltGenerator {
         sheet.append(template);
     }
 
-    // The fields nested in a JSON record's objects and lists that no rule reads, by their dotted paths (chat 211: a
-    // folder's items, a moved item's message id, a member's role were in no Event, and nothing said so, as only the
-    // record's own keys were checked, against every key name any template read). Below the record's keys some rule
-    // reads part of: each leaf whose path no read path is, nor starts with; a list's items are its own path's. Not
-    // where the mapping's shared templates or functions read fields this can't see, nor for items (for_each).
-    private void warnOfUnreadNestedFields(final XmlElement holder, final String nils) {
-        if (itemMode || !m.shared().isEmpty() || !m.functions().isEmpty()) {
-            return;
-        }
+    // Whether the mapping's read paths ([ReadPaths]) are every read of a record's fields: not where its shared
+    // templates or functions read fields they can't see, nor for items (for_each), whose rules read the items'.
+    private boolean seesEveryRead() {
+        return !itemMode && m.shared().isEmpty() && m.functions().isEmpty();
+    }
+
+    // The paths the mapping reads ([ReadPaths]), with what a group's record test (the source type field) and the
+    // common module's parts read.
+    private Set<String> readPaths() {
         final Set<String> paths = new TreeSet<>(ReadPaths.of(m));
         if (module != null) {
             Optional.ofNullable(module.field()).filter(XsltGenerator::isSet).ifPresent(paths::add);
             module.parts().forEach(part -> paths.addAll(part.reads()));
         }
+        return paths;
+    }
+
+    // A record's own fields the paths read, whole or in part (decided by the user 2026-12-15: every field left out
+    // of the Events is flagged): a JSON path's first key, a Data Splitter name (and the data holding it, for a name
+    // with a slash, read as nested data too: XPathText#fieldText). Only a path's first key: the probe of 2026-12-15
+    // found Role at the top taken as read as Actor.Role was, and pid as SYSCALL/pid was, when every name any template
+    // read counted. And only one a template written names too (as the templates' reads are, at any depth): an entry
+    // of common every rule's own entry replaces is read by none. Read whatever the templates name: ignored_fields
+    // (left out on purpose) and what a group's record test and the common module's parts read (written in another
+    // document). A clash's field read by its raw spelling (raw_names) reads that spelling. An extraction's field
+    // (extract, pairs) is no field of the record: a record's field so named is read by no rule.
+    private Set<String> recordReads(final Set<String> paths,
+                                    final boolean data,
+                                    final XmlElement eventTemplate,
+                                    final List<XmlElement> templates) {
+        final Set<String> written = templateNames(eventTemplate, templates, data).stream()
+                .map(FieldNames::normalise)
+                .collect(Collectors.toSet());
+        final Set<String> always = new HashSet<>(m.ignoredFields());
+        if (module != null) {
+            Optional.ofNullable(module.field()).filter(XsltGenerator::isSet).ifPresent(always::add);
+            module.parts().forEach(part -> always.addAll(part.reads()));
+        }
+        final Set<String> named = new TreeSet<>(always);
+        paths.stream()
+                .filter(path -> !derived.containsKey(path))
+                .forEach(named::add);
+        m.rawNames().stream()
+                .filter(raw -> paths.contains(raw.field()))
+                .forEach(raw -> named.add(raw.raw()));
+        final Set<String> out = new TreeSet<>();
+        for (final String path : named) {
+            final String own = outermostHeld(path);
+            final List<String> names = data
+                    ? List.of(own, ToolText.split(own, "/").getFirst())
+                    : List.of(JsonFieldNames.keys(own).getFirst());
+            names.stream()
+                    .filter(name -> always.contains(path) || written.contains(FieldNames.normalise(name)))
+                    .forEach(out::add);
+        }
+        return out;
+    }
+
+    // The outermost held field (json_fields, xml_fields) a path is read through, or the path itself where none is: a
+    // key of held JSON, or a node of held XML, is read from its field's text (`json.user` of a Data Splitter's json,
+    // `payload//User` of a JSON record's payload).
+    private String outermostHeld(final String path) {
+        String own = path;
+        MappingFacts.HeldField held = MappingFacts.heldField(m.jsonFields(), m.xmlFields(), own);
+        while (held != null) {
+            own = held.field();
+            held = MappingFacts.heldField(m.jsonFields(), m.xmlFields(), own);
+        }
+        return own;
+    }
+
+    // Where the read paths aren't every read ([#seesEveryRead()]): every name the templates written read, at any
+    // depth, as the record's own (a name a nested field shares taken as read too), with ignored_fields and what a
+    // group's record test and the common module's parts read.
+    private Set<String> templateReads(final XmlElement eventTemplate,
+                                      final List<XmlElement> templates,
+                                      final boolean data) {
+        final Set<String> read = new TreeSet<>(m.ignoredFields());
+        if (module != null) {
+            Optional.ofNullable(module.field()).filter(XsltGenerator::isSet)
+                    .ifPresent(field -> read.add(ToolText.split(ToolText.split(field, ".").getFirst(), "/")
+                            .getFirst()));
+            module.parts().forEach(part -> read.addAll(part.reads()));
+        }
+        read.addAll(templateNames(eventTemplate, templates, data));
+        return read;
+    }
+
+    // Every name the templates written read (`@key='x'`, `@name='x'`), at any depth.
+    private static Set<String> templateNames(final XmlElement eventTemplate,
+                                             final List<XmlElement> templates,
+                                             final boolean data) {
+        final Pattern named = data
+                ? DATA_NAME_READ
+                : JSON_KEY_READ;
+        final Set<String> read = new TreeSet<>();
+        final List<XmlElement> scanned = new ArrayList<>(templates);
+        // With for_each, the record's own template reads the items' field.
+        scanned.add(eventTemplate);
+        for (final XmlElement template : scanned) {
+            final Matcher matcher = named.matcher(XmlSerialiser.toXml(template));
+            while (matcher.find()) {
+                read.add(matcher.group(2));
+            }
+        }
+        return read;
+    }
+
+    // The fields nested in a JSON record's objects and lists that no rule reads, by their dotted paths (chat 211: a
+    // folder's items, a moved item's message id, a member's role were in no Event, and nothing said so, as only the
+    // record's own keys were checked, against every key name any template read). Below the record's keys some rule
+    // reads part of: each leaf whose path no read path is, nor starts with; a list's items are its own path's. Not
+    // where the mapping's shared templates or functions read fields this can't see, nor for items (for_each).
+    private void warnOfUnreadNestedFields(final XmlElement holder, final String nils, final Set<String> paths) {
         final Set<String> partly = ReadPaths.partlyRead(paths);
         if (partly.isEmpty()) {
             return;

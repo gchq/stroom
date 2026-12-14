@@ -1,0 +1,148 @@
+/*
+ * Copyright 2026 Crown Copyright
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package stroom.ai.impl.tools.generation;
+
+import org.junit.jupiter.api.Test;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/// The fields of a record no rule reads, logged by the generated XSLT (decided by the user 2026-12-15: every field
+/// left out of the Events is flagged): a record's own fields read by their own names, not by a name a nested read
+/// shares; the keys of held JSON; a Data Splitter record's nested data, and data holding only data.
+class TestXsltGeneratorUnreadFields extends XsltRuns {
+
+    private static final String JSON_HEAD = "<array xmlns=\"http://www.w3.org/2013/XSL/json\"><map>"
+                                            + "<string key=\"time\">2026-09-28T10:00:00.000Z</string>"
+                                            + "<string key=\"host\">h</string>";
+    private static final String JSON_TAIL = "</map></array>";
+    private static final String DATA_HEAD = "<records xmlns=\"records:2\"><record>"
+                                            + "<data name=\"time\" value=\"2026-09-28T10:00:00.000Z\"/>"
+                                            + "<data name=\"action\" value=\"x\"/>";
+    private static final String DATA_TAIL = "</record></records>";
+
+    @Test
+    void aRecordsOwnFieldIsUnreadThoughANestedReadSharesItsName() {
+        // Probe of 2026-12-15: Role and NewFlag at the top were taken as read as Actor.Role was, every key name any
+        // template read counting as the record's own.
+        final List<String> logged = run(jsonMapping(List.of(
+                        entry("""
+                                {"path": "EventDetail/TypeId", "field": "Operation"}"""),
+                        entry("""
+                                {"path": "EventDetail/Unknown/Data", "data_name": "uid", "field": "Actor.Id"}"""),
+                        entry("""
+                                {"path": "EventDetail/Unknown/Data", "data_name": "Role", "field": "Actor.Role"}"""))),
+                JSON_HEAD + "<string key=\"Operation\">Set</string><map key=\"Actor\"><string key=\"Id\">u1</string>"
+                + "<string key=\"Role\">admin</string><string key=\"NewFlag\">x</string></map>"
+                + "<map key=\"Extra\"><number key=\"A\">1</number></map>"
+                + "<string key=\"Role\">top-level-role</string><string key=\"NewFlag\">top</string>"
+                + JSON_TAIL);
+
+        assertThat(logged).containsExactlyInAnyOrder("Extra", "Role", "NewFlag", "Actor.NewFlag");
+    }
+
+    @Test
+    void aRecordsOwnFieldIsUnreadThoughAKeyOfHeldJsonSharesItsName() {
+        // A key of the JSON Payload holds read (Payload.user) reads no user of the record's own.
+        final List<String> logged = run(jsonMapping(List.of(
+                        entry("""
+                                {"path": "EventDetail/TypeId", "field": "Operation"}"""),
+                        entry("""
+                                {"path": "EventDetail/Unknown/Data", "data_name": "uid", "field": "Payload.user"}""")),
+                        "json_fields", List.of("Payload")),
+                JSON_HEAD + "<string key=\"Operation\">Set</string>"
+                + "<string key=\"Payload\">{\"user\":\"u1\"}</string><string key=\"user\">top</string>"
+                + JSON_TAIL);
+
+        assertThat(logged).containsExactly("user");
+    }
+
+    @Test
+    void aDataSplitterRecordsOwnFieldIsUnreadThoughANestedReadSharesItsName() {
+        // Probe of 2026-12-15: pid at the top was taken as read as SYSCALL/pid was.
+        final List<String> logged = run(dataMapping(), DATA_HEAD
+                + "<data name=\"SYSCALL\" value=\"hdr\"><data name=\"exe\" value=\"/bin/sh\"/>"
+                + "<data name=\"pid\" value=\"42\"/></data>"
+                + "<data name=\"pid\" value=\"top-pid\"/>" + DATA_TAIL);
+
+        assertThat(logged).containsExactly("pid");
+    }
+
+    @Test
+    void fieldsEveryRuleReadsAreNotLogged() {
+        assertThat(run(jsonMapping(List.of(
+                        entry("""
+                                {"path": "EventDetail/TypeId", "field": "Operation"}"""),
+                        entry("""
+                                {"path": "EventDetail/Unknown/Data", "data_name": "uid", "field": "Actor.Id"}"""),
+                        entry("""
+                                {"path": "EventDetail/Unknown/Data", "data_name": "Role", "field": "Role"}"""))),
+                JSON_HEAD + "<string key=\"Operation\">Set</string><map key=\"Actor\"><string key=\"Id\">u1</string>"
+                + "</map><string key=\"Role\">r</string>" + JSON_TAIL)).isEmpty();
+        assertThat(run(dataMapping(), DATA_HEAD
+                + "<data name=\"SYSCALL\" value=\"hdr\"><data name=\"exe\" value=\"/bin/sh\"/>"
+                + "<data name=\"pid\" value=\"42\"/></data>" + DATA_TAIL)).isEmpty();
+    }
+
+    // The records, translated by the mapping: the fields logged as unread, by name.
+    private static List<String> run(final TranslationMapping mapping, final String xml) {
+        final XsltGenerator.Generated result = XsltGenerator.generate(mapping, SCHEMA, "4.1.0");
+        assertThat(result.ok()).as(String.valueOf(result.problems())).isTrue();
+        final List<String> logged = new ArrayList<>();
+        final XmlElement events = transform(result.xslt(), xml, Map.of(), logged);
+        assertThat(children(events, "Event")).isNotEmpty();
+        return logged.stream()
+                .filter(line -> line.contains(XsltGenerator.UNREAD_FIELD))
+                .map(line -> line.substring(line.indexOf(XsltGenerator.UNREAD_FIELD)
+                                            + XsltGenerator.UNREAD_FIELD.length(),
+                        line.indexOf(XsltGenerator.UNREAD_FIELD_END)))
+                .toList();
+    }
+
+    private static TranslationMapping jsonMapping(final List<Map<String, Object>> fields, final Object... extra) {
+        final List<Object> overrides = new ArrayList<>(List.of("input", "json", "common",
+                plus(BASE.subList(0, 4), entry("""
+                        {"path": "EventSource/Device/HostName", "field": "host"}""")),
+                "events", List.of(unknown(fields))));
+        overrides.addAll(List.of(extra));
+        return mapping(with(overrides.toArray()));
+    }
+
+    // Reads action, SYSCALL/exe and SYSCALL/pid.
+    private static TranslationMapping dataMapping() {
+        return mapping(with("common", BASE.subList(0, 5), "events", List.of(unknown(List.of(
+                entry("""
+                        {"path": "EventDetail/TypeId", "field": "action"}"""),
+                entry("""
+                        {"path": "EventDetail/Unknown/Data", "data_name": "exe", "field": "SYSCALL/exe"}"""),
+                entry("""
+                        {"path": "EventDetail/Unknown/Data", "data_name": "pid", "field": "SYSCALL/pid"}"""))))));
+    }
+
+    private static Map<String, Object> unknown(final List<?> fields) {
+        final Map<String, Object> rule = rule("r", List.of(), fields);
+        rule.put("allow_unknown", "test");
+        return rule;
+    }
+
+    private static Map<String, Object> entry(final String text) {
+        return json(text);
+    }
+}

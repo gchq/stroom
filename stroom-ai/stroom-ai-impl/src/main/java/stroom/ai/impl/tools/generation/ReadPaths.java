@@ -40,7 +40,7 @@ public final class ReadPaths {
 
     /// @param mapping A translation mapping.
     /// @return The paths it reads: its entries' (common's and every rule's, groups' within them), its conditions',
-    /// its extractions' sources and its ignored_fields.
+    /// its extractions' sources (fields and xpaths) and its ignored_fields.
     public static Set<String> of(final TranslationMapping mapping) {
         final Set<String> out = new TreeSet<>(mapping.ignoredFields());
         final List<String> heldJson = mapping.jsonFields();
@@ -49,7 +49,10 @@ public final class ReadPaths {
         }
         mapping.events().forEach(rule -> conditions(rule.when(), heldJson, out));
         mapping.dropWhen().forEach(rule -> conditions(rule.when(), heldJson, out));
-        mapping.extract().forEach(extraction -> add(out, "", extraction.field()));
+        for (final Extraction extraction : mapping.extract()) {
+            add(out, "", extraction.field());
+            XPathFieldReads.fields(extraction.xpath(), heldJson).forEach(field -> add(out, "", field));
+        }
         return out;
     }
 
@@ -113,12 +116,16 @@ public final class ReadPaths {
         if (entry.join() != null) {
             entry.join().forEach(field -> add(out, own, field));
         }
-        if (entry.lookup() != null) {
-            entry.lookup().keyFieldNames().forEach(field -> add(out, own, field));
-            XPathFieldReads.fields(entry.lookup().xpath(), heldJson).forEach(field -> add(out, own, field));
+        lookup(entry.lookup(), own, heldJson, out);
+        if (entry.maskNames() != null) {
+            lookup(entry.maskNames().lookup(), own, heldJson, out);
         }
         if (entry.fillTemplate() != null) {
             add(out, own, entry.fillTemplate().valuesField());
+            XPathFieldReads.fields(entry.fillTemplate().xpath(), heldJson).forEach(field -> add(out, own, field));
+        }
+        if (entry.zoneSource() != null) {
+            add(out, own, entry.zoneSource().field());
         }
         if (entry.pair() != null) {
             add(out, own, entry.pair().list());
@@ -127,6 +134,17 @@ public final class ReadPaths {
             add(out, own, entry.change().list());
         }
         XPathFieldReads.fields(entry.xpath(), heldJson).forEach(field -> add(out, own, field));
+    }
+
+    // A lookup's key: its key fields, or what its xpath reads.
+    private static void lookup(final Lookup lookup,
+                               final String own,
+                               final Collection<String> heldJson,
+                               final Set<String> out) {
+        if (lookup != null) {
+            lookup.keyFieldNames().forEach(field -> add(out, own, field));
+            XPathFieldReads.fields(lookup.xpath(), heldJson).forEach(field -> add(out, own, field));
+        }
     }
 
     private static void conditions(final List<Condition> conditions,
