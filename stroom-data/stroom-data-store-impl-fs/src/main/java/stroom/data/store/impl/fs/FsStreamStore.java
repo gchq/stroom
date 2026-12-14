@@ -33,6 +33,7 @@ import stroom.meta.api.MetaService;
 import stroom.meta.shared.Meta;
 import stroom.meta.shared.SimpleMeta;
 import stroom.task.api.TaskContext;
+import stroom.util.collections.CollectionUtil;
 import stroom.util.io.FileUtil;
 import stroom.util.io.PathCreator;
 import stroom.util.logging.DurationTimer;
@@ -43,7 +44,7 @@ import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
 import stroom.util.shared.NullSafe;
 
-import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import jakarta.inject.Inject;
 import jakarta.inject.Provider;
 import jakarta.inject.Singleton;
@@ -287,8 +288,7 @@ class FsStreamStore implements StreamStore {
                         metaService.getSimpleMetas(metaIds),
                 set -> LogUtil.message("Found {} meta records", set.size()));
 
-        final Long2ObjectOpenHashMap<SimpleMeta> idToMetaMap = new Long2ObjectOpenHashMap<>(metaSet.size());
-        metaSet.forEach(meta -> idToMetaMap.put(meta.getId(), meta));
+        final Long2ObjectMap<SimpleMeta> idToMetaMap = CollectionUtil.mapByUniqueId(SimpleMeta::getId, metaSet);
 
         final Map<String, Map<Path, Set<Path>>> localDirListingMap = new HashMap<>();
         final IterationTimer getRootPathIterationTimer = DurationTimer.newIterationTimer();

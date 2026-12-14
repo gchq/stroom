@@ -53,6 +53,11 @@ public class OrphanMetaFinderProgress {
         this.batchSize = batchSize;
     }
 
+    public void resetIds() {
+        minId.set(0);
+        id.set(0);
+    }
+
     public void setMinId(final long minId) {
         this.minId.set(minId);
     }

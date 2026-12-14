@@ -27,6 +27,7 @@ dependencies {
     implementation libs.commons.compress
     implementation libs.commons.csv
     implementation libs.dropwizard.client
+    implementation libs.fastutil
     implementation libs.guice
     implementation libs.jackson.annotations
     implementation libs.jackson.dataformat.yaml

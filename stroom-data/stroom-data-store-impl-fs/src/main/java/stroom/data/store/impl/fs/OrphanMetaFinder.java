@@ -93,6 +93,9 @@ class OrphanMetaFinder {
                 break;
             }
 
+            // Progress is used for all types, so reset the position info before each type
+            progress.resetIds();
+
             final FsVolumeType volumeType = tracker.volumeType();
             LOGGER.info("{} - Starting scan of volume type {} from id: {}",
                     OrphanMetaFinderExecutor.TASK_NAME,
@@ -113,11 +116,10 @@ class OrphanMetaFinder {
                 errorConsumer.accept(new RuntimeException(msg, e));
                 failedTypes.add(volumeType);
             }
+            LOGGER.debug(LogUtil.message("Total file list duration: {}, avg: {}",
+                    progress.getTotalFileListDuration(),
+                    progress.getAverageFileListDuration()));
         }
-
-        LOGGER.debug(LogUtil.message("Total file list duration: {}, avg: {}",
-                progress.getTotalFileListDuration(),
-                progress.getAverageFileListDuration()));
 
         if (!failedTypes.isEmpty()) {
             throw new RuntimeException("Failed to scan volume types: " + failedTypes);
