@@ -17,6 +17,7 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.AiAuditLog;
+import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.processing.ProcessorFilterAccess;
@@ -65,6 +66,7 @@ class TestCheckEventsTool {
             </Event></Events>""";
     private static final String SYSTEM_ID = "file://event-logging-v9.9.9.xsd";
     private static final DocRef P = new DocRef(PipelineDoc.TYPE, "p", "Acme");
+    private static final String NATIONALITY = "Event/EventSource/User/UserDetails/Nationality";
 
     private final BuildWorld world = new BuildWorld();
     private final EventChecks eventChecks = Mockito.mock(EventChecks.class);
@@ -315,6 +317,199 @@ class TestCheckEventsTool {
 
         assertThat(result.isError()).isTrue();
         assertThat(result.text()).isEqualTo("Events XML is not well-formed XML: oops");
+    }
+
+    @Test
+    void anEmptyElementTheUserAcceptsPassesTheCheckAndIndexingGoesOn() {
+        // Seen (Azure onboarding): one empty Nationality in one event of ten, schema valid, failed the check and held
+        // indexing, with no way to accept it.
+        azure(nationalities(3));
+
+        final Map<String, Object> failed = call(Map.of("stream_ids", List.of(42)));
+
+        assertThat(failed.get("ok")).isEqualTo(false);
+        assertThat(rules(failed)).containsOnlyKeys("empty_element");
+        assertThat(((Map<?, ?>) rules(failed).get("empty_element")).get("paths"))
+                .isEqualTo(List.of(NATIONALITY));
+        assertThat(String.valueOf(failed.get("indexing_held"))).contains("accept_findings=[{rule, path}]");
+        assertThat(holds().held(List.of(42L))).hasValueSatisfying(said -> assertThat(said)
+                .contains("check_events accept_findings=[{rule, path}] (never a schema error)"));
+
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true));
+        final Map<String, Object> accepted = call(Map.of("stream_ids", List.of(42), "accept_findings",
+                List.of(Map.of("rule", "empty_element", "path", NATIONALITY))), user.context());
+
+        assertThat(user.shown()).singleElement().satisfies(form -> assertThat(form)
+                .contains("Accept 1 check_events finding(s) as expected for the Events of 'Acme', so check_events "
+                          + "passes with them")
+                .contains("empty_element at " + NATIONALITY + " (1 event(s))"));
+        assertThat(accepted.get("ok")).isEqualTo(true);
+        assertThat(rules(accepted)).isEmpty();
+        assertThat(((Map<?, ?>) accepted.get("quality")).get("accepted"))
+                .isEqualTo(Map.of("empty_element", Map.of(NATIONALITY, 1)));
+        assertThat(accepted.get("recorded_for")).isEqualTo(List.of("Acme"));
+        assertThat(world.records().validated(P)).isTrue();
+        assertThat(world.records().checkFailed(P)).isEmpty();
+        assertThat(holds().held(List.of(42L))).isEmpty();
+
+        // Checked again, the acceptance holds for the same code, unasked.
+        final BuildToolCalls.FormUser again = BuildToolCalls.user(Map.of("value", true));
+        assertThat(call(Map.of("stream_ids", List.of(42)), again.context()).get("ok")).isEqualTo(true);
+        assertThat(again.shown()).isEmpty();
+    }
+
+    @Test
+    void aFindingAcceptedByItsPathWithPositionsIsTheSameFinding() {
+        azure(nationalities(3));
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true));
+
+        final Map<String, Object> accepted = call(Map.of("stream_ids", List.of(42), "accept_findings",
+                List.of(Map.of("rule", "empty_element",
+                        "path", "/Event[4]/EventSource/User[1]/UserDetails/Nationality"))), user.context());
+
+        assertThat(accepted.get("ok")).isEqualTo(true);
+    }
+
+    @Test
+    void aDeclinedFormKeepsTheCheckFailed() {
+        azure(nationalities(3));
+
+        final Map<String, Object> result = call(Map.of("stream_ids", List.of(42), "accept_findings",
+                List.of(Map.of("rule", "empty_element", "path", NATIONALITY))), BuildToolCalls.declining().context());
+
+        assertThat(result.get("ok")).isEqualTo(false);
+        assertThat(String.valueOf(result.get("not_accepted"))).contains("Accept 1 check_events finding(s)");
+        assertThat(rules(result)).containsOnlyKeys("empty_element");
+        assertThat(world.records().validated(P)).isFalse();
+        assertThat(world.records().checkFailed(P)).contains(List.of(42L));
+    }
+
+    @Test
+    void aChangeOfTheCodeAfterAnAcceptanceAsksAgain() {
+        azure(nationalities(3));
+        call(Map.of("stream_ids", List.of(42), "accept_findings",
+                List.of(Map.of("rule", "empty_element", "path", NATIONALITY))),
+                BuildToolCalls.user(Map.of("value", true)).context());
+
+        world.docs.put("x", ((XsltDoc) world.docs.get("x")).copy()
+                .data("<xsl:stylesheet><xsl:template name=\"v2\"/></xsl:stylesheet>").build());
+
+        assertThat(call(Map.of("stream_ids", List.of(42))).get("ok")).isEqualTo(false);
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true));
+        assertThat(call(Map.of("stream_ids", List.of(42), "accept_findings",
+                List.of(Map.of("rule", "empty_element", "path", NATIONALITY))), user.context()).get("ok"))
+                .isEqualTo(true);
+        assertThat(user.shown()).hasSize(1);
+    }
+
+    @Test
+    void schemaErrorsAreNeverAccepted() {
+        azure(nationalities(3));
+        Mockito.when(eventChecks.validateEvents(anyString(), any(), anyMap()))
+                .thenReturn(schemaResult(false, SYSTEM_ID, 1));
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true));
+
+        final Map<String, Object> result = call(Map.of("stream_ids", List.of(42), "accept_findings",
+                List.of(Map.of("rule", "empty_element", "path", NATIONALITY))), user.context());
+
+        assertThat(result.get("ok")).isEqualTo(false);
+        assertThat(String.valueOf(result.get("not_accepted"))).contains("schema errors, which can't be accepted");
+        assertThat(user.shown()).isEmpty();
+        assertThat(world.records().validated(P)).isFalse();
+    }
+
+    @Test
+    void aFindingOfAnotherPathOrRuleStillFails() {
+        // Nationality accepted; an empty Email in another event isn't.
+        azure(nationalities(3).replace("<Id>bob1@example.com</Id>", "<Id>bob1@example.com</Id><EmailAddress/>"));
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true));
+
+        final Map<String, Object> result = call(Map.of("stream_ids", List.of(42), "accept_findings",
+                List.of(Map.of("rule", "empty_element", "path", NATIONALITY),
+                        Map.of("rule", "device", "path", NATIONALITY))), user.context());
+
+        assertThat(user.shown()).singleElement().satisfies(form -> assertThat(form)
+                .contains("Accept 1 check_events finding(s)"));
+        assertThat(result.get("ok")).isEqualTo(false);
+        assertThat(((Map<?, ?>) rules(result).get("empty_element")).get("paths"))
+                .isEqualTo(List.of("Event/EventSource/User/EmailAddress"));
+        assertThat(((Map<?, ?>) result.get("quality")).get("accepted"))
+                .isEqualTo(Map.of("empty_element", Map.of(NATIONALITY, 1)));
+        assertThat(world.records().validated(P)).isFalse();
+        assertThat(world.records().checkFailed(P)).contains(List.of(42L));
+    }
+
+    @Test
+    void findingsNotFoundAreNotAskedAndAMalformedOneIsRefused() {
+        azure(nationalities(3));
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true));
+
+        final Map<String, Object> result = call(Map.of("stream_ids", List.of(42), "accept_findings",
+                List.of(Map.of("rule", "empty_element", "path", "Event/EventSource/Device/HostName"))),
+                user.context());
+
+        assertThat(result.get("ok")).isEqualTo(false);
+        assertThat(String.valueOf(result.get("not_accepted"))).contains("none of accept_findings is among");
+        assertThat(user.shown()).isEmpty();
+        final ToolResult refused = tool.execute(BuildToolCalls.call(CheckEventsTool.NAME,
+                JsonUtil.writeValueAsString(Map.of("stream_ids", List.of(42), "accept_findings",
+                        List.of("empty_element")), false)), BuildToolCalls.context());
+        assertThat(refused.isError()).isTrue();
+        assertThat(refused.text()).contains("accept_findings[0] must be an object with a rule and a path");
+        assertThat(tool.isReadOnly(BuildToolCalls.call(CheckEventsTool.NAME, "{\"stream_ids\": [42]}"))).isTrue();
+        assertThat(tool.isReadOnly(BuildToolCalls.call(CheckEventsTool.NAME,
+                "{\"stream_ids\": [42], \"accept_findings\": []}"))).isFalse();
+    }
+
+    // The build's pipeline P, which wrote stream 42 holding these events, checked by a tool that reads the code and
+    // asks in forms.
+    private void azure(final String events) {
+        inBuildWithCode(5_000L);
+        final Map<Long, Map<String, Object>> read = new LinkedHashMap<>();
+        read.put(42L, Map.of("checked", 10, "records", 10));
+        Mockito.when(eventStreams.read(List.of(42L), CheckEventsTool.MAX_RECORDS))
+                .thenReturn(new EventStreams.Read(events, read));
+        Mockito.when(streamReader.metaRow(anyLong())).thenReturn(Optional.of(new MetaRow(Meta.builder().id(42)
+                .typeName("Events").pipelineUuid(P.getUuid()).build(), null, Map.of())));
+        // Schema valid (the schema is a mock here: Nationality is an optional string, so empty is valid).
+        valid(true, SYSTEM_ID);
+        tool.setFreshness(() -> new EventsFreshness(world.pipelineShapes, world.documentAccess, null, world::guard,
+                () -> streamReader, world::records));
+        tool.setConsent(new Consent(() -> Mockito.mock(AiAuditLog.class)));
+    }
+
+    // Ten events, the one at this index with an empty Nationality.
+    private static String nationalities(final int emptyAt) {
+        final StringBuilder events = new StringBuilder("<?xml version=\"1.1\" encoding=\"UTF-8\"?><Events "
+                                                       + "xmlns=\"event-logging:3\" Version=\"4.0.0\">");
+        for (int i = 0; i < 10; i++) {
+            events.append("<Event><EventTime><TimeCreated>2026-12-01T10:00:00.000Z</TimeCreated></EventTime>"
+                          + "<EventSource><System><Name>Azure AD</Name><Environment>Prod</Environment></System>"
+                          + "<Generator>Azure</Generator><Device><HostName>login.example.com</HostName></Device>"
+                          + "<User><Id>bob" + i + "@example.com</Id><UserDetails>")
+                    .append(i == emptyAt
+                            ? "<Nationality/>"
+                            : "<Nationality>AU</Nationality>")
+                    .append("</UserDetails></User></EventSource><EventDetail><TypeId>SignIn</TypeId><Authenticate>"
+                            + "<Action>Logon</Action></Authenticate></EventDetail></Event>");
+        }
+        return events.append("</Events>").toString();
+    }
+
+    private IndexingHolds holds() {
+        return new IndexingHolds(world.records(), streamReader, world.documentAccess, world.guard(),
+                world.pipelineShapes);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> rules(final Map<String, Object> result) {
+        return (Map<String, Object>) ((Map<?, ?>) result.get("quality")).get("rules");
+    }
+
+    private Map<String, Object> call(final Map<String, Object> arguments,
+                                     final ToolCallContext context) {
+        return BuildToolCalls.json(tool.execute(BuildToolCalls.call(CheckEventsTool.NAME,
+                JsonUtil.writeValueAsString(arguments, false)), context).text());
     }
 
     // The build's pipeline P, its XSLT saved at this time.

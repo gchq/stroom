@@ -156,7 +156,9 @@ class IndexingHolds {
         return Optional.of("Nothing indexed: check_events reported ok: false for the Events of "
                            + String.join(", ", said) + ", and their code is unchanged since. Fix the translation "
                            + "(build_translation_xslt uuid=<its XSLT> changes=), step it clean, reprocess_streams, "
-                           + "then check_events over the new Events: indexing is refused until it passes.");
+                           + "then check_events over the new Events: indexing is refused until it passes. A "
+                           + "quality finding the user says is benign: check_events accept_findings=[{rule, path}] "
+                           + "(never a schema error).");
     }
 
     // The pipelines whose Events these are, each stream's. An indexing run in a build is always given its streams

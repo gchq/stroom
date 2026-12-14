@@ -22,6 +22,7 @@ import stroom.ai.impl.tools.documents.DocumentAccess;
 import stroom.ai.impl.tools.processing.AcceptedErrors;
 import stroom.ai.impl.tools.processing.MergedPipeline.TranslationDoc;
 import stroom.ai.impl.tools.sample.ToolJson;
+import stroom.ai.impl.tools.validation.EventChecks;
 import stroom.docref.DocRef;
 import stroom.docstore.shared.AbstractDoc;
 import stroom.documentation.shared.DocumentationDoc;
@@ -101,6 +102,10 @@ public class BuildRecords {
     /// `code` (the code's fingerprint digest) and `streams` (the Events checked). Indexing is refused while it holds
     /// for the code saved now (decided by the user, 2026-12-01); a check that passes clears it.
     public static final String CHECK_FAILED = "check_failed";
+    /// In an events pipeline's entry: the check_events quality findings the user accepted for its code, as `code`
+    /// (the code's digest, [EventsFreshness#codeDigest]) and `findings` (each `rule` and element `path`). They apply
+    /// only while the code is the same (decided by the user, 2026-12-14).
+    public static final String ACCEPTED_FINDINGS = "accepted_findings";
     /// What the record keeps digests of.
     public static final List<String> KINDS = List.of(STEPPED, VERIFIED, VALIDATED);
     /// What a record holds the entry of each document in.
@@ -1475,6 +1480,73 @@ public class BuildRecords {
             LOGGER.debug(() -> LogUtil.message("Couldn't read the failed check of pipeline {}: {}",
                     pipeline.getUuid(), e.getMessage()), e);
             return Optional.empty();
+        }
+    }
+
+    /// Records the quality findings the user accepted for the pipeline's code ([#ACCEPTED_FINDINGS]), with those
+    /// already accepted for the same code. Only pipelines in a build are recorded.
+    ///
+    /// @param pipeline   The events pipeline.
+    /// @param codeDigest The digest of its code now.
+    /// @param findings   The findings accepted.
+    /// @return True if recorded.
+    public boolean recordAcceptedFindings(final DocRef pipeline,
+                                          final String codeDigest,
+                                          final Collection<EventChecks.Accepted> findings) {
+        try {
+            final String build = guardProvider.get().buildOf(pipeline).orElse(null);
+            if (NullSafe.isBlankString(build) || NullSafe.isBlankString(codeDigest)) {
+                return false;
+            }
+            final Set<EventChecks.Accepted> all = new LinkedHashSet<>(acceptedFindings(pipeline, codeDigest));
+            all.addAll(findings);
+            update(build, pipeline, entry -> {
+                final Map<String, Object> accepted = new LinkedHashMap<>();
+                accepted.put("code", codeDigest);
+                accepted.put("findings", all.stream()
+                        .map(finding -> {
+                            final Map<String, Object> one = new LinkedHashMap<>();
+                            one.put("rule", finding.rule());
+                            one.put("path", finding.path());
+                            return one;
+                        })
+                        .toList());
+                entry.put(ACCEPTED_FINDINGS, accepted);
+            });
+            return true;
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("Couldn't record the findings accepted for pipeline {}: {}",
+                    pipeline.getUuid(), e.getMessage()), e);
+            return false;
+        }
+    }
+
+    /// @param pipeline   An events pipeline.
+    /// @param codeDigest The digest of its code now.
+    /// @return The quality findings the user accepted for that code ([#ACCEPTED_FINDINGS]); none when none are
+    /// recorded, they were accepted for other code, or the pipeline is in no build.
+    public Set<EventChecks.Accepted> acceptedFindings(final DocRef pipeline, final String codeDigest) {
+        try {
+            final String build = guardProvider.get().buildOf(pipeline).orElse(null);
+            if (NullSafe.isBlankString(build) || NullSafe.isBlankString(codeDigest)) {
+                return Set.of();
+            }
+            final Map<String, Object> accepted = JsonValues.mapOrEmpty(entry(build, pipeline.getUuid())
+                    .get(ACCEPTED_FINDINGS));
+            if (!codeDigest.equals(accepted.get("code")) || !(accepted.get("findings") instanceof final List<?> list)) {
+                return Set.of();
+            }
+            final Set<EventChecks.Accepted> findings = new LinkedHashSet<>();
+            for (final Object item : list) {
+                final Map<String, Object> finding = JsonValues.mapOrEmpty(item);
+                findings.add(EventChecks.Accepted.of(JsonValues.text(finding.get("rule")),
+                        JsonValues.text(finding.get("path"))));
+            }
+            return findings;
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("Couldn't read the findings accepted for pipeline {}: {}",
+                    pipeline.getUuid(), e.getMessage()), e);
+            return Set.of();
         }
     }
 

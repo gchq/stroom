@@ -7715,12 +7715,16 @@ the JSON, and refused: "Stroom has no XML schema").
 
 * **Arguments**: `events_xml` (an `<Events>` document, e.g. step output) or `stream_ids` (Events streams processing
   wrote, as `wait_for_processing` lists them); exactly one of the two. `schema_version` (default the version the
-  document declares in `xsi:schemaLocation` or its `Version`, else the newest held).
+  document declares in `xsi:schemaLocation` or its `Version`, else the newest held). `accept_findings` (with
+  `stream_ids` only): quality findings the user says are benign, each `{rule, path}` as `quality.rules` lists them.
 * **Returns**: `ok`, `schema` (`valid`, `schema` system id, `error_count`, `errors`: up to 50, each `line`, `path`
   such as `/Events/Event[2]/EventTime/TimeCreated`, `message`), `quality` (`events_checked`, `ok`, `rules`: each
-  failed rule with `events_failing` and up to three `examples`; `notes` when events are EventDetail/Unknown), `note`
-  when the XML came HTML-escaped. With `stream_ids` also `read` (per stream, records checked and held),
-  `recorded_for` (the pipelines recorded) and the plan's `next`.
+  failed rule with `events_failing`, the element `paths` it fails at (up to ten, from the Event, e.g.
+  `Event/EventSource/User/UserDetails/Nationality`; a Data element's with `[@Name='...']`) and up to three
+  `examples`; `accepted`, the findings accepted, by rule and path with the events at each; `notes` when events are
+  EventDetail/Unknown), `note` when the XML came HTML-escaped. With `stream_ids` also `read` (per stream, records
+  checked and held), `recorded_for` (the pipelines recorded) and the plan's `next`; `accepted_now` (the findings
+  accepted by this call) or `not_accepted` (why none were).
 * **Refuses**: both or neither of `events_xml` and `stream_ids`; XML that isn't well-formed in the version it
   declares (an XML 1.0 document holding `&#xc;` is), saying where (`WellFormedFaults`): line and column, the Event
   it is in (for `stream_ids`, the stream and event number), the text near it with control characters visible, and
@@ -7754,6 +7758,20 @@ the JSON, and refused: "Stroom has no XML schema").
     build reading the pipeline's Events by their pipeline, not stream ids, keeps indexing them as they are written,
     and `indexing_running` names it and says so; it is never disabled (decided by the user, 2026-12-02; L-03 in a
     review; `IndexingHolds.runningIndexing`).
+  * **Accepted findings (decided by the user, 2026-12-14).** A quality finding the user says is benign (seen in the
+    Azure onboarding: one empty `Nationality` in one event of ten, schema valid, held indexing with no way past it)
+    is accepted by rule and element path: `accept_findings=[{rule, path}]`, a path's positions (`[2]`) and end `/`s
+    left out (`EventChecks.Accepted`). Those this check found are asked in a confirmation form ("Accept N
+    check_events finding(s) as expected for the Events of '<pipeline>', so check_events passes with them", each
+    finding with its events); once confirmed they are recorded in each writing pipeline's build record entry
+    (`BuildRecords.ACCEPTED_FINDINGS`) against its code digest (`EventsFreshness.codeDigest`), and judged as
+    accepted (under `quality.accepted`) for that code by every later check: with only accepted findings the check
+    passes, records validated and clears the hold. A change of the code makes them lapse, so the user is asked
+    again. Schema errors are never accepted (nothing asked); a finding of another rule or path still fails; a
+    finding given that the check didn't find isn't asked; declined, the check stays failed (`not_accepted`). Where
+    several pipelines wrote the Events, a finding is accepted only if accepted for each one's code. The
+    `validated:failed` hint and `indexing_held` / the indexing refusal name `accept_findings`. Giving it makes the
+    call a write.
 
 **Many feeds (2026-11-25).** `feeds_checked`: streams and records per source feed (read from the Events'
 raw parents), `missing` for feeds with none.

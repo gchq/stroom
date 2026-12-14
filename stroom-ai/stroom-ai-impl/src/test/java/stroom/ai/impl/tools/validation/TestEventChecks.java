@@ -322,4 +322,52 @@ class TestEventChecks {
         assertThat(real.validateEvents(named, null).get("valid")).isEqualTo(true);
         assertThat(EventChecks.checkEventQuality(named).get("ok")).isEqualTo(true);
     }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void aFindingTheUserAcceptedIsListedApartAndDoesNotFailTheCheck() {
+        // Seen (Azure onboarding): an empty element the user called benign could not be accepted.
+        final String events = EVENT.replace("<Device>", "<Device><Name/>").replace("<Generator>g</Generator>",
+                "<Generator>g</Generator><Device><Location><Room/></Location></Device>");
+
+        final Map<String, Object> failing = EventChecks.checkEventQuality(events);
+        final Map<String, Object> rules = (Map<String, Object>) failing.get("rules");
+        assertThat(((Map<String, Object>) rules.get("empty_element")).get("paths"))
+                .isEqualTo(List.of("Event/EventSource/Device/Location/Room", "Event/EventSource/Device/Name"));
+
+        final Map<String, Object> accepted = EventChecks.checkEventQuality(events, Set.of(), Set.of(
+                EventChecks.Accepted.of("empty_element", "Event/EventSource/Device[1]/Name")));
+        assertThat(accepted.get("ok")).isEqualTo(false);
+        assertThat(((Map<String, Object>) ((Map<String, Object>) accepted.get("rules")).get("empty_element"))
+                .get("paths")).isEqualTo(List.of("Event/EventSource/Device/Location/Room"));
+        assertThat(accepted.get("accepted")).isEqualTo(Map.of("empty_element",
+                Map.of("Event/EventSource/Device/Name", 1)));
+
+        final Map<String, Object> both = EventChecks.checkEventQuality(events, Set.of(), Set.of(
+                EventChecks.Accepted.of("empty_element", "Event/EventSource/Device/Name"),
+                EventChecks.Accepted.of("empty_element", "Event/EventSource/Device/Location/Room")));
+        assertThat(both.get("ok")).isEqualTo(true);
+        assertThat((Map<String, Object>) both.get("rules")).isEmpty();
+
+        // The same path under another rule is another finding.
+        assertThat(EventChecks.checkEventQuality(events, Set.of(), Set.of(
+                EventChecks.Accepted.of("stray_punctuation", "Event/EventSource/Device/Name"))).get("accepted"))
+                .isNull();
+    }
+
+    @Test
+    void aDataElementsFindingIsByItsName() {
+        final String events = EVENT.replace("</Authenticate>",
+                "<Data Name=\"Reason\" Value=\"&quot;IdleTimeout&quot; - Group(s) x\"/></Authenticate>");
+
+        assertThat(String.valueOf(EventChecks.checkEventQuality(events).get("rules")))
+                .contains("Event/EventDetail/Authenticate/Data[@Name='Reason']");
+    }
+
+    @Test
+    void anAcceptedFindingsPathIsComparedWithoutPositionsOrEndSlashes() {
+        assertThat(EventChecks.Accepted.of(" empty_element ", "/Event[3]/EventSource/User[12]/Id/"))
+                .isEqualTo(new EventChecks.Accepted("empty_element", "Event/EventSource/User/Id"));
+        assertThat(EventChecks.Accepted.of(null, null)).isEqualTo(new EventChecks.Accepted("", ""));
+    }
 }

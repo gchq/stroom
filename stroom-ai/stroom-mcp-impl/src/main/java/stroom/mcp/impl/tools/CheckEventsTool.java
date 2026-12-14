@@ -17,14 +17,17 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.AbstractBuiltInTool;
+import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
+import stroom.ai.impl.tools.ToolSchema.ArraySchema;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
 import stroom.ai.impl.tools.documents.DocumentAccess;
+import stroom.ai.impl.tools.sample.ToolJson;
 import stroom.ai.impl.tools.streams.StreamReader;
 import stroom.ai.impl.tools.validation.EventChecks;
 import stroom.ai.impl.tools.validation.EventStreams;
@@ -42,7 +45,9 @@ import jakarta.inject.Inject;
 import jakarta.inject.Provider;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -64,6 +69,7 @@ class CheckEventsTool extends AbstractBuiltInTool {
     static final String EVENTS_XML_ARG = "events_xml";
     static final String SCHEMA_VERSION_ARG = "schema_version";
     static final String STREAM_IDS_ARG = "stream_ids";
+    static final String ACCEPT_FINDINGS_ARG = "accept_findings";
     /// The result's key for what was checked of each feed of a build of several.
     static final String BY_FEED = "feeds_checked";
     /// The most records read from the streams in all.
@@ -86,6 +92,8 @@ class CheckEventsTool extends AbstractBuiltInTool {
     // Reads the field values of the records the Events were translated from; none in tests that make the tool
     // themselves.
     private Provider<RecordFieldValues> recordValuesProvider;
+    // Asks the user to accept findings; none in tests that make the tool themselves, where none are accepted.
+    private Consent consent;
 
     /// @param eventChecks    Validates events against the schemas this Stroom holds.
     /// @param eventStreams   Reads the events of streams.
@@ -147,6 +155,15 @@ class CheckEventsTool extends AbstractBuiltInTool {
         this.recordValuesProvider = recordValues;
     }
 
+    /// How the user is asked to accept findings (set by injection; none in tests that make the tool themselves,
+    /// where none are accepted).
+    ///
+    /// @param consent Asks the user in a form.
+    @Inject
+    void setConsent(final Consent consent) {
+        this.consent = consent;
+    }
+
     @Override
     public ToolDefinition definition() {
         return ToolDefinition.builder()
@@ -157,7 +174,8 @@ class CheckEventsTool extends AbstractBuiltInTool {
                              + "quality rules beyond the schema (TimeCreated a full UTC timestamp; System Name, "
                              + "Environment, Generator, Device and TypeId present; exactly one action under "
                              + "EventDetail; no empty elements), per rule with the events failing it and examples. "
-                             + "Give events_xml, or stream_ids for Events streams in Stroom.")
+                             + "Give events_xml, or stream_ids for Events streams in Stroom. A quality finding the "
+                             + "user says is benign: accept_findings.")
                 .parameters(ObjectSchema.builder()
                         .addStringProperty(EVENTS_XML_ARG, "An <Events> document, e.g. step output. For what "
                                                            + "processing wrote, give stream_ids instead.")
@@ -172,6 +190,18 @@ class CheckEventsTool extends AbstractBuiltInTool {
                                                                        + "itself, up to " + MAX_RECORDS
                                                                        + " records in all, so they need not be "
                                                                        + "read and sent back."))
+                        .addProperty(ACCEPT_FINDINGS_ARG, ArraySchema.builder()
+                                .description("Only what the user said: quality findings of these stream_ids they "
+                                             + "say are benign, each a rule and a path as quality.rules lists "
+                                             + "them. They confirm in a form; accepted for the pipeline's current "
+                                             + "code, so a check with only those passes. Never schema errors.")
+                                .items(ObjectSchema.builder()
+                                        .addStringProperty("rule", "The rule, e.g. 'empty_element'.")
+                                        .addStringProperty("path", "The element path, e.g. 'Event/EventSource/"
+                                                                   + "User/UserDetails/Nationality'.")
+                                        .required("rule", "path")
+                                        .build())
+                                .build())
                         .build())
                 .build();
     }
@@ -189,6 +219,12 @@ class CheckEventsTool extends AbstractBuiltInTool {
         // it, asks for its own approval. Taken as a write, every check would need approving over /mcp, and couldn't be
         // made while the user is away.
         return true;
+    }
+
+    @Override
+    public boolean isReadOnly(final ToolCall call) {
+        // Accepting findings records the user's word in the build.
+        return argsMap(call).get(ACCEPT_FINDINGS_ARG) == null;
     }
 
     @Override
@@ -218,9 +254,14 @@ class CheckEventsTool extends AbstractBuiltInTool {
                 return JsonResults.refused("Give events_xml (an <Events> document) or stream_ids (Events streams), "
                                            + "not both");
             }
+            final List<EventChecks.Accepted> toAccept = acceptFindings(call);
+            if (!toAccept.isEmpty() && streamIds.isEmpty()) {
+                return JsonResults.refused("Give accept_findings with stream_ids: findings are accepted for the "
+                                           + "pipeline that wrote the Events");
+            }
             return JsonResults.of(streamIds.isEmpty()
                     ? check(eventsXml, schemaVersion, eventVersions.chosenDocs(context, null))
-                    : checkStreams(context, streamIds, schemaVersion));
+                    : checkStreams(call, context, streamIds, schemaVersion, toAccept));
         } catch (final ToolRefusal e) {
             return JsonResults.refused(e);
         } catch (final StreamReader.StreamReadException e) {
@@ -249,7 +290,7 @@ class CheckEventsTool extends AbstractBuiltInTool {
     Map<String, Object> check(final String eventsXml,
                               final String schemaVersion,
                               final Map<String, String> chosenDocs) {
-        return check(eventsXml, schemaVersion, chosenDocs, Set::of);
+        return check(eventsXml, schemaVersion, chosenDocs, Set::of, Set.of());
     }
 
     // As check, a value that looks to run on into the next field judged by the field values of the records the
@@ -257,11 +298,12 @@ class CheckEventsTool extends AbstractBuiltInTool {
     private Map<String, Object> check(final String eventsXml,
                                       final String schemaVersion,
                                       final Map<String, String> chosenDocs,
-                                      final Supplier<Set<String>> wholeValues) {
+                                      final Supplier<Set<String>> wholeValues,
+                                      final Set<EventChecks.Accepted> accepted) {
         final XsltChecks.Unescaped unescaped = XsltChecks.unescaped(eventsXml);
         if (!unescaped.warnings().isEmpty()) {
             final Map<String, Object> result = new LinkedHashMap<>(check(unescaped.text(), schemaVersion,
-                    chosenDocs, wholeValues));
+                    chosenDocs, wholeValues, accepted));
             result.put("note", XsltChecks.ESCAPED);
             return result;
         }
@@ -279,12 +321,12 @@ class CheckEventsTool extends AbstractBuiltInTool {
             result.put("quality", quality);
             return result;
         }
-        Map<String, Object> quality = EventChecks.checkEventQuality(eventsXml);
+        Map<String, Object> quality = EventChecks.checkEventQuality(eventsXml, Set.of(), accepted);
         if (quality.get("rules") instanceof final Map<?, ?> rules && rules.containsKey(EventChecks.OVER_CAPTURED)) {
             // Judged again by the records' own fields, read only now.
             final Set<String> whole = wholeValues.get();
             if (!whole.isEmpty()) {
-                quality = EventChecks.checkEventQuality(eventsXml, whole);
+                quality = EventChecks.checkEventQuality(eventsXml, whole, accepted);
             }
         }
         result.put("ok", valid && Boolean.TRUE.equals(quality.get("ok")));
@@ -294,12 +336,30 @@ class CheckEventsTool extends AbstractBuiltInTool {
     }
 
     // The events of the streams, read and checked; recorded as validated when they pass, with the plan's next step.
-    private Map<String, Object> checkStreams(final ToolCallContext context,
+    // The quality findings the user accepted for the code of every pipeline that wrote them don't fail it, and those
+    // asked to be accepted now are, once the user confirms them.
+    private Map<String, Object> checkStreams(final ToolCall call,
+                                             final ToolCallContext context,
                                              final List<Long> streamIds,
-                                             final String schemaVersion) {
+                                             final String schemaVersion,
+                                             final List<EventChecks.Accepted> toAccept) {
         refuseOld(streamIds);
-        final Map<String, Object> result = checkRead(streamIds, schemaVersion, MAX_RECORDS,
-                eventVersions.chosenDocs(context, null));
+        final Map<DocRef, String> codes = codeDigests(writers(streamIds));
+        final Set<EventChecks.Accepted> accepted = acceptedForAll(codes);
+        final EventStreams.Read events = eventStreams.read(streamIds, MAX_RECORDS);
+        final Set<String> whole = new LinkedHashSet<>();
+        final Supplier<Set<String>> wholeValues = () -> {
+            if (whole.isEmpty()) {
+                whole.addAll(recordValues(streamIds));
+            }
+            return whole;
+        };
+        final Map<String, Object> result = new LinkedHashMap<>(check(events.eventsXml(), schemaVersion,
+                eventVersions.chosenDocs(context, null), wholeValues, accepted));
+        result.put("read", events.read());
+        if (!toAccept.isEmpty() && !Boolean.TRUE.equals(result.get("ok"))) {
+            acceptNow(call, context, events.eventsXml(), wholeValues, codes, accepted, toAccept, result);
+        }
         if (coverageProvider != null) {
             // A build of several feeds: what was checked of each, so a feed missing from it is seen (decided by the
             // user, 2026-11-25).
@@ -332,7 +392,9 @@ class CheckEventsTool extends AbstractBuiltInTool {
                         .map(name -> "'" + name + "'").toList()) + " (create_processor_filter, reprocess_streams "
                                             + "of an indexing pipeline) is refused until check_events passes for "
                                             + "them: fix the translation, step it clean, reprocess_streams, then "
-                                            + "check_events over the new Events.");
+                                            + "check_events over the new Events; or, for a quality finding the user "
+                                            + "says is benign, check_events " + ACCEPT_FINDINGS_ARG
+                                            + "=[{rule, path}].");
             }
             if (!running.isEmpty()) {
                 result.put("indexing_running", "Enabled " + String.join(", ", running) + " "
@@ -385,7 +447,7 @@ class CheckEventsTool extends AbstractBuiltInTool {
                                           final Map<String, String> chosenDocs) {
         final EventStreams.Read read = eventStreams.read(streamIds, cap);
         final Map<String, Object> result = new LinkedHashMap<>(check(read.eventsXml(), schemaVersion, chosenDocs,
-                () -> recordValues(streamIds)));
+                () -> recordValues(streamIds), Set.of()));
         result.put("read", read.read());
         return result;
     }
@@ -411,6 +473,148 @@ class CheckEventsTool extends AbstractBuiltInTool {
             }
         }
         return recorded;
+    }
+
+    // Asks the user to accept the findings given that this check found, for the code of the pipelines that wrote the
+    // Events; once they confirm, records them and judges the Events again with them accepted. Said in the result
+    // when nothing is accepted (a schema error, findings this check didn't find, code that can't be read, or the
+    // user declining): the check stays failed.
+    private void acceptNow(final ToolCall call,
+                           final ToolCallContext context,
+                           final String eventsXml,
+                           final Supplier<Set<String>> wholeValues,
+                           final Map<DocRef, String> codes,
+                           final Set<EventChecks.Accepted> accepted,
+                           final List<EventChecks.Accepted> toAccept,
+                           final Map<String, Object> result) {
+        if (!(result.get("schema") instanceof final Map<?, ?> schema) || !Boolean.TRUE.equals(schema.get("valid"))) {
+            result.put("not_accepted", "Nothing asked: the Events have schema errors, which can't be accepted. "
+                                       + "Fix the translation first.");
+            return;
+        }
+        if (consent == null || codes.isEmpty() || codes.values().stream().anyMatch(NullSafe::isBlankString)
+            || codes.keySet().stream().anyMatch(pipeline -> plan.buildOf(pipeline).isEmpty())) {
+            result.put("not_accepted", "Nothing asked: findings are accepted against the code of a build's "
+                                       + "pipeline, and the code of the pipeline that wrote these Events couldn't be "
+                                       + "read, or it is in no build.");
+            return;
+        }
+        final Set<EventChecks.Accepted> withGiven = new LinkedHashSet<>(accepted);
+        withGiven.addAll(toAccept);
+        final Map<String, Object> quality = EventChecks.checkEventQuality(XsltChecks.unescaped(eventsXml).text(),
+                judgedWhole(result, wholeValues), withGiven);
+        final Map<String, Object> found = JsonValues.mapOrEmpty(quality.get("accepted"));
+        final List<EventChecks.Accepted> matched = new ArrayList<>();
+        final List<String> said = new ArrayList<>();
+        for (final EventChecks.Accepted finding : new LinkedHashSet<>(toAccept)) {
+            final Object events = JsonValues.mapOrEmpty(found.get(finding.rule())).get(finding.path());
+            if (events != null && !accepted.contains(finding)) {
+                matched.add(finding);
+                said.add(finding.rule() + " at " + finding.path() + " (" + events + " event(s))");
+            }
+        }
+        if (matched.isEmpty()) {
+            result.put("not_accepted", "Nothing asked: none of " + ACCEPT_FINDINGS_ARG + " is among this check's "
+                                       + "findings. Give each rule and path as quality.rules lists them.");
+            return;
+        }
+        final Map<String, Object> details = new LinkedHashMap<>();
+        details.put("findings", said);
+        details.put("note", "Accepted for the pipeline's current code only: a change of the code asks again. "
+                            + "Schema errors and other findings still fail the check.");
+        try {
+            consent.require(call, context, Consent.Request.confirmation(NAME, "Accept " + matched.size()
+                    + " check_events finding(s) as expected for the Events of " + names(codes.keySet())
+                    + ", so check_events passes with them", details));
+        } catch (final Consent.SentInstead e) {
+            throw e;
+        } catch (final ToolRefusal e) {
+            result.put("not_accepted", e.getMessage());
+            return;
+        }
+        codes.forEach((pipeline, code) -> buildRecords.recordAcceptedFindings(pipeline, code, matched));
+        result.put("quality", quality);
+        result.put("ok", Boolean.TRUE.equals(quality.get("ok")));
+        result.put("accepted_now", said);
+    }
+
+    // The records' values the check judged over_captured by, if it read them.
+    private static Set<String> judgedWhole(final Map<String, Object> result, final Supplier<Set<String>> whole) {
+        return result.get("quality") instanceof final Map<?, ?> quality
+               && quality.get("rules") instanceof final Map<?, ?> rules
+               && rules.containsKey(EventChecks.OVER_CAPTURED)
+                ? whole.get()
+                : Set.of();
+    }
+
+    /// @param call A check_events call.
+    /// @return The findings it asks to accept ([#ACCEPT_FINDINGS_ARG]), each normalised; none when not given.
+    /// @throws ToolRefusal if one isn't an object with a rule and a path.
+    static List<EventChecks.Accepted> acceptFindings(final ToolCall call) {
+        Object value = argsMap(call).get(ACCEPT_FINDINGS_ARG);
+        if (value instanceof final String text) {
+            if (text.isBlank()) {
+                return List.of();
+            }
+            try {
+                value = ToolJson.loads(text.strip());
+            } catch (final RuntimeException e) {
+                throw new ToolRefusal(ACCEPT_FINDINGS_ARG + " is a list of objects, {rule, path}");
+            }
+        }
+        final List<Object> items = new ArrayList<>();
+        if (value instanceof final Map<?, ?> one) {
+            items.add(one);
+        } else if (value instanceof final List<?> list) {
+            items.addAll(list);
+        }
+        final List<EventChecks.Accepted> findings = new ArrayList<>();
+        for (int i = 0; i < items.size(); i++) {
+            final Map<String, Object> item = JsonValues.mapOrEmpty(items.get(i));
+            final String rule = JsonValues.text(item.get("rule"));
+            final String path = JsonValues.text(item.get("path"));
+            if (NullSafe.isBlankString(rule) || NullSafe.isBlankString(path)) {
+                throw new ToolRefusal(ACCEPT_FINDINGS_ARG + "[" + i + "] must be an object with a rule and a path, "
+                                      + "as quality.rules lists them, e.g. {\"rule\": \"empty_element\", \"path\": "
+                                      + "\"Event/EventSource/User/UserDetails/Nationality\"}");
+            }
+            findings.add(EventChecks.Accepted.of(rule, path));
+        }
+        return findings;
+    }
+
+    // The digest of each pipeline's code (blank where it can't be read).
+    private Map<DocRef, String> codeDigests(final List<DocRef> pipelines) {
+        final Map<DocRef, String> codes = new LinkedHashMap<>();
+        for (final DocRef pipeline : pipelines) {
+            codes.put(pipeline, freshnessProvider == null
+                    ? ""
+                    : freshnessProvider.get().codeDigest(pipeline.getUuid()).orElse(""));
+        }
+        return codes;
+    }
+
+    // The findings accepted for the code of every pipeline given: a finding accepted for one pipeline's code only
+    // doesn't pass Events another wrote.
+    private Set<EventChecks.Accepted> acceptedForAll(final Map<DocRef, String> codes) {
+        Set<EventChecks.Accepted> accepted = null;
+        for (final Map.Entry<DocRef, String> code : codes.entrySet()) {
+            final Set<EventChecks.Accepted> own = buildRecords.acceptedFindings(code.getKey(), code.getValue());
+            if (accepted == null) {
+                accepted = new LinkedHashSet<>(own);
+            } else {
+                accepted.retainAll(own);
+            }
+        }
+        return accepted == null
+                ? Set.of()
+                : accepted;
+    }
+
+    private static String names(final Collection<DocRef> pipelines) {
+        return String.join(", ", pipelines.stream()
+                .map(pipeline -> "'" + NullSafe.nonBlankStringElse(pipeline.getName(), pipeline.getUuid()) + "'")
+                .toList());
     }
 
     // Events of the build's pipelines made before their code last changed are refused (decided by the user,

@@ -2123,7 +2123,8 @@ public class BuildPlan {
                             "changes", "<what fixes the failures check_events reported>"),
                     "check_events reported ok: false for the Events of the current code: fix the translation, "
                     + "step_sample until clean, reprocess_streams, then check_events over the new Events. "
-                    + "Indexing is refused until it passes");
+                    + "Indexing is refused until it passes. A quality finding the user says is benign: "
+                    + "check_events accept_findings=[{rule, path}]");
             case "documented" -> call("write_documentation", args("build", build, "pipeline_uuid", tr, "stream_ids",
                     raw, "markdown", DOCUMENTATION), "the Field mapping section is generated");
             case "feed:reference" -> call("create_feed", args("build", build, "name",

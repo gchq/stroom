@@ -55,6 +55,8 @@ public class EventChecks {
     // `"IdleTimeout" - Group(s) "Staff"`), or a spaced dash and a key, then a quoted value.
     private static final Pattern RUNS_ON = Pattern.compile("\"\\s+-\\s+[A-Za-z][\\w()]*"
                                                            + "|\\s-\\s+[A-Za-z][\\w()]*\\s+\"");
+    // The most paths listed for each rule failed.
+    private static final int MAX_PATHS = 10;
 
     private final HeldSchemas heldSchemas;
 
@@ -161,6 +163,22 @@ public class EventChecks {
     /// @return As [#checkEventQuality(String)].
     /// @throws ToolRefusal if it is not well-formed.
     public static Map<String, Object> checkEventQuality(final String eventsXml, final Set<String> wholeValues) {
+        return checkEventQuality(eventsXml, wholeValues, Set.of());
+    }
+
+    /// As [#checkEventQuality(String, Set)], leaving out the findings the user accepted: each finding of a rule at an
+    /// element path accepted ([Accepted]) is listed under `accepted` (by rule, the events failing at each path), not
+    /// under `rules`, and doesn't fail the check.
+    ///
+    /// @param eventsXml   An `<Events>` document (or one `<Event>`).
+    /// @param wholeValues The records' field values; none to judge by shape alone.
+    /// @param accepted    The findings the user accepted; none to accept none.
+    /// @return As [#checkEventQuality(String)], each rule with the `paths` it fails at (up to ten), and `accepted`
+    /// when any finding was accepted.
+    /// @throws ToolRefusal if it is not well-formed.
+    public static Map<String, Object> checkEventQuality(final String eventsXml,
+                                                        final Set<String> wholeValues,
+                                                        final Set<Accepted> accepted) {
         final Element root = XsltChecks.parse(eventsXml, "Events XML");
         final List<Element> events = "Events".equals(root.getLocalName())
                 ? XmlTrees.children(root).stream()
@@ -169,12 +187,21 @@ public class EventChecks {
                         .toList()
                 : List.of(root);
         final Map<String, Set<Integer>> failing = new TreeMap<>();
+        final Map<String, Map<String, Set<Integer>>> failingPaths = new TreeMap<>();
+        final Map<String, Map<String, Set<Integer>>> acceptedPaths = new TreeMap<>();
         final Map<String, List<Map<String, Object>>> examples = new TreeMap<>();
         final List<Integer> unknown = new ArrayList<>();
         for (int index = 0; index < events.size(); index++) {
             final Element event = events.get(index);
             for (final Finding finding : eventFindings(event, wholeValues)) {
+                if (NullSafe.set(accepted).contains(Accepted.of(finding.rule(), finding.path()))) {
+                    acceptedPaths.computeIfAbsent(finding.rule(), k -> new TreeMap<>())
+                            .computeIfAbsent(finding.path(), k -> new LinkedHashSet<>()).add(index);
+                    continue;
+                }
                 failing.computeIfAbsent(finding.rule(), k -> new LinkedHashSet<>()).add(index);
+                failingPaths.computeIfAbsent(finding.rule(), k -> new TreeMap<>())
+                        .computeIfAbsent(finding.path(), k -> new LinkedHashSet<>()).add(index);
                 final List<Map<String, Object>> shown = examples.computeIfAbsent(finding.rule(),
                         k -> new ArrayList<>());
                 if (shown.size() < 3) {
@@ -192,6 +219,7 @@ public class EventChecks {
         failing.forEach((rule, indexes) -> {
             final Map<String, Object> entry = new LinkedHashMap<>();
             entry.put("events_failing", indexes.size());
+            entry.put("paths", failingPaths.get(rule).keySet().stream().limit(MAX_PATHS).toList());
             entry.put("examples", examples.get(rule));
             rules.put(rule, entry);
         });
@@ -199,6 +227,15 @@ public class EventChecks {
         result.put("events_checked", events.size());
         result.put("ok", rules.isEmpty());
         result.put("rules", rules);
+        if (!acceptedPaths.isEmpty()) {
+            final Map<String, Object> acceptedSaid = new LinkedHashMap<>();
+            acceptedPaths.forEach((rule, paths) -> {
+                final Map<String, Object> byPath = new LinkedHashMap<>();
+                paths.forEach((path, indexes) -> byPath.put(path, indexes.size()));
+                acceptedSaid.put(rule, byPath);
+            });
+            result.put("accepted", acceptedSaid);
+        }
         if (!unknown.isEmpty()) {
             // Advice, not a failure: Unknown is right for records no action element describes.
             result.put("notes", List.of(unknown.size() + " of " + events.size() + " events (e.g. "
@@ -224,8 +261,8 @@ public class EventChecks {
         final List<Finding> found = new ArrayList<>();
         final String created = XmlTrees.text(find(event, "EventTime", "TimeCreated"));
         if (!ISO_TIME.matcher(created).matches()) {
-            found.add(new Finding("time_created", "EventTime/TimeCreated is " + ToolText.repr(created)
-                                                  + ", not yyyy-MM-ddTHH:mm:ss.SSSZ"));
+            found.add(new Finding("time_created", "Event/EventTime/TimeCreated",
+                    "EventTime/TimeCreated is " + ToolText.repr(created) + ", not yyyy-MM-ddTHH:mm:ss.SSSZ"));
         }
         final Map<String, String[]> required = new LinkedHashMap<>();
         required.put("system_name", new String[]{"EventSource", "System", "Name"});
@@ -234,12 +271,14 @@ public class EventChecks {
         required.put("type_id", new String[]{"EventDetail", "TypeId"});
         required.forEach((rule, path) -> {
             if (XmlTrees.text(find(event, path)).isEmpty()) {
-                found.add(new Finding(rule, String.join("/", path) + " is missing or empty"));
+                found.add(new Finding(rule, "Event/" + String.join("/", path),
+                        String.join("/", path) + " is missing or empty"));
             }
         });
         if (find(event, "EventSource", "Device") == null) {
-            found.add(new Finding("device", "EventSource/Device is missing (required by the schema; a cloud "
-                                            + "service's event names the service: stroom://guide/event-logging)"));
+            found.add(new Finding("device", "Event/EventSource/Device",
+                    "EventSource/Device is missing (required by the schema; a cloud service's event names the "
+                    + "service: stroom://guide/event-logging)"));
         }
         final Element detail = find(event, "EventDetail");
         final List<String> actions = detail == null
@@ -249,14 +288,15 @@ public class EventChecks {
                         .filter(name -> !DETAIL_META.contains(name))
                         .toList();
         if (actions.size() != 1) {
-            found.add(new Finding("action", "EventDetail should hold exactly one action element, found "
-                                            + (actions.isEmpty()
-                    ? "none"
-                    : ToolText.list(actions))));
+            found.add(new Finding("action", "Event/EventDetail",
+                    "EventDetail should hold exactly one action element, found " + (actions.isEmpty()
+                            ? "none"
+                            : ToolText.list(actions))));
         }
         for (final Element node : XmlTrees.descendantsAndSelf(event)) {
             if (XmlTrees.isLeaf(node) && XmlTrees.text(node).isEmpty() && XmlTrees.attributes(node).isEmpty()) {
-                found.add(new Finding("empty_element", path(node, event.getParentNode()) + " is empty"));
+                found.add(new Finding("empty_element", findingPath(node, event),
+                        path(node, event.getParentNode()) + " is empty"));
             }
             extractionFindings(node, event, wholeValues, found);
         }
@@ -276,16 +316,17 @@ public class EventChecks {
                 ? XmlTrees.text(node)
                 : "";
         if (leaf && IDENTIFIERS.contains(node.getLocalName()) && STRAY_ENDS.matcher(text).find()) {
-            found.add(new Finding("stray_punctuation", path(node, event.getParentNode()) + " is "
-                                                       + ToolText.repr(text) + ": punctuation at an end of an "
-                                                       + "identifier is likely the extraction's, not the value's"));
+            found.add(new Finding("stray_punctuation", findingPath(node, event),
+                    path(node, event.getParentNode()) + " is " + ToolText.repr(text) + ": punctuation at an end of an "
+                    + "identifier is likely the extraction's, not the value's"));
         }
         final String value = "Data".equals(node.getLocalName())
                 ? node.getAttribute("Value")
                 : text;
         if (RUNS_ON.matcher(value).find() && !wholeValues.contains(value.strip())) {
-            found.add(new Finding(OVER_CAPTURED, path(node, event.getParentNode()) + " is " + ToolText.repr(value)
-                                                   + ": it looks to run on into the next field"));
+            found.add(new Finding(OVER_CAPTURED, findingPath(node, event),
+                    path(node, event.getParentNode()) + " is " + ToolText.repr(value)
+                    + ": it looks to run on into the next field"));
         }
     }
 
@@ -366,6 +407,15 @@ public class EventChecks {
         return current;
     }
 
+    // The path a finding is accepted by: the element's path from the Event, a Data element's with its Name (Data
+    // elements of one path hold different values).
+    private static String findingPath(final Element node, final Element event) {
+        final String path = path(node, event.getParentNode());
+        return "Data".equals(node.getLocalName()) && node.hasAttribute("Name")
+                ? path + "[@Name='" + node.getAttribute("Name") + "']"
+                : path;
+    }
+
     private static String path(final Element node, final Node stop) {
         final List<String> parts = new ArrayList<>();
         Node current = node;
@@ -383,8 +433,40 @@ public class EventChecks {
     /// A quality rule an event fails.
     ///
     /// @param rule    The rule, e.g. `time_created`.
+    /// @param path    The element it fails at, from the Event (e.g. `Event/EventSource/User/UserDetails/Nationality`).
     /// @param message What is wrong.
-    public record Finding(String rule, String message) {
+    public record Finding(String rule, String path, String message) {
 
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// A finding the user accepted: a quality rule at an element path, in any event. The path is compared with any
+    /// position (`[2]`) left out, and without a leading or trailing `/`, so the same finding is the same in every
+    /// event.
+    ///
+    /// @param rule The rule, e.g. `empty_element`.
+    /// @param path The element path, e.g. `Event/EventSource/User/UserDetails/Nationality`.
+    public record Accepted(String rule, String path) {
+
+        private static final Pattern POSITION = Pattern.compile("\\[\\d+]");
+
+        /// @param rule A rule.
+        /// @param path An element path, as given.
+        /// @return The finding, its rule trimmed and its path normalised.
+        public static Accepted of(final String rule, final String path) {
+            final String stripped = POSITION.matcher(NullSafe.string(path).strip()).replaceAll("");
+            int start = 0;
+            int end = stripped.length();
+            while (start < end && stripped.charAt(start) == '/') {
+                start++;
+            }
+            while (end > start && stripped.charAt(end - 1) == '/') {
+                end--;
+            }
+            return new Accepted(NullSafe.string(rule).strip(), stripped.substring(start, end));
+        }
     }
 }
