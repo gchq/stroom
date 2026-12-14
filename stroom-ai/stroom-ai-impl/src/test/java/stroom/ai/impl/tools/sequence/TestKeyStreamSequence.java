@@ -208,7 +208,7 @@ class TestKeyStreamSequence {
         }
 
         final Map<String, Object> result = json(mcp(), Map.of("engine", "stream", "steps", List.of(
-                Map.of("index", "Users", "by", List.of("sAMAccountName"), "keysOnly", true,
+                Map.of("index", "Users", "by", List.of("sAMAccountName"), "keys_only", true,
                         "where", List.of(Map.of("field", "team", "value", "A"))),
                 Map.of("index", "Proxy", "by", List.of("user"), "where", List.of(Map.of("field", "action",
                         "value", "download"))))));
@@ -235,7 +235,7 @@ class TestKeyStreamSequence {
         final Map<String, Object> result = json(mcp(), Map.of("steps", List.of(
                 Map.of("index", "Proxy", "by", List.of("user"), "where", List.of(Map.of("field", "action",
                         "value", "download"))),
-                Map.of("index", "Users", "by", List.of("sAMAccountName"), "keysOnly", true, "missing", true))));
+                Map.of("index", "Users", "by", List.of("sAMAccountName"), "keys_only", true, "missing", true))));
 
         assertThat(result).containsEntry("engine", "stream").containsEntry("sequence_count", 9L);
         assertThat((String) result.get("engine_reason")).isEqualTo(SequenceQueryTool.STREAM_NEEDED);
@@ -252,7 +252,7 @@ class TestKeyStreamSequence {
                                      + "20,000) and 9,000 keys")
                 .contains("2 workers, about")
                 .contains("2 workers put 2 times the search load on the cluster")
-                .contains("runAnyway=true");
+                .contains("run_anyway=true");
         assertThat(streams.scanned()).isEmpty();
     }
 
@@ -286,7 +286,7 @@ class TestKeyStreamSequence {
         downloadsThenCopies(30_000, 30_000);
         config = config(1, 10, 1_000_000L, 25_000L);
         final Map<String, Object> args = new LinkedHashMap<>(downloadThenCopy("stream", null));
-        args.put("runAnyway", true);
+        args.put("run_anyway", true);
 
         final Map<String, Object> result = json(mcp(), args);
 
@@ -406,7 +406,7 @@ class TestKeyStreamSequence {
 
         assertThat(result).containsEntry("time_limit_s", 120L).containsEntry("sequence_count", 50L);
         assertThat((String) result.get("time_note")).startsWith("Run within the query time limit (2 minutes)")
-                .contains("runAnyway=true to run it up to the join time limit (15 minutes)");
+                .contains("run_anyway=true to run it up to the join time limit (15 minutes)");
     }
 
     @Test
@@ -414,12 +414,12 @@ class TestKeyStreamSequence {
         downloadsThenCopies(50, 50);
         inflateRows(3_000_000L);
         final Map<String, Object> args = new LinkedHashMap<>(downloadThenCopy("stream", null));
-        args.put("runAnyway", true);
+        args.put("run_anyway", true);
 
         final Map<String, Object> result = json(mcp(), args);
 
         assertThat(result).containsEntry("time_limit_s", 900L);
-        assertThat((String) result.get("time_note")).contains("as runAnyway asked");
+        assertThat((String) result.get("time_note")).contains("as run_anyway asked");
         // A join that fits the query time limit keeps it.
         Mockito.doAnswer(invocation -> estimate(invocation.getArgument(0))).when(elasticEsql).query(Mockito.any());
         assertThat(json(mcp(), downloadThenCopy("stream", null))).doesNotContainKey("time_note");
@@ -447,7 +447,7 @@ class TestKeyStreamSequence {
         downloadsThenCopies(50, 50);
         inflateRows(6_000_000L);
         final Map<String, Object> args = new LinkedHashMap<>(downloadThenCopy("stream", null));
-        args.put("runAnyway", true);
+        args.put("run_anyway", true);
 
         final Map<String, Object> result = json(mcp(), args);
 
@@ -503,14 +503,14 @@ class TestKeyStreamSequence {
     void whatOnlyTheStreamCanDoIsRefusedForEqlAndALengthConditionForTheStream() {
         downloadsThenCopies(3, 3);
         final Map<String, Object> keysOnly = Map.of("engine", "eql", "steps", List.of(
-                Map.of("index", "Users", "by", List.of("sAMAccountName"), "keysOnly", true),
+                Map.of("index", "Users", "by", List.of("sAMAccountName"), "keys_only", true),
                 Map.of("index", "Proxy", "by", List.of("user"))));
         final Map<String, Object> length = Map.of("engine", "stream", "maxspan", "5m", "steps", List.of(
                 Map.of("index", "Proxy", "by", List.of("user"), "where", List.of(Map.of("field", "url",
                         "condition", "GREATER_THAN", "value", "100", "length", true))),
                 Map.of("index", "Endpoint", "by", List.of("UserName"))));
 
-        assertThat(text(mcp(), keysOnly)).contains("keysOnly and transform need the stream engine");
+        assertThat(text(mcp(), keysOnly)).contains("keys_only and transform need the stream engine");
         assertThat(text(mcp(), length)).contains("a condition on the length of 'url' can only run as EQL");
     }
 

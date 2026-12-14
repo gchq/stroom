@@ -85,7 +85,7 @@ import java.util.function.BooleanSupplier;
 final class TimelineAccounts {
 
     /// The argument giving the user's answers: accounts they say are (true) or aren't (false) the person's.
-    static final String ACCOUNT_LINKS_ARG = "accountLinks";
+    static final String ACCOUNT_LINKS_ARG = "account_links";
     /// The most other accounts a source's aggregates give.
     static final int MAX_CANDIDATES = 50;
     /// The most other accounts a shared elevation target's note names.
@@ -610,7 +610,7 @@ final class TimelineAccounts {
     ///
     /// @param own          The person's accounts (the logon ids).
     /// @param lines        The `## Accounts` lines that apply: the sources' AGENTS docs', then the skill's.
-    /// @param given        The call's `accountLinks`: true for an account the user says is the person's.
+    /// @param given        The call's `account_links`: true for an account the user says is the person's.
     /// @param runAsFields  Each source's run as field, by its place; absent for none.
     /// @param domainFields Each source's domain field, by its place; absent for none.
     /// @param workspace    The chat's workspace, where links are kept; null for none.
@@ -646,7 +646,7 @@ final class TimelineAccounts {
         ///
         /// @param own          The person's accounts.
         /// @param lines        The `## Accounts` lines that apply.
-        /// @param given        The call's `accountLinks`.
+        /// @param given        The call's `account_links`.
         /// @param runAsFields  Each source's run as field, by its place.
         /// @param domainFields Each source's domain field, by its place.
         /// @param workspace    The chat's workspace; null for none.

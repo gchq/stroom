@@ -45,7 +45,7 @@ reference:
         folder: /Endpoint
         summary: The user is user.name, as the index plan of Endpoint indexing maps it and you confirmed.
         edits:
-          - {oldText: "- user: actor.login", newText: "- user: user.name, actor.login"}
+          - {old_text: "- user: actor.login", new_text: "- user: user.name, actor.login"}
   answer: >-
     The doc gave the user as actor.login, but the index plan maps it to user.name; as you confirmed, I've proposed
     user.name. Review and apply it.

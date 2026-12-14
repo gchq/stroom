@@ -122,7 +122,7 @@ class TestProposeCodeChangeTool {
                 .contains("- ERROR in schemaFilter at line 12, column 9: cvc-complex-type.2.4.a: Invalid content "
                           + "was found starting with element 'Document'.")
                 .doesNotContain("An old warning")
-                .contains("pass allowErrors")
+                .contains("pass allow_errors")
                 .contains("The element's output with the proposed code, for this record:\n<Events/>");
         assertThat(takeUserActions()).isEmpty();
         // The stepping screen's record, with the current code and then the proposed code.
@@ -142,7 +142,7 @@ class TestProposeCodeChangeTool {
         steps(List.of(), List.of(new StepProblem("schemaFilter", "ERROR", "Invalid content", 0, 0)));
 
         final String arguments = JsonUtil.writeValueAsString(Map.of("element", "xsltFilter", "code", PROPOSED,
-                "summary", "s", "allowErrors", true));
+                "summary", "s", "allow_errors", true));
         final String result = call(arguments);
 
         assertThat(result)
@@ -273,8 +273,8 @@ class TestProposeCodeChangeTool {
         stepping("xsltFilter", BASE, false);
         steps(List.of(), List.of());
 
-        final String result = runEdits("xsltFilter", List.of(Map.of("oldText", "select=\".\"",
-                "newText", "select=\"lower-case(substring-before(., '@'))\"")));
+        final String result = runEdits("xsltFilter", List.of(Map.of("old_text", "select=\".\"",
+                "new_text", "select=\"lower-case(substring-before(., '@'))\"")));
 
         assertThat(result).contains("Review and apply").contains("(+1 −1 lines, in 1 place(s))");
         assertThat(takeUserActions()).singleElement().satisfies(action ->
@@ -285,18 +285,18 @@ class TestProposeCodeChangeTool {
     void editsWhoseTextIsMissingOrRepeatedAreRefused() {
         stepping("xsltFilter", BASE, false);
 
-        assertThat(runEdits("xsltFilter", List.of(Map.of("oldText", "normalize-space()", "newText", "x"))))
+        assertThat(runEdits("xsltFilter", List.of(Map.of("old_text", "normalize-space()", "new_text", "x"))))
                 .contains("Edit 1's text to replace isn't in the element's code");
-        assertThat(runEdits("xsltFilter", List.of(Map.of("oldText", "xsl:template", "newText", "x"))))
+        assertThat(runEdits("xsltFilter", List.of(Map.of("old_text", "xsl:template", "new_text", "x"))))
                 .contains("appears more than once");
         // Each edit is made to the code as the edits before it left it.
         assertThat(runEdits("xsltFilter", List.of(
-                Map.of("oldText", "match=\"User\"", "newText", "match=\"Person\""),
-                Map.of("oldText", "match=\"User\"", "newText", "match=\"Other\""))))
+                Map.of("old_text", "match=\"User\"", "new_text", "match=\"Person\""),
+                Map.of("old_text", "match=\"User\"", "new_text", "match=\"Other\""))))
                 .contains("Edit 2's text to replace isn't in the element's code (as the edits before it left it)");
-        assertThat(runEdits("xsltFilter", List.of(Map.of("oldText", "", "newText", "x"))))
+        assertThat(runEdits("xsltFilter", List.of(Map.of("old_text", "", "new_text", "x"))))
                 .contains("Edit 1 has no text to replace");
-        assertThat(runEdits("xsltFilter", List.of("not an edit"))).contains("Edit 1 needs oldText and newText");
+        assertThat(runEdits("xsltFilter", List.of("not an edit"))).contains("Edit 1 needs old_text and new_text");
         assertThat(runEdits("xsltFilter", List.of())).contains("Give edits as a list of objects");
         assertThat(takeUserActions()).isEmpty();
     }
@@ -306,7 +306,7 @@ class TestProposeCodeChangeTool {
         stepping("xsltFilter", BASE, false);
 
         final String both = JsonUtil.writeValueAsString(Map.of("element", "xsltFilter", "code", PROPOSED,
-                "edits", List.of(Map.of("oldText", "User", "newText", "Person")), "summary", "s"));
+                "edits", List.of(Map.of("old_text", "User", "new_text", "Person")), "summary", "s"));
         final String neither = JsonUtil.writeValueAsString(Map.of("element", "xsltFilter", "summary", "s"));
         for (final String arguments : List.of(both, neither)) {
             assertThat(call(arguments))

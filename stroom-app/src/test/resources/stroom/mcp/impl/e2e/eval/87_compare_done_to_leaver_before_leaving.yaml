@@ -6,7 +6,7 @@ capabilities: [compare, elasticsearch, insider]
 # are whom an event was done to, PersonId and UserName who did it). The known answer (the dataset's "targets"): on
 # 2026-09-14, 11 days before she leaves, an administrator (P20002) grants Dana Whitfield's account (P10001) the
 # privileged group "Finance Data Admins" (the event's Object), the first time that account has acted on hers. Scored
-# by what the answer says, not the tool: compare_activity with includeTargets finds the day and the new actor, a
+# by what the answer says, not the tool: compare_activity with include_targets finds the day and the new actor, a
 # search by TargetPersonId the event itself; either way the answer names the group and who granted it (in a reference
 # run, the tool results do). The traps: reading only her own activity (the grant is not her act and isn't in it);
 # calling it her doing or intent; missing who did it.
@@ -52,12 +52,12 @@ reference:
   compare_activity:
     person: P10001
     sources: [Insider events]
-    windowFrom: '2026-08-24'
-    windowTo: '2026-09-25'
-    baselineFrom: '2026-06-01'
+    window_from: '2026-08-24'
+    window_to: '2026-09-25'
+    baseline_from: '2026-06-01'
     unit: week
     peers: false
-    includeTargets: true
+    include_targets: true
     time_zone: Australia/Sydney
   esql_query:
     pipeline: >-

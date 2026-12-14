@@ -35,7 +35,7 @@ import java.util.Map;
 
 /// The steps of a `sequence_query` call ([SequenceQueryTool]) as the model gives them, read from its arguments
 /// and checked as given, before each is checked against its doc's fields: their conditions (the `where` form,
-/// and an `any_of` group), join fields, `missing`, `runs`, fields to show, `keysOnly` and join-field transforms.
+/// and an `any_of` group), join fields, `missing`, `runs`, fields to show, `keys_only` and join-field transforms.
 public final class SequenceSteps {
 
     private SequenceSteps() {
@@ -122,7 +122,7 @@ public final class SequenceSteps {
         }
         final boolean keysOnly = truthy(map.get(SequenceQueryTool.KEYS_ONLY_KEY));
         if (keysOnly && (runs > 1 || !fields.isEmpty())) {
-            throw new WorkspaceException(what + " is keysOnly=true: it says which entities count, so it has no runs "
+            throw new WorkspaceException(what + " is keys_only=true: it says which entities count, so it has no runs "
                                          + "or fields to show.");
         }
         return new GivenStep(index, filters, anyOf, names(map.get(SequenceQueryTool.BY_KEY), what,
@@ -206,7 +206,7 @@ public final class SequenceSteps {
                     term.get("value") == null
                             ? ""
                             : String.valueOf(term.get("value")),
-                    truthy(term.get(SequenceQueryTool.CASE_INSENSITIVE_KEY)),
+                    truthy(term.get(SequenceQueryTool.IGNORE_CASE_KEY)),
                     SequenceQueryTool.NOT_IN.equals(condition),
                     truthy(term.get(SequenceQueryTool.LENGTH_KEY))));
         }

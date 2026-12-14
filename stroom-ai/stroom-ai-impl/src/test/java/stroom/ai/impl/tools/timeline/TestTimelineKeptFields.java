@@ -52,7 +52,7 @@ class TestTimelineKeptFields {
         assertThat(kept.of(2)).isEmpty();
         assertThat(kept.columns()).containsExactly("bytes_out", "destination.domain");
         assertThat(kept.notes()).containsExactly(
-                "nowhere (the call's keepFields): no source has such a field, so it isn't kept.");
+                "nowhere (the call's keep_fields): no source has such a field, so it isn't kept.");
     }
 
     @Test

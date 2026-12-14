@@ -54,7 +54,7 @@ import java.util.TreeMap;
 ///   on-site span overlap (`consistency:remote during on site`). Proxies: a day's first and last times, not each
 ///   event against each period, which is a timeline's (`table`'s `join.during`).
 ///
-/// A type's role is, in order: the call's `typeRoles` (a type and its role text, e.g. `badge_in: period_start
+/// A type's role is, in order: the call's `type_roles` (a type and its role text, e.g. `badge_in: period_start
 /// on_site`); an AGENTS doc's `## Event types` line; else, where the index holds the event-logging element and
 /// Action, the schema's table ([TimelineRoles#bySchema]). The catalogue's roles, kept with each stream's
 /// translation, aren't read: an aggregate carries no stream. A type no rule settles isn't counted, and is said.
@@ -282,7 +282,7 @@ final class ScreenRoles {
                         : values.getFirst();
                 final TimelinePeriod.RoleText given = call.get(type.toLowerCase(Locale.ROOT));
                 if (given != null) {
-                    return counted("the call's typeRoles", typed(given.role(), given.period()));
+                    return counted("the call's type_roles", typed(given.role(), given.period()));
                 }
                 for (final Map.Entry<String, TypeRoleRule> rule : agents.entrySet()) {
                     if (rule.getKey().equalsIgnoreCase(type)) {

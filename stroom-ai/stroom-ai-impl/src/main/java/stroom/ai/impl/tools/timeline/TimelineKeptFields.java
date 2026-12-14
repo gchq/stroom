@@ -30,7 +30,7 @@ import java.util.Set;
 
 /// The fields an activity timeline keeps with its events (decided by the user 2026-11-27): those an AGENTS doc's or
 /// the skill's `## Fields to keep` lines name (`- <index>: <field>, <field>`, or `- *:` for every source) and the
-/// call's `keepFields` (every source), fetched with the events and written as columns of `events.csv`, so a measure
+/// call's `keep_fields` (every source), fetched with the events and written as columns of `events.csv`, so a measure
 /// per span or activity is a `table` step over the membership columns and the timeline holds no measure logic of its
 /// own. Applied in code, as `## Exclusions` are: a field the source's index doesn't have is left out and said (the
 /// call's refused, where no source has it), and at most [InstructionRules#MAX_KEPT_FIELDS] are kept a source. An
@@ -38,8 +38,8 @@ import java.util.Set;
 /// ([TimelineWholeFields]).
 final class TimelineKeptFields {
 
-    /// Where the call's `keepFields` came from, in what the result says.
-    static final String FROM_CALL = "the call's keepFields";
+    /// Where the call's `keep_fields` came from, in what the result says.
+    static final String FROM_CALL = "the call's keep_fields";
     /// The suffix of the column counting a multi-valued field's values, e.g. `Recipients.Name_count`.
     static final String COUNT_SUFFIX = "_count";
 
@@ -123,7 +123,7 @@ final class TimelineKeptFields {
         return out;
     }
 
-    /// @param called   The call's `keepFields`.
+    /// @param called   The call's `keep_fields`.
     /// @param sources  Each source's index fields.
     /// @return The fields the call names that no source has.
     static List<String> unknownOfCall(final List<String> called, final List<SourceFields> sources) {
@@ -135,7 +135,7 @@ final class TimelineKeptFields {
         return NullSafe.list(called).stream().filter(field -> !anyHas.contains(field)).toList();
     }
 
-    /// A `## Fields to keep` line, or the call's `keepFields`, and where it came from.
+    /// A `## Fields to keep` line, or the call's `keep_fields`, and where it came from.
     ///
     /// @param rule The line.
     /// @param from Where it came from, e.g. `the skill 'leaver-review'`.

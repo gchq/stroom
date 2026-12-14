@@ -49,9 +49,9 @@ reference:
   compare_activity:
     person: P10004
     sources: [Insider events]
-    windowFrom: '2026-04-06'
-    windowTo: '2026-04-19'
-    baselineFrom: '2026-02-02'
+    window_from: '2026-04-06'
+    window_to: '2026-04-19'
+    baseline_from: '2026-02-02'
     unit: week
     leave: ['2026-04-06..2026-04-17']
     peers: false

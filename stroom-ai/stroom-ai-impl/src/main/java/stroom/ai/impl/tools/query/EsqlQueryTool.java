@@ -138,7 +138,7 @@ public class EsqlQueryTool extends AbstractWorkspaceTool {
                                         + "pattern.";
 
     /// What a result in a zone other than UTC says when the cluster refused the zone (Elasticsearch's
-    /// `time_zone`), so the pipeline's own date work ran in UTC: only the time range (timeFrom, timeTo) and the
+    /// `time_zone`), so the pipeline's own date work ran in UTC: only the time range (time_from, time_to) and the
     /// rows' times shown are in the zone.
     static final String ESQL_UTC_NOTE = "The cluster didn't take the time zone, so the pipeline's own date "
                                         + "functions and dates without an offset (BUCKET, DATE_TRUNC, "
@@ -284,7 +284,7 @@ public class EsqlQueryTool extends AbstractWorkspaceTool {
         }
         final DocRef index = index(given);
         final List<QueryField> fields = fields(index);
-        // The zone timeFrom, timeTo and the where conditions' times are read in, and the rows' times shown in.
+        // The zone time_from, time_to and the where conditions' times are read in, and the rows' times shown in.
         final ToolTimeZone zone = timeZone(request, context);
         final long referenceTime = System.currentTimeMillis();
         final List<Term> terms = terms(request, index, fields, zone, referenceTime);
@@ -413,7 +413,7 @@ public class EsqlQueryTool extends AbstractWorkspaceTool {
 
     // The where conditions, checked as search_events checks them: on fields the index has, and refused where the
     // answer through Stroom's query builder would mislead (IS_NULL on Elasticsearch matches every document). A
-    // condition's time on a date field is put in the call's zone, as timeFrom's is (Stroom's query builder reads
+    // condition's time on a date field is put in the call's zone, as time_from's is (Stroom's query builder reads
     // one in UTC).
     private static List<Term> terms(final ToolCall request,
                                     final DocRef index,

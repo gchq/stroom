@@ -109,7 +109,7 @@ class TestBenchStreamingJoin extends AbstractE2eTest {
         sequence.put("engine", "stream");
         sequence.put("maxspan", "2m");
         sequence.put("limit", 1_000);
-        sequence.put("runAnyway", true);
+        sequence.put("run_anyway", true);
         sequence.put("steps", List.of(
                 Map.of("index", proxy.getUuid(), "by", List.of("user"), "where", List.of(Map.of("field", "action",
                         "value", "download"))),
@@ -125,10 +125,10 @@ class TestBenchStreamingJoin extends AbstractE2eTest {
         final Map<String, Object> entities = new LinkedHashMap<>();
         entities.put("engine", "stream");
         entities.put("limit", 1_000);
-        entities.put("runAnyway", true);
+        entities.put("run_anyway", true);
         entities.put("steps", List.of(
-                Map.of("index", proxy.getUuid(), "by", List.of("user"), "keysOnly", true),
-                Map.of("index", endpoint.getUuid(), "by", List.of("UserName"), "keysOnly", true)));
+                Map.of("index", proxy.getUuid(), "by", List.of("user"), "keys_only", true),
+                Map.of("index", endpoint.getUuid(), "by", List.of("UserName"), "keys_only", true)));
 
         final List<String> lines = new ArrayList<>();
         final Map<String, Map<String, Object>> joins = new LinkedHashMap<>();

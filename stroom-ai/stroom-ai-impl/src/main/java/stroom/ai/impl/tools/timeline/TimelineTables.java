@@ -68,7 +68,7 @@ import java.util.stream.Stream;
 /// characterises) and every level (`levels.csv`: themes, tasks, activities); and the characterisation's items
 /// (`theme-items.csv`). Times are UTC. The spans
 /// and actions say each row's role: `actor` for the person's own, `target` for what was done to them
-/// (`includeTargets`: an instant each, in a lane of its own per source, labelled by its type and who did it). The
+/// (`include_targets`: an instant each, in a lane of its own per source, labelled by its type and who did it). The
 /// spans, themes and levels say the events in Stroom each row starts and ends at (`start_ref` and `end_ref`,
 /// `StreamId:EventId`, empty where it has none), for the chat's chart to open them.
 final class TimelineTables {

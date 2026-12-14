@@ -203,7 +203,7 @@ class TestProposeVisualisationTool {
                 .startsWith("No chart was offered yet: table 'Links' already has a chart Stroom AI generated: "
                             + "pane 'Old chart' (Visualisation 'Bar chart').")
                 .contains("ask them (ask_user) whether to replace it")
-                .contains("with replace (the pane's name) or addNew true");
+                .contains("with replace (the pane's name) or add_new true");
         assertThat(takeUserActions()).isEmpty();
         Mockito.verifyNoInteractions(auditLog);
     }
@@ -334,7 +334,7 @@ class TestProposeVisualisationTool {
         Mockito.when(chartLibraries.isGenerated(OLD_CHART)).thenReturn(true);
         assertThat(callWith(ProposeVisualisationTool.REPLACE_ARG, "Old chart"))
                 .isEqualTo("Error: The user doesn't have Edit permission on Visualisation 'Bar chart', so it "
-                           + "can't be replaced. Give addNew true to add the new chart beside it instead.");
+                           + "can't be replaced. Give add_new true to add the new chart beside it instead.");
         assertThat(callWith(ProposeVisualisationTool.REPLACE_ARG, "Nope"))
                 .isEqualTo("Error: The dashboard has no Visualisation pane 'Nope'. Its Visualisation panes are: "
                            + "'Old chart'.");
@@ -345,7 +345,7 @@ class TestProposeVisualisationTool {
         final Map<String, Object> both = graphArgs();
         both.put(ProposeVisualisationTool.REPLACE_ARG, "Old chart");
         both.put(ProposeVisualisationTool.ADD_NEW_ARG, true);
-        assertThat(call(both)).isEqualTo("Error: Give replace or addNew, not both.");
+        assertThat(call(both)).isEqualTo("Error: Give replace or add_new, not both.");
 
         final Map<String, Object> contentPack = graphArgs();
         contentPack.put(ProposeVisualisationTool.LIBRARY_ARG, ProposeVisualisationTool.CONTENT_PACK);
@@ -357,7 +357,7 @@ class TestProposeVisualisationTool {
         Mockito.when(documentAccess.canEdit(OLD_CHART)).thenReturn(true);
         assertThat(callWith(ProposeVisualisationTool.REPLACE_ARG, "Old chart"))
                 .isEqualTo("Error: Pane 'Old chart' shows Visualisation 'Bar chart', which Stroom AI didn't "
-                           + "generate, so it isn't rewritten. Give addNew true to add the new chart beside it.");
+                           + "generate, so it isn't rewritten. Give add_new true to add the new chart beside it.");
         assertThat(takeUserActions()).isEmpty();
     }
 
@@ -371,7 +371,7 @@ class TestProposeVisualisationTool {
 
         assertThat(callWith(ProposeVisualisationTool.REPLACE_ARG, "Old chart"))
                 .isEqualTo("Error: Pane 'Old chart' draws table 'Other', not 'Links'. Chart table 'Other' to "
-                           + "replace it, or give addNew true.");
+                           + "replace it, or give add_new true.");
         // Nor is its chart asked about, as it draws another table.
         assertThat(call(graphArgs())).contains("'Create visualisation' button");
     }
@@ -1131,7 +1131,7 @@ class TestProposeVisualisationTool {
 
         // The table's changes must start by adding it.
         args.put(ProposeVisualisationTool.NEW_TABLE_ARG, newTableChanges().subList(1, 3));
-        assertThat(call(args)).startsWith("Error: newTable must start with add_table");
+        assertThat(call(args)).startsWith("Error: new_table must start with add_table");
         assertThat(takeUserActions()).isEmpty();
     }
 
@@ -1240,9 +1240,9 @@ class TestProposeVisualisationTool {
 
         // Only the table's own changes.
         args.put(ProposeVisualisationTool.TABLE_CHANGES_ARG, List.of(mapOf("op", "add_table", "name", "Pairs")));
-        assertThat(call(args)).startsWith("Error: tableChanges changes only the table charted ('Links')");
+        assertThat(call(args)).startsWith("Error: table_changes changes only the table charted ('Links')");
         args.put(ProposeVisualisationTool.NEW_TABLE_ARG, newTableChanges());
-        assertThat(call(args)).startsWith("Error: Give newTable or tableChanges, not both");
+        assertThat(call(args)).startsWith("Error: Give new_table or table_changes, not both");
         assertThat(takeUserActions()).isEmpty();
     }
 

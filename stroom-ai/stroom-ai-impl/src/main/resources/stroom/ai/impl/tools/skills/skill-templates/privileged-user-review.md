@@ -24,16 +24,16 @@ conclusion about the person.
 
 1. Compare the review period with the person's own baseline and their peers, by week:
    ```json
-   {"tool": "compare_activity", "arguments": {"person": "{person}", "logonIds": "{logon_ids}", "windowFrom": "now()-{days}d", "windowTo": "now()", "baselineFrom": "now()-{baseline_days}d", "unit": "week", "sources": "[[the privileged session, authentication and endpoint indexes, by name]]", "breadthFields": "[[fields for breadth and new values: hosts reached, processes or administration tools run]]", "peers": true, "includeTargets": true}}
+   {"tool": "compare_activity", "arguments": {"person": "{person}", "logon_ids": "{logon_ids}", "window_from": "now()-{days}d", "window_to": "now()", "baseline_from": "now()-{baseline_days}d", "unit": "week", "sources": "[[the privileged session, authentication and endpoint indexes, by name]]", "breadth_fields": "[[fields for breadth and new values: hosts reached, processes or administration tools run]]", "peers": true, "include_targets": true}}
    ```
 2. Look for a privileged logon followed by a control weakened, by the person's field:
    ```json
-   {"tool": "sequence_query", "arguments": {"steps": [{"index": "[[the index of privileged logons]]", "where": [{"field": "[[a field marking a privileged logon]]", "value": "[[its value]]"}], "by": ["[[person field]]"]}, {"index": "[[the index of audit and logging changes]]", "where": [{"field": "[[a field marking logs cleared or auditing disabled]]", "value": "[[its value]]"}], "by": ["[[person field]]"]}], "maxspan": "1h", "timeFrom": "now()-{days}d"}}
+   {"tool": "sequence_query", "arguments": {"steps": [{"index": "[[the index of privileged logons]]", "where": [{"field": "[[a field marking a privileged logon]]", "value": "[[its value]]"}], "by": ["[[person field]]"]}, {"index": "[[the index of audit and logging changes]]", "where": [{"field": "[[a field marking logs cleared or auditing disabled]]", "value": "[[its value]]"}], "by": ["[[person field]]"]}], "maxspan": "1h", "time_from": "now()-{days}d"}}
    ```
 3. Check the sessions found against approved work: [[where change tickets or approved exceptions are recorded: the
    AGENTS doc, a ticket index, or none]]; a session with a ticket is listed as explained, not dropped.
 4. For the flagged days the comparison names (at most five), build each day's timeline with activity_timeline
-   (entity the admin account, timeFrom the day, timeTo the next day, includeTargets true).
+   (entity the admin account, time_from the day, time_to the next day, include_targets true).
 5. List what was done to their accounts (the "done to them" findings: a privileged group or access granted, a
    reset, MFA changed, by which account and when) apart from their own activity, worded as things done to the
    person or their account, never as their own acts or intent; check a grant against approved work as in step 3.

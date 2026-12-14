@@ -271,17 +271,17 @@ class TestAttachedSources {
     void theTablesTimeRangeIsThePeriodOnlyWhereTheCallGivesNone() {
         final Attached attached = new Attached(Kind.TABLE, List.of(PROXY), null, "now()-7d", "now()", null);
 
-        final ToolCall none = attached.withPeriod(ToolCalls.call("t", "{\"entity\": \"p1\"}"), "timeFrom",
-                "timeTo");
-        assertThat((Map<String, Object>) AbstractBuiltInTool.argsMap(none)).containsEntry("timeFrom", "now()-7d")
-                .containsEntry("timeTo", "now()").containsEntry("entity", "p1");
+        final ToolCall none = attached.withPeriod(ToolCalls.call("t", "{\"entity\": \"p1\"}"), "time_from",
+                "time_to");
+        assertThat((Map<String, Object>) AbstractBuiltInTool.argsMap(none)).containsEntry("time_from", "now()-7d")
+                .containsEntry("time_to", "now()").containsEntry("entity", "p1");
 
-        final ToolCall given = ToolCalls.call("t", "{\"timeTo\": \"2026-11-01\"}");
-        assertThat(attached.withPeriod(given, "timeFrom", "timeTo")).isSameAs(given);
+        final ToolCall given = ToolCalls.call("t", "{\"time_to\": \"2026-11-01\"}");
+        assertThat(attached.withPeriod(given, "time_from", "time_to")).isSameAs(given);
 
         final Attached dashboard = new Attached(Kind.DASHBOARD, List.of(PROXY), null, null, null, null);
         final ToolCall call = ToolCalls.call("t", "{}");
-        assertThat(dashboard.withPeriod(call, "timeFrom", "timeTo")).isSameAs(call);
+        assertThat(dashboard.withPeriod(call, "time_from", "time_to")).isSameAs(call);
         assertThat(dashboard.tableNote()).isNull();
     }
 

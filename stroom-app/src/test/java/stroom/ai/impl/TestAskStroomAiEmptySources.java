@@ -142,7 +142,7 @@ class TestAskStroomAiEmptySources extends AbstractAiIntegrationTest {
         final DocRef modelRef = asUser(user, this::fakeModel);
         model.callTool("activate_timelines", "{}")
                 .callTool("activity_timeline", JsonUtil.writeValueAsString(Map.of("entity", "jsmith",
-                        "timeFrom", "2026-11-09T00:00:00Z", "timeTo", "2026-11-14T00:00:00Z", "time_zone", "UTC"),
+                        "time_from", "2026-11-09T00:00:00Z", "time_to", "2026-11-14T00:00:00Z", "time_zone", "UTC"),
                         false))
                 .answer("Done.");
 

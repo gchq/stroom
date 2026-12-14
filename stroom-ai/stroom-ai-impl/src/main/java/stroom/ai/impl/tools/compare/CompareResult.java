@@ -536,7 +536,7 @@ final class CompareResult {
     /// @param queries  The aggregate queries run.
     /// @param folder   The workspace folder written to.
     /// @param element  The UserDetails element peers share.
-    /// @param targets  What was done to the person in each source, scored apart (`includeTargets`); null if not
+    /// @param targets  What was done to the person in each source, scored apart (`include_targets`); null if not
     ///                 asked.
     /// @param scoring  The scoring profile it was scored under ([ScoringProfile#DEFAULT] for null).
     record Run(String person,

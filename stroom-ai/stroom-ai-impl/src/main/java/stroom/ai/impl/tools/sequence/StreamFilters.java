@@ -34,7 +34,7 @@ import java.util.Set;
 /// A step's conditions as a Stroom expression, for the streaming join, which Stroom's Elasticsearch module makes into
 /// Query DSL as a search's expression is: the same conditions the EQL and its pre-flight counts say. `CONTAINS`,
 /// `STARTS_WITH` and `ENDS_WITH` on text are `*` patterns; `IS_NULL` and `IS_NOT_NULL` are the field's presence
-/// (`= *`); `IN` takes its values separated by commas, as the steps do; `NOT_IN` is `NOT (IN)`; `caseInsensitive` is
+/// (`= *`); `IN` takes its values separated by commas, as the steps do; `NOT_IN` is `NOT (IN)`; `ignore_case` is
 /// the term's case-insensitive option. A condition on a string's length has no expression form, so it is refused
 /// (EQL takes it).
 public final class StreamFilters {

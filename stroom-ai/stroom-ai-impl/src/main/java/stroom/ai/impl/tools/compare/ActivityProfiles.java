@@ -472,7 +472,7 @@ final class ActivityProfiles {
     ///
     /// @param field      The field filtered on.
     /// @param values     Its values (the person id, or the logon ids), as transformed.
-    /// @param transforms What is done to the field's values before they are compared (the call's logonForms);
+    /// @param transforms What is done to the field's values before they are compared (the call's logon_forms);
     ///                   empty to match exactly.
     record Scope(String field, List<String> values, List<Transform> transforms) {
 

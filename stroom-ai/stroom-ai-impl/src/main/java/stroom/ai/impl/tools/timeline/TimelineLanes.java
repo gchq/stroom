@@ -259,7 +259,7 @@ final class TimelineLanes {
     }
 
     /// Says where lanes by account show the person id, not the logon account: a source read by person id whose index
-    /// has no account field known (one the call's `userField` or an AGENTS doc's `## Fields` `user:` line names).
+    /// has no account field known (one the call's `user_field` or an AGENTS doc's `## Fields` `user:` line names).
     ///
     /// @param choice  The lanes drawn, or null.
     /// @param sources The sources.
@@ -280,7 +280,7 @@ final class TimelineLanes {
         }
         return Optional.of("Lanes by account show the person id (" + person + ") for " + String.join(", ", named)
                            + ": it is read by person id and no field holding the logon account was found (name it "
-                           + "with userField, or a ## Fields 'user:' line in the AGENTS doc), so its accounts "
+                           + "with user_field, or a ## Fields 'user:' line in the AGENTS doc), so its accounts "
                            + "aren't told apart.");
     }
 
@@ -456,7 +456,7 @@ final class TimelineLanes {
     }
 
     /// The choices a recommendation is made from: host, source and account, and each field kept with the events
-    /// (the call's keepFields, a `## Fields to keep` line's), each with its count of values over the person's events
+    /// (the call's keep_fields, a `## Fields to keep` line's), each with its count of values over the person's events
     /// and the share of their events that have one. Ordered as recommended: those that fit one chart (more than
     /// one value, at most [#MAX_FITTING_VALUES]) first, the most events covered first, then the fewest values.
     ///

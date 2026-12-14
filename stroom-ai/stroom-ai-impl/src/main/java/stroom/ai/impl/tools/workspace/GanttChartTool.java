@@ -111,12 +111,12 @@ public class GanttChartTool extends AbstractWorkspaceTool {
     public static final String ONE_LANE = "none";
     /// The name of that one lane.
     public static final String ONE_LANE_NAME = "All";
-    static final String START_EVENT_ARG = "startEvent";
-    static final String END_EVENT_ARG = "endEvent";
+    static final String START_EVENT_ARG = "start_event";
+    static final String END_EVENT_ARG = "end_event";
     static final String TITLE_ARG = "title";
     static final String TOP_ARG = "top";
-    static final String MIN_SECONDS_ARG = "minSeconds";
-    static final String MERGE_SECONDS_ARG = "mergeSeconds";
+    static final String MIN_SECONDS_ARG = "min_seconds";
+    static final String MERGE_SECONDS_ARG = "merge_seconds";
     /// Bars shorter than this are left out unless the call says otherwise.
     static final int DEFAULT_MIN_SECONDS = 60;
     /// Bars of a label this close are merged unless the call says otherwise.

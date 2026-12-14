@@ -181,8 +181,8 @@ class TestGanttChartTool {
                 """, null);
 
         final String chart = chart(call("{\"path\":\"/outputs/spans.csv\",\"start\":\"start\",\"end\":\"end\","
-                                        + "\"label\":\"label\",\"lane\":\"lane\",\"startEvent\":\"start_event\","
-                                        + "\"endEvent\":\"end_event\",\"time_zone\":\"UTC\"}"));
+                                        + "\"label\":\"label\",\"lane\":\"lane\",\"start_event\":\"start_event\","
+                                        + "\"end_event\":\"end_event\",\"time_zone\":\"UTC\"}"));
 
         assertThat(chart).endsWith("""
                     logged on :2026-11-23 09:00:00, 2026-11-23 17:00:00
@@ -190,7 +190,7 @@ class TestGanttChartTool {
                     Word :2026-11-23 10:00:00, 2026-11-23 10:30:00
                 """);
         assertThat(run("{\"path\":\"/outputs/spans.csv\",\"start\":\"start\",\"label\":\"label\","
-                       + "\"startEvent\":\"first\"}"))
+                       + "\"start_event\":\"first\"}"))
                 .startsWith("Error: There is no column 'first'.");
     }
 

@@ -132,7 +132,7 @@ public final class AccountLinksKept {
 
     /// Who made a link.
     public enum By {
-        /// The user, in the chat (a form, or their words given as the call's `accountLinks`).
+        /// The user, in the chat (a form, or their words given as the call's `account_links`).
         USER,
         /// The evidence of an earlier call in the chat (behaviour, an elevation).
         EVIDENCE

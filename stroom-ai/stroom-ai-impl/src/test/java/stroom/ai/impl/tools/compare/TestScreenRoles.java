@@ -97,7 +97,7 @@ class TestScreenRoles {
         assertThat(features.get("period:on_site")).containsEntry(DAY, 3.0);
         assertThat(features.get("period:on_site start")).containsEntry(DAY, 8 * 60.0);
         assertThat(unsettled).containsExactly("mystery");
-        assertThat(roles.origins()).containsEntry("the call's typeRoles", 1).containsEntry("an AGENTS doc", 1);
+        assertThat(roles.origins()).containsEntry("the call's type_roles", 1).containsEntry("an AGENTS doc", 1);
     }
 
     @Test

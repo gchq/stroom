@@ -99,8 +99,8 @@ class TestE2eAccounts extends AbstractE2eTest {
         // The timeline of the last day: the admin account linked by the rule, the account run as by the elevation,
         // each in lanes of its own; the name match on another desk left out.
         final Map<String, Object> timeline = json("activity_timeline", args("entity", "jsmith", "sources",
-                List.of(index.getName()), "timeFrom", LAST_DAY.atStartOfDay(ZONE).toOffsetDateTime().toString(),
-                "timeTo", LAST_DAY.plusDays(1).atStartOfDay(ZONE).toOffsetDateTime().toString(), "time_zone",
+                List.of(index.getName()), "time_from", LAST_DAY.atStartOfDay(ZONE).toOffsetDateTime().toString(),
+                "time_to", LAST_DAY.plusDays(1).atStartOfDay(ZONE).toOffsetDateTime().toString(), "time_zone",
                 ZONE.getId()));
         LOGGER.info(() -> "activity_timeline: " + JsonUtil.writeValueAsString(timeline, true));
         final Map<String, Object> found = map(timeline, "other_accounts_found");
@@ -120,9 +120,9 @@ class TestE2eAccounts extends AbstractE2eTest {
                 .doesNotContain("ws-j1");
 
         // The admin account given in the call itself (eval case 124): still linked by the rule, in lanes of its own.
-        final Map<String, Object> given = json("activity_timeline", args("entity", "jsmith", "logonIds",
-                List.of("jsmith_a"), "sources", List.of(index.getName()), "timeFrom",
-                LAST_DAY.atStartOfDay(ZONE).toOffsetDateTime().toString(), "timeTo",
+        final Map<String, Object> given = json("activity_timeline", args("entity", "jsmith", "logon_ids",
+                List.of("jsmith_a"), "sources", List.of(index.getName()), "time_from",
+                LAST_DAY.atStartOfDay(ZONE).toOffsetDateTime().toString(), "time_to",
                 LAST_DAY.plusDays(1).atStartOfDay(ZONE).toOffsetDateTime().toString(), "time_zone", ZONE.getId()));
         LOGGER.info(() -> "activity_timeline, the admin account given: " + JsonUtil.writeValueAsString(given, true));
         assertThat(list(map(given, "other_accounts_found"), "linked")).anySatisfy(one -> {
@@ -132,9 +132,9 @@ class TestE2eAccounts extends AbstractE2eTest {
         assertThat(read("/outputs/timelines/jsmith/events.csv")).contains(",ws-js (admin jsmith_a),", ",ws-js,");
 
         // The comparison: the admin account against its own baseline, its findings under the person naming it.
-        final Map<String, Object> compare = json("compare_activity", args("logonIds", List.of("jsmith"), "sources",
-                List.of(index.getUuid()), "windowFrom", WINDOW_FROM.toString(), "windowTo", LAST_DAY.toString(),
-                "baselineFrom", FROM.toString(), "time_zone", ZONE.getId(), "peers", false));
+        final Map<String, Object> compare = json("compare_activity", args("logon_ids", List.of("jsmith"), "sources",
+                List.of(index.getUuid()), "window_from", WINDOW_FROM.toString(), "window_to", LAST_DAY.toString(),
+                "baseline_from", FROM.toString(), "time_zone", ZONE.getId(), "peers", false));
         LOGGER.info(() -> "compare_activity: " + JsonUtil.writeValueAsString(compare, true));
         // The account run as, linked by the timeline's evidence and kept for the session, is compared too.
         assertThat(list(compare, "sources")).extracting(source -> source.get("values")).first()
@@ -150,8 +150,8 @@ class TestE2eAccounts extends AbstractE2eTest {
         // The screen: the duty account shared by two people's desks, the admin account of no one an orphan, the
         // service account (a never: line's) left out of the people ranked and never an orphan.
         final CallToolResult screened = client.call("compare_activity", args("scope", "population", "sources",
-                List.of(index.getUuid()), "windowFrom", WINDOW_FROM.toString(), "windowTo", LAST_DAY.toString(),
-                "baselineFrom", FROM.toString(), "time_zone", ZONE.getId()));
+                List.of(index.getUuid()), "window_from", WINDOW_FROM.toString(), "window_to", LAST_DAY.toString(),
+                "baseline_from", FROM.toString(), "time_zone", ZONE.getId()));
         LOGGER.info(() -> "population screen: " + McpTestClient.text(screened));
         assertThat(screened.isError()).as(McpTestClient.text(screened)).isFalse();
         final List<String> findings = read("/outputs/compare/population/baseline-departures.csv").lines().toList();

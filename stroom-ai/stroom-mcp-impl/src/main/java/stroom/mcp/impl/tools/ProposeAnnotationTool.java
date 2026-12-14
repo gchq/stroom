@@ -86,9 +86,9 @@ class ProposeAnnotationTool extends AbstractBuiltInTool {
     static final String DESCRIPTION_ARG = "description";
     static final String ROWS_ARG = "rows";
     static final String COMMENT_ARG = "comment";
-    static final String EDIT_COMMENTS_ARG = "editComments";
-    static final String ADD_TAGS_ARG = "addTags";
-    static final String REMOVE_TAGS_ARG = "removeTags";
+    static final String EDIT_COMMENTS_ARG = "edit_comments";
+    static final String ADD_TAGS_ARG = "add_tags";
+    static final String REMOVE_TAGS_ARG = "remove_tags";
     static final String CONFIRM_ARG = "confirm";
     // The confirming call, as a table's hint says it.
     private static final String CONFIRM_SAID = NAME + " (the same arguments, " + CONFIRM_ARG + "=true)";

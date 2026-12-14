@@ -109,7 +109,7 @@ class TestE2eScreenPages extends AbstractE2eTest {
         assertThat(refused.isError()).as(refused.text()).isTrue();
         assertThat(refused.text()).contains("Not run: the screen is large: about " + PEOPLE + " people in 1 "
                                             + "source(s)")
-                .contains("runAnyway=true");
+                .contains("run_anyway=true");
 
         // runAnyway: every person scored from pages, the plant ranked.
         final ToolResult screened = screen(index, chatId, null, true);
@@ -119,7 +119,7 @@ class TestE2eScreenPages extends AbstractE2eTest {
         assertThat(((List<Map<String, Object>>) json.get("ranked")).stream().map(person -> person.get("person")))
                 .contains(PLANT);
         final String notes = String.valueOf(json.get("notes"));
-        assertThat(notes).contains("Screened as runAnyway asked").contains("read in pages in person order")
+        assertThat(notes).contains("Screened as run_anyway asked").contains("read in pages in person order")
                 .doesNotContain("row limit");
         // The daily and hourly aggregates of 800 people over two months: several pages each.
         assertThat(pagesRead(notes)).isGreaterThan(10);
@@ -210,14 +210,14 @@ class TestE2eScreenPages extends AbstractE2eTest {
                               final boolean runAnyway) {
         final Map<String, Object> arguments = new LinkedHashMap<>();
         arguments.put("scope", "population");
-        arguments.put("baselineFrom", FROM.toString());
-        arguments.put("windowFrom", WINDOW_FROM.toString());
-        arguments.put("windowTo", TO.minusDays(1).toString());
+        arguments.put("baseline_from", FROM.toString());
+        arguments.put("window_from", WINDOW_FROM.toString());
+        arguments.put("window_to", TO.minusDays(1).toString());
         arguments.put("time_zone", ZONE.getId());
         arguments.put("sources", List.of(index.getUuid()));
-        arguments.put("personField", "user.id");
+        arguments.put("person_field", "user.id");
         if (runAnyway) {
-            arguments.put("runAnyway", true);
+            arguments.put("run_anyway", true);
         }
         final StroomTool tool = builtInTools.tool("compare_activity").orElseThrow();
         // Over MCP (its result JSON) where there is no one to ask; else the chat.

@@ -651,7 +651,7 @@ class TestEvalCases {
         assertThat(records).anySatisfy(record -> assertThat(record).containsEntry("PersonId", InsiderDataset.LEAVER)
                 .doesNotContainKey("TargetPersonId"));
         assertThat((Map<String, Object>) ((Map<String, Object>) evalCase.get("reference")).get("compare_activity"))
-                .containsEntry("includeTargets", true).doesNotContainKey("targetPersonField");
+                .containsEntry("include_targets", true).doesNotContainKey("target_person_field");
         assertThat(String.valueOf(evalCase.get("agents"))).contains("- target person: TargetPersonId\n");
     }
 
@@ -669,8 +669,8 @@ class TestEvalCases {
                                                                                + "- user: UserName\n");
             assertThat(String.valueOf(evalCase.get("user_knows"))).as(id).doesNotContain("PersonId", "UserName");
             ((Map<String, Object>) evalCase.get("reference")).values().forEach(call -> assertThat(
-                    (Map<String, Object>) call).as(id).doesNotContainKeys("personField", "userField",
-                    "targetPersonField"));
+                    (Map<String, Object>) call).as(id).doesNotContainKeys("person_field", "user_field",
+                    "target_person_field"));
         }
     }
 

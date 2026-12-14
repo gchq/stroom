@@ -69,11 +69,11 @@ skills_docs:
         1. Compare the period with the person's own baseline, scored as this skill's Scoring says (the mail sent, the
            recipient domains used, the mail outside working hours):
            ```json
-           {"tool": "compare_activity", "arguments": {"skill": "External email", "person": "{person}", "windowFrom": "{window_from}", "windowTo": "{window_to}", "baselineFrom": "{baseline_from}", "unit": "day", "time_zone": "{time_zone}", "sources": ["Insider events"], "sumFields": ["BytesOut"], "breadthFields": ["Destination"]}}
+           {"tool": "compare_activity", "arguments": {"skill": "External email", "person": "{person}", "window_from": "{window_from}", "window_to": "{window_to}", "baseline_from": "{baseline_from}", "unit": "day", "time_zone": "{time_zone}", "sources": ["Insider events"], "sum_fields": ["BytesOut"], "breadth_fields": ["Destination"]}}
            ```
         2. Read the person's mail in the period, keeping the fields this skill's Fields to keep names:
            ```json
-           {"tool": "activity_timeline", "arguments": {"person": "{person}", "timeFrom": "{window_from}", "timeTo": "{window_to}", "time_zone": "{time_zone}", "view": "spans", "sources": ["Insider events"], "skill": "External email"}}
+           {"tool": "activity_timeline", "arguments": {"person": "{person}", "time_from": "{window_from}", "time_to": "{window_to}", "time_zone": "{time_zone}", "view": "spans", "sources": ["Insider events"], "skill": "External email"}}
            ```
         3. Sum each day's mail with attachments to each domain outside the organisation and its partners:
            ```json

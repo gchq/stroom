@@ -98,12 +98,12 @@ Then propose the chart they chose.
 Asked for a chart described in words, map the description to a kind and its settings, and say which variant you
 chose and which you didn't. For example, "a calendar-like heatmap of user activity" is either a calendar of counts
 by day, or a heatmap of weekday by hour of day. If no table has the columns the kind needs, give
-`propose_visualisation` a `newTable`: the changes that add one (as `propose_dashboard_change` takes them:
+`propose_visualisation` a `new_table`: the changes that add one (as `propose_dashboard_change` takes them:
 `add_table`, then its columns, each with `table` set to its name). If the table charted only needs changing (e.g.
-grouped by the pair a network's links join, with a `count()` for their weight), give `tableChanges` instead: its
+grouped by the pair a network's links join, with a `count()` for their weight), give `table_changes` instead: its
 changes, without `table`. Either way the chart's button changes the table and adds the chart (and its filter)
 together, so never propose the table change first, with a second button for the chart. This holds when updating a
-chart too (`replace`): with `newTable` the chart replaced is moved to the new table, in the same button. Its rows
+chart too (`replace`): with `new_table` the chart replaced is moved to the new table, in the same button. Its rows
 aren't known until its query runs, so only its columns are checked. A chart is drawn from a table's top-level
 rows, so the columns it maps are grouped at the same level (both at level 1, not one at 1 and the next at 2).
 Columns for the common kinds:
@@ -124,7 +124,7 @@ Keep it short, and offer the likeliest.
 
 A chart over time should have a row per interval, not per event. The chart is sent at most its Max Rows rows; the
 rest are left out, not summarised, and the chart says "First N rows". When `propose_visualisation` warns that a
-time column is raw, offer a chart of a new table that aggregates it (`newTable`): grouped by a rounded time
+time column is raw, offer a chart of a new table that aggregates it (`new_table`): grouped by a rounded time
 (`floorMonth()`, `floorWeek()`, `floorDay()`, `floorHour()` or `floorMinute()`, as the warning suggests, formatted
 as Date Time) with a `count()`, or the measure summed or averaged.
 
@@ -296,10 +296,10 @@ table and chart. `current_results` snapshots its results by its name, as a table
   their ids (in the dashboard's description). An empty value puts a setting back to its default.
 - Something its settings can't express (another kind of chart, e.g. "make it a stacked bar chart"): unless the
   user has said, ask them (`ask_user`) whether to replace the chart or add a new one beside it. Then call
-  `propose_visualisation` with `replace` (the chart's pane name) or `addNew` true; it asks for this itself when the
+  `propose_visualisation` with `replace` (the chart's pane name) or `add_new` true; it asks for this itself when the
   table already has a chart Stroom AI generated. Replacing rewrites that chart's Visualisation for the new one and
   renames it to `name`, saved at once (the user needs Edit permission on it), keeping its pane and place; the pane
-  keeps its name unless you give `componentName`. Only charts Stroom AI generated can be replaced.
+  keeps its name unless you give `component_name`. Only charts Stroom AI generated can be replaced.
 - Converting a chart to another kind (`replace`): the pane's own column and style settings are cleared for the new
   chart's, and the selection filters its clicks drive follow it where the new chart selects the same column under
   another key (e.g. a line chart's `x` becomes a bar chart's `category`). The result says what follows and what is

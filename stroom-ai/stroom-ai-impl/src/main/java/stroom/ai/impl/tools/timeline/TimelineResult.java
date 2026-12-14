@@ -95,7 +95,7 @@ final class TimelineResult {
     /// How the spans view's lanes are chosen.
     static final String LANES_CHOOSE = "Other lanes (lanes: account, combined, a pair, any field) are the user's "
                                        + "choice: offer the recommendation, or one fitting their question; "
-                                       + "keepFields counts more fields.";
+                                       + "keep_fields counts more fields.";
     /// How a linked account's events are shown.
     static final String ACCOUNT_LANES = "a linked account's events are in lanes of their own, its host and the "
                                         + "account; the others' are left out";
@@ -209,8 +209,8 @@ final class TimelineResult {
         if (!NullSafe.list(run.ranges()).isEmpty()) {
             map.put("none_in_period", run.ranges().stream().map(TimelineResult::range).toList());
             final List<Map<String, Object>> windows = activityWindows(run.ranges(), run.zone().zone()).stream()
-                    .map(window -> Map.<String, Object>of("days", window.days(), "timeFrom", window.timeFrom(),
-                            "timeTo", window.timeTo()))
+                    .map(window -> Map.<String, Object>of("days", window.days(), "time_from", window.timeFrom(),
+                            "time_to", window.timeTo()))
                     .toList();
             if (!windows.isEmpty()) {
                 map.put("up_to_last_event", windows);
@@ -402,7 +402,7 @@ final class TimelineResult {
         map.put("next", (chat
                 ? "Ask the user which days to read in detail"
                 : "Pick the days to read in detail") + " (each day's events are above, by type in the file), then "
-                        + "call again with timeFrom and timeTo around them, fewer than " + cap + " events in all.");
+                        + "call again with time_from and time_to around them, fewer than " + cap + " events in all.");
         return map;
     }
 
@@ -450,7 +450,7 @@ final class TimelineResult {
         }
         for (final TimelineWindow.ActivityWindow window : activityWindows(ranges, zone)) {
             sb.append("\n- The ").append(window.days()).append(" days of their activity up to their last event: ")
-                    .append("timeFrom ").append(window.timeFrom()).append(", timeTo ").append(window.timeTo());
+                    .append("time_from ").append(window.timeFrom()).append(", time_to ").append(window.timeTo());
         }
         return sb.toString();
     }
@@ -521,7 +521,7 @@ final class TimelineResult {
     private static String pastCapText(final XmlRead xml, final String capSetting) {
         if (xml.mode() == EventsXml.EACH) {
             return "More than " + xml.cap() + " events" + capSetting + " had Events XML to read ("
-                   + ActivityTimelineTool.EVENTS_XML_ARG + " " + EventsXml.EACH.argName() + "): " + xml.pastCap()
+                   + ActivityTimelineTool.READ_EVENTS_XML_ARG + " " + EventsXml.EACH.argName() + "): " + xml.pastCap()
                    + " weren't read: they were classified by their code (from its events read, else its role) or "
                    + "the index's fields. Narrow the period to classify them all by their own XML.";
         }
@@ -595,14 +595,14 @@ final class TimelineResult {
             charts.add(activitiesChart(run, files));
             if (isDense(run, files, true)) {
                 dense.add("the levels view has " + files.activityRows() + " bars in " + activityLanes(run, files)
-                          + " lanes: draw one day (timeFrom and timeTo) or one theme (" + ONE_THEME + ")");
+                          + " lanes: draw one day (time_from and time_to) or one theme (" + ONE_THEME + ")");
             }
         }
         if (run.view() != View.LEVELS) {
             charts.add(spansChart(run, files));
             if (isDense(run, files, false)) {
                 dense.add("the spans view has " + files.spanRows() + " bars in " + spanLanes(run, files)
-                          + " lanes, too many for one chart: draw one day (timeFrom and timeTo) or one theme "
+                          + " lanes, too many for one chart: draw one day (time_from and time_to) or one theme "
                           + (run.characterised() == null
                         ? "(table, filtering " + files.spans() + " by theme, into a new file)"
                         : "(" + ONE_THEME + ")"));
@@ -855,8 +855,8 @@ final class TimelineResult {
         map.put("end", "end");
         map.put("label", label);
         map.put("lane", lane);
-        map.put("startEvent", "start_event");
-        map.put("endEvent", "end_event");
+        map.put("start_event", "start_event");
+        map.put("end_event", "end_event");
         map.put("title", title);
         return map;
     }
@@ -1167,7 +1167,7 @@ final class TimelineResult {
         run.notes().stream().filter(note -> note.leftOut() != null).forEach(note -> sb.append("- left out: ")
                 .append(note.index()).append(" (").append(note.leftOut()).append(")\n"));
         if (run.xml().mode() == EventsXml.EACH) {
-            sb.append("Events XML: every event's read (").append(ActivityTimelineTool.EVENTS_XML_ARG).append(' ')
+            sb.append("Events XML: every event's read (").append(ActivityTimelineTool.READ_EVENTS_XML_ARG).append(' ')
                     .append(EventsXml.EACH.argName()).append("), each classified from its own.\n");
         }
         if (run.xml().pastCap() > 0) {
@@ -1280,7 +1280,7 @@ final class TimelineResult {
             final Map<?, ?> args = (Map<?, ?>) chart;
             sb.append(" path ").append(args.get("path")).append(", start start, end end, label ")
                     .append(args.get("label")).append(", lane ").append(args.get("lane"))
-                    .append(", startEvent start_event, endEvent end_event, title '")
+                    .append(", start_event start_event, end_event end_event, title '")
                     .append(args.get("title")).append("';");
         }
         if (!charts.isEmpty()) {

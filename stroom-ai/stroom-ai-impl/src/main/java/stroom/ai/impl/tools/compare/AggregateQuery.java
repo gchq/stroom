@@ -56,7 +56,7 @@ import java.util.Set;
 ///                  someone else; empty for none. ES|QL only: StroomQL can't compare two fields.
 /// @param transformed Filter fields whose values are transformed before they are compared with the filter's values
 ///                  (already transformed), e.g. a logon id with its domain stripped and lower case, as the user's
-///                  logonForms ask: a scripted field over every event in the range, slower; empty for none. ES|QL
+///                  logon_forms ask: a scripted field over every event in the range, slower; empty for none. ES|QL
 ///                  only.
 /// @param prefixes  Fields whose value must start with a prefix, e.g. an `## Exclusions` line's object ending `*`;
 ///                  empty for none.

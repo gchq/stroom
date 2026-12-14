@@ -195,7 +195,7 @@ class TestE2eStreamingJoin extends AbstractE2eTest {
     @Test
     void aTeamIsPushedDownAsTermsSoTheProxyIsCutBeforeItStreams() {
         final Map<String, Object> result = json("sequence_query", Map.of("steps", List.of(
-                Map.of("index", users.getUuid(), "by", List.of("sAMAccountName"), "keysOnly", true,
+                Map.of("index", users.getUuid(), "by", List.of("sAMAccountName"), "keys_only", true,
                         "where", List.of(Map.of("field", "team", "value", "A"))),
                 Map.of("index", proxy.getUuid(), "by", List.of("user"), "where", List.of(Map.of("field",
                         "action", "value", "download"))))));
@@ -215,9 +215,9 @@ class TestE2eStreamingJoin extends AbstractE2eTest {
                 downloadThenCopy(Map.of())));
         assertThat(refused).contains("Not run: the join is near its caps: about 52,000 rows to read (the cap is "
                                      + "40,000) and 26,000 keys")
-                .contains("runAnyway=true");
+                .contains("run_anyway=true");
 
-        final Map<String, Object> capped = json("sequence_query", downloadThenCopy(Map.of("runAnyway", true)));
+        final Map<String, Object> capped = json("sequence_query", downloadThenCopy(Map.of("run_anyway", true)));
         dump("sequence_query, capped", capped);
         assertThat((String) capped.get("ended_early")).contains("cap of 40,000 rows read");
         assertThat(((Number) capped.get("sequence_count")).intValue()).isPositive().isLessThan(USERS);

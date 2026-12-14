@@ -29,11 +29,11 @@ indicators with evidence for an analyst to weigh, never a conclusion about the p
 1. Compare the period with the person's own baseline and their peers, scored as this skill's Scoring says (the pages
    printed, the repositories printed from, the printing outside working hours):
    ```json
-   {"tool": "compare_activity", "arguments": {"skill": "Print volume", "person": "{person}", "windowFrom": "{window_from}", "windowTo": "{window_to}", "baselineFrom": "{baseline_from}", "unit": "day", "time_zone": "{time_zone}", "sources": ["[[the print index, by name]]"], "sumFields": ["[[the pages field]]"], "breadthFields": ["[[the field of the repository a printed document came from]]"], "peers": true}}
+   {"tool": "compare_activity", "arguments": {"skill": "Print volume", "person": "{person}", "window_from": "{window_from}", "window_to": "{window_to}", "baseline_from": "{baseline_from}", "unit": "day", "time_zone": "{time_zone}", "sources": ["[[the print index, by name]]"], "sum_fields": ["[[the pages field]]"], "breadth_fields": ["[[the field of the repository a printed document came from]]"], "peers": true}}
    ```
 2. Read the person's printing in the period, keeping the fields this skill's Fields to keep names:
    ```json
-   {"tool": "activity_timeline", "arguments": {"person": "{person}", "timeFrom": "{window_from}", "timeTo": "{window_to}", "time_zone": "{time_zone}", "view": "spans", "sources": ["[[the print index, by name]]"], "skill": "Print volume"}}
+   {"tool": "activity_timeline", "arguments": {"person": "{person}", "time_from": "{window_from}", "time_to": "{window_to}", "time_zone": "{time_zone}", "view": "spans", "sources": ["[[the print index, by name]]"], "skill": "Print volume"}}
    ```
 3. Sum each day's print jobs outside working hours:
    ```json

@@ -238,7 +238,7 @@ class TestSequenceStroomQl {
     @Test
     void whatStroomQlCantSayExactlyIsRefusedNotApproximated() {
         assertThat(SequenceStroomQl.unwritable("Step 1", step(List.of(new Filter("User", Condition.EQUALS, "x",
-                true))), EVENTS)).contains("caseInsensitive=true").contains("Leave caseInsensitive out");
+                true))), EVENTS)).contains("ignore_case=true").contains("Leave ignore_case out");
         assertThat(SequenceStroomQl.unwritable("Step 1", step(List.of(new Filter("Cmd", Condition.GREATER_THAN, "9",
                 false, false, true))), EVENTS)).contains("length=true");
         assertThat(SequenceStroomQl.unwritable("Step 2", step(List.of(new Filter("Cmd", Condition.IS_NULL, "",

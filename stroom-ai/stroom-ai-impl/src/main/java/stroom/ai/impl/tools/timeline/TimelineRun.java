@@ -56,7 +56,7 @@ import java.util.Set;
 /// @param learned        What was learned for the skill, and the offer to record it.
 /// @param zone           The user's zone.
 /// @param ranges         Where the period has no events, each source's first and last at any time; else empty.
-/// @param targets        What was done to the person (`includeTargets`), kept apart from their activity; null if
+/// @param targets        What was done to the person (`include_targets`), kept apart from their activity; null if
 ///                       not asked.
 /// @param hostLanes      What the lanes by host are: the field holding the host, described
 ///                       ([TimelineLaneTitles#hosts]); null for lanes by source.
@@ -203,7 +203,7 @@ record TimelineRun(String entity,
     /// @param transform The transforms its user field was matched with (scripted, slower), or null for exact.
     /// @param leftOut   Why it was left out, or null if it was read.
     /// @param by        Whether its user field holds the person id or the logon id, or null if neither was found.
-    /// @param hint      Where it was read by logon id exactly and held none: the hint that logonForms would match
+    /// @param hint      Where it was read by logon id exactly and held none: the hint that logon_forms would match
     ///                  other written forms, slower; else null.
     /// @param suggestions The `## Fields` lines that would make the fields found for it by a guess (a convention or
     ///                    the index's documentation) the site's ([TimelineFields.Found#suggestion]); empty for none.

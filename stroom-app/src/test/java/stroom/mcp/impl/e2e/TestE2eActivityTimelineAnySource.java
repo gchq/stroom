@@ -173,7 +173,7 @@ class TestE2eActivityTimelineAnySource extends AbstractE2eTest {
 
     @Test
     void theFieldsKeptAreReadFromTheIndexWithTheEventsAsColumnsOfEventsCsv() {
-        final Map<String, Object> result = json("activity_timeline", timeline("pnguyen", Map.of("keepFields",
+        final Map<String, Object> result = json("activity_timeline", timeline("pnguyen", Map.of("keep_fields",
                 List.of("UserName", "Host"))));
         dump("activity_timeline, fields kept", result);
 
@@ -206,9 +206,9 @@ class TestE2eActivityTimelineAnySource extends AbstractE2eTest {
         final String asked = McpTestClient.text(client.call("activity_timeline", timeline("pnguyen", Map.of(
                 "lanes", "EventSource/User/Id"))));
         assertThat(asked).startsWith("Lanes by EventSource/User/Id mean reading each event's Events XML")
-                .contains("call again with runAnyway: true");
+                .contains("call again with run_anyway: true");
         final Map<String, Object> agreed = json("activity_timeline", timeline("pnguyen", Map.of("lanes",
-                "EventSource/User/Id", "runAnyway", true)));
+                "EventSource/User/Id", "run_anyway", true)));
         dump("activity_timeline, lanes by an Events XML value", agreed);
         assertThat(spanLanes("pnguyen")).containsOnly("CORP\\PNGUYEN");
     }
@@ -272,8 +272,8 @@ class TestE2eActivityTimelineAnySource extends AbstractE2eTest {
     private Map<String, Object> timeline(final String user, final Map<String, Object> more) {
         final Map<String, Object> arguments = new LinkedHashMap<>();
         arguments.put("entity", user);
-        arguments.put("timeFrom", expected.get("time_from"));
-        arguments.put("timeTo", expected.get("time_to"));
+        arguments.put("time_from", expected.get("time_from"));
+        arguments.put("time_to", expected.get("time_to"));
         arguments.put("time_zone", "UTC");
         arguments.put("sources", List.of(Map.of("index", index.getUuid(), "user", "UserName", "host", "Host")));
         arguments.putAll(more);

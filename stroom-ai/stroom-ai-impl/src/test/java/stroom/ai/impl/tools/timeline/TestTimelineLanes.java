@@ -271,7 +271,7 @@ class TestTimelineLanes {
 
         assertThat(TimelineLanes.personIdNote(TimelineLanes.parse("account"), sources, "P1")).hasValue(
                 "Lanes by account show the person id (P1) for Endpoint: it is read by person id and no field "
-                + "holding the logon account was found (name it with userField, or a ## Fields 'user:' line in "
+                + "holding the logon account was found (name it with user_field, or a ## Fields 'user:' line in "
                 + "the AGENTS doc), so its accounts aren't told apart.");
         assertThat(TimelineLanes.personIdNote(TimelineLanes.parse("host+account"), sources, "P1")).isPresent();
         assertThat(TimelineLanes.personIdNote(TimelineLanes.parse("combined"), sources, "P1")).isPresent();

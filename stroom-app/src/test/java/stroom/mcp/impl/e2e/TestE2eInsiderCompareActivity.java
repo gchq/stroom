@@ -59,8 +59,8 @@ class TestE2eInsiderCompareActivity extends AbstractInsiderE2eTest {
         // The leaver: job-site browsing from 1 July, personal cloud uploads, sites outside the usual.
         final Map<String, Object> leaver = compare(loaded, InsiderDataset.LEAVER, "2026-06-27", "2026-09-25", "week",
                 List.of(Source.PROXY, Source.ENDPOINT, Source.CLOUD), List.of("destination.domain"),
-                List.of("source.bytes"), Map.of("categories", true, "categoryField", "url.category",
-                        "accessField", "cloud.site"));
+                List.of("source.bytes"), Map.of("categories", true, "category_field", "url.category",
+                        "access_field", "cloud.site"));
         dump("leaver", leaver);
         final String leaverFindings = file(leaver, 2);
         assertThat(String.valueOf(leaver.get("note"))).contains("never a conclusion about the person");
@@ -139,7 +139,7 @@ class TestE2eInsiderCompareActivity extends AbstractInsiderE2eTest {
         final Map<String, Object> leaverOwn = compare(loaded, InsiderDataset.LEAVER, "2026-08-31", "2026-09-25",
                 "week", List.of(Source.CLOUD), List.of(), List.of(), Map.of("peers", false));
         final Map<String, Object> leaver = compare(loaded, InsiderDataset.LEAVER, "2026-08-31", "2026-09-25",
-                "week", List.of(Source.CLOUD), List.of(), List.of(), Map.of("peers", false, "includeTargets", true));
+                "week", List.of(Source.CLOUD), List.of(), List.of(), Map.of("peers", false, "include_targets", true));
         dump("leaver, done to them", leaver);
         assertThat(leaverOwn).doesNotContainKey("done_to_them");
         assertThat(leaver.get("findings")).isEqualTo(leaverOwn.get("findings"));
@@ -157,7 +157,7 @@ class TestE2eInsiderCompareActivity extends AbstractInsiderE2eTest {
 
         final Map<String, Object> compromised = compare(loaded, InsiderDataset.COMPROMISED, "2026-04-06",
                 "2026-04-19", "week", List.of(Source.CLOUD), List.of(), List.of(), Map.of("peers", false,
-                        "leave", List.of("2026-04-06..2026-04-17"), "includeTargets", true));
+                        "leave", List.of("2026-04-06..2026-04-17"), "include_targets", true));
         dump("compromised, done to them", compromised);
         final Map<String, Object> done = (Map<String, Object>) compromised.get("done_to_them");
         // Scored on leave too: things done to an account while its owner is away are the point.
@@ -222,17 +222,17 @@ class TestE2eInsiderCompareActivity extends AbstractInsiderE2eTest {
                                         final Map<String, Object> more) {
         final Map<String, Object> arguments = new LinkedHashMap<>();
         arguments.put("person", person);
-        arguments.put("windowFrom", windowFrom);
-        arguments.put("windowTo", windowTo);
-        arguments.put("baselineFrom", BASELINE_FROM);
+        arguments.put("window_from", windowFrom);
+        arguments.put("window_to", windowTo);
+        arguments.put("baseline_from", BASELINE_FROM);
         arguments.put("unit", unit);
         arguments.put("time_zone", InsiderDataset.ZONE.getId());
         arguments.put("sources", sources.stream().filter(loaded.indexes()::containsKey).map(loaded::index).toList());
         if (!breadth.isEmpty()) {
-            arguments.put("breadthFields", breadth);
+            arguments.put("breadth_fields", breadth);
         }
         if (!sums.isEmpty()) {
-            arguments.put("sumFields", sums);
+            arguments.put("sum_fields", sums);
         }
         arguments.putAll(more);
         return json("compare_activity", arguments);

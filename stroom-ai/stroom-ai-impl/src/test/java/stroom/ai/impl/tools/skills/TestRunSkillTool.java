@@ -108,7 +108,7 @@ class TestRunSkillTool {
     void aCodeRunMakesEachPersonsCallsAsWrittenAndGathersTheirFindings() {
         final String result = run(world.mcp(), arguments("Logon review", List.of("P1", "P2")));
 
-        assertThat(result).startsWith("Ran 'Logon review' (runs: code) for 2 people (run as runAnyway asked: ")
+        assertThat(result).startsWith("Ran 'Logon review' (runs: code) for 2 people (run as run_anyway asked: ")
                 .contains("1 finding(s)");
         assertThat(world.calls).containsExactly(
                 "count_logons {\"index\":\"logons-1\",\"person\":\"P1\",\"days\":\"7\"}",
@@ -169,11 +169,11 @@ class TestRunSkillTool {
     @Test
     void overMcpTheEstimateIsGivenAndNothingRunsWithoutRunAnyway() {
         final Map<String, Object> arguments = arguments("Logon review", List.of("P1", "P2"));
-        arguments.remove("runAnyway");
+        arguments.remove("run_anyway");
 
         assertThat(run(world.mcp(), arguments)).isEqualTo("Not run: 'Logon review' for 2 people (P1, P2) runs by "
                 + "code: 2 call(s) a person (count_logons, write_findings), 4 in all, made as written; no model "
-                + "calls. Ask the user; call again with runAnyway=true if they agree.");
+                + "calls. Ask the user; call again with run_anyway=true if they agree.");
         assertThat(world.calls).isEmpty();
     }
 
@@ -441,7 +441,7 @@ class TestRunSkillTool {
         assertThat(run(world.mcp(), unknownParameter))
                 .isEqualTo("Error: 'Logon review' has no parameter colour. Its parameters: index, days.");
         final Map<String, Object> otherParameter = arguments("Logon review", List.of("P1"));
-        otherParameter.put("personParameter", "user");
+        otherParameter.put("person_parameter", "user");
         assertThat(run(world.mcp(), otherParameter)).startsWith("Not run: no call of 'Logon review' uses {user}");
         final Map<String, Object> missingTable = arguments("Logon review", null);
         missingTable.put("table", "/outputs/none.csv");
@@ -467,7 +467,7 @@ class TestRunSkillTool {
             arguments.put("people", people);
         }
         arguments.put("arguments", Map.of("index", "logons-1"));
-        arguments.put("runAnyway", true);
+        arguments.put("run_anyway", true);
         return arguments;
     }
 

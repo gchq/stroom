@@ -97,7 +97,7 @@ class TestE2eInsiderScreen extends AbstractInsiderE2eTest {
         // The new tool is run on one night only (2026-09-03): a window after it, so the night is in the baseline
         // (a window holding all of the filtered events has no baseline to rank against, and is refused).
         final Map<String, Object> screen = screen(loaded, List.of(Source.ENDPOINT), Map.of("where",
-                List.of(Map.of("field", "process.name", "value", InsiderDataset.NEW_TOOL)), "windowFrom",
+                List.of(Map.of("field", "process.name", "value", InsiderDataset.NEW_TOOL)), "window_from",
                 "2026-09-10"));
         dump("where", screen);
 
@@ -154,9 +154,9 @@ class TestE2eInsiderScreen extends AbstractInsiderE2eTest {
                                        final Map<String, Object> more) {
         final Map<String, Object> arguments = new LinkedHashMap<>();
         arguments.put("scope", "population");
-        arguments.put("windowFrom", "2026-06-01");
-        arguments.put("windowTo", "2026-09-30");
-        arguments.put("baselineFrom", "2025-12-01");
+        arguments.put("window_from", "2026-06-01");
+        arguments.put("window_to", "2026-09-30");
+        arguments.put("baseline_from", "2025-12-01");
         arguments.put("time_zone", InsiderDataset.ZONE.getId());
         arguments.put("sources", sources.stream().filter(loaded.indexes()::containsKey).map(loaded::index).toList());
         arguments.put("exceptions", List.of("P20001 2026-05-11..2026-05-15: approved data-centre migration",

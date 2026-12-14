@@ -450,7 +450,7 @@ final class ScreenResult {
     /// @param accountsRanked The accounts a never: line names, screened on request: those with any finding, highest
     ///                       first, ranked apart from the people.
     /// @param accountsAll    Every screened account's findings, largest first.
-    /// @param linesToOffer   The `## Accounts` lines to offer (the call's leaveOutAccounts as a never: line).
+    /// @param linesToOffer   The `## Accounts` lines to offer (the call's leave_out_accounts as a never: line).
     /// @param scoring        The scoring profile it was screened under ([ScoringProfile#DEFAULT] for null).
     record Run(Periods periods,
                List<Unit> units,

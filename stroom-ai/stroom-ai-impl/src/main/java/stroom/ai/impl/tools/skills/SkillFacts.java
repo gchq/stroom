@@ -78,8 +78,8 @@ class SkillFacts {
     private static final int MAX_FIELDS = 2_000;
     // A timeline call's source keys naming a field, by the thing it holds.
     private static final Map<String, String> SOURCE_KEYS = Map.of("host", InstructionRules.HOST_FIELD,
-            "object", InstructionRules.OBJECT_FIELD, "eventTypeField", InstructionRules.EVENT_TYPE_FIELD,
-            "elementField", InstructionRules.ELEMENT_FIELD);
+            "object", InstructionRules.OBJECT_FIELD, "event_type_field", InstructionRules.EVENT_TYPE_FIELD,
+            "element_field", InstructionRules.ELEMENT_FIELD);
 
     private final Provider<BuiltInTools> builtInToolsProvider;
     // What the user's tool policies grant; unbound where there are none (e.g. a test's wiring): every tool allowed.

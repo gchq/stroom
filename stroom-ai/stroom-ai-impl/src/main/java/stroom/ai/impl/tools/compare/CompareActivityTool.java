@@ -140,28 +140,28 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
 
     static final String NAME = "compare_activity";
     static final String PERSON_ARG = "person";
-    static final String LOGON_IDS_ARG = "logonIds";
+    static final String LOGON_IDS_ARG = "logon_ids";
     static final String LOGON_FORMS_ARG = PersonScope.LOGON_FORMS_ARG;
-    static final String PERSON_FIELD_ARG = "personField";
-    static final String USER_FIELD_ARG = "userField";
-    static final String WINDOW_FROM_ARG = "windowFrom";
-    static final String WINDOW_TO_ARG = "windowTo";
-    static final String BASELINE_FROM_ARG = "baselineFrom";
-    static final String BASELINE_TO_ARG = "baselineTo";
+    static final String PERSON_FIELD_ARG = "person_field";
+    static final String USER_FIELD_ARG = "user_field";
+    static final String WINDOW_FROM_ARG = "window_from";
+    static final String WINDOW_TO_ARG = "window_to";
+    static final String BASELINE_FROM_ARG = "baseline_from";
+    static final String BASELINE_TO_ARG = "baseline_to";
     static final String UNIT_ARG = "unit";
     static final String SOURCES_ARG = "sources";
-    static final String SUM_FIELDS_ARG = "sumFields";
-    static final String BREADTH_FIELDS_ARG = "breadthFields";
+    static final String SUM_FIELDS_ARG = "sum_fields";
+    static final String BREADTH_FIELDS_ARG = "breadth_fields";
     static final String LEAVE_ARG = "leave";
     static final String EXCEPTIONS_ARG = "exceptions";
     static final String PEERS_ARG = "peers";
     static final String CATEGORIES_ARG = "categories";
-    static final String CATEGORY_FIELD_ARG = "categoryField";
-    static final String CATEGORY_LIST_ARG = "categoryList";
-    static final String CATEGORY_CORRECTIONS_ARG = "categoryCorrections";
+    static final String CATEGORY_FIELD_ARG = "category_field";
+    static final String CATEGORY_LIST_ARG = "category_list";
+    static final String CATEGORY_CORRECTIONS_ARG = "category_corrections";
     static final String CATEGORIES_FILE = "activity-categories.csv";
-    static final String ACCESS_FIELD_ARG = "accessField";
-    static final String COUNTRY_FIELD_ARG = "countryField";
+    static final String ACCESS_FIELD_ARG = "access_field";
+    static final String COUNTRY_FIELD_ARG = "country_field";
     static final String LOCATION_ARG = "location";
     /// The end of a field holding a country code, as the ECS geo fields are named (`source.geo.country_iso_code`).
     static final String COUNTRY_SUFFIX = ".geo.country_iso_code";
@@ -176,7 +176,7 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
     /// ECS's category of the event itself (authentication, network...), not of what it reached: never a category
     /// field here.
     static final String EVENT_CATEGORY = "event.category";
-    static final String PEER_ELEMENT_ARG = "peerElement";
+    static final String PEER_ELEMENT_ARG = "peer_element";
     static final String SCOPE_ARG = "scope";
     /// The scope of one person's comparison (the default).
     static final String PERSON_SCOPE = "person";
@@ -184,11 +184,11 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
     static final String POPULATION = "population";
     static final String WHERE_ARG = "where";
     static final String RARE_ARG = "rare";
-    static final String PEER_FIELD_ARG = "peerField";
-    static final String TYPE_ROLES_ARG = "typeRoles";
-    static final String RUN_ANYWAY_ARG = "runAnyway";
-    static final String LEAVE_OUT_ACCOUNTS_ARG = "leaveOutAccounts";
-    static final String SCREEN_ACCOUNTS_ARG = "screenAccounts";
+    static final String PEER_FIELD_ARG = "peer_field";
+    static final String TYPE_ROLES_ARG = "type_roles";
+    static final String RUN_ANYWAY_ARG = "run_anyway";
+    static final String LEAVE_OUT_ACCOUNTS_ARG = "leave_out_accounts";
+    static final String SCREEN_ACCOUNTS_ARG = "screen_accounts";
     static final String SKILL_ARG = "skill";
     /// One feature of the person's last comparison explained, step by step ([CompareExplain]).
     static final String EXPLAIN_ARG = "explain";
@@ -208,9 +208,9 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
     private static final String FIELDS = "fields";
     // A screen's aggregate of the rare field's values.
     private static final String RARE_TABLE = "rare";
-    static final String INCLUDE_TARGETS_ARG = "includeTargets";
-    static final String TARGET_PERSON_FIELD_ARG = "targetPersonField";
-    static final String TARGET_USER_FIELD_ARG = "targetUserField";
+    static final String INCLUDE_TARGETS_ARG = "include_targets";
+    static final String TARGET_PERSON_FIELD_ARG = "target_person_field";
+    static final String TARGET_USER_FIELD_ARG = "target_user_field";
     /// The most findings the result gives; the rest are in the findings file.
     static final int MAX_FINDINGS = 20;
     /// The most people whose group is read from their events in a call.
@@ -411,16 +411,16 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
                                  + MAX_FINDINGS + " ranked findings, each an indicator with its evidence and an "
                                  + "alternative explanation (never a conclusion about the person: say so), a line "
                                  + "a month, and CSV files of the daily profile and monthly rollup. Give person "
-                                 + "(the person id) or logonIds where there is none. includeTargets scores what was "
+                                 + "(the person id) or logon_ids where there is none. include_targets scores what was "
                                  + "done to the person apart (a group granted, a reset, MFA changed, failed "
                                  + "logons against them; about 2 more queries a month per source). Categories and "
                                  + "location are on by default where a source has a category or country field "
                                  + "(about 1 more query a month each per source). peers (only when the question "
                                  + "compares them with their team or organisation) also compares them with the "
                                  + "others of their UserDetails Organisation, read from one event each (about 1 "
-                                 + "more query a month per source); accessField is asked for too. A date alone is "
-                                 + "a whole day in time_zone: windowFrom 2026-06-01 "
-                                 + "and windowTo 2026-06-30 are all of June. scope: population (no person) screens "
+                                 + "more query a month per source); access_field is asked for too. A date alone is "
+                                 + "a whole day in time_zone: window_from 2026-06-01 "
+                                 + "and window_to 2026-06-30 are all of June. scope: population (no person) screens "
                                  + "everyone in the sources instead, each against their own baseline by the same "
                                  + "aggregates and scoring (12 months by default), ranked: the top "
                                  + PopulationScreen.TOP + " with their findings, how many others were scored, "
@@ -431,7 +431,7 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
                 .parameters(ObjectSchema.builder()
                         .addEnumProperty(SCOPE_ARG, List.of(PERSON_SCOPE, POPULATION), "person (default): one "
                                 + "person's comparison. population: a screen of everyone in the sources (no person "
-                                + "or logonIds), each against their own baseline, ranked; the window by default the "
+                                + "or logon_ids), each against their own baseline, ranked; the window by default the "
                                 + "last " + SCREEN_WINDOW_DAYS + " days of " + SCREEN_DAYS + "; leave and "
                                 + "exceptions may start with a person id (P10001 2026-05-11..2026-05-15: reason).")
                         .addProperty(WHERE_ARG, ArraySchema.builder()
@@ -456,8 +456,8 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
                         .addStringProperty(PEER_FIELD_ARG, "scope population only: the indexed field holding each "
                                                            + "person's group (e.g. user.department): a screen's "
                                                            + "peers come from it alone, a sample of each group.")
-                        .addProperty(TYPE_ROLES_ARG, stringArraySchema("scope population only: event types' "
-                                                                       + "timeline roles, each 'type: role' "
+                        .addProperty(TYPE_ROLES_ARG, stringArraySchema("scope population only: a list of event "
+                                                                       + "types' timeline roles, each 'type: role' "
                                                                        + "(badge_in: period_start on_site), for "
                                                                        + "the periods and consistency features; "
                                                                        + "else AGENTS ## Event types, or the "
@@ -509,7 +509,7 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
                                 .description("Optional: only when the user (or a skill) says logons are written "
                                              + "with a domain (CORP\\jsmith) or as an email: strip_domain (both "
                                              + "forms), lowercase; applied to the user field of every Elastic "
-                                             + "source read by logonIds. Slower: a scripted field over every event "
+                                             + "source read by logon_ids. Slower: a scripted field over every event "
                                              + "in the period. Exact by default.")
                                 .build())
                         .addStringProperty(PERSON_FIELD_ARG, "Optional: the person field, where the AGENTS doc's "
@@ -518,15 +518,15 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
                         .addStringProperty(WINDOW_FROM_ARG, "The window's first day: a date (yyyy-MM-dd, from "
                                                             + "the start of that day), an ISO 8601 time or "
                                                             + "Stroom's now()-30d (default " + DEFAULT_WINDOW_DAYS
-                                                            + " days before windowTo).")
+                                                            + " days before window_to).")
                         .addStringProperty(WINDOW_TO_ARG, "The window's last day: a date (yyyy-MM-dd) is "
                                                           + "included, to the end of that day; a time or "
                                                           + "expression is the exclusive end (default now()).")
                         .addStringProperty(BASELINE_FROM_ARG, "The baseline's first day, likewise (default "
                                                               + DEFAULT_BASELINE_DAYS + " days before "
-                                                              + "baselineTo).")
-                        .addStringProperty(BASELINE_TO_ARG, "The baseline's last day, as windowTo (default the "
-                                                            + "day before windowFrom; windowFrom's own date is "
+                                                              + "baseline_to).")
+                        .addStringProperty(BASELINE_TO_ARG, "The baseline's last day, as window_to (default the "
+                                                            + "day before window_from; window_from's own date is "
                                                             + "read as ending there).")
                         .addEnumProperty(UNIT_ARG, List.of("day", "week", "month"), "What the window is compared "
                                                                                    + "in (default week).")
@@ -556,7 +556,7 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
                                 + "(default false).")
                         .addBooleanProperty(CATEGORIES_ARG, "Add events a day by category (personal cloud "
                                                             + "storage, webmail, job search...): from the index's "
-                                                            + "category field (categoryField, AGENTS 'category:', "
+                                                            + "category field (category_field, AGENTS 'category:', "
                                                             + "Category or *.category), on by default where it has "
                                                             + "one. true with no such field: the first breadth "
                                                             + "field's values classified by the model (marked "
@@ -573,7 +573,7 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
                                                              + "found.")
                         .addBooleanProperty(LOCATION_ARG, "Look for new countries, impossible travel and activity "
                                                           + "abroad on leave, from the index's country field "
-                                                          + "(countryField, AGENTS 'country:', "
+                                                          + "(country_field, AGENTS 'country:', "
                                                           + "*.geo.country_iso_code or Country): on by default "
                                                           + "where it has one; false: off.")
                         .addStringProperty(COUNTRY_FIELD_ARG, "Optional: the country field, where it isn't found.")
@@ -814,7 +814,7 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
                 queries.add(ActivityProfiles.active(source.source(), source.scope().field(), from, to,
                         ActivityProfiles.MAX_ROWS));
             }
-            // The person's logon ids in other written forms, as logonForms ask: their field transformed in every
+            // The person's logon ids in other written forms, as logon_forms ask: their field transformed in every
             // query filtering on it (a scripted field: slower).
             for (int i = start; i < queries.size(); i++) {
                 queries.set(i, queries.get(i).withTransformed(source.scope().field(), source.scope().transforms()));
@@ -998,7 +998,7 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
                 notes.addAll(located.notes());
             } else if (Boolean.TRUE.equals(locationAsked)) {
                 notes.add(source.source().name() + ": location isn't available: it has no country field "
-                          + "(countryField, or a ## Fields 'country:' line, names one).");
+                          + "(country_field, or a ## Fields 'country:' line, names one).");
             }
             final List<ActivityScoring.Finding> kept = new ArrayList<>(profile.kept(more));
             kept.sort(Comparator.comparingDouble(profile::weighted).reversed());
@@ -1426,7 +1426,7 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
             }
             if (!unsettled.isEmpty()) {
                 notes.add(name + ": " + unsettled.size() + " event type(s) of " + types.describe() + " have no "
-                          + "timeline role (typeRoles, or an AGENTS doc's ## Event types, gives one), so aren't in "
+                          + "timeline role (type_roles, or an AGENTS doc's ## Event types, gives one), so aren't in "
                           + "the periods and consistency features: " + String.join(", ", unsettled.stream()
                         .limit(RareValues.LISTED).toList()) + (unsettled.size() > RareValues.LISTED
                         ? ", ..."
@@ -1709,7 +1709,7 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
         }
     }
 
-    // The call's leaveOutAccounts as a never line ("- never: svc_*, *$"), or null where it gives none.
+    // The call's leave_out_accounts as a never line ("- never: svc_*, *$"), or null where it gives none.
     private static AccountRules.Line leaveOutLine(final ToolCall request) {
         final List<String> globs = NullSafe.list(stringListArg(request, LEAVE_OUT_ACCOUNTS_ARG)).stream()
                 .filter(NullSafe::isNonBlankString)
@@ -1958,7 +1958,7 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
         return peers;
     }
 
-    /// Reads a screen's `typeRoles`: each `type: role`, the role as a timeline role's text (`period_start on_site`).
+    /// Reads a screen's `type_roles`: each `type: role`, the role as a timeline role's text (`period_start on_site`).
     ///
     /// @param values The values given, or null.
     /// @return Each type's role, by the type in lower case.
@@ -2042,7 +2042,7 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
                     "category", CATEGORIES_ARG, defaults);
             if (categories && category.isEmpty()) {
                 defaults.add(doc.getName() + ": a screen counts categories from the index's category field only "
-                             + "(categoryField names it), never values classified by the model: none here.");
+                             + "(category_field names it), never values classified by the model: none here.");
             }
             final boolean location = onByDefault(locationAsked, country, doc.getName(), "location", "country",
                     LOCATION_ARG, defaults);
@@ -3006,7 +3006,7 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
     // --------------------------------------------------------------------------------
     // Arguments
 
-    // The periods as given, else by default the window's days before windowTo and the baseline's before it.
+    // The periods as given, else by default the window's days before window_to and the baseline's before it.
     private Periods periods(final ToolCall request,
                             final ToolTimeZone zone,
                             final long now,
@@ -3021,7 +3021,7 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
         if (isDate(baselineToArg) && baselineTo.equals(windowFrom.plusDays(1))) {
             // The window's own first day given as the baseline's end: read as the end the window starts at.
             baselineTo = windowFrom;
-            notes.add("baselineTo " + baselineToArg.strip() + " is the window's first day, so the baseline ends "
+            notes.add("baseline_to " + baselineToArg.strip() + " is the window's first day, so the baseline ends "
                       + "the day before.");
         }
         final LocalDate baselineFrom = startDate(stringArg(request, BASELINE_FROM_ARG), zone, now,
@@ -3280,7 +3280,7 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
     /// @param accessField   The field of the resources people reach, or null.
     /// @param countryField  The country field, or null.
     /// @param pointField    The geo point field (Elastic only), or null.
-    /// @param targeted      What was done to the person, how it is read (`includeTargets`); null if not asked.
+    /// @param targeted      What was done to the person, how it is read (`include_targets`); null if not asked.
     /// @param categories    True if its events are counted by category.
     /// @param location      True if its countries are looked at.
     /// @param defaults      What was on by default, and why, as the notes say it; and the `## Fields` line to offer

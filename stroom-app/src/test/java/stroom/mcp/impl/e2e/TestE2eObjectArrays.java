@@ -156,9 +156,9 @@ class TestE2eObjectArrays extends AbstractE2eTest {
         // The timeline: every recipient kept (joined, counted), each mail in each recipient's lane, the
         // attachments whole in events.jsonl.
         final Map<String, Object> timeline = json("activity_timeline", args("entity", "pat", "sources",
-                List.of(mail.getName()), "timeFrom", DAY.atStartOfDay(ZONE).toOffsetDateTime().toString(), "timeTo",
+                List.of(mail.getName()), "time_from", DAY.atStartOfDay(ZONE).toOffsetDateTime().toString(), "time_to",
                 DAY.plusDays(1).atStartOfDay(ZONE).toOffsetDateTime().toString(), "time_zone", ZONE.getId(),
-                "keepFields", List.of("Recipients.Name", "Attachments"), "lanes", "Recipients.Name"));
+                "keep_fields", List.of("Recipients.Name", "Attachments"), "lanes", "Recipients.Name"));
         LOGGER.info(() -> "activity_timeline: " + JsonUtil.writeValueAsString(timeline, true));
         final Map<String, Object> kept = map(timeline, "kept_fields");
         assertThat(String.valueOf(kept.get("multi_valued"))).contains("Recipients.Name is multi-valued");
@@ -301,9 +301,9 @@ class TestE2eObjectArrays extends AbstractE2eTest {
         // joined with ", ", a comma in a value escaped, and counted; lanes by a two-level leaf; the two-level array
         // whole in events.jsonl.
         final Map<String, Object> timeline = json("activity_timeline", args("entity", "pat", "sources",
-                List.of(access.getName()), "timeFrom", DAY.atStartOfDay(ZONE).toOffsetDateTime().toString(), "timeTo",
+                List.of(access.getName()), "time_from", DAY.atStartOfDay(ZONE).toOffsetDateTime().toString(), "time_to",
                 DAY.plusDays(1).atStartOfDay(ZONE).toOffsetDateTime().toString(), "time_zone", ZONE.getId(),
-                "keepFields", List.of("Tags", "Resources.Grants.User", "Folders.Acl.User", "Devices.Ports.Number",
+                "keep_fields", List.of("Tags", "Resources.Grants.User", "Folders.Acl.User", "Devices.Ports.Number",
                         "Resources"), "lanes", "Resources.Grants.User"));
         LOGGER.info(() -> "activity_timeline: " + JsonUtil.writeValueAsString(timeline, true));
         final Map<String, Object> kept = map(timeline, "kept_fields");

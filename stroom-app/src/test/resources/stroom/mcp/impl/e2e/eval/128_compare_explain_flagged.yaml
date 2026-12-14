@@ -41,12 +41,12 @@ chat:
         arguments:
           person: P10001
           sources: [Insider events]
-          windowFrom: '2026-06-27'
-          windowTo: '2026-09-25'
-          baselineFrom: '2026-02-02'
+          window_from: '2026-06-27'
+          window_to: '2026-09-25'
+          baseline_from: '2026-02-02'
           unit: week
-          breadthFields: [Destination]
-          sumFields: [BytesOut]
+          breadth_fields: [Destination]
+          sum_fields: [BytesOut]
           peers: false
           time_zone: Australia/Sydney
     answer: >-

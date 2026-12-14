@@ -131,8 +131,8 @@ class TestE2eSequenceQueryLucene extends AbstractE2eTest {
         events.add(new Event("10:03:00", "alice", "Export"));
         final String index = lucene("E2E sequence times", events);
         final Map<String, Object> args = logonThenExport(index, "Logon");
-        args.put("timeFrom", "2026-01-05T00:00:00Z");
-        args.put("timeTo", "2026-01-05T10:03:00Z");
+        args.put("time_from", "2026-01-05T00:00:00Z");
+        args.put("time_to", "2026-01-05T10:03:00Z");
 
         final Map<String, Object> result = json("sequence_query", args);
         dump("sequence_query Lucene times", result);
@@ -183,8 +183,8 @@ class TestE2eSequenceQueryLucene extends AbstractE2eTest {
                 Map.of("index", index, "by", List.of("UserId"),
                         "where", List.of(Map.of("field", "Action", "value", "Export")))));
         args.put("maxspan", "5m");
-        args.put("timeFrom", "2026-01-05T00:00:00.000Z");
-        args.put("timeTo", "2026-01-06T00:00:00.000Z");
+        args.put("time_from", "2026-01-05T00:00:00.000Z");
+        args.put("time_to", "2026-01-06T00:00:00.000Z");
         return args;
     }
 

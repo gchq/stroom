@@ -144,7 +144,7 @@ final class ActivityCategories {
         if (!toAsk.isEmpty()) {
             if (!sideCalls.available()) {
                 notes.add(toAsk.size() + " value(s) of " + field + " weren't classified: no model to ask ("
-                          + sideCalls.via() + "); give the site's list (categoryList) or a category field.");
+                          + sideCalls.via() + "); give the site's list (category_list) or a category field.");
             } else {
                 final List<String> limited = toAsk.subList(0, Math.min(toAsk.size(), MAX_CLASSIFIED));
                 final int toCall = (limited.size() + BATCH - 1) / BATCH;
@@ -168,7 +168,7 @@ final class ActivityCategories {
                 }
                 notes.add(asked + " value(s) of " + field + " classified by the model in " + calls + " side "
                           + "call(s): inferred, so check them in " + CACHE + " and correct any with "
-                          + "categoryCorrections.");
+                          + "category_corrections.");
             }
         }
         writeCache(workspace, cache);

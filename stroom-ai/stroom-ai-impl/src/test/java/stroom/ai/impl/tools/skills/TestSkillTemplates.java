@@ -87,13 +87,13 @@ class TestSkillTemplates {
     void theInsiderReviewsIncludeWhatWasDoneToThePersonWordedAsDoneToThem() {
         for (final String name : List.of("leaver-review", "privileged-user-review", "alert-triage")) {
             final String text = SkillTemplates.find(name).orElseThrow().text();
-            assertThat(text).as(name).contains("\"includeTargets\": true")
-                    .contains("includeTargets true")
+            assertThat(text).as(name).contains("\"include_targets\": true")
+                    .contains("include_targets true")
                     .containsIgnoringCase("done to them")
                     .contains("never as their own acts");
         }
         // Off elsewhere: the comparison template compares the person's own activity.
-        assertThat(SkillTemplates.find("activity-comparison").orElseThrow().text()).doesNotContain("includeTargets");
+        assertThat(SkillTemplates.find("activity-comparison").orElseThrow().text()).doesNotContain("include_targets");
     }
 
     @Test
@@ -183,7 +183,7 @@ class TestSkillTemplates {
                 .contains("peers");
         final SkillRunPlan plan = SkillRunPlan.of(skill);
         assertThat(plan.calls().getFirst().arguments()).containsEntry("peers", true)
-                .containsEntry("sumFields", List.of("print.pages"));
+                .containsEntry("sum_fields", List.of("print.pages"));
         assertThat(SkillRunPlan.arguments(plan.calls().get(2), Map.of("person", "P1", "day_starts", "8",
                 "day_ends", "18", "time_zone", "UTC"))).contains("lessThan(toInteger(formatDate(${time}, 'H')), 8)")
                 .contains("greaterThanOrEqualTo(toInteger(formatDate(${time}, 'H')), 18)");

@@ -281,7 +281,7 @@ class TestActivityTimelineTool {
         endpointAt("2026-04-04T16:30:00Z", "focus", "chrome.exe", "Pricing - Google Chrome");
         endpointAt("2026-04-04T16:50:00Z", "focus", "WINWORD.EXE", "Q3 Proposal.docx - Word");
         final Map<String, Object> call = arguments(Map.of("time_zone", "Australia/Sydney",
-                "timeFrom", "2026-04-04T15:00:00Z", "timeTo", "2026-04-04T18:00:00Z"));
+                "time_from", "2026-04-04T15:00:00Z", "time_to", "2026-04-04T18:00:00Z"));
 
         final ToolResult result = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME,
                 JsonUtil.writeValueAsString(call, false)), chat(ModelSideCalls.NONE));
@@ -389,7 +389,7 @@ class TestActivityTimelineTool {
                             .build();
                 });
 
-        final Map<String, Object> result = json(mcp(), arguments(Map.of("timeTo", "2026-11-10T15:00:00Z")));
+        final Map<String, Object> result = json(mcp(), arguments(Map.of("time_to", "2026-11-10T15:00:00Z")));
 
         // One count a silence, of the source's own events (its roles' conditions) from other hosts over it: the
         // endpoint's here, and the proxy's (every five minutes from 12:25, so silent from 09:25 to then outside the
@@ -424,7 +424,7 @@ class TestActivityTimelineTool {
                         .limit(1)
                         .version("9.5.3")
                         .build());
-        final Map<String, Object> outage = json(mcp(), arguments(Map.of("timeTo", "2026-11-10T15:00:00Z")));
+        final Map<String, Object> outage = json(mcp(), arguments(Map.of("time_to", "2026-11-10T15:00:00Z")));
 
         assertThat((List<String>) outage.get("silences")).hasSize(2).allSatisfy(silence -> assertThat(silence)
                 .endsWith(": silent on every host, an outage of the source, not the person"));
@@ -441,7 +441,7 @@ class TestActivityTimelineTool {
         final ToolResult chart = new GanttChartTool(files.workspace()).execute(ToolCalls.call(GanttChartTool.NAME,
                         JsonUtil.writeValueAsString(Map.of("path", FOLDER + ActivityTimelineTool.SESSIONS_FILE,
                                 "start", "start", "end", "end", "label", "process", "lane", "host",
-                                "mergeSeconds", 0, "minSeconds", 0, "time_zone", "UTC"), false)),
+                                "merge_seconds", 0, "min_seconds", 0, "time_zone", "UTC"), false)),
                 ToolCalls.inChat(CHAT, files.workspace()));
 
         final String block = onlyChart(chart);
@@ -461,7 +461,7 @@ class TestActivityTimelineTool {
         final ToolResult chart = new GanttChartTool(files.workspace()).execute(ToolCalls.call(GanttChartTool.NAME,
                         JsonUtil.writeValueAsString(Map.of("path", FOLDER + ActivityTimelineTool.SPANS_FILE,
                                 "start", "start", "end", "end", "label", "label", "lane", "lane",
-                                "mergeSeconds", 0, "minSeconds", 0, "time_zone", "UTC"), false)),
+                                "merge_seconds", 0, "min_seconds", 0, "time_zone", "UTC"), false)),
                 ToolCalls.inChat(CHAT, files.workspace()));
         final List<MermaidGantt.Task> tasks = MermaidGanttParser.parse(onlyChart(chart)).getSections().stream()
                 .flatMap(section -> section.tasks().stream())
@@ -585,7 +585,7 @@ class TestActivityTimelineTool {
         assertThat(text).contains("the chart of " + FOLDER + "levels.csv is drawn ready for your reply, its "
                                   + "marker at the end of this result; draw the other in the chat with gantt_chart: "
                                   + "path " + FOLDER + "spans.csv, start start, end end, label label, lane lane, "
-                                  + "startEvent start_event, endEvent end_event, title")
+                                  + "start_event start_event, end_event end_event, title")
                 .contains("The chart of " + FOLDER + "levels.csv:\n");
         assertThat(onlyChart(chat)).startsWith("gantt\n");
         assertThat(text).containsOnlyOnce(AiChartMarkers.PREFIX).doesNotContain("```mermaid");
@@ -624,7 +624,7 @@ class TestActivityTimelineTool {
     void anotherIdleCapEndsTheSessionsSooner() {
         endpoint("jsmith", "11:01", "focus", "notepad.exe", "notes.txt - Notepad", null, null);
         // Nothing after the focus at 11:01 but the lock at 11:10: a 5-minute cap ends notepad at 11:06.
-        final Map<String, Object> result = json(mcp(), arguments(Map.of("idleCap", "5m")));
+        final Map<String, Object> result = json(mcp(), arguments(Map.of("idle_cap", "5m")));
 
         assertThat(result).containsEntry("idle_cap_minutes", 5L);
         assertThat(files.content(FOLDER + ActivityTimelineTool.SESSIONS_FILE).orElseThrow())
@@ -921,7 +921,7 @@ class TestActivityTimelineTool {
         windows("09:00", "4800");
         windows.getLast().put("@timestamp", Instant.parse("2026-11-11T08:20:00Z").toEpochMilli());
         final List<ModelSideCalls.Question> asked = new ArrayList<>();
-        final Map<String, Object> call = characterising(Map.of("view", "levels", "timeTo",
+        final Map<String, Object> call = characterising(Map.of("view", "levels", "time_to",
                 "2026-11-11T12:00:00Z"));
 
         // Picked ignoring case, as offered spelt.
@@ -1136,7 +1136,7 @@ class TestActivityTimelineTool {
                 .startsWith("Error: No theme of the saved timeline is 'Nothing like it' (matched by id or label, "
                             + "exactly, else ignoring case). Its themes: a1 \"");
         final Map<String, Object> otherPeriod = new LinkedHashMap<>(arguments(Map.of("themes", List.of("a1"),
-                "timeTo", "2026-11-10T13:00:00Z")));
+                "time_to", "2026-11-10T13:00:00Z")));
         assertThat(text(chat(ModelSideCalls.NONE), otherPeriod))
                 .startsWith("Error: The saved timeline of jsmith is of 2026-11-10T00:00:00Z to 2026-11-10T12:00:00Z, "
                             + "not the period asked for");
@@ -1179,16 +1179,16 @@ class TestActivityTimelineTool {
         assertThat(text(mcp(), Map.of("sources", List.of(endpointSource(false)))))
                 .startsWith("Error: Give entity");
         assertThat(text(mcp(), Map.of("entity", "jsmith", "sources", List.of(endpointSource(false)),
-                "timeFrom", "2026-11-10T12:00:00Z", "timeTo", "2026-11-10T00:00:00Z")))
-                .isEqualTo("Error: timeTo must be after timeFrom.");
+                "time_from", "2026-11-10T12:00:00Z", "time_to", "2026-11-10T00:00:00Z")))
+                .isEqualTo("Error: time_to must be after time_from.");
         // Dates alone are whole days (as compare_activity reads them): the 10th to the 9th ends before it starts,
         // where the 10th alone is the whole day.
         assertThat(text(mcp(), Map.of("entity", "jsmith", "sources", List.of(endpointSource(false)),
-                "timeFrom", "2026-11-10", "timeTo", "2026-11-09")))
-                .isEqualTo("Error: timeTo must be after timeFrom.");
+                "time_from", "2026-11-10", "time_to", "2026-11-09")))
+                .isEqualTo("Error: time_to must be after time_from.");
         assertThat(text(mcp(), Map.of("entity", "jsmith", "sources", List.of(endpointSource(false)),
-                "timeFrom", "2026-11-10", "timeTo", "2026-11-10")))
-                .doesNotContain("timeTo must be after timeFrom", "isn't a time");
+                "time_from", "2026-11-10", "time_to", "2026-11-10")))
+                .doesNotContain("time_to must be after time_from", "isn't a time");
     }
 
     @Test
@@ -1379,8 +1379,8 @@ class TestActivityTimelineTool {
     private Map<String, Object> arguments(final Map<String, Object> more) {
         final Map<String, Object> arguments = new LinkedHashMap<>();
         arguments.put("entity", "jsmith");
-        arguments.put("timeFrom", "2026-11-10T00:00:00Z");
-        arguments.put("timeTo", "2026-11-10T12:00:00Z");
+        arguments.put("time_from", "2026-11-10T00:00:00Z");
+        arguments.put("time_to", "2026-11-10T12:00:00Z");
         arguments.put("sources", new ArrayList<>(List.of(endpointSource(false), Map.of(
                 "index", "Windows", "user", "TargetUserName", "transform", List.of("strip_domain"),
                 "host", "Computer", "roles", Map.of(

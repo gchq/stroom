@@ -62,7 +62,7 @@ class TestTimelineFieldHints {
                 InstructionRules.HOST_FIELD);
         assertThat(TimelineFieldHints.said(hints)).isEqualTo("not mapped: event type (maybe EventCode), host "
                                                              + "(maybe Host); give them in the call's sources "
-                                                             + "({index, eventTypeField, host}) or an AGENTS doc's "
+                                                             + "({index, event_type_field, host}) or an AGENTS doc's "
                                                              + "## Fields lines");
         assertThat(TimelineFieldHints.said(Map.of())).isNull();
         assertThat(TimelineFieldHints.unmapped(Map.of(), List.of(), SKIP)).isEmpty();
@@ -130,8 +130,8 @@ class TestTimelineFieldHints {
         hints.put(InstructionRules.SESSION_FIELD, List.of("SessionId"));
 
         assertThat(TimelineFieldHints.nextCall(Map.of("Site access", hints))).isEqualTo(
-                "Call again with sources=[{index:'Site access', user:'UserName', eventTypeField:'EventCode', "
-                + "host:'Host', object:'Object', title:'WindowTitle', spanBy:['SessionId']}] once the roles are "
+                "Call again with sources=[{index:'Site access', user:'UserName', event_type_field:'EventCode', "
+                + "host:'Host', object:'Object', title:'WindowTitle', span_by:['SessionId']}] once the roles are "
                 + "right (guessed from the field names; the user can correct them), or give ## Fields lines in the "
                 + "AGENTS doc where the index is.");
     }
@@ -156,7 +156,7 @@ class TestTimelineFieldHints {
 
         assertThat(TimelineFieldHints.nextCall(sources)).isEqualTo(
                 "Call again with sources=[{index:'Badges', user:'UserName'}, {index:'VPN', "
-                + "eventTypeField:'EventCode'}, {index:'Proxy'}] once the roles are right (guessed from the field "
+                + "event_type_field:'EventCode'}, {index:'Proxy'}] once the roles are right (guessed from the field "
                 + "names; the user can correct them), or give ## Fields lines in the AGENTS doc where the index is. "
                 + "No field's name suggests the user of 'VPN' or 'Proxy': give each one's user field.");
     }

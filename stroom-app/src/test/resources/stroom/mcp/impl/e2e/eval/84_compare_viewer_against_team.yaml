@@ -49,9 +49,9 @@ reference:
   compare_activity:
     person: P10003
     sources: [Insider events]
-    windowFrom: '2026-06-01'
-    windowTo: '2026-06-26'
-    baselineFrom: '2026-02-02'
+    window_from: '2026-06-01'
+    window_to: '2026-06-26'
+    baseline_from: '2026-02-02'
     unit: week
     peers: true
     location: false

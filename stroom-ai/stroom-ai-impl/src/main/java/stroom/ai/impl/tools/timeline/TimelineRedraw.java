@@ -115,7 +115,7 @@ final class TimelineRedraw {
             throw new WorkspaceException("The saved timeline of " + saved.entity() + " is of "
                                          + Instant.ofEpochMilli(saved.fromMs()) + " to "
                                          + Instant.ofEpochMilli(saved.toMs()) + ", not the period asked for: give "
-                                         + "its period, or leave timeFrom and timeTo out." + again);
+                                         + "its period, or leave time_from and time_to out." + again);
         }
         // The sources it read, each of them, and of the rest only those it left out (one with no events of the
         // entity, say), so the first call's sources are its sources again (the headless round of 2026-11-30).
@@ -324,7 +324,7 @@ final class TimelineRedraw {
             for (final Map<String, Object> chart : others) {
                 sb.append(" path ").append(chart.get("path")).append(", start start, end end, label ")
                         .append(chart.get("label")).append(", lane ").append(chart.get("lane"))
-                        .append(", startEvent start_event, endEvent end_event, title '").append(chart.get("title"))
+                        .append(", start_event start_event, end_event end_event, title '").append(chart.get("title"))
                         .append("'");
             }
         } else if (readyChart == null) {

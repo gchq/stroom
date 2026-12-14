@@ -62,7 +62,7 @@ class TestTimelineWindow {
         assertThatThrownBy(() -> TimelineWindow.check(period, SYDNEY, () -> false))
                 .isInstanceOf(WorkspaceException.class)
                 .hasMessage("The period covers 61 days; past 30 the user is asked in a chat's form, and none can be "
-                            + "shown here. The most recent 30: timeFrom 2026-10-02, timeTo 2026-10-31.");
+                            + "shown here. The most recent 30: time_from 2026-10-02, time_to 2026-10-31.");
     }
 
     @Test
@@ -72,7 +72,7 @@ class TestTimelineWindow {
         assertThatThrownBy(() -> TimelineWindow.check(period, SYDNEY, () -> true))
                 .isInstanceOf(WorkspaceException.class)
                 .hasMessage("The period covers 304 days; a timeline covers at most 90 at a time. The most recent 90: "
-                            + "timeFrom 2026-08-03, timeTo 2026-10-31.");
+                            + "time_from 2026-08-03, time_to 2026-10-31.");
         assertThat(TimelineWindow.check(days(SYDNEY, "2026-08-03", "2026-11-01"), SYDNEY, () -> true)).isTrue();
     }
 
@@ -153,17 +153,17 @@ class TestTimelineWindow {
         final long now = midnight(SYDNEY, "2026-11-29");
 
         assertThat(TimelineWindow.around(october, SYDNEY, now)).isEqualTo(
-                "Previous period: timeFrom 2026-09-01, timeTo 2026-09-30; next period: timeFrom 2026-10-31, "
-                + "timeTo 2026-11-28 (the same length; for \"previous period\" or \"next period\").");
+                "Previous period: time_from 2026-09-01, time_to 2026-09-30; next period: time_from 2026-10-31, "
+                + "time_to 2026-11-28 (the same length; for \"previous period\" or \"next period\").");
         // A next period running past now ends at now.
         final Period lastWeek = days(SYDNEY, "2026-11-20", "2026-11-27");
         assertThat(TimelineWindow.around(lastWeek, SYDNEY, now + 3_600_000L)).isEqualTo(
-                "Previous period: timeFrom 2026-11-13, timeTo 2026-11-19; next period: timeFrom "
-                + "2026-11-27T00:00+11:00, timeTo 2026-11-29T01:00+11:00 (the same length; for \"previous period\" "
+                "Previous period: time_from 2026-11-13, time_to 2026-11-19; next period: time_from "
+                + "2026-11-27T00:00+11:00, time_to 2026-11-29T01:00+11:00 (the same length; for \"previous period\" "
                 + "or \"next period\").");
         // One reaching now has none.
         assertThat(TimelineWindow.around(of(now - 7 * DAY, now), SYDNEY, now))
-                .isEqualTo("Previous period: timeFrom 2026-11-15, timeTo 2026-11-21 (the same length; for "
+                .isEqualTo("Previous period: time_from 2026-11-15, time_to 2026-11-21 (the same length; for "
                            + "\"previous period\" or \"next period\").");
     }
 
@@ -173,8 +173,8 @@ class TestTimelineWindow {
         final Period period = of(from, from + 6 * 3_600_000L);
 
         assertThat(TimelineWindow.around(period, ZoneOffset.UTC, from + DAY)).isEqualTo(
-                "Previous period: timeFrom 2026-11-10T03:00Z, timeTo 2026-11-10T09:00Z; next period: timeFrom "
-                + "2026-11-10T15:00Z, timeTo 2026-11-10T21:00Z (the same length; for \"previous period\" or "
+                "Previous period: time_from 2026-11-10T03:00Z, time_to 2026-11-10T09:00Z; next period: time_from "
+                + "2026-11-10T15:00Z, time_to 2026-11-10T21:00Z (the same length; for \"previous period\" or "
                 + "\"next period\").");
     }
 

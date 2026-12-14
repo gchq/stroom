@@ -100,7 +100,7 @@ import java.util.function.Supplier;
 /// Before it reads, each step's size is estimated with ES|QL ([ElasticEsql#query], its events counted and its keys
 /// counted with `countTotal`, a few of the commonest kept as examples), and a join near the caps (rows read, keys
 /// merged: `stroom.ai` settings) is asked about before it runs (refused with the estimate over MCP, unless
-/// `runAnyway`). A step with few keys (under the push-down setting) is read first and its keys pushed down as terms
+/// `run_anyway`). A step with few keys (under the push-down setting) is read first and its keys pushed down as terms
 /// on the other steps (batched under Elasticsearch's terms limit), so the large sides are cut before they stream.
 /// The key space is cut into ranges for workers ([KeyRanges]: from the pushed-down keys, or a sample of the largest
 /// side's keys by events), each worker merging its range alone as the user; the results are put together in key
@@ -401,9 +401,9 @@ public class KeyStreamSequence {
     }
 
     /// How long the join may run: the query time limit, or the join time limit (`joinTimeLimit`) where the
-    /// estimate says it won't fit the query time limit and the user agrees (in the chat's form, or `runAnyway`). A
+    /// estimate says it won't fit the query time limit and the user agrees (in the chat's form, or `run_anyway`). A
     /// join near the caps, or past the query time limit, is asked about in the chat; over MCP one near the caps is
-    /// refused unless `runAnyway`, and one past the query time limit runs within it, saying so. A join estimated
+    /// refused unless `run_anyway`, and one past the query time limit runs within it, saying so. A join estimated
     /// past even the join time limit says it will likely end early.
     ///
     /// @param call     The call.
@@ -430,7 +430,7 @@ public class KeyStreamSequence {
         final String text = estimateText(estimate, workers, call.config());
         if (call.runAnyway()) {
             return new TimeLimit(joinLimit, overQuery
-                    ? "Run up to the join time limit (" + duration(joinLimit.toSeconds()) + "), as runAnyway asked: "
+                    ? "Run up to the join time limit (" + duration(joinLimit.toSeconds()) + "), as run_anyway asked: "
                       + text + "." + beyondJoin
                     : null);
         }

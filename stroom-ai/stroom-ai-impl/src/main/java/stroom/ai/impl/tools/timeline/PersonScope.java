@@ -38,13 +38,13 @@ import java.util.function.Predicate;
 /// the user field (`alex.chen`, `adm-achen`, `alex.chen@corp.example`: each account kept visible). Both fields are
 /// found by [TimelineFields] (the call's or skill's, the AGENTS doc's `## Fields`, convention). The result of a tool
 /// says which it was ([By#label]), the accounts covered and the indexes where nothing matched. Logon ids are
-/// matched exactly: other written forms (a domain, an email) only where the call asks for them (logonForms or a
+/// matched exactly: other written forms (a domain, an email) only where the call asks for them (logon_forms or a
 /// source's transform), as that scripts every event in the period.
 public final class PersonScope {
 
     /// The argument naming the other written forms a person's logon ids are matched in.
-    public static final String LOGON_FORMS_ARG = "logonForms";
-    /// The transforms logonForms may name.
+    public static final String LOGON_FORMS_ARG = "logon_forms";
+    /// The transforms logon_forms may name.
     public static final List<String> LOGON_FORMS = List.of("strip_domain", "lowercase");
     /// What a result says where logon ids were matched through a transform.
     public static final String SCRIPTED = "scripted, slower";
@@ -63,7 +63,7 @@ public final class PersonScope {
         // Static only.
     }
 
-    /// The logonForms a call (or a skill's call) gives: exact (none) by default, else other written forms of the
+    /// The logon_forms a call (or a skill's call) gives: exact (none) by default, else other written forms of the
     /// logon ids, only as the user asks, as each scripts the field over every event in the period.
     ///
     /// @param given The argument's value: a list of names, or names separated by commas; null for none.
@@ -158,7 +158,7 @@ public final class PersonScope {
                            + "names it), and no logon ids were given to fall back on";
         return fields.find(session, index, InstructionRules.USER_FIELD, NullSafe.list(userFields), has)
                 .map(userField -> why + ". Its user field " + userField.field() + " holds logon ids: if '"
-                                  + personId + "' is a logon id, call again with logonIds: [\"" + personId
+                                  + personId + "' is a logon id, call again with logon_ids: [\"" + personId
                                   + "\"] (a person id isn't taken as a logon id unasked)")
                 .orElse(why);
     }

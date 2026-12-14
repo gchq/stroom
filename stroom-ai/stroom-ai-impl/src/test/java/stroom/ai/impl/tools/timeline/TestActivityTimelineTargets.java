@@ -152,7 +152,7 @@ class TestActivityTimelineTargets {
         final String spansWithout = spans();
         final String actionsWithout = files.content(FOLDER + ActivityTimelineTool.ACTIONS_FILE).orElseThrow();
 
-        final Map<String, Object> with = json(arguments(Map.of("includeTargets", true)));
+        final Map<String, Object> with = json(arguments(Map.of("include_targets", true)));
 
         // Off by default.
         assertThat(without).doesNotContainKey("done_to_them");
@@ -200,7 +200,7 @@ class TestActivityTimelineTargets {
     @Test
     void theChatSaysWhatWasDoneToThemApart() {
         final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
-                arguments(Map.of("includeTargets", true)), false)), chat()).text();
+                arguments(Map.of("include_targets", true)), false)), chat()).text();
 
         assertThat(text).contains("Done to them: 2 event(s). " + TimelineTargets.KEPT_APART)
                 .contains("- Cloud: done to them, by target person id")
@@ -239,8 +239,8 @@ class TestActivityTimelineTargets {
     private Map<String, Object> arguments(final Map<String, Object> more) {
         final Map<String, Object> arguments = new LinkedHashMap<>();
         arguments.put("person", "P1");
-        arguments.put("timeFrom", "2026-11-10T00:00:00Z");
-        arguments.put("timeTo", "2026-11-10T18:00:00Z");
+        arguments.put("time_from", "2026-11-10T00:00:00Z");
+        arguments.put("time_to", "2026-11-10T18:00:00Z");
         arguments.put("sources", List.of("Cloud", "Proxy"));
         arguments.put("time_zone", "UTC");
         arguments.putAll(more);

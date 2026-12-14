@@ -570,7 +570,7 @@ class TestCompareActivityTool {
                 .containsEntry("user.name", List.of(Transform.STRIP_DOMAIN, Transform.LOWERCASE)));
         // Only the logon forms.
         forms.put(CompareActivityTool.LOGON_FORMS_ARG, List.of("file_name"));
-        assertThat(error(forms)).contains("logonForms takes strip_domain, lowercase: 'file_name' isn't one");
+        assertThat(error(forms)).contains("logon_forms takes strip_domain, lowercase: 'file_name' isn't one");
     }
 
     @Test
@@ -751,7 +751,7 @@ class TestCompareActivityTool {
         final Map<String, Object> json = json(mcp(), oneDay);
         assertThat(json.get("window")).isEqualTo(Map.of("from", "2026-05-12", "to", "2026-05-12"));
         assertThat(json.get("baseline")).isEqualTo(Map.of("from", FROM.toString(), "to", "2026-05-11"));
-        assertThat(String.valueOf(json.get("notes"))).contains("baselineTo 2026-05-12 is the window's first day, so "
+        assertThat(String.valueOf(json.get("notes"))).contains("baseline_to 2026-05-12 is the window's first day, so "
                                                                + "the baseline ends the day before.");
 
         // Leave and exceptions take dates alone and ranges written with a dash.
@@ -803,7 +803,7 @@ class TestCompareActivityTool {
 
     @Test
     void refusals() {
-        assertThat(error(Map.of())).contains("Give person (the person id) or logonIds");
+        assertThat(error(Map.of())).contains("Give person (the person id) or logon_ids");
         final Map<String, Object> nationality = arguments();
         nationality.put(CompareActivityTool.PEER_ELEMENT_ARG, "Nationality");
         assertThat(error(nationality)).contains("never by a personal characteristic such as Nationality");
@@ -1109,7 +1109,7 @@ class TestCompareActivityTool {
 
         assertThat(json.get("window")).isEqualTo(Map.of("from", WINDOW_FROM.toString(), "to",
                 WINDOW_TO.minusDays(1).toString()));
-        assertThat(String.valueOf(json.get("notes"))).contains("The call's windowFrom, windowTo, baselineFrom taken "
+        assertThat(String.valueOf(json.get("notes"))).contains("The call's window_from, window_to, baseline_from taken "
                                                                + "over the window of the skill 'Leaver review'")
                 .contains("are a screen's peer group");
     }

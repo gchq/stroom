@@ -279,9 +279,9 @@ class TestSequenceQueryTool {
     void aPersonsSequencesAreReadByThePersonFieldWhereADocHasOneElseByTheirLogonIds() {
         final Map<String, Object> args = args("2m");
         args.put("person", "P1");
-        args.put("personField", "user");
-        args.put("userField", "SubjectUserName");
-        args.put("logonIds", List.of("alice", "CORP\\alice"));
+        args.put("person_field", "user");
+        args.put("user_field", "SubjectUserName");
+        args.put("logon_ids", List.of("alice", "CORP\\alice"));
 
         final Map<String, Object> json = JsonUtil.readValue(run(mcp(), args), Map.class);
 
@@ -303,9 +303,9 @@ class TestSequenceQueryTool {
     @Test
     void logonIdsAreMatchedExactlyUnlessLogonFormsAskForTheirOtherWrittenForms() {
         final Map<String, Object> args = args("2m");
-        args.put("userField", List.of("user", "SubjectUserName"));
-        args.put("logonIds", List.of("Alice.Chen"));
-        args.put("logonForms", List.of("strip_domain", "lowercase"));
+        args.put("user_field", List.of("user", "SubjectUserName"));
+        args.put("logon_ids", List.of("Alice.Chen"));
+        args.put("logon_forms", List.of("strip_domain", "lowercase"));
 
         final Map<String, Object> json = JsonUtil.readValue(run(mcp(), args), Map.class);
 
@@ -314,8 +314,8 @@ class TestSequenceQueryTool {
         assertThat((List<Map<String, Object>>) json.get("scope")).allSatisfy(scope -> assertThat(scope)
                 .containsEntry("matched", "matched with strip_domain, lowercase: " + PersonScope.SCRIPTED));
         // Only the logon forms.
-        args.put("logonForms", List.of("file_name"));
-        assertThat(run(mcp(), args)).contains("logonForms takes strip_domain, lowercase: 'file_name' isn't one");
+        args.put("logon_forms", List.of("file_name"));
+        assertThat(run(mcp(), args)).contains("logon_forms takes strip_domain, lowercase: 'file_name' isn't one");
     }
 
     @Test
@@ -340,8 +340,8 @@ class TestSequenceQueryTool {
         second.put("role", "target");
         steps.set(1, second);
         args.put("steps", steps);
-        args.put("logonIds", List.of("alice"));
-        args.put("userField", List.of("user", "SubjectUserName"));
+        args.put("logon_ids", List.of("alice"));
+        args.put("user_field", List.of("user", "SubjectUserName"));
 
         final Map<String, Object> json = JsonUtil.readValue(run(mcp(), args), Map.class);
 
@@ -372,9 +372,9 @@ class TestSequenceQueryTool {
         second.put("role", "target");
         steps.set(1, second);
         args.put("steps", steps);
-        args.put("logonIds", List.of("Alice.Chen"));
-        args.put("userField", List.of("user", "SubjectUserName"));
-        args.put("logonForms", List.of("strip_domain", "lowercase"));
+        args.put("logon_ids", List.of("Alice.Chen"));
+        args.put("user_field", List.of("user", "SubjectUserName"));
+        args.put("logon_forms", List.of("strip_domain", "lowercase"));
 
         final Map<String, Object> json = JsonUtil.readValue(run(mcp(), args), Map.class);
 
@@ -398,9 +398,9 @@ class TestSequenceQueryTool {
         steps.set(1, second);
         args.put("steps", steps);
 
-        assertThat(run(mcp(), args)).startsWith("Error: ").contains("role=target", "give person or logonIds");
-        args.put("logonIds", List.of("alice"));
-        args.put("userField", List.of("user", "SubjectUserName"));
+        assertThat(run(mcp(), args)).startsWith("Error: ").contains("role=target", "give person or logon_ids");
+        args.put("logon_ids", List.of("alice"));
+        args.put("user_field", List.of("user", "SubjectUserName"));
         assertThat(run(mcp(), args)).startsWith("Error: ").contains("Sysmon", "acts done to the person",
                 "'target user:'");
         second.put("role", "victim");
@@ -413,7 +413,7 @@ class TestSequenceQueryTool {
     void aDocThatCantBeRestrictedToThePersonIsRefused() {
         final Map<String, Object> args = args("2m");
         args.put("person", "P1");
-        args.put("personField", "user");
+        args.put("person_field", "user");
 
         assertThat(run(mcp(), args)).startsWith("Error: ").contains("Sysmon")
                 .contains("no field holding the person id");
@@ -423,7 +423,7 @@ class TestSequenceQueryTool {
     @Test
     void theTimeRangeAndTheSequencesTimesAreInTheZoneGiven() {
         final Map<String, Object> args = args("2m");
-        args.put("timeFrom", "2026-01-01T11:00:00");
+        args.put("time_from", "2026-01-01T11:00:00");
         args.put("time_zone", "+11:00");
 
         final Map<String, Object> json = JsonUtil.readValue(run(mcp(), args), Map.class);
@@ -639,11 +639,11 @@ class TestSequenceQueryTool {
                                     + "than 1000000, step 2: 10), and a sequence reads every event of its first "
                                     + "step, so it is unlikely to finish in the time limit.")
                 .contains("Narrow the window or the first step")
-                .contains("runAnyway=true");
+                .contains("run_anyway=true");
         Mockito.verify(elasticEql, Mockito.never()).search(Mockito.any());
 
         final Map<String, Object> anyway = new LinkedHashMap<>(args("2m"));
-        anyway.put("runAnyway", true);
+        anyway.put("run_anyway", true);
         assertThat(run(chat(UserQuestions.NONE), anyway)).doesNotContain("Error");
         Mockito.verify(elasticEql).search(Mockito.any());
     }
@@ -821,17 +821,17 @@ class TestSequenceQueryTool {
     void aConditionIgnoresCaseOnlyWhenItsFlagIsTrue() {
         final Map<String, Object> flagged = new LinkedHashMap<>(Map.of("field", "action", "value", "copy"));
         assertThat(firstStepQuery(flagged)).contains("[any where action == \"copy\"]");
-        flagged.put(SequenceQueryTool.CASE_INSENSITIVE_KEY, false);
+        flagged.put(SequenceQueryTool.IGNORE_CASE_KEY, false);
         assertThat(firstStepQuery(flagged)).contains("[any where action == \"copy\"]");
-        flagged.put(SequenceQueryTool.CASE_INSENSITIVE_KEY, true);
+        flagged.put(SequenceQueryTool.IGNORE_CASE_KEY, true);
         assertThat(firstStepQuery(flagged)).contains("[any where action : \"copy\"]");
-        flagged.put(SequenceQueryTool.CASE_INSENSITIVE_KEY, "true");
+        flagged.put(SequenceQueryTool.IGNORE_CASE_KEY, "true");
         assertThat(firstStepQuery(flagged)).contains("[any where action : \"copy\"]");
 
         final Map<String, Object> condition = new LinkedHashMap<>(Map.of("field", "action", "value", "copy"));
         assertThat(SequenceSteps.filters(List.of(condition), "Source 1", "where")).singleElement()
                 .satisfies(filter -> assertThat(filter.caseInsensitive()).isFalse());
-        condition.put(SequenceQueryTool.CASE_INSENSITIVE_KEY, true);
+        condition.put(SequenceQueryTool.IGNORE_CASE_KEY, true);
         assertThat(SequenceSteps.filters(List.of(condition), "Source 1", "where")).singleElement()
                 .satisfies(filter -> assertThat(filter.caseInsensitive()).isTrue());
     }
@@ -873,7 +873,7 @@ class TestSequenceQueryTool {
         final List<Map<String, Object>> steps = new ArrayList<>((List<Map<String, Object>>) args.get("steps"));
         final Map<String, Object> first = new LinkedHashMap<>(steps.getFirst());
         first.put("where", List.of(
-                Map.of("field", "user", "condition", "NOT_IN", "value", "svc,system", "caseInsensitive", true),
+                Map.of("field", "user", "condition", "NOT_IN", "value", "svc,system", "ignore_case", true),
                 Map.of("field", "action", "condition", "GREATER_THAN", "value", "100", "length", true)));
         first.put("any_of", List.of(Map.of("field", "host", "value", "H1"), Map.of("field", "host", "value", "H2")));
         steps.set(0, first);
@@ -1070,7 +1070,7 @@ class TestSequenceQueryTool {
         assertThat(map(map(map(until.get("properties")).get("where")).get("items")).get("properties"))
                 .isEqualTo(condition.get("properties"));
         assertThat(map(condition.get("properties"))).containsOnlyKeys("field", "condition", "value",
-                "caseInsensitive", "length");
+                "ignore_case", "length");
     }
 
     @Test
@@ -1086,7 +1086,7 @@ class TestSequenceQueryTool {
                 .contains("on any other (a Lucene index, a view), a StroomQL windowed join run in Stroom, which "
                           + "takes 2 steps")
                 .contains("the result says which ran and why")
-                .contains("runAnyway=true")
+                .contains("run_anyway=true")
                 .contains("ask the user which doc to review (ask_user, the docs as options)")
                 .contains("can't see");
     }
@@ -1212,7 +1212,7 @@ class TestSequenceQueryTool {
     @Test
     void aShortTimeRangeIsntCountedFirst() {
         final Map<String, Object> shortRange = new LinkedHashMap<>(args("2m"));
-        shortRange.put("timeTo", "2026-01-01T01:00:00Z");
+        shortRange.put("time_to", "2026-01-01T01:00:00Z");
 
         assertThat(run(chat(UserQuestions.NONE), shortRange))
                 .contains("The steps weren't counted first: the time range is 1 hour or less, so the sequence is "
@@ -1301,8 +1301,8 @@ class TestSequenceQueryTool {
                 .contains("runs").contains("Elastic Index");
         assertThat(run(chat(UserQuestions.NONE), Map.of("maxspan", "5m", "steps", List.of(logon,
                 Map.of("index", LUCENE.getName(), "by", List.of("UserId"), "where", List.of(Map.of("field",
-                        "Action", "value", "export", "caseInsensitive", true)))))))
-                .contains("caseInsensitive=true");
+                        "Action", "value", "export", "ignore_case", true)))))))
+                .contains("ignore_case=true");
         assertThat(run(chat(UserQuestions.NONE), Map.of("maxspan", "5m", "steps", List.of(logon,
                 Map.of("index", LUCENE.getName(), "by", List.of("User"), "where", List.of(Map.of("field",
                         "Action", "value", "Export")))))))
@@ -1414,7 +1414,7 @@ class TestSequenceQueryTool {
         final Map<String, Object> args = new LinkedHashMap<>();
         args.put("steps", List.of(luceneStep("Logon"), luceneStep("Export")));
         args.put("maxspan", "5m");
-        args.put("timeFrom", "2026-01-01T00:00:00.000Z");
+        args.put("time_from", "2026-01-01T00:00:00.000Z");
         return args;
     }
 
@@ -1449,7 +1449,7 @@ class TestSequenceQueryTool {
         tool.setAttachedSources(new AttachedFixture(1, dataSourceAccess)
                 .table(DEVICES, usb, "2026-01-01T00:00:00Z", "2026-01-02T00:00:00Z").sources());
         final Map<String, Object> args = args("2m");
-        args.remove("timeFrom");
+        args.remove("time_from");
         args.put("steps", List.of(withoutIndex(((List<Map<String, Object>>) args.get("steps")).getFirst()),
                 ((List<?>) args.get("steps")).get(1)));
 
@@ -1531,14 +1531,14 @@ class TestSequenceQueryTool {
         final Map<String, Object> args = new LinkedHashMap<>();
         args.put("steps", List.of(
                 Map.of("index", "Devices", "by", List.of("user", "host"), "fields", List.of("action"),
-                        "where", List.of(Map.of("field", "action", "value", "copy", "caseInsensitive", true))),
+                        "where", List.of(Map.of("field", "action", "value", "copy", "ignore_case", true))),
                 Map.of("index", "sysmon-uuid", "by", List.of("SubjectUserName", "Computer"),
                         "where", List.of(Map.of("field", "Image", "condition", "ENDS_WITH", "value",
-                                "powershell.exe", "caseInsensitive", true)))));
+                                "powershell.exe", "ignore_case", true)))));
         if (maxspan != null) {
             args.put("maxspan", maxspan);
         }
-        args.put("timeFrom", "2026-01-01T00:00:00Z");
+        args.put("time_from", "2026-01-01T00:00:00Z");
         return args;
     }
 

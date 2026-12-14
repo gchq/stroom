@@ -45,7 +45,7 @@ import java.util.Optional;
 /// (`screenAskPeople`) always, or estimated past the screen time limit (`screenTimeLimit`, so it would end early);
 /// in the chat a short plain form (screen them all, or
 /// narrow it: fewer sources, a shorter window, a filter); over MCP the call is refused with the estimate unless it
-/// gives `runAnyway`, as characterisation's model calls are.
+/// gives `run_anyway`, as characterisation's model calls are.
 final class ScreenEstimate {
 
     /// About how long a page of an aggregate takes to read, conservatively.
@@ -224,17 +224,17 @@ final class ScreenEstimate {
         return people() > askPeople || time().compareTo(timeLimit) > 0;
     }
 
-    /// Puts a large screen to the user: in the chat a short form, over MCP the estimate unless `runAnyway`.
+    /// Puts a large screen to the user: in the chat a short form, over MCP the estimate unless `run_anyway`.
     ///
     /// @param context   The call's context.
     /// @param callId    The call's id, for the form.
     /// @param tool      The tool's name.
-    /// @param runAnyway True if the call gives `runAnyway`.
+    /// @param runAnyway True if the call gives `run_anyway`.
     /// @param askPeople The people setting.
     /// @param timeLimit The screen time limit.
     /// @param zone      The zone the days are in.
     /// @return What the result says of it, or null where the screen wasn't large.
-    /// @throws WorkspaceException if the user chose to narrow it, or over MCP without `runAnyway`.
+    /// @throws WorkspaceException if the user chose to narrow it, or over MCP without `run_anyway`.
     String confirm(final ToolCallContext context,
                    final String callId,
                    final String tool,
@@ -247,7 +247,7 @@ final class ScreenEstimate {
         }
         final String text = text(zone);
         if (runAnyway) {
-            return "Screened as runAnyway asked: " + text + ".";
+            return "Screened as run_anyway asked: " + text + ".";
         }
         if (!context.session().isChat() || !context.userQuestions().canAsk()) {
             throw new WorkspaceException("Not run: the screen is large: " + text + ". Narrow it (fewer sources, a "

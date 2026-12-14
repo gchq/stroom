@@ -27,7 +27,7 @@ they were idle, and the events missing from the sources.
 
 1. Build the timeline from the sources, applying this skill's Event chains:
    ```json
-   {"tool": "activity_timeline", "arguments": {"entity": "{user}", "timeFrom": "now()-{days}d", "timeTo": "now()", "sources": "{sources}", "userField": "{user_field}", "view": "{detail}", "skill": "User activity timeline"}}
+   {"tool": "activity_timeline", "arguments": {"entity": "{user}", "time_from": "now()-{days}d", "time_to": "now()", "sources": "{sources}", "user_field": "{user_field}", "view": "{detail}", "skill": "User activity timeline"}}
    ```
    Events with no roles take their type's role (the translation's catalogue, the AGENTS doc's `## Event types`, the
    schema's element and Action), the Events XML read only for what the index doesn't map. A source that records where

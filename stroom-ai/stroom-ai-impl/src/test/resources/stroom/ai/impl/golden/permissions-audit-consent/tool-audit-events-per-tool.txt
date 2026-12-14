@@ -51,7 +51,7 @@
     }
   }
 
-## compare_activity {"person":"alice","personField":"UserId","sources":["elastic-index-uuid"],"peers":false}
+## compare_activity {"person":"alice","person_field":"UserId","sources":["elastic-index-uuid"],"peers":false}
 (nothing recorded)
 
 ## config_properties {"mode":"get","paths":["stroom.ui.defaultMaxResults"]}
@@ -827,7 +827,7 @@
 ## read_turn {"turn_id":1}
 (nothing recorded)
 
-## run_skill {"name":"Test skill","people":["P1"],"runAnyway":true}
+## run_skill {"name":"Test skill","people":["P1"],"run_anyway":true}
 - audit: documentViewed(1, DocRef{type='Documentation', uuid='skills-uuid', name='SKILLS'}, "Skill 'Test skill' run by the run_skill tool")
 - event: AskStroomAi.viewDocument "Ask Stroom AI viewed Documentation 'SKILLS' in chat 1"
   ViewEventAction {

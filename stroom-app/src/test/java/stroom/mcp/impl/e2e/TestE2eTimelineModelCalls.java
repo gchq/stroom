@@ -56,14 +56,14 @@ class TestE2eTimelineModelCalls extends AbstractEvalTest {
             final List<EvalScore.ToolUse> calls = new ArrayList<>();
             // Sonnet's first call: dates alone, read as whole days (the end date included).
             final Map<String, Object> first = sonnetsWeekCall();
-            first.put("timeFrom", "2026-11-09");
-            first.put("timeTo", "2026-11-16");
+            first.put("time_from", "2026-11-09");
+            first.put("time_to", "2026-11-16");
             calls.add(theCodesAreAskedFor(call(first)));
             // Its second, as it made it.
             final Map<String, Object> second = sonnetsWeekCall();
             calls.add(theCodesAreAskedFor(call(second)));
             // The domain-qualified form the question names, asked for: the logons' codes are asked for too.
-            second.put("logonForms", List.of("strip_domain"));
+            second.put("logon_forms", List.of("strip_domain"));
             calls.add(theLogonsCodesAreAskedFor(call(second)));
             // Then with the codes' roles, as the refusal asks.
             second.put("sources", List.of(withTypeRoles(((List<Map<String, Object>>) second.get("sources"))
@@ -91,20 +91,20 @@ class TestE2eTimelineModelCalls extends AbstractEvalTest {
             source.put("window", "WindowId");
             source.put("object", "Object");
             source.put("text", "Text");
-            source.put("eventTypeField", "EventType");
+            source.put("event_type_field", "EventType");
             source.put("time", "EventTime");
             final Map<String, Object> arguments = new LinkedHashMap<>();
             arguments.put("entity", "jsmith");
             arguments.put("sources", List.of(source));
-            arguments.put("timeFrom", "2026-11-09T00:00:00");
-            arguments.put("timeTo", "2026-11-16T00:00:00");
+            arguments.put("time_from", "2026-11-09T00:00:00");
+            arguments.put("time_to", "2026-11-16T00:00:00");
             arguments.put("time_zone", "UTC");
             arguments.put("view", "both");
             arguments.put("characterise", true);
             arguments.put("lanes", "host");
             calls.add(theCodesAreAskedFor(call(arguments)));
             // The form the question names, as an exact logon id.
-            arguments.put("logonIds", List.of("CORP\\jsmith"));
+            arguments.put("logon_ids", List.of("CORP\\jsmith"));
             calls.add(theLogonsCodesAreAskedFor(call(arguments)));
             arguments.put("sources", List.of(withTypeRoles(source)));
             calls.add(theWeeksSessions(call(arguments)));
@@ -129,8 +129,8 @@ class TestE2eTimelineModelCalls extends AbstractEvalTest {
             final Map<String, Object> arguments = new LinkedHashMap<>();
             arguments.put("entity", "pnguyen");
             arguments.put("sources", List.of(source));
-            arguments.put("timeFrom", "2026-11-16T00:00:00Z");
-            arguments.put("timeTo", "2026-11-18T00:00:00Z");
+            arguments.put("time_from", "2026-11-16T00:00:00Z");
+            arguments.put("time_to", "2026-11-18T00:00:00Z");
             arguments.put("time_zone", "UTC");
             arguments.put("view", "both");
             final EvalScore.ToolUse asMade = call(arguments);
@@ -138,8 +138,8 @@ class TestE2eTimelineModelCalls extends AbstractEvalTest {
             assertThat(asMade.result()).containsEntry("session_count", 0);
             calls.add(asMade);
             // The same with dates alone, as it first gave them: 16 and 17 November whole.
-            arguments.put("timeFrom", "2026-11-16");
-            arguments.put("timeTo", "2026-11-17");
+            arguments.put("time_from", "2026-11-16");
+            arguments.put("time_to", "2026-11-17");
             final EvalScore.ToolUse dates = call(arguments);
             assertThat(dates.refused()).as(dates.text()).isFalse();
             assertThat((Map<String, Object>) dates.result().get("time")).containsEntry("from", "2026-11-16T00:00:00Z")
@@ -163,12 +163,12 @@ class TestE2eTimelineModelCalls extends AbstractEvalTest {
         source.put("title", "WindowTitle");
         source.put("window", "WindowId");
         source.put("object", "Object");
-        source.put("eventTypeField", "EventType");
+        source.put("event_type_field", "EventType");
         final Map<String, Object> arguments = new LinkedHashMap<>();
         arguments.put("entity", "jsmith");
         arguments.put("sources", List.of(source));
-        arguments.put("timeFrom", "2026-11-09T00:00:00Z");
-        arguments.put("timeTo", "2026-11-16T00:00:00Z");
+        arguments.put("time_from", "2026-11-09T00:00:00Z");
+        arguments.put("time_to", "2026-11-16T00:00:00Z");
         arguments.put("view", "both");
         arguments.put("characterise", true);
         arguments.put("text", "Text");
@@ -187,7 +187,7 @@ class TestE2eTimelineModelCalls extends AbstractEvalTest {
             roles.put(action, "action");
         }
         final Map<String, Object> out = new LinkedHashMap<>(source);
-        out.put("typeRoles", roles);
+        out.put("type_roles", roles);
         return out;
     }
 
@@ -204,7 +204,7 @@ class TestE2eTimelineModelCalls extends AbstractEvalTest {
     // give their roles. Never a time it can't read. jsmith alone, exactly: the logons' CORP\jsmith isn't read.
     private static EvalScore.ToolUse theCodesAreAskedFor(final EvalScore.ToolUse used) {
         assertThat(used.refused()).as(used.text()).isTrue();
-        assertThat(used.text()).doesNotContain("isn't a time", "lock 11").contains("typeRoles", "EventType",
+        assertThat(used.text()).doesNotContain("isn't a time", "lock 11").contains("type_roles", "EventType",
                 "focus 55");
         return used;
     }
@@ -212,7 +212,7 @@ class TestE2eTimelineModelCalls extends AbstractEvalTest {
     // With CORP\jsmith given, the logons' codes are among those asked for.
     private static EvalScore.ToolUse theLogonsCodesAreAskedFor(final EvalScore.ToolUse used) {
         assertThat(used.refused()).as(used.text()).isTrue();
-        assertThat(used.text()).contains("typeRoles", "focus 55", "lock 11", "unlock 10");
+        assertThat(used.text()).contains("type_roles", "focus 55", "lock 11", "unlock 10");
         return used;
     }
 

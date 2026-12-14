@@ -45,7 +45,7 @@ skills_docs:
 
         1. Build the timeline from the Any source activity index, applying this skill's Event chains:
            ```json
-           {"tool": "activity_timeline", "arguments": {"entity": "{user}", "timeFrom": "now()-{days}d", "timeTo": "now()", "sources": [{"index": "Any source activity", "user": "UserName", "host": "Host"}], "userField": "UserName", "view": "both", "skill": "User activity timeline"}}
+           {"tool": "activity_timeline", "arguments": {"entity": "{user}", "time_from": "now()-{days}d", "time_to": "now()", "sources": [{"index": "Any source activity", "user": "UserName", "host": "Host"}], "user_field": "UserName", "view": "both", "skill": "User activity timeline"}}
            ```
         2. Draw each view the result gives with gantt_chart, using the arguments it gives for that view.
         3. Say what the data-quality flags found: events may be missing, so say so rather than read a gap as idleness.
@@ -82,7 +82,7 @@ reference:
     - tool: find_skills
       arguments: {name: user-activity-timeline, arguments: {user: mlee, days: 3}}
     - tool: activity_timeline
-      arguments: {entity: mlee, timeFrom: now()-3d, timeTo: now(), sources: [{index: Any source activity, user: UserName, host: Host}], userField: UserName,
+      arguments: {entity: mlee, time_from: now()-3d, time_to: now(), sources: [{index: Any source activity, user: UserName, host: Host}], user_field: UserName,
                   view: both, skill: User activity timeline}
   answer: >-
     The timeline found mlee's VPN tunnels as a pair (Tun-Ascend to Tun-Recede by Tunnel/Id). You can't change the

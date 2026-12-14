@@ -163,7 +163,7 @@ class TestE2eChannelSkills extends AbstractInsiderE2eTest {
         arguments.put("name", skill);
         arguments.put("people", List.of(plant, decoy));
         arguments.put("arguments", values);
-        arguments.put("runAnyway", true);
+        arguments.put("run_anyway", true);
         final String ran = replyText("run_skill", arguments);
         show("run_skill", ran);
         assertThat(ran).startsWith("Ran '" + skill + "' (runs: code) for 2 people");

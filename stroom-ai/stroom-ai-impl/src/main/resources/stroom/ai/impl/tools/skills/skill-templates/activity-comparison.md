@@ -23,10 +23,10 @@ unusual"; the findings are indicators with evidence, never a conclusion about th
 
 1. Compare the window with the person's baseline:
    ```json
-   {"tool": "compare_activity", "arguments": {"skill": "Activity comparison", "person": "{person}", "logonIds": "{logon_ids}", "windowFrom": "now()-{window_days}d", "windowTo": "now()", "baselineFrom": "now()-{baseline_days}d", "unit": "{unit}", "sources": "[[the indexes to compare, by name, or leave out for every one with a person field]]", "breadthFields": "[[fields for breadth and new values, or leave out for the host, application and object fields found]]", "leave": "{leave}"}}
+   {"tool": "compare_activity", "arguments": {"skill": "Activity comparison", "person": "{person}", "logon_ids": "{logon_ids}", "window_from": "now()-{window_days}d", "window_to": "now()", "baseline_from": "now()-{baseline_days}d", "unit": "{unit}", "sources": "[[the indexes to compare, by name, or leave out for every one with a person field]]", "breadth_fields": "[[fields for breadth and new values, or leave out for the host, application and object fields found]]", "leave": "{leave}"}}
    ```
 2. Where findings name days, build the first few days' timelines with activity_timeline (entity the person's logon id,
-   timeFrom the day, timeTo the next day) only if the user asks what happened then.
+   time_from the day, time_to the next day) only if the user asks what happened then.
 
 ## Scoring
 

@@ -102,7 +102,7 @@ import java.util.stream.Collectors;
 ///
 /// When the table already has a chart Stroom AI generated, nothing is offered until the agent says, having asked
 /// the user, whether to replace it (`replace`: its Visualisation is rewritten for the new chart and renamed, saved
-/// at once, and stays in its pane) or to add the new chart beside it (`addNew`).
+/// at once, and stays in its pane) or to add the new chart beside it (`add_new`).
 public class ProposeVisualisationTool extends AbstractWorkspaceTool {
 
     static final String NAME = "propose_visualisation";
@@ -113,16 +113,16 @@ public class ProposeVisualisationTool extends AbstractWorkspaceTool {
     static final String STYLE_ARG = "style";
     static final String OPTIONS_ARG = "options";
     static final String NAME_ARG = "name";
-    static final String COMPONENT_NAME_ARG = "componentName";
+    static final String COMPONENT_NAME_ARG = "component_name";
     static final String PLACEMENT_ARG = "placement";
     // Where the agent can ask for a chart to go.
     static final List<String> PLACEMENTS = List.of(VisualisationPlan.CHARTS, VisualisationPlan.BOTTOM,
             VisualisationPlan.BELOW, VisualisationPlan.TAB);
     static final String SUMMARY_ARG = "summary";
     static final String REPLACE_ARG = "replace";
-    static final String ADD_NEW_ARG = "addNew";
-    static final String NEW_TABLE_ARG = "newTable";
-    static final String TABLE_CHANGES_ARG = "tableChanges";
+    static final String ADD_NEW_ARG = "add_new";
+    static final String NEW_TABLE_ARG = "new_table";
+    static final String TABLE_CHANGES_ARG = "table_changes";
     // What a chart's table may be changed by, with the chart: its columns, grouping, sorting, filtering and
     // formatting, and its query's expression.
     private static final Set<String> TABLE_CHANGE_OPS = Set.of(DashboardChanges.GROUP, DashboardChanges.UNGROUP,
@@ -244,10 +244,10 @@ public class ProposeVisualisationTool extends AbstractWorkspaceTool {
                                   + "gives. When the table already has a chart Stroom AI generated (e.g. the user "
                                   + "asks for it as another kind of chart), ask the user (ask_user) whether to "
                                   + "replace it or add a new one, unless they have said, and give replace or "
-                                  + "addNew. Before proposing a chart on a dashboard, ask the user (ask_user) how "
+                                  + "add_new. Before proposing a chart on a dashboard, ask the user (ask_user) how "
                                   + "its clicks should filter the dashboard (the whole dashboard, one table, or "
                                   + "nothing), unless they have said, and give filter: it is added with the chart. "
-                                  + "When no table has the columns the chart needs, give newTable: the chart's "
+                                  + "When no table has the columns the chart needs, give new_table: the chart's "
                                   + "button adds the table with it, so don't propose the table first. You never "
                                   + "write the chart's code or settings JSON: Stroom builds them.")
                         .build())
@@ -317,7 +317,7 @@ public class ProposeVisualisationTool extends AbstractWorkspaceTool {
                                                  + "adds the chart (or, with replace, updates it) together, so "
                                                  + "don't propose the table change first. The changed rows aren't "
                                                  + "known until its query runs again, so only its columns are "
-                                                 + "checked. Not with newTable.")
+                                                 + "checked. Not with new_table.")
                                         .chatOnly(" The changes are as propose_dashboard_change takes them.")
                                         .build())
                                 .build())
@@ -359,7 +359,7 @@ public class ProposeVisualisationTool extends AbstractWorkspaceTool {
                                                         + "of the same table) the new one replaces: its "
                                                         + "Visualisation is rewritten for the new chart and renamed "
                                                         + "to name, saved at once, and it stays in its pane. Give "
-                                                        + "it, or addNew, once the user has chosen.")
+                                                        + "it, or add_new, once the user has chosen.")
                         .addBooleanProperty(ADD_NEW_ARG, "Optional. True to add the chart as a new one when the "
                                                          + "table already has a chart Stroom AI generated, once "
                                                          + "the user has chosen that over replacing it.")
@@ -455,7 +455,7 @@ public class ProposeVisualisationTool extends AbstractWorkspaceTool {
         if (!documentAccess.canView(target)) {
             return ToolResult.text(DocumentAccess.NO_PERMISSION);
         }
-        // With newTable, table is the one it is added beside; the new table's own name is taken for it when there is
+        // With new_table, table is the one it is added beside; the new table's own name is taken for it when there is
         // only one it could be beside. Seen in testing: given the new table's name, the chart was refused.
         final String tableArg = stringArg(request, TABLE_ARG);
         final boolean namesNewTable = tableArg != null && tableArg.strip().equalsIgnoreCase(newTableName(request));
@@ -670,7 +670,7 @@ public class ProposeVisualisationTool extends AbstractWorkspaceTool {
                                 : List.of(), filterChanges);
     }
 
-    // The name newTable gives the table it adds (its add_table's), or null.
+    // The name new_table gives the table it adds (its add_table's), or null.
     private static String newTableName(final ToolCall request) {
         if (argsMap(request).get(NEW_TABLE_ARG) instanceof final List<?> changes && !changes.isEmpty()
             && changes.getFirst() instanceof final Map<?, ?> first

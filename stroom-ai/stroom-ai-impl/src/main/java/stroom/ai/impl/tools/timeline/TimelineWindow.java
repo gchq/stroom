@@ -260,9 +260,9 @@ final class TimelineWindow {
         final ZonedDateTime from = Instant.ofEpochMilli(period.fromMs()).atZone(zone);
         final ZonedDateTime to = Instant.ofEpochMilli(period.toMs()).atZone(zone);
         if (isMidnight(from) && isMidnight(to)) {
-            return "timeFrom " + DATE.format(from) + ", timeTo " + DATE.format(lastDay(period, zone));
+            return "time_from " + DATE.format(from) + ", time_to " + DATE.format(lastDay(period, zone));
         }
-        return "timeFrom " + from.toOffsetDateTime() + ", timeTo " + to.toOffsetDateTime();
+        return "time_from " + from.toOffsetDateTime() + ", time_to " + to.toOffsetDateTime();
     }
 
     private static boolean isMidnight(final ZonedDateTime time) {
@@ -277,8 +277,8 @@ final class TimelineWindow {
     /// A window of a user's activity up to their last event.
     ///
     /// @param days     How many days it covers.
-    /// @param timeFrom Its first day, as the call's `timeFrom`.
-    /// @param timeTo   Its last day (included), as the call's `timeTo`.
+    /// @param timeFrom Its first day, as the call's `time_from`.
+    /// @param timeTo   Its last day (included), as the call's `time_to`.
     record ActivityWindow(int days, String timeFrom, String timeTo) {
 
     }

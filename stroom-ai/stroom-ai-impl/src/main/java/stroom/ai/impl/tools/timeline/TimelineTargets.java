@@ -51,7 +51,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.function.Supplier;
 
-/// What was done to the person in a timeline's sources (`activity_timeline` with `includeTargets`): one more read
+/// What was done to the person in a timeline's sources (`activity_timeline` with `include_targets`): one more read
 /// of each source, its events whose target field (the person or account an action was done to, [PersonScope#target])
 /// holds them, the person's own acts on themselves left out, each labelled by its type (the Action, else the
 /// element, else the source's event code) and who did it (the actor's logon id, else their person id, else "no

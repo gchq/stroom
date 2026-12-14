@@ -139,8 +139,8 @@ class TestE2ePersonFieldFromAgents extends AbstractE2eTest {
     }
 
     private Map<String, Object> timelineArgs(final DocRef index) {
-        return args("person", PERSON, "sources", List.of(index.getName()), "timeFrom",
-                LAST_DAY.atStartOfDay(ZONE).toOffsetDateTime().toString(), "timeTo",
+        return args("person", PERSON, "sources", List.of(index.getName()), "time_from",
+                LAST_DAY.atStartOfDay(ZONE).toOffsetDateTime().toString(), "time_to",
                 LAST_DAY.plusDays(1).atStartOfDay(ZONE).toOffsetDateTime().toString(), "time_zone", ZONE.getId());
     }
 
@@ -149,14 +149,14 @@ class TestE2ePersonFieldFromAgents extends AbstractE2eTest {
                 Map.of("index", index.getName(), "by", List.of("EmployeeRef"), "where", List.of(Map.of("field",
                         "Action", "value", "Logon"))),
                 Map.of("index", index.getName(), "by", List.of("EmployeeRef"), "where", List.of(Map.of("field",
-                        "Action", "value", "Export")))), "maxspan", "1h", "timeFrom",
-                LAST_DAY.atStartOfDay(ZONE).toInstant().toString(), "timeTo",
+                        "Action", "value", "Export")))), "maxspan", "1h", "time_from",
+                LAST_DAY.atStartOfDay(ZONE).toInstant().toString(), "time_to",
                 LAST_DAY.plusDays(1).atStartOfDay(ZONE).toInstant().toString());
     }
 
     private Map<String, Object> compareArgs(final DocRef index) {
-        return args("person", PERSON, "sources", List.of(index.getUuid()), "windowFrom", WINDOW_FROM.toString(),
-                "windowTo", LAST_DAY.toString(), "baselineFrom", FROM.toString(), "time_zone", ZONE.getId(), "peers",
+        return args("person", PERSON, "sources", List.of(index.getUuid()), "window_from", WINDOW_FROM.toString(),
+                "window_to", LAST_DAY.toString(), "baseline_from", FROM.toString(), "time_zone", ZONE.getId(), "peers",
                 false);
     }
 

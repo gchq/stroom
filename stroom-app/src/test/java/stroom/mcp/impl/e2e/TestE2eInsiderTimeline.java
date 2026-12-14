@@ -74,7 +74,7 @@ class TestE2eInsiderTimeline extends AbstractInsiderE2eTest {
 
     @Test
     void byLogonIdsEachAccountIsCountedAndCloseVariantsAreOfferedNotMerged() {
-        final Map<String, Object> result = json("activity_timeline", timeline(Map.of("logonIds",
+        final Map<String, Object> result = json("activity_timeline", timeline(Map.of("logon_ids",
                 List.of("dwhitfield", "dana.whitfield")), EVENING_FROM, EVENING_TO));
         dump("activity_timeline, the leaver by logon ids", result);
 
@@ -91,11 +91,11 @@ class TestE2eInsiderTimeline extends AbstractInsiderE2eTest {
 
         // As the sources wrote them, not as the indexes hold them: nothing matches, and no search is made for other
         // forms; the result says how to ask for them.
-        final String variants = McpTestClient.text(client.call("activity_timeline", timeline(Map.of("logonIds",
+        final String variants = McpTestClient.text(client.call("activity_timeline", timeline(Map.of("logon_ids",
                 List.of("CORP\\dwhitfield", "Dana.Whitfield@corp.example")), EVENING_FROM, EVENING_TO)));
         dump("activity_timeline, the leaver's logon ids as the sources wrote them", variants);
         assertThat(variants).startsWith("Error: No source holds")
-                .contains("give logonForms [strip_domain] (slower: a script runs over every event in the period)")
+                .contains("give logon_forms [strip_domain] (slower: a script runs over every event in the period)")
                 .doesNotContain("close variants");
     }
 
@@ -118,7 +118,7 @@ class TestE2eInsiderTimeline extends AbstractInsiderE2eTest {
         assertThat((List<Map<String, Object>>) result.get("up_to_last_event")).extracting(window -> window.get("days"))
                 .containsExactly(7, 30, 90);
         assertThat((List<Map<String, Object>>) result.get("up_to_last_event")).allSatisfy(window ->
-                assertThat((String) window.get("timeTo")).startsWith("2026-09-1"));
+                assertThat((String) window.get("time_to")).startsWith("2026-09-1"));
     }
 
     @Test
@@ -177,7 +177,7 @@ class TestE2eInsiderTimeline extends AbstractInsiderE2eTest {
                 InsiderDataset.LEAVER), "2026-09-14T00:00:00+10:00", "2026-09-15T00:00:00+10:00"));
         final String spansWithout = read("/outputs/timelines/" + InsiderDataset.LEAVER + "/spans.csv");
         final Map<String, Object> with = json("activity_timeline", timeline(Map.of("person",
-                InsiderDataset.LEAVER, "includeTargets", true), "2026-09-14T00:00:00+10:00",
+                InsiderDataset.LEAVER, "include_targets", true), "2026-09-14T00:00:00+10:00",
                 "2026-09-15T00:00:00+10:00"));
         dump("activity_timeline, the leaver's 14 September with what was done to them", with);
 
@@ -211,7 +211,7 @@ class TestE2eInsiderTimeline extends AbstractInsiderE2eTest {
     @Test
     void theCompromisedAccountsFailedLogonsResetAndMfaDeviceAreDoneToThem() {
         final Map<String, Object> result = json("activity_timeline", timeline(Map.of("person",
-                InsiderDataset.COMPROMISED, "includeTargets", true), "2026-04-08T00:00:00+10:00",
+                InsiderDataset.COMPROMISED, "include_targets", true), "2026-04-08T00:00:00+10:00",
                 "2026-04-09T00:00:00+10:00"));
         dump("activity_timeline, the compromised account's night", result);
 
@@ -260,8 +260,8 @@ class TestE2eInsiderTimeline extends AbstractInsiderE2eTest {
 
     private Map<String, Object> timeline(final Map<String, Object> who, final String from, final String to) {
         final Map<String, Object> arguments = new LinkedHashMap<>(who);
-        arguments.put("timeFrom", from);
-        arguments.put("timeTo", to);
+        arguments.put("time_from", from);
+        arguments.put("time_to", to);
         arguments.put("time_zone", InsiderDataset.ZONE.getId());
         arguments.put("sources", Arrays.stream(Source.values()).filter(loaded.indexes()::containsKey)
                 .map(loaded::index).toList());

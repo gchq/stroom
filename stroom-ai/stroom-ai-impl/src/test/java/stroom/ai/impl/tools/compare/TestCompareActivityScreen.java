@@ -270,7 +270,7 @@ class TestCompareActivityScreen {
         assertThat(String.valueOf(json.get("notes"))).contains("Proxy: 2 account(s) a never: line names (a "
                                                                + "service's, shared, scanner or machine account) "
                                                                + "left out of the people ranked: svc_sync, svc_web. "
-                                                               + "Still checked for shared use; screenAccounts: "
+                                                               + "Still checked for shared use; screen_accounts: "
                                                                + "true screens them");
         final String findings = files.content("/outputs/compare/population/" + CompareActivityTool.FINDINGS_FILE)
                 .orElseThrow();
@@ -307,7 +307,7 @@ class TestCompareActivityScreen {
         });
         assertThat(String.valueOf(json.get("notes"))).contains("Proxy: 2 account(s) a never: line names screened "
                                                                + "apart from the people, each against its own "
-                                                               + "baseline (screenAccounts).");
+                                                               + "baseline (screen_accounts).");
         assertThat(files.content("/outputs/compare/population/" + CompareActivityTool.FINDINGS_FILE).orElseThrow()
                 .lines().filter(line -> line.startsWith("bot-7,")).toList()).isNotEmpty()
                 .allSatisfy(line -> assertThat(line).startsWith("bot-7," + ScreenResult.ACCOUNT_RANK + "1,"));
@@ -424,7 +424,7 @@ class TestCompareActivityScreen {
         assertThat(error(whole)).contains("The baseline")
                 .contains("holds no events in any source")
                 .contains("the first is on " + FROM)
-                .contains("baselineFrom=" + FROM)
+                .contains("baseline_from=" + FROM)
                 .contains("Nothing was ranked");
     }
 
@@ -562,7 +562,7 @@ class TestCompareActivityScreen {
 
         Mockito.verifyNoInteractions(eventXml);
         assertThat(String.valueOf(json.get("notes"))).contains("A screen's peers come only from an indexed group "
-                                                               + "field: give peerField");
+                                                               + "field: give peer_field");
         assertThat(files.content("/outputs/compare/population/baseline-departures.csv").orElseThrow())
                 .doesNotContain(",peers,");
     }
@@ -575,8 +575,8 @@ class TestCompareActivityScreen {
 
         final String notes = String.valueOf(json(mcp(), arguments).get("notes"));
 
-        assertThat(notes).contains("includeTargets isn't read in a screen")
-                .contains("accessField isn't read in a screen");
+        assertThat(notes).contains("include_targets isn't read in a screen")
+                .contains("access_field isn't read in a screen");
     }
 
     @Test
@@ -653,7 +653,7 @@ class TestCompareActivityScreen {
         assertThat(refused).contains("Not run: the screen is large: about 12 people in 1 source(s) (Proxy 12)")
                 .containsPattern("about \\d+ page\\(s\\) of aggregates to read")
                 .contains("fewer sources, a shorter window, or a where filter")
-                .contains("runAnyway=true");
+                .contains("run_anyway=true");
         // Counted, nothing read.
         assertThat(fixtures.aggregates().paged()).isEmpty();
         assertThat(fixtures.aggregates().ran()).isEmpty();
@@ -662,7 +662,7 @@ class TestCompareActivityScreen {
         arguments.put(CompareActivityTool.RUN_ANYWAY_ARG, true);
         final Map<String, Object> json = json(mcp(askingPast(5)), arguments);
         assertThat(people(json)).containsExactlyInAnyOrder("riser", "nightowl");
-        assertThat(String.valueOf(json.get("notes"))).contains("Screened as runAnyway asked: about 12 people");
+        assertThat(String.valueOf(json.get("notes"))).contains("Screened as run_anyway asked: about 12 people");
     }
 
     @Test
@@ -807,7 +807,7 @@ class TestCompareActivityScreen {
         final Map<String, Object> arguments = arguments();
         arguments.put(CompareActivityTool.TYPE_ROLES_ARG, List.of("badge_in on_site"));
 
-        assertThat(error(arguments)).contains("typeRoles: 'badge_in on_site' isn't 'type: role'");
+        assertThat(error(arguments)).contains("type_roles: 'badge_in on_site' isn't 'type: role'");
     }
 
     // A user answering the screen's form one way, and declining any other form.

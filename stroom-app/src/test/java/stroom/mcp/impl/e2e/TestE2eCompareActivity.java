@@ -132,9 +132,9 @@ class TestE2eCompareActivity extends AbstractE2eTest {
                 .build()));
         final ExplorerNode lucene = create(LuceneIndexDoc.TYPE, "E2E compare lucene empty", templateFolder());
 
-        final Map<String, Object> result = json("compare_activity", args("person", "p1", "personField", "user.id",
-                "breadthFields", List.of("destination.domain"), "windowFrom", WINDOW_FROM.toString(), "windowTo",
-                WINDOW_TO.minusDays(1).toString(), "baselineFrom", FROM.toString(), "time_zone", ZONE.getId(),
+        final Map<String, Object> result = json("compare_activity", args("person", "p1", "person_field", "user.id",
+                "breadth_fields", List.of("destination.domain"), "window_from", WINDOW_FROM.toString(), "window_to",
+                WINDOW_TO.minusDays(1).toString(), "baseline_from", FROM.toString(), "time_zone", ZONE.getId(),
                 "peers", false));
         LOGGER.info(() -> "compare_activity, empty defaults: " + JsonUtil.writeValueAsString(result, true));
 
@@ -218,9 +218,9 @@ class TestE2eCompareActivity extends AbstractE2eTest {
                 """);
         try {
             final Map<String, Object> result = json("compare_activity", args("skill", "Breadth review", "person",
-                    "p1", "personField", "user.id", "sources", List.of(elastic.getUuid()), "breadthFields",
-                    List.of("destination.domain"), "windowFrom", WINDOW_FROM.toString(), "windowTo",
-                    WINDOW_TO.minusDays(1).toString(), "baselineFrom", FROM.toString(), "time_zone", ZONE.getId(),
+                    "p1", "person_field", "user.id", "sources", List.of(elastic.getUuid()), "breadth_fields",
+                    List.of("destination.domain"), "window_from", WINDOW_FROM.toString(), "window_to",
+                    WINDOW_TO.minusDays(1).toString(), "baseline_from", FROM.toString(), "time_zone", ZONE.getId(),
                     "peers", false));
             LOGGER.info(() -> "compare_activity under a skill: " + JsonUtil.writeValueAsString(result, true));
 
@@ -270,8 +270,8 @@ class TestE2eCompareActivity extends AbstractE2eTest {
                 """);
         try {
             final Map<String, Object> result = json("compare_activity", args("skill", "Hours review", "person",
-                    "p1", "personField", "user.id", "sources", List.of(elastic.getUuid()), "windowFrom",
-                    WINDOW_FROM.toString(), "windowTo", WINDOW_TO.minusDays(1).toString(), "baselineFrom",
+                    "p1", "person_field", "user.id", "sources", List.of(elastic.getUuid()), "window_from",
+                    WINDOW_FROM.toString(), "window_to", WINDOW_TO.minusDays(1).toString(), "baseline_from",
                     FROM.toString(), "time_zone", ZONE.getId(), "peers", false));
             LOGGER.info(() -> "compare_activity with working hours: " + JsonUtil.writeValueAsString(result, true));
 
@@ -312,9 +312,9 @@ class TestE2eCompareActivity extends AbstractE2eTest {
                     """);
             try {
                 final Map<String, Object> fine = json("compare_activity", args("skill", "Hours to the minute",
-                        "person", "p1", "personField", "user.id", "sources", List.of(elastic.getUuid()),
-                        "windowFrom", WINDOW_FROM.toString(), "windowTo", WINDOW_TO.minusDays(1).toString(),
-                        "baselineFrom", FROM.toString(), "time_zone", ZONE.getId(), "peers", false));
+                        "person", "p1", "person_field", "user.id", "sources", List.of(elastic.getUuid()),
+                        "window_from", WINDOW_FROM.toString(), "window_to", WINDOW_TO.minusDays(1).toString(),
+                        "baseline_from", FROM.toString(), "time_zone", ZONE.getId(), "peers", false));
                 LOGGER.info(() -> "compare_activity with working hours to the minute: "
                                   + JsonUtil.writeValueAsString(fine, true));
                 assertThat(String.valueOf(((Map<String, Object>) fine.get("scoring")).get("line")))
@@ -360,9 +360,9 @@ class TestE2eCompareActivity extends AbstractE2eTest {
                     """);
             try {
                 final Map<String, Object> half = json("compare_activity", args("skill", "Hours in Adelaide",
-                        "person", "p1", "personField", "user.id", "sources", List.of(elastic.getUuid()),
-                        "windowFrom", WINDOW_FROM.toString(), "windowTo", WINDOW_TO.minusDays(1).toString(),
-                        "baselineFrom", FROM.toString(), "time_zone", "Australia/Adelaide", "peers", false));
+                        "person", "p1", "person_field", "user.id", "sources", List.of(elastic.getUuid()),
+                        "window_from", WINDOW_FROM.toString(), "window_to", WINDOW_TO.minusDays(1).toString(),
+                        "baseline_from", FROM.toString(), "time_zone", "Australia/Adelaide", "peers", false));
                 LOGGER.info(() -> "compare_activity with working hours in a half hour zone: "
                                   + JsonUtil.writeValueAsString(half, true));
                 assertThat(String.valueOf(half.get("notes"))).doesNotContain("offset from UTC");
@@ -460,9 +460,9 @@ class TestE2eCompareActivity extends AbstractE2eTest {
     }
 
     private Map<String, Object> compare(final DocRef index, final String personField, final String breadthField) {
-        return json("compare_activity", args("person", "p1", "personField", personField, "sources",
-                List.of(index.getUuid()), "breadthFields", List.of(breadthField), "windowFrom",
-                WINDOW_FROM.toString(), "windowTo", WINDOW_TO.minusDays(1).toString(), "baselineFrom", FROM.toString(),
+        return json("compare_activity", args("person", "p1", "person_field", personField, "sources",
+                List.of(index.getUuid()), "breadth_fields", List.of(breadthField), "window_from",
+                WINDOW_FROM.toString(), "window_to", WINDOW_TO.minusDays(1).toString(), "baseline_from", FROM.toString(),
                 "time_zone", ZONE.getId(), "peers", false));
     }
 

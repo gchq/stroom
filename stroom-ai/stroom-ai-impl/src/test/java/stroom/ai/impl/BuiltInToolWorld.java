@@ -280,7 +280,7 @@ public final class BuiltInToolWorld implements AutoCloseable {
             Map.entry("activity_timeline", "{\"entity\":\"alice\",\"sources\":[{\"index\":"
                                          + "\"elastic-index-uuid\",\"user\":\"UserId\",\"roles\":{\"focus\":"
                                          + "{\"where\":[{\"field\":\"UserId\",\"value\":\"alice\"}]}}}]}"),
-            Map.entry("compare_activity", "{\"person\":\"alice\",\"personField\":\"UserId\",\"sources\":"
+            Map.entry("compare_activity", "{\"person\":\"alice\",\"person_field\":\"UserId\",\"sources\":"
                                         + "[\"elastic-index-uuid\"],\"peers\":false}"),
             Map.entry("summarise_column", "{\"path\":\"/outputs/a.csv\",\"column\":\"UserId\"}"),
             Map.entry("gantt_chart", "{\"path\":\"/outputs/a.csv\",\"start\":\"EventId\",\"label\":\"UserId\"}"),
@@ -324,7 +324,7 @@ public final class BuiltInToolWorld implements AutoCloseable {
             Map.entry("check_instructions", "{\"folder\":\"/Test\"}"),
             Map.entry("find_skills", "{\"name\":\"Test skill\"}"),
             Map.entry("check_skill", "{\"name\":\"Test skill\"}"),
-            Map.entry("run_skill", "{\"name\":\"Test skill\",\"people\":[\"P1\"],\"runAnyway\":true}"),
+            Map.entry("run_skill", "{\"name\":\"Test skill\",\"people\":[\"P1\"],\"run_anyway\":true}"),
             Map.entry("propose_skill", json(Map.of("folder", "/Test", "markdown",
                     "# Another skill\n\nCounts things.\n\n## Steps\n\n1. Count them with `table`.\n",
                     "change", "Added"))),

@@ -208,25 +208,25 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
     static final String NAME = "activity_timeline";
     static final String ENTITY_ARG = "entity";
     static final String SOURCES_ARG = "sources";
-    static final String TIME_FROM_ARG = "timeFrom";
-    static final String TIME_TO_ARG = "timeTo";
-    static final String IDLE_CAP_ARG = "idleCap";
+    static final String TIME_FROM_ARG = "time_from";
+    static final String TIME_TO_ARG = "time_to";
+    static final String IDLE_CAP_ARG = "idle_cap";
     static final String CHARACTERISE_ARG = "characterise";
     static final String CORRECTIONS_ARG = "corrections";
-    static final String RUN_ANYWAY_ARG = "runAnyway";
+    static final String RUN_ANYWAY_ARG = "run_anyway";
     /// The argument naming the model effort where no form can be shown (decided by the user 2026-11-28).
     static final String EFFORT_ARG = "effort";
     /// The efforts it takes.
     static final List<String> EFFORTS = List.of("quick", "standard", "thorough");
-    static final String USER_FIELD_ARG = "userField";
+    static final String USER_FIELD_ARG = "user_field";
     static final String PERSON_ARG = "person";
-    static final String LOGON_IDS_ARG = "logonIds";
+    static final String LOGON_IDS_ARG = "logon_ids";
     static final String LOGON_FORMS_ARG = PersonScope.LOGON_FORMS_ARG;
-    /// The transforms logonForms may name.
+    /// The transforms logon_forms may name.
     static final List<String> LOGON_FORMS = PersonScope.LOGON_FORMS;
     /// What a source's note says where its user field was matched through a transform.
     static final String SCRIPTED = PersonScope.SCRIPTED;
-    static final String PERSON_FIELD_ARG = "personField";
+    static final String PERSON_FIELD_ARG = "person_field";
     static final String VIEW_ARG = "view";
     static final String LANES_ARG = "lanes";
     /// The form asking before lanes by an Events XML value read each event's XML.
@@ -235,16 +235,16 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
     static final String XML_LANES_READ = "Read each event's XML";
     static final String XML_LANES_HOST = "Lanes by host instead";
     /// Which events' Events XML is read: as needed (the default) or every event's.
-    static final String EVENTS_XML_ARG = "eventsXml";
+    static final String READ_EVENTS_XML_ARG = "read_events_xml";
     /// Only what the index doesn't map (the default).
     static final String EVENTS_XML_AS_NEEDED = EventsXml.AS_NEEDED.argName();
     /// Every event's, within the cap, each classified from its own.
     static final String EVENTS_XML_EACH = EventsXml.EACH.argName();
     static final String SKILL_ARG = "skill";
-    static final String INCLUDE_TARGETS_ARG = "includeTargets";
-    static final String KEEP_FIELDS_ARG = "keepFields";
-    static final String TARGET_PERSON_FIELD_ARG = "targetPersonField";
-    static final String TARGET_USER_FIELD_ARG = "targetUserField";
+    static final String INCLUDE_TARGETS_ARG = "include_targets";
+    static final String KEEP_FIELDS_ARG = "keep_fields";
+    static final String TARGET_PERSON_FIELD_ARG = "target_person_field";
+    static final String TARGET_USER_FIELD_ARG = "target_user_field";
     static final String INDEX_KEY = "index";
     static final String NAME_KEY = "name";
     static final String USER_KEY = "user";
@@ -259,11 +259,11 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
     static final String ACTIONS_KEY = "actions";
     static final String KIND_KEY = "kind";
     static final String PAIRS_KEY = "pairs";
-    static final String TYPE_ROLES_KEY = "typeRoles";
-    static final String SPAN_BY_KEY = "spanBy";
-    static final String ELEMENT_FIELD_KEY = "elementField";
-    static final String ACTION_FIELD_KEY = "actionField";
-    static final String EVENT_TYPE_FIELD_KEY = "eventTypeField";
+    static final String TYPE_ROLES_KEY = "type_roles";
+    static final String SPAN_BY_KEY = "span_by";
+    static final String ELEMENT_FIELD_KEY = "element_field";
+    static final String ACTION_FIELD_KEY = "action_field";
+    static final String EVENT_TYPE_FIELD_KEY = "event_type_field";
     static final String START_KEY = "start";
     static final String END_KEY = "end";
     static final String BY_KEY = "by";
@@ -514,7 +514,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                                                                                     + "EQUALS).")
                 .addStringProperty("value", "BETWEEN: 'from,to'; IN and NOT_IN: values separated by commas; "
                                             + "EQUALS takes * wildcards.")
-                .addBooleanProperty(SequenceQueryTool.CASE_INSENSITIVE_KEY, "True to match text whatever its "
+                .addBooleanProperty(SequenceQueryTool.IGNORE_CASE_KEY, "True to match text whatever its "
                                                                             + "case.")
                 .required("field")
                 .build();
@@ -560,13 +560,13 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                              + "roles.")
                 .addStringProperty(INDEX_KEY, "The Elastic Index doc's uuid or name.")
                 .addStringProperty(NAME_KEY, "A short name for it in the result (default the index's).")
-                .addStringProperty(USER_KEY, "The field holding the user (default: found, see userField).")
+                .addStringProperty(USER_KEY, "The field holding the user (default: found, see user_field).")
                 .addProperty(TRANSFORM_KEY, ArraySchema.builder()
                         .items(new ToolSchema.EnumSchema(null, SequenceQueryTool.TRANSFORMS))
                         .description("Optional: what is done to this source's user field's values and the entity "
                                      + "before they are compared (strip_domain, lowercase), only where the user says "
                                      + "it writes logons with a domain or as an email: slower, a script runs over "
-                                     + "every event in the period; a person id or exact logonIds is better.")
+                                     + "every event in the period; a person id or exact logon_ids is better.")
                         .build())
                 .addStringProperty(HOST_KEY, "The field holding the host (optional).")
                 .addStringProperty(PROCESS_KEY, "The field holding the application (process).")
@@ -589,7 +589,8 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                                                             + "first to the last event sharing one, e.g. "
                                                             + "destination.domain (session ids are found)."))
                 .addProperty(TYPE_ROLES_KEY, ObjectSchema.builder()
-                        .description("Optional: the user's corrections, an event type's role: {\"<type>\": "
+                        .description("Optional: an object of the user's corrections, each event type to its "
+                                     + "role: {\"<type>\": "
                                      + "\"active|idle|focus|open|close|action|ignore\"}, or \"period_start "
                                      + "<kind>\" / \"period_end <kind>\" (a state such as remote_session or "
                                      + "on_site; no activity), which may end \"by <field>, <field>\" (its key "
@@ -612,12 +613,12 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                                  + "read once, each event counted once (by its raw stream and record, so a "
                                  + "reprocessed event or one in two indexes isn't doubled); its fields (user, "
                                  + "host, type, object...) mapped once per index: "
-                                 + "userField and the call's, the AGENTS doc's ## Fields, the feeding pipelines' "
+                                 + "user_field and the call's, the AGENTS doc's ## Fields, the feeding pipelines' "
                                  + "index plans (each event its own pipeline's where they differ), the index's "
                                  + "documentation, a convention, else asked (where plans differ and nothing names "
                                  + "the field: each event's stream traced to its indexing pipeline, else its Events "
                                  + "XML at the thing's path, else not read; said per source). Roles by event type: "
-                                 + "typeRoles or the "
+                                 + "type_roles or the "
                                  + "skill's, the catalogue of the stream's translation, the AGENTS doc's ## Event "
                                  + "types, the schema's element and Action, else the codes classified (offered as "
                                  + "## Event types lines). Events XML only for what the index doesn't map (an "
@@ -629,7 +630,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                                  + "user's events, at most 10). Data-quality flags for missing events; a "
                                  + "source silent on one host while reporting from others is a finding "
                                  + "(timeline-findings.csv). A partial timeline leads 'Incomplete:'. "
-                                 + "includeTargets adds what was done to the person, apart from their activity. "
+                                 + "include_targets adds what was done to the person, apart from their activity. "
                                  + "themes or tasks redraw the last run's chart for only those, from its saved "
                                  + "tables (no new scan or model calls).")
                         .chatOnly(" Its tables draw as timelines with gantt_chart (dashboards group) as they are; "
@@ -638,12 +639,12 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                 .parameters(ObjectSchema.builder()
                         .addStringProperty(ENTITY_ARG, "The user (or entity), as the sources hold it, e.g. "
                                                        + "jsmith. Matched exactly: other written forms "
-                                                       + "(CORP\\jsmith, jsmith@corp) only by logonIds or "
-                                                       + "logonForms.")
+                                                       + "(CORP\\jsmith, jsmith@corp) only by logon_ids or "
+                                                       + "logon_forms.")
                         .addStringProperty(PERSON_ARG, "Optional: a person id, read in each index by its person "
-                                                       + "field (personField, AGENTS ## Fields 'person:', ECS "
+                                                       + "field (person_field, AGENTS ## Fields 'person:', ECS "
                                                        + "user.id); an index without one falls back to entity and "
-                                                       + "logonIds. The result says 'by person id' or 'by logon "
+                                                       + "logon_ids. The result says 'by person id' or 'by logon "
                                                        + "id' per source.")
                         .addProperty(LOGON_IDS_ARG, stringArraySchema("Optional: more logon ids of the person (forms "
                                                                       + "differ by source: alex.chen, CORP\\achen, "
@@ -656,7 +657,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                                              + "(CORP\\jsmith) or as an email in some sources: strip_domain "
                                              + "(both forms), lowercase; applied to the user field of every source "
                                              + "read by logon id. Slower: a script runs over every event in the "
-                                             + "period. A person id or exact logonIds is better.")
+                                             + "period. A person id or exact logon_ids is better.")
                                 .build())
                         .addStringProperty(PERSON_FIELD_ARG, "Optional: the field holding the person id (a "
                                                              + "skill's), before the other ways.")
@@ -677,8 +678,8 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                                                           + "expression (default " + DEFAULT_FROM + ", or the "
                                                           + DEFAULT_DAYS + " days to the person's latest events "
                                                           + "where those hold none). A date "
-                                                          + "alone is a whole day in time_zone: timeFrom "
-                                                          + "2026-11-09 and timeTo 2026-11-13 are those five days; "
+                                                          + "alone is a whole day in time_zone: time_from "
+                                                          + "2026-11-09 and time_to 2026-11-13 are those five days; "
                                                           + "past 30 days the user is asked, past 90 refused.")
                         .addStringProperty(TIME_TO_ARG, "The period's end (default " + DEFAULT_TO + "); a date "
                                                         + "alone is included.")
@@ -697,7 +698,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                                                       + "below "
                                                       + "Event (each event's XML read, the user asked first). The "
                                                       + "result names the recommended lanes and lane_candidates "
-                                                      + "count each choice's values and events covered (keepFields "
+                                                      + "count each choice's values and events covered (keep_fields "
                                                       + "adds fields); where by host is one lane the chat's form "
                                                       + "asks. Offer the recommendation, the user decides.")
                         .addBooleanProperty(INCLUDE_TARGETS_ARG, "True to also list what was done to the person "
@@ -764,7 +765,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                                                               + "everything); in a chat's form, its default.")
                         .addBooleanProperty(RUN_ANYWAY_ARG, "True where the user has agreed to lanes by an "
                                                             + "Events XML value where no form can be shown.")
-                        .addEnumProperty(EVENTS_XML_ARG, List.of(EVENTS_XML_AS_NEEDED, EVENTS_XML_EACH),
+                        .addEnumProperty(READ_EVENTS_XML_ARG, List.of(EVENTS_XML_AS_NEEDED, EVENTS_XML_EACH),
                                 "Optional: each to read every event's Events XML (within the cap) and classify "
                                 + "each from its own: slower; for sources whose codes don't settle an event's "
                                 + "type (default as_needed).")
@@ -826,7 +827,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
             return ToolResult.text(TimelineWindow.CANCELLED);
         }
         // Lanes by an Events XML value: said first to mean reading each event's XML, and read only once the user
-        // agrees (a form in the chat, runAnyway where none can be shown).
+        // agrees (a form in the chat, run_anyway where none can be shown).
         final List<String> laneNotes = new ArrayList<>();
         final Boolean xmlAgreed = asked == null || !asked.readsXml()
                 ? Boolean.TRUE
@@ -842,7 +843,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         final TimelineLanes.Choice lanes = xmlAgreed
                 ? asked
                 : null;
-        // The fields kept with the events (an AGENTS doc's or the skill's ## Fields to keep, the call's keepFields),
+        // The fields kept with the events (an AGENTS doc's or the skill's ## Fields to keep, the call's keep_fields),
         // fetched in the one scan of each source, with a field the lanes are by.
         final TimelineKeptFields.Kept keptFields = keptFields(request, context, plan.sources(), skill);
         // How characterising uses each source's fields (the skill's ## Characterise over the AGENTS docs'), a by
@@ -1409,8 +1410,8 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         try {
             return GanttChartTool.draw(workspace, WorkspacePath.parse((String) args.get("path")),
                     new GanttChartTool.Spec((String) args.get("start"), (String) args.get("end"),
-                            (String) args.get("label"), (String) args.get("lane"), (String) args.get("startEvent"),
-                            (String) args.get("endEvent"), (String) args.get("title"), null, null, null,
+                            (String) args.get("label"), (String) args.get("lane"), (String) args.get("start_event"),
+                            (String) args.get("end_event"), (String) args.get("title"), null, null, null,
                             period.fromMs(), period.toMs()), zone);
         } catch (final WorkspaceException e) {
             LOGGER.debug("No ready chart of {}: {}", args.get("path"), e.getMessage());
@@ -1877,7 +1878,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         });
         final List<KeyRule> keys = new ArrayList<>(keysOf(kept));
         // A session's key mapped for an index (an AGENTS doc's `session:`, an index plan's EventSource/SessionId)
-        // bounds its spans, as the call's spanBy would.
+        // bounds its spans, as the call's span_by would.
         sessions.forEach((i, field) -> {
             if (keys.stream().noneMatch(key -> key.source() == i && key.path().equals(field))) {
                 keys.add(new KeyRule(i, field, true));
@@ -2349,7 +2350,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                 : elementField(rows, fields));
     }
 
-    // Where a source read by logon id, exactly, has none of them: the hint that logonForms would match other written
+    // Where a source read by logon id, exactly, has none of them: the hint that logon_forms would match other written
     // forms, at a cost (no search is made for them). Null where that wouldn't help: read by person id, with
     // transforms already, or a user field that isn't text.
     private static String formsHint(final Automatic automatic) {
@@ -2372,7 +2373,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
     }
 
     // The transforms of an automatic source's user field: the source's own, else, read by logon id, the call's
-    // logonForms; none by default.
+    // logon_forms; none by default.
     private static List<Transform> userTransforms(final Map<?, ?> spec,
                                                   final String what,
                                                   final Scope scope,
@@ -2387,7 +2388,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                 : List.of();
     }
 
-    // The call's logonForms: strip_domain and lowercase only.
+    // The call's logon_forms: strip_domain and lowercase only.
     private static List<Transform> logonForms(final ToolCall request) {
         return PersonScope.logonForms(argsMap(request).get(LOGON_FORMS_ARG));
     }
@@ -2474,13 +2475,13 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         return null;
     }
 
-    // The index fields a source's spanBy names, fetched so they are keys of its events.
+    // The index fields a source's span_by names, fetched so they are keys of its events.
     private static List<String> spanFields(final Map<?, ?> spec, final Map<String, ElasticEql.Field> mapping) {
         return spanBy(spec).stream().filter(mapping::containsKey).toList();
     }
 
-    // The index fields fetched so they are keys of a source's events: those its spanBy names, those a period's key
-    // may name (a part of its typeRoles' keys, or of a well-known kind's default key, that is a field of the index),
+    // The index fields fetched so they are keys of a source's events: those its span_by names, those a period's key
+    // may name (a part of its type_roles' keys, or of a well-known kind's default key, that is a field of the index),
     // so a flat index's periods pair by them (`by Site, Zone`); its category fields, so its spans merge by category
     // (a thematic span, [ThematicSpans]); and its command-line field, a command's text.
     private static List<String> keyFields(final Map<?, ?> spec, final Map<String, ElasticEql.Field> mapping) {
@@ -2599,7 +2600,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         return pairs;
     }
 
-    // Each source's types given a role: the skill's Event chains, then the call's typeRoles (the user's own).
+    // Each source's types given a role: the skill's Event chains, then the call's type_roles (the user's own).
     private static Map<Integer, Map<String, RoleOverride>> overridesOf(final List<Map<?, ?>> specs,
                                                                        final List<Source> sources,
                                                                        final SkillInUse skill) {
@@ -2656,7 +2657,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
     // the cap, so the schema's table reads its element and Action from the XML before its code is classified; and,
     // characterising, an event of a typed source with no content mapped (its object, title or text), spread over the
     // period up to characteriseMaxItems. Each path read is named with its index, to add to the index plan.
-    // Reading each event's (the call's eventsXml each), every other event's XML is read too, in time order after
+    // Reading each event's (the call's read_events_xml each), every other event's XML is read too, in time order after
     // those, within the cap, each event classified from its own.
     private XmlOutcome readXml(final ToolCallContext context,
                                final AiWorkspaceConfig config,
@@ -3228,7 +3229,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
     // The event codes of each automatic source whose events neither XML nor an element field classify: kept from an
     // earlier run, else asked of the model once and confirmed by the user (a chat's form; over MCP used unconfirmed
     // and not kept). Where nothing gives any of a source's codes a role (no model to ask, as over a client that
-    // doesn't sample, nor a skill's or the call's typeRoles), the call is refused with the codes, for the calling
+    // doesn't sample, nor a skill's or the call's type_roles), the call is refused with the codes, for the calling
     // model to give their roles: a timeline of codes nothing classified has no focus, idle or window, so its
     // sessions would be wrong (eval case 77 with no roles: 11 sessions for the plan's 63).
     private Map<Integer, Map<String, CodeRole>> codes(final ToolCall request,
@@ -3466,7 +3467,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
     // Fields kept
 
     // The fields kept of each source: the lines of the AGENTS docs where its index is, then the skill's, then the
-    // call's keepFields (for every source); a call's field that no source has refused, before anything is read.
+    // call's keep_fields (for every source); a call's field that no source has refused, before anything is read.
     private TimelineKeptFields.Kept keptFields(final ToolCall request,
                                                final ToolCallContext context,
                                                final List<Source> sources,
@@ -3829,7 +3830,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
     // A person's other accounts
 
     // What the call, the docs and the chat give of the person's other accounts: the ## Accounts lines of each
-    // source's AGENTS docs and the skill's, the call's accountLinks, each source's run as and domain fields.
+    // source's AGENTS docs and the skill's, the call's account_links, each source's run as and domain fields.
     private TimelineAccounts.Asked accountsAsked(final ToolCall request,
                                                  final ToolCallContext context,
                                                  final Who who,
@@ -3914,7 +3915,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         return new IdentityRead(found, offers, accounts -> identitySources.read(context, line.get(), accounts, end));
     }
 
-    // The call's accountLinks: each account with true (the person's, as the user says) or false (not theirs).
+    // The call's account_links: each account with true (the person's, as the user says) or false (not theirs).
     private static Map<String, Boolean> accountLinks(final ToolCall request) {
         final Object given = argsMap(request).get(TimelineAccounts.ACCOUNT_LINKS_ARG);
         if (given == null) {
@@ -3987,7 +3988,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
     // ------------------------------------------------------------------------------------------------
     // The call
 
-    // Whose timeline: a person id, and the logon ids (entity, then logonIds), each once.
+    // Whose timeline: a person id, and the logon ids (entity, then logon_ids), each once.
     private Who who(final ToolCall request) {
         final String person = stringArg(request, PERSON_ARG);
         final List<String> logons = new ArrayList<>();
@@ -4046,7 +4047,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
     }
 
     private static EventsXml eventsXml(final ToolCall request) {
-        final Object given = argsMap(request).get(EVENTS_XML_ARG);
+        final Object given = argsMap(request).get(READ_EVENTS_XML_ARG);
         if (given == null || String.valueOf(given).isBlank()) {
             return EventsXml.AS_NEEDED;
         }
@@ -4055,7 +4056,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                 return mode;
             }
         }
-        throw new WorkspaceException(EVENTS_XML_ARG + " is one of " + EVENTS_XML_AS_NEEDED + " (the default) or "
+        throw new WorkspaceException(READ_EVENTS_XML_ARG + " is one of " + EVENTS_XML_AS_NEEDED + " (the default) or "
                                      + EVENTS_XML_EACH + " (every event's Events XML, within the cap).");
     }
 
@@ -4121,7 +4122,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
     }
 
     // True if the user agrees to lanes by an Events XML value, false if they decline; null where they can't be
-    // asked and the call has no runAnyway. Refused where the user may not view data, as the XML can't be read.
+    // asked and the call has no run_anyway. Refused where the user may not view data, as the XML can't be read.
     private Boolean agreeToXmlLanes(final ToolCall request,
                                     final ToolCallContext context,
                                     final AiWorkspaceConfig config,
@@ -5073,7 +5074,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
     // Whose timeline: a person id (or null), the logon ids, and the entity given (or null).
     private record Who(String person, List<String> logons, String entity) {
 
-        // How the result names them: the person id, else the entity given (its other written forms in logonIds
+        // How the result names them: the person id, else the entity given (its other written forms in logon_ids
         // are its own accounts, each counted), else the logon ids.
         String label() {
             if (person != null) {

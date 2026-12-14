@@ -134,9 +134,9 @@ class TestE2eInsiderScreenStop extends AbstractInsiderE2eTest {
     private ToolResult screen(final Loaded loaded, final int chatId, final BooleanSupplier stop) {
         final Map<String, Object> arguments = new LinkedHashMap<>();
         arguments.put("scope", "population");
-        arguments.put("windowFrom", "2026-06-01");
-        arguments.put("windowTo", "2026-09-30");
-        arguments.put("baselineFrom", "2025-12-01");
+        arguments.put("window_from", "2026-06-01");
+        arguments.put("window_to", "2026-09-30");
+        arguments.put("baseline_from", "2025-12-01");
         arguments.put("time_zone", InsiderDataset.ZONE.getId());
         arguments.put("sources", List.of(Source.values()).stream().filter(loaded.indexes()::containsKey)
                 .map(loaded::index).toList());

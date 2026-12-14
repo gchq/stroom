@@ -109,7 +109,7 @@ class TestProposeDocumentationChangeTool {
         tab(DASHBOARD, UNSAVED, false);
 
         final String result = run(Map.of("uuid", DASHBOARD.getUuid(), "edits", List.of(Map.of(
-                "oldText", "Text the user is writing.", "newText", "Who logged on, and from where."))));
+                "old_text", "Text the user is writing.", "new_text", "Who logged on, and from where."))));
 
         assertThat(result).contains("unsaved edits included");
         assertThat(takeUserActions()).singleElement().satisfies(action -> assertThat(action)
@@ -182,10 +182,10 @@ class TestProposeDocumentationChangeTool {
         assertThat(run(Map.of("uuid", DASHBOARD.getUuid())))
                 .contains("Give either edits or the whole proposed markdown");
         assertThat(run(Map.of("uuid", DASHBOARD.getUuid(), "markdown", PROPOSED,
-                "edits", List.of(Map.of("oldText", "Old", "newText", "New")))))
+                "edits", List.of(Map.of("old_text", "Old", "new_text", "New")))))
                 .contains("but not both");
         assertThat(run(Map.of("uuid", DASHBOARD.getUuid(), "edits",
-                List.of(Map.of("oldText", "Missing", "newText", "New")))))
+                List.of(Map.of("old_text", "Missing", "new_text", "New")))))
                 .contains("isn't in the documentation");
         assertThat(takeUserActions()).isEmpty();
     }

@@ -37,7 +37,7 @@ import java.util.regex.Pattern;
 /// Writes the EQL of an `sequence_query` call from its structured steps, and the ES|QL counts its pre-flight makes of
 /// each step. Nothing here runs anything.
 ///
-/// A step's conditions take the `search_events` `where` form (field, condition, value), plus `caseInsensitive`.
+/// A step's conditions take the `search_events` `where` form (field, condition, value), plus `ignore_case`.
 /// In EQL: EQUALS is `==` (`:` when case-insensitive), or `like`/`like~` with a `*` wildcard, or `cidrMatch` for a
 /// CIDR on an IP field; IN is `in`/`in~`, or `cidrMatch` with CIDRs; CONTAINS, STARTS_WITH and ENDS_WITH are
 /// `like`/`like~` patterns; MATCHES_REGEX is `regex`/`regex~`; ranges are `<`, `<=`, `>`, `>=` (BETWEEN both

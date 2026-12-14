@@ -157,7 +157,7 @@ public final class StroomQlDatePoints {
         return placed;
     }
 
-    /// A time a tool takes (e.g. sequence_query's timeFrom) as a time in the call's zone: a date expression (e.g.
+    /// A time a tool takes (e.g. sequence_query's time_from) as a time in the call's zone: a date expression (e.g.
     /// `day() - 7d`, its date points in the zone) or a time without an offset (e.g. `2026-11-21T02:00:00`, in the
     /// zone), as an ISO 8601 time with the zone's offset (e.g. `2026-11-14T00:00:00+11:00`), so whatever reads it
     /// next (Stroom, or Elasticsearch through Stroom, in UTC) reads the same time.
@@ -165,7 +165,7 @@ public final class StroomQlDatePoints {
     /// @param value         The time as given, or null.
     /// @param zone          The call's zone.
     /// @param referenceTime What now is, in epoch milliseconds.
-    /// An ISO 8601 duration (e.g. `P30D`, seen given as esql_query's timeFrom in chat 190) is that long before now.
+    /// An ISO 8601 duration (e.g. `P30D`, seen given as esql_query's time_from in chat 190) is that long before now.
     ///
     /// @return The time in the zone, in UTC too, so the result can say the time it stood for (e.g. `day()` as
     /// `2026-11-21T00:00:00Z`); the value as given if it has an offset already (e.g. `2026-11-21T02:00:00Z`) or

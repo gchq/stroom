@@ -149,7 +149,7 @@ class TestProposeAnnotationTool {
         final String arguments = """
                 {"annotation": 2147, "rows": {"path": "/outputs/results.csv",
                  "where": [{"column": "Action", "op": "!=", "value": "Logoff"}]},
-                 "comment": "Two staging steps.", "status": "Closed", "addTags": ["leavers"]}""";
+                 "comment": "Two staging steps.", "status": "Closed", "add_tags": ["leavers"]}""";
 
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of());
         final String summary = (String) json(call(arguments, world.mcp(user))).get("table");
@@ -205,15 +205,15 @@ class TestProposeAnnotationTool {
                         .entryUser(AnnotationWorld.ME).entryValue(StringEntryValue.of("Open")).build()));
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of());
 
-        assertThat(refusal("{\"annotation\": 9, \"editComments\": [{\"entry\": 5, \"text\": \"changed\"}]}",
+        assertThat(refusal("{\"annotation\": 9, \"edit_comments\": [{\"entry\": 5, \"text\": \"changed\"}]}",
                 world.mcp(user)))
                 .isEqualTo("Entry 5 is a comment by lead, not by you: another user's comment is never changed. Add a "
                            + "comment that corrects it instead.");
-        assertThat(refusal("{\"annotation\": 9, \"editComments\": [{\"entry\": 7, \"text\": \"changed\"}]}",
+        assertThat(refusal("{\"annotation\": 9, \"edit_comments\": [{\"entry\": 7, \"text\": \"changed\"}]}",
                 world.mcp(user)))
                 .startsWith("Entry 7 of annotation #9 isn't a comment");
 
-        final String arguments = "{\"annotation\": 9, \"editComments\": [{\"entry\": 6, \"text\": \"My second take, "
+        final String arguments = "{\"annotation\": 9, \"edit_comments\": [{\"entry\": 6, \"text\": \"My second take, "
                                  + "at 2026-11-20T23:00:00Z.\"}]}";
         assertThat((String) json(call(arguments, world.mcp(user))).get("table"))
                 .contains("### Your comment (entry 6) edited\n\nNow:\n\n> My first take, at 2026-11-20T22:00:00Z."
@@ -443,9 +443,9 @@ class TestProposeAnnotationTool {
                            + "StreamId, EventId.");
         assertThat(refusal("{\"title\": \"x\", \"rows\": \"/outputs/results.csv\"}", world.mcp(user)))
                 .startsWith("rows takes {\"path\"");
-        assertThat(refusal("{\"title\": \"x\", \"addTags\": [\"VIP\"]}", world.mcp(user)))
+        assertThat(refusal("{\"title\": \"x\", \"add_tags\": [\"VIP\"]}", world.mcp(user)))
                 .isEqualTo("There is no annotation label or collection 'VIP'; there are: Leavers.");
-        assertThat(refusal("{\"title\": \"x\", \"editComments\": [{\"entry\": 1, \"text\": \"y\"}]}",
+        assertThat(refusal("{\"title\": \"x\", \"edit_comments\": [{\"entry\": 1, \"text\": \"y\"}]}",
                 world.mcp(user)))
                 .isEqualTo("A new annotation has no comments to edit.");
         assertThat(user.shown()).isEmpty();

@@ -666,7 +666,7 @@ class TestSkillChecks {
 
                 1. Build it:
                    ```json
-                   {"tool": "activity_timeline", "arguments": {"entity": "{user}", "userField": "UserName", \
+                   {"tool": "activity_timeline", "arguments": {"entity": "{user}", "user_field": "UserName", \
                 "sources": [{"index": "Proxy", "user": "Account", "host": "Host"}, {"index": "VPN", \
                 "user": "{account}"}]}}
                    ```
@@ -879,28 +879,29 @@ class TestSkillChecks {
                 ## Steps
                 1. Compare them:
                    ```json
-                   {"tool": "compare_activity", "arguments": {"logonIds": ["{user}"], "logonForms": ["strip_domains"]}}
+                   {"tool": "compare_activity",
+                    "arguments": {"logon_ids": ["{user}"], "logon_forms": ["strip_domains"]}}
                    ```
                 2. Their sequences:
                    ```json
-                   {"tool": "sequence_query", "arguments": {"logonIds": ["{user}"], "logonForms": ["file_name"], \
+                   {"tool": "sequence_query", "arguments": {"logon_ids": ["{user}"], "logon_forms": ["file_name"], \
                 "steps": []}}
                    ```
                 3. Their timeline:
                    ```json
-                   {"tool": "activity_timeline", "arguments": {"entity": "{user}", "logonForms": ["lowercase"], \
+                   {"tool": "activity_timeline", "arguments": {"entity": "{user}", "logon_forms": ["lowercase"], \
                 "sources": [{"index": "Endpoint", "transform": ["lower"]}]}}
                    ```"""), null, facts);
 
         assertThat(findings).filteredOn(finding -> finding.rule().equals("call_off_schema"))
                 .extracting(Finding::message)
                 .anySatisfy(message -> assertThat(message).contains("compare_activity",
-                        "'logonForms[0]' should be one of strip_domain, lowercase"))
+                        "'logon_forms[0]' should be one of strip_domain, lowercase"))
                 .anySatisfy(message -> assertThat(message).contains("sequence_query",
-                        "'logonForms[0]' should be one of strip_domain, lowercase"))
+                        "'logon_forms[0]' should be one of strip_domain, lowercase"))
                 .anySatisfy(message -> assertThat(message).contains("activity_timeline",
                         "'sources[0].transform[0]' should be one of lowercase, strip_domain, file_name")
-                        .doesNotContain("'logonForms"));
+                        .doesNotContain("'logon_forms"));
     }
 
     @Test
@@ -925,20 +926,20 @@ class TestSkillChecks {
                 1. Their timeline, each event classified from its own XML:
                    ```json
                    {"tool": "activity_timeline", "arguments": {"entity": "{user}", "sources": ["Endpoint"], \
-                "eventsXml": "each"}}
+                "read_events_xml": "each"}}
                    ```"""), null, facts);
         final List<Finding> misfits = SkillChecks.check(skill("""
                 ## Steps
                 1. Their timeline:
                    ```json
                    {"tool": "activity_timeline", "arguments": {"entity": "{user}", "sources": ["Endpoint"], \
-                "eventsXml": "all"}}
+                "read_events_xml": "all"}}
                    ```"""), null, facts);
 
         assertThat(fits).extracting(Finding::rule).doesNotContain("call_off_schema");
         assertThat(misfits).filteredOn(finding -> finding.rule().equals("call_off_schema")).singleElement()
                 .satisfies(finding -> assertThat(finding.message()).contains(
-                        "'eventsXml' should be one of as_needed, each"));
+                        "'read_events_xml' should be one of as_needed, each"));
     }
 
     @Test

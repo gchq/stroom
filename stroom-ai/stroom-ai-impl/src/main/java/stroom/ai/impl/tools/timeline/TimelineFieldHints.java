@@ -109,7 +109,7 @@ final class TimelineFieldHints {
 
     /// @param hints The likely fields of the things not mapped, by thing.
     /// @return The source's note, e.g. "not mapped: event type (maybe EventCode), host (maybe Host); give them in
-    /// the call's sources ({index, eventTypeField, host}) or an AGENTS doc's ## Fields lines"; null for none.
+    /// the call's sources ({index, event_type_field, host}) or an AGENTS doc's ## Fields lines"; null for none.
     static String said(final Map<String, List<String>> hints) {
         if (hints.isEmpty()) {
             return null;
@@ -240,8 +240,8 @@ final class TimelineFieldHints {
     /// @param index The source's index's name.
     /// @param hints The likely fields of the things not mapped, by thing ([#unmapped]).
     /// @return The source as the call gives it, each thing with a likely field given its first, e.g.
-    /// "{index:'Site access', user:'UserName', eventTypeField:'EventCode', spanBy:['SessionId']}"; a session's field
-    /// is given as spanBy, a thing with no likely field left out.
+    /// "{index:'Site access', user:'UserName', event_type_field:'EventCode', span_by:['SessionId']}"; a session's field
+    /// is given as span_by, a thing with no likely field left out.
     static String sourceCall(final String index, final Map<String, List<String>> hints) {
         final List<String> keys = new ArrayList<>(List.of("index:" + quoted(index)));
         THINGS.forEach(thing -> {
@@ -251,7 +251,7 @@ final class TimelineFieldHints {
                 if (key != null) {
                     keys.add(key + ":" + quoted(fields.getFirst()));
                 } else if (InstructionRules.SESSION_FIELD.equals(thing)) {
-                    keys.add("spanBy:[" + quoted(fields.getFirst()) + "]");
+                    keys.add("span_by:[" + quoted(fields.getFirst()) + "]");
                 }
             }
         });
@@ -259,11 +259,11 @@ final class TimelineFieldHints {
     }
 
     /// @param thing A thing ([InstructionRules#USER_FIELD] and so on).
-    /// @return The call's source key giving its field, e.g. `eventTypeField`; null where the call has none.
+    /// @return The call's source key giving its field, e.g. `event_type_field`; null where the call has none.
     static String callKey(final String thing) {
         return switch (thing) {
             case InstructionRules.USER_FIELD -> "user";
-            case InstructionRules.EVENT_TYPE_FIELD -> "eventTypeField";
+            case InstructionRules.EVENT_TYPE_FIELD -> "event_type_field";
             case InstructionRules.HOST_FIELD -> "host";
             case InstructionRules.OBJECT_FIELD -> "object";
             case InstructionRules.APPLICATION_FIELD -> "process";

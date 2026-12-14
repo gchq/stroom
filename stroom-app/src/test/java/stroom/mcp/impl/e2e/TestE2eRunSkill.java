@@ -58,16 +58,16 @@ class TestE2eRunSkill extends AbstractInsiderE2eTest {
         arguments.put("people", List.of(InsiderDataset.LEAVER, InsiderDataset.ADMIN, NOBODY));
         arguments.put("arguments", Map.of("index", loaded.index(Source.ENDPOINT)));
         final String estimate = replyText("run_skill", arguments);
-        show("run_skill without runAnyway", estimate);
+        show("run_skill without run_anyway", estimate);
         assertThat(estimate).startsWith("Not run: '" + SKILL + "' for 3 people (" + InsiderDataset.LEAVER + ", "
                                         + InsiderDataset.ADMIN + ", " + NOBODY + ") runs by code: 2 call(s) a "
                                         + "person (esql_query, table), 6 in all")
-                .endsWith("call again with runAnyway=true if they agree.");
+                .endsWith("call again with run_anyway=true if they agree.");
 
-        arguments.put("runAnyway", true);
+        arguments.put("run_anyway", true);
         final String ran = replyText("run_skill", arguments);
         show("run_skill", ran);
-        assertThat(ran).startsWith("Ran '" + SKILL + "' (runs: code) for 3 people (run as runAnyway asked: ")
+        assertThat(ran).startsWith("Ran '" + SKILL + "' (runs: code) for 3 people (run as run_anyway asked: ")
                 .contains("4 finding(s)");
         final Matcher dir = RUN_DIR.matcher(ran);
         assertThat(dir.find()).as(ran).isTrue();
@@ -99,7 +99,7 @@ class TestE2eRunSkill extends AbstractInsiderE2eTest {
         arguments.put("name", TIMELINE_SKILL);
         arguments.put("people", List.of(InsiderDataset.LEAVER));
         arguments.put("arguments", Map.of("index", loaded.index(Source.ENDPOINT)));
-        arguments.put("runAnyway", true);
+        arguments.put("run_anyway", true);
         final String ran = replyText("run_skill", arguments);
         show("run_skill", ran);
         final Matcher dir = RUN_DIR.matcher(ran);
@@ -133,8 +133,8 @@ class TestE2eRunSkill extends AbstractInsiderE2eTest {
                 ## Steps
                 1. Build the timeline:
                    ```json
-                   {"tool": "activity_timeline", "arguments": {"person": "{person}", "timeFrom": \
-                "2026-09-15T00:00:00Z", "timeTo": "2026-09-17T00:00:00Z", "time_zone": "UTC", "view": "spans", \
+                   {"tool": "activity_timeline", "arguments": {"person": "{person}", "time_from": \
+                "2026-09-15T00:00:00Z", "time_to": "2026-09-17T00:00:00Z", "time_zone": "UTC", "view": "spans", \
                 "sources": ["{index}"]}}
                    ```
                 2. Write its first event as a finding:

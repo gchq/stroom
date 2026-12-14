@@ -1046,7 +1046,7 @@ public class AiWorkspaceConfig extends AbstractConfig implements IsStroomConfig 
 
     @JsonPropertyDescription("The longest a streaming join run by the agent (sequence_query's stream engine) may "
                              + "run when its estimate says it won't fit the query time limit and the user agrees "
-                             + "(a form in the chat, runAnyway over MCP). Otherwise a join runs within the query "
+                             + "(a form in the chat, run_anyway over MCP). Otherwise a join runs within the query "
                              + "time limit. Its workers share it; one past it stops, keeping what it has found.")
     @JsonProperty("joinTimeLimit")
     public StroomDuration getJoinTimeLimit() {
@@ -1129,7 +1129,7 @@ public class AiWorkspaceConfig extends AbstractConfig implements IsStroomConfig 
     @JsonPropertyDescription("The most people a population screen (compare_activity scope population) reads "
                              + "without asking first: past it, the user is shown the people, the pages to read "
                              + "and an estimated time and asked to proceed or narrow it (over MCP, the call "
-                             + "needs runAnyway).")
+                             + "needs run_anyway).")
     @JsonProperty("screenAskPeople")
     public int getScreenAskPeople() {
         return screenAskPeople;

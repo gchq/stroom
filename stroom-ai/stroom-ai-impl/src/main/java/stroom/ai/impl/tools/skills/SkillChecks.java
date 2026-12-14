@@ -1000,7 +1000,7 @@ final class SkillChecks {
                     findings.add(Finding.suggestion("hard_coded_value", "Step " + call.step() + " has the time '"
                                                                         + date.group() + "' written in.",
                             "Make the period a parameter (e.g. '- days (default 7): ...' and "
-                            + "\"timeFrom\": \"day()-{days}d\")."));
+                            + "\"time_from\": \"day()-{days}d\")."));
                     return;
                 }
                 for (final String quoted : quotedLiterals(value)) {

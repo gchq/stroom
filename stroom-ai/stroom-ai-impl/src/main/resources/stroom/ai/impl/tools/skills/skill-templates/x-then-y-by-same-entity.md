@@ -19,7 +19,7 @@ sources: "a device plugged in, then a file copied to it".
 1. Run the sequence, the first step's events then the second's, by the same [[entity field]] ([[first index]]:
    [[first step's conditions]]; [[second index]]: [[second step's conditions]]):
    ```json
-   {"tool": "sequence_query", "arguments": {"steps": [{"index": "[[first index]]", "where": [{"field": "[[first condition field]]", "value": "[[first condition value]]"}], "by": ["[[entity field]]"]}, {"index": "[[second index]]", "where": [{"field": "[[second condition field]]", "value": "[[second condition value]]"}], "by": ["[[entity field]]"]}], "maxspan": "{within}", "timeFrom": "now()-{days}d"}}
+   {"tool": "sequence_query", "arguments": {"steps": [{"index": "[[first index]]", "where": [{"field": "[[first condition field]]", "value": "[[first condition value]]"}], "by": ["[[entity field]]"]}, {"index": "[[second index]]", "where": [{"field": "[[second condition field]]", "value": "[[second condition value]]"}], "by": ["[[entity field]]"]}], "maxspan": "{within}", "time_from": "now()-{days}d"}}
    ```
 2. List each entity found with when it did each, from the sequence's results, with `table`.
 

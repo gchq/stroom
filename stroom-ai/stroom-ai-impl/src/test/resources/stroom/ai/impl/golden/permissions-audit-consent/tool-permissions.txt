@@ -264,7 +264,7 @@ Needs: Use (document)
 - nothing: REFUSED or limited: Error: No data source with uuid or name 'elastic-index-uuid' that you can use. list_data_sources gives those you can.
 - admin: runs (the same as with everything)
 
-## compare_activity {"person":"alice","personField":"UserId","sources":["elastic-index-uuid"],"peers":false}
+## compare_activity {"person":"alice","person_field":"UserId","sources":["elastic-index-uuid"],"peers":false}
 Needs: Use (document)
 - everything: runs: Error: No source can be compared: Test elastic index: it has no time field.
 - without Use (document): REFUSED or limited: Error: No index you can use is called 'elastic-index-uuid': list_data_sources gives them.
@@ -367,9 +367,9 @@ Needs: View (document), Use (document)
 - nothing: REFUSED or limited: No skill named 'Test skill' that you can read. Find it with find_skills.
 - admin: runs (the same as with everything)
 
-## run_skill {"name":"Test skill","people":["P1"],"runAnyway":true}
+## run_skill {"name":"Test skill","people":["P1"],"run_anyway":true}
 Needs: View (document)
-- everything: runs: Not run: no call of 'Test skill' uses {person}, so every person's run would be the same. Give personParameter, the skill's parameter each person is given as.
+- everything: runs: Not run: no call of 'Test skill' uses {person}, so every person's run would be the same. Give person_parameter, the skill's parameter each person is given as.
 - without View (document): REFUSED or limited: Error: no skill named 'Test skill' that you can read. Find it with find_skills.
 - nothing: REFUSED or limited: Error: no skill named 'Test skill' that you can read. Find it with find_skills.
 - admin: runs (the same as with everything)

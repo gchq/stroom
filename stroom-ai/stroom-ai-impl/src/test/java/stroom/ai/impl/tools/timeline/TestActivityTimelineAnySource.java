@@ -130,9 +130,9 @@ class TestActivityTimelineAnySource {
     // The query time limit of a call whose reading is to stop at it.
     private static final Duration QUERY_TIME_LIMIT = Duration.ofMillis(500);
     private static final String EVENTS_HINT = "If logons are written with a domain or as an email in 'Events', and "
-                                              + "the user says so, give logonForms [strip_domain] (slower: a script "
+                                              + "the user says so, give logon_forms [strip_domain] (slower: a script "
                                               + "runs over every event in the period), or the exact forms in "
-                                              + "logonIds";
+                                              + "logon_ids";
 
     @TempDir
     Path tempDir;
@@ -334,7 +334,7 @@ class TestActivityTimelineAnySource {
         week();
         final List<Map<Long, List<Long>>> reads = recordReads();
 
-        json(mcp(), arguments(Map.of("timeTo", "2026-11-10T09:30:00Z")));
+        json(mcp(), arguments(Map.of("time_to", "2026-11-10T09:30:00Z")));
         final List<String> said = new ArrayList<>();
         final Map<String, Object> day = json(saying(said), arguments(Map.of()));
 
@@ -404,8 +404,8 @@ class TestActivityTimelineAnySource {
         week();
         final List<ElasticEsql.Request> asked = rangeAnswered();
         final Map<String, Object> arguments = arguments(Map.of("time_zone", "UTC"));
-        arguments.remove("timeFrom");
-        arguments.remove("timeTo");
+        arguments.remove("time_from");
+        arguments.remove("time_to");
 
         final Map<String, Object> result = json(mcp(), arguments);
 
@@ -430,8 +430,8 @@ class TestActivityTimelineAnySource {
         web(now - Duration.ofDays(1).toMillis(), "pat", "https://research.example.org/pricing");
         final List<ElasticEsql.Request> asked = rangeAnswered();
         final Map<String, Object> arguments = arguments(Map.of("time_zone", "UTC"));
-        arguments.remove("timeFrom");
-        arguments.remove("timeTo");
+        arguments.remove("time_from");
+        arguments.remove("time_to");
 
         final Map<String, Object> result = json(mcp(), arguments);
 
@@ -529,11 +529,11 @@ class TestActivityTimelineAnySource {
         event("12:30", "Authenticate", "Disconnect", null, Map.of(), null);
         event("13:00", "Authenticate", "Logon", null, Map.of(), null);
         final Map<String, Object> arguments = arguments(Map.of("sources", List.of(Map.of("index", "Events",
-                "typeRoles", Map.of("Authenticate/Connect", "open", "Authenticate/Disconnect", "close",
+                "type_roles", Map.of("Authenticate/Connect", "open", "Authenticate/Disconnect", "close",
                         "Authenticate/Logon", "active")))));
-        final String said = "Your typeRoles replaced the schema's period roles for Authenticate/Connect and "
+        final String said = "Your type_roles replaced the schema's period roles for Authenticate/Connect and "
                             + "Authenticate/Disconnect (start and end of remote_session): no remote_session "
-                            + "periods were made. Leave them out of typeRoles to keep the periods.";
+                            + "periods were made. Leave them out of type_roles to keep the periods.";
 
         final Map<String, Object> result = json(mcp(), arguments);
 
@@ -555,7 +555,7 @@ class TestActivityTimelineAnySource {
         event("13:00", "Authenticate", "Logon", null, Map.of(), null);
         // The logon's role replaced, the periods' given as the schema gives them.
         final Map<String, Object> arguments = arguments(Map.of("sources", List.of(Map.of("index", "Events",
-                "typeRoles", Map.of("Authenticate/Connect", "period_start remote_session", "Authenticate/Logon",
+                "type_roles", Map.of("Authenticate/Connect", "period_start remote_session", "Authenticate/Logon",
                         "action")))));
 
         final Map<String, Object> result = json(mcp(), arguments);
@@ -573,8 +573,8 @@ class TestActivityTimelineAnySource {
         badge("09:00", "badge.enter", "Depot", "Yard", "gate-1");
         badge("10:00", "badge.leave", "HQ", "L2", "south");
         badge("11:00", "badge.leave", "Depot", "Yard", "gate-2");
-        final Map<String, Object> source = Map.of("index", "Codes", "user", "user", "eventTypeField", "code",
-                "typeRoles", Map.of("badge.enter", "period_start on_site by Site, Zone", "badge.leave",
+        final Map<String, Object> source = Map.of("index", "Codes", "user", "user", "event_type_field", "code",
+                "type_roles", Map.of("badge.enter", "period_start on_site by Site, Zone", "badge.leave",
                         "period_end on_site by Site, Zone"));
 
         final Map<String, Object> result = json(mcp(), arguments(Map.of("sources", List.of(source))));
@@ -602,8 +602,8 @@ class TestActivityTimelineAnySource {
         badge("12:00", "badge.enter", "HQ", "L1", "north");
         badge("13:00", "badge.leave", "HQ", "L1", "east");
         final List<ElasticEsql.Request> asked = keptRowsAnswered();
-        final Map<String, Object> unkeyed = Map.of("index", "Codes", "user", "user", "eventTypeField", "code",
-                "typeRoles", Map.of("badge.enter", "period_start on_site", "badge.leave", "period_end on_site"));
+        final Map<String, Object> unkeyed = Map.of("index", "Codes", "user", "user", "event_type_field", "code",
+                "type_roles", Map.of("badge.enter", "period_start on_site", "badge.leave", "period_end on_site"));
 
         final Map<String, Object> result = json(mcp(), arguments(Map.of("sources", List.of(unkeyed))));
 
@@ -630,8 +630,8 @@ class TestActivityTimelineAnySource {
 
         // The same call keyed by them: nothing said, nothing read.
         asked.clear();
-        final Map<String, Object> keyed = Map.of("index", "Codes", "user", "user", "eventTypeField", "code",
-                "typeRoles", Map.of("badge.enter", "period_start on_site by Site, Zone", "badge.leave",
+        final Map<String, Object> keyed = Map.of("index", "Codes", "user", "user", "event_type_field", "code",
+                "type_roles", Map.of("badge.enter", "period_start on_site by Site, Zone", "badge.leave",
                         "period_end on_site by Site, Zone"));
         final Map<String, Object> again = json(mcp(), arguments(Map.of("sources", List.of(keyed))));
         assertThat((Map<String, Object>) again.get("periods")).doesNotContainKey("unkeyed");
@@ -650,7 +650,7 @@ class TestActivityTimelineAnySource {
         final ModelSideCalls model = model(asked, "{\"badge.enter\": {\"role\": \"period_start on_site by Site, "
                                                   + "Zone\"}, \"badge.leave\": {\"role\": \"period_end on_site by "
                                                   + "Site, Zone\"}}");
-        final Map<String, Object> source = Map.of("index", "Codes", "user", "user", "eventTypeField", "code");
+        final Map<String, Object> source = Map.of("index", "Codes", "user", "user", "event_type_field", "code");
 
         final Map<String, Object> result = json(mcpWith(model), arguments(Map.of("sources", List.of(source))));
 
@@ -666,7 +666,7 @@ class TestActivityTimelineAnySource {
         // 119 on Haiku: dropped on confirming, the periods unkeyed).
         final Questions questions = new Questions(Map.of("use", ActivityTimelineTool.USE_CODES));
         final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
-                arguments(Map.of("sources", List.of(Map.of("index", "Codes", "user", "user", "eventTypeField",
+                arguments(Map.of("sources", List.of(Map.of("index", "Codes", "user", "user", "event_type_field",
                         "code")))), false)), chat(questions, model(new ArrayList<>(), "{\"badge.enter\": {\"role\": "
                                                                                    + "\"period_start on_site by Site, "
                                                                                    + "Zone\"}, \"badge.leave\": "
@@ -689,7 +689,7 @@ class TestActivityTimelineAnySource {
                     "code", "web.get", "Url", sites.get(i % 3) + i, "Category", "Real Estate")));
         }
         final Map<String, Object> source = Map.of("index", "Codes", "user", "user", "object", "Url",
-                "eventTypeField", "code", "typeRoles", Map.of("web.get", "action"));
+                "event_type_field", "code", "type_roles", Map.of("web.get", "action"));
 
         json(mcp(), arguments(Map.of("sources", List.of(source), "view", "levels")));
 
@@ -730,10 +730,10 @@ class TestActivityTimelineAnySource {
                     "user", "pat", "code", "web.get", "Url", visit[1], "Category", "Real Estate")));
         }
         final Map<String, Object> source = Map.of("index", "Codes", "user", "user", "object", "Url",
-                "eventTypeField", "code", "typeRoles", Map.of("web.get", "action"));
+                "event_type_field", "code", "type_roles", Map.of("web.get", "action"));
 
         json(mcpWith(siteThemesModel()), arguments(Map.of("sources", List.of(source), "view", "levels",
-                ActivityTimelineTool.EFFORT_ARG, "thorough", "timeFrom", "2026-11-09", "timeTo",
+                ActivityTimelineTool.EFFORT_ARG, "thorough", "time_from", "2026-11-09", "time_to",
                 "2026-11-10T18:00:00Z", "time_zone", "UTC")));
 
         final List<Map<String, String>> levels = csv(files.content(FOLDER + ActivityTimelineTool.LEVELS_FILE)
@@ -783,10 +783,10 @@ class TestActivityTimelineAnySource {
                     "user", "pat", "code", "web.get", "Url", visit[1], "Category", "Real Estate")));
         }
         final Map<String, Object> source = Map.of("index", "Codes", "user", "user", "object", "Url",
-                "eventTypeField", "code", "typeRoles", Map.of("web.get", "action"));
+                "event_type_field", "code", "type_roles", Map.of("web.get", "action"));
 
         json(mcpWith(siteThemesModel()), arguments(Map.of("sources", List.of(source), "view", "levels",
-                ActivityTimelineTool.EFFORT_ARG, "thorough", "timeFrom", "2026-11-09", "timeTo",
+                ActivityTimelineTool.EFFORT_ARG, "thorough", "time_from", "2026-11-09", "time_to",
                 "2026-11-10T18:00:00Z", "time_zone", "UTC")));
 
         final List<Map<String, String>> levels = csv(files.content(FOLDER + ActivityTimelineTool.LEVELS_FILE)
@@ -849,8 +849,8 @@ class TestActivityTimelineAnySource {
             codes.add(new LinkedHashMap<>(Map.of("@timestamp", at("14:00") + i * 2 * 60_000L, "user", "pat",
                     "code", "process.start", "process.command_line", commands.get(i))));
         }
-        final Map<String, Object> source = Map.of("index", "Codes", "user", "user", "eventTypeField", "code",
-                "typeRoles", Map.of("process.start", "open"));
+        final Map<String, Object> source = Map.of("index", "Codes", "user", "user", "event_type_field", "code",
+                "type_roles", Map.of("process.start", "open"));
         final List<String> asked = new ArrayList<>();
         final ModelSideCalls model = new ModelSideCalls() {
             @Override
@@ -906,8 +906,8 @@ class TestActivityTimelineAnySource {
                         "process.start", "process.command_line", commands.get(i))));
             }
         }
-        final Map<String, Object> source = Map.of("index", "Codes", "user", "user", "eventTypeField", "code",
-                "typeRoles", Map.of("process.start", "open"));
+        final Map<String, Object> source = Map.of("index", "Codes", "user", "user", "event_type_field", "code",
+                "type_roles", Map.of("process.start", "open"));
         final ModelSideCalls model = new ModelSideCalls() {
             @Override
             public boolean available() {
@@ -933,7 +933,7 @@ class TestActivityTimelineAnySource {
         };
 
         json(mcpWith(model), arguments(Map.of("sources", List.of(source), "view", "levels",
-                ActivityTimelineTool.EFFORT_ARG, "thorough", "timeTo", "2026-11-11T06:00:00Z")));
+                ActivityTimelineTool.EFFORT_ARG, "thorough", "time_to", "2026-11-11T06:00:00Z")));
 
         final List<Map<String, String>> levels = csv(files.content(FOLDER + ActivityTimelineTool.LEVELS_FILE)
                 .orElseThrow());
@@ -982,8 +982,8 @@ class TestActivityTimelineAnySource {
             codes.add(new LinkedHashMap<>(Map.of("@timestamp", at("14:00") + i * 2 * 60_000L, "user", "pat",
                     "code", "process.start", "process.command_line", commands.get(i))));
         }
-        final Map<String, Object> source = Map.of("index", "Codes", "user", "user", "eventTypeField", "code",
-                "typeRoles", Map.of("process.start", "action"));
+        final Map<String, Object> source = Map.of("index", "Codes", "user", "user", "event_type_field", "code",
+                "type_roles", Map.of("process.start", "action"));
 
         json(mcp(), arguments(Map.of("sources", List.of(source), "view", "levels")));
 
@@ -1194,7 +1194,7 @@ class TestActivityTimelineAnySource {
         web(at("12:00"), "pat", "https://supplier.example.com/catalogue");
         events.getLast().put("url", "https://supplier.example.com/catalogue");
 
-        final Map<String, Object> result = json(mcp(), arguments(Map.of("keepFields", List.of("url"))));
+        final Map<String, Object> result = json(mcp(), arguments(Map.of("keep_fields", List.of("url"))));
 
         assertThat((Map<String, Object>) result.get("kept_fields")).containsEntry("columns", List.of("url"))
                 .containsEntry("by_source", Map.of("Events", List.of("url")))
@@ -1218,7 +1218,7 @@ class TestActivityTimelineAnySource {
         web(at("12:20"), "pat", "https://supplier.example.com/two");
         events.getLast().put("url", List.of("https://c.example.org/?q=a,b", "C:\\temp", "x | y"));
 
-        final Map<String, Object> result = json(mcp(), arguments(Map.of("keepFields", List.of("url"))));
+        final Map<String, Object> result = json(mcp(), arguments(Map.of("keep_fields", List.of("url"))));
 
         assertThat(((Map<String, Object>) result.get("kept_fields")).get("multi_valued")).asString()
                 .contains("url is multi-valued: an event's values are joined with ', ' in its cell (a comma in a "
@@ -1247,7 +1247,7 @@ class TestActivityTimelineAnySource {
         tool.setDocumentPages(() -> documents);
 
         // host is an object of the index (host.name): kept whole, not a column.
-        final Map<String, Object> result = json(mcp(), arguments(Map.of("keepFields", List.of("host"))));
+        final Map<String, Object> result = json(mcp(), arguments(Map.of("keep_fields", List.of("host"))));
 
         final Map<String, Object> keptFields = (Map<String, Object>) result.get("kept_fields");
         final Map<String, Object> whole = (Map<String, Object>) keptFields.get("whole");
@@ -1274,9 +1274,9 @@ class TestActivityTimelineAnySource {
         week();
 
         final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
-                arguments(Map.of("keepFields", List.of("url", "bytes_out"))), false)), mcp()).text();
+                arguments(Map.of("keep_fields", List.of("url", "bytes_out"))), false)), mcp()).text();
 
-        assertThat(text).contains("keepFields names bytes_out, which no source has");
+        assertThat(text).contains("keep_fields names bytes_out, which no source has");
         assertThat(files.content(FOLDER + ActivityTimelineTool.EVENTS_FILE)).isEmpty();
     }
 
@@ -1332,7 +1332,7 @@ class TestActivityTimelineAnySource {
             doc.put("EventId", (long) ++eventId);
             flat.add(doc);
         }
-        final Map<String, Object> sources = Map.of("sources", List.of(Map.of("index", "Flat")), "userField",
+        final Map<String, Object> sources = Map.of("sources", List.of(Map.of("index", "Flat")), "user_field",
                 "nobody");
 
         // In the chat, with the user given: the rest named for the calling model, nothing asked yet.
@@ -1342,7 +1342,7 @@ class TestActivityTimelineAnySource {
         final String first = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
                 arguments(given), false)), chat(questions, model(new ArrayList<>(), "{}"))).text();
         assertThat(first).contains("Flat: not mapped: event type (maybe EventTypeName), host (maybe Host), object "
-                                   + "(maybe Object); give them in the call's sources ({index, eventTypeField, host, "
+                                   + "(maybe Object); give them in the call's sources ({index, event_type_field, host, "
                                    + "object})");
         assertThat(questions.forms).noneMatch(form -> ((Map<String, Object>) form.get("properties"))
                 .containsKey("index_1_event_type"));
@@ -1389,8 +1389,8 @@ class TestActivityTimelineAnySource {
             flat.add(doc);
         }
         final Map<String, Object> arguments = arguments(Map.of("sources", List.of(Map.of("index", "Codes", "user",
-                "user", "eventTypeField", "code", "typeRoles", Map.of("badge.enter", "period_start on_site by Site, "
-                + "Zone", "badge.leave", "period_end on_site by Site, Zone")), Map.of("index", "Flat")), "userField",
+                "user", "event_type_field", "code", "type_roles", Map.of("badge.enter", "period_start on_site by Site, "
+                + "Zone", "badge.leave", "period_end on_site by Site, Zone")), Map.of("index", "Flat")), "user_field",
                 "nobody"));
 
         final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
@@ -1400,7 +1400,7 @@ class TestActivityTimelineAnySource {
         assertThat(text).contains("\"events\":2", "no field holding the user was found (maybe UserName); also "
                                   + "not mapped: event type (maybe EventTypeName), host (maybe Host), object (maybe "
                                   + "Object); once the roles are right, add {index:'Flat', user:'UserName', "
-                                  + "eventTypeField:'EventTypeName', host:'Host', object:'Object'} to the call's "
+                                  + "event_type_field:'EventTypeName', host:'Host', object:'Object'} to the call's "
                                   + "sources").doesNotContain("Call again with sources=");
     }
 
@@ -1441,8 +1441,8 @@ class TestActivityTimelineAnySource {
             doc.put("EventId", (long) ++eventId);
             flat.add(doc);
         }
-        final Map<String, Object> userOnly = Map.of("index", "Flat", "user", "UserName", "eventTypeField",
-                "EventTypeName", "typeRoles", Map.of("web.get", "action"));
+        final Map<String, Object> userOnly = Map.of("index", "Flat", "user", "UserName", "event_type_field",
+                "EventTypeName", "type_roles", Map.of("web.get", "action"));
         final Map<String, Object> withObject = new LinkedHashMap<>(userOnly);
         withObject.put("object", "Object");
 
@@ -1505,7 +1505,7 @@ class TestActivityTimelineAnySource {
         web(midnight + 3 * 60_000, "pat", "https://www.a.example.com/y");
         web(midnight + 6 * 60_000, "pat", "https://b.example.org/2");
 
-        json(mcp(), arguments(Map.of("view", "levels", "timeTo", "2026-11-11T18:00:00Z")));
+        json(mcp(), arguments(Map.of("view", "levels", "time_to", "2026-11-11T18:00:00Z")));
 
         final List<Map<String, String>> levels = csv(files.content(FOLDER + ActivityTimelineTool.LEVELS_FILE)
                 .orElseThrow());
@@ -1529,7 +1529,7 @@ class TestActivityTimelineAnySource {
         assertThat(LevelsInvariants.checkAll(files)).isPositive();
 
         // One continuous lane cuts nowhere.
-        json(mcp(), arguments(Map.of("view", "levels", "timeTo", "2026-11-11T18:00:00Z", "lanes", "theme")));
+        json(mcp(), arguments(Map.of("view", "levels", "time_to", "2026-11-11T18:00:00Z", "lanes", "theme")));
         assertThat(csv(files.content(FOLDER + ActivityTimelineTool.LEVELS_FILE).orElseThrow()))
                 .filteredOn(row -> "2".equals(row.get("level")) && row.get("bar_label").startsWith("View example.com"))
                 .extracting(row -> row.get("id"), row -> row.get("events"))
@@ -1770,7 +1770,7 @@ class TestActivityTimelineAnySource {
         final Questions questions = new Questions(Map.of(LANES, URL_RECOMMENDED));
 
         final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
-                arguments(Map.of("keepFields", List.of("url"))), false)), chat(questions, ModelSideCalls.NONE))
+                arguments(Map.of("keep_fields", List.of("url"))), false)), chat(questions, ModelSideCalls.NONE))
                 .text();
 
         assertThat(lanesForms(questions)).singleElement().satisfies(form -> {
@@ -1793,7 +1793,7 @@ class TestActivityTimelineAnySource {
         final Questions questions = new Questions(Map.of(), LANES);
 
         final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
-                arguments(Map.of("keepFields", List.of("url"))), false)), chat(questions, ModelSideCalls.NONE))
+                arguments(Map.of("keep_fields", List.of("url"))), false)), chat(questions, ModelSideCalls.NONE))
                 .text();
 
         assertThat(lanesForms(questions)).hasSize(1);
@@ -1805,7 +1805,7 @@ class TestActivityTimelineAnySource {
     void withNoFormTheLanesStayByHostAndTheResultNamesTheRecommendation() {
         oneHostTwoZones();
 
-        final Map<String, Object> result = json(mcp(), arguments(Map.of("keepFields", List.of("url"))));
+        final Map<String, Object> result = json(mcp(), arguments(Map.of("keep_fields", List.of("url"))));
 
         final Map<String, Object> lanes = (Map<String, Object>) ((Map<String, Object>) result.get("view"))
                 .get("lanes");
@@ -1822,7 +1822,7 @@ class TestActivityTimelineAnySource {
         final Questions questions = new Questions(Map.of(LANES, URL_RECOMMENDED));
 
         final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
-                arguments(Map.of("keepFields", List.of("url"), "lanes", "host")), false)),
+                arguments(Map.of("keep_fields", List.of("url"), "lanes", "host")), false)),
                 chat(questions, ModelSideCalls.NONE)).text();
 
         assertThat(lanesForms(questions)).isEmpty();
@@ -1846,7 +1846,7 @@ class TestActivityTimelineAnySource {
         final Questions questions = new Questions(Map.of(LANES, URL_RECOMMENDED));
 
         final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
-                arguments(Map.of("keepFields", List.of("url"))), false)), chat(questions, ModelSideCalls.NONE))
+                arguments(Map.of("keep_fields", List.of("url"))), false)), chat(questions, ModelSideCalls.NONE))
                 .text();
 
         assertThat(lanesForms(questions)).isEmpty();
@@ -1861,7 +1861,7 @@ class TestActivityTimelineAnySource {
                 ActivityTimelineTool.LEVEL_QUICK, LANES, URL_RECOMMENDED));
 
         final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
-                arguments(Map.of("keepFields", List.of("url"), "view", "both")), false)), chat(questions,
+                arguments(Map.of("keep_fields", List.of("url"), "view", "both")), false)), chat(questions,
                 model(new ArrayList<>(), "[]"))).text();
 
         assertThat(lanesForms(questions)).singleElement().satisfies(form -> assertThat((Map<String, Object>) form
@@ -1899,14 +1899,14 @@ class TestActivityTimelineAnySource {
         final String asked = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
                 arguments(lanes), false)), mcp()).text();
         assertThat(asked).startsWith("Lanes by EventSource/Device/HostName mean reading each event's Events XML")
-                .contains("call again with runAnyway: true");
+                .contains("call again with run_anyway: true");
         // No timeline built, no XML read.
         assertThat(files.content(FOLDER + ActivityTimelineTool.SPANS_FILE)).isEmpty();
         Mockito.verify(eventXml, Mockito.never()).read(Mockito.any(), Mockito.any(), Mockito.anyInt(),
                 Mockito.any(), Mockito.any(), Mockito.any());
 
         final Map<String, Object> agreed = new LinkedHashMap<>(lanes);
-        agreed.put("runAnyway", true);
+        agreed.put("run_anyway", true);
         final Map<String, Object> result = json(mcp(), arguments(agreed));
         assertThat(actorLanes()).containsOnly("WS-09.CORP");
         assertThat((List<String>) ((Map<String, Object>) ((Map<String, Object>) result.get("view")).get("lanes"))
@@ -1937,7 +1937,7 @@ class TestActivityTimelineAnySource {
         week();
 
         final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
-                arguments(Map.of("lanes", "EventSource/Device/HostName", "runAnyway", true)), false)), mcp())
+                arguments(Map.of("lanes", "EventSource/Device/HostName", "run_anyway", true)), false)), mcp())
                 .text();
 
         assertThat(text).startsWith("Error: lanes EventSource/Device/HostName needs each event's Events XML, and "
@@ -2050,7 +2050,7 @@ class TestActivityTimelineAnySource {
                 List.of(pipeline), Map.of(pipeline, List.of(FieldPlan.of(FieldPlan.ELASTICSEARCH, "events",
                         "@timestamp", List.of(PlannedField.of("UserId", "keyword", "EventSource/User/Id")))))));
         final Map<String, Object> arguments = arguments(Map.of());
-        arguments.remove("userField");
+        arguments.remove("user_field");
 
         final Map<String, Object> result = json(mcp(), arguments);
 
@@ -2066,7 +2066,7 @@ class TestActivityTimelineAnySource {
         Mockito.when(dataSourceAccess.documentation(EVENTS)).thenReturn(Optional.of("The user is in `UserId`."));
         Mockito.when(agentInstructions.folderOf(EVENTS)).thenReturn("/Indexes");
         final Map<String, Object> arguments = arguments(Map.of());
-        arguments.remove("userField");
+        arguments.remove("user_field");
 
         final Map<String, Object> result = json(mcp(), arguments);
 
@@ -2087,7 +2087,7 @@ class TestActivityTimelineAnySource {
                 InstructionRules.USER_FIELD, new FieldRule(List.of("Initiator.Id", "UserId"), "/Indexes"),
                 InstructionRules.ACTION_FIELD, new FieldRule(List.of("event.action"), "/Indexes")));
         final Map<String, Object> arguments = arguments(Map.of());
-        arguments.remove("userField");
+        arguments.remove("user_field");
 
         final Map<String, Object> result = json(mcp(), arguments);
 
@@ -2236,7 +2236,7 @@ class TestActivityTimelineAnySource {
         // Exact by default: nothing as given, a hint, and no script over the period's events.
         final Map<String, Object> source = ((List<Map<String, Object>>) result.get("sources")).getFirst();
         assertThat(source).containsEntry("events", 0L).doesNotContainKey("user_transform");
-        assertThat((String) source.get("hint")).contains("logonForms [strip_domain]", "slower");
+        assertThat((String) source.get("hint")).contains("logon_forms [strip_domain]", "slower");
         assertThat(scripted()).isEmpty();
     }
 
@@ -2244,7 +2244,7 @@ class TestActivityTimelineAnySource {
     void logonFormsMatchTheUserWithADomainAndInCapitalsScripted() {
         code("09:00", "CORP\\PAT", "A-101");
         code("09:05", "CORP\\PAT", "A-101");
-        final Map<String, Object> arguments = arguments(Map.of("logonForms", List.of("strip_domain", "lowercase"),
+        final Map<String, Object> arguments = arguments(Map.of("logon_forms", List.of("strip_domain", "lowercase"),
                 "sources", List.of(Map.of("index", "Codes", "user", "user"))));
 
         final Map<String, Object> result = json(mcp(), arguments);
@@ -2258,9 +2258,9 @@ class TestActivityTimelineAnySource {
         assertThat(scripted()).isNotEmpty();
         // Only the transforms of logon forms.
         assertThat(tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(arguments(
-                Map.of("logonForms", List.of("file_name"), "sources", List.of(Map.of("index", "Codes", "user",
+                Map.of("logon_forms", List.of("file_name"), "sources", List.of(Map.of("index", "Codes", "user",
                         "user")))), false)), mcp()).text())
-                .isEqualTo("Error: logonForms takes strip_domain, lowercase: 'file_name' isn't one.");
+                .isEqualTo("Error: logon_forms takes strip_domain, lowercase: 'file_name' isn't one.");
     }
 
     @Test
@@ -2285,7 +2285,7 @@ class TestActivityTimelineAnySource {
         code("09:00", "pat", "A-101");
         code("09:05", "pat", "A-101");
         code("09:10", "OTHERDOM\\pat", "A-101");
-        final Map<String, Object> arguments = arguments(Map.of("logonIds", List.of("OTHERDOM\\pat"), "sources",
+        final Map<String, Object> arguments = arguments(Map.of("logon_ids", List.of("OTHERDOM\\pat"), "sources",
                 List.of(Map.of("index", "Codes", "user", "user"))));
 
         final Map<String, Object> result = json(mcp(), arguments);
@@ -2309,7 +2309,7 @@ class TestActivityTimelineAnySource {
                 arguments, false)), chat(new Questions(Map.of()), ModelSideCalls.NONE)).text();
 
         assertThat(text).contains("- left out: Codes (no events of pat in the period. If logons are written with a "
-                                  + "domain or as an email in 'Codes', and the user says so, give logonForms "
+                                  + "domain or as an email in 'Codes', and the user says so, give logon_forms "
                                   + "[strip_domain]");
         assertThat(scripted()).isEmpty();
         // Saved as left out, so a redraw naming the call's two sources is of this run (the headless round of
@@ -2411,8 +2411,8 @@ class TestActivityTimelineAnySource {
         // 2026-11-29: a row a day up to 7 days, past that a row a week).
         week();
 
-        final Map<String, Object> result = json(mcp(), arguments(Map.of("view", "both", "timeFrom", "2026-11-01",
-                "timeTo", "2026-11-10", "time_zone", "UTC")));
+        final Map<String, Object> result = json(mcp(), arguments(Map.of("view", "both", "time_from", "2026-11-01",
+                "time_to", "2026-11-10", "time_zone", "UTC")));
 
         final Map<String, Object> view = (Map<String, Object>) result.get("view");
         assertThat((List<Map<String, Object>>) view.get("gantt_charts")).first().satisfies(chart ->
@@ -2426,8 +2426,8 @@ class TestActivityTimelineAnySource {
                 .orElseThrow()).endsWith(",week");
 
         // A week or less: a row a day.
-        final Map<String, Object> days = json(mcp(), arguments(Map.of("view", "both", "timeFrom", "2026-11-04",
-                "timeTo", "2026-11-10", "time_zone", "UTC")));
+        final Map<String, Object> days = json(mcp(), arguments(Map.of("view", "both", "time_from", "2026-11-04",
+                "time_to", "2026-11-10", "time_zone", "UTC")));
         assertThat((List<Map<String, Object>>) ((Map<String, Object>) days.get("view")).get("gantt_charts"))
                 .first().satisfies(chart -> assertThat(chart).containsEntry("lane", "day")
                         .containsEntry("title", "pat: themes by day"));
@@ -2437,22 +2437,22 @@ class TestActivityTimelineAnySource {
     void theResultNamesThePreviousAndNextPeriodsOfTheSameLength() {
         week();
 
-        final Map<String, Object> result = json(mcp(), arguments(Map.of("timeFrom", "2026-11-04", "timeTo",
+        final Map<String, Object> result = json(mcp(), arguments(Map.of("time_from", "2026-11-04", "time_to",
                 "2026-11-10", "time_zone", "UTC")));
 
-        assertThat((Map<String, Object>) result.get("time")).containsEntry("around", "Previous period: timeFrom "
-                + "2026-10-28, timeTo 2026-11-03; next period: timeFrom 2026-11-11, timeTo 2026-11-17 (the same "
+        assertThat((Map<String, Object>) result.get("time")).containsEntry("around", "Previous period: time_from "
+                + "2026-10-28, time_to 2026-11-03; next period: time_from 2026-11-11, time_to 2026-11-17 (the same "
                 + "length; for \"previous period\" or \"next period\").");
         final String chat = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
-                arguments(Map.of("timeFrom", "2026-11-04", "timeTo", "2026-11-10", "time_zone", "UTC")), false)),
+                arguments(Map.of("time_from", "2026-11-04", "time_to", "2026-11-10", "time_zone", "UTC")), false)),
                 chat(new Questions(Map.of()), ModelSideCalls.NONE)).text();
-        assertThat(chat).contains("Previous period: timeFrom 2026-10-28, timeTo 2026-11-03; next period");
+        assertThat(chat).contains("Previous period: time_from 2026-10-28, time_to 2026-11-03; next period");
     }
 
     @Test
     void aPeriodPast30DaysIsBuiltAsTheUserChoosesInTheForm() {
         week();
-        final Map<String, Object> arguments = arguments(Map.of("timeFrom", "2026-10-01", "timeTo", "2026-11-10",
+        final Map<String, Object> arguments = arguments(Map.of("time_from", "2026-10-01", "time_to", "2026-11-10",
                 "time_zone", "UTC"));
         final String call = JsonUtil.writeValueAsString(arguments, false);
 
@@ -2485,19 +2485,19 @@ class TestActivityTimelineAnySource {
         week();
 
         final String overMcp = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
-                arguments(Map.of("timeFrom", "2026-10-01", "timeTo", "2026-11-10", "time_zone", "UTC")), false)),
+                arguments(Map.of("time_from", "2026-10-01", "time_to", "2026-11-10", "time_zone", "UTC")), false)),
                 mcp()).text();
         assertThat(overMcp).isEqualTo("Error: The period covers 41 days; past 30 the user is asked in a chat's "
-                                      + "form, and none can be shown here. The most recent 30: timeFrom 2026-10-12, "
-                                      + "timeTo 2026-11-10.");
+                                      + "form, and none can be shown here. The most recent 30: time_from 2026-10-12, "
+                                      + "time_to 2026-11-10.");
         Mockito.verifyNoInteractions(elasticEsql);
 
         final Questions questions = new Questions(Map.of(TimelineWindow.FORM, "All 133 days (1 Jul – 9 Nov)"));
         final String tooLong = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
-                arguments(Map.of("timeFrom", "2026-07-01", "timeTo", "2026-11-10", "time_zone", "UTC")), false)),
+                arguments(Map.of("time_from", "2026-07-01", "time_to", "2026-11-10", "time_zone", "UTC")), false)),
                 chat(questions, ModelSideCalls.NONE)).text();
         assertThat(tooLong).isEqualTo("Error: The period covers 133 days; a timeline covers at most 90 at a time. "
-                                      + "The most recent 90: timeFrom 2026-08-13, timeTo 2026-11-10.");
+                                      + "The most recent 90: time_from 2026-08-13, time_to 2026-11-10.");
         assertThat(questions.forms).isEmpty();
     }
 
@@ -2579,26 +2579,26 @@ class TestActivityTimelineAnySource {
             codes.add(new LinkedHashMap<>(Map.of("@timestamp", at("23:56") + i * 2 * 60_000L, "user", "pat",
                     "code", "process.start", "process.command_line", commands.get(i))));
         }
-        final Map<String, Object> source = Map.of("index", "Codes", "user", "user", "eventTypeField", "code",
-                "typeRoles", Map.of("process.start", "open"));
+        final Map<String, Object> source = Map.of("index", "Codes", "user", "user", "event_type_field", "code",
+                "type_roles", Map.of("process.start", "open"));
         final String midnight = "2026-11-11T00:00:00Z";
 
         // By day: the theme is two rows, cut at midnight.
         json(mcpWith(oneThemeModel()), arguments(Map.of("sources", List.of(source), "view", "levels",
-                ActivityTimelineTool.EFFORT_ARG, "thorough", "timeTo", "2026-11-11T06:00:00Z", "time_zone", "UTC")));
+                ActivityTimelineTool.EFFORT_ARG, "thorough", "time_to", "2026-11-11T06:00:00Z", "time_zone", "UTC")));
         assertThat(themeRows()).as("day lanes").hasSize(2).anySatisfy(row -> assertThat(row)
                 .containsEntry("end", midnight));
 
         // Lanes combined: one row, from the first command to the last.
         json(mcpWith(oneThemeModel()), arguments(Map.of("sources", List.of(source), "view", "levels",
-                ActivityTimelineTool.EFFORT_ARG, "thorough", "timeTo", "2026-11-11T06:00:00Z", "time_zone", "UTC",
+                ActivityTimelineTool.EFFORT_ARG, "thorough", "time_to", "2026-11-11T06:00:00Z", "time_zone", "UTC",
                 "lanes", "combined")));
         assertThat(themeRows()).as("lanes combined").singleElement().satisfies(row -> assertThat(row)
                 .containsEntry("start", "2026-11-10T23:56:00Z").doesNotContainEntry("end", midnight));
 
         // A row a week (past 7 days): cut at Monday's midnight only, so not at Wednesday's.
         json(mcpWith(oneThemeModel()), arguments(Map.of("sources", List.of(source), "view", "levels",
-                ActivityTimelineTool.EFFORT_ARG, "thorough", "timeFrom", "2026-11-03", "timeTo", "2026-11-11",
+                ActivityTimelineTool.EFFORT_ARG, "thorough", "time_from", "2026-11-03", "time_to", "2026-11-11",
                 "time_zone", "UTC")));
         assertThat(themeRows()).as("week lanes").singleElement().satisfies(row -> assertThat(row)
                 .containsEntry("start", "2026-11-10T23:56:00Z").containsEntry("week", "Week of 2026-11-09"));
@@ -2672,7 +2672,7 @@ class TestActivityTimelineAnySource {
                     "https://site" + i + ".example.org/");
         }
 
-        final Map<String, Object> result = json(mcp(), arguments(Map.of("timeTo", "2026-11-12T12:00:00Z")));
+        final Map<String, Object> result = json(mcp(), arguments(Map.of("time_to", "2026-11-12T12:00:00Z")));
 
         assertThat((List<String>) ((Map<String, Object>) result.get("view")).get("too_dense")).singleElement()
                 .asString().startsWith("the spans view has 260 bars in 1 lanes, too many for one chart");
@@ -2707,7 +2707,7 @@ class TestActivityTimelineAnySource {
         week();
         final Questions questions = new Questions(Map.of("sources", TimelineSourceChoice.ALL));
         final ToolCallContext chat = chat(questions, ModelSideCalls.NONE);
-        final Map<String, Object> first = arguments(Map.of("timeFrom", "2026-11-01T00:00:00Z", "timeTo",
+        final Map<String, Object> first = arguments(Map.of("time_from", "2026-11-01T00:00:00Z", "time_to",
                 "2026-11-01T18:00:00Z"));
         first.remove("sources");
         tool.execute(nextCall(first), chat);
@@ -2835,8 +2835,8 @@ class TestActivityTimelineAnySource {
         week();
         final Map<String, Object> arguments = arguments(Map.of());
         arguments.remove("sources");
-        arguments.remove("timeFrom");
-        arguments.remove("timeTo");
+        arguments.remove("time_from");
+        arguments.remove("time_to");
 
         tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(arguments, false)), mcp());
 
@@ -2960,7 +2960,7 @@ class TestActivityTimelineAnySource {
         Mockito.when(dataSourceAccess.find(Mockito.anyString())).thenAnswer(invocation -> many.stream()
                 .filter(doc -> doc.getUuid().equals(invocation.getArgument(0)))
                 .toList());
-        final Map<String, Object> arguments = arguments(Map.of("userField", "user"));
+        final Map<String, Object> arguments = arguments(Map.of("user_field", "user"));
         arguments.remove("sources");
 
         final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
@@ -2986,7 +2986,7 @@ class TestActivityTimelineAnySource {
         // Another person's, never read.
         codes.add(new LinkedHashMap<>(Map.of("@timestamp", at("09:20"), "user", "BOB01", "staff", "P2", "code",
                 "A-1")));
-        final Map<String, Object> arguments = arguments(Map.of("person", "P1", "personField", "staff", "logonIds",
+        final Map<String, Object> arguments = arguments(Map.of("person", "P1", "person_field", "staff", "logon_ids",
                 List.of("adm-pat"), "sources", List.of("Events", "Codes")));
 
         final Map<String, Object> result = json(mcp(), arguments);
@@ -3006,7 +3006,7 @@ class TestActivityTimelineAnySource {
     @Test
     void lanesByAccountOfASourceReadByPersonIdAreItsLogonAccountsNotThePersonId() {
         personWithAdminAccount();
-        final Map<String, Object> arguments = arguments(Map.of("person", "P1", "personField", "PersonId", "lanes",
+        final Map<String, Object> arguments = arguments(Map.of("person", "P1", "person_field", "PersonId", "lanes",
                 "account"));
 
         final Map<String, Object> result = json(mcp(), arguments);
@@ -3019,7 +3019,7 @@ class TestActivityTimelineAnySource {
         assertThat(String.valueOf(((Map<String, Object>) result.get("view")).get("lanes")))
                 .doesNotContain("show the person id");
 
-        json(mcp(), arguments(Map.of("person", "P1", "personField", "PersonId", "lanes", "host+account")));
+        json(mcp(), arguments(Map.of("person", "P1", "person_field", "PersonId", "lanes", "host+account")));
         assertThat(personColumn("lane")).containsExactlyInAnyOrder("ws-09 / pat", "ws-01 / adm-pat");
     }
 
@@ -3027,7 +3027,7 @@ class TestActivityTimelineAnySource {
     void theLogonAccountsOfASourceReadByPersonIdAreRecommendedAsLanes() {
         personWithAdminAccount();
 
-        final Map<String, Object> result = json(mcp(), arguments(Map.of("person", "P1", "personField",
+        final Map<String, Object> result = json(mcp(), arguments(Map.of("person", "P1", "person_field",
                 "PersonId")));
 
         final Map<String, Object> lanes = (Map<String, Object>) ((Map<String, Object>) result.get("view"))
@@ -3040,10 +3040,10 @@ class TestActivityTimelineAnySource {
     @Test
     void lanesByAccountOfASourceReadByPersonIdWithNoAccountFieldShowThePersonIdAndSaySo() {
         personWithAdminAccount();
-        final Map<String, Object> arguments = arguments(Map.of("person", "P1", "personField", "PersonId", "lanes",
+        final Map<String, Object> arguments = arguments(Map.of("person", "P1", "person_field", "PersonId", "lanes",
                 "account"));
         // No user field given, and none an AGENTS doc, plan or convention gives.
-        arguments.remove("userField");
+        arguments.remove("user_field");
 
         final Map<String, Object> result = json(mcp(), arguments);
 
@@ -3051,7 +3051,7 @@ class TestActivityTimelineAnySource {
         assertThat((List<String>) ((Map<String, Object>) ((Map<String, Object>) result.get("view")).get("lanes"))
                 .get("notes")).contains("Lanes by account show the person id (P1) for Events: it is read by person "
                                         + "id and no field holding the logon account was found (name it with "
-                                        + "userField, or a ## Fields 'user:' line in the AGENTS doc), so its "
+                                        + "user_field, or a ## Fields 'user:' line in the AGENTS doc), so its "
                                         + "accounts aren't told apart.");
     }
 
@@ -3061,7 +3061,7 @@ class TestActivityTimelineAnySource {
         Mockito.when(agentInstructions.fieldsRuled(Mockito.any(), Mockito.eq(CODES))).thenReturn(Map.of(
                 InstructionRules.USER_FIELD, new FieldRule(List.of("user"), "/")));
         code("09:00", "CORP\\pat", "A-101");
-        final Map<String, Object> arguments = arguments(Map.of("logonIds", List.of("CORP\\pat", "adm-pat"),
+        final Map<String, Object> arguments = arguments(Map.of("logon_ids", List.of("CORP\\pat", "adm-pat"),
                 "sources", List.of("Events", "Codes")));
         arguments.remove("entity");
 
@@ -3084,7 +3084,7 @@ class TestActivityTimelineAnySource {
         week();
         codes.add(new LinkedHashMap<>(Map.of("@timestamp", at("09:00"), "user", "PAT01", "staff", "P1", "code",
                 "A-1")));
-        final Map<String, Object> arguments = arguments(Map.of("person", "P1", "personField", "staff", "sources",
+        final Map<String, Object> arguments = arguments(Map.of("person", "P1", "person_field", "staff", "sources",
                 List.of("Events", "Codes")));
         arguments.remove("entity");
 
@@ -3126,7 +3126,7 @@ class TestActivityTimelineAnySource {
         });
 
         // Within the 30 days built without asking.
-        final Map<String, Object> result = json(mcp(), arguments(Map.of("timeFrom", "2026-10-12T00:00:00Z")));
+        final Map<String, Object> result = json(mcp(), arguments(Map.of("time_from", "2026-10-12T00:00:00Z")));
 
         assertThat(result).containsEntry("overview", true).containsEntry("active_days", 2L);
         assertThat((String) result.get("why")).startsWith("2000000 events in the period, more than the");
@@ -3163,7 +3163,7 @@ class TestActivityTimelineAnySource {
                     .version("9.5.3")
                     .build();
         });
-        final Map<String, Object> arguments = arguments(Map.of("timeFrom", "2026-11-20T00:00:00Z", "timeTo",
+        final Map<String, Object> arguments = arguments(Map.of("time_from", "2026-11-20T00:00:00Z", "time_to",
                 "2026-11-21T00:00:00Z"));
 
         final Map<String, Object> result = json(mcp(), arguments);
@@ -3178,9 +3178,9 @@ class TestActivityTimelineAnySource {
                         .containsEntry("last", "2026-11-10T10:30:00.000Z"));
         // The windows of their activity up to their last event (chat 201), in the call's zone, each exactly its days.
         assertThat((List<Map<String, Object>>) result.get("up_to_last_event")).containsExactly(
-                Map.of("days", 7L, "timeFrom", "2026-11-04", "timeTo", "2026-11-10"),
-                Map.of("days", 30L, "timeFrom", "2026-10-12", "timeTo", "2026-11-10"),
-                Map.of("days", 90L, "timeFrom", "2026-08-13", "timeTo", "2026-11-10"));
+                Map.of("days", 7L, "time_from", "2026-11-04", "time_to", "2026-11-10"),
+                Map.of("days", 30L, "time_from", "2026-10-12", "time_to", "2026-11-10"),
+                Map.of("days", 90L, "time_from", "2026-08-13", "time_to", "2026-11-10"));
         // The period's events counted first (decided 2026-11-25), then one aggregate on the user's events at any time.
         assertThat(asked).hasSize(2);
         assertThat(asked.getFirst().timeRange()).isNotNull();
@@ -3200,10 +3200,10 @@ class TestActivityTimelineAnySource {
                 mcp()).text()).contains("None in the period. Their events at any time, per source:\n- Events: 11 "
                                         + "event(s), first 2026-11-10T08:55:00.000Z, last "
                                         + "2026-11-10T10:30:00.000Z")
-                .contains("\n- The 7 days of their activity up to their last event: timeFrom 2026-11-04, timeTo "
-                          + "2026-11-10\n- The 30 days of their activity up to their last event: timeFrom "
-                          + "2026-10-12, timeTo 2026-11-10\n- The 90 days of their activity up to their last event: "
-                          + "timeFrom 2026-08-13, timeTo 2026-11-10");
+                .contains("\n- The 7 days of their activity up to their last event: time_from 2026-11-04, time_to "
+                          + "2026-11-10\n- The 30 days of their activity up to their last event: time_from "
+                          + "2026-10-12, time_to 2026-11-10\n- The 90 days of their activity up to their last event: "
+                          + "time_from 2026-08-13, time_to 2026-11-10");
     }
 
     // ------------------------------------------------------------------------------------------------
@@ -3354,7 +3354,7 @@ class TestActivityTimelineAnySource {
     void eventsXmlEachReadsEveryEventsXmlAndClassifiesEachFromItsOwn() {
         settledCodeOfMixedTypes(10);
 
-        final Map<String, Object> result = json(mcp(), arguments(Map.of(ActivityTimelineTool.EVENTS_XML_ARG,
+        final Map<String, Object> result = json(mcp(), arguments(Map.of(ActivityTimelineTool.READ_EVENTS_XML_ARG,
                 ActivityTimelineTool.EVENTS_XML_EACH)));
 
         final ArgumentCaptor<Map<Long, List<Long>>> ids = ArgumentCaptor.forClass(Map.class);
@@ -3380,7 +3380,7 @@ class TestActivityTimelineAnySource {
         settledCodeOfMixedTypes(10);
 
         final Map<String, Object> result = json(mcpWithXmlCap(4), arguments(Map.of(
-                ActivityTimelineTool.EVENTS_XML_ARG, ActivityTimelineTool.EVENTS_XML_EACH)));
+                ActivityTimelineTool.READ_EVENTS_XML_ARG, ActivityTimelineTool.EVENTS_XML_EACH)));
 
         final ArgumentCaptor<Map<Long, List<Long>>> ids = ArgumentCaptor.forClass(Map.class);
         Mockito.verify(eventXml, Mockito.times(1)).read(Mockito.any(), ids.capture(), Mockito.anyInt(),
@@ -3393,7 +3393,7 @@ class TestActivityTimelineAnySource {
         assertThat(xmlRead).containsEntry("mode", ActivityTimelineTool.EVENTS_XML_EACH).containsEntry("read", 4L)
                 .containsEntry("with_ids", 10L).containsEntry("past_the_cap", 6L);
         assertThat((String) xmlRead.get("narrow_the_period")).contains("More than 4 events",
-                ActivityTimelineTool.EVENTS_XML_ARG);
+                ActivityTimelineTool.READ_EVENTS_XML_ARG);
     }
 
     @Test
@@ -3401,16 +3401,16 @@ class TestActivityTimelineAnySource {
         settledCodeOfMixedTypes(2);
 
         final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
-                arguments(Map.of(ActivityTimelineTool.EVENTS_XML_ARG, "all")), false)), mcp()).text();
+                arguments(Map.of(ActivityTimelineTool.READ_EVENTS_XML_ARG, "all")), false)), mcp()).text();
 
-        assertThat(text).startsWith("Error: ").contains(ActivityTimelineTool.EVENTS_XML_ARG, "as_needed", "each");
+        assertThat(text).startsWith("Error: ").contains(ActivityTimelineTool.READ_EVENTS_XML_ARG, "as_needed", "each");
         Mockito.verify(eventXml, Mockito.never()).read(Mockito.any(), Mockito.any(), Mockito.anyInt(),
                 Mockito.any(), Mockito.any());
     }
 
     @Test
     void theSchemaOffersEventsXmlsModes() {
-        assertThat(tool.definition().parameters().properties().get(ActivityTimelineTool.EVENTS_XML_ARG))
+        assertThat(tool.definition().parameters().properties().get(ActivityTimelineTool.READ_EVENTS_XML_ARG))
                 .isInstanceOfSatisfying(ToolSchema.EnumSchema.class, values -> assertThat(values.values())
                         .containsExactly(ActivityTimelineTool.EVENTS_XML_AS_NEEDED,
                                 ActivityTimelineTool.EVENTS_XML_EACH));
@@ -3774,10 +3774,10 @@ class TestActivityTimelineAnySource {
     private Map<String, Object> arguments(final Map<String, Object> more) {
         final Map<String, Object> arguments = new LinkedHashMap<>();
         arguments.put("entity", "pat");
-        arguments.put("timeFrom", "2026-11-10T00:00:00Z");
-        arguments.put("timeTo", "2026-11-10T18:00:00Z");
+        arguments.put("time_from", "2026-11-10T00:00:00Z");
+        arguments.put("time_to", "2026-11-10T18:00:00Z");
         arguments.put("sources", List.of(Map.of("index", "Events", "host", "HostName")));
-        arguments.put("userField", "UserId");
+        arguments.put("user_field", "UserId");
         // The spans view these tests were written for, where they give none (the tool's default is both).
         arguments.put("view", "spans");
         arguments.putAll(more);

@@ -138,7 +138,7 @@ class TestAskStroomAiStandingInstructions extends AbstractAiIntegrationTest {
 
         // A later change to it is the documentation change the user applies to its editor, unsaved.
         model.callTool("propose_instructions", JsonUtil.writeValueAsString(Map.of("folder", folder.getUuid(),
-                        "edits", List.of(Map.of("oldText", "Australia/Sydney", "newText", "UTC")),
+                        "edits", List.of(Map.of("old_text", "Australia/Sydney", "new_text", "UTC")),
                         "summary", "Times in UTC now."), false))
                 .answer("Proposed.");
         asUser(user, () -> askStroomAIService.askStroomAi(new AskStroomAiRequest(chat,

@@ -97,7 +97,7 @@ class TestProposeInstructionsTool {
         withAgentsDoc(SAVED);
 
         final String result = run(Map.of("folder", "/Feeds/Acme", "edits", List.of(Map.of(
-                "oldText", "Times are UTC.", "newText", "Times are Australia/Sydney."))));
+                "old_text", "Times are UTC.", "new_text", "Times are Australia/Sydney."))));
 
         assertThat(result).contains("change to the AGENTS doc in folder '/Feeds/Acme'", "+1 −1 lines",
                 "'Review and apply' button", "unsaved", "-- Times are UTC.", "+- Times are Australia/Sydney.");
@@ -128,7 +128,7 @@ class TestProposeInstructionsTool {
     @Test
     void editsNeedADocToEdit() {
         final String result = run(Map.of("folder", "/Feeds/Acme", "edits", List.of(Map.of(
-                "oldText", "a", "newText", "b"))));
+                "old_text", "a", "new_text", "b"))));
 
         assertThat(result).contains("has no AGENTS doc, so there is nothing to edit");
         assertThat(takeUserActions()).isEmpty();

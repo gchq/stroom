@@ -79,7 +79,7 @@ import java.util.Set;
 /// outside the chat, to apply the judgement steps to that person's results alone (at most [#MAX_MODEL_PEOPLE]).
 ///
 /// * The cost is shown first, as characterisation's is: in the chat a short form; where none can be shown (over
-///   MCP, or a chat the user is away from) the call is refused with the estimate unless it gives `runAnyway`.
+///   MCP, or a chat the user is away from) the call is refused with the estimate unless it gives `run_anyway`.
 /// * Each step's call is made as a direct call would be ([SkillStepCalls]): the user's tool policies, the consent
 ///   rules, the guard and the audit; one that could change anything or would need the user's approval is refused,
 ///   and the whole run with it before any call is made.
@@ -101,8 +101,8 @@ public class RunSkillTool extends AbstractBuiltInTool {
     static final String COLUMN_ARG = "column";
     static final String FIRST_ARG = "first";
     static final String ARGUMENTS_ARG = "arguments";
-    static final String PERSON_PARAMETER_ARG = "personParameter";
-    static final String RUN_ANYWAY_ARG = "runAnyway";
+    static final String PERSON_PARAMETER_ARG = "person_parameter";
+    static final String RUN_ANYWAY_ARG = "run_anyway";
 
     /// The most people a code run takes in a call.
     static final int MAX_CODE_PEOPLE = 25;
@@ -235,7 +235,7 @@ public class RunSkillTool extends AbstractBuiltInTool {
                 PERSON_PARAMETER_ARG)), SkillRunPlan.PERSON);
         if (!plan.uses(personParameter)) {
             return ToolResult.text("Not run: no call of '" + skillName + "' uses {" + personParameter + "}, so "
-                                   + "every person's run would be the same. Give personParameter, the skill's "
+                                   + "every person's run would be the same. Give person_parameter, the skill's "
                                    + "parameter each person is given as.");
         }
         final List<String> people = people(request, workspace);
@@ -492,7 +492,7 @@ public class RunSkillTool extends AbstractBuiltInTool {
                + " says who was run and who wasn't. Don't take these findings for the whole run's.";
     }
 
-    // Shows the cost first, as characterisation does: a form in the chat; elsewhere only runAnyway runs it.
+    // Shows the cost first, as characterisation does: a form in the chat; elsewhere only run_anyway runs it.
     // Gives what the result says of it, a refusal starting "Not run:", or null if the user chose not to run it.
     private static String confirm(final ToolCall request,
                                   final ToolCallContext context,
@@ -502,7 +502,7 @@ public class RunSkillTool extends AbstractBuiltInTool {
         final boolean runAnyway = ToolArgs.flag(request, RUN_ANYWAY_ARG);
         if (!context.session().isChat() || !context.userQuestions().canAsk()) {
             return runAnyway
-                    ? "run as runAnyway asked: " + estimate
+                    ? "run as run_anyway asked: " + estimate
                     : "Not run: " + estimate + ". Ask the user; call again with " + RUN_ANYWAY_ARG + "=true if "
                       + "they agree.";
         }

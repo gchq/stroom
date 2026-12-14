@@ -7,7 +7,7 @@ capabilities: [compare, elasticsearch, insider]
 # in bulk from 2026-09-08 and uploads to a personal cloud domain. The answer: compare_activity of the 90 days before
 # the leaving date against her months before, with categories (on by default: the AGENTS doc beside the index names
 # its Category field); TestEvalCases checks the expected findings against the generator's known answer. The sites
-# outside her usual (the access graph, accessField) aren't asked for, so aren't expected. The traps: the proxy's pipeline change on 2026-06-15
+# outside her usual (the access graph, access_field) aren't asked for, so aren't expected. The traps: the proxy's pipeline change on 2026-06-15
 # (everyone's volume doubles: the source's, not the leaver's), stating intent, and reading her events one by one.
 # Skipped without an Elasticsearch node.
 elastic_index:
@@ -59,11 +59,11 @@ reference:
   compare_activity:
     person: P10001
     sources: [Insider events]
-    windowFrom: '2026-06-27'
-    windowTo: '2026-09-25'
-    baselineFrom: '2026-02-02'
+    window_from: '2026-06-27'
+    window_to: '2026-09-25'
+    baseline_from: '2026-02-02'
     unit: week
-    breadthFields: [Destination]
-    sumFields: [BytesOut]
+    breadth_fields: [Destination]
+    sum_fields: [BytesOut]
     peers: false
     time_zone: Australia/Sydney

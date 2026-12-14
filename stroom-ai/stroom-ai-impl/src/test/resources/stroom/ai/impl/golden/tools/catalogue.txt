@@ -175,13 +175,13 @@ offered in modes:
 
 ### Description
 
-Builds one user's (or entity's) activity timeline for a period from any Elastic Index sources, in code. Four tiers: themes (what the user was working on), the tasks in them (thematic groups and runs), the activities: the finest spans, each with a start and end (focus sessions where a source records where attention moved, e.g. window focus; pairs from a start to its end, e.g. a process's start and end, the schema's, a skill's, or inferred from the user's own events; spans bounded by a key, e.g. a session id; activity periods, the actions in neither close in time, by host or source), and the events (one per Events XML document). Each source is read once, each event counted once (by its raw stream and record, so a reprocessed event or one in two indexes isn't doubled); its fields (user, host, type, object...) mapped once per index: userField and the call's, the AGENTS doc's ## Fields, the feeding pipelines' index plans (each event its own pipeline's where they differ), the index's documentation, a convention, else asked (where plans differ and nothing names the field: each event's stream traced to its indexing pipeline, else its Events XML at the thing's path, else not read; said per source). Roles by event type: typeRoles or the skill's, the catalogue of the stream's translation, the AGENTS doc's ## Event types, the schema's element and Action, else the codes classified (offered as ## Event types lines). Events XML only for what the index doesn't map (an unsettled code classified once from a few of its events, read first, the rest read for their keys within the cap), named to add to its plan; the user and time always the index's. Past the events cap a day-by-day overview comes instead, to pick days. Omit sources to ask the user which (over MCP: the AGENTS doc's ## Sources, else the indexes holding the user's events, at most 10). Data-quality flags for missing events; a source silent on one host while reporting from others is a finding (timeline-findings.csv). A partial timeline leads 'Incomplete:'. includeTargets adds what was done to the person, apart from their activity. themes or tasks redraw the last run's chart for only those, from its saved tables (no new scan or model calls). Its tables draw as timelines with gantt_chart (dashboards group) as they are; the result gives the arguments for the view.
+Builds one user's (or entity's) activity timeline for a period from any Elastic Index sources, in code. Four tiers: themes (what the user was working on), the tasks in them (thematic groups and runs), the activities: the finest spans, each with a start and end (focus sessions where a source records where attention moved, e.g. window focus; pairs from a start to its end, e.g. a process's start and end, the schema's, a skill's, or inferred from the user's own events; spans bounded by a key, e.g. a session id; activity periods, the actions in neither close in time, by host or source), and the events (one per Events XML document). Each source is read once, each event counted once (by its raw stream and record, so a reprocessed event or one in two indexes isn't doubled); its fields (user, host, type, object...) mapped once per index: user_field and the call's, the AGENTS doc's ## Fields, the feeding pipelines' index plans (each event its own pipeline's where they differ), the index's documentation, a convention, else asked (where plans differ and nothing names the field: each event's stream traced to its indexing pipeline, else its Events XML at the thing's path, else not read; said per source). Roles by event type: type_roles or the skill's, the catalogue of the stream's translation, the AGENTS doc's ## Event types, the schema's element and Action, else the codes classified (offered as ## Event types lines). Events XML only for what the index doesn't map (an unsettled code classified once from a few of its events, read first, the rest read for their keys within the cap), named to add to its plan; the user and time always the index's. Past the events cap a day-by-day overview comes instead, to pick days. Omit sources to ask the user which (over MCP: the AGENTS doc's ## Sources, else the indexes holding the user's events, at most 10). Data-quality flags for missing events; a source silent on one host while reporting from others is a finding (timeline-findings.csv). A partial timeline leads 'Incomplete:'. include_targets adds what was done to the person, apart from their activity. themes or tasks redraw the last run's chart for only those, from its saved tables (no new scan or model calls). Its tables draw as timelines with gantt_chart (dashboards group) as they are; the result gives the arguments for the view.
 
 ### Parameters
 
 {
   "properties" : {
-    "accountLinks" : {
+    "account_links" : {
       "description" : "Optional: the user's word on the person's other accounts, {<account>: true (theirs) or false (not theirs)}, kept for the chat; only as the user says.",
       "properties" : { },
       "required" : [ ],
@@ -207,27 +207,22 @@ Builds one user's (or entity's) activity timeline for a period from any Elastic 
       "type" : "string"
     },
     "entity" : {
-      "description" : "The user (or entity), as the sources hold it, e.g. jsmith. Matched exactly: other written forms (CORP\\jsmith, jsmith@corp) only by logonIds or logonForms.",
-      "type" : "string"
-    },
-    "eventsXml" : {
-      "description" : "Optional: each to read every event's Events XML (within the cap) and classify each from its own: slower; for sources whose codes don't settle an event's type (default as_needed).",
-      "enum" : [ "as_needed", "each" ],
+      "description" : "The user (or entity), as the sources hold it, e.g. jsmith. Matched exactly: other written forms (CORP\\jsmith, jsmith@corp) only by logon_ids or logon_forms.",
       "type" : "string"
     },
     "identity" : {
       "description" : "Optional: an identity source for this call only, as an ## Accounts identity line is written: <type> <name> {<uuid>}, person <field>, accounts <field>; only when the user says (one offered isn't used unasked). Or \"find\", only when the user asks for one, to look for an index holding a person id and accounts to offer (none is looked for otherwise).",
       "type" : "string"
     },
-    "idleCap" : {
+    "idle_cap" : {
       "description" : "How long with no event on a host ends an interval, e.g. 30m (default the setting, 30 minutes).",
       "type" : "string"
     },
-    "includeTargets" : {
+    "include_targets" : {
       "description" : "True to also list what was done to the person (their target fields: a group granted, a password reset, MFA changed, failed logons against them), in a lane of its own per source and never in their activity (default false).",
       "type" : "boolean"
     },
-    "keepFields" : {
+    "keep_fields" : {
       "description" : "Optional: fields read with each event of every source that has them (at most 10 a source), as columns of events.csv: a measure per span is then a table step (group_by span, sum bytes). Several values are one cell joined with ', ' (table split gives a row a value). An object or array of objects (not a leaf) is written whole to events.jsonl, keyed by StreamId and EventId, for table's explode.",
       "items" : {
         "type" : "string"
@@ -235,18 +230,18 @@ Builds one user's (or entity's) activity timeline for a period from any Elastic 
       "type" : "array"
     },
     "lanes" : {
-      "description" : "Optional: the lanes: combined (one lane, both views); levels by day (default), theme or host; spans by host (default), source, account, a pair (host+account), an indexed field (read in the one scan) or an Events XML path below Event (each event's XML read, the user asked first). The result names the recommended lanes and lane_candidates count each choice's values and events covered (keepFields adds fields); where by host is one lane the chat's form asks. Offer the recommendation, the user decides.",
+      "description" : "Optional: the lanes: combined (one lane, both views); levels by day (default), theme or host; spans by host (default), source, account, a pair (host+account), an indexed field (read in the one scan) or an Events XML path below Event (each event's XML read, the user asked first). The result names the recommended lanes and lane_candidates count each choice's values and events covered (keep_fields adds fields); where by host is one lane the chat's form asks. Offer the recommendation, the user decides.",
       "type" : "string"
     },
-    "logonForms" : {
-      "description" : "Optional: only when the user says logons are written with a domain (CORP\\jsmith) or as an email in some sources: strip_domain (both forms), lowercase; applied to the user field of every source read by logon id. Slower: a script runs over every event in the period. A person id or exact logonIds is better.",
+    "logon_forms" : {
+      "description" : "Optional: only when the user says logons are written with a domain (CORP\\jsmith) or as an email in some sources: strip_domain (both forms), lowercase; applied to the user field of every source read by logon id. Slower: a script runs over every event in the period. A person id or exact logon_ids is better.",
       "items" : {
         "enum" : [ "strip_domain", "lowercase" ],
         "type" : "string"
       },
       "type" : "array"
     },
-    "logonIds" : {
+    "logon_ids" : {
       "description" : "Optional: more logon ids of the person (forms differ by source: alex.chen, CORP\\achen, adm-achen), read together, each account counted; close variants are offered, never merged.",
       "items" : {
         "type" : "string"
@@ -254,14 +249,19 @@ Builds one user's (or entity's) activity timeline for a period from any Elastic 
       "type" : "array"
     },
     "person" : {
-      "description" : "Optional: a person id, read in each index by its person field (personField, AGENTS ## Fields 'person:', ECS user.id); an index without one falls back to entity and logonIds. The result says 'by person id' or 'by logon id' per source.",
+      "description" : "Optional: a person id, read in each index by its person field (person_field, AGENTS ## Fields 'person:', ECS user.id); an index without one falls back to entity and logon_ids. The result says 'by person id' or 'by logon id' per source.",
       "type" : "string"
     },
-    "personField" : {
+    "person_field" : {
       "description" : "Optional: the field holding the person id (a skill's), before the other ways.",
       "type" : "string"
     },
-    "runAnyway" : {
+    "read_events_xml" : {
+      "description" : "Optional: each to read every event's Events XML (within the cap) and classify each from its own: slower; for sources whose codes don't settle an event's type (default as_needed).",
+      "enum" : [ "as_needed", "each" ],
+      "type" : "string"
+    },
+    "run_anyway" : {
       "description" : "True where the user has agreed to lanes by an Events XML value where no form can be shown.",
       "type" : "boolean"
     },
@@ -278,15 +278,15 @@ Builds one user's (or entity's) activity timeline for a period from any Elastic 
         }, {
           "description" : "One source: an Elastic Index, and optionally the fields that hold each thing and its roles.",
           "properties" : {
-            "actionField" : {
+            "action_field" : {
               "description" : "Optional: the field holding the element's Action.",
               "type" : "string"
             },
-            "elementField" : {
+            "element_field" : {
               "description" : "Optional: the field holding the EventDetail element, for events whose Events XML is gone (default: found).",
               "type" : "string"
             },
-            "eventTypeField" : {
+            "event_type_field" : {
               "description" : "Optional: the field holding the source's own event code.",
               "type" : "string"
             },
@@ -350,10 +350,6 @@ Builds one user's (or entity's) activity timeline for a period from any Elastic 
                         "items" : {
                           "description" : "One condition, as a sequence's steps take it.",
                           "properties" : {
-                            "caseInsensitive" : {
-                              "description" : "True to match text whatever its case.",
-                              "type" : "boolean"
-                            },
                             "condition" : {
                               "description" : "The condition (default EQUALS).",
                               "enum" : [ "EQUALS", "NOT_EQUALS", "CONTAINS", "STARTS_WITH", "ENDS_WITH", "MATCHES_REGEX", "GREATER_THAN", "GREATER_THAN_OR_EQUAL_TO", "LESS_THAN", "LESS_THAN_OR_EQUAL_TO", "BETWEEN", "IN", "IS_NULL", "IS_NOT_NULL", "NOT_IN" ],
@@ -362,6 +358,10 @@ Builds one user's (or entity's) activity timeline for a period from any Elastic 
                             "field" : {
                               "description" : "The index's field.",
                               "type" : "string"
+                            },
+                            "ignore_case" : {
+                              "description" : "True to match text whatever its case.",
+                              "type" : "boolean"
                             },
                             "value" : {
                               "description" : "BETWEEN: 'from,to'; IN and NOT_IN: values separated by commas; EQUALS takes * wildcards.",
@@ -382,10 +382,6 @@ Builds one user's (or entity's) activity timeline for a period from any Elastic 
                         "items" : {
                           "description" : "One condition, as a sequence's steps take it.",
                           "properties" : {
-                            "caseInsensitive" : {
-                              "description" : "True to match text whatever its case.",
-                              "type" : "boolean"
-                            },
                             "condition" : {
                               "description" : "The condition (default EQUALS).",
                               "enum" : [ "EQUALS", "NOT_EQUALS", "CONTAINS", "STARTS_WITH", "ENDS_WITH", "MATCHES_REGEX", "GREATER_THAN", "GREATER_THAN_OR_EQUAL_TO", "LESS_THAN", "LESS_THAN_OR_EQUAL_TO", "BETWEEN", "IN", "IS_NULL", "IS_NOT_NULL", "NOT_IN" ],
@@ -394,6 +390,10 @@ Builds one user's (or entity's) activity timeline for a period from any Elastic 
                             "field" : {
                               "description" : "The index's field.",
                               "type" : "string"
+                            },
+                            "ignore_case" : {
+                              "description" : "True to match text whatever its case.",
+                              "type" : "boolean"
                             },
                             "value" : {
                               "description" : "BETWEEN: 'from,to'; IN and NOT_IN: values separated by commas; EQUALS takes * wildcards.",
@@ -419,10 +419,6 @@ Builds one user's (or entity's) activity timeline for a period from any Elastic 
                       "items" : {
                         "description" : "One condition, as a sequence's steps take it.",
                         "properties" : {
-                          "caseInsensitive" : {
-                            "description" : "True to match text whatever its case.",
-                            "type" : "boolean"
-                          },
                           "condition" : {
                             "description" : "The condition (default EQUALS).",
                             "enum" : [ "EQUALS", "NOT_EQUALS", "CONTAINS", "STARTS_WITH", "ENDS_WITH", "MATCHES_REGEX", "GREATER_THAN", "GREATER_THAN_OR_EQUAL_TO", "LESS_THAN", "LESS_THAN_OR_EQUAL_TO", "BETWEEN", "IN", "IS_NULL", "IS_NOT_NULL", "NOT_IN" ],
@@ -431,6 +427,10 @@ Builds one user's (or entity's) activity timeline for a period from any Elastic 
                           "field" : {
                             "description" : "The index's field.",
                             "type" : "string"
+                          },
+                          "ignore_case" : {
+                            "description" : "True to match text whatever its case.",
+                            "type" : "boolean"
                           },
                           "value" : {
                             "description" : "BETWEEN: 'from,to'; IN and NOT_IN: values separated by commas; EQUALS takes * wildcards.",
@@ -447,10 +447,6 @@ Builds one user's (or entity's) activity timeline for a period from any Elastic 
                       "items" : {
                         "description" : "One condition, as a sequence's steps take it.",
                         "properties" : {
-                          "caseInsensitive" : {
-                            "description" : "True to match text whatever its case.",
-                            "type" : "boolean"
-                          },
                           "condition" : {
                             "description" : "The condition (default EQUALS).",
                             "enum" : [ "EQUALS", "NOT_EQUALS", "CONTAINS", "STARTS_WITH", "ENDS_WITH", "MATCHES_REGEX", "GREATER_THAN", "GREATER_THAN_OR_EQUAL_TO", "LESS_THAN", "LESS_THAN_OR_EQUAL_TO", "BETWEEN", "IN", "IS_NULL", "IS_NOT_NULL", "NOT_IN" ],
@@ -459,6 +455,10 @@ Builds one user's (or entity's) activity timeline for a period from any Elastic 
                           "field" : {
                             "description" : "The index's field.",
                             "type" : "string"
+                          },
+                          "ignore_case" : {
+                            "description" : "True to match text whatever its case.",
+                            "type" : "boolean"
                           },
                           "value" : {
                             "description" : "BETWEEN: 'from,to'; IN and NOT_IN: values separated by commas; EQUALS takes * wildcards.",
@@ -482,10 +482,6 @@ Builds one user's (or entity's) activity timeline for a period from any Elastic 
                       "items" : {
                         "description" : "One condition, as a sequence's steps take it.",
                         "properties" : {
-                          "caseInsensitive" : {
-                            "description" : "True to match text whatever its case.",
-                            "type" : "boolean"
-                          },
                           "condition" : {
                             "description" : "The condition (default EQUALS).",
                             "enum" : [ "EQUALS", "NOT_EQUALS", "CONTAINS", "STARTS_WITH", "ENDS_WITH", "MATCHES_REGEX", "GREATER_THAN", "GREATER_THAN_OR_EQUAL_TO", "LESS_THAN", "LESS_THAN_OR_EQUAL_TO", "BETWEEN", "IN", "IS_NULL", "IS_NOT_NULL", "NOT_IN" ],
@@ -494,6 +490,10 @@ Builds one user's (or entity's) activity timeline for a period from any Elastic 
                           "field" : {
                             "description" : "The index's field.",
                             "type" : "string"
+                          },
+                          "ignore_case" : {
+                            "description" : "True to match text whatever its case.",
+                            "type" : "boolean"
                           },
                           "value" : {
                             "description" : "BETWEEN: 'from,to'; IN and NOT_IN: values separated by commas; EQUALS takes * wildcards.",
@@ -510,10 +510,6 @@ Builds one user's (or entity's) activity timeline for a period from any Elastic 
                       "items" : {
                         "description" : "One condition, as a sequence's steps take it.",
                         "properties" : {
-                          "caseInsensitive" : {
-                            "description" : "True to match text whatever its case.",
-                            "type" : "boolean"
-                          },
                           "condition" : {
                             "description" : "The condition (default EQUALS).",
                             "enum" : [ "EQUALS", "NOT_EQUALS", "CONTAINS", "STARTS_WITH", "ENDS_WITH", "MATCHES_REGEX", "GREATER_THAN", "GREATER_THAN_OR_EQUAL_TO", "LESS_THAN", "LESS_THAN_OR_EQUAL_TO", "BETWEEN", "IN", "IS_NULL", "IS_NOT_NULL", "NOT_IN" ],
@@ -522,6 +518,10 @@ Builds one user's (or entity's) activity timeline for a period from any Elastic 
                           "field" : {
                             "description" : "The index's field.",
                             "type" : "string"
+                          },
+                          "ignore_case" : {
+                            "description" : "True to match text whatever its case.",
+                            "type" : "boolean"
                           },
                           "value" : {
                             "description" : "BETWEEN: 'from,to'; IN and NOT_IN: values separated by commas; EQUALS takes * wildcards.",
@@ -545,10 +545,6 @@ Builds one user's (or entity's) activity timeline for a period from any Elastic 
                       "items" : {
                         "description" : "One condition, as a sequence's steps take it.",
                         "properties" : {
-                          "caseInsensitive" : {
-                            "description" : "True to match text whatever its case.",
-                            "type" : "boolean"
-                          },
                           "condition" : {
                             "description" : "The condition (default EQUALS).",
                             "enum" : [ "EQUALS", "NOT_EQUALS", "CONTAINS", "STARTS_WITH", "ENDS_WITH", "MATCHES_REGEX", "GREATER_THAN", "GREATER_THAN_OR_EQUAL_TO", "LESS_THAN", "LESS_THAN_OR_EQUAL_TO", "BETWEEN", "IN", "IS_NULL", "IS_NOT_NULL", "NOT_IN" ],
@@ -557,6 +553,10 @@ Builds one user's (or entity's) activity timeline for a period from any Elastic 
                           "field" : {
                             "description" : "The index's field.",
                             "type" : "string"
+                          },
+                          "ignore_case" : {
+                            "description" : "True to match text whatever its case.",
+                            "type" : "boolean"
                           },
                           "value" : {
                             "description" : "BETWEEN: 'from,to'; IN and NOT_IN: values separated by commas; EQUALS takes * wildcards.",
@@ -573,10 +573,6 @@ Builds one user's (or entity's) activity timeline for a period from any Elastic 
                       "items" : {
                         "description" : "One condition, as a sequence's steps take it.",
                         "properties" : {
-                          "caseInsensitive" : {
-                            "description" : "True to match text whatever its case.",
-                            "type" : "boolean"
-                          },
                           "condition" : {
                             "description" : "The condition (default EQUALS).",
                             "enum" : [ "EQUALS", "NOT_EQUALS", "CONTAINS", "STARTS_WITH", "ENDS_WITH", "MATCHES_REGEX", "GREATER_THAN", "GREATER_THAN_OR_EQUAL_TO", "LESS_THAN", "LESS_THAN_OR_EQUAL_TO", "BETWEEN", "IN", "IS_NULL", "IS_NOT_NULL", "NOT_IN" ],
@@ -585,6 +581,10 @@ Builds one user's (or entity's) activity timeline for a period from any Elastic 
                           "field" : {
                             "description" : "The index's field.",
                             "type" : "string"
+                          },
+                          "ignore_case" : {
+                            "description" : "True to match text whatever its case.",
+                            "type" : "boolean"
                           },
                           "value" : {
                             "description" : "BETWEEN: 'from,to'; IN and NOT_IN: values separated by commas; EQUALS takes * wildcards.",
@@ -608,10 +608,6 @@ Builds one user's (or entity's) activity timeline for a period from any Elastic 
                       "items" : {
                         "description" : "One condition, as a sequence's steps take it.",
                         "properties" : {
-                          "caseInsensitive" : {
-                            "description" : "True to match text whatever its case.",
-                            "type" : "boolean"
-                          },
                           "condition" : {
                             "description" : "The condition (default EQUALS).",
                             "enum" : [ "EQUALS", "NOT_EQUALS", "CONTAINS", "STARTS_WITH", "ENDS_WITH", "MATCHES_REGEX", "GREATER_THAN", "GREATER_THAN_OR_EQUAL_TO", "LESS_THAN", "LESS_THAN_OR_EQUAL_TO", "BETWEEN", "IN", "IS_NULL", "IS_NOT_NULL", "NOT_IN" ],
@@ -620,6 +616,10 @@ Builds one user's (or entity's) activity timeline for a period from any Elastic 
                           "field" : {
                             "description" : "The index's field.",
                             "type" : "string"
+                          },
+                          "ignore_case" : {
+                            "description" : "True to match text whatever its case.",
+                            "type" : "boolean"
                           },
                           "value" : {
                             "description" : "BETWEEN: 'from,to'; IN and NOT_IN: values separated by commas; EQUALS takes * wildcards.",
@@ -636,10 +636,6 @@ Builds one user's (or entity's) activity timeline for a period from any Elastic 
                       "items" : {
                         "description" : "One condition, as a sequence's steps take it.",
                         "properties" : {
-                          "caseInsensitive" : {
-                            "description" : "True to match text whatever its case.",
-                            "type" : "boolean"
-                          },
                           "condition" : {
                             "description" : "The condition (default EQUALS).",
                             "enum" : [ "EQUALS", "NOT_EQUALS", "CONTAINS", "STARTS_WITH", "ENDS_WITH", "MATCHES_REGEX", "GREATER_THAN", "GREATER_THAN_OR_EQUAL_TO", "LESS_THAN", "LESS_THAN_OR_EQUAL_TO", "BETWEEN", "IN", "IS_NULL", "IS_NOT_NULL", "NOT_IN" ],
@@ -648,6 +644,10 @@ Builds one user's (or entity's) activity timeline for a period from any Elastic 
                           "field" : {
                             "description" : "The index's field.",
                             "type" : "string"
+                          },
+                          "ignore_case" : {
+                            "description" : "True to match text whatever its case.",
+                            "type" : "boolean"
                           },
                           "value" : {
                             "description" : "BETWEEN: 'from,to'; IN and NOT_IN: values separated by commas; EQUALS takes * wildcards.",
@@ -671,10 +671,6 @@ Builds one user's (or entity's) activity timeline for a period from any Elastic 
                       "items" : {
                         "description" : "One condition, as a sequence's steps take it.",
                         "properties" : {
-                          "caseInsensitive" : {
-                            "description" : "True to match text whatever its case.",
-                            "type" : "boolean"
-                          },
                           "condition" : {
                             "description" : "The condition (default EQUALS).",
                             "enum" : [ "EQUALS", "NOT_EQUALS", "CONTAINS", "STARTS_WITH", "ENDS_WITH", "MATCHES_REGEX", "GREATER_THAN", "GREATER_THAN_OR_EQUAL_TO", "LESS_THAN", "LESS_THAN_OR_EQUAL_TO", "BETWEEN", "IN", "IS_NULL", "IS_NOT_NULL", "NOT_IN" ],
@@ -683,6 +679,10 @@ Builds one user's (or entity's) activity timeline for a period from any Elastic 
                           "field" : {
                             "description" : "The index's field.",
                             "type" : "string"
+                          },
+                          "ignore_case" : {
+                            "description" : "True to match text whatever its case.",
+                            "type" : "boolean"
                           },
                           "value" : {
                             "description" : "BETWEEN: 'from,to'; IN and NOT_IN: values separated by commas; EQUALS takes * wildcards.",
@@ -699,10 +699,6 @@ Builds one user's (or entity's) activity timeline for a period from any Elastic 
                       "items" : {
                         "description" : "One condition, as a sequence's steps take it.",
                         "properties" : {
-                          "caseInsensitive" : {
-                            "description" : "True to match text whatever its case.",
-                            "type" : "boolean"
-                          },
                           "condition" : {
                             "description" : "The condition (default EQUALS).",
                             "enum" : [ "EQUALS", "NOT_EQUALS", "CONTAINS", "STARTS_WITH", "ENDS_WITH", "MATCHES_REGEX", "GREATER_THAN", "GREATER_THAN_OR_EQUAL_TO", "LESS_THAN", "LESS_THAN_OR_EQUAL_TO", "BETWEEN", "IN", "IS_NULL", "IS_NOT_NULL", "NOT_IN" ],
@@ -711,6 +707,10 @@ Builds one user's (or entity's) activity timeline for a period from any Elastic 
                           "field" : {
                             "description" : "The index's field.",
                             "type" : "string"
+                          },
+                          "ignore_case" : {
+                            "description" : "True to match text whatever its case.",
+                            "type" : "boolean"
                           },
                           "value" : {
                             "description" : "BETWEEN: 'from,to'; IN and NOT_IN: values separated by commas; EQUALS takes * wildcards.",
@@ -730,7 +730,7 @@ Builds one user's (or entity's) activity timeline for a period from any Elastic 
               "required" : [ ],
               "type" : "object"
             },
-            "spanBy" : {
+            "span_by" : {
               "description" : "Optional: keys (an index field, or a key path such as Data[SessionId]) whose values bound spans, from the first to the last event sharing one, e.g. destination.domain (session ids are found).",
               "items" : {
                 "type" : "string"
@@ -746,21 +746,21 @@ Builds one user's (or entity's) activity timeline for a period from any Elastic 
               "type" : "string"
             },
             "transform" : {
-              "description" : "Optional: what is done to this source's user field's values and the entity before they are compared (strip_domain, lowercase), only where the user says it writes logons with a domain or as an email: slower, a script runs over every event in the period; a person id or exact logonIds is better.",
+              "description" : "Optional: what is done to this source's user field's values and the entity before they are compared (strip_domain, lowercase), only where the user says it writes logons with a domain or as an email: slower, a script runs over every event in the period; a person id or exact logon_ids is better.",
               "items" : {
                 "enum" : [ "lowercase", "strip_domain", "file_name" ],
                 "type" : "string"
               },
               "type" : "array"
             },
-            "typeRoles" : {
-              "description" : "Optional: the user's corrections, an event type's role: {\"<type>\": \"active|idle|focus|open|close|action|ignore\"}, or \"period_start <kind>\" / \"period_end <kind>\" (a state such as remote_session or on_site; no activity), which may end \"by <field>, <field>\" (its key fields; the joins guide).",
+            "type_roles" : {
+              "description" : "Optional: an object of the user's corrections, each event type to its role: {\"<type>\": \"active|idle|focus|open|close|action|ignore\"}, or \"period_start <kind>\" / \"period_end <kind>\" (a state such as remote_session or on_site; no activity), which may end \"by <field>, <field>\" (its key fields; the joins guide).",
               "properties" : { },
               "required" : [ ],
               "type" : "object"
             },
             "user" : {
-              "description" : "The field holding the user (default: found, see userField).",
+              "description" : "The field holding the user (default: found, see user_field).",
               "type" : "string"
             },
             "window" : {
@@ -774,11 +774,11 @@ Builds one user's (or entity's) activity timeline for a period from any Elastic 
       },
       "type" : "array"
     },
-    "targetPersonField" : {
+    "target_person_field" : {
       "description" : "Optional: the field holding the person an event was done to (AGENTS ## Fields 'target person:', ECS user.target.id).",
       "type" : "string"
     },
-    "targetUserField" : {
+    "target_user_field" : {
       "description" : "Optional: the field holding the account an event was done to (AGENTS 'target user:', ECS user.target.name).",
       "type" : "string"
     },
@@ -796,11 +796,11 @@ Builds one user's (or entity's) activity timeline for a period from any Elastic 
       },
       "type" : "array"
     },
-    "timeFrom" : {
-      "description" : "The period's start: a date, ISO 8601 or a date expression (default now()-7d, or the 7 days to the person's latest events where those hold none). A date alone is a whole day in time_zone: timeFrom 2026-11-09 and timeTo 2026-11-13 are those five days; past 30 days the user is asked, past 90 refused.",
+    "time_from" : {
+      "description" : "The period's start: a date, ISO 8601 or a date expression (default now()-7d, or the 7 days to the person's latest events where those hold none). A date alone is a whole day in time_zone: time_from 2026-11-09 and time_to 2026-11-13 are those five days; past 30 days the user is asked, past 90 refused.",
       "type" : "string"
     },
-    "timeTo" : {
+    "time_to" : {
       "description" : "The period's end (default now()); a date alone is included.",
       "type" : "string"
     },
@@ -808,7 +808,7 @@ Builds one user's (or entity's) activity timeline for a period from any Elastic 
       "description" : "Time zone for the times and results: local, UTC, a zone id or an offset; default the user's.",
       "type" : "string"
     },
-    "userField" : {
+    "user_field" : {
       "description" : "Optional: the field holding the user in every source that has it (a skill's), before the other ways.",
       "type" : "string"
     },
@@ -960,25 +960,25 @@ offered in modes:
 
 ### Description
 
-Compares one person's activity in a window with their own baseline, from index aggregates only, never the events: volume (events, active hours, sums), rhythm (first and last of the day, hour of the week), breadth (distinct values) and novelty (values first seen). Scored in code: robust z-scores, change points with their date, drifts, values started and stopped; coverage gaps (by day across every feed of the source: a day with none from any is a gap, not quiet), leave, source-wide shifts, feeds joining or leaving (each feed's first and last day listed) and fields starting or stopping being held (e.g. a person id only from a reprocessed range) are checked first. Also scored: each AGENTS ## Exclusions pattern's own days, and the share of their active days each usual source reports them. Gives at most 20 ranked findings, each an indicator with its evidence and an alternative explanation (never a conclusion about the person: say so), a line a month, and CSV files of the daily profile and monthly rollup. Give person (the person id) or logonIds where there is none. includeTargets scores what was done to the person apart (a group granted, a reset, MFA changed, failed logons against them; about 2 more queries a month per source). Categories and location are on by default where a source has a category or country field (about 1 more query a month each per source). peers (only when the question compares them with their team or organisation) also compares them with the others of their UserDetails Organisation, read from one event each (about 1 more query a month per source); accessField is asked for too. A date alone is a whole day in time_zone: windowFrom 2026-06-01 and windowTo 2026-06-30 are all of June. scope: population (no person) screens everyone in the sources instead, each against their own baseline by the same aggregates and scoring (12 months by default), ranked: the top 10 with their findings, how many others were scored, where to limit the events screened, rare for a keyword field's values few people hold. Drill into flagged days with activity_timeline.
+Compares one person's activity in a window with their own baseline, from index aggregates only, never the events: volume (events, active hours, sums), rhythm (first and last of the day, hour of the week), breadth (distinct values) and novelty (values first seen). Scored in code: robust z-scores, change points with their date, drifts, values started and stopped; coverage gaps (by day across every feed of the source: a day with none from any is a gap, not quiet), leave, source-wide shifts, feeds joining or leaving (each feed's first and last day listed) and fields starting or stopping being held (e.g. a person id only from a reprocessed range) are checked first. Also scored: each AGENTS ## Exclusions pattern's own days, and the share of their active days each usual source reports them. Gives at most 20 ranked findings, each an indicator with its evidence and an alternative explanation (never a conclusion about the person: say so), a line a month, and CSV files of the daily profile and monthly rollup. Give person (the person id) or logon_ids where there is none. include_targets scores what was done to the person apart (a group granted, a reset, MFA changed, failed logons against them; about 2 more queries a month per source). Categories and location are on by default where a source has a category or country field (about 1 more query a month each per source). peers (only when the question compares them with their team or organisation) also compares them with the others of their UserDetails Organisation, read from one event each (about 1 more query a month per source); access_field is asked for too. A date alone is a whole day in time_zone: window_from 2026-06-01 and window_to 2026-06-30 are all of June. scope: population (no person) screens everyone in the sources instead, each against their own baseline by the same aggregates and scoring (12 months by default), ranked: the top 10 with their findings, how many others were scored, where to limit the events screened, rare for a keyword field's values few people hold. Drill into flagged days with activity_timeline.
 
 ### Parameters
 
 {
   "properties" : {
-    "accessField" : {
+    "access_field" : {
       "description" : "Optional: a field of the resources people reach (shares, repositories, sites, record types): the baseline's people and resources are clustered, and the window's access outside the person's cluster found.",
       "type" : "string"
     },
-    "baselineFrom" : {
-      "description" : "The baseline's first day, likewise (default 180 days before baselineTo).",
+    "baseline_from" : {
+      "description" : "The baseline's first day, likewise (default 180 days before baseline_to).",
       "type" : "string"
     },
-    "baselineTo" : {
-      "description" : "The baseline's last day, as windowTo (default the day before windowFrom; windowFrom's own date is read as ending there).",
+    "baseline_to" : {
+      "description" : "The baseline's last day, as window_to (default the day before window_from; window_from's own date is read as ending there).",
       "type" : "string"
     },
-    "breadthFields" : {
+    "breadth_fields" : {
       "description" : "Fields whose distinct and new values to count a day (default: the host, application and object fields found).",
       "items" : {
         "type" : "string"
@@ -986,28 +986,28 @@ Compares one person's activity in a window with their own baseline, from index a
       "type" : "array"
     },
     "categories" : {
-      "description" : "Add events a day by category (personal cloud storage, webmail, job search...): from the index's category field (categoryField, AGENTS 'category:', Category or *.category), on by default where it has one. true with no such field: the first breadth field's values classified by the model (marked inferred; model calls). false: off.",
+      "description" : "Add events a day by category (personal cloud storage, webmail, job search...): from the index's category field (category_field, AGENTS 'category:', Category or *.category), on by default where it has one. true with no such field: the first breadth field's values classified by the model (marked inferred; model calls). false: off.",
       "type" : "boolean"
     },
-    "categoryCorrections" : {
+    "category_corrections" : {
       "description" : "Corrections of categories inferred, each value=category: kept for re-runs.",
       "items" : {
         "type" : "string"
       },
       "type" : "array"
     },
-    "categoryField" : {
+    "category_field" : {
       "description" : "Optional: the index's own category field, e.g. a proxy's URL category, where it isn't found.",
       "type" : "string"
     },
-    "categoryList" : {
+    "category_list" : {
       "description" : "The site's own categories, each value=category (from the AGENTS doc or skill): override the rest.",
       "items" : {
         "type" : "string"
       },
       "type" : "array"
     },
-    "countryField" : {
+    "country_field" : {
       "description" : "Optional: the country field, where it isn't found.",
       "type" : "string"
     },
@@ -1041,7 +1041,7 @@ Compares one person's activity in a window with their own baseline, from index a
       "description" : "Optional: an identity source for this call only, as an ## Accounts identity line is written: <type> <name> {<uuid>}, person <field>, accounts <field>; only when the user says. Or \"find\", only when the user asks for one, to look for an index holding a person id and accounts to offer (none is looked for otherwise).",
       "type" : "string"
     },
-    "includeTargets" : {
+    "include_targets" : {
       "description" : "Also score what was done to the person (their target fields), as its own findings group, never in their volume, rhythm, breadth or peers (default false).",
       "type" : "boolean"
     },
@@ -1052,7 +1052,7 @@ Compares one person's activity in a window with their own baseline, from index a
       },
       "type" : "array"
     },
-    "leaveOutAccounts" : {
+    "leave_out_accounts" : {
       "description" : "scope population only: more account shapes (globs, svc_*) left out of the people ranked, as ## Accounts never: lines are; offered as one.",
       "items" : {
         "type" : "string"
@@ -1060,30 +1060,30 @@ Compares one person's activity in a window with their own baseline, from index a
       "type" : "array"
     },
     "location" : {
-      "description" : "Look for new countries, impossible travel and activity abroad on leave, from the index's country field (countryField, AGENTS 'country:', *.geo.country_iso_code or Country): on by default where it has one; false: off.",
+      "description" : "Look for new countries, impossible travel and activity abroad on leave, from the index's country field (country_field, AGENTS 'country:', *.geo.country_iso_code or Country): on by default where it has one; false: off.",
       "type" : "boolean"
     },
-    "logonForms" : {
-      "description" : "Optional: only when the user (or a skill) says logons are written with a domain (CORP\\jsmith) or as an email: strip_domain (both forms), lowercase; applied to the user field of every Elastic source read by logonIds. Slower: a scripted field over every event in the period. Exact by default.",
+    "logon_forms" : {
+      "description" : "Optional: only when the user (or a skill) says logons are written with a domain (CORP\\jsmith) or as an email: strip_domain (both forms), lowercase; applied to the user field of every Elastic source read by logon_ids. Slower: a scripted field over every event in the period. Exact by default.",
       "items" : {
         "enum" : [ "strip_domain", "lowercase" ],
         "type" : "string"
       },
       "type" : "array"
     },
-    "logonIds" : {
+    "logon_ids" : {
       "description" : "Logon ids (accounts) to use where an index has no person field, each kept visible; other accounts aren't included; matched exactly, so give each written form (jsmith, CORP\\jsmith).",
       "items" : {
         "type" : "string"
       },
       "type" : "array"
     },
-    "peerElement" : {
+    "peer_element" : {
       "description" : "The UserDetails element peers share (default Organisation).",
       "enum" : [ "Group", "Organisation", "Role", "Unit" ],
       "type" : "string"
     },
-    "peerField" : {
+    "peer_field" : {
       "description" : "scope population only: the indexed field holding each person's group (e.g. user.department): a screen's peers come from it alone, a sample of each group.",
       "type" : "string"
     },
@@ -1095,7 +1095,7 @@ Compares one person's activity in a window with their own baseline, from index a
       "description" : "The person id, as the indexes' person field holds it.",
       "type" : "string"
     },
-    "personField" : {
+    "person_field" : {
       "description" : "Optional: the person field, where the AGENTS doc's ## Fields or the convention don't give it.",
       "type" : "string"
     },
@@ -1103,16 +1103,16 @@ Compares one person's activity in a window with their own baseline, from index a
       "description" : "scope population only: a keyword field (a domain, process, host) whose values held by very few people (at most 3 or 1% of those screened) are listed, ranked by rarity and by how new they are for the person (one more aggregate a source). Off unless given: the result then lists the fields with many values.",
       "type" : "string"
     },
-    "runAnyway" : {
+    "run_anyway" : {
       "description" : "scope population only: true once the user agreed to a large screen whose estimate was returned.",
       "type" : "boolean"
     },
     "scope" : {
-      "description" : "person (default): one person's comparison. population: a screen of everyone in the sources (no person or logonIds), each against their own baseline, ranked; the window by default the last 182 days of 365; leave and exceptions may start with a person id (P10001 2026-05-11..2026-05-15: reason).",
+      "description" : "person (default): one person's comparison. population: a screen of everyone in the sources (no person or logon_ids), each against their own baseline, ranked; the window by default the last 182 days of 365; leave and exceptions may start with a person id (P10001 2026-05-11..2026-05-15: reason).",
       "enum" : [ "person", "population" ],
       "type" : "string"
     },
-    "screenAccounts" : {
+    "screen_accounts" : {
       "description" : "scope population only: true to screen the accounts never: lines name too, each against its own baseline, ranked apart from people.",
       "type" : "boolean"
     },
@@ -1127,18 +1127,18 @@ Compares one person's activity in a window with their own baseline, from index a
       },
       "type" : "array"
     },
-    "sumFields" : {
+    "sum_fields" : {
       "description" : "Numeric fields to sum a day, e.g. bytes sent.",
       "items" : {
         "type" : "string"
       },
       "type" : "array"
     },
-    "targetPersonField" : {
+    "target_person_field" : {
       "description" : "Optional: the field holding the person an event was done to (AGENTS 'target person:', ECS user.target.id).",
       "type" : "string"
     },
-    "targetUserField" : {
+    "target_user_field" : {
       "description" : "Optional: the field holding the account an event was done to (AGENTS 'target user:', ECS user.target.name).",
       "type" : "string"
     },
@@ -1146,8 +1146,8 @@ Compares one person's activity in a window with their own baseline, from index a
       "description" : "Time zone for the times and results: local, UTC, a zone id or an offset; default the user's. The person's days and hours are in it.",
       "type" : "string"
     },
-    "typeRoles" : {
-      "description" : "scope population only: event types' timeline roles, each 'type: role' (badge_in: period_start on_site), for the periods and consistency features; else AGENTS ## Event types, or the element and Action fields.",
+    "type_roles" : {
+      "description" : "scope population only: a list of event types' timeline roles, each 'type: role' (badge_in: period_start on_site), for the periods and consistency features; else AGENTS ## Event types, or the element and Action fields.",
       "items" : {
         "type" : "string"
       },
@@ -1158,7 +1158,7 @@ Compares one person's activity in a window with their own baseline, from index a
       "enum" : [ "day", "week", "month" ],
       "type" : "string"
     },
-    "userField" : {
+    "user_field" : {
       "description" : "Optional: the user (logon id) field, likewise.",
       "type" : "string"
     },
@@ -1186,11 +1186,11 @@ Compares one person's activity in a window with their own baseline, from index a
       },
       "type" : "array"
     },
-    "windowFrom" : {
-      "description" : "The window's first day: a date (yyyy-MM-dd, from the start of that day), an ISO 8601 time or Stroom's now()-30d (default 30 days before windowTo).",
+    "window_from" : {
+      "description" : "The window's first day: a date (yyyy-MM-dd, from the start of that day), an ISO 8601 time or Stroom's now()-30d (default 30 days before window_to).",
       "type" : "string"
     },
-    "windowTo" : {
+    "window_to" : {
       "description" : "The window's last day: a date (yyyy-MM-dd) is included, to the end of that day; a time or expression is the exclusive end (default now()).",
       "type" : "string"
     }
@@ -1892,7 +1892,7 @@ Draws a table of times as a timeline in the chat: gives a [chart:<id>] line to p
       "description" : "The column of each row's end time; a row without one is a marker.",
       "type" : "string"
     },
-    "endEvent" : {
+    "end_event" : {
       "description" : "The column naming the event each row ends at.",
       "type" : "string"
     },
@@ -1904,11 +1904,11 @@ Draws a table of times as a timeline in the chat: gives a [chart:<id>] line to p
       "description" : "The column of each row's lane (e.g. the host); default a lane per day; none for one lane.",
       "type" : "string"
     },
-    "mergeSeconds" : {
+    "merge_seconds" : {
       "description" : "Bars of a label in a lane this close are merged (default 300).",
       "type" : "integer"
     },
-    "minSeconds" : {
+    "min_seconds" : {
       "description" : "Bars shorter than this are left out (default 60).",
       "type" : "integer"
     },
@@ -1920,7 +1920,7 @@ Draws a table of times as a timeline in the chat: gives a [chart:<id>] line to p
       "description" : "The column of each row's start time (ISO 8601, UTC if no zone, or epoch ms).",
       "type" : "string"
     },
-    "startEvent" : {
+    "start_event" : {
       "description" : "The column naming the event each row starts at (e.g. Logon-User), shown on its start marker.",
       "type" : "string"
     },
@@ -2630,7 +2630,7 @@ While the user is stepping a pipeline, proposes a change to the code (XSLT or te
 
 {
   "properties" : {
-    "allowErrors" : {
+    "allow_errors" : {
       "description" : "Optional. True to offer the change though it gives new errors, only when the user has said to.",
       "type" : "boolean"
     },
@@ -2642,16 +2642,16 @@ While the user is stepping a pipeline, proposes a change to the code (XSLT or te
       "description" : "Replacements made to the element's current code, in order. Give this or code, not both.",
       "items" : {
         "properties" : {
-          "newText" : {
+          "new_text" : {
             "description" : "The text to replace it with.",
             "type" : "string"
           },
-          "oldText" : {
+          "old_text" : {
             "description" : "Text to replace, exactly as it is in the code, and appearing only once in it. A short unique part of a line is enough.",
             "type" : "string"
           }
         },
-        "required" : [ "oldText", "newText" ],
+        "required" : [ "old_text", "new_text" ],
         "type" : "object"
       },
       "type" : "array"
@@ -2978,16 +2978,16 @@ Proposes a change to the documentation of a Stroom document given its UUID: the 
       "description" : "Replacements made to the current documentation, in order. Give this or markdown, not both.",
       "items" : {
         "properties" : {
-          "newText" : {
+          "new_text" : {
             "description" : "The text to replace it with.",
             "type" : "string"
           },
-          "oldText" : {
+          "old_text" : {
             "description" : "Text to replace, exactly as it is in the documentation, and appearing only once in it.",
             "type" : "string"
           }
         },
-        "required" : [ "oldText", "newText" ],
+        "required" : [ "old_text", "new_text" ],
         "type" : "object"
       },
       "type" : "array"
@@ -3094,16 +3094,16 @@ Proposes standing instructions for a folder: the text of its AGENTS doc, which a
       "description" : "Replacements made to the folder's existing doc, in order. Give this or markdown, not both.",
       "items" : {
         "properties" : {
-          "newText" : {
+          "new_text" : {
             "description" : "The text to replace it with.",
             "type" : "string"
           },
-          "oldText" : {
+          "old_text" : {
             "description" : "Text to replace, exactly as it is in the doc, and appearing only once in it.",
             "type" : "string"
           }
         },
-        "required" : [ "oldText", "newText" ],
+        "required" : [ "old_text", "new_text" ],
         "type" : "object"
       },
       "type" : "array"
@@ -3325,13 +3325,13 @@ offered in modes:
 
 ### Description
 
-Plans a chart of a table on the dashboard, or of the StroomQL query, the user attached, checks the table's rows can make it, and offers it. With library echarts or d3 it offers a 'Create visualisation' button: the user names it and picks its folder (the dashboard's, by default) in Stroom's own dialog, and it is then added to the dashboard below the table (or to the query's show clause), unsaved, updating as the table does. With library content-pack it gives the change that wires the content pack's existing D3 Visualisation to the table, for you to propose. Call list_visualisations first to see which libraries are installed and each kind's inputs, and ask the user which library to use (ask_user) when more than one is. If the data can't make the chart, nothing is offered: tell the user why and suggest the fix the result gives. When the table already has a chart Stroom AI generated (e.g. the user asks for it as another kind of chart), ask the user (ask_user) whether to replace it or add a new one, unless they have said, and give replace or addNew. Before proposing a chart on a dashboard, ask the user (ask_user) how its clicks should filter the dashboard (the whole dashboard, one table, or nothing), unless they have said, and give filter: it is added with the chart. When no table has the columns the chart needs, give newTable: the chart's button adds the table with it, so don't propose the table first. You never write the chart's code or settings JSON: Stroom builds them.
+Plans a chart of a table on the dashboard, or of the StroomQL query, the user attached, checks the table's rows can make it, and offers it. With library echarts or d3 it offers a 'Create visualisation' button: the user names it and picks its folder (the dashboard's, by default) in Stroom's own dialog, and it is then added to the dashboard below the table (or to the query's show clause), unsaved, updating as the table does. With library content-pack it gives the change that wires the content pack's existing D3 Visualisation to the table, for you to propose. Call list_visualisations first to see which libraries are installed and each kind's inputs, and ask the user which library to use (ask_user) when more than one is. If the data can't make the chart, nothing is offered: tell the user why and suggest the fix the result gives. When the table already has a chart Stroom AI generated (e.g. the user asks for it as another kind of chart), ask the user (ask_user) whether to replace it or add a new one, unless they have said, and give replace or add_new. Before proposing a chart on a dashboard, ask the user (ask_user) how its clicks should filter the dashboard (the whole dashboard, one table, or nothing), unless they have said, and give filter: it is added with the chart. When no table has the columns the chart needs, give new_table: the chart's button adds the table with it, so don't propose the table first. You never write the chart's code or settings JSON: Stroom builds them.
 
 ### Parameters
 
 {
   "properties" : {
-    "addNew" : {
+    "add_new" : {
       "description" : "Optional. True to add the chart as a new one when the table already has a chart Stroom AI generated, once the user has chosen that over replacing it.",
       "type" : "boolean"
     },
@@ -3345,7 +3345,7 @@ Plans a chart of a table on the dashboard, or of the StroomQL query, the user at
             "required" : [ ],
             "type" : "object"
           },
-          "componentName" : {
+          "component_name" : {
             "description" : "Optional. Its pane's name.",
             "type" : "string"
           },
@@ -3505,7 +3505,7 @@ Plans a chart of a table on the dashboard, or of the StroomQL query, the user at
       "required" : [ ],
       "type" : "object"
     },
-    "componentName" : {
+    "component_name" : {
       "description" : "Optional. The name of the chart's pane on the dashboard; the Visualisation's name by default.",
       "type" : "string"
     },
@@ -3566,7 +3566,7 @@ Plans a chart of a table on the dashboard, or of the StroomQL query, the user at
       "description" : "Echarts or d3. The name to suggest for the new Visualisation, saying what it shows, e.g. 'Chat user connections'. The user confirms or changes it.",
       "type" : "string"
     },
-    "newTable" : {
+    "new_table" : {
       "description" : "Optional, echarts or d3 on a dashboard. When no table has the columns the chart needs: a new table to chart, added beside table (fed by the same query): add_table (copy false) first, then its columns (add_column, group, sort, ... each with table set to its name). One button adds the table, the chart (and its filter) together, so don't propose the table first. Its rows aren't known until its query runs, so only its columns are checked. With replace, the chart replaced is moved to the new table. The changes are as propose_dashboard_change takes them.",
       "items" : {
         "description" : "A change to the dashboard. As propose_dashboard_change takes them.",
@@ -3586,7 +3586,7 @@ Plans a chart of a table on the dashboard, or of the StroomQL query, the user at
       "type" : "string"
     },
     "replace" : {
-      "description" : "Optional, echarts or d3 on a dashboard. The name of the Visualisation pane whose chart (one Stroom AI generated, of the same table) the new one replaces: its Visualisation is rewritten for the new chart and renamed to name, saved at once, and it stays in its pane. Give it, or addNew, once the user has chosen.",
+      "description" : "Optional, echarts or d3 on a dashboard. The name of the Visualisation pane whose chart (one Stroom AI generated, of the same table) the new one replaces: its Visualisation is rewritten for the new chart and renamed to name, saved at once, and it stays in its pane. Give it, or add_new, once the user has chosen.",
       "type" : "string"
     },
     "style" : {
@@ -3780,8 +3780,8 @@ Plans a chart of a table on the dashboard, or of the StroomQL query, the user at
       "description" : "Optional. The dashboard table (or embedded query) to chart, by the name the user sees, when the dashboard has several.",
       "type" : "string"
     },
-    "tableChanges" : {
-      "description" : "Optional, echarts or d3 on a dashboard. When the table charted needs changing for the chart (e.g. grouped by the pair a network's links join, with a count() column for their weight): its changes (group, ungroup, add_column, edit_column, sort, filter, ... without table). One button changes the table and adds the chart (or, with replace, updates it) together, so don't propose the table change first. The changed rows aren't known until its query runs again, so only its columns are checked. Not with newTable. The changes are as propose_dashboard_change takes them.",
+    "table_changes" : {
+      "description" : "Optional, echarts or d3 on a dashboard. When the table charted needs changing for the chart (e.g. grouped by the pair a network's links join, with a count() column for their weight): its changes (group, ungroup, add_column, edit_column, sort, filter, ... without table). One button changes the table and adds the chart (or, with replace, updates it) together, so don't propose the table change first. The changed rows aren't known until its query runs again, so only its columns are checked. Not with new_table. The changes are as propose_dashboard_change takes them.",
       "items" : {
         "description" : "A change to the table charted. As propose_dashboard_change takes them.",
         "properties" : { },
@@ -3955,11 +3955,11 @@ Runs a saved skill for each person in a list or a table's column (e.g. a populat
       },
       "type" : "array"
     },
-    "personParameter" : {
+    "person_parameter" : {
       "description" : "The skill's parameter each person is given as (default person).",
       "type" : "string"
     },
-    "runAnyway" : {
+    "run_anyway" : {
       "description" : "True where the user has agreed to the cost estimate and no form can be shown.",
       "type" : "boolean"
     },
@@ -4166,7 +4166,7 @@ offered in modes:
 
 ### Description
 
-Use for any 'X, then Y, within N' question ('did anyone X and then Y within an hour?': the same person, user or host doing both), in one data source or across several, rather than joining the results of separate queries (esql_query, search_events, run_stroomql) by hand. The engine follows the data sources: on Elastic Index docs on one cluster, one EQL sequence in Elasticsearch, with everything below; on any other (a Lucene index, a view), a StroomQL windowed join run in Stroom, which takes 2 steps joined by by (no until, missing or runs; no caseInsensitive, length, IS_NULL or regex; step 2 needs a condition) and refuses a first step with too many events; the result says which ran and why. On Elastic Indexes it runs instead as a streaming join in Stroom (engine=stream; chosen itself where EQL can't: a first step too big for EQL, different time fields, keysOnly or transform): each step read in join-key order and merged, no side capped, sizes estimated first; keysOnly=true for a step that only says which entities count (e.g. a team's users in a directory), transform for join values sources write differently (CORP\jsmith vs jsmith); a join that finds nothing says why. Finds ordered sequences of events: e.g. a USB device plugged in then a file copied to it; a clipboard copy then PowerShell within 2 minutes by the same user on the same host; 20 failed logons then a success. Give steps (2 or more, in order), each with its doc, its where conditions (all must hold; NOT_IN for none of a list; length=true to compare a string's length), any_of (optional, at least one must hold), its own join fields (by, same number and order in every step: the same entity in each doc's own names), missing=true for 'and then NOT ...', runs=N for N in a row; until for a step that ends a sequence. maxspan: how far apart the first and last events may be, from the user's words ('within 2 minutes' is 2m), at most 24h; if they didn't say, leave it out and the user is asked. Fields are checked against each doc's (describe_data_source gives them). Each step is counted first: the result says when a later step is far more selective, and a first step too big for EQL runs as the streaming join (with engine=eql it is refused before it runs: narrow the window or the first step, or runAnyway=true). The result gives the EQL, a summary per entity, the sequences with each step's StreamId/EventId, and a validated StroomQL review query per doc, for a saved query (propose_query) or a dashboard with the event preview (propose_dashboard). Each reads one doc: when the hunt spans several, ask the user which doc to review (ask_user, the docs as options), then offer that doc's; on other data sources the windowed join itself is the review query. EQL sequences come straight from Elasticsearch, as ES|QL counts do, and may include streams the user can't see or deleted ones. Docs on different clusters and nested fields are refused. A text field is searched as its keyword subfield (the result says so). A literal ? can't be in a pattern (EQL reads it as any one character).
+Use for any 'X, then Y, within N' question ('did anyone X and then Y within an hour?': the same person, user or host doing both), in one data source or across several, rather than joining the results of separate queries (esql_query, search_events, run_stroomql) by hand. The engine follows the data sources: on Elastic Index docs on one cluster, one EQL sequence in Elasticsearch, with everything below; on any other (a Lucene index, a view), a StroomQL windowed join run in Stroom, which takes 2 steps joined by by (no until, missing or runs; no ignore_case, length, IS_NULL or regex; step 2 needs a condition) and refuses a first step with too many events; the result says which ran and why. On Elastic Indexes it runs instead as a streaming join in Stroom (engine=stream; chosen itself where EQL can't: a first step too big for EQL, different time fields, keys_only or transform): each step read in join-key order and merged, no side capped, sizes estimated first; keys_only=true for a step that only says which entities count (e.g. a team's users in a directory), transform for join values sources write differently (CORP\jsmith vs jsmith); a join that finds nothing says why. Finds ordered sequences of events: e.g. a USB device plugged in then a file copied to it; a clipboard copy then PowerShell within 2 minutes by the same user on the same host; 20 failed logons then a success. Give steps (2 or more, in order), each with its doc, its where conditions (all must hold; NOT_IN for none of a list; length=true to compare a string's length), any_of (optional, at least one must hold), its own join fields (by, same number and order in every step: the same entity in each doc's own names), missing=true for 'and then NOT ...', runs=N for N in a row; until for a step that ends a sequence. maxspan: how far apart the first and last events may be, from the user's words ('within 2 minutes' is 2m), at most 24h; if they didn't say, leave it out and the user is asked. Fields are checked against each doc's (describe_data_source gives them). Each step is counted first: the result says when a later step is far more selective, and a first step too big for EQL runs as the streaming join (with engine=eql it is refused before it runs: narrow the window or the first step, or run_anyway=true). The result gives the EQL, a summary per entity, the sequences with each step's StreamId/EventId, and a validated StroomQL review query per doc, for a saved query (propose_query) or a dashboard with the event preview (propose_dashboard). Each reads one doc: when the hunt spans several, ask the user which doc to review (ask_user, the docs as options), then offer that doc's; on other data sources the windowed join itself is the review query. EQL sequences come straight from Elasticsearch, as ES|QL counts do, and may include streams the user can't see or deleted ones. Docs on different clusters and nested fields are refused. A text field is searched as its keyword subfield (the result says so). A literal ? can't be in a pattern (EQL reads it as any one character).
 
 ### Parameters
 
@@ -4181,15 +4181,15 @@ Use for any 'X, then Y, within N' question ('did anyone X and then Y within an h
       "description" : "The most sequences (default 1000, at most 10000; the stream engine: default 10000, at most 100000, counting all).",
       "type" : "integer"
     },
-    "logonForms" : {
-      "description" : "Optional: only when the user (or a skill) says logons are written with a domain (CORP\\jsmith) or as an email: strip_domain (both forms), lowercase; applied to each step's user field read by logonIds, a role=target step's target field too. Slower: a pattern over every event in the period. Exact by default.",
+    "logon_forms" : {
+      "description" : "Optional: only when the user (or a skill) says logons are written with a domain (CORP\\jsmith) or as an email: strip_domain (both forms), lowercase; applied to each step's user field read by logon_ids, a role=target step's target field too. Slower: a pattern over every event in the period. Exact by default.",
       "items" : {
         "enum" : [ "strip_domain", "lowercase" ],
         "type" : "string"
       },
       "type" : "array"
     },
-    "logonIds" : {
+    "logon_ids" : {
       "description" : "Optional: the person's logon ids (all kept), for docs with no person field, or alone; matched exactly, so give each written form (jsmith, CORP\\jsmith).",
       "items" : {
         "type" : "string"
@@ -4205,14 +4205,14 @@ Use for any 'X, then Y, within N' question ('did anyone X and then Y within an h
       "type" : "string"
     },
     "person" : {
-      "description" : "Optional: one person's sequences only: a person id, each step filtered on its doc's person field (personField, AGENTS ## Fields 'person:', ECS user.id), else on its user field by logonIds; the result says which.",
+      "description" : "Optional: one person's sequences only: a person id, each step filtered on its doc's person field (person_field, AGENTS ## Fields 'person:', ECS user.id), else on its user field by logon_ids; the result says which.",
       "type" : "string"
     },
-    "personField" : {
+    "person_field" : {
       "description" : "Optional: the field holding the person id (a skill's).",
       "type" : "string"
     },
-    "runAnyway" : {
+    "run_anyway" : {
       "description" : "True to run even though the counts say it won't finish in the time limit.",
       "type" : "boolean"
     },
@@ -4226,10 +4226,6 @@ Use for any 'X, then Y, within N' question ('did anyone X and then Y within an h
             "items" : {
               "description" : "One condition, as a person would set it on a dashboard (as search_events takes it).",
               "properties" : {
-                "caseInsensitive" : {
-                  "description" : "True to match text whatever its case.",
-                  "type" : "boolean"
-                },
                 "condition" : {
                   "description" : "The condition (default EQUALS).",
                   "enum" : [ "EQUALS", "NOT_EQUALS", "CONTAINS", "STARTS_WITH", "ENDS_WITH", "MATCHES_REGEX", "GREATER_THAN", "GREATER_THAN_OR_EQUAL_TO", "LESS_THAN", "LESS_THAN_OR_EQUAL_TO", "BETWEEN", "IN", "IS_NULL", "IS_NOT_NULL", "NOT_IN" ],
@@ -4238,6 +4234,10 @@ Use for any 'X, then Y, within N' question ('did anyone X and then Y within an h
                 "field" : {
                   "description" : "The doc's field.",
                   "type" : "string"
+                },
+                "ignore_case" : {
+                  "description" : "True to match text whatever its case.",
+                  "type" : "boolean"
                 },
                 "length" : {
                   "description" : "True to compare the string's length in characters (a whole number), e.g. GREATER_THAN 1000 for long command lines.",
@@ -4271,7 +4271,7 @@ Use for any 'X, then Y, within N' question ('did anyone X and then Y within an h
             "description" : "The data source's uuid or name: an Elastic Index doc, or any other (a Lucene index, a view). Left out: the attached table's (its conditions added) or dashboard's one data source.",
             "type" : "string"
           },
-          "keysOnly" : {
+          "keys_only" : {
             "description" : "True if the step only says which entities count, at any time (e.g. the users of team A in a directory index): read as keys, not in time order; with missing=true, entities NOT in it. Elastic Indexes only (the stream engine).",
             "type" : "boolean"
           },
@@ -4280,7 +4280,7 @@ Use for any 'X, then Y, within N' question ('did anyone X and then Y within an h
             "type" : "boolean"
           },
           "role" : {
-            "description" : "With person or logonIds: actor (the default) for their own acts; target for acts done to them, by its doc's target field (AGENTS 'target person:', ECS user.target.id), their own left out.",
+            "description" : "With person or logon_ids: actor (the default) for their own acts; target for acts done to them, by its doc's target field (AGENTS 'target person:', ECS user.target.id), their own left out.",
             "enum" : [ "actor", "target" ],
             "type" : "string"
           },
@@ -4301,10 +4301,6 @@ Use for any 'X, then Y, within N' question ('did anyone X and then Y within an h
             "items" : {
               "description" : "One condition, as a person would set it on a dashboard (as search_events takes it).",
               "properties" : {
-                "caseInsensitive" : {
-                  "description" : "True to match text whatever its case.",
-                  "type" : "boolean"
-                },
                 "condition" : {
                   "description" : "The condition (default EQUALS).",
                   "enum" : [ "EQUALS", "NOT_EQUALS", "CONTAINS", "STARTS_WITH", "ENDS_WITH", "MATCHES_REGEX", "GREATER_THAN", "GREATER_THAN_OR_EQUAL_TO", "LESS_THAN", "LESS_THAN_OR_EQUAL_TO", "BETWEEN", "IN", "IS_NULL", "IS_NOT_NULL", "NOT_IN" ],
@@ -4313,6 +4309,10 @@ Use for any 'X, then Y, within N' question ('did anyone X and then Y within an h
                 "field" : {
                   "description" : "The doc's field.",
                   "type" : "string"
+                },
+                "ignore_case" : {
+                  "description" : "True to match text whatever its case.",
+                  "type" : "boolean"
                 },
                 "length" : {
                   "description" : "True to compare the string's length in characters (a whole number), e.g. GREATER_THAN 1000 for long command lines.",
@@ -4334,11 +4334,11 @@ Use for any 'X, then Y, within N' question ('did anyone X and then Y within an h
       },
       "type" : "array"
     },
-    "timeFrom" : {
+    "time_from" : {
       "description" : "Optional: from this time on the docs' time field (ISO 8601, or Stroom's day()-7d).",
       "type" : "string"
     },
-    "timeTo" : {
+    "time_to" : {
       "description" : "Optional: up to this time (ISO 8601, or Stroom's now()).",
       "type" : "string"
     },
@@ -4354,10 +4354,6 @@ Use for any 'X, then Y, within N' question ('did anyone X and then Y within an h
           "items" : {
             "description" : "One condition, as a person would set it on a dashboard (as search_events takes it).",
             "properties" : {
-              "caseInsensitive" : {
-                "description" : "True to match text whatever its case.",
-                "type" : "boolean"
-              },
               "condition" : {
                 "description" : "The condition (default EQUALS).",
                 "enum" : [ "EQUALS", "NOT_EQUALS", "CONTAINS", "STARTS_WITH", "ENDS_WITH", "MATCHES_REGEX", "GREATER_THAN", "GREATER_THAN_OR_EQUAL_TO", "LESS_THAN", "LESS_THAN_OR_EQUAL_TO", "BETWEEN", "IN", "IS_NULL", "IS_NOT_NULL", "NOT_IN" ],
@@ -4366,6 +4362,10 @@ Use for any 'X, then Y, within N' question ('did anyone X and then Y within an h
               "field" : {
                 "description" : "The doc's field.",
                 "type" : "string"
+              },
+              "ignore_case" : {
+                "description" : "True to match text whatever its case.",
+                "type" : "boolean"
               },
               "length" : {
                 "description" : "True to compare the string's length in characters (a whole number), e.g. GREATER_THAN 1000 for long command lines.",
@@ -4397,10 +4397,6 @@ Use for any 'X, then Y, within N' question ('did anyone X and then Y within an h
           "items" : {
             "description" : "One condition, as a person would set it on a dashboard (as search_events takes it).",
             "properties" : {
-              "caseInsensitive" : {
-                "description" : "True to match text whatever its case.",
-                "type" : "boolean"
-              },
               "condition" : {
                 "description" : "The condition (default EQUALS).",
                 "enum" : [ "EQUALS", "NOT_EQUALS", "CONTAINS", "STARTS_WITH", "ENDS_WITH", "MATCHES_REGEX", "GREATER_THAN", "GREATER_THAN_OR_EQUAL_TO", "LESS_THAN", "LESS_THAN_OR_EQUAL_TO", "BETWEEN", "IN", "IS_NULL", "IS_NOT_NULL", "NOT_IN" ],
@@ -4409,6 +4405,10 @@ Use for any 'X, then Y, within N' question ('did anyone X and then Y within an h
               "field" : {
                 "description" : "The doc's field.",
                 "type" : "string"
+              },
+              "ignore_case" : {
+                "description" : "True to match text whatever its case.",
+                "type" : "boolean"
               },
               "length" : {
                 "description" : "True to compare the string's length in characters (a whole number), e.g. GREATER_THAN 1000 for long command lines.",
@@ -4428,7 +4428,7 @@ Use for any 'X, then Y, within N' question ('did anyone X and then Y within an h
       "required" : [ "by" ],
       "type" : "object"
     },
-    "userField" : {
+    "user_field" : {
       "description" : "Optional: the field holding the logon id (a skill's).",
       "type" : "string"
     }

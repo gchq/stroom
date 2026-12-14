@@ -124,30 +124,30 @@ public class SequenceQueryTool extends AbstractWorkspaceTool {
     static final String STEPS_ARG = "steps";
     static final String UNTIL_ARG = "until";
     static final String MAXSPAN_ARG = "maxspan";
-    static final String TIME_FROM_ARG = "timeFrom";
-    static final String TIME_TO_ARG = "timeTo";
+    static final String TIME_FROM_ARG = "time_from";
+    static final String TIME_TO_ARG = "time_to";
     static final String LIMIT_ARG = "limit";
-    static final String RUN_ANYWAY_ARG = "runAnyway";
+    static final String RUN_ANYWAY_ARG = "run_anyway";
     static final String INDEX_KEY = "index";
     public static final String WHERE_KEY = "where";
     static final String BY_KEY = "by";
     static final String MISSING_KEY = "missing";
     static final String RUNS_KEY = "runs";
     static final String FIELDS_KEY = "fields";
-    public static final String CASE_INSENSITIVE_KEY = "caseInsensitive";
+    public static final String IGNORE_CASE_KEY = "ignore_case";
     public static final String ANY_OF_KEY = "any_of";
     static final String LENGTH_KEY = "length";
-    static final String KEYS_ONLY_KEY = "keysOnly";
+    static final String KEYS_ONLY_KEY = "keys_only";
     static final String TRANSFORM_KEY = "transform";
     static final String ROLE_KEY = "role";
     static final String ACTOR_ROLE = "actor";
     static final String TARGET_ROLE = "target";
     static final String ENGINE_ARG = "engine";
     static final String PERSON_ARG = "person";
-    static final String LOGON_IDS_ARG = "logonIds";
+    static final String LOGON_IDS_ARG = "logon_ids";
     static final String LOGON_FORMS_ARG = PersonScope.LOGON_FORMS_ARG;
-    static final String PERSON_FIELD_ARG = "personField";
-    static final String USER_FIELD_ARG = "userField";
+    static final String PERSON_FIELD_ARG = "person_field";
+    static final String USER_FIELD_ARG = "user_field";
     static final String ENGINE_AUTO = "auto";
     static final String ENGINE_EQL = "eql";
     static final String ENGINE_STREAM = "stream";
@@ -155,7 +155,7 @@ public class SequenceQueryTool extends AbstractWorkspaceTool {
     static final String STREAM_ASKED = "engine=stream was asked for, so the sequence ran in Stroom as a streaming "
                                        + "join: each step read from Elasticsearch in join-key order and merged.";
     /// Why the streaming engine ran for a step EQL can't take.
-    static final String STREAM_NEEDED = "A step is read as keys (keysOnly) or transforms its join fields, which EQL "
+    static final String STREAM_NEEDED = "A step is read as keys (keys_only) or transforms its join fields, which EQL "
                                         + "can't do, so the sequence ran in Stroom as a streaming join: each step "
                                         + "read from Elasticsearch in join-key order and merged.";
     /// Why the streaming engine ran for docs with different time fields.
@@ -169,7 +169,7 @@ public class SequenceQueryTool extends AbstractWorkspaceTool {
     /// The most fields of a step's events shown.
     static final int MAX_STEP_FIELDS = 5;
     /// The most events a step's pre-flight count reads: a step past it is "large", and a first step past it is
-    /// refused before the sequence runs (unless `runAnyway`), as the sequence reads every one of its events.
+    /// refused before the sequence runs (unless `run_anyway`), as the sequence reads every one of its events.
     static final long COUNT_CAP = 1_000_000;
     /// A window this short or shorter isn't counted first: the sequence is cheap enough to just run.
     static final Duration SHORT_WINDOW = Duration.ofHours(1);
@@ -315,7 +315,7 @@ public class SequenceQueryTool extends AbstractWorkspaceTool {
                 .addEnumProperty("condition", SequenceSteps.conditionNames(), "The condition (default EQUALS).")
                 .addStringProperty("value", "BETWEEN: 'from,to'; IN and NOT_IN: values separated by commas; "
                                             + "EQUALS takes * wildcards, and a CIDR (10.0.0.0/8) on an IP field.")
-                .addBooleanProperty(CASE_INSENSITIVE_KEY, "True to match text whatever its case.")
+                .addBooleanProperty(IGNORE_CASE_KEY, "True to match text whatever its case.")
                 .addBooleanProperty(LENGTH_KEY, "True to compare the string's length in characters (a whole "
                                                 + "number), e.g. GREATER_THAN 1000 for long command lines.")
                 .required("field")
@@ -354,7 +354,7 @@ public class SequenceQueryTool extends AbstractWorkspaceTool {
                                      + "(CORP\\jsmith and jsmith@corp are jsmith), file_name (a path's last part). "
                                      + "Elastic Indexes only (the stream engine).")
                         .build())
-                .addEnumProperty(ROLE_KEY, List.of(ACTOR_ROLE, TARGET_ROLE), "With person or logonIds: actor (the "
+                .addEnumProperty(ROLE_KEY, List.of(ACTOR_ROLE, TARGET_ROLE), "With person or logon_ids: actor (the "
                                                                              + "default) for their own acts; target "
                                                                              + "for acts done to them, by its doc's "
                                                                              + "target field (AGENTS 'target "
@@ -383,13 +383,13 @@ public class SequenceQueryTool extends AbstractWorkspaceTool {
                         .general(" by hand. The engine follows the data sources: on Elastic Index docs on one "
                                  + "cluster, one EQL sequence in Elasticsearch, with everything below; on any other "
                                  + "(a Lucene index, a view), a StroomQL windowed join run in Stroom, which takes 2 "
-                                 + "steps joined by by (no until, missing or runs; no caseInsensitive, length, "
+                                 + "steps joined by by (no until, missing or runs; no ignore_case, length, "
                                  + "IS_NULL or regex; step 2 needs a condition) and refuses a first step with too "
                                  + "many events; the result says which ran and why. On Elastic Indexes it runs "
                                  + "instead as a streaming join in Stroom (engine=stream; chosen itself where EQL "
-                                 + "can't: a first step too big for EQL, different time fields, keysOnly or "
+                                 + "can't: a first step too big for EQL, different time fields, keys_only or "
                                  + "transform): each step read in join-key order and merged, no side capped, sizes "
-                                 + "estimated first; keysOnly=true for a step that only says which entities count "
+                                 + "estimated first; keys_only=true for a step that only says which entities count "
                                  + "(e.g. a team's users in a directory), transform for join values sources write "
                                  + "differently (CORP\\jsmith vs jsmith); a join that finds nothing says why. "
                                  + "Finds ordered sequences of events: e.g. a USB "
@@ -408,7 +408,7 @@ public class SequenceQueryTool extends AbstractWorkspaceTool {
                         .general(". Each step is counted first: the result says when a later step is far more "
                                  + "selective, and a first step too big for EQL runs as the streaming join "
                                  + "(with engine=eql it is refused before it runs: narrow the window or the first "
-                                 + "step, or runAnyway=true). The result gives the "
+                                 + "step, or run_anyway=true). The result gives the "
                                  + "EQL, a summary per entity, the sequences with each step's StreamId/EventId, and "
                                  + "a validated StroomQL review query per doc, for a saved query")
                         .chatOnly(" (propose_query)")
@@ -435,9 +435,9 @@ public class SequenceQueryTool extends AbstractWorkspaceTool {
                                 .general(".")
                                 .build())
                         .addStringProperty(PERSON_ARG, "Optional: one person's sequences only: a person id, each "
-                                                       + "step filtered on its doc's person field (personField, "
+                                                       + "step filtered on its doc's person field (person_field, "
                                                        + "AGENTS ## Fields 'person:', ECS user.id), else on its "
-                                                       + "user field by logonIds; the result says which.")
+                                                       + "user field by logon_ids; the result says which.")
                         .addProperty(LOGON_IDS_ARG, stringArraySchema("Optional: the person's logon ids (all "
                                                                       + "kept), for docs with no person field, or "
                                                                       + "alone; matched exactly, so give each written "
@@ -447,7 +447,7 @@ public class SequenceQueryTool extends AbstractWorkspaceTool {
                                 .description("Optional: only when the user (or a skill) says logons are written "
                                              + "with a domain (CORP\\jsmith) or as an email: strip_domain (both "
                                              + "forms), lowercase; applied to each step's user field read by "
-                                             + "logonIds, a role=target step's target field too. Slower: a pattern "
+                                             + "logon_ids, a role=target step's target field too. Slower: a pattern "
                                              + "over every event in the period. Exact by default.")
                                 .build())
                         .addStringProperty(PERSON_FIELD_ARG, "Optional: the field holding the person id (a "
@@ -540,7 +540,7 @@ public class SequenceQueryTool extends AbstractWorkspaceTool {
     // A step of acts done to the person: an IN condition on its doc's target person field, else its target user
     // field holding any of the logon ids; their own acts on themselves left out (NOT_IN on the field they are read
     // by as the actor, where the doc has one). Keys only, a step can't be: it has no events done to anyone. A
-    // logon id is matched in its other written forms only as logonForms ask, on the actor scope's terms (decided by
+    // logon id is matched in its other written forms only as logon_forms ask, on the actor scope's terms (decided by
     // the user, 2026-11-25): the target field and the actor's own acts left out alike.
     private GivenStep targeted(final ToolCall request,
                                final ToolCallContext context,
@@ -552,7 +552,7 @@ public class SequenceQueryTool extends AbstractWorkspaceTool {
         final String person = restriction.person();
         final List<String> logonIds = restriction.logonIds();
         if (step.keysOnly()) {
-            throw new WorkspaceException("A keysOnly step says which entities count, so it can't be " + ROLE_KEY
+            throw new WorkspaceException("A keys_only step says which entities count, so it can't be " + ROLE_KEY
                                          + "=" + TARGET_ROLE + ".");
         }
         final DocRef doc = dataSource(step.index());
@@ -628,13 +628,13 @@ public class SequenceQueryTool extends AbstractWorkspaceTool {
                 step.fields(), step.keysOnly(), step.transforms());
     }
 
-    /// The condition restricting a step to the person: their values, exactly by default; with logonForms (only as
+    /// The condition restricting a step to the person: their values, exactly by default; with logon_forms (only as
     /// the user asks), each logon id in its other written forms: lower case as any case, and a domain stripped as
     /// a pattern of the id with or without a domain before it (`CORP\`) or after it (`@corp.example`).
     ///
     /// @param field  The field filtered on.
     /// @param values The person id, or their logon ids.
-    /// @param forms  The logonForms; empty to match exactly.
+    /// @param forms  The logon_forms; empty to match exactly.
     /// @return The condition.
     static Filter personFilter(final String field, final List<String> values, final List<Transform> forms) {
         if (NullSafe.isEmptyCollection(forms)) {
@@ -1489,7 +1489,7 @@ public class SequenceQueryTool extends AbstractWorkspaceTool {
     /// heuristic is by thresholds, not a guess of speed:
     ///
     /// - **Too big**: the first step that must happen matches more than [#COUNT_CAP] events. A sequence reads every
-    ///   event of its first step, so it is refused before running (unless `runAnyway`), saying to narrow the window
+    ///   event of its first step, so it is refused before running (unless `run_anyway`), saying to narrow the window
     ///   or the first step. A later step past the cap is noted.
     /// - **Selective step first**: when the first step matches at least [#SELECTIVITY_MIN_EVENTS] events and at
     ///   least [#SELECTIVITY_FACTOR] times as many as a later step (a capped first count is a lower bound, which is

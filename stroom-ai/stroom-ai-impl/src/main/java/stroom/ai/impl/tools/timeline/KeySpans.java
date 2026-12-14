@@ -36,7 +36,7 @@ import java.util.TreeMap;
 /// without being asked for, when events of two or more types hold it, its values repeat (on [PairInference#MIN_KEYS]
 /// values or more), say more than the lane does, and nearly every value ([#ONE_RUN_SHARE]) makes one stretch only (a
 /// VPN session's id, where a domain or an application recurs all day, every day); a key a pair is already matched by
-/// is left to the pair. Other keys (a destination domain, an application) are the call's (a source's `spanBy`).
+/// is left to the pair. Other keys (a destination domain, an application) are the call's (a source's `span_by`).
 final class KeySpans {
 
     /// The share of a key's values that make one stretch only, for it to be session-like.

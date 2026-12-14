@@ -44,15 +44,13 @@ import java.util.stream.Stream;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /// Every tool argument name is snake_case (#5848, decided by the user 2026-12-14), at any depth of every tool's
-/// arguments, but for the names listed in [RenamedArguments]; and no old name of an argument renamed so far
+/// arguments, but for the visualisation ids [RenamedArguments#VIS_ID_PATHS]; and no old name of an argument renamed
 /// ([RenamedArguments#OLD_TO_NEW]) is left where it would tell the model to give it: in the tools' descriptions,
 /// the bundled resources (server instructions, guides, conventions, skill templates, error rules) or the string
 /// literals of the main code (hints, notes and results that hand arguments back for the next call).
 ///
 /// An old name another tool still takes (e.g. `from` on propose_skill, a choice of source) is checked only in the
-/// descriptions of the tools that don't take it, as text elsewhere may mean that tool's argument; one a tool not yet
-/// renamed still takes ([RenamedArguments#NOT_YET_RENAMED]) is not checked in descriptions either, as another tool's
-/// may name it (a propose_ tool's `edits` take `oldText`). An old name that is
+/// descriptions of the tools that don't take it, as text elsewhere may mean that tool's argument. An old name that is
 /// a plain word (`since`, `timezone`) is only looked for written as an argument given a value (`since=`); one in
 /// camelCase is looked for as a whole word.
 class TestToolArgumentNames {
@@ -73,7 +71,18 @@ class TestToolArgumentNames {
             // The attribute naming each event's stream in a workspace events file.
             "EventsFile.java", Set.of("streamId"),
             // A JSON property of the extraction plan the chat keeps.
-            "ExtractionPlan.java", Set.of("streamId"));
+            "ExtractionPlan.java", Set.of("streamId"),
+            // Stroom's Elasticsearch term option matching a keyword whatever its case.
+            "StreamFilters.java", Set.of("caseInsensitive"),
+            // JSON properties of the visualisation plan the browser applies.
+            "VisualisationPlan.java", Set.of("componentName", "tableChanges"),
+            // The keys of the periods in the workspace file compare_activity keeps for explain.
+            "CompareExplain.java", Set.of("baselineFrom", "baselineTo", "windowFrom", "windowTo"));
+
+    /// Old names a tool still takes beside the new name, with another meaning, by tool.
+    private static final Map<String, Set<String>> OTHER_MEANINGS = Map.of(
+            // A step the sequence must not reach, not processor_tasks' end of a time range.
+            "sequence_query", Set.of("until"));
 
     /// Old names a tool's description names that are not arguments, by tool.
     private static final Map<String, Set<String>> NOT_ARGUMENTS_IN_DESCRIPTIONS = Map.of(
@@ -106,25 +115,13 @@ class TestToolArgumentNames {
     }
 
     @Test
-    void theNamesNotYetRenamedAreStillTaken() {
-        // So each lane of the rename empties its part of the temporary list.
-        final Map<String, Set<String>> taken = new HashMap<>();
-        argumentNames().forEach(name -> taken.computeIfAbsent(name.tool(), tool -> new HashSet<>()).add(name.name()));
-        final List<String> stale = new ArrayList<>();
-        RenamedArguments.NOT_YET_RENAMED.forEach((tool, names) -> names.stream()
-                .filter(name -> !taken.getOrDefault(tool, Set.of()).contains(name))
-                .forEach(name -> stale.add(tool + ": " + name)));
-
-        assertThat(stale).isEmpty();
-    }
-
-    @Test
     void theRenamedNamesAreNotStillTakenUnderTheirOldNames() {
         final List<String> both = new ArrayList<>();
         for (final StroomTool tool : tools) {
             final Set<String> taken = takenBy(tool);
+            final Set<String> otherMeanings = OTHER_MEANINGS.getOrDefault(tool.definition().name(), Set.of());
             RenamedArguments.OLD_TO_NEW.forEach((old, renamed) -> {
-                if (taken.contains(old) && taken.contains(renamed)) {
+                if (taken.contains(old) && taken.contains(renamed) && !otherMeanings.contains(old)) {
                     both.add(tool.definition().name() + ": " + old + " and " + renamed);
                 }
             });
@@ -135,13 +132,9 @@ class TestToolArgumentNames {
 
     @Test
     void oldNamesAreNotInToolDescriptions() {
-        final Set<String> notYetRenamed = new HashSet<>();
-        RenamedArguments.NOT_YET_RENAMED.values().forEach(notYetRenamed::addAll);
         final List<String> found = new ArrayList<>();
         for (final StroomTool tool : tools) {
-            // A tool may name another's argument not yet renamed (e.g. a propose_ tool's oldText).
             final Set<String> taken = new HashSet<>(takenBy(tool));
-            taken.addAll(notYetRenamed);
             taken.addAll(NOT_ARGUMENTS_IN_DESCRIPTIONS.getOrDefault(tool.definition().name(), Set.of()));
             final List<String> texts = new ArrayList<>();
             texts.add(tool.definition().description());
@@ -253,7 +246,7 @@ class TestToolArgumentNames {
         }
     }
 
-    // The old names some tool still takes, with another meaning or not yet renamed.
+    // The old names some tool still takes, with another meaning.
     private static Set<String> stillTaken() {
         final Set<String> taken = new TreeSet<>();
         tools.forEach(tool -> taken.addAll(takenBy(tool)));
@@ -277,7 +270,7 @@ class TestToolArgumentNames {
                 return true;
             }
         }
-        return RenamedArguments.NOT_YET_RENAMED.getOrDefault(name.tool(), Set.of()).contains(name.name());
+        return false;
     }
 
     private static List<ArgumentName> argumentNames() {

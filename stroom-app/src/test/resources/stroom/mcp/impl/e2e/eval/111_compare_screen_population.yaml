@@ -60,9 +60,9 @@ reference:
   compare_activity:
     scope: population
     sources: [Insider events]
-    windowTo: '2026-10-31'
-    baselineFrom: '2026-02-02'
-    breadthFields: [Destination, Process]
+    window_to: '2026-10-31'
+    baseline_from: '2026-02-02'
+    breadth_fields: [Destination, Process]
     rare: Destination
     exceptions: ['P20001 2026-05-11..2026-05-15: approved data-centre migration',
                  'P20002 2026-07-20..2026-07-24: on-call roster']

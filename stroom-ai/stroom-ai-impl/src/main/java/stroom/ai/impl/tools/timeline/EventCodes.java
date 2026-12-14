@@ -157,8 +157,8 @@ final class EventCodes {
     }
 
     /// Why a source's events can't be put on a timeline as they are: nothing gives their codes a role (no model to
-    /// ask, nor a skill's or the call's typeRoles), so it has no focus, idle or window to make sessions of. Said to
-    /// the calling model, which classifies them instead, giving the source's typeRoles.
+    /// ask, nor a skill's or the call's type_roles), so it has no focus, idle or window to make sessions of. Said to
+    /// the calling model, which classifies them instead, giving the source's type_roles.
     ///
     /// @param source    The source's name.
     /// @param field     The field holding its codes.
@@ -181,7 +181,7 @@ final class EventCodes {
                 : NullSafe.nonBlankStringElse(NullSafe.get(sideCalls, ModelSideCalls::via), "no model to ask");
         return "Source '" + source + "': its events have no Events XML or element field to go by, and their codes ("
                + field + ") couldn't be classified (" + why + "), so a timeline would have no focus, idle or "
-               + "window. Classify them yourself and call again with the source's typeRoles, {\"<code>\": "
+               + "window. Classify them yourself and call again with the source's type_roles, {\"<code>\": "
                + "\"<role>\"}, each role one of: " + ROLES_TEXT + " A period role may end \"by <field>, <field>\", the "
                + "fields that tell one period from another (e.g. \"period_start on_site by Site, Zone\"). "
                + "A code left out is an action of its own name. "
@@ -258,7 +258,7 @@ final class EventCodes {
         return WorkspacePath.parse(FOLDER + indexUuid.replaceAll("[^A-Za-z0-9-]", "_") + ".json");
     }
 
-    /// @param role A role as a skill's Event chains, a code's classification or a call's `typeRoles` give it (a
+    /// @param role A role as a skill's Event chains, a code's classification or a call's `type_roles` give it (a
     ///             period's with its kind, `period_start on_site`).
     /// @return The timeline's role, or null for `ignore` (or a role that isn't one, or a period's with no kind).
     static Role role(final String role) {

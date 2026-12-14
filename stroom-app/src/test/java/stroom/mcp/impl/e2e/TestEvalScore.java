@@ -2360,7 +2360,7 @@ class TestEvalScore {
                 ## Steps
                 1. Build it:
                    ```json
-                   {"tool": "activity_timeline", "arguments": {"entity": "{user}", "timeFrom": "now()-{days}d", \
+                   {"tool": "activity_timeline", "arguments": {"entity": "{user}", "time_from": "now()-{days}d", \
                 "sources": [{"index": "User activity"}]}}
                    ```
                 """;
@@ -2387,12 +2387,12 @@ class TestEvalScore {
         final Map<String, Object> evalCase = EvalCases.load("123_skill_data_movement");
         // The calls of the Haiku run of 2026-11-28: find_skills with no arguments, the steps' calls bound to rfox.
         final Map<String, Object> source = Map.of("index", "Web proxy", "user", "UserName", "host", "Host",
-                "object", "Object", "eventTypeField", "EventCode", "typeRoles", Map.of("web.get", "action",
+                "object", "Object", "event_type_field", "EventCode", "type_roles", Map.of("web.get", "action",
                         "web.post", "action"));
         final List<EvalScore.SkillCall> forRfox = List.of(call("activate_skills", Map.of(), false),
                 call("find_skills", Map.of("name", "Data moved per span", "folder", "/Hunts"), false),
                 call("activate_timelines", Map.of(), false),
-                call("activity_timeline", Map.of("entity", "rfox", "timeFrom", "2026-11-26T00:00:00Z", "timeTo",
+                call("activity_timeline", Map.of("entity", "rfox", "time_from", "2026-11-26T00:00:00Z", "time_to",
                         "2026-11-27T00:00:00Z", "time_zone", "UTC", "skill", "Data moved per span", "sources",
                         List.of(source)), false),
                 call("table", spansTable("rfox"), false));
@@ -2499,8 +2499,8 @@ class TestEvalScore {
     // The site-presence skill's calls for the user, as the Haiku run of 2026-11-29 made them for akhan.
     private static List<EvalScore.SkillCall> sitePresenceCalls(final String user) {
         final Map<String, Object> source = Map.of("index", "Site access", "user", "UserName", "host", "Host",
-                "object", "Object", "elementField", "Element", "actionField", "Action", "eventTypeField",
-                "EventCode", "typeRoles", Map.of("badge.enter", "period_start on_site by Site, Zone", "badge.leave",
+                "object", "Object", "element_field", "Element", "action_field", "Action", "event_type_field",
+                "EventCode", "type_roles", Map.of("badge.enter", "period_start on_site by Site, Zone", "badge.leave",
                         "period_end on_site by Site, Zone", "web.get", "action"));
         final String periods = "/outputs/timelines/" + user + "/periods.csv";
         final String onSite = "/outputs/skills/site-presence-" + user + "/on-site.csv";
@@ -2514,7 +2514,7 @@ class TestEvalScore {
         return List.of(call("activate_skills", Map.of(), false),
                 call("find_skills", Map.of("name", "Site presence"), false),
                 call("activate_timelines", Map.of(), false),
-                call("activity_timeline", Map.of("entity", user, "timeFrom", "2026-11-16T00:00:00Z", "timeTo",
+                call("activity_timeline", Map.of("entity", user, "time_from", "2026-11-16T00:00:00Z", "time_to",
                         "2026-11-23T00:00:00Z", "time_zone", "UTC", "skill", "Site presence", "sources",
                         List.of(source)), false),
                 call("table", Map.of("path", periods, "where", List.of(Map.of("column", "kind", "op", "=", "value",

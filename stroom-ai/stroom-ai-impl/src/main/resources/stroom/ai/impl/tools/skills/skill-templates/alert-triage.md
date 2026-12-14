@@ -23,10 +23,10 @@ was acted on. The comparison gives indicators with evidence, never a verdict on 
 
 1. Compare the alert's day with the same weekdays before it:
    ```json
-   {"tool": "compare_activity", "arguments": {"person": "{person}", "logonIds": "{logon_ids}", "windowFrom": "{alert_day}", "windowTo": "{alert_day}", "baselineFrom": "{baseline_start}", "unit": "day", "sources": "[[the indexes the alert's activity would show in, by name]]", "breadthFields": "[[fields for breadth and new values: hosts, destinations, applications]]", "includeTargets": true}}
+   {"tool": "compare_activity", "arguments": {"person": "{person}", "logon_ids": "{logon_ids}", "window_from": "{alert_day}", "window_to": "{alert_day}", "baseline_from": "{baseline_start}", "unit": "day", "sources": "[[the indexes the alert's activity would show in, by name]]", "breadth_fields": "[[fields for breadth and new values: hosts, destinations, applications]]", "include_targets": true}}
    ```
-2. Build the timeline of the hours around the alert with activity_timeline: entity the person's logon id, timeFrom
-   {timeline_from}, timeTo {timeline_to} and includeTargets true.
+2. Build the timeline of the hours around the alert with activity_timeline: entity the person's logon id, time_from
+   {timeline_from}, time_to {timeline_to} and include_targets true.
 3. Say how the day compares (each finding as an indicator with its alternative explanation, or that nothing departed
    from the baseline), what the timeline shows around the alert, what was done to their account (the "done to them"
    findings, apart, worded as done to the person or their account, by which account, never as their own acts:

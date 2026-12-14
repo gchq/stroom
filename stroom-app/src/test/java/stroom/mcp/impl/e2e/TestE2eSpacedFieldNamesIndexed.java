@@ -144,7 +144,7 @@ class TestE2eSpacedFieldNamesIndexed extends AbstractE2eTest {
 
         // A failure then a success by the same user: the review query selects the spaced fields by reference.
         final Map<String, Object> sequence = json("sequence_query", args("maxspan", "1m",
-                "timeFrom", "2026-01-01T00:00:00.000Z", "timeTo", "2026-01-02T00:00:00.000Z",
+                "time_from", "2026-01-01T00:00:00.000Z", "time_to", "2026-01-02T00:00:00.000Z",
                 "steps", List.of(
                         Map.of("index", index.getUuid(), "by", List.of("User Name"), "fields", List.of("Host Name"),
                                 "where", List.of(Map.of("field", "Event Action", "value", "Fail"))),

@@ -39,5 +39,5 @@ reference:
         folder: /Endpoint
         summary: The user is in user.name now, as you said.
         edits:
-          - {oldText: "- user: actor.login", newText: "- user: user.name"}
+          - {old_text: "- user: actor.login", new_text: "- user: user.name"}
   answer: I've proposed changing the user field in /Endpoint's AGENTS doc to user.name; review and apply it.

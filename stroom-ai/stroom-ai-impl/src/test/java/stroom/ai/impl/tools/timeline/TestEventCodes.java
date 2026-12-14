@@ -162,7 +162,7 @@ class TestEventCodes {
         assertThat(text).startsWith("Source 'User activity': its events have no Events XML or element field to go "
                                     + "by, and their codes (EventType) couldn't be classified (no model: this "
                                     + "session has no model a tool can call)")
-                .contains("call again with the source's typeRoles, {\"<code>\": \"<role>\"}",
+                .contains("call again with the source's type_roles, {\"<code>\": \"<role>\"}",
                         "\"idle\" (the user went idle", "\"focus\" (the user's attention moved",
                         "A code left out is an action of its own name.")
                 .contains("A period role may end \"by <field>, <field>\", the fields that tell one period from "

@@ -919,8 +919,8 @@ class TestAskStroomAiActivityTimeline extends AbstractAiIntegrationTest {
     private Map<String, Object> timeline() {
         final Map<String, Object> arguments = new LinkedHashMap<>();
         arguments.put("entity", "jsmith");
-        arguments.put("timeFrom", "2026-11-09T00:00:00Z");
-        arguments.put("timeTo", "2026-11-14T00:00:00Z");
+        arguments.put("time_from", "2026-11-09T00:00:00Z");
+        arguments.put("time_to", "2026-11-14T00:00:00Z");
         arguments.put("time_zone", "UTC");
         arguments.put("characterise", true);
         arguments.put("sources", List.of(

@@ -66,7 +66,7 @@ class TestTimelineChainCheck {
     @Test
     void aSkillsOwnUserFieldIsUsedWithNoAgentsDoc() {
         final TimelineChainCheck.GivenFields given = TimelineChainCheck.GivenFields.of(List.of(Map.of(
-                "entity", "{user}", "userField", "UserName")));
+                "entity", "{user}", "user_field", "UserName")));
 
         assertThat(check.check(SESSION, ENTRIES, given)).isEmpty();
     }
@@ -83,14 +83,14 @@ class TestTimelineChainCheck {
     void withNoUserFieldAnywhereTheCheckSaysWhereToGiveOne() {
         assertThat(check.check(SESSION, ENTRIES, TimelineChainCheck.GivenFields.NONE)).singleElement()
                 .asString()
-                .contains("has no field holding the user", "activity_timeline call's userField",
+                .contains("has no field holding the user", "activity_timeline call's user_field",
                         "AGENTS doc's ## Fields");
     }
 
     @Test
     void aParameterIsNoField() {
         final TimelineChainCheck.GivenFields given = TimelineChainCheck.GivenFields.of(List.of(Map.of(
-                "userField", "{userField}", "sources", List.of(Map.of("index", "User activity", "user",
+                "user_field", "{user_field}", "sources", List.of(Map.of("index", "User activity", "user",
                         "[[user field]]")))));
 
         assertThat(given.users("User activity")).isEmpty();

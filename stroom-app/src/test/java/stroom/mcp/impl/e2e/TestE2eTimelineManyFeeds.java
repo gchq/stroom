@@ -153,7 +153,7 @@ class TestE2eTimelineManyFeeds extends AbstractE2eTest {
         node.bulkIndex(indexName, documents);
 
         final Map<String, Object> result = json("activity_timeline", args("entity", "pat", "sources",
-                List.of(index.getUuid()), "timeFrom", DAY + "T00:00:00Z", "timeTo", DAY + "T18:00:00Z",
+                List.of(index.getUuid()), "time_from", DAY + "T00:00:00Z", "time_to", DAY + "T18:00:00Z",
                 // The spans view this test is of (the default is both views since 2026-11-29, whose
                 // characterising reads the Events XML for what the index can't give).
                 "time_zone", "UTC", "view", "spans"));
@@ -211,7 +211,7 @@ class TestE2eTimelineManyFeeds extends AbstractE2eTest {
         node.bulkIndex(indexName, documents);
 
         final Map<String, Object> result = json("activity_timeline", args("entity", "jbloggs", "sources",
-                List.of(index.getUuid()), "timeFrom", DAY + "T00:00:00Z", "timeTo", DAY + "T18:00:00Z",
+                List.of(index.getUuid()), "time_from", DAY + "T00:00:00Z", "time_to", DAY + "T18:00:00Z",
                 // The spans view this test is of (the default is both views since 2026-11-29, whose
                 // characterising reads the Events XML for what the index can't give).
                 "time_zone", "UTC", "view", "spans"));
@@ -248,8 +248,8 @@ class TestE2eTimelineManyFeeds extends AbstractE2eTest {
         node.bulkIndex(indexName, documents);
 
         final Map<String, Object> result = json("activity_timeline", args("entity", "pat", "sources",
-                List.of(Map.of("index", index.getUuid(), "user", "UserId", "eventTypeField", "TypeId")),
-                "timeFrom", "2026-11-09", "timeTo", "2026-11-12", "time_zone", "UTC"));
+                List.of(Map.of("index", index.getUuid(), "user", "UserId", "event_type_field", "TypeId")),
+                "time_from", "2026-11-09", "time_to", "2026-11-12", "time_zone", "UTC"));
         dump("activity_timeline, overview", result);
 
         assertThat(result).containsEntry("overview", true).containsEntry("active_days", 3)

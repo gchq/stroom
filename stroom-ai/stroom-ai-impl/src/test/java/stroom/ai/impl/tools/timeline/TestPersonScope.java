@@ -149,16 +149,16 @@ class TestPersonScope {
         assertThat(named.usable()).isFalse();
         assertThat(named.leftOut()).contains("no field holding the person id",
                 "Its user field user.name holds logon ids: if 'ssato' is a logon id, call again with "
-                + "logonIds: [\"ssato\"] (a person id isn't taken as a logon id unasked)");
+                + "logon_ids: [\"ssato\"] (a person id isn't taken as a logon id unasked)");
 
         // A user field found by convention says so too.
         assertThat(resolve("ssato", List.of(), List.of(), Set.of("user.name")).leftOut())
-                .contains("Its user field user.name holds logon ids", "logonIds: [\"ssato\"]");
+                .contains("Its user field user.name holds logon ids", "logon_ids: [\"ssato\"]");
 
         // No user field either: nothing to give logon ids for.
         assertThat(resolve("ssato", List.of(), List.of(), Set.of("host.name")).leftOut())
                 .contains("no field holding the person id")
-                .doesNotContain("logonIds");
+                .doesNotContain("logon_ids");
     }
 
     @Test

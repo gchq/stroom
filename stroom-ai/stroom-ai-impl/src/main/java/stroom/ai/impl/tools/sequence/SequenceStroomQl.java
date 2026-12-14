@@ -167,9 +167,9 @@ final class SequenceStroomQl {
         for (final Filter filter : all) {
             final String on = what + "'s condition on '" + filter.field() + "'";
             if (filter.caseInsensitive()) {
-                return on + " has caseInsensitive=true, which " + DataSourceAccess.describe(doc) + " can't be "
+                return on + " has ignore_case=true, which " + DataSourceAccess.describe(doc) + " can't be "
                        + "searched with: whether case matters is set by the field itself (a Lucene index's analyser). "
-                       + "Leave caseInsensitive out.";
+                       + "Leave ignore_case out.";
             }
             if (filter.length()) {
                 return on + " compares the string's length (length=true), which a search of "

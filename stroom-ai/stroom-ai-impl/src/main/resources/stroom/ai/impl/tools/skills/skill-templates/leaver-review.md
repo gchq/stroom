@@ -27,18 +27,18 @@ indicators with evidence for an analyst to weigh, never a conclusion about the p
 
 1. Compare the review window with the person's own year and their peers, by week:
    ```json
-   {"tool": "compare_activity", "arguments": {"skill": "Leaver review", "person": "{person}", "logonIds": "{logon_ids}", "windowFrom": "{window_start}", "windowTo": "{leaving_date}", "baselineFrom": "{baseline_start}", "unit": "week", "sources": "[[the sources to compare: proxy, cloud audit and endpoint indexes, by name]]", "sumFields": "[[numeric fields to sum, e.g. bytes sent, or none]]", "breadthFields": "[[fields for breadth and new values: destinations first, then hosts, applications, repositories]]", "categories": true, "categoryField": "[[the proxy's own category field, or leave out for the model to classify the destinations]]", "accessField": "[[a field of the sites, shares or repositories people reach, or leave out]]", "leave": "{leave}", "peers": true, "includeTargets": true}}
+   {"tool": "compare_activity", "arguments": {"skill": "Leaver review", "person": "{person}", "logon_ids": "{logon_ids}", "window_from": "{window_start}", "window_to": "{leaving_date}", "baseline_from": "{baseline_start}", "unit": "week", "sources": "[[the sources to compare: proxy, cloud audit and endpoint indexes, by name]]", "sum_fields": "[[numeric fields to sum, e.g. bytes sent, or none]]", "breadth_fields": "[[fields for breadth and new values: destinations first, then hosts, applications, repositories]]", "categories": true, "category_field": "[[the proxy's own category field, or leave out for the model to classify the destinations]]", "access_field": "[[a field of the sites, shares or repositories people reach, or leave out]]", "leave": "{leave}", "peers": true, "include_targets": true}}
    ```
    Read each change point against the leaving date (e.g. "breadth up threefold from 12 April, 41 days before the
    leaving date"). The site's own list of categories, where the AGENTS doc has one ([[the AGENTS doc's list of
-   personal cloud, webmail and job sites as value=category, or none]]), goes in categoryList and overrides the rest.
+   personal cloud, webmail and job sites as value=category, or none]]), goes in category_list and overrides the rest.
 2. Look for the sequences that take data out, by the person's field, from window_start to leaving_date:
    ```json
-   {"tool": "sequence_query", "arguments": {"steps": [{"index": "[[the index of file access]]", "where": [{"field": "[[a field marking sensitive files]]", "value": "[[its value]]"}], "by": ["[[person field]]"]}, {"index": "[[the index of archive or upload events]]", "where": [{"field": "[[a field marking an archive or an upload to a personal destination]]", "value": "[[its value]]"}], "by": ["[[person field]]"]}], "maxspan": "1h", "timeFrom": "{window_start}", "timeTo": "{leaving_date}"}}
+   {"tool": "sequence_query", "arguments": {"steps": [{"index": "[[the index of file access]]", "where": [{"field": "[[a field marking sensitive files]]", "value": "[[its value]]"}], "by": ["[[person field]]"]}, {"index": "[[the index of archive or upload events]]", "where": [{"field": "[[a field marking an archive or an upload to a personal destination]]", "value": "[[its value]]"}], "by": ["[[person field]]"]}], "maxspan": "1h", "time_from": "{window_start}", "time_to": "{leaving_date}"}}
    ```
 3. For the flagged days the comparison names (at most five), and the days something was done to them, build each
-   day's timeline with activity_timeline (entity the person's logon id, timeFrom the day, timeTo the next day,
-   includeTargets true) to see what was done around each finding.
+   day's timeline with activity_timeline (entity the person's logon id, time_from the day, time_to the next day,
+   include_targets true) to see what was done around each finding.
 4. Write the evidence summary: a table of the findings (date, days before leaving, source, what was seen, the
    baseline and peers' values, and the alternative explanation), the sequences found, and what each timeline
    showed; then, as a list of its own, what was done to them (the "done to them" findings: what, when, by which

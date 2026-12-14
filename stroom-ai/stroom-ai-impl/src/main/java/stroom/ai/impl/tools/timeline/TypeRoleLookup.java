@@ -40,7 +40,7 @@ import java.util.Set;
 import java.util.function.Function;
 
 /// An event type's timeline role, decided once per type (never per event; decided with the user 2026-11-25), the
-/// first of: the call's or the skill's (`typeRoles`, Event chains); the catalogue in the source notes of the
+/// first of: the call's or the skill's (`type_roles`, Event chains); the catalogue in the source notes of the
 /// translation that produced the event's stream ([stroom.ai.impl.tools.streams.StreamProvenance#timelineRoles]), by
 /// its TypeId; an AGENTS doc's `## Event types` line; else the type's own, as classified (the schema's table by its
 /// element and Action, from the index's fields or the Events XML; else its event code, as classified once). Each
@@ -144,8 +144,8 @@ final class TypeRoleLookup {
     }
 
     /// The one line the result gives for the period roles replaced (decided with the user 2026-11-30), e.g.
-    /// "Your typeRoles replaced the schema's period roles for Authenticate/Connect and Authenticate/Disconnect (start
-    /// and end of remote_session): no remote_session periods were made. Leave them out of typeRoles to keep the
+    /// "Your type_roles replaced the schema's period roles for Authenticate/Connect and Authenticate/Disconnect (start
+    /// and end of remote_session): no remote_session periods were made. Leave them out of type_roles to keep the
     /// periods."
     ///
     /// @param replaced  The period roles replaced ([#replaced]).
@@ -176,10 +176,10 @@ final class TypeRoleLookup {
             });
             final boolean noneMade = kinds.stream().noneMatch(NullSafe.set(kindsMade)::contains);
             final String where = FROM_CALL.equals(by)
-                    ? "typeRoles"
+                    ? "type_roles"
                     : "the skill's Event chains";
             sentences.add((FROM_CALL.equals(by)
-                    ? "Your typeRoles"
+                    ? "Your type_roles"
                     : "The skill's Event chains") + " replaced " + inWords(groups) + ": " + (noneMade
                     ? "no " + orWords(kinds) + " periods were made"
                     : "their events made no " + orWords(kinds) + " periods") + ". Leave them out of " + where

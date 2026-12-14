@@ -184,7 +184,7 @@ class TestE2eActivityTimeline extends AbstractE2eTest {
         source.put("window", "WindowId");
         source.put("object", "Object");
         source.put("text", "Text");
-        source.put("eventTypeField", "EventType");
+        source.put("event_type_field", "EventType");
         final Map<String, Object> arguments = new LinkedHashMap<>(timeline(Map.of()));
         arguments.put("sources", List.of(source));
 
@@ -383,8 +383,8 @@ class TestE2eActivityTimeline extends AbstractE2eTest {
     private Map<String, Object> timeline(final Map<String, Object> more) {
         final Map<String, Object> arguments = new LinkedHashMap<>();
         arguments.put("entity", "jsmith");
-        arguments.put("timeFrom", "2026-11-09T00:00:00Z");
-        arguments.put("timeTo", "2026-11-14T00:00:00Z");
+        arguments.put("time_from", "2026-11-09T00:00:00Z");
+        arguments.put("time_to", "2026-11-14T00:00:00Z");
         arguments.put("time_zone", "UTC");
         arguments.put("sources", List.of(
                 source("Endpoint", "endpoint", Map.of("process", "Process", "title", "WindowTitle", "window",

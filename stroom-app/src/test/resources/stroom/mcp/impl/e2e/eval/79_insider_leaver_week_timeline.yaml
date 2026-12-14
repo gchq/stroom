@@ -50,7 +50,7 @@ expected:
 reference:
   activity_timeline:
     person: P10001
-    timeFrom: '2026-09-14T00:00:00+10:00'
-    timeTo: '2026-09-19T00:00:00+10:00'
+    time_from: '2026-09-14T00:00:00+10:00'
+    time_to: '2026-09-19T00:00:00+10:00'
     time_zone: Australia/Sydney
     sources: [Insider events]

@@ -88,15 +88,15 @@ sequence_query finds ordered events by the same entity within a time span, in on
   their `by` fields, step 2 with a condition, and no `until`, `missing` or `runs`. A first step with too many
   events for the join table is refused before it runs.
 - On Elastic Index docs it can also run as a streaming join in Stroom (`engine=stream`; chosen by itself where
-  EQL can't: a first step too big for EQL, docs with different time fields, `keysOnly` or `transform`): each step
-  read in join-key order and merged, so no side is capped at 10,000. A `keysOnly` step only says which entities
+  EQL can't: a first step too big for EQL, docs with different time fields, `keys_only` or `transform`): each step
+  read in join-key order and merged, so no side is capped at 10,000. A `keys_only` step only says which entities
   count, at any time (a team's users in a directory index; with `missing`, those not in it). `transform`
   (`lowercase`, `strip_domain`, `file_name`) bridges join values sources write differently (`CORP\jsmith` and
   `jsmith`). Its count is exact; sizes are estimated first, and a join near its caps is asked about.
 - A transform is computed by Elasticsearch for every event (about twice the time of the same join without one in
   the benchmark); a field indexed already normalised joins at full speed.
 - `maxspan` is at most 24h. Each step is counted first, and a sequence too big for EQL's time limit runs as the
-  streaming join, or with `engine=eql` is refused unless `runAnyway` is true.
+  streaming join, or with `engine=eql` is refused unless `run_anyway` is true.
 - Its result says which engine ran, and gives a StroomQL review query. A streaming join that finds nothing says
   why: each step's own count, and values of each side when they share none.
 
@@ -111,7 +111,7 @@ for that user alone as the streaming join reads a side, and worked out in code.
 - Sources: given (index names will do), `all`, or omitted: the user is asked in a form (with a dashboard attached,
   its data source, all supported, or their own words matched to indexes and confirmed); over MCP with no form, every
   Elastic Index the user can use, those without the user's events listed and left out.
-- Each index's user field: the call's (`userField`, a source's `user`), else the AGENTS doc's `## Fields`
+- Each index's user field: the call's (`user_field`, a source's `user`), else the AGENTS doc's `## Fields`
   (`- user: ...`), else a field convention's (`user.name`, `UserId`), else the index's documentation, else asked.
   The result says each index's field and where it came from. The user and time always come from the index.
 - Each index is read once (one scan of the user's events in the period); its fields are found once (the call's,
@@ -122,7 +122,7 @@ for that user alone as the streaming join reads a side, and worked out in code.
   open and close; other elements actions of that kind), else the source's own codes classified once. Events XML is
   read only for what the index can't give, and the result names the paths to add to the index plan. Window focus
   has no schema element: roles (`focus`, `open`, `close`, `idle_start`, `idle_end`, `actions`) give it.
-- A period role (`period_start <kind>`, `period_end <kind>`, in `typeRoles` or a skill's Event chains) may end
+- A period role (`period_start <kind>`, `period_end <kind>`, in `type_roles` or a skill's Event chains) may end
   `by <field>, <field>`: its starts and ends are paired by those fields' values (`|` between alternatives, `host` the
   event's host), e.g. `"period_start on_site by Site, Zone"` keeps each site and zone a period of its own; without
   it, its kind's default key (on_site `Location/Site|Location/Building`, an unknown kind the host).
@@ -134,7 +134,7 @@ for that user alone as the streaming join reads a side, and worked out in code.
   partial; say the period instead. The last N days of a user's activity end at their last event, not today; the
   result for a period with none of their events gives those windows.
 - Spans: a focus session runs from a focus to the next focus, an idle start, or the idle cap (30 minutes by
-  default, `idleCap`). A pair (`Process/Execute` to `Process/Terminate` by ProcessId, a lock to its unlock, a skill's
+  default, `idle_cap`). A pair (`Process/Execute` to `Process/Terminate` by ProcessId, a lock to its unlock, a skill's
   Event chains, a source's `pairs`, or two types inferred from the user's own events: alternating for 90% of keys,
   counts about equal) runs from a start to its end of the same key. Actions in neither, close in time, are activity
   periods by host (else source) and application, else the object's place (a URL's domain), split where it changes:
@@ -165,7 +165,7 @@ for that user alone as the streaming join reads a side, and worked out in code.
   permissions; each build gets its own (an earlier build's are left for their dashboards, a name they hold
   numbered).
 - With `skill`, the skill's Event chains are applied first, and what was learned (pairs inferred, the source's own
-  `pairs` and `typeRoles`) is offered for them through propose_skill where the user may edit the skills doc.
+  `pairs` and `type_roles`) is offered for them through propose_skill where the user may edit the skills doc.
 
 ## The table tool's join
 

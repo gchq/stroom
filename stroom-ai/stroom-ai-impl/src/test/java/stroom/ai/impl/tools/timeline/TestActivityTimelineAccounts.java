@@ -224,7 +224,7 @@ class TestActivityTimelineAccounts {
         event("adm-jsmith@corp.example", "12", "22:00", "srv-07", "ssh", "root shell", null);
         event("svc_jsmith", "10", "09:06", "ws-01", "backup.exe", "Backup", null);
 
-        final Map<String, Object> result = json(mcp(), arguments(Map.of("timeTo", "2026-11-13T00:00:00Z")));
+        final Map<String, Object> result = json(mcp(), arguments(Map.of("time_to", "2026-11-13T00:00:00Z")));
 
         final Map<String, Object> found = (Map<String, Object>) result.get("other_accounts_found");
         assertThat((List<Map<String, Object>>) found.get("linked")).anySatisfy(one -> assertThat(one)
@@ -317,10 +317,10 @@ class TestActivityTimelineAccounts {
     @Test
     void accountLinksThatArentAccountsWithTrueOrFalseAreRefused() {
         assertThat(text(mcp(), arguments(Map.of(TimelineAccounts.ACCOUNT_LINKS_ARG, List.of("jsmith_a")))))
-                .isEqualTo("Error: accountLinks is an object of accounts, each true (the person's, as the user "
+                .isEqualTo("Error: account_links is an object of accounts, each true (the person's, as the user "
                            + "says) or false (not theirs).");
         assertThat(text(mcp(), arguments(Map.of(TimelineAccounts.ACCOUNT_LINKS_ARG, Map.of("jsmith_a",
-                "maybe"))))).isEqualTo("Error: accountLinks: 'jsmith_a' needs true (the person's) or false (not "
+                "maybe"))))).isEqualTo("Error: account_links: 'jsmith_a' needs true (the person's) or false (not "
                                        + "theirs).");
     }
 
@@ -505,8 +505,8 @@ class TestActivityTimelineAccounts {
     private Map<String, Object> arguments(final Map<String, Object> more) {
         final Map<String, Object> arguments = new LinkedHashMap<>();
         arguments.put("entity", "jsmith");
-        arguments.put("timeFrom", "2026-11-10T00:00:00Z");
-        arguments.put("timeTo", "2026-11-12T00:00:00Z");
+        arguments.put("time_from", "2026-11-10T00:00:00Z");
+        arguments.put("time_to", "2026-11-12T00:00:00Z");
         arguments.put("sources", new ArrayList<>(List.of(endpointSource())));
         arguments.putAll(more);
         return arguments;

@@ -183,10 +183,10 @@ class TestTypeRoleLookup {
                 new TypeRoleLookup.Replaced("door-in", TypeRoleLookup.FROM_CALL, TypeRoleLookup.FROM_AGENTS,
                         Role.PERIOD_START, "on_site"));
         assertThat(TypeRoleLookup.replacedText(lookup.replaced(), Set.of("on_site", "call"))).isEqualTo(
-                "Your typeRoles replaced the schema's period roles for Authenticate/Connect and "
+                "Your type_roles replaced the schema's period roles for Authenticate/Connect and "
                 + "Authenticate/Disconnect (start and end of remote_session) and the AGENTS doc's period roles for "
                 + "door-in (start of on_site): their events made no remote_session or on_site periods. Leave them "
-                + "out of typeRoles to keep the periods. The skill's Event chains replaced the catalogue's period "
+                + "out of type_roles to keep the periods. The skill's Event chains replaced the catalogue's period "
                 + "roles for usb-in (start of device_attached): no device_attached periods were made. Leave them "
                 + "out of the skill's Event chains to keep the periods.");
     }

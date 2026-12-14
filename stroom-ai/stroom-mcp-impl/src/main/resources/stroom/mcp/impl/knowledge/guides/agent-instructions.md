@@ -79,7 +79,7 @@ before the schema's table, and offers the lines for the types it had to classify
 `- web.get: https://telemetry.example.net/*` lines (an event type and an object, exact or a prefix ending `*`; the same
 section in a skill applies to every source it reads) are left out of that index's timelines with no form, and said.
 A `## Fields to keep` section's `- <index>: bytes_out, destination.domain` lines (`- *:` for every source; the same
-section in a skill, and the call's `keepFields`) are read with each event and written as columns of `events.csv`, at
+section in a skill, and the call's `keep_fields`) are read with each event and written as columns of `events.csv`, at
 most 10 a source; a field the index doesn't have is left out and said.
 A `## Characterise` section says how the indexes' fields are used when `activity_timeline` characterises what a
 person worked on: `- use: <fields>`, `- ignore: url.query`, `- transform url.original: query names only; mask
@@ -101,8 +101,8 @@ Each result names the line or evidence that linked or blocked an account; a rule
 seen together is said to be worth a look. A link the user confirms is kept for the chat only, never written as a
 line; the tools offer a `not linked:` line for a link the user rejects and a domain's rule for a shape several
 confirmed links follow. In the population screen an account a `never` line names (a service, shared, scanner or
-machine account) is left out of the people ranked, counted in its notes (`leaveOutAccounts` adds shapes for the call,
-offered as a `never` line; `screenAccounts` screens them, each against its own baseline, ranked apart); it still finds
+machine account) is left out of the people ranked, counted in its notes (`leave_out_accounts` adds shapes for the call,
+offered as a `never` line; `screen_accounts` screens them, each against its own baseline, ranked apart); it still finds
 shared accounts, and orphan privileged accounts: a domain's or any domain's shape whose owner isn't among the people
 active in the window and that no link names (never a `never` line's account), saying whether the owner was seen in
 the baseline and when the account was last used. An elevation target others also ran as in the period is shared,

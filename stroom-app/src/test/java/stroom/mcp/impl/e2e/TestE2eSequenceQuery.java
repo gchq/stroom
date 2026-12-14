@@ -237,7 +237,7 @@ class TestE2eSequenceQuery extends AbstractE2eTest {
                     Map.of("index", proxy.getUuid(), "by", List.of("cs-username"), "fields", List.of("sequence"),
                             "where", List.of(Map.of("field", "sequence", "value", "upload"))),
                     Map.of("index", auth.getUuid(), "by", List.of("cs-username"), "fields", List.of("by"),
-                            "where", List.of(Map.of("field", "by", "value", "SU", "caseInsensitive", true)))));
+                            "where", List.of(Map.of("field", "by", "value", "SU", "ignore_case", true)))));
             final Map<String, Object> result = json("sequence_query", args);
             dump("sequence_query non-ECS", result);
 
@@ -300,7 +300,7 @@ class TestE2eSequenceQuery extends AbstractE2eTest {
             args.put("steps", List.of(
                     Map.of("index", shells.getUuid(), "by", List.of("user"),
                             "where", List.of(Map.of("field", "CommandLine", "value", "get-clipboard",
-                                    "caseInsensitive", true))),
+                                    "ignore_case", true))),
                     Map.of("index", shells.getUuid(), "by", List.of("user"),
                             "where", List.of(
                                     Map.of("field", "CommandLine", "condition", "STARTS_WITH",
@@ -407,7 +407,7 @@ class TestE2eSequenceQuery extends AbstractE2eTest {
                             null, null, null, null, null)));
         });
         final Map<String, Object> args = copyThenPowerShell(false);
-        args.put("runAnyway", true);
+        args.put("run_anyway", true);
 
         assertThat(McpTestClient.text(client.call("sequence_query", args)))
                 .contains("narrow the window or the first step");
@@ -417,7 +417,7 @@ class TestE2eSequenceQuery extends AbstractE2eTest {
     private Map<String, Object> copyThenPowerShell(final boolean notCancelled) {
         final List<Map<String, Object>> steps = new ArrayList<>();
         steps.add(Map.of("index", devices.getName(), "by", List.of("user", "host"), "fields", List.of("action"),
-                "where", List.of(Map.of("field", "action", "value", "copy", "caseInsensitive", true))));
+                "where", List.of(Map.of("field", "action", "value", "copy", "ignore_case", true))));
         if (notCancelled) {
             steps.add(Map.of("index", devices.getUuid(), "by", List.of("user", "host"), "missing", true,
                     "where", List.of(Map.of("field", "action", "value", "Cancel"))));
@@ -425,12 +425,12 @@ class TestE2eSequenceQuery extends AbstractE2eTest {
         steps.add(Map.of("index", sysmon.getUuid(), "by", List.of("SubjectUserName", "Computer"),
                 "fields", List.of("Image"),
                 "where", List.of(Map.of("field", "Image", "condition", "ENDS_WITH", "value", "POWERSHELL.EXE",
-                        "caseInsensitive", true))));
+                        "ignore_case", true))));
         final Map<String, Object> args = new LinkedHashMap<>();
         args.put("steps", steps);
         args.put("maxspan", "2m");
-        args.put("timeFrom", "2026-01-01T00:00:00.000Z");
-        args.put("timeTo", "2026-01-02T00:00:00.000Z");
+        args.put("time_from", "2026-01-01T00:00:00.000Z");
+        args.put("time_to", "2026-01-02T00:00:00.000Z");
         return args;
     }
 

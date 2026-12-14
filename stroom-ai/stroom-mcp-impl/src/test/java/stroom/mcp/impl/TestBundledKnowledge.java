@@ -74,8 +74,9 @@ class TestBundledKnowledge {
             "test_feed", "index_template", "set_expression", "set_setting", "set_vis_settings",
             // Columns of a table gantt_chart reads.
             "start_detail", "end_detail", "start_ref", "end_ref",
-            // Chat tools' arguments: read_file's.
-            "start_line");
+            // Chat tools' arguments: read_file's; the activity tools' (gantt_chart's start_event, activity_timeline's
+            // read_events_xml, run_anyway on several).
+            "start_line", "start_event", "read_events_xml", "run_anyway");
     // Tool names Stroom doesn't have, though hints once named them: Stroom's built-in tools do their work.
     private static final List<String> MERGED = List.of("find_documents", "describe_document", "find_streams",
             "describe_stream", "read_stream", "find_events", "describe_pipeline", "survey_index");
@@ -167,7 +168,7 @@ class TestBundledKnowledge {
         // The fact is in the guide, not activity_timeline's description (the user, 2026-11-29).
         final String guide = String.join(" ", new BundledKnowledge().guide("joins").orElseThrow().split("\\s+"));
 
-        assertThat(guide).contains("A period role (`period_start <kind>`, `period_end <kind>`, in `typeRoles` or a "
+        assertThat(guide).contains("A period role (`period_start <kind>`, `period_end <kind>`, in `type_roles` or a "
                                    + "skill's Event chains) may end `by <field>, <field>`: its starts and ends are "
                                    + "paired by those fields' values")
                 .contains("`\"period_start on_site by Site, Zone\"`");

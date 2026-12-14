@@ -89,7 +89,7 @@ class TestE2eSequenceTargetLogonForms extends AbstractE2eTest {
 
         // With logonForms: the logon and the reset done to them by another account; their own reset left out.
         final Map<String, Object> forms = json("sequence_query", sequenceArgs(index, true));
-        dump("logonForms", forms);
+        dump("logon_forms", forms);
         assertThat(forms).containsEntry("sequence_count", 1);
         assertThat((String) forms.get("query")).contains("TargetLogin regex~", "not (Login regex~");
         assertThat(String.valueOf(forms.get("rows"))).contains("ws-1").doesNotContain("ws-2");
@@ -101,14 +101,14 @@ class TestE2eSequenceTargetLogonForms extends AbstractE2eTest {
     }
 
     private Map<String, Object> sequenceArgs(final DocRef index, final boolean logonForms) {
-        final Map<String, Object> args = args("logonIds", List.of("jsmith"), "steps", List.of(
+        final Map<String, Object> args = args("logon_ids", List.of("jsmith"), "steps", List.of(
                 Map.of("index", index.getName(), "by", List.of("Workstation"), "where", List.of(Map.of("field",
                         "Action", "value", "Logon"))),
                 Map.of("index", index.getName(), "by", List.of("Workstation"), "role", "target", "where",
                         List.of(Map.of("field", "Action", "value", "ResetPassword")))), "maxspan", "10m",
-                "timeFrom", DAY + "00:00:00Z", "timeTo", DAY + "23:59:59Z");
+                "time_from", DAY + "00:00:00Z", "time_to", DAY + "23:59:59Z");
         if (logonForms) {
-            args.put("logonForms", List.of("strip_domain", "lowercase"));
+            args.put("logon_forms", List.of("strip_domain", "lowercase"));
         }
         return args;
     }

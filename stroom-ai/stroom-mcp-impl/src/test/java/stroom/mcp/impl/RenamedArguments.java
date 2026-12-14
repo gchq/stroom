@@ -19,15 +19,14 @@ package stroom.mcp.impl;
 import java.util.Map;
 import java.util.Set;
 
-/// The tool argument names normalised to snake_case (#5848, decided by the user 2026-12-14), and those not yet
-/// renamed, in one place for [TestToolArgumentNames]. Nothing is in production, so an old name is not read
+/// The tool argument names normalised to snake_case (#5848, decided by the user 2026-12-14), and the names left as
+/// they are, in one place for [TestToolArgumentNames]. Nothing is in production, so an old name is not read
 /// anywhere: `ToolCallGuard` reads a near-miss (`streamId` as `stream_id`) with a note, but nothing else.
 final class RenamedArguments {
 
-    /// Each old argument name renamed so far, to its new name. An old name may have been taken by several tools; a
-    /// name another tool still takes, with another meaning (`from` on propose_skill, `until` on sequence_query) or
-    /// in a family not yet renamed ([#NOT_YET_RENAMED]), is checked only where it can't mean that tool's argument
-    /// ([TestToolArgumentNames]).
+    /// Each old argument name renamed, to its new name. An old name may have been taken by several tools; a name
+    /// another tool still takes, with another meaning (`from` on propose_skill, `until` on sequence_query), is
+    /// checked only where it can't mean that tool's argument ([TestToolArgumentNames]).
     static final Map<String, String> OLD_TO_NEW = Map.ofEntries(
             // Event tools: fetch_events, search_events, stream_meta and esql_query.
             Map.entry("childType", "child_type"),
@@ -73,7 +72,60 @@ final class RenamedArguments {
             Map.entry("withEventIds", "with_event_ids"),
             Map.entry("allowCustom", "allow_custom"),
             // list_resources and get_resource, the chat's tools for an MCP server's resources (McpToolset).
-            Map.entry("mcpServer", "mcp_server"));
+            Map.entry("mcpServer", "mcp_server"),
+            // The propose_ tools (their edits' oldText and newText are above, as str_replace's and memory's).
+            Map.entry("addTags", "add_tags"),
+            Map.entry("removeTags", "remove_tags"),
+            Map.entry("editComments", "edit_comments"),
+            Map.entry("allowErrors", "allow_errors"),
+            Map.entry("addNew", "add_new"),
+            Map.entry("componentName", "component_name"),
+            Map.entry("newTable", "new_table"),
+            Map.entry("tableChanges", "table_changes"),
+            // Activity analysis and skills: activity_timeline, compare_activity, sequence_query, gantt_chart and
+            // run_skill. Their time ranges are time_from and time_to (above), compare_activity's periods window_ and
+            // baseline_from and _to. activity_timeline's eventsXml, a choice of when to read each event's XML, is
+            // read_events_xml (as check_events' events_xml is the XML itself); a condition's caseInsensitive is
+            // ignore_case, in the same sense.
+            Map.entry("windowFrom", "window_from"),
+            Map.entry("windowTo", "window_to"),
+            Map.entry("baselineFrom", "baseline_from"),
+            Map.entry("baselineTo", "baseline_to"),
+            Map.entry("eventsXml", "read_events_xml"),
+            Map.entry("caseInsensitive", "ignore_case"),
+            Map.entry("accountLinks", "account_links"),
+            Map.entry("idleCap", "idle_cap"),
+            Map.entry("includeTargets", "include_targets"),
+            Map.entry("keepFields", "keep_fields"),
+            Map.entry("logonForms", "logon_forms"),
+            Map.entry("logonIds", "logon_ids"),
+            Map.entry("personField", "person_field"),
+            Map.entry("runAnyway", "run_anyway"),
+            Map.entry("targetPersonField", "target_person_field"),
+            Map.entry("targetUserField", "target_user_field"),
+            Map.entry("userField", "user_field"),
+            Map.entry("actionField", "action_field"),
+            Map.entry("elementField", "element_field"),
+            Map.entry("eventTypeField", "event_type_field"),
+            Map.entry("spanBy", "span_by"),
+            Map.entry("typeRoles", "type_roles"),
+            Map.entry("accessField", "access_field"),
+            Map.entry("breadthFields", "breadth_fields"),
+            Map.entry("categoryCorrections", "category_corrections"),
+            Map.entry("categoryField", "category_field"),
+            Map.entry("categoryList", "category_list"),
+            Map.entry("countryField", "country_field"),
+            Map.entry("leaveOutAccounts", "leave_out_accounts"),
+            Map.entry("peerElement", "peer_element"),
+            Map.entry("peerField", "peer_field"),
+            Map.entry("screenAccounts", "screen_accounts"),
+            Map.entry("sumFields", "sum_fields"),
+            Map.entry("keysOnly", "keys_only"),
+            Map.entry("startEvent", "start_event"),
+            Map.entry("endEvent", "end_event"),
+            Map.entry("minSeconds", "min_seconds"),
+            Map.entry("mergeSeconds", "merge_seconds"),
+            Map.entry("personParameter", "person_parameter"));
 
     /// propose_visualisation's `style` keys and `columns` roles are the visualisation's own setting ids and role
     /// names, read by the vis scripts and saved in dashboards, so they stay as they are (decided by the user
@@ -82,30 +134,6 @@ final class RenamedArguments {
             "propose_visualisation:style.*",
             "propose_visualisation:columns.sourceGroup",
             "propose_visualisation:columns.targetGroup");
-
-    /// TEMPORARY: the non-snake_case argument names of the tool families not yet renamed, by tool. Each later lane
-    /// of the rename removes its family's names, until this is empty.
-    static final Map<String, Set<String>> NOT_YET_RENAMED = Map.ofEntries(
-            // propose_*.
-            Map.entry("propose_annotation", Set.of("addTags", "editComments", "removeTags")),
-            Map.entry("propose_code_change", Set.of("allowErrors", "newText", "oldText")),
-            Map.entry("propose_documentation_change", Set.of("newText", "oldText")),
-            Map.entry("propose_instructions", Set.of("newText", "oldText")),
-            Map.entry("propose_visualisation", Set.of("addNew", "componentName", "newTable", "tableChanges")),
-            // Activity analysis and skills.
-            Map.entry("activity_timeline", Set.of("accountLinks", "eventsXml", "idleCap", "includeTargets",
-                    "keepFields", "logonForms", "logonIds", "personField", "runAnyway", "targetPersonField",
-                    "targetUserField", "timeFrom", "timeTo", "userField", "actionField", "elementField",
-                    "eventTypeField", "spanBy", "typeRoles", "caseInsensitive")),
-            Map.entry("compare_activity", Set.of("accessField", "baselineFrom", "baselineTo", "breadthFields",
-                    "categoryCorrections", "categoryField", "categoryList", "countryField", "includeTargets",
-                    "leaveOutAccounts", "logonForms", "logonIds", "peerElement", "peerField", "personField",
-                    "runAnyway", "screenAccounts", "sumFields", "targetPersonField", "targetUserField", "typeRoles",
-                    "userField", "windowFrom", "windowTo")),
-            Map.entry("sequence_query", Set.of("logonForms", "logonIds", "personField", "runAnyway", "timeFrom",
-                    "timeTo", "userField", "keysOnly", "caseInsensitive")),
-            Map.entry("gantt_chart", Set.of("endEvent", "mergeSeconds", "minSeconds", "startEvent")),
-            Map.entry("run_skill", Set.of("personParameter", "runAnyway")));
 
     private RenamedArguments() {
         // Constants only.

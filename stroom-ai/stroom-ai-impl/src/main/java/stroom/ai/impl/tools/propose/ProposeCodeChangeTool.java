@@ -97,10 +97,10 @@ public class ProposeCodeChangeTool extends AbstractWorkspaceTool {
     static final String ELEMENT_ARG = "element";
     static final String CODE_ARG = "code";
     static final String EDITS_ARG = "edits";
-    static final String OLD_TEXT_ARG = "oldText";
-    static final String NEW_TEXT_ARG = "newText";
+    static final String OLD_TEXT_ARG = "old_text";
+    static final String NEW_TEXT_ARG = "new_text";
     static final String SUMMARY_ARG = "summary";
-    static final String ALLOW_ERRORS_ARG = "allowErrors";
+    static final String ALLOW_ERRORS_ARG = "allow_errors";
     /// The most characters of the element's output with the proposed code given back.
     static final int MAX_OUTPUT_CHARS = 3_000;
     /// The most errors or warnings listed.

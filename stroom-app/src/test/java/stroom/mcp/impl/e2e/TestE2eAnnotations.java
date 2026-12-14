@@ -150,7 +150,7 @@ class TestE2eAnnotations extends AbstractE2eTest {
         final Map<String, Object> amend = args("annotation", id,
                 "rows", args("path", TABLE),
                 "comment", "Logged off two minutes later.",
-                "editComments", List.of(args("entry", comment.get("entry"), "text", "Archive then upload, five "
+                "edit_comments", List.of(args("entry", comment.get("entry"), "text", "Archive then upload, five "
                                                                                     + "minutes apart.")));
         final Map<String, Object> amendShown = json("propose_annotation", amend);
         assertThat((String) amendShown.get("table"))

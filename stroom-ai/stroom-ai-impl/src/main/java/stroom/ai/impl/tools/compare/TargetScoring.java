@@ -40,7 +40,7 @@ import java.util.Set;
 import java.util.SortedMap;
 import java.util.TreeMap;
 
-/// What was done to the person (`compare_activity` with `includeTargets`), scored apart from their own activity:
+/// What was done to the person (`compare_activity` with `include_targets`), scored apart from their own activity:
 /// daily features of the events whose target is them (their own acts on themselves left out), all together and by
 /// type, and the accounts acting on them for the first time (each actor's first time, after the burn-in), each
 /// scored as the person's own features are (robust z against the same weekdays, or the window's total against the

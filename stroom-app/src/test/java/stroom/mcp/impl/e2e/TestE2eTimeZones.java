@@ -175,7 +175,7 @@ class TestE2eTimeZones extends AbstractE2eTest {
                 Map.of("index", index, "by", List.of("UserId"),
                         "where", List.of(Map.of("field", "Action", "value", "Export")))));
         arguments.put("maxspan", "5m");
-        arguments.put("timeFrom", "day()");
+        arguments.put("time_from", "day()");
         arguments.put("time_zone", "Australia/Canberra");
 
         final Map<String, Object> result = json("sequence_query", arguments);

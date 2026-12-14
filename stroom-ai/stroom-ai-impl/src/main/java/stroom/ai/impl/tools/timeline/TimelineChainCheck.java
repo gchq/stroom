@@ -243,11 +243,11 @@ public class TimelineChainCheck {
 
 
     /// The fields a timeline skill's own `activity_timeline` example calls give, as a timeline would be given them:
-    /// each source's `user` and `host` on its index, and the call's `userField` for every index.
+    /// each source's `user` and `host` on its index, and the call's `user_field` for every index.
     ///
     /// @param users      Each index's sources' user fields, by the index's name in lower case.
     /// @param hosts      Each index's sources' host fields, likewise.
-    /// @param userFields The calls' `userField`, for every index.
+    /// @param userFields The calls' `user_field`, for every index.
     public record GivenFields(Map<String, List<String>> users, Map<String, List<String>> hosts,
                               List<String> userFields) {
 
@@ -282,7 +282,7 @@ public class TimelineChainCheck {
         }
 
         /// @param index An index's name.
-        /// @return The user fields given for it: its sources' first, then the calls' `userField`.
+        /// @return The user fields given for it: its sources' first, then the calls' `user_field`.
         public List<String> users(final String index) {
             final List<String> out = new ArrayList<>(NullSafe.list(users.get(key(index))));
             out.addAll(userFields);
