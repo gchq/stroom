@@ -16,8 +16,6 @@
 
 package stroom.index.impl;
 
-import stroom.util.time.StroomDuration;
-
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
@@ -26,6 +24,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class TestIndexShardWriterCloseUtil {
 
@@ -35,20 +34,8 @@ class TestIndexShardWriterCloseUtil {
     void testNothingBeingAdded() {
         final AtomicInteger adding = new AtomicInteger(0);
 
-        assertThat(IndexShardWriterCloseUtil.waitForAddsToFinish(adding, StroomDuration.ofMinutes(1), "writer"))
+        assertThat(IndexShardWriterCloseUtil.waitForAddsToFinish(adding, "writer"))
                 .isTrue();
-    }
-
-    @Test
-    void testStuckAddTimesOut() {
-        // Before #6226 close() waited here forever while holding the writer's lock.
-        final AtomicInteger adding = new AtomicInteger(1);
-
-        final CompletableFuture<Boolean> future = CompletableFuture.supplyAsync(() ->
-                IndexShardWriterCloseUtil.waitForAddsToFinish(adding, StroomDuration.ofMillis(200), "writer"));
-
-        assertThat(future).succeedsWithin(HANG_LIMIT)
-                .isEqualTo(false);
     }
 
     @Test
@@ -56,7 +43,7 @@ class TestIndexShardWriterCloseUtil {
         final AtomicInteger adding = new AtomicInteger(1);
 
         final CompletableFuture<Boolean> future = CompletableFuture.supplyAsync(() ->
-                IndexShardWriterCloseUtil.waitForAddsToFinish(adding, StroomDuration.ofMinutes(1), "writer"));
+                IndexShardWriterCloseUtil.waitForAddsToFinish(adding, "writer"));
         adding.decrementAndGet();
 
         assertThat(future).succeedsWithin(HANG_LIMIT)
@@ -64,24 +51,12 @@ class TestIndexShardWriterCloseUtil {
     }
 
     @Test
-    void testZeroTimeoutWaitsWithoutLimit() {
+    void testKeepsWaitingPastWarnings() {
+        // Lucene must not close while docs are being added, so warnings never end the wait.
         final AtomicInteger adding = new AtomicInteger(1);
 
         final CompletableFuture<Boolean> future = CompletableFuture.supplyAsync(() ->
-                IndexShardWriterCloseUtil.waitForAddsToFinish(adding, StroomDuration.ZERO, "writer"));
-
-        assertThat(future).failsWithin(Duration.ofMillis(300));
-        adding.decrementAndGet();
-        assertThat(future).succeedsWithin(HANG_LIMIT)
-                .isEqualTo(true);
-    }
-
-    @Test
-    void testNullTimeoutWaitsWithoutLimit() {
-        final AtomicInteger adding = new AtomicInteger(1);
-
-        final CompletableFuture<Boolean> future = CompletableFuture.supplyAsync(() ->
-                IndexShardWriterCloseUtil.waitForAddsToFinish(adding, null, "writer"));
+                IndexShardWriterCloseUtil.waitForAddsToFinish(adding, "writer", Duration.ofMillis(20)));
 
         assertThat(future).failsWithin(Duration.ofMillis(300));
         adding.decrementAndGet();
@@ -96,7 +71,7 @@ class TestIndexShardWriterCloseUtil {
         final AtomicBoolean interruptKept = new AtomicBoolean(false);
 
         final Thread thread = new Thread(() -> {
-            result.set(IndexShardWriterCloseUtil.waitForAddsToFinish(adding, StroomDuration.ZERO, "writer"));
+            result.set(IndexShardWriterCloseUtil.waitForAddsToFinish(adding, "writer"));
             interruptKept.set(Thread.currentThread().isInterrupted());
         });
         thread.start();
@@ -109,5 +84,11 @@ class TestIndexShardWriterCloseUtil {
                 .isFalse();
         assertThat(interruptKept.get())
                 .isTrue();
+    }
+
+    @Test
+    void testNullAddingRejected() {
+        assertThatThrownBy(() -> IndexShardWriterCloseUtil.waitForAddsToFinish(null, "writer"))
+                .isInstanceOf(NullPointerException.class);
     }
 }

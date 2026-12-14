@@ -19,7 +19,6 @@ package stroom.index.impl;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
-import stroom.util.time.StroomDuration;
 
 import java.time.Duration;
 import java.util.Objects;
@@ -30,6 +29,7 @@ public final class IndexShardWriterCloseUtil {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(IndexShardWriterCloseUtil.class);
 
+    static final Duration DEFAULT_WARN_INTERVAL = Duration.ofMinutes(1);
     private static final long MAX_SLEEP_MS = 1_000;
 
     private IndexShardWriterCloseUtil() {
@@ -38,43 +38,51 @@ public final class IndexShardWriterCloseUtil {
 
     /// Wait for documents that are still being added to a writer to finish, so the writer can be closed.
     ///
+    /// Lucene must not close a writer while documents are being added to it, so there is no time limit.
+    /// Instead a warning is logged every minute while the wait goes on, so a stuck close can be seen.
     /// The wait ends early if the thread is interrupted, leaving the interrupt flag set.
     ///
-    /// @param adding  The number of documents being added to the writer right now.
-    /// @param timeout The longest to wait. Zero, or null, means wait without limit.
-    /// @param writer  The writer being closed, used only in log messages.
-    /// @return True if no documents are still being added, false if the wait timed out or was interrupted.
+    /// @param adding The number of documents being added to the writer right now.
+    /// @param writer The writer being closed, used only in log messages.
+    /// @return True if no documents are still being added, false if the wait was interrupted.
     public static boolean waitForAddsToFinish(final AtomicInteger adding,
-                                              final StroomDuration timeout,
                                               final Object writer) {
+        return waitForAddsToFinish(adding, writer, DEFAULT_WARN_INTERVAL);
+    }
+
+    /// As {@link #waitForAddsToFinish(AtomicInteger, Object)}, with the time between warnings given.
+    ///
+    /// @param adding       The number of documents being added to the writer right now.
+    /// @param writer       The writer being closed, used only in log messages.
+    /// @param warnInterval How often to log a warning while the wait goes on.
+    /// @return True if no documents are still being added, false if the wait was interrupted.
+    static boolean waitForAddsToFinish(final AtomicInteger adding,
+                                       final Object writer,
+                                       final Duration warnInterval) {
         Objects.requireNonNull(adding);
-        final boolean hasTimeout = timeout != null && !timeout.isZero();
+        Objects.requireNonNull(warnInterval);
         final long startNanos = System.nanoTime();
+        long nextWarnNanos = startNanos + warnInterval.toNanos();
 
         while (adding.get() > 0) {
-            final long remainingMs;
-            if (hasTimeout) {
-                final Duration elapsed = Duration.ofNanos(System.nanoTime() - startNanos);
-                remainingMs = timeout.getDuration().minus(elapsed).toMillis();
-                if (remainingMs <= 0) {
-                    LOGGER.error(() -> LogUtil.message(
-                            "Closing {} while {} document(s) are still being added, having waited {} for them " +
-                            "to finish. Configure this with property stroom.index.writer.closeTimeout",
-                            writer,
-                            adding.get(),
-                            timeout));
-                    return false;
-                }
+            final long nowNanos = System.nanoTime();
+            if (nowNanos - nextWarnNanos >= 0) {
+                final Duration waited = Duration.ofNanos(nowNanos - startNanos);
+                LOGGER.warn(() -> LogUtil.message(
+                        "Closing {} has waited {} for {} document(s) still being added to it",
+                        writer,
+                        waited,
+                        adding.get()));
+                nextWarnNanos = nowNanos + warnInterval.toNanos();
             } else {
-                remainingMs = MAX_SLEEP_MS;
+                LOGGER.debug(() -> LogUtil.message(
+                        "Waiting for {} docs to finish being added before we can close {}",
+                        adding.get(),
+                        writer));
             }
 
-            LOGGER.debug(() -> LogUtil.message(
-                    "Waiting for {} docs to finish being added before we can close {}",
-                    adding.get(),
-                    writer));
             try {
-                Thread.sleep(Math.min(MAX_SLEEP_MS, remainingMs));
+                Thread.sleep(Math.min(MAX_SLEEP_MS, Math.max(1, warnInterval.toMillis())));
             } catch (final InterruptedException e) {
                 LOGGER.debug(() -> "Interrupted waiting for docs to be added. " + writer);
                 // Keep the interrupt for the caller.

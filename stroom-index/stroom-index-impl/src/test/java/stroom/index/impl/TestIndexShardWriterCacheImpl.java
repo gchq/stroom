@@ -281,8 +281,7 @@ class TestIndexShardWriterCacheImpl {
                 null,
                 null,
                 StroomDuration.ZERO,
-                flushTimeout,
-                null);
+                flushTimeout);
     }
 
 

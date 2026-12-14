@@ -76,7 +76,6 @@ class Lucene553IndexShardWriter implements IndexShardWriter {
 
     private final IndexShardDao indexShardDao;
     private final StroomDuration slowIndexWriteWarningThreshold;
-    private final StroomDuration closeTimeout;
     /**
      * When we are in debug mode we track some important info from the LUCENE
      * log so that we can report some debug info
@@ -138,11 +137,6 @@ class Lucene553IndexShardWriter implements IndexShardWriter {
                     indexConfig,
                     IndexConfig::getIndexWriterConfig,
                     stroom.index.impl.IndexWriterConfig::getSlowIndexWriteWarningThreshold,
-                    StroomDuration.ZERO);
-            this.closeTimeout = NullSafe.getOrElse(
-                    indexConfig,
-                    IndexConfig::getIndexWriterConfig,
-                    stroom.index.impl.IndexWriterConfig::getCloseTimeout,
                     StroomDuration.ZERO);
             this.indexShardId = indexShard.getId();
             this.creationTime = System.currentTimeMillis();
@@ -351,8 +345,8 @@ class Lucene553IndexShardWriter implements IndexShardWriter {
 
             try {
                 // Perform close.
-                // Wait for us to stop adding docs, but not forever.
-                IndexShardWriterCloseUtil.waitForAddsToFinish(adding, closeTimeout, this);
+                // Wait for us to stop adding docs, as Lucene must not close while docs are being added.
+                IndexShardWriterCloseUtil.waitForAddsToFinish(adding, this);
 
                 try {
                     indexWriter.close();
