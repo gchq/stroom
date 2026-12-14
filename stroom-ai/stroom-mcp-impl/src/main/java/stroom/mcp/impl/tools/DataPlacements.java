@@ -156,25 +156,35 @@ final class DataPlacements {
     }
 
     // The leaf elements below a path, as paths relative to it (Device/Location/City), Data aside; none when the
-    // schema has no such path.
+    // schema has no such path. The objects' own leaves come first, then what decorates them (decided
+    // 2026-12-15; seen in Haiku eval case 141: View's first 80 were Association's classification, groups,
+    // permissions, tags and the objects it holds, so Folder, File and Email never showed).
     private static List<String> elements(final EventSchema schema, final String path) {
-        final List<String> out = new ArrayList<>();
+        final Leaves leaves = new Leaves();
         try {
             final List<EventSchema.Child> chain = schema.resolve(path);
-            walk(schema, chain.getLast().decl(), "", 1, out);
+            walk(schema, chain.getLast().decl(), "", 1, false, false, leaves);
         } catch (final IllegalArgumentException e) {
             // Not an element of this schema: nothing to offer.
         }
-        return out;
+        final List<String> out = new ArrayList<>(leaves.own);
+        out.addAll(leaves.decoration);
+        return out.subList(0, Math.min(MAX_ELEMENTS, out.size()));
     }
 
+    // Puts the leaves below a declaration in the leaves' own or decoration list. From the schema alone: an
+    // object's own are its leaves (Id, Name, Path, Subject...); what its elements holding elements hold
+    // (Classification, Groups, Permissions, Tags, an Email's From, the objects an Association holds) decorates it.
+    // Elements above the objects (Move's Source and Destination, Outcome) are the action's own.
     private static void walk(final EventSchema schema,
                              final Element decl,
                              final String prefix,
                              final int depth,
-                             final List<String> out) {
+                             final boolean inObject,
+                             final boolean decoration,
+                             final Leaves leaves) {
         for (final EventSchema.Child child : schema.children(decl)) {
-            if (out.size() >= MAX_ELEMENTS) {
+            if (leaves.full()) {
                 return;
             }
             if (DATA.equals(child.name())) {
@@ -182,10 +192,31 @@ final class DataPlacements {
             }
             final String path = prefix + child.name();
             if (schema.isLeaf(child.decl())) {
-                out.add(path);
+                leaves.add(path, decoration);
             } else if (depth < DEPTH) {
-                walk(schema, child.decl(), path + "/", depth + 1, out);
+                walk(schema, child.decl(), path + "/", depth + 1, inObject || schema.isObject(child.decl()),
+                        decoration || inObject, leaves);
             }
+        }
+    }
+
+    // The leaves found: the objects' own, and what decorates them, each up to the most listed.
+    private static final class Leaves {
+
+        private final List<String> own = new ArrayList<>();
+        private final List<String> decoration = new ArrayList<>();
+
+        private void add(final String path, final boolean decorating) {
+            final List<String> list = decorating
+                    ? decoration
+                    : own;
+            if (list.size() < MAX_ELEMENTS) {
+                list.add(path);
+            }
+        }
+
+        private boolean full() {
+            return own.size() >= MAX_ELEMENTS;
         }
     }
 }

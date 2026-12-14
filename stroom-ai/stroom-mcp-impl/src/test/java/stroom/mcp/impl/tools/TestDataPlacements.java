@@ -20,6 +20,8 @@ import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.validation.EventSchema;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -101,12 +103,48 @@ class TestDataPlacements {
                 Map.of("rules", List.of("three"), "action", "Process", "data", List.of("c")));
     }
 
+    // Decided 2026-12-15 (Haiku eval case 141): for View, Delete and Move, the first 80 leaves were the first object's
+    // classification, groups, permissions, tags and the objects it holds, so Folder, File and Email never showed.
+    @ParameterizedTest
+    @CsvSource({"View,", "Delete,", "Move,Source/"})
+    void theActionsOwnObjectsAreListedBeforeWhatDecoratesThem(final String action, final String side) {
+        final String at = side == null
+                ? ""
+                : side;
+        final Map<String, Object> mapping = Map.of("events", List.of(Map.of("name", "it",
+                "fields", List.of(Map.of("path", "EventDetail/TypeId", "value", "it"),
+                        Map.of("path", "EventDetail/" + action + "/" + at + "File/Path", "field", "path"),
+                        Map.of("path", "EventDetail/" + action + "/Data", "data_name", "folder", "field",
+                                "folder")))));
+
+        final List<String> elements = JsonValues.strings(JsonValues.map(DataPlacements.of(mapping, SCHEMA)
+                .get("action_elements")).get(action));
+
+        assertThat(elements).hasSizeLessThanOrEqualTo(80)
+                .contains(at + "Folder/Path", at + "File/Path", at + "Email/Subject")
+                .noneSatisfy(path -> assertThat(path).endsWith("Data"));
+        // The objects' own leaves first, what decorates them (their classification, an Email's From...) after.
+        final int firstShared = firstIndex(elements, "/Classification/");
+        assertThat(elements.indexOf(at + "Folder/Path")).isLessThan(firstShared < 0
+                ? elements.size()
+                : firstShared);
+    }
+
     @Test
     void aDraftCarryingNoDataNeedsNoPlacing() {
         final Map<String, Object> mapping = Map.of("common", List.of(), "events", List.of(Map.of("name", "logon",
                 "fields", List.of(Map.of("path", "EventDetail/Authenticate/Action", "value", "Logon")))));
 
         assertThat(DataPlacements.of(mapping, SCHEMA)).isEmpty();
+    }
+
+    private static int firstIndex(final List<String> paths, final String part) {
+        for (int i = 0; i < paths.size(); i++) {
+            if (paths.get(i).contains(part)) {
+                return i;
+            }
+        }
+        return -1;
     }
 
     private static EventSchema schema() {

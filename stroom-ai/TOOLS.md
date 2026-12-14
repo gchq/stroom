@@ -8328,7 +8328,9 @@ its Data entries and its compact `data` list alike (decided by the user 2026-12-
 so a flat source's fields were next to never offered), rules writing Unknown (the catch-all) left out and rules with
 the same fields and action element one entry (`rules`: `{"rules": [...], "action": "Process", "data": [...]}`),
 beside the leaf elements below EventSource (`event_source`) and each action element, listed once (`action_elements`,
-from the schema, Data aside), and a note says to
+from the schema, Data aside, at most 80 each: the objects' own leaves first, such as `Folder/Path`, `File/Path` and
+`Email/Subject`, then what decorates them, such as their `Classification`, `Groups`, `Permissions` and `Tags`, an
+Email's `From` and the objects an Association holds, decided 2026-12-15), and a note says to
 place each in the element that means it before building (asked for by the user: Netskope's city, coordinates, URL,
 method and status code stayed Data until the user asked); the mapping guide says the same, for EventSource as well
 as the action element. No field names are matched in code: the agent decides.
