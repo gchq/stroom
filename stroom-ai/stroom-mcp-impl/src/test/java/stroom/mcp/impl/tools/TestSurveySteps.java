@@ -140,7 +140,8 @@ class TestSurveySteps {
 
         assertThat(SurveySteps.of(List.of(period), null, SurveySteps.MOST_RECORDS, null).said()).isEqualTo(
                 "Stepped records chosen from the build's survey: 2 records, up to three of each of the 1 kinds of "
-                + "record (sets of fields) the survey found in the build's sample (the 24 hours to "
+                + "record (by the values naming them, else by their fields) the survey found in the build's sample "
+                + "(the 24 hours to "
                 + "2026-12-03T00:00:00Z, 1,000 streams), from 1 of its streams, then those streams' first records, "
                 + "up to 300 in all. Every kind of record has three records, or every one the survey kept of "
                 + "it.\n\n");

@@ -532,8 +532,9 @@ final class SurveySteps {
                             : String.format(Locale.ROOT, "%,d of the %,d", typesStepped, types))
                       + " event types of the build's catalogue, then ";
             final String said = String.format(Locale.ROOT, "Stepped records chosen from the build's survey: %,d "
-                                                           + "records, up to three %sof %s kinds of record (sets of "
-                                                           + "fields) the survey found in the build's sample (%s), "
+                                                           + "records, up to three %sof %s kinds of record (by the "
+                                                           + "values naming them, else by their fields) the survey "
+                                                           + "found in the build's sample (%s), "
                                                            + "from %,d of its streams%s.",
                     locations.size(), byType, each, sample, streams, share() > 0
                             ? ", then those streams' first records, up to " + Math.min(FILLED_TO, limits.most())
