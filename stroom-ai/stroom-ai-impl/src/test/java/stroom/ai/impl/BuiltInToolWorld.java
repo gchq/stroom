@@ -246,7 +246,7 @@ public final class BuiltInToolWorld implements AutoCloseable {
             Map.entry("get_current_date", "{}"),
             Map.entry("get_current_time", "{}"),
             Map.entry("get_current_datetime", "{}"),
-            Map.entry("get_utc_time_offset", "{\"timeZone\":\"UTC\"}"),
+            Map.entry("get_utc_time_offset", "{\"time_zone\":\"UTC\"}"),
             Map.entry("read_turn", "{\"turnId\":1}"),
             Map.entry("search_history", "{\"text\":\"feed\"}"),
             Map.entry("memory", "{\"command\":\"list\"}"),

@@ -59,7 +59,7 @@ class TestSkillChecks {
             .parameters(ObjectSchema.builder()
                     .addStringProperty("index", "The index.")
                     .addIntegerProperty("limit", "Hits.")
-                    .addBooleanProperty("allStreams", "All.")
+                    .addBooleanProperty("all_streams", "All.")
                     .addProperty("where", ArraySchema.builder().items(ObjectSchema.builder()
                             .addStringProperty("field", "The field.")
                             .addStringProperty("value", "The value.")
@@ -844,7 +844,7 @@ class TestSkillChecks {
                    ```
                 3. Off the schema:
                    ```json
-                   {"tool": "search_events", "arguments": {"limt": 3, "limit": "ten", "allStreams": "yes", \
+                   {"tool": "search_events", "arguments": {"limt": 3, "limit": "ten", "all_streams": "yes", \
                 "where": [{"value": "x", "condition": "LIKE"}]}}
                    ```"""));
 
@@ -853,7 +853,7 @@ class TestSkillChecks {
                 .satisfies(finding -> assertThat(finding.fix()).isEqualTo("Did you mean 'search_events'?"));
         assertThat(findings).filteredOn(finding -> finding.rule().equals("call_off_schema")).singleElement()
                 .satisfies(finding -> assertThat(finding.message()).contains("'limt' isn't a parameter",
-                        "'limit' should be a whole number", "'allStreams' should be true or false",
+                        "'limit' should be a whole number", "'all_streams' should be true or false",
                         "'where[0].condition' should be one of EQUALS, CONTAINS", "'where[0].field' is required",
                         "'index' is required"));
     }
@@ -988,7 +988,7 @@ class TestSkillChecks {
     void aParameterOrPlaceholderFitsAnyType() {
         final List<String> out = new ArrayList<>();
 
-        SkillChecks.schema(Map.of("index", "[[endpoint index]]", "limit", "{days}", "allStreams", "{all}"),
+        SkillChecks.schema(Map.of("index", "[[endpoint index]]", "limit", "{days}", "all_streams", "{all}"),
                 SEARCH.parameters(), "", out);
 
         assertThat(out).isEmpty();
@@ -1075,7 +1075,7 @@ class TestSkillChecks {
                 1. Search the events:
                    ```json
                    {"tool": "search_events", "arguments": {"index": "Endpoint", "where": [{"field": "UserId", \
-                "value": "jsmith"}], "timeFrom": "2026-11-01"}}
+                "value": "jsmith"}], "time_from": "2026-11-01"}}
                    ```
                 2. Look at what was found in the index's events, and search them again.
 

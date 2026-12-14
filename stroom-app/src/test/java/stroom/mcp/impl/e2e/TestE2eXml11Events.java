@@ -83,8 +83,8 @@ class TestE2eXml11Events extends AbstractE2eTest {
                 List.of(onboarded.events())));
         assertThat(checked).as("check_events on the Events stream: %s", checked).containsEntry("ok", true);
 
-        final Map<String, Object> page = json("fetch_events", args("streamId", onboarded.events(),
-                "firstRecord", 0, "recordCount", 2));
+        final Map<String, Object> page = json("fetch_events", args("stream_id", onboarded.events(),
+                "first_record", 0, "record_count", 2));
         final List<String> records = ((List<?>) page.get("records")).stream()
                 .map(record -> record instanceof final Map<?, ?> fields
                         ? String.valueOf(fields.get("data"))

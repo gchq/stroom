@@ -419,7 +419,7 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
                                  + "compares them with their team or organisation) also compares them with the "
                                  + "others of their UserDetails Organisation, read from one event each (about 1 "
                                  + "more query a month per source); accessField is asked for too. A date alone is "
-                                 + "a whole day in timeZone: windowFrom 2026-06-01 "
+                                 + "a whole day in time_zone: windowFrom 2026-06-01 "
                                  + "and windowTo 2026-06-30 are all of June. scope: population (no person) screens "
                                  + "everyone in the sources instead, each against their own baseline by the same "
                                  + "aggregates and scoring (12 months by default), ranked: the top "

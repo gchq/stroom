@@ -198,16 +198,16 @@ class TestE2eMetaSourceTypes extends AbstractE2eTest {
         for (int s = 0; s < streams.size(); s++) {
             final List<Map<String, Object>> parts = aggregates.get(s);
             for (int part = 0; part < parts.size(); part++) {
-                final Map<String, Object> read = json("fetch_events", args("streamId", streams.get(s),
-                        "childType", StreamTypeNames.META, "part", part, "recordCount", 1));
+                final Map<String, Object> read = json("fetch_events", args("stream_id", streams.get(s),
+                        "child_type", StreamTypeNames.META, "part", part, "record_count", 1));
                 assertThat(strings(read, "records")).as("part %s of stream %s", part, streams.get(s))
                         .singleElement().asString()
                         .contains("RemoteHost:" + ((Map<String, Object>) parts.get(part).get("meta"))
                                 .get("RemoteHost"));
             }
             // A range of parts, a record each, in order.
-            final List<String> all = strings(json("fetch_events", args("streamId", streams.get(s),
-                    "childType", StreamTypeNames.META, "recordCount", 10)), "records");
+            final List<String> all = strings(json("fetch_events", args("stream_id", streams.get(s),
+                    "child_type", StreamTypeNames.META, "record_count", 10)), "records");
             assertThat(all).hasSize(parts.size());
             for (int part = 0; part < parts.size(); part++) {
                 final Object roles = ((Map<String, Object>) parts.get(part).get("meta")).get(ROLES);

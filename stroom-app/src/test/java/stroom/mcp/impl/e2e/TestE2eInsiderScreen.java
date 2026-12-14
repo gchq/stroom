@@ -157,7 +157,7 @@ class TestE2eInsiderScreen extends AbstractInsiderE2eTest {
         arguments.put("windowFrom", "2026-06-01");
         arguments.put("windowTo", "2026-09-30");
         arguments.put("baselineFrom", "2025-12-01");
-        arguments.put("timeZone", InsiderDataset.ZONE.getId());
+        arguments.put("time_zone", InsiderDataset.ZONE.getId());
         arguments.put("sources", sources.stream().filter(loaded.indexes()::containsKey).map(loaded::index).toList());
         arguments.put("exceptions", List.of("P20001 2026-05-11..2026-05-15: approved data-centre migration",
                 "P20002 2026-07-20..2026-07-24: on-call roster"));

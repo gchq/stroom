@@ -213,7 +213,7 @@ class TestE2eScreenPages extends AbstractE2eTest {
         arguments.put("baselineFrom", FROM.toString());
         arguments.put("windowFrom", WINDOW_FROM.toString());
         arguments.put("windowTo", TO.minusDays(1).toString());
-        arguments.put("timeZone", ZONE.getId());
+        arguments.put("time_zone", ZONE.getId());
         arguments.put("sources", List.of(index.getUuid()));
         arguments.put("personField", "user.id");
         if (runAnyway) {

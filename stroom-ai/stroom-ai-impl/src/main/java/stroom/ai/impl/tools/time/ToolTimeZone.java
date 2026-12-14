@@ -306,7 +306,7 @@ public record ToolTimeZone(ZoneId zone, Source source, String note) {
 
     /// Where a tool call's time zone came from.
     public enum Source {
-        /// The call gave it (`timeZone`).
+        /// The call gave it (`time_zone`).
         GIVEN(""),
         /// The user's device's zone, as the chat's browser sends it.
         BROWSER(", the user's device's time zone"),

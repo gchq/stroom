@@ -100,7 +100,7 @@ class TestE2eAccounts extends AbstractE2eTest {
         // each in lanes of its own; the name match on another desk left out.
         final Map<String, Object> timeline = json("activity_timeline", args("entity", "jsmith", "sources",
                 List.of(index.getName()), "timeFrom", LAST_DAY.atStartOfDay(ZONE).toOffsetDateTime().toString(),
-                "timeTo", LAST_DAY.plusDays(1).atStartOfDay(ZONE).toOffsetDateTime().toString(), "timeZone",
+                "timeTo", LAST_DAY.plusDays(1).atStartOfDay(ZONE).toOffsetDateTime().toString(), "time_zone",
                 ZONE.getId()));
         LOGGER.info(() -> "activity_timeline: " + JsonUtil.writeValueAsString(timeline, true));
         final Map<String, Object> found = map(timeline, "other_accounts_found");
@@ -123,7 +123,7 @@ class TestE2eAccounts extends AbstractE2eTest {
         final Map<String, Object> given = json("activity_timeline", args("entity", "jsmith", "logonIds",
                 List.of("jsmith_a"), "sources", List.of(index.getName()), "timeFrom",
                 LAST_DAY.atStartOfDay(ZONE).toOffsetDateTime().toString(), "timeTo",
-                LAST_DAY.plusDays(1).atStartOfDay(ZONE).toOffsetDateTime().toString(), "timeZone", ZONE.getId()));
+                LAST_DAY.plusDays(1).atStartOfDay(ZONE).toOffsetDateTime().toString(), "time_zone", ZONE.getId()));
         LOGGER.info(() -> "activity_timeline, the admin account given: " + JsonUtil.writeValueAsString(given, true));
         assertThat(list(map(given, "other_accounts_found"), "linked")).anySatisfy(one -> {
             assertThat(one).containsEntry("account", "jsmith_a").containsEntry("label", "admin");
@@ -134,7 +134,7 @@ class TestE2eAccounts extends AbstractE2eTest {
         // The comparison: the admin account against its own baseline, its findings under the person naming it.
         final Map<String, Object> compare = json("compare_activity", args("logonIds", List.of("jsmith"), "sources",
                 List.of(index.getUuid()), "windowFrom", WINDOW_FROM.toString(), "windowTo", LAST_DAY.toString(),
-                "baselineFrom", FROM.toString(), "timeZone", ZONE.getId(), "peers", false));
+                "baselineFrom", FROM.toString(), "time_zone", ZONE.getId(), "peers", false));
         LOGGER.info(() -> "compare_activity: " + JsonUtil.writeValueAsString(compare, true));
         // The account run as, linked by the timeline's evidence and kept for the session, is compared too.
         assertThat(list(compare, "sources")).extracting(source -> source.get("values")).first()
@@ -151,7 +151,7 @@ class TestE2eAccounts extends AbstractE2eTest {
         // service account (a never: line's) left out of the people ranked and never an orphan.
         final CallToolResult screened = client.call("compare_activity", args("scope", "population", "sources",
                 List.of(index.getUuid()), "windowFrom", WINDOW_FROM.toString(), "windowTo", LAST_DAY.toString(),
-                "baselineFrom", FROM.toString(), "timeZone", ZONE.getId()));
+                "baselineFrom", FROM.toString(), "time_zone", ZONE.getId()));
         LOGGER.info(() -> "population screen: " + McpTestClient.text(screened));
         assertThat(screened.isError()).as(McpTestClient.text(screened)).isFalse();
         final List<String> findings = read("/outputs/compare/population/baseline-departures.csv").lines().toList();

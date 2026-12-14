@@ -382,8 +382,8 @@ class UploadSampleTool extends AbstractBuiltInTool {
             return result;
         }
         result.put("hint", "One stream of " + parts.size() + " part(s), each with its Context child: fetch_events "
-                           + "streamId=" + sent.streamId() + " childType='Context' reads them (firstRecord the part). "
-                           + "propose_context_lookup finds how the records' fields pick out a context entry.");
+                           + "stream_id=" + sent.streamId() + " child_type='Context' reads them (first_record the "
+                           + "part). propose_context_lookup finds how the records' fields pick out a context entry.");
         return plan.withNext(context, plan.buildOf(match).orElse(null), result);
     }
 

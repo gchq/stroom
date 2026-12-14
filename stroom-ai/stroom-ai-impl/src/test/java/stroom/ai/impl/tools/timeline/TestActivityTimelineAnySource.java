@@ -403,7 +403,7 @@ class TestActivityTimelineAnySource {
         // to ask for a period.
         week();
         final List<ElasticEsql.Request> asked = rangeAnswered();
-        final Map<String, Object> arguments = arguments(Map.of("timeZone", "UTC"));
+        final Map<String, Object> arguments = arguments(Map.of("time_zone", "UTC"));
         arguments.remove("timeFrom");
         arguments.remove("timeTo");
 
@@ -429,7 +429,7 @@ class TestActivityTimelineAnySource {
         final long now = System.currentTimeMillis();
         web(now - Duration.ofDays(1).toMillis(), "pat", "https://research.example.org/pricing");
         final List<ElasticEsql.Request> asked = rangeAnswered();
-        final Map<String, Object> arguments = arguments(Map.of("timeZone", "UTC"));
+        final Map<String, Object> arguments = arguments(Map.of("time_zone", "UTC"));
         arguments.remove("timeFrom");
         arguments.remove("timeTo");
 
@@ -734,7 +734,7 @@ class TestActivityTimelineAnySource {
 
         json(mcpWith(siteThemesModel()), arguments(Map.of("sources", List.of(source), "view", "levels",
                 ActivityTimelineTool.EFFORT_ARG, "thorough", "timeFrom", "2026-11-09", "timeTo",
-                "2026-11-10T18:00:00Z", "timeZone", "UTC")));
+                "2026-11-10T18:00:00Z", "time_zone", "UTC")));
 
         final List<Map<String, String>> levels = csv(files.content(FOLDER + ActivityTimelineTool.LEVELS_FILE)
                 .orElseThrow());
@@ -787,7 +787,7 @@ class TestActivityTimelineAnySource {
 
         json(mcpWith(siteThemesModel()), arguments(Map.of("sources", List.of(source), "view", "levels",
                 ActivityTimelineTool.EFFORT_ARG, "thorough", "timeFrom", "2026-11-09", "timeTo",
-                "2026-11-10T18:00:00Z", "timeZone", "UTC")));
+                "2026-11-10T18:00:00Z", "time_zone", "UTC")));
 
         final List<Map<String, String>> levels = csv(files.content(FOLDER + ActivityTimelineTool.LEVELS_FILE)
                 .orElseThrow());
@@ -2412,7 +2412,7 @@ class TestActivityTimelineAnySource {
         week();
 
         final Map<String, Object> result = json(mcp(), arguments(Map.of("view", "both", "timeFrom", "2026-11-01",
-                "timeTo", "2026-11-10", "timeZone", "UTC")));
+                "timeTo", "2026-11-10", "time_zone", "UTC")));
 
         final Map<String, Object> view = (Map<String, Object>) result.get("view");
         assertThat((List<Map<String, Object>>) view.get("gantt_charts")).first().satisfies(chart ->
@@ -2427,7 +2427,7 @@ class TestActivityTimelineAnySource {
 
         // A week or less: a row a day.
         final Map<String, Object> days = json(mcp(), arguments(Map.of("view", "both", "timeFrom", "2026-11-04",
-                "timeTo", "2026-11-10", "timeZone", "UTC")));
+                "timeTo", "2026-11-10", "time_zone", "UTC")));
         assertThat((List<Map<String, Object>>) ((Map<String, Object>) days.get("view")).get("gantt_charts"))
                 .first().satisfies(chart -> assertThat(chart).containsEntry("lane", "day")
                         .containsEntry("title", "pat: themes by day"));
@@ -2438,13 +2438,13 @@ class TestActivityTimelineAnySource {
         week();
 
         final Map<String, Object> result = json(mcp(), arguments(Map.of("timeFrom", "2026-11-04", "timeTo",
-                "2026-11-10", "timeZone", "UTC")));
+                "2026-11-10", "time_zone", "UTC")));
 
         assertThat((Map<String, Object>) result.get("time")).containsEntry("around", "Previous period: timeFrom "
                 + "2026-10-28, timeTo 2026-11-03; next period: timeFrom 2026-11-11, timeTo 2026-11-17 (the same "
                 + "length; for \"previous period\" or \"next period\").");
         final String chat = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
-                arguments(Map.of("timeFrom", "2026-11-04", "timeTo", "2026-11-10", "timeZone", "UTC")), false)),
+                arguments(Map.of("timeFrom", "2026-11-04", "timeTo", "2026-11-10", "time_zone", "UTC")), false)),
                 chat(new Questions(Map.of()), ModelSideCalls.NONE)).text();
         assertThat(chat).contains("Previous period: timeFrom 2026-10-28, timeTo 2026-11-03; next period");
     }
@@ -2453,7 +2453,7 @@ class TestActivityTimelineAnySource {
     void aPeriodPast30DaysIsBuiltAsTheUserChoosesInTheForm() {
         week();
         final Map<String, Object> arguments = arguments(Map.of("timeFrom", "2026-10-01", "timeTo", "2026-11-10",
-                "timeZone", "UTC"));
+                "time_zone", "UTC"));
         final String call = JsonUtil.writeValueAsString(arguments, false);
 
         final Questions build = new Questions(Map.of(TimelineWindow.FORM, "All 41 days (1 Oct – 10 Nov)"));
@@ -2485,7 +2485,7 @@ class TestActivityTimelineAnySource {
         week();
 
         final String overMcp = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
-                arguments(Map.of("timeFrom", "2026-10-01", "timeTo", "2026-11-10", "timeZone", "UTC")), false)),
+                arguments(Map.of("timeFrom", "2026-10-01", "timeTo", "2026-11-10", "time_zone", "UTC")), false)),
                 mcp()).text();
         assertThat(overMcp).isEqualTo("Error: The period covers 41 days; past 30 the user is asked in a chat's "
                                       + "form, and none can be shown here. The most recent 30: timeFrom 2026-10-12, "
@@ -2494,7 +2494,7 @@ class TestActivityTimelineAnySource {
 
         final Questions questions = new Questions(Map.of(TimelineWindow.FORM, "All 133 days (1 Jul – 9 Nov)"));
         final String tooLong = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
-                arguments(Map.of("timeFrom", "2026-07-01", "timeTo", "2026-11-10", "timeZone", "UTC")), false)),
+                arguments(Map.of("timeFrom", "2026-07-01", "timeTo", "2026-11-10", "time_zone", "UTC")), false)),
                 chat(questions, ModelSideCalls.NONE)).text();
         assertThat(tooLong).isEqualTo("Error: The period covers 133 days; a timeline covers at most 90 at a time. "
                                       + "The most recent 90: timeFrom 2026-08-13, timeTo 2026-11-10.");
@@ -2585,13 +2585,13 @@ class TestActivityTimelineAnySource {
 
         // By day: the theme is two rows, cut at midnight.
         json(mcpWith(oneThemeModel()), arguments(Map.of("sources", List.of(source), "view", "levels",
-                ActivityTimelineTool.EFFORT_ARG, "thorough", "timeTo", "2026-11-11T06:00:00Z", "timeZone", "UTC")));
+                ActivityTimelineTool.EFFORT_ARG, "thorough", "timeTo", "2026-11-11T06:00:00Z", "time_zone", "UTC")));
         assertThat(themeRows()).as("day lanes").hasSize(2).anySatisfy(row -> assertThat(row)
                 .containsEntry("end", midnight));
 
         // Lanes combined: one row, from the first command to the last.
         json(mcpWith(oneThemeModel()), arguments(Map.of("sources", List.of(source), "view", "levels",
-                ActivityTimelineTool.EFFORT_ARG, "thorough", "timeTo", "2026-11-11T06:00:00Z", "timeZone", "UTC",
+                ActivityTimelineTool.EFFORT_ARG, "thorough", "timeTo", "2026-11-11T06:00:00Z", "time_zone", "UTC",
                 "lanes", "combined")));
         assertThat(themeRows()).as("lanes combined").singleElement().satisfies(row -> assertThat(row)
                 .containsEntry("start", "2026-11-10T23:56:00Z").doesNotContainEntry("end", midnight));
@@ -2599,7 +2599,7 @@ class TestActivityTimelineAnySource {
         // A row a week (past 7 days): cut at Monday's midnight only, so not at Wednesday's.
         json(mcpWith(oneThemeModel()), arguments(Map.of("sources", List.of(source), "view", "levels",
                 ActivityTimelineTool.EFFORT_ARG, "thorough", "timeFrom", "2026-11-03", "timeTo", "2026-11-11",
-                "timeZone", "UTC")));
+                "time_zone", "UTC")));
         assertThat(themeRows()).as("week lanes").singleElement().satisfies(row -> assertThat(row)
                 .containsEntry("start", "2026-11-10T23:56:00Z").containsEntry("week", "Week of 2026-11-09"));
     }
@@ -2611,7 +2611,7 @@ class TestActivityTimelineAnySource {
         week();
 
         final Map<String, Object> result = json(mcpWith(oneThemeModel()), arguments(Map.of("view", "levels",
-                ActivityTimelineTool.EFFORT_ARG, "thorough", "timeZone", "UTC")));
+                ActivityTimelineTool.EFFORT_ARG, "thorough", "time_zone", "UTC")));
 
         assertThat((Map<String, Object>) result.get("levels")).containsEntry("tasks", 0L);
         final List<Map<String, String>> levels = csv(files.content(FOLDER + ActivityTimelineTool.LEVELS_FILE)

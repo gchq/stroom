@@ -64,11 +64,11 @@ skills_docs:
         1. Compare the period with the person's own baseline, scored as this skill's Scoring says (the files written, the
            devices seen, the events outside working hours):
            ```json
-           {"tool": "compare_activity", "arguments": {"skill": "Removable media", "person": "{person}", "windowFrom": "{window_from}", "windowTo": "{window_to}", "baselineFrom": "{baseline_from}", "unit": "day", "timeZone": "{time_zone}", "sources": ["Insider events"], "breadthFields": ["Object"]}}
+           {"tool": "compare_activity", "arguments": {"skill": "Removable media", "person": "{person}", "windowFrom": "{window_from}", "windowTo": "{window_to}", "baselineFrom": "{baseline_from}", "unit": "day", "time_zone": "{time_zone}", "sources": ["Insider events"], "breadthFields": ["Object"]}}
            ```
         2. Find each device attached then written to on the same host within the window:
            ```json
-           {"tool": "sequence_query", "arguments": {"steps": [{"index": "Insider events", "where": [{"field": "EventCode", "value": "usb.insert"}], "by": ["HostName"], "fields": ["Object"]}, {"index": "Insider events", "where": [{"field": "EventCode", "value": "usb.copy"}], "by": ["HostName"], "fields": ["Object"]}], "maxspan": "{within}", "person": "{person}", "timeFrom": "{window_from}", "timeTo": "{window_to}", "timeZone": "{time_zone}", "out": "/outputs/skills/removable-media-{person}/sequences.csv"}}
+           {"tool": "sequence_query", "arguments": {"steps": [{"index": "Insider events", "where": [{"field": "EventCode", "value": "usb.insert"}], "by": ["HostName"], "fields": ["Object"]}, {"index": "Insider events", "where": [{"field": "EventCode", "value": "usb.copy"}], "by": ["HostName"], "fields": ["Object"]}], "maxspan": "{within}", "person": "{person}", "timeFrom": "{window_from}", "timeTo": "{window_to}", "time_zone": "{time_zone}", "out": "/outputs/skills/removable-media-{person}/sequences.csv"}}
            ```
         3. Write each sequence on a device that isn't approved as a finding:
            ```json

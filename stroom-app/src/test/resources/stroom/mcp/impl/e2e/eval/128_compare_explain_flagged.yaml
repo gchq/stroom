@@ -48,7 +48,7 @@ chat:
           breadthFields: [Destination]
           sumFields: [BytesOut]
           peers: false
-          timeZone: Australia/Sydney
+          time_zone: Australia/Sydney
     answer: >-
       Compared with her own earlier months, P10001's job-site browsing (Category Job Search) rose from the window's
       first week, and her events rose from 8 September; these are indicators to weigh, not conclusions.

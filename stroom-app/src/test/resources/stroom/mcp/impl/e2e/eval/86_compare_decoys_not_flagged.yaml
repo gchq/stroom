@@ -54,4 +54,4 @@ reference:
     unit: week
     exceptions: ['2026-05-11..2026-05-15: approved data-centre migration']
     peers: false
-    timeZone: Australia/Sydney
+    time_zone: Australia/Sydney

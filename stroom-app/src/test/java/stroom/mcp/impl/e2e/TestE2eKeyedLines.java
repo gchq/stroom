@@ -83,8 +83,8 @@ class TestE2eKeyedLines extends AbstractE2eTest {
         final List<String> times = new ArrayList<>();
         Object from = 0;
         while (from != null) {
-            final Map<String, Object> page = json("fetch_events", args("streamId", eventsId, "firstRecord", from,
-                    "recordCount", 200));
+            final Map<String, Object> page = json("fetch_events", args("stream_id", eventsId, "first_record", from,
+                    "record_count", 200));
             ((List<?>) page.get("records")).stream()
                     .map(record -> record instanceof final Map<?, ?> fieldsOf
                             ? String.valueOf(fieldsOf.get("data"))
@@ -141,8 +141,8 @@ class TestE2eKeyedLines extends AbstractE2eTest {
         int events = 0;
         Object from = 0;
         while (from != null) {
-            final Map<String, Object> page = json("fetch_events", args("streamId", eventsId, "firstRecord", from,
-                    "recordCount", 200));
+            final Map<String, Object> page = json("fetch_events", args("stream_id", eventsId, "first_record", from,
+                    "record_count", 200));
             events += ((List<?>) page.get("records")).size();
             from = page.get("next_first_record");
         }

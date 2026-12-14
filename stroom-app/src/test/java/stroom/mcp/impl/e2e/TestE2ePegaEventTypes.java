@@ -214,8 +214,8 @@ class TestE2ePegaEventTypes extends AbstractE2eTest {
             final Map<String, Object> surveyed = json("survey_feed", args("feed", feed, "build", build,
                     "stream_ids", List.of(stream), "source_type_field", "none"));
             assertThat(surveyed).containsEntry("records_read", 1L);
-            final Map<String, Object> fetched = json("fetch_events", args("streamId", stream, "firstRecord", 0,
-                    "recordCount", 1));
+            final Map<String, Object> fetched = json("fetch_events", args("stream_id", stream, "first_record", 0,
+                    "record_count", 1));
             assertThat(jsonOf(fetched)).contains(marker.substring(0, 6));
 
             final String reply = replyText(CATALOGUE, args("build", build, "stream_ids", List.of(stream)));

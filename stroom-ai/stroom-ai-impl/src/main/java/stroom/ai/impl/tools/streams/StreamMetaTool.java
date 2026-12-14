@@ -112,16 +112,16 @@ public class StreamMetaTool extends AbstractWorkspaceTool {
     static final String TYPE_ID = "AskStroomAi." + NAME;
     static final String FEEDS_ARG = "feeds";
     static final String PIPELINE_ARG = "pipeline";
-    static final String PARENT_ID_ARG = "parentId";
-    static final String STREAM_ID_ARG = "streamId";
+    static final String PARENT_ID_ARG = "parent_id";
+    static final String STREAM_ID_ARG = "stream_id";
     static final String FOLDER_ARG = "folder";
     static final String TYPE_ARG = "type";
-    static final String FROM_ARG = "from";
-    static final String TO_ARG = "to";
+    static final String TIME_FROM_ARG = "time_from";
+    static final String TIME_TO_ARG = "time_to";
     static final String STATUS_ARG = "status";
     static final String ATTRIBUTES_ARG = "attributes";
     static final String PARTS_ARG = "parts";
-    static final String GROUP_BY_ARG = "groupBy";
+    static final String GROUP_BY_ARG = "group_by";
     static final String AGGREGATES_ARG = "aggregates";
     static final String LIMIT_ARG = "limit";
     static final String DEFAULT_OUT = "/outputs/stream_meta.csv";
@@ -217,18 +217,18 @@ public class StreamMetaTool extends AbstractWorkspaceTool {
                                  + "writes a table of their meta")
                         .chatOnly(" to the workspace, for the table tool")
                         .general(". Give feeds and/or a pipeline (the streams it produced), a folder "
-                                 + "(the streams of the feeds in it and produced by its pipelines), a parentId (the "
+                                 + "(the streams of the feeds in it and produced by its pipelines), a parent_id (the "
                                  + "streams produced from that stream, e.g. the Events and Error streams of a Raw "
-                                 + "Events stream) or a type, and optionally type, from/to (create time) and "
+                                 + "Events stream) or a type, and optionally type, time_from/time_to (create time) and "
                                  + "status. Each row is a stream, with the attributes asked for "
                                  + "(e.g. 'Raw Size', 'Read Count', or a header the data arrived with such as "
                                  + "'RemoteHost'); give parts for a row per part with the headers each part was "
-                                 + "received with. Give groupBy (day, hour, feed, type, pipeline) with aggregates "
+                                 + "received with. Give group_by (day, hour, feed, type, pipeline) with aggregates "
                                  + "(e.g. ['count', 'sum(Raw Size)', 'max(Raw Size)']) for totals, e.g. how much a "
                                  + "feed received each day. Values come from the database while it keeps them, else "
                                  + "from the stream store (only for a limited number of streams per call); the "
                                  + "result says how many came from each and how many weren't read. Or give "
-                                 + "streamId alone to describe one stream: the streams produced from it (with a "
+                                 + "stream_id alone to describe one stream: the streams produced from it (with a "
                                  + "count per type; exactly one Events child per processed raw stream is expected), "
                                  + "the attributes a raw stream carries (its receipt headers such as Feed, "
                                  + "RemoteAddress, ReceivedTime or custom ones), usable in XSLT as "
@@ -247,9 +247,9 @@ public class StreamMetaTool extends AbstractWorkspaceTool {
                                                        + "'/Security/Firewalls': the streams of the feeds in it "
                                                        + "(at any depth) and produced by its pipelines.")
                         .addStringProperty(TYPE_ARG, "A stream type, e.g. 'Raw Events' or 'Events'.")
-                        .addStringProperty(FROM_ARG, "The earliest create time: an ISO 8601 date or date and "
+                        .addStringProperty(TIME_FROM_ARG, "The earliest create time: an ISO 8601 date or date and "
                                                      + "time (UTC), or a period back from now, e.g. 'P7D'.")
-                        .addStringProperty(TO_ARG, "The create time to stop before, in the same forms.")
+                        .addStringProperty(TIME_TO_ARG, "The create time to stop before, in the same forms.")
                         .addEnumProperty(STATUS_ARG, List.of(Status.UNLOCKED.getDisplayValue(),
                                         Status.LOCKED.getDisplayValue(), Status.DELETED.getDisplayValue()),
                                 "The streams' status (default Unlocked).")
@@ -377,8 +377,8 @@ public class StreamMetaTool extends AbstractWorkspaceTool {
                 : idArg(request, PARENT_ID_ARG);
         if (feeds.isEmpty() && pipeline == null && folder == null && parentId == null
             && stringArg(request, TYPE_ARG) == null) {
-            throw new WorkspaceException("Give feeds, a pipeline or a folder (or a parentId or a type; or a "
-                                         + "streamId alone, to describe it).");
+            throw new WorkspaceException("Give feeds, a pipeline or a folder (or a parent_id or a type; or a "
+                                         + "stream_id alone, to describe it).");
         }
         if (parentId != null) {
             builder.addIdTerm(MetaFields.PARENT_ID, Condition.EQUALS, parentId);
@@ -427,15 +427,15 @@ public class StreamMetaTool extends AbstractWorkspaceTool {
             builder.addTextTerm(MetaFields.TYPE, Condition.EQUALS, type);
             description.add("type is " + type);
         }
-        final String from = stringArg(request, FROM_ARG);
+        final String from = stringArg(request, TIME_FROM_ARG);
         if (from != null) {
-            final String date = DateUtil.createNormalDateTimeString(time(from, FROM_ARG));
+            final String date = DateUtil.createNormalDateTimeString(time(from, TIME_FROM_ARG));
             builder.addDateTerm(MetaFields.CREATE_TIME, Condition.GREATER_THAN_OR_EQUAL_TO, date);
             description.add("created from " + date);
         }
-        final String to = stringArg(request, TO_ARG);
+        final String to = stringArg(request, TIME_TO_ARG);
         if (to != null) {
-            final String date = DateUtil.createNormalDateTimeString(time(to, TO_ARG));
+            final String date = DateUtil.createNormalDateTimeString(time(to, TIME_TO_ARG));
             builder.addDateTerm(MetaFields.CREATE_TIME, Condition.LESS_THAN, date);
             description.add("created before " + date);
         }

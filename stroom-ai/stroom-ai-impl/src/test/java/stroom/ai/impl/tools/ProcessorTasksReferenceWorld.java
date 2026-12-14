@@ -76,7 +76,7 @@ import java.util.function.Supplier;
 final class ProcessorTasksReferenceWorld {
 
     /// The window every reference call gives, as absolute times.
-    static final String WINDOW = "\"since\":\"2026-10-01T00:00:00Z\",\"until\":\"2026-10-01T13:00:00Z\"";
+    static final String WINDOW = "\"time_from\":\"2026-10-01T00:00:00Z\",\"time_to\":\"2026-10-01T13:00:00Z\"";
 
     private static final DocRef PIPELINE = new DocRef(PipelineDoc.TYPE, "pipe-uuid", "Firewall pipeline");
     private static final DocRef OTHER_PIPELINE = new DocRef(PipelineDoc.TYPE, "other-pipe-uuid", "DNS pipeline");

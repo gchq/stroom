@@ -216,7 +216,7 @@ class TestAskStroomAiBrowserTimeZone extends AbstractAiIntegrationTest {
 
     private static void assertInTheBrowsersZone(final ToolResultRecord result) {
         assertThat(result.error()).as(result.text()).isFalse();
-        assertThat(result.text()).as("get_current_date without timeZone, the preference Local")
+        assertThat(result.text()).as("get_current_date without time_zone, the preference Local")
                 .contains("(" + ZONE + ")")
                 .doesNotContain("isn't known");
     }

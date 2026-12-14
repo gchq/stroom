@@ -115,7 +115,7 @@ final class StreamCoverage {
                 ? "."
                 : "; " + quiet + " quiet (few or no records against the busiest)" + (mostlyQuiet
                         ? ": most are, so what happens at busier times (what users do, say) may be missed. Survey "
-                          + "a busier window too (busier_window, from= to=), as the user agrees."
+                          + "a busier window too (busier_window, time_from= time_to=), as the user agrees."
                         : "."));
     }
 
@@ -132,8 +132,8 @@ final class StreamCoverage {
                     final Instant from = busy.getFirst().created().truncatedTo(ChronoUnit.HOURS);
                     final Instant to = busy.getLast().created().truncatedTo(ChronoUnit.HOURS).plus(1, ChronoUnit.HOURS);
                     final Map<String, Object> window = new LinkedHashMap<>();
-                    window.put(SurveyWindow.FROM_ARG, FeedSampling.iso(from.toEpochMilli()));
-                    window.put(SurveyWindow.TO_ARG, FeedSampling.iso(to.toEpochMilli()));
+                    window.put(SurveyWindow.TIME_FROM_ARG, FeedSampling.iso(from.toEpochMilli()));
+                    window.put(SurveyWindow.TIME_TO_ARG, FeedSampling.iso(to.toEpochMilli()));
                     window.put("why", "the hours of the day with the most busy streams read (" + busy.size() + ")");
                     return window;
                 });

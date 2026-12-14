@@ -55,4 +55,4 @@ reference:
     unit: week
     leave: ['2026-04-06..2026-04-17']
     peers: false
-    timeZone: Australia/Sydney
+    time_zone: Australia/Sydney

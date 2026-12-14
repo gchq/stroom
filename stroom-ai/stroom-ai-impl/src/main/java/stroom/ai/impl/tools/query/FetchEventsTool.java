@@ -91,12 +91,12 @@ public class FetchEventsTool extends AbstractWorkspaceTool {
     static final String STREAM_ID_COLUMN = "StreamId";
     static final String EVENT_ID_COLUMN = "EventId";
     static final String DEFAULT_OUT = "/outputs/events.xml";
-    static final String STREAM_ID_ARG = "streamId";
-    static final String FIRST_RECORD_ARG = "firstRecord";
+    static final String STREAM_ID_ARG = "stream_id";
+    static final String FIRST_RECORD_ARG = "first_record";
     static final String PART_ARG = "part";
-    static final String RECORD_COUNT_ARG = "recordCount";
-    static final String CHILD_TYPE_ARG = "childType";
-    static final String MAX_CHARS_ARG = "maxChars";
+    static final String RECORD_COUNT_ARG = "record_count";
+    static final String CHILD_TYPE_ARG = "child_type";
+    static final String MAX_CHARS_ARG = "max_chars";
     static final int DEFAULT_RECORD_COUNT = 5;
     static final int MAX_RECORD_COUNT = 100;
     /// Records a call may read into a file (out): they take nothing from the conversation. Seen in a chat that read
@@ -174,9 +174,9 @@ public class FetchEventsTool extends AbstractWorkspaceTool {
                         .chatOnly(" Then use search_events to get values from each event by XPath, or find text "
                                   + "in them, as a table.")
                         .general(" Only events the user may see are fetched, up to a limit an administrator sets; "
-                                 + "the result says if any were left out. Or give streamId instead to read records "
+                                 + "the result says if any were left out. Or give stream_id instead to read records "
                                  + "from a stream: raw input, Events XML, or a child part such as the receipt "
-                                 + "headers (childType 'Meta Data'). Whole records within a limit of characters, "
+                                 + "headers (child_type 'Meta Data'). Whole records within a limit of characters, "
                                  + "not of records: when fewer fit than asked, next_first_record says where to read "
                                  + "on.")
                         .build())
@@ -192,29 +192,29 @@ public class FetchEventsTool extends AbstractWorkspaceTool {
                                 .chatOnly(", e.g. from stream_meta")
                                 .general(", in place of a table.")
                                 .build()))
-                        .addIntegerProperty(FIRST_RECORD_ARG, "With streamId: zero-based index of the first "
+                        .addIntegerProperty(FIRST_RECORD_ARG, "With stream_id: zero-based index of the first "
                                                               + "record (default 0); of a raw stream, within the "
                                                               + "part, as step_records and review_coverage give "
                                                               + "it.")
-                        .addIntegerProperty(PART_ARG, "With streamId: the zero-based part of a raw stream of "
+                        .addIntegerProperty(PART_ARG, "With stream_id: the zero-based part of a raw stream of "
                                                       + "several (a file each), as step_records and "
-                                                      + "review_coverage give it (default 0); with childType, "
+                                                      + "review_coverage give it (default 0); with child_type, "
                                                       + "the first part whose child is read.")
-                        .addIntegerProperty(RECORD_COUNT_ARG, "With streamId: how many records (default "
+                        .addIntegerProperty(RECORD_COUNT_ARG, "With stream_id: how many records (default "
                                                               + DEFAULT_RECORD_COUNT + ", at most "
                                                               + MAX_RECORD_COUNT + "; "
                                                               + StreamReader.thousands(MAX_RECORD_COUNT_TO_FILE)
                                                               + " with out).")
-                        .addStringProperty(CHILD_TYPE_ARG, "With streamId: read a child part instead, e.g. 'Meta "
+                        .addStringProperty(CHILD_TYPE_ARG, "With stream_id: read a child part instead, e.g. 'Meta "
                                                            + "Data' (receipt headers) or 'Context': a record "
                                                            + "per part, the part's own.")
-                        .addIntegerProperty(MAX_CHARS_ARG, "With streamId: characters of record data to return: "
+                        .addIntegerProperty(MAX_CHARS_ARG, "With stream_id: characters of record data to return: "
                                                            + "leave the default (60,000) unless the user asks for "
                                                            + "more, for long records; up to 200,000 (with out, "
                                                            + "2,000,000, the default there).")
                         .addStringProperty(OUT_ARG, ToolDescription.builder()
                                 .chatOnly("The file in /outputs/ to write the events to (default " + DEFAULT_OUT
-                                          + "). With streamId, the records are written there instead of "
+                                          + "). With stream_id, the records are written there instead of "
                                           + "being returned (none is written without it): an Events stream's "
                                           + "as from a table, for search_events; others one after another.")
                                 .build())
@@ -234,7 +234,7 @@ public class FetchEventsTool extends AbstractWorkspaceTool {
             return readStream(request, context);
         }
         if (stringArg(request, PATH_ARG) == null) {
-            throw new WorkspaceException("Give path (a table with StreamId and EventId columns), or streamId to "
+            throw new WorkspaceException("Give path (a table with StreamId and EventId columns), or stream_id to "
                                          + "read records from one stream.");
         }
         final SessionWorkspace workspace = sessionWorkspace(context);
@@ -381,7 +381,7 @@ public class FetchEventsTool extends AbstractWorkspaceTool {
                                           + most + ".");
         if (total < 0 || next < total) {
             result.put("next_first_record", next);
-            result.put("hint", "Read on with firstRecord=" + next + ", not " + (firstRecord + askedFor)
+            result.put("hint", "Read on with first_record=" + next + ", not " + (firstRecord + askedFor)
                                + ", or records are missed.");
         }
     }
@@ -565,7 +565,7 @@ public class FetchEventsTool extends AbstractWorkspaceTool {
             result.put("hint", "Record data was trimmed at " + StreamReader.thousands(limit) + " characters: read "
                                + "fewer records at a time"
                                + (limit < MAX_MAX_CHARS
-                    ? ", or, if the user asks for more, maxChars (up to 200,000)"
+                    ? ", or, if the user asks for more, max_chars (up to 200,000)"
                     : "")
                                + ".");
         } else if (records.size() < recordCount && start + records.size() < total) {
@@ -573,7 +573,7 @@ public class FetchEventsTool extends AbstractWorkspaceTool {
             final int next = start + records.size();
             result.put("next_first_record", next);
             result.put("hint", records.size() + " whole records fit in " + StreamReader.thousands(limit)
-                               + " characters (a limit of characters, not of records); read on with firstRecord="
+                               + " characters (a limit of characters, not of records); read on with first_record="
                                + next + ". survey_feed reads a stream's records without this limit.");
         }
         return result;
@@ -594,7 +594,7 @@ public class FetchEventsTool extends AbstractWorkspaceTool {
         result.put("parts", count);
         if (records.isEmpty()) {
             result.put("hint", "Stream " + streamId + " has " + count + " part(s), each with its own '" + childType
-                               + "': part (or firstRecord) runs from 0 to " + (count - 1) + ".");
+                               + "': part (or first_record) runs from 0 to " + (count - 1) + ".");
             return result;
         }
         result.put("records_are", "'" + childType + "' of part(s) " + start + " to " + (start + records.size() - 1)

@@ -24,10 +24,34 @@ import java.util.Set;
 /// anywhere: `ToolCallGuard` reads a near-miss (`streamId` as `stream_id`) with a note, but nothing else.
 final class RenamedArguments {
 
-    /// Each old argument name renamed so far, to its new name. An old name may have been taken by several tools;
-    /// every one of them now takes the new name. A name another tool still takes (e.g. `from` on propose_skill, with
-    /// another meaning) is checked only where it can't mean that tool's argument ([TestToolArgumentNames]).
-    static final Map<String, String> OLD_TO_NEW = Map.of();
+    /// Each old argument name renamed so far, to its new name. An old name may have been taken by several tools; a
+    /// name another tool still takes, with another meaning (`from` on propose_skill, `until` on sequence_query) or
+    /// in a family not yet renamed ([#NOT_YET_RENAMED]), is checked only where it can't mean that tool's argument
+    /// ([TestToolArgumentNames]).
+    static final Map<String, String> OLD_TO_NEW = Map.ofEntries(
+            // Event tools: fetch_events, search_events, stream_meta and esql_query.
+            Map.entry("childType", "child_type"),
+            Map.entry("firstRecord", "first_record"),
+            Map.entry("maxChars", "max_chars"),
+            Map.entry("recordCount", "record_count"),
+            Map.entry("streamId", "stream_id"),
+            Map.entry("allStreams", "all_streams"),
+            Map.entry("ignoreCase", "ignore_case"),
+            Map.entry("parentId", "parent_id"),
+            Map.entry("groupBy", "group_by"),
+            // A time range is time_from and time_to on every tool (decided by the user, 2026-12-14): search_events'
+            // and esql_query's timeFrom/timeTo, stream_meta's and survey_feed's from/to, processor_tasks'
+            // since/until.
+            Map.entry("timeFrom", "time_from"),
+            Map.entry("timeTo", "time_to"),
+            Map.entry("from", "time_from"),
+            Map.entry("to", "time_to"),
+            Map.entry("since", "time_from"),
+            Map.entry("until", "time_to"),
+            // A time zone is time_zone on every tool: the chat tools' timeZone and draft_translation_mapping's
+            // timezone.
+            Map.entry("timeZone", "time_zone"),
+            Map.entry("timezone", "time_zone"));
 
     /// propose_visualisation's `style` keys and `columns` roles are the visualisation's own setting ids and role
     /// names, read by the vis scripts and saved in dashboards, so they stay as they are (decided by the user
@@ -40,17 +64,11 @@ final class RenamedArguments {
     /// TEMPORARY: the non-snake_case argument names of the tool families not yet renamed, by tool. Each later lane
     /// of the rename removes its family's names, until this is empty.
     static final Map<String, Set<String>> NOT_YET_RENAMED = Map.ofEntries(
-            // Event tools.
-            Map.entry("fetch_events", Set.of("childType", "firstRecord", "maxChars", "recordCount", "streamId")),
-            Map.entry("search_events", Set.of("allStreams", "ignoreCase", "timeFrom", "timeTo")),
-            Map.entry("stream_meta", Set.of("groupBy", "parentId", "streamId")),
-            Map.entry("esql_query", Set.of("timeFrom", "timeTo", "timeZone")),
             // Workspace and content, and the other chat tools.
             Map.entry("read_file", Set.of("lineCount", "startLine")),
             Map.entry("grep", Set.of("ignoreCase", "maxResults")),
             Map.entry("str_replace", Set.of("newText", "oldText")),
-            Map.entry("table", Set.of("groupBy", "orderBy", "timeZone", "rightOn", "rightEnd", "rightStart",
-                    "rightColumn")),
+            Map.entry("table", Set.of("groupBy", "orderBy", "rightOn", "rightEnd", "rightStart", "rightColumn")),
             Map.entry("xpath", Set.of("asXml")),
             Map.entry("find_in_content", Set.of("includeIgnored", "matchCase")),
             Map.entry("folder_contents", Set.of("includeIgnored")),
@@ -60,10 +78,6 @@ final class RenamedArguments {
             Map.entry("read_turn", Set.of("turnId")),
             Map.entry("search_history", Set.of("maxResults")),
             Map.entry("current_results", Set.of("withEventIds")),
-            Map.entry("get_utc_time_offset", Set.of("timeZone")),
-            Map.entry("get_current_date", Set.of("timeZone")),
-            Map.entry("get_current_datetime", Set.of("timeZone")),
-            Map.entry("run_stroomql", Set.of("timeZone")),
             Map.entry("ask_user", Set.of("allowCustom")),
             // propose_*.
             Map.entry("propose_annotation", Set.of("addTags", "editComments", "removeTags")),
@@ -74,16 +88,16 @@ final class RenamedArguments {
             // Activity analysis and skills.
             Map.entry("activity_timeline", Set.of("accountLinks", "eventsXml", "idleCap", "includeTargets",
                     "keepFields", "logonForms", "logonIds", "personField", "runAnyway", "targetPersonField",
-                    "targetUserField", "timeFrom", "timeTo", "timeZone", "userField", "actionField", "elementField",
+                    "targetUserField", "timeFrom", "timeTo", "userField", "actionField", "elementField",
                     "eventTypeField", "spanBy", "typeRoles", "caseInsensitive")),
             Map.entry("compare_activity", Set.of("accessField", "baselineFrom", "baselineTo", "breadthFields",
                     "categoryCorrections", "categoryField", "categoryList", "countryField", "includeTargets",
                     "leaveOutAccounts", "logonForms", "logonIds", "peerElement", "peerField", "personField",
-                    "runAnyway", "screenAccounts", "sumFields", "targetPersonField", "targetUserField", "timeZone",
-                    "typeRoles", "userField", "windowFrom", "windowTo")),
+                    "runAnyway", "screenAccounts", "sumFields", "targetPersonField", "targetUserField", "typeRoles",
+                    "userField", "windowFrom", "windowTo")),
             Map.entry("sequence_query", Set.of("logonForms", "logonIds", "personField", "runAnyway", "timeFrom",
-                    "timeTo", "timeZone", "userField", "keysOnly", "caseInsensitive")),
-            Map.entry("gantt_chart", Set.of("endEvent", "mergeSeconds", "minSeconds", "startEvent", "timeZone")),
+                    "timeTo", "userField", "keysOnly", "caseInsensitive")),
+            Map.entry("gantt_chart", Set.of("endEvent", "mergeSeconds", "minSeconds", "startEvent")),
             Map.entry("run_skill", Set.of("personParameter", "runAnyway")));
 
     private RenamedArguments() {

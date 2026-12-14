@@ -59,7 +59,7 @@ class TestBuiltInTools {
 
         assertThat(GetCurrentDateTool.text(now, zone("Australia/Canberra")))
                 .isEqualTo("2026-11-21 (Australia/Canberra)");
-        assertThat(run(new GetCurrentDateTool(), "{\"timeZone\":\"Nowhere/Special\"}"))
+        assertThat(run(new GetCurrentDateTool(), "{\"time_zone\":\"Nowhere/Special\"}"))
                 .startsWith("Error: unknown time zone 'Nowhere/Special'");
     }
 
@@ -87,24 +87,24 @@ class TestBuiltInTools {
         assertThat(GetCurrentDateTimeTool.text(now, new ToolTimeZone(ZoneOffset.UTC,
                 ToolTimeZone.Source.FALLBACK, UserTimeZones.DEVICE_NOT_KNOWN)))
                 .isEqualTo("2026-11-20T23:42:00Z (UTC). " + UserTimeZones.DEVICE_NOT_KNOWN);
-        assertThat(run(new GetCurrentDateTimeTool(), "{\"timeZone\":\"+11:00\"}"))
+        assertThat(run(new GetCurrentDateTimeTool(), "{\"time_zone\":\"+11:00\"}"))
                 .matches("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\+11:00 \\(\\+11:00\\); UTC .*Z");
-        assertThat(run(new GetCurrentDateTimeTool(), "{\"timeZone\":\"Mars\"}"))
+        assertThat(run(new GetCurrentDateTimeTool(), "{\"time_zone\":\"Mars\"}"))
                 .isEqualTo("Error: " + UserTimeZones.unknown("Mars"));
     }
 
     @Test
     void getUtcTimeOffsetForNamedZone() {
-        assertThat(run(new GetUtcTimeOffsetTool(), "{\"timeZone\":\"UTC\"}"))
+        assertThat(run(new GetUtcTimeOffsetTool(), "{\"time_zone\":\"UTC\"}"))
                 .isEqualTo("UTC is currently +00:00 from UTC.");
         // Etc/GMT-5 is a fixed UTC+5 zone (POSIX sign convention).
-        assertThat(run(new GetUtcTimeOffsetTool(), "{\"timeZone\":\"Etc/GMT-5\"}"))
+        assertThat(run(new GetUtcTimeOffsetTool(), "{\"time_zone\":\"Etc/GMT-5\"}"))
                 .isEqualTo("Etc/GMT-5 is currently +05:00 from UTC.");
     }
 
     @Test
     void getUtcTimeOffsetRejectsUnknownZoneWithoutThrowing() {
-        assertThat(run(new GetUtcTimeOffsetTool(), "{\"timeZone\":\"Nowhere/Special\"}"))
+        assertThat(run(new GetUtcTimeOffsetTool(), "{\"time_zone\":\"Nowhere/Special\"}"))
                 .contains("Unknown time zone 'Nowhere/Special'");
     }
 

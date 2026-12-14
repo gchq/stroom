@@ -141,7 +141,7 @@ class TestE2ePersonFieldFromAgents extends AbstractE2eTest {
     private Map<String, Object> timelineArgs(final DocRef index) {
         return args("person", PERSON, "sources", List.of(index.getName()), "timeFrom",
                 LAST_DAY.atStartOfDay(ZONE).toOffsetDateTime().toString(), "timeTo",
-                LAST_DAY.plusDays(1).atStartOfDay(ZONE).toOffsetDateTime().toString(), "timeZone", ZONE.getId());
+                LAST_DAY.plusDays(1).atStartOfDay(ZONE).toOffsetDateTime().toString(), "time_zone", ZONE.getId());
     }
 
     private Map<String, Object> sequenceArgs(final DocRef index) {
@@ -156,7 +156,7 @@ class TestE2ePersonFieldFromAgents extends AbstractE2eTest {
 
     private Map<String, Object> compareArgs(final DocRef index) {
         return args("person", PERSON, "sources", List.of(index.getUuid()), "windowFrom", WINDOW_FROM.toString(),
-                "windowTo", LAST_DAY.toString(), "baselineFrom", FROM.toString(), "timeZone", ZONE.getId(), "peers",
+                "windowTo", LAST_DAY.toString(), "baselineFrom", FROM.toString(), "time_zone", ZONE.getId(), "peers",
                 false);
     }
 

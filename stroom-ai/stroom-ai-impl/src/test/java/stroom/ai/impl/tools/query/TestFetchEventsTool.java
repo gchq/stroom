@@ -88,7 +88,7 @@ class TestFetchEventsTool {
         final Map<String, Object> one = tool.readRecords(7, 0, 5, null, 40);
         assertThat(records(one)).hasSize(1);
         assertThat(one.get("truncated")).isEqualTo(true);
-        assertThat((String) one.get("hint")).contains("maxChars");
+        assertThat((String) one.get("hint")).contains("max_chars");
         // Raised, all five fit.
         final Map<String, Object> more = tool.readRecords(7, 0, 5, null, event.length() * 5 + 10);
         assertThat(records(more)).hasSize(5);
@@ -227,7 +227,7 @@ class TestFetchEventsTool {
         world.addSegmented(7, StreamTypeNames.EVENTS, 3L, null, List.of("<Events/>"));
         world.errors.put(7L, List.of("You cannot view locked streams."));
 
-        assertThatThrownBy(() -> tool.run(ToolTestFixture.request(FetchEventsTool.NAME, "{\"streamId\":7}"),
+        assertThatThrownBy(() -> tool.run(ToolTestFixture.request(FetchEventsTool.NAME, "{\"stream_id\":7}"),
                 ToolCalls.inChat(1, fixture.workspace)))
                 .isInstanceOf(WorkspaceException.class)
                 .hasMessageStartingWith("Stroom could not read stream 7: You cannot view locked streams. It is most "
@@ -244,7 +244,7 @@ class TestFetchEventsTool {
                 .toList();
         world.addRaw(7, String.join("\n", lines) + "\n");
 
-        final Map<String, Object> toFile = runJson("{\"streamId\":7,\"firstRecord\":1500,\"recordCount\":1000,"
+        final Map<String, Object> toFile = runJson("{\"stream_id\":7,\"first_record\":1500,\"record_count\":1000,"
                                                    + "\"out\":\"/outputs/r.jsonl\"}");
 
         assertThat(toFile.get("records_read")).isEqualTo(1000);
@@ -253,17 +253,17 @@ class TestFetchEventsTool {
         assertThat(file.lines().toList()).isEqualTo(lines.subList(1500, 2500));
 
         // Asked for more than a call reads: it says so, and where to read on.
-        final Map<String, Object> capped = runJson("{\"streamId\":7,\"recordCount\":1500,"
+        final Map<String, Object> capped = runJson("{\"stream_id\":7,\"record_count\":1500,"
                                                    + "\"out\":\"/outputs/r.jsonl\"}");
         assertThat(capped.get("records_read")).isEqualTo(1000);
         assertThat((String) capped.get("record_count_capped")).isEqualTo("Asked for 1,500, read 1,000: at most 1,000 "
                                                                          + "records a call.");
         assertThat(capped.get("next_first_record")).isEqualTo(1000);
-        assertThat((String) capped.get("hint")).contains("firstRecord=1000, not 1500");
+        assertThat((String) capped.get("hint")).contains("first_record=1000, not 1500");
 
         // Into the conversation, 100 at most, and the cap names the larger one to a file.
-        final Map<String, Object> returned = runJson("{\"streamId\":7,\"firstRecord\":200,\"recordCount\":170,"
-                                                     + "\"maxChars\":200000}");
+        final Map<String, Object> returned = runJson("{\"stream_id\":7,\"first_record\":200,\"record_count\":170,"
+                                                     + "\"max_chars\":200000}");
         assertThat(records(returned)).isEqualTo(lines.subList(200, 300));
         assertThat((String) returned.get("record_count_capped")).contains("at most 100 records a call (1,000 with "
                                                                           + "out, to a file)");
@@ -274,7 +274,7 @@ class TestFetchEventsTool {
     void aCappedReadAtTheEndOfAStreamGivesNoNextRecord() {
         world.addSegmented(7, StreamTypeNames.EVENTS, null, null, Collections.nCopies(150, "<Events/>"));
 
-        final Map<String, Object> read = runJson("{\"streamId\":7,\"firstRecord\":50,\"recordCount\":500}");
+        final Map<String, Object> read = runJson("{\"stream_id\":7,\"first_record\":50,\"record_count\":500}");
 
         assertThat(records(read)).hasSize(100);
         assertThat((String) read.get("record_count_capped")).startsWith("Asked for 500, read 100");
@@ -301,8 +301,8 @@ class TestFetchEventsTool {
     void theRecordsComeBackAsJsonAndTheReadIsLogged() {
         world.addSegmented(7, StreamTypeNames.EVENTS, null, null, List.of("<Events/>"));
 
-        final String text = tool.run(ToolTestFixture.request(FetchEventsTool.NAME, "{\"streamId\":7,"
-                                                                                  + "\"recordCount\":1}"),
+        final String text = tool.run(ToolTestFixture.request(FetchEventsTool.NAME, "{\"stream_id\":7,"
+                                                                                  + "\"record_count\":1}"),
                 ToolCalls.inChat(1, fixture.workspace)).text();
 
         assertThat(JsonUtil.readValue(text, Map.class))
@@ -320,7 +320,7 @@ class TestFetchEventsTool {
                              + Base64.getEncoder().encodeToString(bytes) + "\"/></Event>";
         world.addSegmented(7, StreamTypeNames.EVENTS, null, null, List.of(event, "<Event/>"));
 
-        final Map<String, Object> read = runJson("{\"streamId\":7,\"recordCount\":2,\"maxChars\":200000}");
+        final Map<String, Object> read = runJson("{\"stream_id\":7,\"record_count\":2,\"max_chars\":200000}");
 
         assertThat(records(read)).hasSize(2).first().asString()
                 .startsWith("<Event><Data Name=\"url\" Value=\"data:image/png;base64,"
@@ -340,7 +340,7 @@ class TestFetchEventsTool {
     void withoutViewDataNoStreamIsRead() {
         Mockito.when(fixture.securityContext.hasAppPermission(AppPermission.VIEW_DATA_PERMISSION)).thenReturn(false);
 
-        assertThatThrownBy(() -> tool.run(ToolTestFixture.request(FetchEventsTool.NAME, "{\"streamId\":7}"),
+        assertThatThrownBy(() -> tool.run(ToolTestFixture.request(FetchEventsTool.NAME, "{\"stream_id\":7}"),
                 ToolCalls.inChat(1, fixture.workspace)))
                 .hasMessageContaining("don't have permission to view data");
         Mockito.verifyNoInteractions(world.dataService, world.store);
@@ -360,8 +360,8 @@ class TestFetchEventsTool {
         final List<String> events = largeEvents(100);
         world.addSegmented(7, StreamTypeNames.EVENTS, null, null, events);
 
-        final Map<String, Object> result = runJson(external(), "{\"streamId\":7,\"recordCount\":100,"
-                                                               + "\"maxChars\":200000}");
+        final Map<String, Object> result = runJson(external(), "{\"stream_id\":7,\"record_count\":100,"
+                                                               + "\"max_chars\":200000}");
 
         assertThat(LargeResults.length(result)).isLessThanOrEqualTo(LargeResults.WHOLE_RESULT_CHARS);
         assertThat(result.keySet()).first().isEqualTo(LargeResults.WHOLE_RESULT);
@@ -382,8 +382,8 @@ class TestFetchEventsTool {
                 .containsEntry("record", given.size())
                 .containsEntry("event_id", given.size() + 1);
         assertThat((String) result.get("read_the_rest"))
-                .contains("firstRecord=" + given.size())
-                .contains("recordCount=" + given.size())
+                .contains("first_record=" + given.size())
+                .contains("record_count=" + given.size())
                 .contains("path=" + saved)
                 .contains("'.records[" + given.size() + ":");
         // What the agent acts on is kept whole.
@@ -401,8 +401,8 @@ class TestFetchEventsTool {
         world.parts.put(7L, List.of("<Event/>\n".getBytes(StandardCharsets.UTF_8),
                 (String.join("\n", lines) + "\n").getBytes(StandardCharsets.UTF_8)));
 
-        final Map<String, Object> result = runJson(external(), "{\"streamId\":7,\"part\":1,\"firstRecord\":0,"
-                                                               + "\"recordCount\":100,\"maxChars\":200000}");
+        final Map<String, Object> result = runJson(external(), "{\"stream_id\":7,\"part\":1,\"first_record\":0,"
+                                                               + "\"record_count\":100,\"max_chars\":200000}");
 
         assertThat(LargeResults.length(result)).isLessThanOrEqualTo(LargeResults.WHOLE_RESULT_CHARS);
         assertThat(((Map<?, ?>) result.get(LargeResults.WHOLE_RESULT)).get("saved"))
@@ -416,8 +416,8 @@ class TestFetchEventsTool {
     void aRecordTooLargeToShowAloneIsReadFromTheSavedFile() {
         world.addSegmented(7, StreamTypeNames.EVENTS, null, null, List.of(largeEvent(0, 60_000), largeEvent(1, 10)));
 
-        final Map<String, Object> result = runJson(external(), "{\"streamId\":7,\"recordCount\":2,"
-                                                               + "\"maxChars\":200000}");
+        final Map<String, Object> result = runJson(external(), "{\"stream_id\":7,\"record_count\":2,"
+                                                               + "\"max_chars\":200000}");
 
         assertThat(LargeResults.length(result)).isLessThanOrEqualTo(LargeResults.WHOLE_RESULT_CHARS);
         assertThat(records(result)).isEmpty();
@@ -429,10 +429,10 @@ class TestFetchEventsTool {
     void aReadWithinTheLimitOrForStroomAisChatOrWithoutAWorkspaceIsGivenWhole() {
         final List<String> events = largeEvents(100);
         world.addSegmented(7, StreamTypeNames.EVENTS, null, null, events);
-        final String args = "{\"streamId\":7,\"recordCount\":100,\"maxChars\":200000}";
+        final String args = "{\"stream_id\":7,\"record_count\":100,\"max_chars\":200000}";
 
         // Within the limit.
-        final Map<String, Object> small = runJson(external(), "{\"streamId\":7,\"recordCount\":3}");
+        final Map<String, Object> small = runJson(external(), "{\"stream_id\":7,\"record_count\":3}");
         assertThat(small).doesNotContainKey(LargeResults.WHOLE_RESULT);
         assertThat(records(small)).isEqualTo(events.subList(0, 3));
         // A client outside Stroom without a workspace.

@@ -66,4 +66,4 @@ reference:
     rare: Destination
     exceptions: ['P20001 2026-05-11..2026-05-15: approved data-centre migration',
                  'P20002 2026-07-20..2026-07-24: on-call roster']
-    timeZone: Australia/Sydney
+    time_zone: Australia/Sydney

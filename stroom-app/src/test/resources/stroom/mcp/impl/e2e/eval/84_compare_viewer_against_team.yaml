@@ -55,4 +55,4 @@ reference:
     unit: week
     peers: true
     location: false
-    timeZone: Australia/Sydney
+    time_zone: Australia/Sydney

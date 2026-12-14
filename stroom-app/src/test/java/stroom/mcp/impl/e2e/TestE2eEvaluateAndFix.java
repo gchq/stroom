@@ -199,8 +199,8 @@ class TestE2eEvaluateAndFix extends AbstractE2eTest {
         int valid = 0;
         int total = 0;
         for (final long stream : prod.events()) {
-            final List<String> records = strings(json("fetch_events", args("streamId", stream, "firstRecord", 0,
-                    "recordCount", 20)), "records");
+            final List<String> records = strings(json("fetch_events", args("stream_id", stream, "first_record", 0,
+                    "record_count", 20)), "records");
             for (final String record : records) {
                 final Map<String, Object> checked = json("check_events", args("events_xml", record));
                 total++;
@@ -222,8 +222,8 @@ class TestE2eEvaluateAndFix extends AbstractE2eTest {
         final Map<String, Object> translation = section(McpTestClient.text(client.call("read_document",
                 args("uuid", prod.xslt()))), "Translation");
         final Set<String> read = new TreeSet<>(strings(translation, "input_fields"));
-        final Map<String, Object> first = json("fetch_events", args("streamId", prod.raw().getFirst(),
-                "firstRecord", 0, "recordCount", 1));
+        final Map<String, Object> first = json("fetch_events", args("stream_id", prod.raw().getFirst(),
+                "first_record", 0, "record_count", 1));
         assertThat(first.get("header")).as("the raw stream's header line is given with its records").isNotNull();
         final Set<String> unused = new TreeSet<>(List.of(((String) first.get("header")).split(",")));
         unused.removeAll(read);

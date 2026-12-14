@@ -67,8 +67,9 @@ class TestStreamCoverage {
         assertThat(coverage).containsEntry("quiet_streams", List.of(1L, 2L, 5L, 6L));
         assertThat((String) coverage.get("said")).contains("4 quiet", "most are", "busier window");
         // The day with the most busy streams, from the hour of its first to the end of the hour of its last.
-        assertThat(coverage.get("busier_window")).isEqualTo(Map.of("from", "2026-11-23T08:00:00.000Z",
-                "to", "2026-11-23T18:00:00.000Z", "why", "the hours of the day with the most busy streams read (2)"));
+        assertThat(coverage.get("busier_window")).isEqualTo(Map.of("time_from", "2026-11-23T08:00:00.000Z",
+                "time_to", "2026-11-23T18:00:00.000Z", "why",
+                "the hours of the day with the most busy streams read (2)"));
     }
 
     @Test

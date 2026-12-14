@@ -930,7 +930,7 @@ class TestCompareActivityScreen {
                 """)));
         final Map<String, Object> arguments = arguments();
         arguments.put(CompareActivityTool.SKILL_ARG, "Late work");
-        arguments.put("timeZone", "Australia/Lord_Howe");
+        arguments.put("time_zone", "Australia/Lord_Howe");
 
         final Map<String, Object> json = json(mcp(), arguments);
 
@@ -978,7 +978,7 @@ class TestCompareActivityScreen {
                 """)));
         final Map<String, Object> arguments = arguments();
         arguments.put(CompareActivityTool.SKILL_ARG, "Late work");
-        arguments.put("timeZone", "Australia/Adelaide");
+        arguments.put("time_zone", "Australia/Adelaide");
 
         final Map<String, Object> json = json(mcp(), arguments);
 
@@ -1263,7 +1263,7 @@ class TestCompareActivityScreen {
         arguments.put(CompareActivityTool.WINDOW_FROM_ARG, WINDOW_FROM.toString());
         arguments.put(CompareActivityTool.WINDOW_TO_ARG, WINDOW_TO.minusDays(1).toString());
         arguments.put(CompareActivityTool.BASELINE_FROM_ARG, FROM.toString());
-        arguments.put("timeZone", ZONE.getId());
+        arguments.put("time_zone", ZONE.getId());
         return arguments;
     }
 

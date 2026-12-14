@@ -242,7 +242,7 @@ class TestActivityTimelineTargets {
         arguments.put("timeFrom", "2026-11-10T00:00:00Z");
         arguments.put("timeTo", "2026-11-10T18:00:00Z");
         arguments.put("sources", List.of("Cloud", "Proxy"));
-        arguments.put("timeZone", "UTC");
+        arguments.put("time_zone", "UTC");
         arguments.putAll(more);
         return arguments;
     }

@@ -86,7 +86,7 @@ class TestE2eOverlappingSources extends AbstractE2eTest {
         arguments.put("entity", "p1");
         arguments.put("timeFrom", "2026-05-11T00:00:00Z");
         arguments.put("timeTo", "2026-05-16T00:00:00Z");
-        arguments.put("timeZone", "UTC");
+        arguments.put("time_zone", "UTC");
         arguments.put("userField", "user.id");
         arguments.put("sources", List.of(narrow.getName(), wide.getName()));
 
@@ -109,7 +109,7 @@ class TestE2eOverlappingSources extends AbstractE2eTest {
     void compareActivityReadsTheWiderDocOnceSayingTheNarrowerWasReadThere() {
         final Map<String, Object> result = json("compare_activity", args("person", "p1", "personField", "user.id",
                 "breadthFields", List.of("destination.domain"), "windowFrom", WINDOW_FROM.toString(), "windowTo",
-                WINDOW_TO.minusDays(1).toString(), "baselineFrom", FROM.toString(), "timeZone", "UTC",
+                WINDOW_TO.minusDays(1).toString(), "baselineFrom", FROM.toString(), "time_zone", "UTC",
                 "peers", false, "sources", List.of(narrow.getName(), wide.getName())));
         LOGGER.info(() -> "compare_activity, overlapping sources: " + JsonUtil.writeValueAsString(result, true));
 
@@ -122,7 +122,7 @@ class TestE2eOverlappingSources extends AbstractE2eTest {
     void thePopulationScreenReadsTheWiderDocOnce() {
         final Map<String, Object> result = json("compare_activity", args("scope", "population", "windowFrom",
                 WINDOW_FROM.toString(), "windowTo", WINDOW_TO.minusDays(1).toString(), "baselineFrom",
-                FROM.toString(), "timeZone", "UTC", "personField", "user.id", "sources", List.of(narrow.getName(),
+                FROM.toString(), "time_zone", "UTC", "personField", "user.id", "sources", List.of(narrow.getName(),
                         wide.getName())));
         LOGGER.info(() -> "population screen, overlapping sources: " + JsonUtil.writeValueAsString(result, true));
 

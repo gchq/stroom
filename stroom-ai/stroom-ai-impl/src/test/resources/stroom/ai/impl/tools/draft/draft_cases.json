@@ -129,7 +129,7 @@
     "logout"
    ],
    "notes": [
-    "'time' has no time zone or offset. The zone the source writes it in is the user's to say: draft_translation_mapping asks (timezone=), and Stroom reads it as UTC until then.",
+    "'time' has no time zone or offset. The zone the source writes it in is the user's to say: draft_translation_mapping asks (time_zone=), and Stroom reads it as UTC until then.",
     "Ask the user for EventSource/System/Name and Environment (unless the standing instructions give them): the draft has placeholders, which saving refuses. Both are required: if the user doesn't know one, use a value they agree to (such as Unknown) and record it as an open item, rather than stopping.",
     "No host field was recognised: EventSource/Device is the device where the event happened, and the schema requires it (an event without one fails validation: never offer to leave it out). Map a host's name (a server, an appliance, a gateway) to Device/HostName, its address to Device/IPAddress; Device/Name for something named rather than a network host (a door, a reader, a cloud service); or a constant; stroom:meta('RemoteAddress'), the sender's address, only when the record names none. The user's answer goes to build_translation_xslt in changes= as a common entry, e.g. {\"common\":[{\"path\":\"EventSource/Device/Name\",\"value\":\"<it>\"}]}: a redraft keeps it only where the feed's common module holds it (a group of an aggregated feed); otherwise send it again.",
     "One rule per value of 'action' (login, logout), each with its action element; 'other' catches the rest. Work through the schema problems build_translation_xslt reports: each names what the element takes.",
@@ -839,7 +839,7 @@
    "kinds": [],
    "notes": [
     "'message' is the text the splitter read its key/value pairs from: they are fields already, so the text isn't read again or mapped.",
-    "'time' has no time zone or offset. The zone the source writes it in is the user's to say: draft_translation_mapping asks (timezone=), and Stroom reads it as UTC until then.",
+    "'time' has no time zone or offset. The zone the source writes it in is the user's to say: draft_translation_mapping asks (time_zone=), and Stroom reads it as UTC until then.",
     "Ask the user for EventSource/System/Name and Environment (unless the standing instructions give them): the draft has placeholders, which saving refuses. Both are required: if the user doesn't know one, use a value they agree to (such as Unknown) and record it as an open item, rather than stopping.",
     "Every record runs a command ('COMMAND'): drafted as Process (Action Execute, Type Application). Check it, and split the program from its arguments (Process/Arguments) if you want them apart.",
     "No catalogue of event types yet: these rules are the draft's own guesses from the sample's values, a draft to be catalogued. Catalogue the event types (catalogue_event_types) and draft again before building: the translation follows the catalogue."
@@ -1256,7 +1256,7 @@
     "unlock"
    ],
    "notes": [
-    "'@time' has no time zone or offset. The zone the source writes it in is the user's to say: draft_translation_mapping asks (timezone=), and Stroom reads it as UTC until then.",
+    "'@time' has no time zone or offset. The zone the source writes it in is the user's to say: draft_translation_mapping asks (time_zone=), and Stroom reads it as UTC until then.",
     "Ask the user for EventSource/System/Name and Environment (unless the standing instructions give them): the draft has placeholders, which saving refuses. Both are required: if the user doesn't know one, use a value they agree to (such as Unknown) and record it as an open item, rather than stopping.",
     "One rule per value of '@action' (lock, unlock): replace each EventDetail/Unknown left by the action element that describes its records (Authenticate, Network, Process, View, Create, Update, Delete, Alert, Send, Receive...), and move its Data entries into that element (e.g. EventDetail/Alert/Data); 'other' catches the rest. Work through the schema problems build_translation_xslt reports: each names what the element takes. Unknown is for records no action element describes, not a way round a schema error; build_translation_xslt refuses it where the values show an action.",
     "No catalogue of event types yet: these rules are the draft's own guesses from the sample's values, a draft to be catalogued. Catalogue the event types (catalogue_event_types) and draft again before building: the translation follows the catalogue."
@@ -3998,7 +3998,7 @@
     "User logged out"
    ],
    "notes": [
-    "'time' has no time zone or offset. The zone the source writes it in is the user's to say: draft_translation_mapping asks (timezone=), and Stroom reads it as UTC until then.",
+    "'time' has no time zone or offset. The zone the source writes it in is the user's to say: draft_translation_mapping asks (time_zone=), and Stroom reads it as UTC until then.",
     "Ask the user for EventSource/System/Name and Environment (unless the standing instructions give them): the draft has placeholders, which saving refuses. Both are required: if the user doesn't know one, use a value they agree to (such as Unknown) and record it as an open item, rather than stopping.",
     "'msg' reads as each event's message, so it is EventDetail/Description, the event's own description: keep it there in every rule, rather than in an object's Description or a Data entry.",
     "Drafted from the sample's values (check them): Web request allowed: Network/Permit for act allow; Web request blocked: Network/Deny for act block; User logged out: Authenticate for act logout.",
@@ -5202,7 +5202,7 @@
    "records": 5,
    "kinds": [],
    "notes": [
-    "'col1' has no time zone or offset. The zone the source writes it in is the user's to say: draft_translation_mapping asks (timezone=), and Stroom reads it as UTC until then.",
+    "'col1' has no time zone or offset. The zone the source writes it in is the user's to say: draft_translation_mapping asks (time_zone=), and Stroom reads it as UTC until then.",
     "Timestamp fields: 'col1' (a time its name says nothing of, in 100% of records, yyyy-MM-dd HH:mm:ss). EventTime/TimeCreated reads 'col1'.",
     "Ask the user for EventSource/System/Name and Environment (unless the standing instructions give them): the draft has placeholders, which saving refuses. Both are required: if the user doesn't know one, use a value they agree to (such as Unknown) and record it as an open item, rather than stopping.",
     "No host field was recognised: EventSource/Device is the device where the event happened, and the schema requires it (an event without one fails validation: never offer to leave it out). Map a host's name (a server, an appliance, a gateway) to Device/HostName, its address to Device/IPAddress; Device/Name for something named rather than a network host (a door, a reader, a cloud service); or a constant; stroom:meta('RemoteAddress'), the sender's address, only when the record names none. The user's answer goes to build_translation_xslt in changes= as a common entry, e.g. {\"common\":[{\"path\":\"EventSource/Device/Name\",\"value\":\"<it>\"}]}: a redraft keeps it only where the feed's common module holds it (a group of an aggregated feed); otherwise send it again.",
@@ -5310,7 +5310,7 @@
    "records": 5,
    "kinds": [],
    "notes": [
-    "'time' has no time zone or offset. The zone the source writes it in is the user's to say: draft_translation_mapping asks (timezone=), and Stroom reads it as UTC until then.",
+    "'time' has no time zone or offset. The zone the source writes it in is the user's to say: draft_translation_mapping asks (time_zone=), and Stroom reads it as UTC until then.",
     "Ask the user for EventSource/System/Name and Environment (unless the standing instructions give them): the draft has placeholders, which saving refuses. Both are required: if the user doesn't know one, use a value they agree to (such as Unknown) and record it as an open item, rather than stopping.",
     "'message' reads as each event's message, so it is EventDetail/Description, the event's own description: keep it there in every rule, rather than in an object's Description or a Data entry.",
     "No host field was recognised: EventSource/Device is the device where the event happened, and the schema requires it (an event without one fails validation: never offer to leave it out). Map a host's name (a server, an appliance, a gateway) to Device/HostName, its address to Device/IPAddress; Device/Name for something named rather than a network host (a door, a reader, a cloud service); or a constant; stroom:meta('RemoteAddress'), the sender's address, only when the record names none. The user's answer goes to build_translation_xslt in changes= as a common entry, e.g. {\"common\":[{\"path\":\"EventSource/Device/Name\",\"value\":\"<it>\"}]}: a redraft keeps it only where the feed's common module holds it (a group of an aggregated feed); otherwise send it again.",
@@ -10272,7 +10272,7 @@
     "Web request allowed"
    ],
    "notes": [
-    "'time' has no time zone or offset. The zone the source writes it in is the user's to say: draft_translation_mapping asks (timezone=), and Stroom reads it as UTC until then.",
+    "'time' has no time zone or offset. The zone the source writes it in is the user's to say: draft_translation_mapping asks (time_zone=), and Stroom reads it as UTC until then.",
     "Ask the user for EventSource/System/Name and Environment (unless the standing instructions give them): the draft has placeholders, which saving refuses. Both are required: if the user doesn't know one, use a value they agree to (such as Unknown) and record it as an open item, rather than stopping.",
     "'msg' reads as each event's message, so it is EventDetail/Description, the event's own description: keep it there in every rule, rather than in an object's Description or a Data entry.",
     "Drafted from the sample's values (check them): Web request allowed: Network/Permit for act allow.",
@@ -10588,7 +10588,7 @@
     "User authenticated"
    ],
    "notes": [
-    "'time' has no time zone or offset. The zone the source writes it in is the user's to say: draft_translation_mapping asks (timezone=), and Stroom reads it as UTC until then.",
+    "'time' has no time zone or offset. The zone the source writes it in is the user's to say: draft_translation_mapping asks (time_zone=), and Stroom reads it as UTC until then.",
     "Ask the user for EventSource/System/Name and Environment (unless the standing instructions give them): the draft has placeholders, which saving refuses. Both are required: if the user doesn't know one, use a value they agree to (such as Unknown) and record it as an open item, rather than stopping.",
     "'msg' reads as each event's message, so it is EventDetail/Description, the event's own description: keep it there in every rule, rather than in an object's Description or a Data entry.",
     "Drafted from the sample's values (check them): Web request allowed: Network/Permit for act allow.",
@@ -11389,7 +11389,7 @@
     "TCP_DENIED"
    ],
    "notes": [
-    "'date' and 'time' are joined for EventTime/TimeCreated. The zone the source writes it in is the user's to say: draft_translation_mapping asks (timezone=), and Stroom reads it as UTC until then.",
+    "'date' and 'time' are joined for EventTime/TimeCreated. The zone the source writes it in is the user's to say: draft_translation_mapping asks (time_zone=), and Stroom reads it as UTC until then.",
     "Timestamp fields: '#Start-Date' (a time its name says nothing of, in 100% of records, yyyy-MM-dd HH:mm:ss); '#Date' (a time its name says nothing of, in 100% of records, yyyy-MM-dd HH:mm:ss); 'date' (may be the event's time or something else's (a creation, a period's start or end): check, in 100% of records, yyyy-MM-dd). EventTime/TimeCreated reads 'date', 'time'.",
     "Ask the user for EventSource/System/Name and Environment (unless the standing instructions give them): the draft has placeholders, which saving refuses. Both are required: if the user doesn't know one, use a value they agree to (such as Unknown) and record it as an open item, rather than stopping.",
     "No host field was recognised: EventSource/Device is the device where the event happened, and the schema requires it (an event without one fails validation: never offer to leave it out). Map a host's name (a server, an appliance, a gateway) to Device/HostName, its address to Device/IPAddress; Device/Name for something named rather than a network host (a door, a reader, a cloud service); or a constant; stroom:meta('RemoteAddress'), the sender's address, only when the record names none. The user's answer goes to build_translation_xslt in changes= as a common entry, e.g. {\"common\":[{\"path\":\"EventSource/Device/Name\",\"value\":\"<it>\"}]}: a redraft keeps it only where the feed's common module holds it (a group of an aggregated feed); otherwise send it again.",
@@ -11789,7 +11789,7 @@
    "records": 6,
    "kinds": [],
    "notes": [
-    "'col1' has no time zone or offset. The zone the source writes it in is the user's to say: draft_translation_mapping asks (timezone=), and Stroom reads it as UTC until then.",
+    "'col1' has no time zone or offset. The zone the source writes it in is the user's to say: draft_translation_mapping asks (time_zone=), and Stroom reads it as UTC until then.",
     "Timestamp fields: 'col1' (a time its name says nothing of, in 100% of records, yyyy-MM-dd HH:mm:ss). EventTime/TimeCreated reads 'col1'.",
     "Ask the user for EventSource/System/Name and Environment (unless the standing instructions give them): the draft has placeholders, which saving refuses. Both are required: if the user doesn't know one, use a value they agree to (such as Unknown) and record it as an open item, rather than stopping.",
     "No host field was recognised: EventSource/Device is the device where the event happened, and the schema requires it (an event without one fails validation: never offer to leave it out). Map a host's name (a server, an appliance, a gateway) to Device/HostName, its address to Device/IPAddress; Device/Name for something named rather than a network host (a door, a reader, a cloud service); or a constant; stroom:meta('RemoteAddress'), the sender's address, only when the record names none. The user's answer goes to build_translation_xslt in changes= as a common entry, e.g. {\"common\":[{\"path\":\"EventSource/Device/Name\",\"value\":\"<it>\"}]}: a redraft keeps it only where the feed's common module holds it (a group of an aggregated feed); otherwise send it again.",
@@ -11906,7 +11906,7 @@
    "records": 6,
    "kinds": [],
    "notes": [
-    "'time' has no time zone or offset. The zone the source writes it in is the user's to say: draft_translation_mapping asks (timezone=), and Stroom reads it as UTC until then.",
+    "'time' has no time zone or offset. The zone the source writes it in is the user's to say: draft_translation_mapping asks (time_zone=), and Stroom reads it as UTC until then.",
     "Ask the user for EventSource/System/Name and Environment (unless the standing instructions give them): the draft has placeholders, which saving refuses. Both are required: if the user doesn't know one, use a value they agree to (such as Unknown) and record it as an open item, rather than stopping.",
     "'logger' would be EventSource/Generator by its name, but its values are classes' paths, components inside the application (such as a logger's class), not what emitted the event (e.g. 'com.acme.billing.InvoiceService'): not drafted there. Generator is what emitted the event (an application, a service, an OS component), and may differ per record; if no field names it, it is a constant, so ask the user what writes these events. A component's name (a logger's class) belongs in EventSource/System/Data, an appliance's module in EventSource/Device/Data, not the action's Data.",
     "'message' reads as each event's message, so it is EventDetail/Description, the event's own description: keep it there in every rule, rather than in an object's Description or a Data entry.",
@@ -12029,7 +12029,7 @@
    "records": 150,
    "kinds": [],
    "notes": [
-    "'time' has no time zone or offset. The zone the source writes it in is the user's to say: draft_translation_mapping asks (timezone=), and Stroom reads it as UTC until then.",
+    "'time' has no time zone or offset. The zone the source writes it in is the user's to say: draft_translation_mapping asks (time_zone=), and Stroom reads it as UTC until then.",
     "Ask the user for EventSource/System/Name and Environment (unless the standing instructions give them): the draft has placeholders, which saving refuses. Both are required: if the user doesn't know one, use a value they agree to (such as Unknown) and record it as an open item, rather than stopping.",
     "'logger' would be EventSource/Generator by its name, but its values are classes' paths, components inside the application (such as a logger's class), not what emitted the event (e.g. 'com.acme.billing.InvoiceService'): not drafted there. Generator is what emitted the event (an application, a service, an OS component), and may differ per record; if no field names it, it is a constant, so ask the user what writes these events. A component's name (a logger's class) belongs in EventSource/System/Data, an appliance's module in EventSource/Device/Data, not the action's Data.",
     "'message' reads as each event's message, so it is EventDetail/Description, the event's own description: keep it there in every rule, rather than in an object's Description or a Data entry.",
@@ -12689,7 +12689,7 @@
    "records": 6,
    "kinds": [],
    "notes": [
-    "'col2' has no time zone or offset. The zone the source writes it in is the user's to say: draft_translation_mapping asks (timezone=), and Stroom reads it as UTC until then.",
+    "'col2' has no time zone or offset. The zone the source writes it in is the user's to say: draft_translation_mapping asks (time_zone=), and Stroom reads it as UTC until then.",
     "Timestamp fields: 'time' (the container's, event time, in 100% of records, MMM dd HH:mm:ss); 'col2' (the record's own, a time its name says nothing of, in 100% of records, yyyy/MM/dd HH:mm:ss); 'col7' (the record's own, a time its name says nothing of, in 100% of records, yyyy/MM/dd HH:mm:ss); 'col22' (the record's own, a time its name says nothing of, in 100% of records, yyyy/MM/dd HH:mm:ss); 'col36' (the record's own, a time its name says nothing of, in 100% of records, yyyy/MM/dd HH:mm:ss). EventTime/TimeCreated reads 'col2'.",
     "Ask the user for EventSource/System/Name and Environment (unless the standing instructions give them): the draft has placeholders, which saving refuses. Both are required: if the user doesn't know one, use a value they agree to (such as Unknown) and record it as an open item, rather than stopping.",
     "'message' reads as each event's message, so it is EventDetail/Description, the event's own description: keep it there in every rule, rather than in an object's Description or a Data entry.",
@@ -13427,7 +13427,7 @@
     "TRAFFIC"
    ],
    "notes": [
-    "'receive_time' has no time zone or offset. The zone the source writes it in is the user's to say: draft_translation_mapping asks (timezone=), and Stroom reads it as UTC until then.",
+    "'receive_time' has no time zone or offset. The zone the source writes it in is the user's to say: draft_translation_mapping asks (time_zone=), and Stroom reads it as UTC until then.",
     "Timestamp fields: 'time' (the container's, event time, in 100% of records, MMM dd HH:mm:ss); 'receive_time' (the record's own, event time, in 100% of records, yyyy/MM/dd HH:mm:ss); 'generated_time' (the record's own, event time, in 100% of records, yyyy/MM/dd HH:mm:ss); 'future_use3' (the record's own, a time its name says nothing of, in 100% of records, yyyy/MM/dd HH:mm:ss); 'start' (the record's own, may be the event's time or something else's (a creation, a period's start or end): check, in 100% of records, yyyy/MM/dd HH:mm:ss). EventTime/TimeCreated reads 'receive_time'.",
     "Ask the user for EventSource/System/Name and Environment (unless the standing instructions give them): the draft has placeholders, which saving refuses. Both are required: if the user doesn't know one, use a value they agree to (such as Unknown) and record it as an open item, rather than stopping.",
     "'message' reads as each event's message, so it is EventDetail/Description, the event's own description: keep it there in every rule, rather than in an object's Description or a Data entry.",
@@ -14158,7 +14158,7 @@
     "TRAFFIC"
    ],
    "notes": [
-    "'receive_time' has no time zone or offset. The zone the source writes it in is the user's to say: draft_translation_mapping asks (timezone=), and Stroom reads it as UTC until then.",
+    "'receive_time' has no time zone or offset. The zone the source writes it in is the user's to say: draft_translation_mapping asks (time_zone=), and Stroom reads it as UTC until then.",
     "Timestamp fields: 'time' (the container's, event time, in 100% of records, MMM dd HH:mm:ss); 'receive_time' (the record's own, event time, in 100% of records, yyyy/MM/dd HH:mm:ss); 'generated_time' (the record's own, event time, in 100% of records, yyyy/MM/dd HH:mm:ss); 'future_use3' (the record's own, a time its name says nothing of, in 100% of records, yyyy/MM/dd HH:mm:ss); 'start' (the record's own, may be the event's time or something else's (a creation, a period's start or end): check, in 100% of records, yyyy/MM/dd HH:mm:ss). EventTime/TimeCreated reads 'receive_time'.",
     "Ask the user for EventSource/System/Name and Environment (unless the standing instructions give them): the draft has placeholders, which saving refuses. Both are required: if the user doesn't know one, use a value they agree to (such as Unknown) and record it as an open item, rather than stopping.",
     "'message' reads as each event's message, so it is EventDetail/Description, the event's own description: keep it there in every rule, rather than in an object's Description or a Data entry.",
@@ -14352,7 +14352,7 @@
    "records": 6,
    "kinds": [],
    "notes": [
-    "'col1' has no time zone or offset. The zone the source writes it in is the user's to say: draft_translation_mapping asks (timezone=), and Stroom reads it as UTC until then.",
+    "'col1' has no time zone or offset. The zone the source writes it in is the user's to say: draft_translation_mapping asks (time_zone=), and Stroom reads it as UTC until then.",
     "Timestamp fields: 'col1' (a time its name says nothing of, in 100% of records, yyyy-MM-dd HH:mm:ss). EventTime/TimeCreated reads 'col1'.",
     "Ask the user for EventSource/System/Name and Environment (unless the standing instructions give them): the draft has placeholders, which saving refuses. Both are required: if the user doesn't know one, use a value they agree to (such as Unknown) and record it as an open item, rather than stopping.",
     "No host field was recognised: EventSource/Device is the device where the event happened, and the schema requires it (an event without one fails validation: never offer to leave it out). Map a host's name (a server, an appliance, a gateway) to Device/HostName, its address to Device/IPAddress; Device/Name for something named rather than a network host (a door, a reader, a cloud service); or a constant; stroom:meta('RemoteAddress'), the sender's address, only when the record names none. The user's answer goes to build_translation_xslt in changes= as a common entry, e.g. {\"common\":[{\"path\":\"EventSource/Device/Name\",\"value\":\"<it>\"}]}: a redraft keeps it only where the feed's common module holds it (a group of an aggregated feed); otherwise send it again.",
@@ -14518,7 +14518,7 @@
     "PASSWORD_CHANGE"
    ],
    "notes": [
-    "'time' has no time zone or offset. The zone the source writes it in is the user's to say: draft_translation_mapping asks (timezone=), and Stroom reads it as UTC until then.",
+    "'time' has no time zone or offset. The zone the source writes it in is the user's to say: draft_translation_mapping asks (time_zone=), and Stroom reads it as UTC until then.",
     "Ask the user for EventSource/System/Name and Environment (unless the standing instructions give them): the draft has placeholders, which saving refuses. Both are required: if the user doesn't know one, use a value they agree to (such as Unknown) and record it as an open item, rather than stopping.",
     "No host field was recognised: EventSource/Device is the device where the event happened, and the schema requires it (an event without one fails validation: never offer to leave it out). Map a host's name (a server, an appliance, a gateway) to Device/HostName, its address to Device/IPAddress; Device/Name for something named rather than a network host (a door, a reader, a cloud service); or a constant; stroom:meta('RemoteAddress'), the sender's address, only when the record names none. The user's answer goes to build_translation_xslt in changes= as a common entry, e.g. {\"common\":[{\"path\":\"EventSource/Device/Name\",\"value\":\"<it>\"}]}: a redraft keeps it only where the feed's common module holds it (a group of an aggregated feed); otherwise send it again.",
     "One rule per value of 'action' (LOGIN, PASSWORD_CHANGE), each with its action element; 'other' catches the rest. Work through the schema problems build_translation_xslt reports: each names what the element takes.",
@@ -14705,7 +14705,7 @@
     "LOGOUT"
    ],
    "notes": [
-    "'time' has no time zone or offset. The zone the source writes it in is the user's to say: draft_translation_mapping asks (timezone=), and Stroom reads it as UTC until then.",
+    "'time' has no time zone or offset. The zone the source writes it in is the user's to say: draft_translation_mapping asks (time_zone=), and Stroom reads it as UTC until then.",
     "Ask the user for EventSource/System/Name and Environment (unless the standing instructions give them): the draft has placeholders, which saving refuses. Both are required: if the user doesn't know one, use a value they agree to (such as Unknown) and record it as an open item, rather than stopping.",
     "No host field was recognised: EventSource/Device is the device where the event happened, and the schema requires it (an event without one fails validation: never offer to leave it out). Map a host's name (a server, an appliance, a gateway) to Device/HostName, its address to Device/IPAddress; Device/Name for something named rather than a network host (a door, a reader, a cloud service); or a constant; stroom:meta('RemoteAddress'), the sender's address, only when the record names none. The user's answer goes to build_translation_xslt in changes= as a common entry, e.g. {\"common\":[{\"path\":\"EventSource/Device/Name\",\"value\":\"<it>\"}]}: a redraft keeps it only where the feed's common module holds it (a group of an aggregated feed); otherwise send it again.",
     "One rule per value of 'action' (LOGIN, PASSWORD_CHANGE, LOGOUT), each with its action element; 'other' catches the rest. Work through the schema problems build_translation_xslt reports: each names what the element takes.",
@@ -18374,7 +18374,7 @@
    "records": 3,
    "kinds": [],
    "notes": [
-    "'time' has no time zone or offset. The zone the source writes it in is the user's to say: draft_translation_mapping asks (timezone=), and Stroom reads it as UTC until then.",
+    "'time' has no time zone or offset. The zone the source writes it in is the user's to say: draft_translation_mapping asks (time_zone=), and Stroom reads it as UTC until then.",
     "Ask the user for EventSource/System/Name and Environment (unless the standing instructions give them): the draft has placeholders, which saving refuses. Both are required: if the user doesn't know one, use a value they agree to (such as Unknown) and record it as an open item, rather than stopping.",
     "'message' reads as each event's message, so it is EventDetail/Description, the event's own description, rather than an object's Description or a Data entry. Some of its values hold key/value pairs or JSON (e.g. 'UTC [4007] alice@finance LOG:  disconnection: session time: 0:08:12.345 user=ali'): where a rule reads those parts, its Description is the prose they leave over (an extract group), else the event type's description, never the whole message.",
     "No host field was recognised: EventSource/Device is the device where the event happened, and the schema requires it (an event without one fails validation: never offer to leave it out). Map a host's name (a server, an appliance, a gateway) to Device/HostName, its address to Device/IPAddress; Device/Name for something named rather than a network host (a door, a reader, a cloud service); or a constant; stroom:meta('RemoteAddress'), the sender's address, only when the record names none. The user's answer goes to build_translation_xslt in changes= as a common entry, e.g. {\"common\":[{\"path\":\"EventSource/Device/Name\",\"value\":\"<it>\"}]}: a redraft keeps it only where the feed's common module holds it (a group of an aggregated feed); otherwise send it again.",
@@ -18500,7 +18500,7 @@
    "records": 3,
    "kinds": [],
    "notes": [
-    "'time' has no time zone or offset. The zone the source writes it in is the user's to say: draft_translation_mapping asks (timezone=), and Stroom reads it as UTC until then.",
+    "'time' has no time zone or offset. The zone the source writes it in is the user's to say: draft_translation_mapping asks (time_zone=), and Stroom reads it as UTC until then.",
     "Ask the user for EventSource/System/Name and Environment (unless the standing instructions give them): the draft has placeholders, which saving refuses. Both are required: if the user doesn't know one, use a value they agree to (such as Unknown) and record it as an open item, rather than stopping.",
     "'message' reads as each event's message, so it is EventDetail/Description, the event's own description, rather than an object's Description or a Data entry. Some of its values hold key/value pairs or JSON (e.g. 'disconnection: session time: 0:08:12.345 user=alice database=finance host=10.0.0'): where a rule reads those parts, its Description is the prose they leave over (an extract group), else the event type's description, never the whole message.",
     "No host field was recognised: EventSource/Device is the device where the event happened, and the schema requires it (an event without one fails validation: never offer to leave it out). Map a host's name (a server, an appliance, a gateway) to Device/HostName, its address to Device/IPAddress; Device/Name for something named rather than a network host (a door, a reader, a cloud service); or a constant; stroom:meta('RemoteAddress'), the sender's address, only when the record names none. The user's answer goes to build_translation_xslt in changes= as a common entry, e.g. {\"common\":[{\"path\":\"EventSource/Device/Name\",\"value\":\"<it>\"}]}: a redraft keeps it only where the feed's common module holds it (a group of an aggregated feed); otherwise send it again.",
@@ -18636,7 +18636,7 @@
    "records": 55,
    "kinds": [],
    "notes": [
-    "'time' has no time zone or offset. The zone the source writes it in is the user's to say: draft_translation_mapping asks (timezone=), and Stroom reads it as UTC until then.",
+    "'time' has no time zone or offset. The zone the source writes it in is the user's to say: draft_translation_mapping asks (time_zone=), and Stroom reads it as UTC until then.",
     "Ask the user for EventSource/System/Name and Environment (unless the standing instructions give them): the draft has placeholders, which saving refuses. Both are required: if the user doesn't know one, use a value they agree to (such as Unknown) and record it as an open item, rather than stopping.",
     "'message' reads as each event's message, so it is EventDetail/Description, the event's own description, rather than an object's Description or a Data entry. Some of its values hold key/value pairs or JSON (e.g. 'disconnection: session time: 0:08:12.345 user=alice database=finance host=10.0.0'): where a rule reads those parts, its Description is the prose they leave over (an extract group), else the event type's description, never the whole message.",
     "No host field was recognised: EventSource/Device is the device where the event happened, and the schema requires it (an event without one fails validation: never offer to leave it out). Map a host's name (a server, an appliance, a gateway) to Device/HostName, its address to Device/IPAddress; Device/Name for something named rather than a network host (a door, a reader, a cloud service); or a constant; stroom:meta('RemoteAddress'), the sender's address, only when the record names none. The user's answer goes to build_translation_xslt in changes= as a common entry, e.g. {\"common\":[{\"path\":\"EventSource/Device/Name\",\"value\":\"<it>\"}]}: a redraft keeps it only where the feed's common module holds it (a group of an aggregated feed); otherwise send it again.",
@@ -19865,7 +19865,7 @@
     "deny"
    ],
    "notes": [
-    "'date' and 'time' are joined for EventTime/TimeCreated. The zone the source writes it in is the user's to say: draft_translation_mapping asks (timezone=), and Stroom reads it as UTC until then.",
+    "'date' and 'time' are joined for EventTime/TimeCreated. The zone the source writes it in is the user's to say: draft_translation_mapping asks (time_zone=), and Stroom reads it as UTC until then.",
     "Ask the user for EventSource/System/Name and Environment (unless the standing instructions give them): the draft has placeholders, which saving refuses. Both are required: if the user doesn't know one, use a value they agree to (such as Unknown) and record it as an open item, rather than stopping.",
     "Drafted from the sample's values (check them): accept: Network/Permit for action accept; deny: Network/Deny for action deny.",
     "One rule per value of 'action' (accept, deny), each with its action element; 'other' catches the rest. Work through the schema problems build_translation_xslt reports: each names what the element takes.",
@@ -20598,7 +20598,7 @@
    "kinds": [],
    "notes": [
     "'message' is the text the splitter's body reads into fields: its key/value pairs are fields already, so the text isn't read again or mapped.",
-    "'time' has no time zone or offset. The zone the source writes it in is the user's to say: draft_translation_mapping asks (timezone=), and Stroom reads it as UTC until then.",
+    "'time' has no time zone or offset. The zone the source writes it in is the user's to say: draft_translation_mapping asks (time_zone=), and Stroom reads it as UTC until then.",
     "Every record runs a command ('command'): drafted as Process (Action Execute, Type Application), the account it runs as in EventSource/RunAs. Check it, and split the program from its arguments (Process/Arguments) if you want them apart.",
     "No catalogue of event types yet: these rules are the draft's own guesses from the sample's values, a draft to be catalogued. Catalogue the event types (catalogue_event_types) and draft again before building: the translation follows the catalogue."
    ],
@@ -24206,7 +24206,7 @@
     "logout"
    ],
    "notes": [
-    "'date' and 'time' are joined for EventTime/TimeCreated. The zone the source writes it in is the user's to say: draft_translation_mapping asks (timezone=), and Stroom reads it as UTC until then.",
+    "'date' and 'time' are joined for EventTime/TimeCreated. The zone the source writes it in is the user's to say: draft_translation_mapping asks (time_zone=), and Stroom reads it as UTC until then.",
     "Ask the user for EventSource/System/Name and Environment (unless the standing instructions give them): the draft has placeholders, which saving refuses. Both are required: if the user doesn't know one, use a value they agree to (such as Unknown) and record it as an open item, rather than stopping.",
     "No host field was recognised: EventSource/Device is the device where the event happened, and the schema requires it (an event without one fails validation: never offer to leave it out). Map a host's name (a server, an appliance, a gateway) to Device/HostName, its address to Device/IPAddress; Device/Name for something named rather than a network host (a door, a reader, a cloud service); or a constant; stroom:meta('RemoteAddress'), the sender's address, only when the record names none. The user's answer goes to build_translation_xslt in changes= as a common entry, e.g. {\"common\":[{\"path\":\"EventSource/Device/Name\",\"value\":\"<it>\"}]}: a redraft keeps it only where the feed's common module holds it (a group of an aggregated feed); otherwise send it again.",
     "One rule per value of 'action' (login, logout), each with its action element; 'other' catches the rest. Work through the schema problems build_translation_xslt reports: each names what the element takes.",
@@ -24283,7 +24283,7 @@
    "records": 2,
    "kinds": [],
    "notes": [
-    "'date' and 'time' are joined for EventTime/TimeCreated. The zone the source writes it in is the user's to say: draft_translation_mapping asks (timezone=), and Stroom reads it as UTC until then.",
+    "'date' and 'time' are joined for EventTime/TimeCreated. The zone the source writes it in is the user's to say: draft_translation_mapping asks (time_zone=), and Stroom reads it as UTC until then.",
     "Ask the user for EventSource/System/Name and Environment (unless the standing instructions give them): the draft has placeholders, which saving refuses. Both are required: if the user doesn't know one, use a value they agree to (such as Unknown) and record it as an open item, rather than stopping.",
     "No host field was recognised: EventSource/Device is the device where the event happened, and the schema requires it (an event without one fails validation: never offer to leave it out). Map a host's name (a server, an appliance, a gateway) to Device/HostName, its address to Device/IPAddress; Device/Name for something named rather than a network host (a door, a reader, a cloud service); or a constant; stroom:meta('RemoteAddress'), the sender's address, only when the record names none. The user's answer goes to build_translation_xslt in changes= as a common entry, e.g. {\"common\":[{\"path\":\"EventSource/Device/Name\",\"value\":\"<it>\"}]}: a redraft keeps it only where the feed's common module holds it (a group of an aggregated feed); otherwise send it again.",
     "No field tells the event types apart: every record is one 'other' event with Unknown/Data. If the records are all one event type (the request or the sample says what), replace Unknown with the action element that describes it (a command run is Process, a logon Authenticate, a file read View...) and move its Data entries into that element; otherwise catalogue the event types (catalogue_event_types) once you know how they are told apart.",
@@ -24448,7 +24448,7 @@
    "records": 2,
    "kinds": [],
    "notes": [
-    "'time' has no time zone or offset. The zone the source writes it in is the user's to say: draft_translation_mapping asks (timezone=), and Stroom reads it as UTC until then.",
+    "'time' has no time zone or offset. The zone the source writes it in is the user's to say: draft_translation_mapping asks (time_zone=), and Stroom reads it as UTC until then.",
     "'tz' holds time zone names: kept as EventSource/Device/Location/TimeZoneName; if the times have no zone of their own, read them in it (timezone on EventTime/TimeCreated).",
     "Ask the user for EventSource/System/Name and Environment (unless the standing instructions give them): the draft has placeholders, which saving refuses. Both are required: if the user doesn't know one, use a value they agree to (such as Unknown) and record it as an open item, rather than stopping.",
     "No field tells the event types apart: every record is one 'other' event with Unknown/Data. If the records are all one event type (the request or the sample says what), replace Unknown with the action element that describes it (a command run is Process, a logon Authenticate, a file read View...) and move its Data entries into that element; otherwise catalogue the event types (catalogue_event_types) once you know how they are told apart.",
@@ -25114,7 +25114,7 @@
    "records": 3,
    "kinds": [],
    "notes": [
-    "'time' has no time zone or offset. The zone the source writes it in is the user's to say: draft_translation_mapping asks (timezone=), and Stroom reads it as UTC until then.",
+    "'time' has no time zone or offset. The zone the source writes it in is the user's to say: draft_translation_mapping asks (time_zone=), and Stroom reads it as UTC until then.",
     "Ask the user for EventSource/System/Name and Environment (unless the standing instructions give them): the draft has placeholders, which saving refuses. Both are required: if the user doesn't know one, use a value they agree to (such as Unknown) and record it as an open item, rather than stopping.",
     "'message' reads as each event's message, so it is EventDetail/Description, the event's own description: keep it there in every rule, rather than in an object's Description or a Data entry.",
     "No field tells the event types apart: every record is one 'other' event with Unknown/Data. If the records are all one event type (the request or the sample says what), replace Unknown with the action element that describes it (a command run is Process, a logon Authenticate, a file read View...) and move its Data entries into that element; otherwise catalogue the event types (catalogue_event_types) once you know how they are told apart.",
@@ -25931,7 +25931,7 @@
     "Login failed"
    ],
    "notes": [
-    "'time' has no time zone or offset. The zone the source writes it in is the user's to say: draft_translation_mapping asks (timezone=), and Stroom reads it as UTC until then.",
+    "'time' has no time zone or offset. The zone the source writes it in is the user's to say: draft_translation_mapping asks (time_zone=), and Stroom reads it as UTC until then.",
     "Ask the user for EventSource/System/Name and Environment (unless the standing instructions give them): the draft has placeholders, which saving refuses. Both are required: if the user doesn't know one, use a value they agree to (such as Unknown) and record it as an open item, rather than stopping.",
     "'msg' reads as each event's message, so it is EventDetail/Description, the event's own description: keep it there in every rule, rather than in an object's Description or a Data entry.",
     "Drafted from the sample's values (check them): User logged in: Authenticate for act login; User logged out: Authenticate for act logout.",
@@ -26096,7 +26096,7 @@
     "traffic"
    ],
    "notes": [
-    "'date' and 'time' are joined for EventTime/TimeCreated. The zone the source writes it in is the user's to say: draft_translation_mapping asks (timezone=), and Stroom reads it as UTC until then.",
+    "'date' and 'time' are joined for EventTime/TimeCreated. The zone the source writes it in is the user's to say: draft_translation_mapping asks (time_zone=), and Stroom reads it as UTC until then.",
     "Ask the user for EventSource/System/Name and Environment (unless the standing instructions give them): the draft has placeholders, which saving refuses. Both are required: if the user doesn't know one, use a value they agree to (such as Unknown) and record it as an open item, rather than stopping.",
     "Drafted from the sample's values (check them): traffic: Network/Permit for action accept; Network/Deny for action deny.",
     "One rule per value of 'type' (traffic), each with its action element; 'other' catches the rest. Work through the schema problems build_translation_xslt reports: each names what the element takes.",
@@ -27689,7 +27689,7 @@
    "kinds": [],
    "notes": [
     "'message' holds key/value pairs: 15 keys are fields of their own through pairs ('Context', 'SessionId', 'User', 'Client_ip', 'Nat_ip', 'Vserver' ...), read in one pass, named as the text spells them. The text itself isn't mapped. Its pairs leave text unread in 4 values (83% read), e.g. '09:15:02 GMT ns01 0-PPE-0 : default SSLVPN LOGIN 2639 0', '09:16:02 GMT ns01 0-PPE-0 : default SSLVPN LOGIN 2640 0', '09:40:02 GMT ns01 0-PPE-0 : default SSLVPN LOGOUT 2639 0', '09:41:02 GMT ns01 0-PPE-0 : default SSLVPN LOGOUT 2640 0': read what it says through extract if it's wanted. A key only one record shows is left out: add it the same way if it's wanted.",
-    "'time' has no time zone or offset. The zone the source writes it in is the user's to say: draft_translation_mapping asks (timezone=), and Stroom reads it as UTC until then.",
+    "'time' has no time zone or offset. The zone the source writes it in is the user's to say: draft_translation_mapping asks (time_zone=), and Stroom reads it as UTC until then.",
     "Timestamp fields: 'time' (event time, in 100% of records, MMM dd HH:mm:ss); 'app' (a time its name says nothing of, in 100% of records, MM/dd/yyyy); 'Start_time' (may be the event's time or something else's (a creation, a period's start or end): check, in 50% of records, MM/dd/yyyy:HH:mm:ss z); 'End_time' (may be the event's time or something else's (a creation, a period's start or end): check, in 50% of records, MM/dd/yyyy:HH:mm:ss z). EventTime/TimeCreated reads 'time'.",
     "Ask the user for EventSource/System/Name and Environment (unless the standing instructions give them): the draft has placeholders, which saving refuses. Both are required: if the user doesn't know one, use a value they agree to (such as Unknown) and record it as an open item, rather than stopping.",
     "'app' would be EventSource/Generator by its name, but its values don't read as names (numbers, ids, addresses, times, paths or sentences) (e.g. '10/13/2026'): not drafted there. Generator is what emitted the event (an application, a service, an OS component), and may differ per record; if no field names it, it is a constant, so ask the user what writes these events.",

@@ -69,15 +69,15 @@ skills_docs:
         1. Compare the period with the person's own baseline, scored as this skill's Scoring says (the mail sent, the
            recipient domains used, the mail outside working hours):
            ```json
-           {"tool": "compare_activity", "arguments": {"skill": "External email", "person": "{person}", "windowFrom": "{window_from}", "windowTo": "{window_to}", "baselineFrom": "{baseline_from}", "unit": "day", "timeZone": "{time_zone}", "sources": ["Insider events"], "sumFields": ["BytesOut"], "breadthFields": ["Destination"]}}
+           {"tool": "compare_activity", "arguments": {"skill": "External email", "person": "{person}", "windowFrom": "{window_from}", "windowTo": "{window_to}", "baselineFrom": "{baseline_from}", "unit": "day", "time_zone": "{time_zone}", "sources": ["Insider events"], "sumFields": ["BytesOut"], "breadthFields": ["Destination"]}}
            ```
         2. Read the person's mail in the period, keeping the fields this skill's Fields to keep names:
            ```json
-           {"tool": "activity_timeline", "arguments": {"person": "{person}", "timeFrom": "{window_from}", "timeTo": "{window_to}", "timeZone": "{time_zone}", "view": "spans", "sources": ["Insider events"], "skill": "External email"}}
+           {"tool": "activity_timeline", "arguments": {"person": "{person}", "timeFrom": "{window_from}", "timeTo": "{window_to}", "time_zone": "{time_zone}", "view": "spans", "sources": ["Insider events"], "skill": "External email"}}
            ```
         3. Sum each day's mail with attachments to each domain outside the organisation and its partners:
            ```json
-           {"tool": "table", "arguments": {"path": "/outputs/timelines/{person}/events.csv", "timeZone": "{time_zone}", "eval": [{"as": "day", "expression": "formatDate(${time}, 'yyyy-MM-dd')"}], "where": [{"column": "EventCode", "op": "=", "value": "mail.send"}, {"column": "Attachments", "op": ">", "value": "0"}, {"column": "Destination", "op": "not_in", "value": "{internal_domains}, {partner_domains}"}], "groupBy": ["day", "Destination"], "aggregates": [{"function": "count", "as": "mails"}, {"function": "sum", "column": "Attachments", "as": "attachments"}, {"function": "sum", "column": "BytesOut", "as": "bytes"}, {"function": "min", "column": "time", "as": "first"}, {"function": "max", "column": "time", "as": "last"}, {"expression": "joining(concat(${StreamId}, ':', ${EventId}), ';', 50)", "as": "events"}], "out": "/outputs/skills/external-email-{person}/mail-days.csv"}}
+           {"tool": "table", "arguments": {"path": "/outputs/timelines/{person}/events.csv", "time_zone": "{time_zone}", "eval": [{"as": "day", "expression": "formatDate(${time}, 'yyyy-MM-dd')"}], "where": [{"column": "EventCode", "op": "=", "value": "mail.send"}, {"column": "Attachments", "op": ">", "value": "0"}, {"column": "Destination", "op": "not_in", "value": "{internal_domains}, {partner_domains}"}], "groupBy": ["day", "Destination"], "aggregates": [{"function": "count", "as": "mails"}, {"function": "sum", "column": "Attachments", "as": "attachments"}, {"function": "sum", "column": "BytesOut", "as": "bytes"}, {"function": "min", "column": "time", "as": "first"}, {"function": "max", "column": "time", "as": "last"}, {"expression": "joining(concat(${StreamId}, ':', ${EventId}), ';', 50)", "as": "events"}], "out": "/outputs/skills/external-email-{person}/mail-days.csv"}}
            ```
         4. Write each day's mail to a personal webmail domain as a finding:
            ```json

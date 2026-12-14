@@ -125,11 +125,11 @@ class TestE2eLargeSample extends AbstractE2eTest {
         assertThat(events).isNotEmpty();
         // Stroom records a stream's counts a moment after the stream completes (its meta values are flushed by a
         // job, run here as the test stands in for Stroom's jobs).
-        Map<String, Object> described = metered("stream_meta", args("streamId",
+        Map<String, Object> described = metered("stream_meta", args("stream_id",
                 String.valueOf(number(events.getFirst()))));
         for (int attempt = 0; attempt < 20 && !described.containsKey("processing"); attempt++) {
             metaValueDao.flush();
-            described = metered("stream_meta", args("streamId", String.valueOf(number(events.getFirst()))));
+            described = metered("stream_meta", args("stream_id", String.valueOf(number(events.getFirst()))));
         }
         // Every record became an event, read from the stream's counts, not its text.
         final Map<String, Object> counts = map(described, "processing");

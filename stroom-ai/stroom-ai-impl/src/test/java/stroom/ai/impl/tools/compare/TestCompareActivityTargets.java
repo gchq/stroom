@@ -232,7 +232,7 @@ class TestCompareActivityTargets {
         arguments.put(CompareActivityTool.WINDOW_TO_ARG, WINDOW_TO.minusDays(1).toString());
         arguments.put(CompareActivityTool.BASELINE_FROM_ARG, FROM.toString());
         arguments.put(CompareActivityTool.PEERS_ARG, false);
-        arguments.put("timeZone", ZONE.getId());
+        arguments.put("time_zone", ZONE.getId());
         arguments.putAll(more);
         return arguments;
     }

@@ -435,7 +435,7 @@ class TestEventTools {
         final FetchEventsTool tool = new FetchEventsTool(workspace, () -> store, () -> securityContext,
                 new AiAuditLog(() -> eventLoggingService), streamReader);
 
-        final String result = run(tool, "{\"streamId\":73145,\"recordCount\":2,\"out\":\"/outputs/sample.xml\"}");
+        final String result = run(tool, "{\"stream_id\":73145,\"record_count\":2,\"out\":\"/outputs/sample.xml\"}");
 
         assertThat(read("/outputs/sample.xml")).isEqualTo("<Event>1</Event>\n<Event>2</Event>\n");
         assertThat(result)
@@ -447,7 +447,7 @@ class TestEventTools {
         Mockito.when(streamReader.readRecords(73145L, 0, 2, null, FetchEventsTool.DEFAULT_MAX_CHARS))
                 .thenReturn(new StreamReader.Records(List.of("<Event>1</Event>"),
                         new StreamReader.Fetched("ACME", "Raw Events", null, true, 1000L, List.of(), List.of())));
-        assertThat(run(tool, "{\"streamId\":73145,\"recordCount\":2}")).contains("<Event>1</Event>");
+        assertThat(run(tool, "{\"stream_id\":73145,\"record_count\":2}")).contains("<Event>1</Event>");
     }
 
     @Test
@@ -465,7 +465,7 @@ class TestEventTools {
                 new AiAuditLog(() -> eventLoggingService), streamReader);
 
         final String result = run(tool, """
-                {"streamId":11,"firstRecord":1,"recordCount":2,"out":"/outputs/stream.xml"}""");
+                {"stream_id":11,"first_record":1,"record_count":2,"out":"/outputs/stream.xml"}""");
 
         assertThat(result).contains("\"records_read\":2").contains("search_events");
         final String file = read("/outputs/stream.xml");
@@ -518,9 +518,9 @@ class TestEventTools {
                 new AiAuditLog(() -> eventLoggingService), streamReader);
 
         run(tool, """
-                {"streamId":11,"recordCount":1,"childType":"Context","out":"/outputs/context.xml"}""");
+                {"stream_id":11,"record_count":1,"child_type":"Context","out":"/outputs/context.xml"}""");
         run(tool, """
-                {"streamId":11,"recordCount":1,"out":"/outputs/text.txt"}""");
+                {"stream_id":11,"record_count":1,"out":"/outputs/text.txt"}""");
 
         assertThat(read("/outputs/context.xml")).isEqualTo("<?xml version=\"1.0\"?><Context/>\n");
         assertThat(read("/outputs/text.txt")).isEqualTo("a,line,of,text\n");

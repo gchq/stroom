@@ -134,8 +134,8 @@ public class ProcessorTasksTool extends AbstractWorkspaceTool {
     static final String STREAMS_ARG = "streams";
     static final String NODES_ARG = "nodes";
     static final String STATUSES_ARG = "statuses";
-    static final String SINCE_ARG = "since";
-    static final String UNTIL_ARG = "until";
+    static final String TIME_FROM_ARG = "time_from";
+    static final String TIME_TO_ARG = "time_to";
     static final String GROUP_BY_ARG = "group_by";
     static final String STUCK_AFTER_ARG = "stuck_after";
     static final String LIMIT_ARG = "limit";
@@ -154,7 +154,7 @@ public class ProcessorTasksTool extends AbstractWorkspaceTool {
     static final List<String> GROUPS = List.of(PIPELINE, FEED, NODE, STATUS, FILTER);
     static final List<String> DEFAULT_GROUP_BY = List.of(PIPELINE, STATUS);
 
-    /// The window `failures` looks at when no `since` is given.
+    /// The window `failures` looks at when no `time_from` is given.
     static final Duration DEFAULT_WINDOW = Duration.ofHours(24);
     /// How long a running task's status may go unrenewed before `failures` calls it possibly stuck.
     static final Duration DEFAULT_STUCK_AFTER = Duration.ofHours(1);
@@ -290,12 +290,12 @@ public class ProcessorTasksTool extends AbstractWorkspaceTool {
                                                                      + "of Created, Queued, Assigned, "
                                                                      + "Processing, Complete, Failed, "
                                                                      + "Deleted."))
-                        .addStringProperty(SINCE_ARG, "Tasks whose status changed at or after this time: an ISO "
+                        .addStringProperty(TIME_FROM_ARG, "Tasks whose status changed at or after this time: an ISO "
                                                       + "8601 date or date and time (UTC), a period back from "
                                                       + "now (P7D, PT6H, -7d, -6h) or a Stroom date expression "
                                                       + "(now()-1d, day()). failures defaults to the last 24 "
                                                       + "hours; list and summary to any time.")
-                        .addStringProperty(UNTIL_ARG, "Tasks whose status changed before this time, in the same "
+                        .addStringProperty(TIME_TO_ARG, "Tasks whose status changed before this time, in the same "
                                                       + "forms.")
                         .addProperty(GROUP_BY_ARG, stringArraySchema("For summary: any of "
                                                                      + String.join(", ", GROUPS)
@@ -422,22 +422,22 @@ public class ProcessorTasksTool extends AbstractWorkspaceTool {
                     .toList()));
         }
         final long nowMs = System.currentTimeMillis();
-        final String since = stringArg(request, SINCE_ARG);
-        final String until = stringArg(request, UNTIL_ARG);
+        final String since = stringArg(request, TIME_FROM_ARG);
+        final String until = stringArg(request, TIME_TO_ARG);
         Long sinceMs = since == null
                 ? null
-                : time(since, SINCE_ARG);
+                : time(since, TIME_FROM_ARG);
         final Long untilMs = until == null
                 ? null
-                : time(until, UNTIL_ARG);
+                : time(until, TIME_TO_ARG);
         if (sinceMs == null && FAILURES.equals(mode)) {
             sinceMs = (untilMs == null
                     ? nowMs
                     : untilMs) - DEFAULT_WINDOW.toMillis();
         }
         if (sinceMs != null && untilMs != null && sinceMs >= untilMs) {
-            throw new WorkspaceException("The time given for " + SINCE_ARG + " must be before the time given for "
-                                         + UNTIL_ARG + ".");
+            throw new WorkspaceException("The time given for " + TIME_FROM_ARG + " must be before the time given for "
+                                         + TIME_TO_ARG + ".");
         }
         if (sinceMs != null) {
             description.add("status changed from " + zone.dateTime(sinceMs));

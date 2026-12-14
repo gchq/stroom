@@ -48,9 +48,9 @@ import java.util.regex.Pattern;
 /// offered when the sample streams' `RemoteFile` holds one.
 ///
 /// A date joined with each record's time of day is rolled over midnight (`rollover`), as a log's lines cross it. A
-/// time read with no zone or offset is read in the zone the user says (`timezone`), never assumed to be UTC. A
+/// time read with no zone or offset is read in the zone the user says (`time_zone`), never assumed to be UTC. A
 /// build's zone is kept in its record ([BuildRecords#rememberTimeZone]), so a redraft of the build reads its times in
-/// the zone chosen before rather than asking again; `timezone=` given changes it.
+/// the zone chosen before rather than asking again; `time_zone=` given changes it.
 final class TimeSources {
 
     /// The question put when records give no time.
@@ -66,7 +66,7 @@ final class TimeSources {
                                         + "them in?";
     /// The argument giving the answer to [#ZONE_QUESTION]: an IANA name or an offset, or `field:NAME` or
     /// `meta:NAME` (`|ZONE` the default, UTC when none) for each record's own zone.
-    static final String TIMEZONE_ARG = "timezone";
+    static final String TIME_ZONE_ARG = "time_zone";
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(TimeSources.class);
 
     // The stream meta attribute holding a stream's feed name.
@@ -167,14 +167,14 @@ final class TimeSources {
         final String where = String.join(", ", zoneless.stream().map(entry -> "'" + TimeZones.readFrom(entry) + "'")
                 .distinct()
                 .toList());
-        if (ToolArgs.raw(call, TIMEZONE_ARG) == null && byFeed(kept.feedZones(), zoneless, where, notes)) {
+        if (ToolArgs.raw(call, TIME_ZONE_ARG) == null && byFeed(kept.feedZones(), zoneless, where, notes)) {
             return;
         }
         final ChosenZone choice = chosenZone(call, context, consent, action, kept, answers);
         final String chosen = choice.zone();
         if (chosen == null || NONE.equals(chosen)) {
             notes.add("The times read from " + where + " have no time zone or offset: ask the user which zone the "
-                      + "source writes them in (never assume UTC), and draft again with timezone= its IANA name "
+                      + "source writes them in (never assume UTC), and draft again with time_zone= its IANA name "
                       + "(e.g. Australia/Sydney) or offset (+10:00). Until then Stroom reads them as UTC.");
             return;
         }
@@ -182,7 +182,7 @@ final class TimeSources {
         // the agent asked the user again in the chat).
         answeredZone(notes);
         final String asChosen = choice.earlier()
-                ? ", the zone the user chose earlier for this build (timezone= changes it)"
+                ? ", the zone the user chose earlier for this build (time_zone= changes it)"
                 : ", as the user chose";
         final Map<String, Object> source = zoneSource(chosen);
         if (source != null) {
@@ -259,7 +259,7 @@ final class TimeSources {
         notes.addAll(kept);
     }
 
-    // The answer given as timezone= (it wins, and is kept for the build), else the zone kept for the build, else
+    // The answer given as time_zone= (it wins, and is kept for the build), else the zone kept for the build, else
     // asked in a form (the answer kept for the build); no zone when none of them (no forms).
     private static ChosenZone chosenZone(final ToolCall call,
                                          final ToolCallContext context,
@@ -267,7 +267,7 @@ final class TimeSources {
                                          final String action,
                                          final ZoneRecord kept,
                                          final Map<String, String> answers) {
-        final Object given = ToolArgs.raw(call, TIMEZONE_ARG);
+        final Object given = ToolArgs.raw(call, TIME_ZONE_ARG);
         if (given != null) {
             final String zone = givenZone(String.valueOf(given).strip());
             kept.remember(zone, "given");
@@ -287,14 +287,14 @@ final class TimeSources {
         return new ChosenZone(answer, false);
     }
 
-    // A zone given as timezone=, checked: a fixed zone Stroom reads, or a field's or meta's.
+    // A zone given as time_zone=, checked: a fixed zone Stroom reads, or a field's or meta's.
     private static String givenZone(final String zone) {
         if (zone.startsWith(FIELD_SOURCE) || zone.startsWith(META_SOURCE)) {
             zoneSource(zone);
             return zone;
         }
         if (ZoneSource.unreadable(zone)) {
-            throw new ToolRefusal("timezone '" + zone + "' is not a time zone Stroom reads: give an IANA name "
+            throw new ToolRefusal("time_zone '" + zone + "' is not a time zone Stroom reads: give an IANA name "
                                   + "(e.g. Australia/Sydney, UTC), an offset (+10:00), or field:NAME or "
                                   + "meta:NAME for each record's own zone (field:tz|UTC for a default other "
                                   + "than UTC)");
@@ -302,7 +302,7 @@ final class TimeSources {
         return zone;
     }
 
-    // A zone read record by record, as timezone= or the form gives it (field:NAME or meta:NAME, `|ZONE` the default,
+    // A zone read record by record, as time_zone= or the form gives it (field:NAME or meta:NAME, `|ZONE` the default,
     // UTC when none): the mapping's timezone object; null for a fixed zone.
     private static Map<String, Object> zoneSource(final String chosen) {
         final boolean field = chosen.startsWith(FIELD_SOURCE);
@@ -323,7 +323,7 @@ final class TimeSources {
                 ? ToolText.strip(rest.substring(rest.indexOf('|') + 1))
                 : "UTC";
         if (name.isEmpty() || ZoneSource.unreadable(defaultZone)) {
-            throw new ToolRefusal("timezone " + chosen + ": give field:NAME or meta:NAME, with |ZONE for a default "
+            throw new ToolRefusal("time_zone " + chosen + ": give field:NAME or meta:NAME, with |ZONE for a default "
                                   + "Stroom reads (e.g. field:tz|Australia/Sydney)");
         }
         final Map<String, Object> source = new LinkedHashMap<>();

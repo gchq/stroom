@@ -1244,7 +1244,7 @@ public class StreamReader {
             result.put("hint", read.timedOut()
                     ? "Time ran out reading to record " + first + " (" + thousands(read.seen()) + " records read "
                       + "through): step_records reads a record wherever it is."
-                    : "Records run from 0 to " + (read.seen() - 1) + " in part " + part + ": firstRecord=" + first
+                    : "Records run from 0 to " + (read.seen() - 1) + " in part " + part + ": first_record=" + first
                       + " is past the end.");
         }
         return result;
@@ -1491,9 +1491,9 @@ public class StreamReader {
                     : ""));
             if (first >= total) {
                 result.put("hint", truncated
-                        ? "firstRecord=" + first + " is past the " + total + " records in the first "
+                        ? "first_record=" + first + " is past the " + total + " records in the first "
                           + thousands(text.length()) + " characters read."
-                        : "Records run from 0 to " + (total - 1) + ": firstRecord=" + first + " is past the end.");
+                        : "Records run from 0 to " + (total - 1) + ": first_record=" + first + " is past the end.");
             }
             return result;
         }

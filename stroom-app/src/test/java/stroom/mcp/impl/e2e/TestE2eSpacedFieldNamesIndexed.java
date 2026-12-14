@@ -135,7 +135,7 @@ class TestE2eSpacedFieldNamesIndexed extends AbstractE2eTest {
         // A field named with its spaces padded or doubled: read as the index names it.
         final Map<String, Object> found = json("search_events", args("index", index.getUuid(), "where",
                 List.of(Map.of("field", " User  Name ", "value", "alice")), "fields", List.of("Host  Name",
-                        "Event Action"), "timeFrom", "2026-01-01T00:00:00.000Z", "timeTo",
+                        "Event Action"), "time_from", "2026-01-01T00:00:00.000Z", "time_to",
                 "2026-01-02T00:00:00.000Z"));
         dump("search_events", found);
         assertThat(((Number) found.get("total")).longValue()).isEqualTo(2L);

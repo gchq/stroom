@@ -253,7 +253,7 @@ class TestActivityTimelineTool {
         endpointAt("2026-04-04T15:45:00Z", "focus", "WINWORD.EXE", "Q3 Proposal.docx - Word");
         endpointAt("2026-04-04T16:30:00Z", "focus", "chrome.exe", "Pricing - Google Chrome");
         endpointAt("2026-04-04T16:50:00Z", "focus", "WINWORD.EXE", "Q3 Proposal.docx - Word");
-        final Map<String, Object> call = arguments(Map.of("timeZone", "Australia/Sydney",
+        final Map<String, Object> call = arguments(Map.of("time_zone", "Australia/Sydney",
                 "timeFrom", "2026-04-04T15:00:00Z", "timeTo", "2026-04-04T18:00:00Z"));
 
         final ToolResult result = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME,
@@ -414,7 +414,7 @@ class TestActivityTimelineTool {
         final ToolResult chart = new GanttChartTool(files.workspace()).execute(ToolCalls.call(GanttChartTool.NAME,
                         JsonUtil.writeValueAsString(Map.of("path", FOLDER + ActivityTimelineTool.SESSIONS_FILE,
                                 "start", "start", "end", "end", "label", "process", "lane", "host",
-                                "mergeSeconds", 0, "minSeconds", 0, "timeZone", "UTC"), false)),
+                                "mergeSeconds", 0, "minSeconds", 0, "time_zone", "UTC"), false)),
                 ToolCalls.inChat(CHAT, files.workspace()));
 
         final String block = onlyChart(chart);
@@ -434,7 +434,7 @@ class TestActivityTimelineTool {
         final ToolResult chart = new GanttChartTool(files.workspace()).execute(ToolCalls.call(GanttChartTool.NAME,
                         JsonUtil.writeValueAsString(Map.of("path", FOLDER + ActivityTimelineTool.SPANS_FILE,
                                 "start", "start", "end", "end", "label", "label", "lane", "lane",
-                                "mergeSeconds", 0, "minSeconds", 0, "timeZone", "UTC"), false)),
+                                "mergeSeconds", 0, "minSeconds", 0, "time_zone", "UTC"), false)),
                 ToolCalls.inChat(CHAT, files.workspace()));
         final List<MermaidGantt.Task> tasks = MermaidGanttParser.parse(onlyChart(chart)).getSections().stream()
                 .flatMap(section -> section.tasks().stream())
@@ -465,7 +465,7 @@ class TestActivityTimelineTool {
                         "| Field | Description |\n| --- | --- |\n| `client_host` | Device host name |\n")));
 
         final ToolResult result = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
-                arguments(Map.of("timeZone", "UTC", "lanes", "host")), false)), ToolCalls.inChat(CHAT,
+                arguments(Map.of("time_zone", "UTC", "lanes", "host")), false)), ToolCalls.inChat(CHAT,
                 files.workspace()));
         final String text = result.text();
         final String block = onlyChart(result);
@@ -525,7 +525,7 @@ class TestActivityTimelineTool {
         assertThat(sources.subList(1, 3)).allSatisfy(source -> assertThat(source).doesNotContainKey(
                 "no_application"));
 
-        final String text = text(chat(ModelSideCalls.NONE), arguments(Map.of("timeZone", "UTC")));
+        final String text = text(chat(ModelSideCalls.NONE), arguments(Map.of("time_zone", "UTC")));
         assertThat(text).contains("\n- Endpoint: 3 of its 3 window focus, open or close event(s) have no "
                                   + "application (its application field Process empty), so its focus sessions are "
                                   + "keyed on window titles meanwhile");
@@ -538,7 +538,7 @@ class TestActivityTimelineTool {
 
         assertThat((List<Map<String, Object>>) result.get("sources")).hasSize(3).allSatisfy(source ->
                 assertThat(source).doesNotContainKey("no_application"));
-        assertThat(text(chat(ModelSideCalls.NONE), arguments(Map.of("timeZone", "UTC"))))
+        assertThat(text(chat(ModelSideCalls.NONE), arguments(Map.of("time_zone", "UTC"))))
                 .doesNotContain("have no application");
     }
 
@@ -550,7 +550,7 @@ class TestActivityTimelineTool {
                 arguments(Map.of()), false)), mcp()).charts()).isEmpty();
 
         final ToolResult chat = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
-                arguments(Map.of("timeZone", "UTC", "view", "both", "lanes", "host")), false)),
+                arguments(Map.of("time_zone", "UTC", "view", "both", "lanes", "host")), false)),
                 ToolCalls.inChat(CHAT,
                 files.workspace()));
         final String text = chat.text();

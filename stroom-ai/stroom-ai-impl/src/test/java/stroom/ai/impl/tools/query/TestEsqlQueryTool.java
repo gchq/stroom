@@ -96,7 +96,7 @@ class TestEsqlQueryTool {
             world.run(EsqlQueryTool.NAME, BuiltInToolWorld.json(Map.of(
                     "index", "elastic-index-uuid", "pipeline", GROUPED, "limit", 20,
                     "where", List.of(Map.of("field", "UserId", "value", "alice*")),
-                    "timeFrom", "day() - 7d", "timeTo", "now()")));
+                    "time_from", "day() - 7d", "time_to", "now()")));
 
             final Request request = request(world);
             assertThat(request.limit()).isEqualTo(20);
@@ -119,7 +119,7 @@ class TestEsqlQueryTool {
         try (BuiltInToolWorld world = BuiltInToolWorld.withEverything(tempDir)) {
             final long before = System.currentTimeMillis();
             world.run(EsqlQueryTool.NAME, BuiltInToolWorld.json(Map.of(
-                    "index", "elastic-index-uuid", "pipeline", GROUPED, "timeFrom", "P30D")));
+                    "index", "elastic-index-uuid", "pipeline", GROUPED, "time_from", "P30D")));
 
             final Instant from = Instant.parse(request(world).timeRange().getFrom());
             assertThat(from).isBetween(Instant.ofEpochMilli(before).minus(Duration.ofDays(30)).minusSeconds(1),
@@ -152,7 +152,7 @@ class TestEsqlQueryTool {
     void aConditionsTimeOnADateFieldIsInTheZoneGiven() {
         try (BuiltInToolWorld world = BuiltInToolWorld.withEverything(tempDir)) {
             world.run(EsqlQueryTool.NAME, BuiltInToolWorld.json(Map.of(
-                    "index", "elastic-index-uuid", "pipeline", GROUPED, "timeZone", "+11:00",
+                    "index", "elastic-index-uuid", "pipeline", GROUPED, "time_zone", "+11:00",
                     "where", List.of(Map.of("field", "EventTime", "condition", "GREATER_THAN_OR_EQUAL_TO",
                                     "value", "2026-11-21T02:00:00"),
                             Map.of("field", "UserId", "value", "2026-11-21T02:00:00")))));
@@ -169,8 +169,8 @@ class TestEsqlQueryTool {
             Mockito.when(world.elasticEsql().query(Mockito.any())).thenReturn(result(
                     List.of(List.of("2026-01-01T01:00:00.000Z")), 10, false, false, null));
             final String output = world.run(EsqlQueryTool.NAME, BuiltInToolWorld.json(Map.of(
-                    "index", "elastic-index-uuid", "pipeline", "| KEEP t", "timeFrom", "2026-01-01T12:00:00",
-                    "timeTo", "2026-01-01T13:00:00Z", "timeZone", "+11:00")));
+                    "index", "elastic-index-uuid", "pipeline", "| KEEP t", "time_from", "2026-01-01T12:00:00",
+                    "time_to", "2026-01-01T13:00:00Z", "time_zone", "+11:00")));
 
             final Request request = request(world);
             assertThat(request.timeRange().getFrom()).isEqualTo("2026-01-01T12:00:00+11:00");
@@ -197,7 +197,7 @@ class TestEsqlQueryTool {
                     .build());
             final String output = world.run(EsqlQueryTool.NAME, BuiltInToolWorld.json(Map.of(
                     "index", "elastic-index-uuid", "pipeline", "| STATS BY d = DATE_TRUNC(1 day, t)",
-                    "timeZone", "Australia/Canberra")));
+                    "time_zone", "Australia/Canberra")));
 
             assertThat(request(world).timeZone()).isEqualTo("Australia/Canberra");
             assertThat(output).contains("| 2026-01-01T00:00:00.000+11:00 |")
@@ -211,7 +211,7 @@ class TestEsqlQueryTool {
             Mockito.when(world.elasticEsql().query(Mockito.any())).thenReturn(result(List.of(), 10, false, false,
                     null));
             world.run(EsqlQueryTool.NAME, BuiltInToolWorld.json(Map.of("index", "elastic-index-uuid",
-                    "pipeline", "| KEEP t", "timeZone", "UTC")));
+                    "pipeline", "| KEEP t", "time_zone", "UTC")));
 
             assertThat(request(world).timeZone()).isNull();
         }
@@ -221,7 +221,7 @@ class TestEsqlQueryTool {
     void anUnknownZoneIsRefused() {
         try (BuiltInToolWorld world = BuiltInToolWorld.withEverything(tempDir)) {
             final String output = world.run(EsqlQueryTool.NAME, BuiltInToolWorld.json(Map.of(
-                    "index", "elastic-index-uuid", "pipeline", GROUPED, "timeZone", "Mars")));
+                    "index", "elastic-index-uuid", "pipeline", GROUPED, "time_zone", "Mars")));
 
             assertThat(output).isEqualTo("Error: " + UserTimeZones.unknown("Mars"));
             Mockito.verifyNoInteractions(world.elasticEsql());

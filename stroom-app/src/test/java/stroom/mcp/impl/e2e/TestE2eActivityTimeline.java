@@ -385,7 +385,7 @@ class TestE2eActivityTimeline extends AbstractE2eTest {
         arguments.put("entity", "jsmith");
         arguments.put("timeFrom", "2026-11-09T00:00:00Z");
         arguments.put("timeTo", "2026-11-14T00:00:00Z");
-        arguments.put("timeZone", "UTC");
+        arguments.put("time_zone", "UTC");
         arguments.put("sources", List.of(
                 source("Endpoint", "endpoint", Map.of("process", "Process", "title", "WindowTitle", "window",
                         "WindowId", "object", "Object"), Map.of(

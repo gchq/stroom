@@ -161,8 +161,8 @@ class TestE2eGenerator extends AbstractE2eTest {
         final Map<String, Object> checked = json("check_events", args("stream_ids", List.of(eventsId)));
         assertThat(map(checked, "schema")).as("Events valid: %s", checked).containsEntry("valid", true);
         assertThat(checked).as("quality: %s", checked.get("quality")).containsEntry("ok", true);
-        final List<String> events = ((List<?>) json("fetch_events", args("streamId", eventsId, "firstRecord", 0,
-                "recordCount", 10)).get("records")).stream()
+        final List<String> events = ((List<?>) json("fetch_events", args("stream_id", eventsId, "first_record", 0,
+                "record_count", 10)).get("records")).stream()
                 .map(record -> record instanceof final Map<?, ?> fieldsOf
                         ? String.valueOf(fieldsOf.get("data"))
                         : String.valueOf(record))
@@ -256,8 +256,8 @@ class TestE2eGenerator extends AbstractE2eTest {
         final Map<String, Object> gate = process(pipelineUuid, List.of(raw));
         assertThat(gate).as("processed: %s", gate.get("streams")).containsEntry("gate", "pass");
         final long eventsId = number(((List<?>) list(gate, "streams").getFirst().get("events")).getFirst());
-        final List<String> typeIds = ((List<?>) json("fetch_events", args("streamId", eventsId, "firstRecord", 0,
-                "recordCount", 10)).get("records")).stream()
+        final List<String> typeIds = ((List<?>) json("fetch_events", args("stream_id", eventsId, "first_record", 0,
+                "record_count", 10)).get("records")).stream()
                 .map(record -> record instanceof final Map<?, ?> fieldsOf
                         ? String.valueOf(fieldsOf.get("data"))
                         : String.valueOf(record))

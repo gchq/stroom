@@ -144,8 +144,8 @@ class TestE2eMixedLines extends AbstractE2eTest {
         final List<String> times = new ArrayList<>();
         Object from = 0;
         while (from != null) {
-            final Map<String, Object> page = json("fetch_events", args("streamId", eventsId, "firstRecord", from,
-                    "recordCount", 200));
+            final Map<String, Object> page = json("fetch_events", args("stream_id", eventsId, "first_record", from,
+                    "record_count", 200));
             ((List<?>) page.get("records")).stream()
                     .map(record -> record instanceof final Map<?, ?> fieldsOf
                             ? String.valueOf(fieldsOf.get("data"))
@@ -164,8 +164,8 @@ class TestE2eMixedLines extends AbstractE2eTest {
     // Code: 60,000 to 127,000 characters, saved by the client where the agent couldn't read it): the first records
     // whole, the rest by their keys, the whole saved to the workspace, and read on as the result says.
     private void aReadTooLargeToGiveWholeIsReadOnAsAnAgentReadsIt(final long eventsId, final List<String> times) {
-        final Map<String, Object> given = client.jsonAsGiven("fetch_events", args("streamId", eventsId,
-                "firstRecord", 0, "recordCount", 100, "maxChars", 200_000));
+        final Map<String, Object> given = client.jsonAsGiven("fetch_events", args("stream_id", eventsId,
+                "first_record", 0, "record_count", 100, "max_chars", 200_000));
         assertThat(WholeResults.outlined(given)).as("given in outline: %s", given).isTrue();
         assertThat(JsonUtil.writeValueAsString(given, false).length()).isLessThanOrEqualTo(40_000);
         final List<?> shown = (List<?>) given.get("records");
@@ -181,9 +181,9 @@ class TestE2eMixedLines extends AbstractE2eTest {
         assertThat(whole.subList(0, shown.size())).isEqualTo(shown);
         // Or again from the stream, as many at a time as were shown: given whole.
         final String readTheRest = String.valueOf(given.get("read_the_rest"));
-        assertThat(readTheRest).contains("firstRecord=" + shown.size(), "recordCount=" + shown.size());
-        final Map<String, Object> next = client.jsonAsGiven("fetch_events", args("streamId", eventsId,
-                "firstRecord", shown.size(), "recordCount", shown.size(), "maxChars", 200_000));
+        assertThat(readTheRest).contains("first_record=" + shown.size(), "record_count=" + shown.size());
+        final Map<String, Object> next = client.jsonAsGiven("fetch_events", args("stream_id", eventsId,
+                "first_record", shown.size(), "record_count", shown.size(), "max_chars", 200_000));
         assertThat(next).doesNotContainKey("whole_result");
         assertThat(next.get("records")).isEqualTo(whole.subList(shown.size(), 2 * shown.size()));
     }

@@ -101,7 +101,7 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
     // long values choice.
     private static final List<String> DRAFT_ONLY_ARGS = List.of(SOURCE_NAME_ARG, SYSTEM_NAME_ARG, ENVIRONMENT_ARG,
             SPLITTER_ARG, SCHEMA_VERSION_ARG, TimeSources.TIME_SOURCE_ARG, TimeSources.DATE_SOURCE_ARG,
-            TimeSources.TIMEZONE_ARG, CONTINUATION_LINES_ARG);
+            TimeSources.TIME_ZONE_ARG, CONTINUATION_LINES_ARG);
     // The formats Stroom's JSON parser reads.
     private static final Set<Object> JSON_FORMATS = Set.of(SampleProfiler.JSON_ARRAY, SampleProfiler.JSON_LINES,
             SampleProfiler.JSON_OBJECT);
@@ -282,7 +282,7 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
                                                                         + "it: received, created, file_name or none, "
                                                                         + "as the user chose; asked in a form when "
                                                                         + "left out.")
-                        .addStringProperty(TimeSources.TIMEZONE_ARG, "Times with no zone or offset: the zone the "
+                        .addStringProperty(TimeSources.TIME_ZONE_ARG, "Times with no zone or offset: the zone the "
                                                                      + "source writes them in, as the user said (an "
                                                                      + "IANA name or +10:00), or field:NAME / "
                                                                      + "meta:NAME for each record's own (|ZONE the "

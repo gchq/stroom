@@ -677,7 +677,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                                                           + "expression (default " + DEFAULT_FROM + ", or the "
                                                           + DEFAULT_DAYS + " days to the person's latest events "
                                                           + "where those hold none). A date "
-                                                          + "alone is a whole day in timeZone: timeFrom "
+                                                          + "alone is a whole day in time_zone: timeFrom "
                                                           + "2026-11-09 and timeTo 2026-11-13 are those five days; "
                                                           + "past 30 days the user is asked, past 90 refused.")
                         .addStringProperty(TIME_TO_ARG, "The period's end (default " + DEFAULT_TO + "); a date "

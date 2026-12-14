@@ -797,14 +797,14 @@ Builds one user's (or entity's) activity timeline for a period from any Elastic 
       "type" : "array"
     },
     "timeFrom" : {
-      "description" : "The period's start: a date, ISO 8601 or a date expression (default now()-7d, or the 7 days to the person's latest events where those hold none). A date alone is a whole day in timeZone: timeFrom 2026-11-09 and timeTo 2026-11-13 are those five days; past 30 days the user is asked, past 90 refused.",
+      "description" : "The period's start: a date, ISO 8601 or a date expression (default now()-7d, or the 7 days to the person's latest events where those hold none). A date alone is a whole day in time_zone: timeFrom 2026-11-09 and timeTo 2026-11-13 are those five days; past 30 days the user is asked, past 90 refused.",
       "type" : "string"
     },
     "timeTo" : {
       "description" : "The period's end (default now()); a date alone is included.",
       "type" : "string"
     },
-    "timeZone" : {
+    "time_zone" : {
       "description" : "Time zone for the times and results: local, UTC, a zone id or an offset; default the user's.",
       "type" : "string"
     },
@@ -960,7 +960,7 @@ offered in modes:
 
 ### Description
 
-Compares one person's activity in a window with their own baseline, from index aggregates only, never the events: volume (events, active hours, sums), rhythm (first and last of the day, hour of the week), breadth (distinct values) and novelty (values first seen). Scored in code: robust z-scores, change points with their date, drifts, values started and stopped; coverage gaps (by day across every feed of the source: a day with none from any is a gap, not quiet), leave, source-wide shifts, feeds joining or leaving (each feed's first and last day listed) and fields starting or stopping being held (e.g. a person id only from a reprocessed range) are checked first. Also scored: each AGENTS ## Exclusions pattern's own days, and the share of their active days each usual source reports them. Gives at most 20 ranked findings, each an indicator with its evidence and an alternative explanation (never a conclusion about the person: say so), a line a month, and CSV files of the daily profile and monthly rollup. Give person (the person id) or logonIds where there is none. includeTargets scores what was done to the person apart (a group granted, a reset, MFA changed, failed logons against them; about 2 more queries a month per source). Categories and location are on by default where a source has a category or country field (about 1 more query a month each per source). peers (only when the question compares them with their team or organisation) also compares them with the others of their UserDetails Organisation, read from one event each (about 1 more query a month per source); accessField is asked for too. A date alone is a whole day in timeZone: windowFrom 2026-06-01 and windowTo 2026-06-30 are all of June. scope: population (no person) screens everyone in the sources instead, each against their own baseline by the same aggregates and scoring (12 months by default), ranked: the top 10 with their findings, how many others were scored, where to limit the events screened, rare for a keyword field's values few people hold. Drill into flagged days with activity_timeline.
+Compares one person's activity in a window with their own baseline, from index aggregates only, never the events: volume (events, active hours, sums), rhythm (first and last of the day, hour of the week), breadth (distinct values) and novelty (values first seen). Scored in code: robust z-scores, change points with their date, drifts, values started and stopped; coverage gaps (by day across every feed of the source: a day with none from any is a gap, not quiet), leave, source-wide shifts, feeds joining or leaving (each feed's first and last day listed) and fields starting or stopping being held (e.g. a person id only from a reprocessed range) are checked first. Also scored: each AGENTS ## Exclusions pattern's own days, and the share of their active days each usual source reports them. Gives at most 20 ranked findings, each an indicator with its evidence and an alternative explanation (never a conclusion about the person: say so), a line a month, and CSV files of the daily profile and monthly rollup. Give person (the person id) or logonIds where there is none. includeTargets scores what was done to the person apart (a group granted, a reset, MFA changed, failed logons against them; about 2 more queries a month per source). Categories and location are on by default where a source has a category or country field (about 1 more query a month each per source). peers (only when the question compares them with their team or organisation) also compares them with the others of their UserDetails Organisation, read from one event each (about 1 more query a month per source); accessField is asked for too. A date alone is a whole day in time_zone: windowFrom 2026-06-01 and windowTo 2026-06-30 are all of June. scope: population (no person) screens everyone in the sources instead, each against their own baseline by the same aggregates and scoring (12 months by default), ranked: the top 10 with their findings, how many others were scored, where to limit the events screened, rare for a keyword field's values few people hold. Drill into flagged days with activity_timeline.
 
 ### Parameters
 
@@ -1142,7 +1142,7 @@ Compares one person's activity in a window with their own baseline, from index a
       "description" : "Optional: the field holding the account an event was done to (AGENTS 'target user:', ECS user.target.name).",
       "type" : "string"
     },
-    "timeZone" : {
+    "time_zone" : {
       "description" : "Time zone for the times and results: local, UTC, a zone id or an offset; default the user's. The person's days and hours are in it.",
       "type" : "string"
     },
@@ -1543,15 +1543,15 @@ Runs an ES|QL query on an Elastic Index, answered by Elasticsearch itself: for t
       "description" : "The ES|QL commands after FROM, each after '|'.",
       "type" : "string"
     },
-    "timeFrom" : {
+    "time_from" : {
       "description" : "Optional: from this time on the index's time field (ISO 8601, or Stroom's day()-7d).",
       "type" : "string"
     },
-    "timeTo" : {
+    "time_to" : {
       "description" : "Optional: up to this time (ISO 8601, or Stroom's now()).",
       "type" : "string"
     },
-    "timeZone" : {
+    "time_zone" : {
       "description" : "Time zone for the times and results: local, UTC, a zone id or an offset; default the user's.",
       "type" : "string"
     },
@@ -1664,45 +1664,45 @@ offered in modes: AGENT, ASK, PLAN
 
 ### Description
 
-Fetches the source events behind the rows of a table with StreamId and EventId columns (an attached dashboard or StroomQL table that isn't grouped, or a CSV made from one with the table tool's out, to pick the rows) into one XML file: each event in a <stroom-event streamId=".." eventId=".."> element. Then use search_events to get values from each event by XPath, or find text in them, as a table. Only events the user may see are fetched, up to a limit an administrator sets; the result says if any were left out. Or give streamId instead to read records from a stream: raw input, Events XML, or a child part such as the receipt headers (childType 'Meta Data'). Whole records within a limit of characters, not of records: when fewer fit than asked, next_first_record says where to read on.
+Fetches the source events behind the rows of a table with StreamId and EventId columns (an attached dashboard or StroomQL table that isn't grouped, or a CSV made from one with the table tool's out, to pick the rows) into one XML file: each event in a <stroom-event streamId=".." eventId=".."> element. Then use search_events to get values from each event by XPath, or find text in them, as a table. Only events the user may see are fetched, up to a limit an administrator sets; the result says if any were left out. Or give stream_id instead to read records from a stream: raw input, Events XML, or a child part such as the receipt headers (child_type 'Meta Data'). Whole records within a limit of characters, not of records: when fewer fit than asked, next_first_record says where to read on.
 
 ### Parameters
 
 {
   "properties" : {
-    "childType" : {
-      "description" : "With streamId: read a child part instead, e.g. 'Meta Data' (receipt headers) or 'Context': a record per part, the part's own.",
+    "child_type" : {
+      "description" : "With stream_id: read a child part instead, e.g. 'Meta Data' (receipt headers) or 'Context': a record per part, the part's own.",
       "type" : "string"
     },
-    "firstRecord" : {
-      "description" : "With streamId: zero-based index of the first record (default 0); of a raw stream, within the part, as step_records and review_coverage give it.",
+    "first_record" : {
+      "description" : "With stream_id: zero-based index of the first record (default 0); of a raw stream, within the part, as step_records and review_coverage give it.",
       "type" : "integer"
     },
     "limit" : {
       "description" : "The most events to fetch, from the first rows.",
       "type" : "integer"
     },
-    "maxChars" : {
-      "description" : "With streamId: characters of record data to return: leave the default (60,000) unless the user asks for more, for long records; up to 200,000 (with out, 2,000,000, the default there).",
+    "max_chars" : {
+      "description" : "With stream_id: characters of record data to return: leave the default (60,000) unless the user asks for more, for long records; up to 200,000 (with out, 2,000,000, the default there).",
       "type" : "integer"
     },
     "out" : {
-      "description" : "The file in /outputs/ to write the events to (default /outputs/events.xml). With streamId, the records are written there instead of being returned (none is written without it): an Events stream's as from a table, for search_events; others one after another.",
+      "description" : "The file in /outputs/ to write the events to (default /outputs/events.xml). With stream_id, the records are written there instead of being returned (none is written without it): an Events stream's as from a table, for search_events; others one after another.",
       "type" : "string"
     },
     "part" : {
-      "description" : "With streamId: the zero-based part of a raw stream of several (a file each), as step_records and review_coverage give it (default 0); with childType, the first part whose child is read.",
+      "description" : "With stream_id: the zero-based part of a raw stream of several (a file each), as step_records and review_coverage give it (default 0); with child_type, the first part whose child is read.",
       "type" : "integer"
     },
     "path" : {
       "description" : "The table, e.g. /attachments/12.md.",
       "type" : "string"
     },
-    "recordCount" : {
-      "description" : "With streamId: how many records (default 5, at most 100; 1,000 with out).",
+    "record_count" : {
+      "description" : "With stream_id: how many records (default 5, at most 100; 1,000 with out).",
       "type" : "integer"
     },
-    "streamId" : {
+    "stream_id" : {
       "description" : "Stream (meta) id to read records from, e.g. from stream_meta, in place of a table.",
       "type" : "integer"
     }
@@ -1924,7 +1924,7 @@ Draws a table of times as a timeline in the chat: gives a [chart:<id>] line to p
       "description" : "The column naming the event each row starts at (e.g. Logon-User), shown on its start marker.",
       "type" : "string"
     },
-    "timeZone" : {
+    "time_zone" : {
       "description" : "Time zone for the times and results: local, UTC, a zone id or an offset; default the user's.",
       "type" : "string"
     },
@@ -1959,7 +1959,7 @@ Returns the current date in the user's time zone as an ISO-8601 string (YYYY-MM-
 
 {
   "properties" : {
-    "timeZone" : {
+    "time_zone" : {
       "description" : "Time zone for the times and results: local, UTC, a zone id or an offset; default the user's.",
       "type" : "string"
     }
@@ -1986,7 +1986,7 @@ Returns the current date and time in the user's time zone (ISO-8601 with its off
 
 {
   "properties" : {
-    "timeZone" : {
+    "time_zone" : {
       "description" : "Time zone for the times and results: local, UTC, a zone id or an offset; default the user's.",
       "type" : "string"
     }
@@ -2105,7 +2105,7 @@ Returns the current offset from UTC (e.g. '-05:00') for a time zone, so a local 
 
 {
   "properties" : {
-    "timeZone" : {
+    "time_zone" : {
       "description" : "An IANA time zone ID such as 'Europe/London' or 'America/New_York', or a fixed offset such as '+02:00'. Optional.",
       "type" : "string"
     }
@@ -2580,10 +2580,6 @@ The tool for processing across the cluster: what is failing and why, backlogs an
       "description" : "For failures: the most Error streams to read for the failure modes (default 30, at most 100).",
       "type" : "integer"
     },
-    "since" : {
-      "description" : "Tasks whose status changed at or after this time: an ISO 8601 date or date and time (UTC), a period back from now (P7D, PT6H, -7d, -6h) or a Stroom date expression (now()-1d, day()). failures defaults to the last 24 hours; list and summary to any time.",
-      "type" : "string"
-    },
     "statuses" : {
       "description" : "For list and summary: task statuses, any of Created, Queued, Assigned, Processing, Complete, Failed, Deleted.",
       "items" : {
@@ -2603,7 +2599,11 @@ The tool for processing across the cluster: what is failing and why, backlogs an
       "description" : "For failures: running tasks whose status hasn't changed for this long are called possibly stuck, e.g. PT30M, 2h (default 1h).",
       "type" : "string"
     },
-    "until" : {
+    "time_from" : {
+      "description" : "Tasks whose status changed at or after this time: an ISO 8601 date or date and time (UTC), a period back from now (P7D, PT6H, -7d, -6h) or a Stroom date expression (now()-1d, day()). failures defaults to the last 24 hours; list and summary to any time.",
+      "type" : "string"
+    },
+    "time_to" : {
       "description" : "Tasks whose status changed before this time, in the same forms.",
       "type" : "string"
     }
@@ -3998,7 +3998,7 @@ Runs a StroomQL query as the user (e.g. 'from "My View" where EventTime > day() 
       "description" : "The StroomQL query (a field whose name has a space is ${Field Name}; double quotes give text).",
       "type" : "string"
     },
-    "timeZone" : {
+    "time_zone" : {
       "description" : "Time zone for the times and results: local, UTC, a zone id or an offset; default the user's.",
       "type" : "string"
     }
@@ -4025,7 +4025,7 @@ Searches each event in a file from fetch_events, writing a table with one row pe
 
 {
   "properties" : {
-    "allStreams" : {
+    "all_streams" : {
       "description" : "With index: every Events stream holding a match (not only the 20 with the most), with the raw stream each was made from: the streams to reprocess once a translation change is promoted, and for Elasticsearch the request that deletes their old documents first.",
       "type" : "boolean"
     },
@@ -4040,7 +4040,7 @@ Searches each event in a file from fetch_events, writing a table with one row pe
       },
       "type" : "array"
     },
-    "ignoreCase" : {
+    "ignore_case" : {
       "description" : "False to match the case of text (default true).",
       "type" : "boolean"
     },
@@ -4082,11 +4082,11 @@ Searches each event in a file from fetch_events, writing a table with one row pe
       "description" : "Text to find in each event.",
       "type" : "string"
     },
-    "timeFrom" : {
+    "time_from" : {
       "description" : "With index: from this time (ISO 8601, or Stroom's day()-7d).",
       "type" : "string"
     },
-    "timeTo" : {
+    "time_to" : {
       "description" : "With index: up to this time (ISO 8601, or Stroom's now()).",
       "type" : "string"
     },
@@ -4342,7 +4342,7 @@ Use for any 'X, then Y, within N' question ('did anyone X and then Y within an h
       "description" : "Optional: up to this time (ISO 8601, or Stroom's now()).",
       "type" : "string"
     },
-    "timeZone" : {
+    "time_zone" : {
       "description" : "Time zone for the times and results: local, UTC, a zone id or an offset; default the user's.",
       "type" : "string"
     },
@@ -4554,7 +4554,7 @@ offered in modes: AGENT, ASK, PLAN
 
 ### Description
 
-Finds streams (the data Stroom has received or produced), newest first, and writes a table of their meta to the workspace, for the table tool. Give feeds and/or a pipeline (the streams it produced), a folder (the streams of the feeds in it and produced by its pipelines), a parentId (the streams produced from that stream, e.g. the Events and Error streams of a Raw Events stream) or a type, and optionally type, from/to (create time) and status. Each row is a stream, with the attributes asked for (e.g. 'Raw Size', 'Read Count', or a header the data arrived with such as 'RemoteHost'); give parts for a row per part with the headers each part was received with. Give groupBy (day, hour, feed, type, pipeline) with aggregates (e.g. ['count', 'sum(Raw Size)', 'max(Raw Size)']) for totals, e.g. how much a feed received each day. Values come from the database while it keeps them, else from the stream store (only for a limited number of streams per call); the result says how many came from each and how many weren't read. Or give streamId alone to describe one stream: the streams produced from it (with a count per type; exactly one Events child per processed raw stream is expected), the attributes a raw stream carries (its receipt headers such as Feed, RemoteAddress, ReceivedTime or custom ones), usable in XSLT as stroom:meta('Name'), and, for a stream a pipeline wrote, its processing counts: records read and written, and errors, warnings and fatal errors, so how many events a large stream produced is known without reading it. Stroom records them a few seconds after the stream completes: when a stream just processed has none yet, describe it again shortly.
+Finds streams (the data Stroom has received or produced), newest first, and writes a table of their meta to the workspace, for the table tool. Give feeds and/or a pipeline (the streams it produced), a folder (the streams of the feeds in it and produced by its pipelines), a parent_id (the streams produced from that stream, e.g. the Events and Error streams of a Raw Events stream) or a type, and optionally type, time_from/time_to (create time) and status. Each row is a stream, with the attributes asked for (e.g. 'Raw Size', 'Read Count', or a header the data arrived with such as 'RemoteHost'); give parts for a row per part with the headers each part was received with. Give group_by (day, hour, feed, type, pipeline) with aggregates (e.g. ['count', 'sum(Raw Size)', 'max(Raw Size)']) for totals, e.g. how much a feed received each day. Values come from the database while it keeps them, else from the stream store (only for a limited number of streams per call); the result says how many came from each and how many weren't read. Or give stream_id alone to describe one stream: the streams produced from it (with a count per type; exactly one Events child per processed raw stream is expected), the attributes a raw stream carries (its receipt headers such as Feed, RemoteAddress, ReceivedTime or custom ones), usable in XSLT as stroom:meta('Name'), and, for a stream a pipeline wrote, its processing counts: records read and written, and errors, warnings and fatal errors, so how many events a large stream produced is known without reading it. Stroom records them a few seconds after the stream completes: when a stream just processed has none yet, describe it again shortly.
 
 ### Parameters
 
@@ -4585,11 +4585,7 @@ Finds streams (the data Stroom has received or produced), newest first, and writ
       "description" : "A folder's UUID or Explorer path, e.g. '/Security/Firewalls': the streams of the feeds in it (at any depth) and produced by its pipelines.",
       "type" : "string"
     },
-    "from" : {
-      "description" : "The earliest create time: an ISO 8601 date or date and time (UTC), or a period back from now, e.g. 'P7D'.",
-      "type" : "string"
-    },
-    "groupBy" : {
+    "group_by" : {
       "description" : "Group the rows by any of: day, hour, feed, type, pipeline.",
       "items" : {
         "type" : "string"
@@ -4604,7 +4600,7 @@ Finds streams (the data Stroom has received or produced), newest first, and writ
       "description" : "A .csv file in /outputs/ to write the table to (default /outputs/stream_meta.csv).",
       "type" : "string"
     },
-    "parentId" : {
+    "parent_id" : {
       "description" : "Only streams produced from this stream.",
       "type" : "integer"
     },
@@ -4621,11 +4617,15 @@ Finds streams (the data Stroom has received or produced), newest first, and writ
       "enum" : [ "Unlocked", "Locked", "Deleted" ],
       "type" : "string"
     },
-    "streamId" : {
+    "stream_id" : {
       "description" : "A stream (meta) id to describe, alone.",
       "type" : "integer"
     },
-    "to" : {
+    "time_from" : {
+      "description" : "The earliest create time: an ISO 8601 date or date and time (UTC), or a period back from now, e.g. 'P7D'.",
+      "type" : "string"
+    },
+    "time_to" : {
       "description" : "The create time to stop before, in the same forms.",
       "type" : "string"
     },
@@ -4898,7 +4898,7 @@ Value: err(), false(), formatIECByteSize, formatMetricByteSize, null(), true()
       "required" : [ "column" ],
       "type" : "object"
     },
-    "timeZone" : {
+    "time_zone" : {
       "description" : "Time zone for the times and results: local, UTC, a zone id or an offset; default the user's.",
       "type" : "string"
     },

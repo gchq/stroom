@@ -66,4 +66,4 @@ reference:
     breadthFields: [Destination]
     sumFields: [BytesOut]
     peers: false
-    timeZone: Australia/Sydney
+    time_zone: Australia/Sydney

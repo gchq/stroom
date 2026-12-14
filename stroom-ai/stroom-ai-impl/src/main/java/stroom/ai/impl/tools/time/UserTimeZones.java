@@ -29,7 +29,7 @@ import java.util.Locale;
 import java.util.Optional;
 
 /// Resolves the time zone of a tool call that has times in it (run_stroomql, sequence_query, esql_query,
-/// get_current_datetime and the other tools taking `timeZone`): the zone the call gives (`timeZone`), else the
+/// get_current_datetime and the other tools taking `time_zone`): the zone the call gives (`time_zone`), else the
 /// user's Stroom time zone preference exactly as set (decided by the user, 2026-11-28), which is their own
 /// preferences' or, if they have none, the site's default preferences' ([PreferredTimeZones]): `UTC`; an id or an
 /// offset; or `Local`, the user's device's zone, which the Stroom AI chat's browser sends with each question and
@@ -42,24 +42,24 @@ import java.util.Optional;
 public final class UserTimeZones {
 
     /// The argument the tools take.
-    public static final String ARG = "timeZone";
+    public static final String ARG = "time_zone";
     /// The argument's description, kept short as it is paid for on every call.
     public static final String DESCRIPTION = "Time zone for the times and results: local, UTC, a zone id or an "
                                              + "offset; default the user's.";
 
     static final String LOCAL = "local";
     // How a note ends where the tool takes timeZone.
-    private static final String GIVE_TIME_ZONE = ": give timeZone to use another.";
+    private static final String GIVE_TIME_ZONE = ": give time_zone to use another.";
     public static final String DEVICE_NOT_KNOWN = "The user's time zone isn't known here, so times are in UTC: give "
-                                                  + "timeZone to use another.";
+                                                  + "time_zone to use another.";
     public static final String PREFERENCE_NOT_KNOWN = "The user's Stroom time zone preference isn't known here, so "
-                                                      + "times are in UTC: give timeZone to use another.";
+                                                      + "times are in UTC: give time_zone to use another.";
 
     private UserTimeZones() {
         // Static methods only.
     }
 
-    /// @param given   The zone the call gives (`timeZone`), or null/blank for the user's.
+    /// @param given   The zone the call gives (`time_zone`), or null/blank for the user's.
     /// @param context The call's context, with the user's device's zone if the session's client sent it.
     /// @return The call's zone.
     /// @throws ToolRefusal for a zone that isn't one, saying what to give.
@@ -76,8 +76,8 @@ public final class UserTimeZones {
         return new ToolTimeZone(parse(text).orElseThrow(() -> new ToolRefusal(unknown(text))), Source.GIVEN, null);
     }
 
-    /// The zone a call's shown times are in where the tool takes no `timeZone`: the user's Stroom time zone
-    /// preference, else UTC, saying why ([#resolve] without a zone, its note not offering `timeZone`).
+    /// The zone a call's shown times are in where the tool takes no `time_zone`: the user's Stroom time zone
+    /// preference, else UTC, saying why ([#resolve] without a zone, its note not offering `time_zone`).
     ///
     /// @param context The call's context.
     /// @return The zone.
@@ -99,7 +99,7 @@ public final class UserTimeZones {
     /// @return What a result says when the preference's zone isn't one.
     static String preferenceNotAZone(final String id) {
         return "The user's Stroom time zone preference '" + id + "' isn't a time zone, so times are in UTC: give "
-               + "timeZone to use another.";
+               + "time_zone to use another.";
     }
 
     /// @param text A zone id (in any case) or an offset (e.g. `+11:00`, `+11`, `UTC+11:00`).

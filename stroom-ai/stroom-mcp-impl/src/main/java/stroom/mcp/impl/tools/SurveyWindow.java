@@ -32,21 +32,22 @@ import java.util.function.Supplier;
 
 /// A survey_feed window of time (asked for by the user, 2026-12-01: "only the latest 48 hours", taken as a spread
 /// over the feed's whole life, missed what those hours held): every stream of the feed created in it is read. Given
-/// as `from` and `to`, either end left open, or as `latest_hours`, measured back from the feed's newest stream, not
-/// from now (seen in eval case 142: measured from now, the latest 48 hours left out the streams at their start).
+/// as `time_from` and `time_to`, either end left open, or as `latest_hours`, measured back from the feed's newest
+/// stream, not from now (seen in eval case 142: measured from now, the latest 48 hours left out the streams at their
+/// start).
 ///
 /// @param fromMs        The window's start, in milliseconds, or null for the feed's first stream.
 /// @param fromExclusive Whether a stream made at its start is outside it (the latest N hours end at the newest
 ///                      stream, and are N hours long).
 /// @param toMs          Its end, in milliseconds, inclusive, or null for the feed's newest stream.
 /// @param said          It in words, e.g. `the 48 hours to 2026-11-24T23:52:00Z`.
-/// @param latestHours   The `latest_hours` it was given as, or null for `from` and `to`.
+/// @param latestHours   The `latest_hours` it was given as, or null for `time_from` and `time_to`.
 record SurveyWindow(Long fromMs, boolean fromExclusive, Long toMs, String said, Integer latestHours) {
 
     /// The window's start.
-    static final String FROM_ARG = "from";
+    static final String TIME_FROM_ARG = "time_from";
     /// The window's end.
-    static final String TO_ARG = "to";
+    static final String TIME_TO_ARG = "time_to";
     /// The window as the latest hours before the feed's newest stream.
     static final String LATEST_HOURS_ARG = "latest_hours";
     /// The most of a window's streams one call reads: a call reads as many as its time allows, up to this many, and
@@ -58,28 +59,31 @@ record SurveyWindow(Long fromMs, boolean fromExclusive, Long toMs, String said, 
     static final int ASKED_ABOVE = 100;
     /// The most hours `latest_hours` takes: ten years.
     static final int MOST_HOURS = 24 * 366 * 10;
-    // The keys of a window's kept ends besides from and to.
+    // The keys of a window's kept ends ([#ends()]) and of its key ([#key()]): kept in the build's record, so not
+    // the arguments' names.
+    private static final String FROM = "from";
+    private static final String TO = "to";
     private static final String FROM_EXCLUSIVE = "from_exclusive";
     private static final String SAID = "said";
 
     /// The window the arguments give, checked.
     ///
-    /// @param from        `from`, or null.
-    /// @param to          `to`, or null.
+    /// @param from        `time_from`, or null.
+    /// @param to          `time_to`, or null.
     /// @param latestHours `latest_hours`, or null.
     /// @param newestMs    Finds the create time of the feed's newest stream (for `latest_hours`), or null when the
     ///                    feed has none.
     /// @return The window; null when none is given.
-    /// @throws ToolRefusal when `latest_hours` is given with `from` or `to`, a time isn't an ISO time, or `from`
-    ///                     isn't before `to`.
+    /// @throws ToolRefusal when `latest_hours` is given with `time_from` or `time_to`, a time isn't an ISO time,
+    ///                     or `time_from` isn't before `time_to`.
     static SurveyWindow of(final String from,
                            final String to,
                            final Integer latestHours,
                            final Supplier<Long> newestMs) {
         final boolean range = NullSafe.isNonBlankString(from) || NullSafe.isNonBlankString(to);
         if (latestHours != null && range) {
-            throw new ToolRefusal("Give " + LATEST_HOURS_ARG + ", or " + FROM_ARG + " and " + TO_ARG + ", not both: "
-                                  + "each is a window of time");
+            throw new ToolRefusal("Give " + LATEST_HOURS_ARG + ", or " + TIME_FROM_ARG + " and " + TIME_TO_ARG
+                                  + ", not both: each is a window of time");
         }
         if (latestHours != null) {
             final Long newest = newestMs.get();
@@ -94,17 +98,17 @@ record SurveyWindow(Long fromMs, boolean fromExclusive, Long toMs, String said, 
             return null;
         }
         final Long fromMs = NullSafe.isNonBlankString(from)
-                ? ProcessorFilterWrites.isoMs(from, FROM_ARG)
+                ? ProcessorFilterWrites.isoMs(from, TIME_FROM_ARG)
                 : null;
         final Long toMs = NullSafe.isNonBlankString(to)
-                ? ProcessorFilterWrites.isoMs(to, TO_ARG)
+                ? ProcessorFilterWrites.isoMs(to, TIME_TO_ARG)
                 : null;
         if (fromMs != null && toMs != null && fromMs >= toMs) {
             throw new ToolRefusal(fromMs.equals(toMs)
-                    ? "The window from " + from + " to " + to + " is empty: give a " + TO_ARG + " after "
-                      + FROM_ARG
-                    : FROM_ARG + " (" + from + ") is after " + TO_ARG + " (" + to + "): give the window's start "
-                      + "as " + FROM_ARG + " and its end as " + TO_ARG);
+                    ? "The window from " + from + " to " + to + " is empty: give a " + TIME_TO_ARG + " after "
+                      + TIME_FROM_ARG
+                    : TIME_FROM_ARG + " (" + from + ") is after " + TIME_TO_ARG + " (" + to + "): give the window's "
+                      + "start as " + TIME_FROM_ARG + " and its end as " + TIME_TO_ARG);
         }
         return new SurveyWindow(fromMs, false, toMs, fromMs == null
                 ? "the streams to " + FeedSampling.iso(toMs)
@@ -121,16 +125,16 @@ record SurveyWindow(Long fromMs, boolean fromExclusive, Long toMs, String said, 
         if (latestHours != null) {
             return LATEST_HOURS_ARG + "=" + latestHours;
         }
-        return FROM_ARG + "=" + (fromMs == null
+        return FROM + "=" + (fromMs == null
                 ? ""
-                : FeedSampling.iso(fromMs)) + ";" + TO_ARG + "=" + (toMs == null
+                : FeedSampling.iso(fromMs)) + ";" + TO + "=" + (toMs == null
                 ? ""
                 : FeedSampling.iso(toMs));
     }
 
-    /// The window with its end fixed where it was open: a window `from` a time, to the newest stream created in it
-    /// now. A window the user agrees to survey over several calls is fixed so, and kept with their go-ahead
-    /// ([#ends()]): its later calls read the streams they agreed to, not those arriving since.
+    /// The window with its end fixed where it was open: a window from a time (`time_from`), to the newest stream
+    /// created in it now. A window the user agrees to survey over several calls is fixed so, and kept with their
+    /// go-ahead ([#ends()]): its later calls read the streams they agreed to, not those arriving since.
     ///
     /// @param newestMs The create time of the newest stream created in the window now.
     /// @return The window, its end fixed; this window where its end is given (or measured, as `latest_hours`'s).
@@ -147,11 +151,11 @@ record SurveyWindow(Long fromMs, boolean fromExclusive, Long toMs, String said, 
     /// `from` and `to` (ISO times, or null for open), `from_exclusive` and `said`.
     Map<String, Object> ends() {
         final Map<String, Object> ends = new LinkedHashMap<>();
-        ends.put(FROM_ARG, fromMs == null
+        ends.put(FROM, fromMs == null
                 ? null
                 : FeedSampling.iso(fromMs));
         ends.put(FROM_EXCLUSIVE, fromExclusive);
-        ends.put(TO_ARG, toMs == null
+        ends.put(TO, toMs == null
                 ? null
                 : FeedSampling.iso(toMs));
         ends.put(SAID, said);
@@ -166,12 +170,12 @@ record SurveyWindow(Long fromMs, boolean fromExclusive, Long toMs, String said, 
     /// @return This window at those ends; this window as it is where they don't parse.
     SurveyWindow at(final Map<String, Object> ends) {
         try {
-            final Long from = ends.get(FROM_ARG) == null
+            final Long from = ends.get(FROM) == null
                     ? null
-                    : Instant.parse(String.valueOf(ends.get(FROM_ARG))).toEpochMilli();
-            final Long to = ends.get(TO_ARG) == null
+                    : Instant.parse(String.valueOf(ends.get(FROM))).toEpochMilli();
+            final Long to = ends.get(TO) == null
                     ? null
-                    : Instant.parse(String.valueOf(ends.get(TO_ARG))).toEpochMilli();
+                    : Instant.parse(String.valueOf(ends.get(TO))).toEpochMilli();
             return new SurveyWindow(from, Boolean.TRUE.equals(ends.get(FROM_EXCLUSIVE)), to,
                     NullSafe.nonBlankStringElse(NullSafe.get(ends.get(SAID), String::valueOf), said), latestHours);
         } catch (final RuntimeException e) {

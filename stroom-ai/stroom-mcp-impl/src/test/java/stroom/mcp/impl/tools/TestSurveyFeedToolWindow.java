@@ -136,16 +136,16 @@ class TestSurveyFeedToolWindow {
             stream(10 + i, NEWEST - Duration.ofHours(4 - i).toMillis(), logins(2));
         }
 
-        assertThat(window(Map.of(SurveyWindow.FROM_ARG, "2020-03-04T10:30:00Z", SurveyWindow.TO_ARG,
+        assertThat(window(Map.of(SurveyWindow.TIME_FROM_ARG, "2020-03-04T10:30:00Z", SurveyWindow.TIME_TO_ARG,
                 "2020-03-04T12:00:00.000Z"))).containsExactly(List.of(13, 14), "2020-03-04T10:30:00.000Z",
                 "2020-03-04T12:00:00.000Z");
         // A time without an offset, or a date, is UTC.
-        assertThat(window(Map.of(SurveyWindow.FROM_ARG, "2020-03-04T10:30:00", SurveyWindow.TO_ARG,
+        assertThat(window(Map.of(SurveyWindow.TIME_FROM_ARG, "2020-03-04T10:30:00", SurveyWindow.TIME_TO_ARG,
                 "2020-03-04T11:00:00"))).containsExactly(List.of(13), "2020-03-04T10:30:00.000Z",
                 "2020-03-04T11:00:00.000Z");
-        assertThat(window(Map.of(SurveyWindow.FROM_ARG, "2020-03-04", SurveyWindow.TO_ARG, "2020-03-05")))
+        assertThat(window(Map.of(SurveyWindow.TIME_FROM_ARG, "2020-03-04", SurveyWindow.TIME_TO_ARG, "2020-03-05")))
                 .containsExactly(List.of(10, 11, 12, 13, 14), "2020-03-04T00:00:00.000Z", "2020-03-05T00:00:00.000Z");
-        assertThat(window(Map.of(SurveyWindow.FROM_ARG, "2020-03-04T09:30:00Z")))
+        assertThat(window(Map.of(SurveyWindow.TIME_FROM_ARG, "2020-03-04T09:30:00Z")))
                 .containsExactly(List.of(12, 13, 14), "2020-03-04T09:30:00.000Z", null);
         assertThat(window(Map.of(SurveyWindow.LATEST_HOURS_ARG, 2)))
                 .containsExactly(List.of(13, 14), "2020-03-04T10:00:00.000Z", "2020-03-04T12:00:00.000Z");
@@ -165,8 +165,8 @@ class TestSurveyFeedToolWindow {
     void aWindowHoldingNoStreamsIsRefused() {
         stream(10, NEWEST, logins(3));
 
-        final ToolResult result = call("{\"feed\": \"ACME-VPN\", \"from\": \"2019-01-01T00:00:00Z\", "
-                                       + "\"to\": \"2019-01-02T00:00:00Z\"}");
+        final ToolResult result = call("{\"feed\": \"ACME-VPN\", \"time_from\": \"2019-01-01T00:00:00Z\", "
+                                       + "\"time_to\": \"2019-01-02T00:00:00Z\"}");
 
         assertThat(result.isError()).isTrue();
         assertThat(result.text()).contains("No Raw Events streams of feed 'ACME-VPN' were created in "
@@ -186,10 +186,10 @@ class TestSurveyFeedToolWindow {
     void aWindowEndingBeforeItStartsOrGivenWithOtherPicksIsRefused() {
         stream(10, NEWEST, logins(3));
 
-        assertThat(call("{\"feed\": \"ACME-VPN\", \"from\": \"2020-03-04T00:00:00Z\", "
-                        + "\"to\": \"2020-03-03T00:00:00Z\"}").text()).contains("is after to");
-        assertThat(call("{\"feed\": \"ACME-VPN\", \"from\": \"2020-03-04T00:00:00Z\", "
-                        + "\"to\": \"2020-03-04T00:00:00Z\"}").text()).contains("is empty");
+        assertThat(call("{\"feed\": \"ACME-VPN\", \"time_from\": \"2020-03-04T00:00:00Z\", "
+                        + "\"time_to\": \"2020-03-03T00:00:00Z\"}").text()).contains("is after time_to");
+        assertThat(call("{\"feed\": \"ACME-VPN\", \"time_from\": \"2020-03-04T00:00:00Z\", "
+                        + "\"time_to\": \"2020-03-04T00:00:00Z\"}").text()).contains("is empty");
         assertThat(call("{\"feed\": \"ACME-VPN\", \"latest_hours\": 48, \"max_streams\": 20}").text())
                 .contains("reads every stream created in it");
         assertThat(call("{\"feed\": \"ACME-VPN\", \"latest_hours\": 0}").text())
@@ -252,8 +252,8 @@ class TestSurveyFeedToolWindow {
                 .containsEntry("to", "2020-03-04T12:00:00Z");
 
         final Map<String, Object> earlier = json(call("{\"feed\": \"ACME-VPN\", \"build\": \"acme-v1\", "
-                                                      + "\"from\": \"2020-03-04T07:00:00Z\", "
-                                                      + "\"to\": \"2020-03-04T09:30:00Z\"}"));
+                                                      + "\"time_from\": \"2020-03-04T07:00:00Z\", "
+                                                      + "\"time_to\": \"2020-03-04T09:30:00Z\"}"));
 
         assertThat(map(surveyState(earlier).get(SurveyDoc.WINDOW)))
                 .containsEntry("from", "2020-03-04T07:00:00Z")
@@ -381,7 +381,7 @@ class TestSurveyFeedToolWindow {
         // The rest of the 150 agreed to, none of those arriving since, and said over the window's own span.
         assertThat(read).isEqualTo(agreed);
         assertThat(map(second.get("window"))).containsEntry("streams", 150).containsEntry("left", 0)
-                .containsEntry(SurveyWindow.TO_ARG, "2020-03-04T12:00:00.000Z");
+                .containsEntry(SurveyWindow.TIME_TO_ARG, "2020-03-04T12:00:00.000Z");
         assertThat((String) second.get("coverage")).isEqualTo("covered: every one of the 150 stream(s) created in "
                                                               + "the 1 hours to the newest stream "
                                                               + "(2020-03-04T12:00:00.000Z) read");
@@ -400,7 +400,7 @@ class TestSurveyFeedToolWindow {
             stream(1000 + i, NEWEST - Duration.ofSeconds(24L * (149 - i)).toMillis(), logins(1));
         }
         final String args = "{\"feed\": \"ACME-VPN\", \"build\": \"acme-v1\", "
-                            + "\"from\": \"2020-03-04T10:00:00Z\"}";
+                            + "\"time_from\": \"2020-03-04T10:00:00Z\"}";
         timeRunsOutReading(1099);
 
         json(call(args, BuildToolCalls.user(Map.of("value", true)).context(TIME_LIMIT)));
@@ -429,7 +429,7 @@ class TestSurveyFeedToolWindow {
         final Map<String, Object> again = json(call(args, BuildToolCalls.context()));
 
         assertThat(again.get("streams_read")).isEqualTo(List.of(12));
-        assertThat(map(again.get("window"))).containsEntry(SurveyWindow.TO_ARG, "2020-03-04T13:00:00.000Z");
+        assertThat(map(again.get("window"))).containsEntry(SurveyWindow.TIME_TO_ARG, "2020-03-04T13:00:00.000Z");
     }
 
     @Test
@@ -607,8 +607,8 @@ class TestSurveyFeedToolWindow {
         assertThat((List<?>) first.get("streams_read")).hasSize(100);
 
         // Another window, of more streams than a call reads: asked again, though some of it has been read.
-        final String wider = "{\"feed\": \"ACME-VPN\", \"build\": \"acme-v1\", \"from\": \"2020-03-01T00:00:00Z\", "
-                             + "\"to\": \"2020-03-05T00:00:00Z\"}";
+        final String wider = "{\"feed\": \"ACME-VPN\", \"build\": \"acme-v1\", "
+                             + "\"time_from\": \"2020-03-01T00:00:00Z\", \"time_to\": \"2020-03-05T00:00:00Z\"}";
 
         assertThat(call(wider, BuildToolCalls.context()).text()).startsWith("Not done: Survey every one of the 330 "
                                                                            + "streams of feed 'ACME-VPN' created in "
@@ -750,8 +750,8 @@ class TestSurveyFeedToolWindow {
         arguments.putAll(window);
         final Map<String, Object> result = json(call(JsonUtil.writeValueAsString(arguments)));
         final Map<String, Object> said = map(result.get("window"));
-        return Arrays.asList(result.get("streams_read"), said.get(SurveyWindow.FROM_ARG),
-                said.get(SurveyWindow.TO_ARG));
+        return Arrays.asList(result.get("streams_read"), said.get(SurveyWindow.TIME_FROM_ARG),
+                said.get(SurveyWindow.TIME_TO_ARG));
     }
 
     private ToolResult call(final String arguments) {

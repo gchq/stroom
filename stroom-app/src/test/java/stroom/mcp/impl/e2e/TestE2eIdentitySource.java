@@ -132,7 +132,7 @@ class TestE2eIdentitySource extends AbstractE2eTest {
         // The timeline: ops-js linked by the source (no name in common); jsmith_a, of the admin shape, is P2's.
         final Map<String, Object> timeline = json("activity_timeline", args("entity", "jsmith", "sources",
                 List.of(activity.getName()), "timeFrom", LAST_DAY.atStartOfDay(ZONE).toOffsetDateTime().toString(),
-                "timeTo", LAST_DAY.plusDays(1).atStartOfDay(ZONE).toOffsetDateTime().toString(), "timeZone",
+                "timeTo", LAST_DAY.plusDays(1).atStartOfDay(ZONE).toOffsetDateTime().toString(), "time_zone",
                 ZONE.getId()));
         LOGGER.info(() -> "activity_timeline: " + JsonUtil.writeValueAsString(timeline, true));
         final Map<String, Object> found = map(timeline, "other_accounts_found");
@@ -151,7 +151,7 @@ class TestE2eIdentitySource extends AbstractE2eTest {
         final Map<String, Object> given = json("activity_timeline", args("entity", "jsmith", "logonIds",
                 List.of("ops-js"), "sources", List.of(activity.getName()), "timeFrom",
                 LAST_DAY.atStartOfDay(ZONE).toOffsetDateTime().toString(), "timeTo",
-                LAST_DAY.plusDays(1).atStartOfDay(ZONE).toOffsetDateTime().toString(), "timeZone", ZONE.getId()));
+                LAST_DAY.plusDays(1).atStartOfDay(ZONE).toOffsetDateTime().toString(), "time_zone", ZONE.getId()));
         LOGGER.info(() -> "activity_timeline, ops-js given: " + JsonUtil.writeValueAsString(given, true));
         assertThat(list(map(given, "other_accounts_found"), "linked")).anySatisfy(one -> {
             assertThat(one).containsEntry("account", "ops-js").containsEntry("label", "privileged");
@@ -162,7 +162,7 @@ class TestE2eIdentitySource extends AbstractE2eTest {
         // The comparison: ops-js against its own baseline, its findings under the person.
         final Map<String, Object> compare = json("compare_activity", args("logonIds", List.of("jsmith"), "sources",
                 List.of(activity.getUuid()), "windowFrom", WINDOW_FROM.toString(), "windowTo", LAST_DAY.toString(),
-                "baselineFrom", FROM.toString(), "timeZone", ZONE.getId(), "peers", false));
+                "baselineFrom", FROM.toString(), "time_zone", ZONE.getId(), "peers", false));
         LOGGER.info(() -> "compare_activity: " + JsonUtil.writeValueAsString(compare, true));
         assertThat(list(compare, "sources")).extracting(source -> source.get("values")).contains(List.of("ops-js"));
         assertThat(String.valueOf(compare.get("notes"))).contains("ops-js: linked to jsmith (privileged), by the "
@@ -172,7 +172,7 @@ class TestE2eIdentitySource extends AbstractE2eTest {
         // orphan (P3's privileged account is P3's, whatever their status); the service account never is.
         final CallToolResult screened = client.call("compare_activity", args("scope", "population", "sources",
                 List.of(activity.getUuid()), "windowFrom", WINDOW_FROM.toString(), "windowTo", LAST_DAY.toString(),
-                "baselineFrom", FROM.toString(), "timeZone", ZONE.getId()));
+                "baselineFrom", FROM.toString(), "time_zone", ZONE.getId()));
         LOGGER.info(() -> "population screen: " + McpTestClient.text(screened));
         assertThat(screened.isError()).as(McpTestClient.text(screened)).isFalse();
         assertThat(McpTestClient.text(screened)).contains("P1 (jsmith, ops-js)");
@@ -219,7 +219,7 @@ class TestE2eIdentitySource extends AbstractE2eTest {
             final Map<String, Object> timeline = json("activity_timeline", args("entity", "jsmith", "sources",
                     List.of(activity.getName()), "timeFrom", LAST_DAY.atStartOfDay(ZONE).toOffsetDateTime()
                             .toString(), "timeTo", LAST_DAY.plusDays(1).atStartOfDay(ZONE).toOffsetDateTime()
-                            .toString(), "timeZone", ZONE.getId(), "identity", line));
+                            .toString(), "time_zone", ZONE.getId(), "identity", line));
             LOGGER.info(() -> "activity_timeline with " + line + ": " + JsonUtil.writeValueAsString(timeline,
                     true));
             final Map<String, Object> found = map(timeline, "other_accounts_found");
@@ -234,11 +234,11 @@ class TestE2eIdentitySource extends AbstractE2eTest {
         // With no line, the indexes are looked at for one to offer only when the user asks ("find").
         final Map<String, Object> unasked = json("compare_activity", args("logonIds", List.of("jsmith"), "sources",
                 List.of(activity.getUuid()), "windowFrom", WINDOW_FROM.toString(), "windowTo", LAST_DAY.toString(),
-                "baselineFrom", FROM.toString(), "timeZone", ZONE.getId(), "peers", false));
+                "baselineFrom", FROM.toString(), "time_zone", ZONE.getId(), "peers", false));
         assertThat(String.valueOf(unasked.get("notes"))).doesNotContain("No ## Accounts identity line");
         final Map<String, Object> asked = json("compare_activity", args("logonIds", List.of("jsmith"), "sources",
                 List.of(activity.getUuid()), "windowFrom", WINDOW_FROM.toString(), "windowTo", LAST_DAY.toString(),
-                "baselineFrom", FROM.toString(), "timeZone", ZONE.getId(), "peers", false, "identity", "find"));
+                "baselineFrom", FROM.toString(), "time_zone", ZONE.getId(), "peers", false, "identity", "find"));
         LOGGER.info(() -> "compare_activity identity find: " + asked.get("notes"));
         assertThat(String.valueOf(asked.get("notes"))).contains("No ## Accounts identity line names an identity "
                                                                 + "source");

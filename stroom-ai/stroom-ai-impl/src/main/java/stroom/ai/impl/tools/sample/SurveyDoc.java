@@ -131,9 +131,10 @@ public final class SurveyDoc {
     /// no entry was read before scopes were kept: for every source type.
     public static final String SCOPE_READ = "scope_read";
     /// The key, in a survey_feed call's result and the state, for the window of time the survey read every stream
-    /// of (survey_feed `from`/`to` or `latest_hours`): `from` and `to`, ISO times, null for an end left open. The
-    /// state keeps its windows' earliest start and latest end, and only for a survey that read by windows from its
-    /// first call: one that read a spread over the feed's life first has none.
+    /// of (survey_feed `time_from`/`time_to` or `latest_hours`): in the state, `from` and `to`, ISO times, null for an
+    /// end left open (the result says them as `time_from` and `time_to`, as they are given). The state keeps its
+    /// windows' earliest start and latest end, and only for a survey that read by windows from its first call: one
+    /// that read a spread over the feed's life first has none.
     public static final String WINDOW = "window";
     /// The state's key for the build's survey sample as survey_feed's reply says it (what was chosen, how, its cap
     /// and coverage; no stream ids): the plan says it where processing defaults to it.
@@ -149,6 +150,9 @@ public final class SurveyDoc {
     // A window's ends ([#WINDOW]).
     private static final String WINDOW_FROM = "from";
     private static final String WINDOW_TO = "to";
+    // A call's result's window's ends, named as survey_feed's arguments are (survey_feed's SurveyWindow).
+    private static final String RESULT_WINDOW_FROM = "time_from";
+    private static final String RESULT_WINDOW_TO = "time_to";
 
     private static final DateTimeFormatter AT = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss'Z'")
             .withZone(ZoneOffset.UTC);
@@ -716,11 +720,11 @@ public final class SurveyDoc {
             return;
         }
         final Instant from = kept
-                ? earlier(windowEnd(merged, WINDOW_FROM).orElse(null), instantOf(window.get(WINDOW_FROM)))
-                : instantOf(window.get(WINDOW_FROM));
+                ? earlier(windowEnd(merged, WINDOW_FROM).orElse(null), instantOf(window.get(RESULT_WINDOW_FROM)))
+                : instantOf(window.get(RESULT_WINDOW_FROM));
         final Instant to = kept
-                ? later(windowEnd(merged, WINDOW_TO).orElse(null), instantOf(window.get(WINDOW_TO)))
-                : instantOf(window.get(WINDOW_TO));
+                ? later(windowEnd(merged, WINDOW_TO).orElse(null), instantOf(window.get(RESULT_WINDOW_TO)))
+                : instantOf(window.get(RESULT_WINDOW_TO));
         final Map<String, Object> out = new LinkedHashMap<>();
         out.put(WINDOW_FROM, NullSafe.get(from, Instant::toString));
         out.put(WINDOW_TO, NullSafe.get(to, Instant::toString));

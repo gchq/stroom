@@ -252,8 +252,8 @@ class TestE2eAwkwardCharacters extends AbstractE2eTest {
         final Map<String, Object> surveyed = json("survey_feed", args("stream_ids", List.of(raw), "build", build));
         assertThat(map(list(surveyed, "per_stream").getFirst(), "undecodable_bytes"))
                 .containsEntry("undecodable_bytes", 6);
-        final Map<String, Object> fetched = json("fetch_events", args("streamId", raw, "firstRecord", 0,
-                "recordCount", 2));
+        final Map<String, Object> fetched = json("fetch_events", args("stream_id", raw, "first_record", 0,
+                "record_count", 2));
         final Map<String, Object> undecodable = map(fetched, "undecodable_bytes");
         assertThat(undecodable).containsEntry("encoding", "UTF-8");
         assertThat(map(undecodable, "as_windows_1252")).containsEntry("93", "“").containsEntry("94", "”")
@@ -527,8 +527,8 @@ class TestE2eAwkwardCharacters extends AbstractE2eTest {
     // fetch_events' records of an Events stream, written to an events file as fetch_events' out writes them (the
     // file is chat only, so not callable over /mcp), parsed: each user's Description.
     private Map<String, String> fetched(final long events, final int count) {
-        final Map<String, Object> page = json("fetch_events", args("streamId", events, "firstRecord", 0,
-                "recordCount", count));
+        final Map<String, Object> page = json("fetch_events", args("stream_id", events, "first_record", 0,
+                "record_count", count));
         final List<String> records = ((List<?>) page.get("records")).stream()
                 .map(record -> record instanceof final Map<?, ?> fields
                         ? String.valueOf(fields.get("data"))
@@ -646,8 +646,8 @@ class TestE2eAwkwardCharacters extends AbstractE2eTest {
         for (final String name : SEARCHED) {
             final String user = AwkwardValues.named(name).user();
             final Map<String, Object> found = json("search_events", args("index", index, "where",
-                    List.of(Map.of("field", "UserId", "value", user)), "limit", 3, "allStreams", true,
-                    "timeFrom", "2000-01-01T00:00:00.000Z"));
+                    List.of(Map.of("field", "UserId", "value", user)), "limit", 3, "all_streams", true,
+                    "time_from", "2000-01-01T00:00:00.000Z"));
             assertThat(number(found.get("total"))).as("%s found: %s", user, found).isEqualTo(1);
         }
     }

@@ -102,8 +102,8 @@ class TestSurveyWindow {
     void aWindowThatEndsBeforeItStartsIsRefused() {
         assertThatThrownBy(() -> SurveyWindow.of("2026-11-24T00:00:00Z", "2026-11-23T00:00:00Z", null, () -> NEWEST))
                 .isInstanceOf(ToolRefusal.class)
-                .hasMessage("from (2026-11-24T00:00:00Z) is after to (2026-11-23T00:00:00Z): give the window's start "
-                            + "as from and its end as to");
+                .hasMessage("time_from (2026-11-24T00:00:00Z) is after time_to (2026-11-23T00:00:00Z): give the "
+                            + "window's start as time_from and its end as time_to");
     }
 
     @Test
@@ -117,6 +117,6 @@ class TestSurveyWindow {
     void aTimeThatIsNotAnIsoTimeIsRefusedByItsName() {
         assertThatThrownBy(() -> SurveyWindow.of("yesterday", null, null, () -> NEWEST))
                 .isInstanceOf(ToolRefusal.class)
-                .hasMessage("from 'yesterday' is not an ISO time, e.g. 2026-10-09T21:30:00Z");
+                .hasMessage("time_from 'yesterday' is not an ISO time, e.g. 2026-10-09T21:30:00Z");
     }
 }

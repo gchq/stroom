@@ -134,7 +134,7 @@ class TestE2eRunSkill extends AbstractInsiderE2eTest {
                 1. Build the timeline:
                    ```json
                    {"tool": "activity_timeline", "arguments": {"person": "{person}", "timeFrom": \
-                "2026-09-15T00:00:00Z", "timeTo": "2026-09-17T00:00:00Z", "timeZone": "UTC", "view": "spans", \
+                "2026-09-15T00:00:00Z", "timeTo": "2026-09-17T00:00:00Z", "time_zone": "UTC", "view": "spans", \
                 "sources": ["{index}"]}}
                    ```
                 2. Write its first event as a finding:
@@ -171,7 +171,7 @@ class TestE2eRunSkill extends AbstractInsiderE2eTest {
                    ```json
                    {"tool": "esql_query", "arguments": {"index": "{index}", "where": [{"field": "user.id", \
                 "value": "{person}"}], "pipeline": "KEEP @timestamp, StreamId, EventId | SORT @timestamp | LIMIT 2", \
-                "timeZone": "UTC", "out": "/outputs/run/events.md"}}
+                "time_zone": "UTC", "out": "/outputs/run/events.md"}}
                    ```
                 2. Write them as findings:
                    ```json

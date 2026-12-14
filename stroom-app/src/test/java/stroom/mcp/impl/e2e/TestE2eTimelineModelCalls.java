@@ -98,7 +98,7 @@ class TestE2eTimelineModelCalls extends AbstractEvalTest {
             arguments.put("sources", List.of(source));
             arguments.put("timeFrom", "2026-11-09T00:00:00");
             arguments.put("timeTo", "2026-11-16T00:00:00");
-            arguments.put("timeZone", "UTC");
+            arguments.put("time_zone", "UTC");
             arguments.put("view", "both");
             arguments.put("characterise", true);
             arguments.put("lanes", "host");
@@ -131,7 +131,7 @@ class TestE2eTimelineModelCalls extends AbstractEvalTest {
             arguments.put("sources", List.of(source));
             arguments.put("timeFrom", "2026-11-16T00:00:00Z");
             arguments.put("timeTo", "2026-11-18T00:00:00Z");
-            arguments.put("timeZone", "UTC");
+            arguments.put("time_zone", "UTC");
             arguments.put("view", "both");
             final EvalScore.ToolUse asMade = call(arguments);
             assertThat(asMade.refused()).as(asMade.text()).isFalse();

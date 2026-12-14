@@ -138,7 +138,7 @@ class TestStreamMetaTool {
     @Test
     void theTableAndTheQueryStayUtcInAnotherZone() {
         final String result = tool().run(ToolTestFixture.request(StreamMetaTool.NAME,
-                        "{\"feeds\":[\"WINDOWS-EVENTS\"],\"from\":\"2026-10-01\"}"),
+                        "{\"feeds\":[\"WINDOWS-EVENTS\"],\"time_from\":\"2026-10-01\"}"),
                 ToolCalls.inChatInZone(1, fixture.workspace, "Australia/Sydney")).text();
 
         assertThat(result).contains("The first rows (" + ToolTables.TIMES_IN_UTC + "):");
@@ -152,7 +152,7 @@ class TestStreamMetaTool {
     void theSearchIsBuiltFromTheArguments() {
         run("{\"feeds\":[\"11111111-1111-1111-1111-111111111111\"],"
             + "\"pipeline\":\"33333333-3333-3333-3333-333333333333\",\"type\":\"Events\","
-            + "\"from\":\"2026-10-01\",\"to\":\"2026-10-02T00:00:00Z\"}");
+            + "\"time_from\":\"2026-10-01\",\"time_to\":\"2026-10-02T00:00:00Z\"}");
 
         final ArgumentCaptor<FindMetaCriteria> criteria = ArgumentCaptor.forClass(FindMetaCriteria.class);
         Mockito.verify(metaService).findRows(criteria.capture());
@@ -181,7 +181,7 @@ class TestStreamMetaTool {
 
     @Test
     void groupingCountsAndSums() {
-        final String result = run("{\"feeds\":[\"WINDOWS-EVENTS\"],\"groupBy\":[\"day\"],"
+        final String result = run("{\"feeds\":[\"WINDOWS-EVENTS\"],\"group_by\":[\"day\"],"
                                   + "\"aggregates\":[\"count\",\"sum(Raw Size)\",\"max:Raw Size\"]}");
 
         assertThat(fixture.written.get(OUT).lines())
@@ -297,9 +297,9 @@ class TestStreamMetaTool {
     @Test
     void badArgumentsAreRefused() {
         assertThat(message("{}")).contains("Give feeds, a pipeline or a folder");
-        assertThat(message("{\"feeds\":[\"X\"],\"groupBy\":[\"colour\"]}")).contains("Can't group by 'colour'");
+        assertThat(message("{\"feeds\":[\"X\"],\"group_by\":[\"colour\"]}")).contains("Can't group by 'colour'");
         assertThat(message("{\"feeds\":[\"X\"],\"aggregates\":[\"avg(Raw Size)\"]}")).contains("isn't an aggregate");
-        assertThat(message("{\"feeds\":[\"X\"],\"from\":\"last week\"}")).contains("isn't a time");
+        assertThat(message("{\"feeds\":[\"X\"],\"time_from\":\"last week\"}")).contains("isn't a time");
         assertThat(message("{\"feeds\":[\"X\"],\"status\":\"Gone\"}")).contains("Unlocked, Locked or Deleted");
     }
 
@@ -328,7 +328,7 @@ class TestStreamMetaTool {
 
     @Test
     void theStreamsProducedFromAStreamAreFoundNewestFirst() {
-        run("{\"parentId\":5}");
+        run("{\"parent_id\":5}");
 
         final ArgumentCaptor<FindMetaCriteria> criteria = ArgumentCaptor.forClass(FindMetaCriteria.class);
         Mockito.verify(metaService).findRows(criteria.capture());
@@ -426,12 +426,12 @@ class TestStreamMetaTool {
         final StreamWorld world = new StreamWorld();
         final StreamMetaTool tool = tool(world);
 
-        assertThatThrownBy(() -> tool.run(ToolTestFixture.request(StreamMetaTool.NAME, "{\"streamId\":99}"),
+        assertThatThrownBy(() -> tool.run(ToolTestFixture.request(StreamMetaTool.NAME, "{\"stream_id\":99}"),
                 ToolCalls.inChat(1, fixture.workspace)))
                 .isInstanceOf(WorkspaceException.class)
                 .hasMessage("No stream with id 99");
         world.addRaw(5, "a\n");
-        final String described = tool.run(ToolTestFixture.request(StreamMetaTool.NAME, "{\"streamId\":5}"),
+        final String described = tool.run(ToolTestFixture.request(StreamMetaTool.NAME, "{\"stream_id\":5}"),
                 ToolCalls.inChat(1, fixture.workspace)).text();
         assertThat(JsonUtil.readValue(described, Map.class)).containsEntry("stream_id", 5);
     }
@@ -444,8 +444,8 @@ class TestStreamMetaTool {
     // The search's terms for a call with these create times.
     private String createTimes(final String from, final String to) {
         Mockito.clearInvocations(metaService);
-        run(JsonUtil.writeValueAsString(Map.of("feeds", List.of("WINDOWS-EVENTS"), StreamMetaTool.FROM_ARG, from,
-                StreamMetaTool.TO_ARG, to)));
+        run(JsonUtil.writeValueAsString(Map.of("feeds", List.of("WINDOWS-EVENTS"), StreamMetaTool.TIME_FROM_ARG, from,
+                StreamMetaTool.TIME_TO_ARG, to)));
         final ArgumentCaptor<FindMetaCriteria> criteria = ArgumentCaptor.forClass(FindMetaCriteria.class);
         Mockito.verify(metaService).findRows(criteria.capture());
         return criteria.getValue().getExpression().toString();

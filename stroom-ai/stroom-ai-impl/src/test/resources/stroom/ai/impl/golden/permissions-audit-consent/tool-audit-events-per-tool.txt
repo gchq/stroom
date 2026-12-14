@@ -465,7 +465,7 @@
     }
   }
 
-## get_utc_time_offset {"timeZone":"UTC"}
+## get_utc_time_offset {"time_zone":"UTC"}
 (nothing recorded)
 
 ## grep {"pattern":"a","path":"/outputs"}

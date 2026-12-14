@@ -295,7 +295,7 @@ class TestE2eSeveralFeedsBuild extends AbstractE2eTest {
             for (final String other : feeds) {
                 final Map<String, Object> found = json("search_events", args("index", indexUuids.get(feed),
                         "where", List.of(Map.of("field", "StreamId", "value", String.valueOf(events.get(other)))),
-                        "limit", 3, "allStreams", true, "timeFrom", "2000-01-01T00:00:00.000Z"));
+                        "limit", 3, "all_streams", true, "time_from", "2000-01-01T00:00:00.000Z"));
                 assertThat(number(found.get("total"))).as("%s's events in %s's index", other, feed)
                         .isEqualTo(feed.equals(other)
                                 ? 1

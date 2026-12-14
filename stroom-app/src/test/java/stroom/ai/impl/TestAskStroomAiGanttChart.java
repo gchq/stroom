@@ -99,7 +99,7 @@ class TestAskStroomAiGanttChart extends AbstractAiIntegrationTest {
                 Reply.called("activate_dashboards", "{}"),
                 Reply.called("gantt_chart", JsonUtil.writeValueAsString(Map.of("path", TABLE,
                         "start", "Start", "end", "End", "label", "Application", "lane", "Host",
-                        "title", "Window focus of alice", "timeZone", "Australia/Canberra"), false)));
+                        "title", "Window focus of alice", "time_zone", "Australia/Canberra"), false)));
         final AtomicInteger turn = new AtomicInteger();
         // The model puts the marker it was given in its answer, as it is told to.
         model.answeringAgentTurns(request -> {

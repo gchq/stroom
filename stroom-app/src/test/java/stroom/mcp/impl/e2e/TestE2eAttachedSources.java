@@ -242,7 +242,7 @@ class TestE2eAttachedSources extends AbstractE2eTest {
             arguments.put("timeFrom", "2026-05-11T00:00:00Z");
             arguments.put("timeTo", "2026-05-16T00:00:00Z");
         }
-        arguments.put("timeZone", "UTC");
+        arguments.put("time_zone", "UTC");
         arguments.put("userField", "user.id");
         return arguments;
     }
@@ -250,7 +250,7 @@ class TestE2eAttachedSources extends AbstractE2eTest {
     // p1's comparison: the window given, or the table's.
     private Map<String, Object> compareArguments(final boolean window) {
         final Map<String, Object> arguments = new LinkedHashMap<>(args("person", "p1", "personField", "user.id",
-                "breadthFields", List.of("destination.domain"), "baselineFrom", FROM.toString(), "timeZone", "UTC",
+                "breadthFields", List.of("destination.domain"), "baselineFrom", FROM.toString(), "time_zone", "UTC",
                 "peers", false));
         if (window) {
             arguments.put("windowFrom", "2026-05-04");

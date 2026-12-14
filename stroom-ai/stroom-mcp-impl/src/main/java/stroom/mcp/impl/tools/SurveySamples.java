@@ -749,10 +749,10 @@ class SurveySamples {
                 reply.put(COST, kept.get(COST));
             }
             if (PERIOD.equals(kind) && window != null) {
-                reply.put(SurveyWindow.FROM_ARG, window.fromMs() == null
+                reply.put(SurveyWindow.TIME_FROM_ARG, window.fromMs() == null
                         ? null
                         : FeedSampling.iso(window.fromMs()));
-                reply.put(SurveyWindow.TO_ARG, window.toMs() == null
+                reply.put(SurveyWindow.TIME_TO_ARG, window.toMs() == null
                         ? null
                         : FeedSampling.iso(window.toMs()));
             }
@@ -784,7 +784,7 @@ class SurveySamples {
     /// @param streams The streams to read: a number spread over the feed's life, or the most of a period's read
     ///                (null for every one up to the ceiling).
     /// @param hours   The period's hours, or null for a number of streams (or a period given by its ends).
-    /// @param window  The period given by its ends (survey_feed `from`/`to`), or null.
+    /// @param window  The period given by its ends (survey_feed `time_from`/`time_to`), or null.
     record Choice(String kind, Integer streams, Integer hours, SurveyWindow window) {
 
         /// A sample of a number of streams, or of the latest hours.

@@ -120,7 +120,7 @@ public class ChatToolCallContexts {
     }
 
     /// The zone the chat's own lines show times in, outside a tool call (e.g. a button's details, the chat's
-    /// download): the user's Stroom time zone preference, as a tool call without `timeZone` has it.
+    /// download): the user's Stroom time zone preference, as a tool call without `time_zone` has it.
     ///
     /// @param chatId The chat.
     /// @return The zone, read as the current user.

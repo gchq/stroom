@@ -226,7 +226,7 @@ class TestE2eInsiderCompareActivity extends AbstractInsiderE2eTest {
         arguments.put("windowTo", windowTo);
         arguments.put("baselineFrom", BASELINE_FROM);
         arguments.put("unit", unit);
-        arguments.put("timeZone", InsiderDataset.ZONE.getId());
+        arguments.put("time_zone", InsiderDataset.ZONE.getId());
         arguments.put("sources", sources.stream().filter(loaded.indexes()::containsKey).map(loaded::index).toList());
         if (!breadth.isEmpty()) {
             arguments.put("breadthFields", breadth);

@@ -279,7 +279,7 @@ class TestSurveySamples {
                                                            + "(2026-12-02T00:00:00.000Z)")
                 .containsEntry("reading", 1_000)
                 .containsEntry("recommended", 500)
-                .containsEntry("from", "2026-12-01T00:00:00.000Z")
+                .containsEntry("time_from", "2026-12-01T00:00:00.000Z")
                 .containsEntry("note", "2,345 streams in the period; 1,000 read, spread over them");
     }
 

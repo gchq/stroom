@@ -137,7 +137,7 @@ class TestE2eInsiderScreenStop extends AbstractInsiderE2eTest {
         arguments.put("windowFrom", "2026-06-01");
         arguments.put("windowTo", "2026-09-30");
         arguments.put("baselineFrom", "2025-12-01");
-        arguments.put("timeZone", InsiderDataset.ZONE.getId());
+        arguments.put("time_zone", InsiderDataset.ZONE.getId());
         arguments.put("sources", List.of(Source.values()).stream().filter(loaded.indexes()::containsKey)
                 .map(loaded::index).toList());
         final StroomTool tool = builtInTools.tool("compare_activity").orElseThrow();

@@ -194,7 +194,7 @@ class TestProcessorTasksTool {
         assertThat(run("{\"mode\":\"list\",\"streams\":[\"102\"]}"))
                 .contains("newest first: 1\n")
                 .contains("Task 3:");
-        assertThat(run("{\"mode\":\"list\",\"since\":\"-30m\"}")).contains("none you can see.");
+        assertThat(run("{\"mode\":\"list\",\"time_from\":\"-30m\"}")).contains("none you can see.");
     }
 
     @Test
@@ -555,14 +555,14 @@ class TestProcessorTasksTool {
 
     @Test
     void parsesTimesAndDurations() {
-        assertThat(ProcessorTasksTool.time("-7d", "since"))
+        assertThat(ProcessorTasksTool.time("-7d", "time_from"))
                 .isBetween(System.currentTimeMillis() - Duration.ofDays(7).toMillis() - 60_000,
                         System.currentTimeMillis() - Duration.ofDays(7).toMillis() + 60_000);
-        assertThat(ProcessorTasksTool.time("now()-1h", "since"))
+        assertThat(ProcessorTasksTool.time("now()-1h", "time_from"))
                 .isBetween(System.currentTimeMillis() - 2 * HOUR, System.currentTimeMillis());
-        assertThat(ProcessorTasksTool.time("2026-10-01", "since")).isEqualTo(1_790_812_800_000L);
-        assertThat(ProcessorTasksTool.time("2026-10-01T12:00:00Z", "since")).isEqualTo(1_790_856_000_000L);
-        assertThatThrownBy(() -> ProcessorTasksTool.time("-soon", "since")).isInstanceOf(WorkspaceException.class);
+        assertThat(ProcessorTasksTool.time("2026-10-01", "time_from")).isEqualTo(1_790_812_800_000L);
+        assertThat(ProcessorTasksTool.time("2026-10-01T12:00:00Z", "time_from")).isEqualTo(1_790_856_000_000L);
+        assertThatThrownBy(() -> ProcessorTasksTool.time("-soon", "time_from")).isInstanceOf(WorkspaceException.class);
         assertThat(ProcessorTasksTool.duration("2h")).isEqualTo(Duration.ofHours(2));
         assertThat(ProcessorTasksTool.duration("PT30M")).isEqualTo(Duration.ofMinutes(30));
         assertThatThrownBy(() -> ProcessorTasksTool.duration("soon")).isInstanceOf(WorkspaceException.class);
@@ -576,8 +576,8 @@ class TestProcessorTasksTool {
     // The window, in milliseconds, of a list of the tasks whose status changed in these times.
     private List<Long> window(final String from, final String to) {
         Mockito.clearInvocations(taskService);
-        run(JsonUtil.writeValueAsString(Map.of("mode", "list", ProcessorTasksTool.SINCE_ARG, from,
-                ProcessorTasksTool.UNTIL_ARG, to)));
+        run(JsonUtil.writeValueAsString(Map.of("mode", "list", ProcessorTasksTool.TIME_FROM_ARG, from,
+                ProcessorTasksTool.TIME_TO_ARG, to)));
         final ArgumentCaptor<ExpressionCriteria> criteria = ArgumentCaptor.forClass(ExpressionCriteria.class);
         Mockito.verify(taskService, Mockito.atLeastOnce()).find(criteria.capture());
         final List<ExpressionTerm> times = terms(criteria.getAllValues().getFirst().getExpression()).stream()

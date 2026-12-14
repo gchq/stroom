@@ -149,14 +149,14 @@ final class FetchEventsOutline {
         final int from = first + given;
         final int last = first + count - 1;
         final int perCall = Math.max(1, given);
-        final String again = FetchEventsTool.NAME + " streamId=" + read.streamId()
+        final String again = FetchEventsTool.NAME + " stream_id=" + read.streamId()
                              + (read.part() > 0
                 ? " part=" + read.part()
                 : "")
                              + (read.childType() != null
-                ? " childType='" + read.childType() + "'"
+                ? " child_type='" + read.childType() + "'"
                 : "")
-                             + " firstRecord=" + from + " recordCount=" + perCall;
+                             + " first_record=" + from + " record_count=" + perCall;
         final String inFile = "jq (path=" + saved + ", query='.records[" + given + ":" + (given + perCall)
                               + "][]')";
         final String rest = "Records " + from + " to " + last + " (" + (count - given) + ", listed in " + NOT_GIVEN

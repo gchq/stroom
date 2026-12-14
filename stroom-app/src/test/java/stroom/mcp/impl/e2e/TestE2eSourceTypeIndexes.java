@@ -591,8 +591,8 @@ class TestE2eSourceTypeIndexes extends AbstractE2eTest {
         assertThat(logged).as("production indexing after stream %s", next)
                 .noneMatch(errors -> errors.contains("unknown field"));
         final Map<String, Object> found = json("search_events", args("index", indexDoc, "where",
-                List.of(Map.of("field", "NewVersionOnly", "value", "Pega")), "limit", 3, "allStreams", true,
-                "timeFrom", "2000-01-01T00:00:00.000Z"));
+                List.of(Map.of("field", "NewVersionOnly", "value", "Pega")), "limit", 3, "all_streams", true,
+                "time_from", "2000-01-01T00:00:00.000Z"));
         dump("search_events NewVersionOnly", found);
         assertThat(number(found.get("total"))).as("documents with the new field").isPositive();
     }

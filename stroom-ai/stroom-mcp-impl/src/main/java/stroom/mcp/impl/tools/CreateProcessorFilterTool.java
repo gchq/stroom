@@ -719,7 +719,7 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
                               + surveyed + "): streams created before it were never surveyed, so kinds of event "
                               + "only they hold would go through the catch-all unseen. Start at the survey's start "
                               + "(created_after=" + zone.dateTime(surveyedFrom) + "), or survey the earlier streams "
-                              + "first (survey_feed build=" + build + " feed=" + feed + " from="
+                              + "first (survey_feed build=" + build + " feed=" + feed + " time_from="
                               + zone.dateTime(fromMs) + "). Nothing was processed.");
     }
 

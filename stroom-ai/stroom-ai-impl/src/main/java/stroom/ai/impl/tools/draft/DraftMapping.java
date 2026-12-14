@@ -197,7 +197,7 @@ public final class DraftMapping {
     public static final String TIME_ZONES = "time_zones";
     /// What the notes say of a time with no zone, until the user says which it is.
     public static final String NO_ZONE = "The zone the source writes it in is the user's to say: "
-                                          + "draft_translation_mapping asks (timezone=), and Stroom reads it as UTC "
+                                          + "draft_translation_mapping asks (time_zone=), and Stroom reads it as UTC "
                                           + "until then.";
     // An epoch time in seconds (ten digits, a fraction allowed) inside a record's key, and the replace that takes it
     // out.

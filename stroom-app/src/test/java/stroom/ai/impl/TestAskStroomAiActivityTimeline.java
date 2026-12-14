@@ -229,7 +229,7 @@ class TestAskStroomAiActivityTimeline extends AbstractAiIntegrationTest {
         // Chat 197: the summary and chart were in UTC though the user's preference named their zone.
         final DocRef modelRef = asUser(user, this::fakeModel);
         final Map<String, Object> arguments = timeline();
-        arguments.remove("timeZone");
+        arguments.remove("time_zone");
         model.answeringSideRequests(TestAskStroomAiActivityTimeline::modelAnswer)
                 .callTool("activate_timelines", "{}")
                 .callTool("activity_timeline", JsonUtil.writeValueAsString(arguments, false))
@@ -266,7 +266,7 @@ class TestAskStroomAiActivityTimeline extends AbstractAiIntegrationTest {
         // chart's, through the resource the chat's client calls.
         final DocRef modelRef = asUser(user, this::fakeModel);
         final Map<String, Object> arguments = timeline();
-        arguments.remove("timeZone");
+        arguments.remove("time_zone");
         model.answeringSideRequests(TestAskStroomAiActivityTimeline::modelAnswer)
                 .callTool("activate_timelines", "{}")
                 .callTool("activity_timeline", JsonUtil.writeValueAsString(arguments, false))
@@ -418,7 +418,7 @@ class TestAskStroomAiActivityTimeline extends AbstractAiIntegrationTest {
                 Reply.called("gantt_chart", JsonUtil.writeValueAsString(Map.of(
                         "path", "/outputs/timelines/jsmith/themes.csv", "start", "start", "end", "end",
                         "label", "theme_label", "lane", "theme_label", "title", "What jsmith was working on",
-                        "timeZone", "UTC"), false)));
+                        "time_zone", "UTC"), false)));
         final AtomicInteger turn = new AtomicInteger();
         // The model puts the marker it was last given in its answer, as it is told to.
         model.answeringSideRequests(TestAskStroomAiActivityTimeline::modelAnswer)
@@ -921,7 +921,7 @@ class TestAskStroomAiActivityTimeline extends AbstractAiIntegrationTest {
         arguments.put("entity", "jsmith");
         arguments.put("timeFrom", "2026-11-09T00:00:00Z");
         arguments.put("timeTo", "2026-11-14T00:00:00Z");
-        arguments.put("timeZone", "UTC");
+        arguments.put("time_zone", "UTC");
         arguments.put("characterise", true);
         arguments.put("sources", List.of(
                 source("Endpoint", Map.of("process", "Process", "title", "WindowTitle", "window", "WindowId",

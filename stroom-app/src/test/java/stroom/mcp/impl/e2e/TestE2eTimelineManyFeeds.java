@@ -156,7 +156,7 @@ class TestE2eTimelineManyFeeds extends AbstractE2eTest {
                 List.of(index.getUuid()), "timeFrom", DAY + "T00:00:00Z", "timeTo", DAY + "T18:00:00Z",
                 // The spans view this test is of (the default is both views since 2026-11-29, whose
                 // characterising reads the Events XML for what the index can't give).
-                "timeZone", "UTC", "view", "spans"));
+                "time_zone", "UTC", "view", "spans"));
         dump("activity_timeline, two versions", result);
 
         assertThat((List<String>) result.get("span_hosts")).containsExactlyInAnyOrder("ws-a", "lt-b", "vm-c");
@@ -214,7 +214,7 @@ class TestE2eTimelineManyFeeds extends AbstractE2eTest {
                 List.of(index.getUuid()), "timeFrom", DAY + "T00:00:00Z", "timeTo", DAY + "T18:00:00Z",
                 // The spans view this test is of (the default is both views since 2026-11-29, whose
                 // characterising reads the Events XML for what the index can't give).
-                "timeZone", "UTC", "view", "spans"));
+                "time_zone", "UTC", "view", "spans"));
         dump("activity_timeline, catalogue roles", result);
 
         final Map<String, Object> source = ((List<Map<String, Object>>) result.get("sources")).getFirst();
@@ -249,7 +249,7 @@ class TestE2eTimelineManyFeeds extends AbstractE2eTest {
 
         final Map<String, Object> result = json("activity_timeline", args("entity", "pat", "sources",
                 List.of(Map.of("index", index.getUuid(), "user", "UserId", "eventTypeField", "TypeId")),
-                "timeFrom", "2026-11-09", "timeTo", "2026-11-12", "timeZone", "UTC"));
+                "timeFrom", "2026-11-09", "timeTo", "2026-11-12", "time_zone", "UTC"));
         dump("activity_timeline, overview", result);
 
         assertThat(result).containsEntry("overview", true).containsEntry("active_days", 3)

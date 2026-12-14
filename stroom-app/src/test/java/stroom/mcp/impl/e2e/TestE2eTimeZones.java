@@ -150,7 +150,7 @@ class TestE2eTimeZones extends AbstractE2eTest {
 
         final String byDefault = withPreference(UserTimeZone.local(), () -> run(query, null));
         assertThat(byDefault).contains("Times are in UTC. The user's time zone isn't known here, so times are in "
-                                       + "UTC: give timeZone to use another.")
+                                       + "UTC: give time_zone to use another.")
                 .contains("In its conditions day() = " + utcDay.toString().replace("T00:00:00Z", "")
                           + "T00:00:00Z.")
                 .contains("today-in-utc").doesNotContain("yesterday-in-utc");
@@ -176,7 +176,7 @@ class TestE2eTimeZones extends AbstractE2eTest {
                         "where", List.of(Map.of("field", "Action", "value", "Export")))));
         arguments.put("maxspan", "5m");
         arguments.put("timeFrom", "day()");
-        arguments.put("timeZone", "Australia/Canberra");
+        arguments.put("time_zone", "Australia/Canberra");
 
         final Map<String, Object> result = json("sequence_query", arguments);
         dump("sequence_query in Canberra", result);
@@ -207,7 +207,7 @@ class TestE2eTimeZones extends AbstractE2eTest {
         final Map<String, Object> arguments = new LinkedHashMap<>();
         arguments.put("query", query);
         if (timeZone != null) {
-            arguments.put("timeZone", timeZone);
+            arguments.put("time_zone", timeZone);
         }
         final String result = McpTestClient.text(client.call("run_stroomql", arguments));
         dump("run_stroomql " + timeZone, Map.of("result", result));

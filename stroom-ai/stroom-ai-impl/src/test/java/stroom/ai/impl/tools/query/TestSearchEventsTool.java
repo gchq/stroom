@@ -69,7 +69,7 @@ class TestSearchEventsTool {
         final String result = run("""
                 {"index": "i", "where": [{"field": "user.name", "value": "alice"},
                   {"field": "status", "condition": "between", "value": "100,300"}],
-                  "timeFrom": "day()-7d", "fields": ["host.name"], "limit": 50, "allStreams": true}""");
+                  "time_from": "day()-7d", "fields": ["host.name"], "limit": 50, "all_streams": true}""");
 
         assertThat(result).isEqualTo("{\"total\":2,\"hits\":[{\"StreamId\":\"7\",\"EventId\":\"3\"}]}");
         final ArgumentCaptor<Find> asked = ArgumentCaptor.forClass(Find.class);

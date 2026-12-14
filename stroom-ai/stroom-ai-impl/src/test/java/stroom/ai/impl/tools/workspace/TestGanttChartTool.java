@@ -67,7 +67,7 @@ class TestGanttChartTool {
     void aTableIsDrawnAsAMarkerForTheReplyItsChartKeptWithTheResultSayingWhatWasFoldedAndTheZone() {
         final ToolResult drawn = call("{\"path\":\"" + TABLE + "\",\"start\":\"Start\",\"end\":\"End\","
                                       + "\"label\":\"Application\",\"lane\":\"host\",\"title\":\"alice's day\","
-                                      + "\"timeZone\":\"Europe/London\"}");
+                                      + "\"time_zone\":\"Europe/London\"}");
         final String result = drawn.text();
 
         // Chat 197: the model retyped a 46,000-character block; it is given a marker of it instead, the block kept
@@ -106,7 +106,7 @@ class TestGanttChartTool {
         // The same chart drawn again has the same id; another chart another.
         assertThat(call("{\"path\":\"" + TABLE + "\",\"start\":\"Start\",\"end\":\"End\","
                         + "\"label\":\"Application\",\"lane\":\"host\",\"title\":\"alice's day\","
-                        + "\"timeZone\":\"Europe/London\"}").charts()).isEqualTo(drawn.charts());
+                        + "\"time_zone\":\"Europe/London\"}").charts()).isEqualTo(drawn.charts());
         assertThat(call("{\"path\":\"" + TABLE + "\",\"start\":\"Start\",\"label\":\"Application\"}").charts())
                 .doesNotContainKey(chart.getKey());
     }
@@ -121,7 +121,7 @@ class TestGanttChartTool {
                 """, null);
 
         final String chart = chart(call("{\"path\":\"/outputs/days.csv\",\"start\":\"Start\",\"end\":\"End\","
-                                        + "\"label\":\"Application\",\"lane\":\"none\",\"timeZone\":\"UTC\"}"));
+                                        + "\"label\":\"Application\",\"lane\":\"none\",\"time_zone\":\"UTC\"}"));
 
         assertThat(chart).containsOnlyOnce("    section ").contains("    section All\n")
                 .doesNotContain("section 2026-");
@@ -129,7 +129,7 @@ class TestGanttChartTool {
                 .satisfies(section -> assertThat(section.tasks()).hasSize(2));
         // Without it, a lane per day.
         assertThat(chart(call("{\"path\":\"/outputs/days.csv\",\"start\":\"Start\",\"end\":\"End\","
-                              + "\"label\":\"Application\",\"timeZone\":\"UTC\"}")))
+                              + "\"label\":\"Application\",\"time_zone\":\"UTC\"}")))
                 .contains("section 2026-11-23 Mon", "section 2026-11-24 Tue");
     }
 
@@ -168,7 +168,7 @@ class TestGanttChartTool {
         assertThat(run("{\"path\":\"/outputs/events.json\",\"start\":\"a\",\"label\":\"b\"}"))
                 .startsWith("Error: /outputs/events.json is JSON, not a table");
         assertThat(run("{\"path\":\"" + TABLE + "\",\"start\":\"Start\",\"label\":\"Application\","
-                       + "\"timeZone\":\"Mars/Olympus\"}"))
+                       + "\"time_zone\":\"Mars/Olympus\"}"))
                 .startsWith("Error: unknown time zone 'Mars/Olympus'");
     }
 
@@ -182,7 +182,7 @@ class TestGanttChartTool {
 
         final String chart = chart(call("{\"path\":\"/outputs/spans.csv\",\"start\":\"start\",\"end\":\"end\","
                                         + "\"label\":\"label\",\"lane\":\"lane\",\"startEvent\":\"start_event\","
-                                        + "\"endEvent\":\"end_event\",\"timeZone\":\"UTC\"}"));
+                                        + "\"endEvent\":\"end_event\",\"time_zone\":\"UTC\"}"));
 
         assertThat(chart).endsWith("""
                     logged on :2026-11-23 09:00:00, 2026-11-23 17:00:00
@@ -205,7 +205,7 @@ class TestGanttChartTool {
                 """, null);
 
         final String chart = chart(call("{\"path\":\"/outputs/spans.csv\",\"start\":\"start\",\"end\":\"end\","
-                                        + "\"label\":\"label\",\"lane\":\"lane\",\"timeZone\":\"UTC\"}"));
+                                        + "\"label\":\"label\",\"lane\":\"lane\",\"time_zone\":\"UTC\"}"));
 
         assertThat(chart).contains("""
                     logged on :2026-11-23 09:00:00, 2026-11-23 17:00:00
@@ -228,7 +228,7 @@ class TestGanttChartTool {
                 """, null);
 
         final String chart = chart(call("{\"path\":\"/outputs/events.csv\",\"start\":\"time\","
-                                        + "\"label\":\"title\",\"timeZone\":\"UTC\"}"));
+                                        + "\"label\":\"title\",\"time_zone\":\"UTC\"}"));
 
         assertThat(chart).contains("""
                     Logon :milestone, 2026-11-23 09:00:00, 0d
@@ -250,7 +250,7 @@ class TestGanttChartTool {
                 """, null);
 
         final String result = chart(call("{\"path\":\"/outputs/levels.csv\",\"start\":\"start\",\"end\":\"end\","
-                                         + "\"label\":\"bar_label\",\"lane\":\"lane\",\"timeZone\":\"UTC\"}"));
+                                         + "\"label\":\"bar_label\",\"lane\":\"lane\",\"time_zone\":\"UTC\"}"));
 
         assertThat(result).contains("%% level 1 |\n    %% about month-end work | 20 |  |\n",
                 "%% level 2 | a1\n    %% about the same domain: search.example | 12 |  |\n",
@@ -272,7 +272,7 @@ class TestGanttChartTool {
                 """, null);
 
         final String result = chart(call("{\"path\":\"/outputs/levels.csv\",\"start\":\"start\",\"end\":"
-                                          + "\"end\",\"label\":\"bar_label\",\"lane\":\"lane\",\"timeZone\":"
+                                          + "\"end\",\"label\":\"bar_label\",\"lane\":\"lane\",\"time_zone\":"
                                           + "\"UTC\"}"));
 
         assertThat(result).contains("%% level 1 | | activity\n    %% about month-end work |  |  |  | 2520\n",
@@ -301,7 +301,7 @@ class TestGanttChartTool {
                 """, null);
 
         final String result = chart(call("{\"path\":\"/outputs/spans.csv\",\"start\":\"start\",\"end\":"
-                                          + "\"end\",\"label\":\"label\",\"lane\":\"lane\",\"timeZone\":"
+                                          + "\"end\",\"label\":\"label\",\"lane\":\"lane\",\"time_zone\":"
                                           + "\"UTC\"}"));
 
         assertThat(result).contains("%% about | 2 | Connect | Disconnect |  | 193\n");
@@ -328,10 +328,10 @@ class TestGanttChartTool {
                 """, null);
 
         final String levels = chart(call("{\"path\":\"/outputs/levels.csv\",\"start\":\"start\",\"end\":"
-                                          + "\"end\",\"label\":\"bar_label\",\"lane\":\"lane\",\"timeZone\":"
+                                          + "\"end\",\"label\":\"bar_label\",\"lane\":\"lane\",\"time_zone\":"
                                           + "\"UTC\"}"));
         final String spans = chart(call("{\"path\":\"/outputs/spans.csv\",\"start\":\"start\",\"end\":"
-                                         + "\"end\",\"label\":\"label\",\"lane\":\"lane\",\"timeZone\":"
+                                         + "\"end\",\"label\":\"label\",\"lane\":\"lane\",\"time_zone\":"
                                          + "\"UTC\"}"));
 
         assertThat(MermaidGanttParser.parse(levels).getSections()).flatExtracting(MermaidGantt.Section::tasks)
@@ -359,10 +359,10 @@ class TestGanttChartTool {
                 """, null);
 
         final String levels = chart(call("{\"path\":\"/outputs/levels.csv\",\"start\":\"start\",\"end\":"
-                                          + "\"end\",\"label\":\"bar_label\",\"lane\":\"lane\",\"timeZone\":"
+                                          + "\"end\",\"label\":\"bar_label\",\"lane\":\"lane\",\"time_zone\":"
                                           + "\"UTC\"}"));
         final String spans = chart(call("{\"path\":\"/outputs/spans.csv\",\"start\":\"start\",\"end\":"
-                                         + "\"end\",\"label\":\"label\",\"lane\":\"lane\",\"timeZone\":"
+                                         + "\"end\",\"label\":\"label\",\"lane\":\"lane\",\"time_zone\":"
                                          + "\"UTC\"}"));
 
         assertThat(MermaidGanttParser.parse(levels).getSections()).flatExtracting(MermaidGantt.Section::tasks)
@@ -387,7 +387,7 @@ class TestGanttChartTool {
                 + "a3,1,,2026-11-23T13:00:00Z,2026-11-23T14:00:00Z," + long1 + ",ws-01\n", null);
 
         final String levels = chart(call("{\"path\":\"/outputs/levels.csv\",\"start\":\"start\",\"end\":"
-                                          + "\"end\",\"label\":\"bar_label\",\"lane\":\"lane\",\"timeZone\":"
+                                          + "\"end\",\"label\":\"bar_label\",\"lane\":\"lane\",\"time_zone\":"
                                           + "\"UTC\"}"));
 
         final List<MermaidGantt.Task> tasks = MermaidGanttParser.parse(levels).getSections().stream()
@@ -416,7 +416,7 @@ class TestGanttChartTool {
 
         final ToolResult drawn = call("{\"path\":\"/outputs/activities.csv\",\"start\":\"start\",\"end\":\"end\","
                                       + "\"label\":\"activity_label\",\"lane\":\"day\","
-                                      + "\"timeZone\":\"Australia/Sydney\"}");
+                                      + "\"time_zone\":\"Australia/Sydney\"}");
 
         assertThat(chart(drawn))
                 .contains("""
@@ -432,7 +432,7 @@ class TestGanttChartTool {
         // A lane of anything else is kept as it is.
         final ToolResult kept = call("{\"path\":\"/outputs/activities.csv\",\"start\":\"start\",\"end\":\"end\","
                                      + "\"label\":\"day\",\"lane\":\"activity_label\","
-                                     + "\"timeZone\":\"Australia/Sydney\"}");
+                                     + "\"time_zone\":\"Australia/Sydney\"}");
         assertThat(chart(kept)).contains("section Forecast");
         assertThat(kept.text()).doesNotContain("holds dates");
     }

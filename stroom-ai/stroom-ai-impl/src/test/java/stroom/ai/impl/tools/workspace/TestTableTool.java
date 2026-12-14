@@ -93,13 +93,13 @@ class TestTableTool {
                 a2,2026-10-01T06:24Z,2026-10-01,
                 """, null);
 
-        final String rows = run("{\"path\":\"/outputs/themes.csv\",\"timeZone\":\"Australia/Sydney\"}");
+        final String rows = run("{\"path\":\"/outputs/themes.csv\",\"time_zone\":\"Australia/Sydney\"}");
         assertThat(rows).contains("| a1 | 2026-10-01T09:45:00+10:00 | 2026-10-01 | 2026-10-01T09:45:00+10:00 |",
                         "| a1 | 2026-10-30T17:42:58+11:00 | 2026-10-30 | 2026-10-30T17:42:58+11:00 |",
                         "| a2 | 2026-10-01T16:24:00+10:00 | 2026-10-01 |  |")
                 .containsOnlyOnce("Times (UTC in the file) are shown in Australia/Sydney (+10:00 to +11:00).");
 
-        final String grouped = run("{\"path\":\"/outputs/themes.csv\",\"timeZone\":\"Australia/Sydney\","
+        final String grouped = run("{\"path\":\"/outputs/themes.csv\",\"time_zone\":\"Australia/Sydney\","
                                    + "\"groupBy\":[\"theme\"],\"aggregates\":[{\"function\":\"min\",\"column\":"
                                    + "\"start\",\"as\":\"first\"},{\"function\":\"max\",\"column\":\"start\",\"as\":"
                                    + "\"last\"}],\"out\":\"/outputs/first-last.csv\"}");
@@ -108,7 +108,7 @@ class TestTableTool {
                 .contains("a1,2026-09-30T23:45:00Z,2026-10-30T06:42:58Z");
 
         // In UTC, as written, with nothing said of it.
-        assertThat(run("{\"path\":\"/outputs/themes.csv\",\"timeZone\":\"UTC\"}"))
+        assertThat(run("{\"path\":\"/outputs/themes.csv\",\"time_zone\":\"UTC\"}"))
                 .contains("| a1 | 2026-09-30T23:45:00Z |")
                 .doesNotContain("UTC in the file");
     }

@@ -327,8 +327,8 @@ class TestE2eStreamTypes extends AbstractE2eTest {
                 "stream_ids", List.of(eventsRaw), "timeout_seconds", 10));
         assertThat(processed).as("the events processed").containsEntry("gate", "pass");
         final long eventsId = number(((List<?>) list(processed, "streams").getFirst().get("events")).getFirst());
-        final Map<String, Object> read = client.json("fetch_events", args("streamId", eventsId,
-                "firstRecord", 0, "recordCount", 10));
+        final Map<String, Object> read = client.json("fetch_events", args("stream_id", eventsId,
+                "first_record", 0, "record_count", 10));
         dump("fetch_events", read);
         final List<String> names = ((List<?>) read.get("records")).stream()
                 .map(record -> userName(record instanceof final Map<?, ?> fields

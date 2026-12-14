@@ -178,7 +178,7 @@ class TestSurveyFeedToolSample {
         assertThat(result).doesNotContainKey("window");
         assertThat(map(result.get(SurveyFeedTool.SAMPLE)))
                 .containsEntry("chosen", "the 24 hours to the newest stream (2020-03-04T12:00:00.000Z)")
-                .containsEntry("to", "2020-03-04T12:00:00.000Z")
+                .containsEntry("time_to", "2020-03-04T12:00:00.000Z")
                 .containsEntry("reading", 24)
                 .containsEntry("left", 0);
         final Map<String, Object> kept = world.records().surveySample(BUILD, FEED).orElseThrow();

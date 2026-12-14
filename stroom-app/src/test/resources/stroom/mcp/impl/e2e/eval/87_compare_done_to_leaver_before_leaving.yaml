@@ -58,7 +58,7 @@ reference:
     unit: week
     peers: false
     includeTargets: true
-    timeZone: Australia/Sydney
+    time_zone: Australia/Sydney
   esql_query:
     pipeline: >-
       | WHERE TargetPersonId == "P10001" AND EventTime >= TO_DATETIME("2026-08-23T14:00:00.000Z")

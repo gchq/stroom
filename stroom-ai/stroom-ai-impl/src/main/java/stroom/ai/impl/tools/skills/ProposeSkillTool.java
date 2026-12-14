@@ -144,7 +144,7 @@ public class ProposeSkillTool extends AbstractWorkspaceTool {
             "validate_stroomql");
     private static final Set<String> NOT_PARAMETERS = Set.of("path", "out", "join", "on", "groupBy", "select",
             "fields", "by", "column", "as", "expression", "function", "condition", "field", "index", "data_source",
-            "namespaces", "xpath", "jq", "timeZone");
+            "namespaces", "xpath", "jq", "time_zone");
     private static final Pattern QUOTED = Pattern.compile(
             "(?:([A-Za-z_][A-Za-z0-9_.]*)\\s*(?:=|!=|<>|>=|<=|>|<|(?i:contains|like))\\s*)?'([^']{2,80})'");
     private static final AtomicInteger SEQUENCE = new AtomicInteger();

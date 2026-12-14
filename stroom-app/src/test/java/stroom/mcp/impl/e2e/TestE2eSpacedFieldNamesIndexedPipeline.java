@@ -227,7 +227,7 @@ class TestE2eSpacedFieldNamesIndexedPipeline extends AbstractE2eTest {
     private void assertFoundBySpacedNames(final String backend, final String indexDoc) {
         final Map<String, Object> bySession = json("search_events", args("index", indexDoc, "where",
                 List.of(Map.of("field", "  Session   Id ", "value", "s2")), "fields", List.of(" Zone  Name ",
-                        "Session  Id"), "timeFrom", FROM, "timeTo", TO));
+                        "Session  Id"), "time_from", FROM, "time_to", TO));
         dump("search_events " + backend, bySession);
         assertThat(((Number) bySession.get("total")).longValue()).as(backend).isEqualTo(1L);
         final String hits = jsonOf(bySession.get("hits"));
@@ -236,7 +236,7 @@ class TestE2eSpacedFieldNamesIndexedPipeline extends AbstractE2eTest {
 
         final Map<String, Object> byZone = json("search_events", args("index", indexDoc, "where",
                 List.of(Map.of("field", "Zone  Name", "value", "red")), "fields", List.of("Session Id"),
-                "timeFrom", FROM, "timeTo", TO));
+                "time_from", FROM, "time_to", TO));
         dump("search_events " + backend, byZone);
         assertThat(((Number) byZone.get("total")).longValue()).as(backend).isEqualTo(2L);
         assertThat(jsonOf(byZone.get("hits"))).as(backend).contains("s1").contains("s3").doesNotContain("s2");

@@ -81,8 +81,8 @@ class TestSurveyDoc {
     private static Map<String, Object> windowed(final List<Long> streams, final String from, final String to) {
         final Map<String, Object> result = result(streams, 5, true);
         final Map<String, Object> window = new LinkedHashMap<>();
-        window.put("from", from);
-        window.put("to", to);
+        window.put("time_from", from);
+        window.put("time_to", to);
         window.put("said", "a window");
         result.put(SurveyDoc.WINDOW, window);
         return result;

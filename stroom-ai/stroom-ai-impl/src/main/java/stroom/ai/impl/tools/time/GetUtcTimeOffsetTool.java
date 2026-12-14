@@ -38,7 +38,7 @@ import java.time.ZoneOffset;
  */
 public class GetUtcTimeOffsetTool extends AbstractBuiltInTool {
 
-    private static final String ARG_TIME_ZONE = "timeZone";
+    private static final String ARG_TIME_ZONE = "time_zone";
 
     /// Makes the tool, which needs nothing injected.
     @Inject

@@ -750,7 +750,7 @@ class TestDraftTranslationMappingTool {
 
         final Map<String, Object> asked = world.call(tool, Map.of("stream_ids", List.of(11)));
         assertThat(String.valueOf(asked.get("notes"))).contains("have no time zone or offset", "never assume UTC",
-                "timezone=");
+                "time_zone=");
         assertThat(String.valueOf(asked.get("mapping"))).doesNotContain("timezone");
 
         world.forms = true;
@@ -767,10 +767,10 @@ class TestDraftTranslationMappingTool {
         assertThat(String.valueOf(chosen.get("hint"))).doesNotContain("the time zone");
 
         world.asked.clear();
-        assertThat(String.valueOf(world.call(tool, Map.of("stream_ids", List.of(11), TimeSources.TIMEZONE_ARG,
+        assertThat(String.valueOf(world.call(tool, Map.of("stream_ids", List.of(11), TimeSources.TIME_ZONE_ARG,
                 "Australia/Sydney")).get("mapping"))).contains("timezone=Australia/Sydney");
         assertThat(world.asked).doesNotContain(TimeSources.ZONE_QUESTION);
-        assertThat(world.call(tool, Map.of("stream_ids", List.of(11), TimeSources.TIMEZONE_ARG, "Sydney")))
+        assertThat(world.call(tool, Map.of("stream_ids", List.of(11), TimeSources.TIME_ZONE_ARG, "Sydney")))
                 .extractingByKey("error").asString().contains("is not a time zone");
     }
 
@@ -794,7 +794,7 @@ class TestDraftTranslationMappingTool {
                 "ACME-B: Australia/Sydney", "UTC for a feed not listed");
         // Given as the argument, one zone still wins.
         assertThat(String.valueOf(world.call(tool, Map.of("stream_ids", List.of(14), "build", "acme-many",
-                TimeSources.TIMEZONE_ARG, "UTC")).get("mapping"))).doesNotContain("Australia/Sydney");
+                TimeSources.TIME_ZONE_ARG, "UTC")).get("mapping"))).doesNotContain("Australia/Sydney");
         // Every feed in one zone, as the user said for each: that zone, asked no more.
         world.world.records().rememberFeedComparison("acme-many", Map.of("time_zones", Map.of("ACME-A",
                 "Europe/London", "ACME-B", "Europe/London")));
@@ -824,11 +824,11 @@ class TestDraftTranslationMappingTool {
         assertThat(world.asked).doesNotContain(TimeSources.ZONE_QUESTION);
         assertThat(String.valueOf(again.get("mapping"))).contains("timezone=UTC");
         assertThat(String.valueOf(again.get("notes"))).contains("the zone the user chose earlier for this build",
-                "timezone=");
+                "time_zone=");
 
         // Given as the argument, the zone given wins, and is the build's from then on.
         final Map<String, Object> given = world.call(tool, Map.of("stream_ids", List.of(13), "build", "acme-v1",
-                TimeSources.TIMEZONE_ARG, "Australia/Sydney"));
+                TimeSources.TIME_ZONE_ARG, "Australia/Sydney"));
         assertThat(String.valueOf(given.get("mapping"))).contains("timezone=Australia/Sydney");
         assertThat(String.valueOf(world.call(tool, Map.of("stream_ids", List.of(13), "build", "acme-v1"))
                 .get("mapping"))).contains("timezone=Australia/Sydney");
@@ -892,11 +892,11 @@ class TestDraftTranslationMappingTool {
 
         // Given as the argument, with a default other than UTC.
         world.asked.clear();
-        assertThat(String.valueOf(world.call(tool, Map.of("stream_ids", List.of(12), TimeSources.TIMEZONE_ARG,
+        assertThat(String.valueOf(world.call(tool, Map.of("stream_ids", List.of(12), TimeSources.TIME_ZONE_ARG,
                 "field:tz|Australia/Sydney")).get("mapping"))).contains("timezone={field=tz, "
                                                                          + "default=Australia/Sydney}");
         assertThat(world.asked).doesNotContain(TimeSources.ZONE_QUESTION);
-        assertThat(world.call(tool, Map.of("stream_ids", List.of(12), TimeSources.TIMEZONE_ARG, "field:tz|AEST")))
+        assertThat(world.call(tool, Map.of("stream_ids", List.of(12), TimeSources.TIME_ZONE_ARG, "field:tz|AEST")))
                 .extractingByKey("error").asString().contains("a default Stroom reads");
     }
 

@@ -528,21 +528,22 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
                         .addBooleanProperty(WHOLE_FEED_ARG, "True when the user chooses to translate an "
                                                             + "aggregated feed whole, in no source type group: "
                                                             + "after the census the survey reads every record.")
-                        .addStringProperty(SurveyWindow.FROM_ARG, "A window of time to survey instead of a spread over "
-                                                                  + "the feed's life (ISO, e.g. "
-                                                                  + "2026-11-22T00:00:00Z; to= its end). With "
-                                                                  + "build, the build's sample: its recommended "
-                                                                  + "cap of streams spread over it (max_streams "
-                                                                  + "for the user's own number). Without, every "
-                                                                  + "stream created in it (past the most a sample "
-                                                                  + "reads, that many spread over it; more than "
-                                                                  + SurveyWindow.ASKED_ABOVE + " confirmed by "
-                                                                  + "the user in a form first). Read as many a "
-                                                                  + "call as its time allows.")
-                        .addStringProperty(SurveyWindow.TO_ARG, "The window's end (see from).")
+                        .addStringProperty(SurveyWindow.TIME_FROM_ARG, "A window of time to survey instead of a "
+                                                                       + "spread over the feed's life (ISO, e.g. "
+                                                                       + "2026-11-22T00:00:00Z; time_to its end). "
+                                                                       + "With build, the build's sample: its "
+                                                                       + "recommended cap of streams spread over it "
+                                                                       + "(max_streams for the user's own number). "
+                                                                       + "Without, every stream created in it (past "
+                                                                       + "the most a sample reads, that many spread "
+                                                                       + "over it; more than "
+                                                                       + SurveyWindow.ASKED_ABOVE + " confirmed by "
+                                                                       + "the user in a form first). Read as many a "
+                                                                       + "call as its time allows.")
+                        .addStringProperty(SurveyWindow.TIME_TO_ARG, "The window's end (see time_from).")
                         .addIntegerProperty(SurveyWindow.LATEST_HOURS_ARG, "A window of the N hours before the "
                                                                            + "feed's newest stream (not before "
-                                                                           + "now), read as from= is.")
+                                                                           + "now), read as time_from is.")
                         .addStringProperty(FIND_ARG, "With build: a source type registry row's name (e.g. one the "
                                                      + "user nominated that the survey hasn't met). Reads the "
                                                      + "feed's streams not surveyed yet, newest first (or just "
@@ -625,8 +626,8 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
                         ? null
                         : stringArg(call, FIND_ARG).strip(),
                 maxStreams != null,
-                stringArg(call, SurveyWindow.FROM_ARG),
-                stringArg(call, SurveyWindow.TO_ARG),
+                stringArg(call, SurveyWindow.TIME_FROM_ARG),
+                stringArg(call, SurveyWindow.TIME_TO_ARG),
                 bounded(call, SurveyWindow.LATEST_HOURS_ARG, 1, SurveyWindow.MOST_HOURS),
                 asked);
     }
@@ -1704,9 +1705,9 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         // user, 2026-12-04: "100 streams over the last 24 hours").
         if (!request.streamIds().isEmpty() || request.find() != null
             || (request.maxStreamsGiven() && request.build() == null)) {
-            throw new ToolRefusal("A window of time (" + SurveyWindow.FROM_ARG + "/" + SurveyWindow.TO_ARG + " or "
-                                  + SurveyWindow.LATEST_HOURS_ARG + ") reads every stream created in it: give it "
-                                  + "without " + STREAM_IDS_ARG + " or " + FIND_ARG + ", and without "
+            throw new ToolRefusal("A window of time (" + SurveyWindow.TIME_FROM_ARG + "/" + SurveyWindow.TIME_TO_ARG
+                                  + " or " + SurveyWindow.LATEST_HOURS_ARG + ") reads every stream created in it: "
+                                  + "give it without " + STREAM_IDS_ARG + " or " + FIND_ARG + ", and without "
                                   + MAX_STREAMS_ARG + " outside a build (in a build, both name its sample: that "
                                   + "many streams spread over the window).");
         }
@@ -2355,7 +2356,8 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         if (windowRead.pinned()) {
             final Map<String, Object> sample = new LinkedHashMap<>(NullSafe.map(windowRead.sample()));
             said.forEach((key, value) -> {
-                if (!SurveyWindow.FROM_ARG.equals(key) && !SurveyWindow.TO_ARG.equals(key) && !"said".equals(key)) {
+                if (!SurveyWindow.TIME_FROM_ARG.equals(key) && !SurveyWindow.TIME_TO_ARG.equals(key)
+                    && !"said".equals(key)) {
                     sample.put(key, value);
                 }
             });
@@ -2378,10 +2380,10 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
     private static Map<String, Object> windowSaid(final WindowRead windowRead, final int left, final int unreadable) {
         final Map<String, Object> said = new LinkedHashMap<>();
         said.put("said", windowRead.window().said());
-        said.put(SurveyWindow.FROM_ARG, windowRead.window().fromMs() == null
+        said.put(SurveyWindow.TIME_FROM_ARG, windowRead.window().fromMs() == null
                 ? null
                 : FeedSampling.iso(windowRead.window().fromMs()));
-        said.put(SurveyWindow.TO_ARG, windowRead.window().toMs() == null
+        said.put(SurveyWindow.TIME_TO_ARG, windowRead.window().toMs() == null
                 ? null
                 : FeedSampling.iso(windowRead.window().toMs()));
         said.put("streams", windowRead.total());

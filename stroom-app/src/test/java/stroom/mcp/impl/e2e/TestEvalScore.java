@@ -2393,7 +2393,7 @@ class TestEvalScore {
                 call("find_skills", Map.of("name", "Data moved per span", "folder", "/Hunts"), false),
                 call("activate_timelines", Map.of(), false),
                 call("activity_timeline", Map.of("entity", "rfox", "timeFrom", "2026-11-26T00:00:00Z", "timeTo",
-                        "2026-11-27T00:00:00Z", "timeZone", "UTC", "skill", "Data moved per span", "sources",
+                        "2026-11-27T00:00:00Z", "time_zone", "UTC", "skill", "Data moved per span", "sources",
                         List.of(source)), false),
                 call("table", spansTable("rfox"), false));
         final List<EvalScore.SkillCall> forAnother = List.of(call("activate_skills", Map.of(), false),
@@ -2515,7 +2515,7 @@ class TestEvalScore {
                 call("find_skills", Map.of("name", "Site presence"), false),
                 call("activate_timelines", Map.of(), false),
                 call("activity_timeline", Map.of("entity", user, "timeFrom", "2026-11-16T00:00:00Z", "timeTo",
-                        "2026-11-23T00:00:00Z", "timeZone", "UTC", "skill", "Site presence", "sources",
+                        "2026-11-23T00:00:00Z", "time_zone", "UTC", "skill", "Site presence", "sources",
                         List.of(source)), false),
                 call("table", Map.of("path", periods, "where", List.of(Map.of("column", "kind", "op", "=", "value",
                         "on_site")), "out", onSite), false),

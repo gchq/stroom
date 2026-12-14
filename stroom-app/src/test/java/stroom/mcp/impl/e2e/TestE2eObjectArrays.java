@@ -157,7 +157,7 @@ class TestE2eObjectArrays extends AbstractE2eTest {
         // attachments whole in events.jsonl.
         final Map<String, Object> timeline = json("activity_timeline", args("entity", "pat", "sources",
                 List.of(mail.getName()), "timeFrom", DAY.atStartOfDay(ZONE).toOffsetDateTime().toString(), "timeTo",
-                DAY.plusDays(1).atStartOfDay(ZONE).toOffsetDateTime().toString(), "timeZone", ZONE.getId(),
+                DAY.plusDays(1).atStartOfDay(ZONE).toOffsetDateTime().toString(), "time_zone", ZONE.getId(),
                 "keepFields", List.of("Recipients.Name", "Attachments"), "lanes", "Recipients.Name"));
         LOGGER.info(() -> "activity_timeline: " + JsonUtil.writeValueAsString(timeline, true));
         final Map<String, Object> kept = map(timeline, "kept_fields");
@@ -302,7 +302,7 @@ class TestE2eObjectArrays extends AbstractE2eTest {
         // whole in events.jsonl.
         final Map<String, Object> timeline = json("activity_timeline", args("entity", "pat", "sources",
                 List.of(access.getName()), "timeFrom", DAY.atStartOfDay(ZONE).toOffsetDateTime().toString(), "timeTo",
-                DAY.plusDays(1).atStartOfDay(ZONE).toOffsetDateTime().toString(), "timeZone", ZONE.getId(),
+                DAY.plusDays(1).atStartOfDay(ZONE).toOffsetDateTime().toString(), "time_zone", ZONE.getId(),
                 "keepFields", List.of("Tags", "Resources.Grants.User", "Folders.Acl.User", "Devices.Ports.Number",
                         "Resources"), "lanes", "Resources.Grants.User"));
         LOGGER.info(() -> "activity_timeline: " + JsonUtil.writeValueAsString(timeline, true));

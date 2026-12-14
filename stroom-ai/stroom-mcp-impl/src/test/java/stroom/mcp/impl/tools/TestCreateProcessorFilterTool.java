@@ -1161,7 +1161,7 @@ class TestCreateProcessorFilterTool {
                                            + "surveyed feed ACME over (from 2026-10-29T21:06:40.000Z to "
                                            + "2026-10-31T21:06:40.000Z)",
                 "(created_after=2026-10-29T21:06:40.000Z)",
-                "survey_feed build=acme-v1 feed=ACME from=2026-10-09T22:00:00.000Z");
+                "survey_feed build=acme-v1 feed=ACME time_from=2026-10-09T22:00:00.000Z");
         assertThat(w.created).isEmpty();
     }
 
@@ -1431,8 +1431,8 @@ class TestCreateProcessorFilterTool {
         result.put("saturated", true);
         if (from != null || to != null) {
             final Map<String, Object> window = new LinkedHashMap<>();
-            window.put("from", from);
-            window.put("to", to);
+            window.put("time_from", from);
+            window.put("time_to", to);
             result.put(SurveyDoc.WINDOW, window);
         }
         final Map<String, Object> state = SurveyDoc.merge(null, result, Map.of(), 2, "now");

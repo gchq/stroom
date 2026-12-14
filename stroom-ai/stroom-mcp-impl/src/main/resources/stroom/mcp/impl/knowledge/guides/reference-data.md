@@ -73,7 +73,7 @@ from its template"): work out the details from the data, then confirm them with 
 
 1. **The sample with its context**: `upload_sample sample=... context=...`, or `parts=[{sample, context}, ...]` for
    one stream of several parts, each with its own context (a file on disk: a zip of `NNN.dat` and `NNN.ctx` pairs,
-   sent with `files`). `fetch_events streamId=... childType='Context'` reads a part's context.
+   sent with `files`). `fetch_events stream_id=... child_type='Context'` reads a part's context.
 2. **The proposal**: `propose_context_lookup stream_ids=[...]` reads each part's context entries and records and
    finds the key: the entry fields (up to 3) whose values pick out exactly one entry for most records, with the
    record fields that match them, and its match rate. It lists `entry_fields` and `entry_tables` (lists inside an

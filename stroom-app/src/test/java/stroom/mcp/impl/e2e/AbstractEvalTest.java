@@ -3566,8 +3566,8 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
         Integer total = null;
         int from = first;
         while (got.size() < count) {
-            final Map<String, Object> read = json("fetch_events", args("streamId", stream, "firstRecord", from,
-                    "recordCount", Math.min(100, count - got.size()), "maxChars", 200_000));
+            final Map<String, Object> read = json("fetch_events", args("stream_id", stream, "first_record", from,
+                    "record_count", Math.min(100, count - got.size()), "max_chars", 200_000));
             final List<String> records = strings(read, "records");
             got.addAll(records);
             if (read.get("total_records") instanceof final Number number) {

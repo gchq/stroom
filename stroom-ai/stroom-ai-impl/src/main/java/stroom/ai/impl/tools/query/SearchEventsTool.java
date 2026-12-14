@@ -85,17 +85,17 @@ public class SearchEventsTool extends AbstractWorkspaceTool {
     static final String NAMESPACES_ARG = "namespaces";
     static final String TEXT_ARG = "text";
     static final String REGEX_ARG = "regex";
-    static final String IGNORE_CASE_ARG = "ignoreCase";
+    static final String IGNORE_CASE_ARG = "ignore_case";
     static final String COLUMN_ARG = "column";
     static final String JOIN_ARG = "join";
     static final String JQ_ARG = "jq";
     static final String INDEX_ARG = "index";
     static final String WHERE_ARG = "where";
-    static final String TIME_FROM_ARG = "timeFrom";
-    static final String TIME_TO_ARG = "timeTo";
+    static final String TIME_FROM_ARG = "time_from";
+    static final String TIME_TO_ARG = "time_to";
     static final String FIELDS_ARG = "fields";
     static final String LIMIT_ARG = "limit";
-    static final String ALL_STREAMS_ARG = "allStreams";
+    static final String ALL_STREAMS_ARG = "all_streams";
     static final String DEFAULT_OUT = "/outputs/search_events.csv";
     static final String DEFAULT_PREFIX = "d";
     static final int PREVIEW_ROWS = 10;
@@ -113,7 +113,7 @@ public class SearchEventsTool extends AbstractWorkspaceTool {
                                                      + "eventId=\"..\"> element), so search_events can't read "
                                                      + "it. Write the events with fetch_events and its out, from a "
                                                      + "table with StreamId and EventId columns or from an Events "
-                                                     + "stream's streamId, and search that file; or use xpath, grep "
+                                                     + "stream's stream_id, and search that file; or use xpath, grep "
                                                      + "or read_file on this one.";
     private static final String WHERE_SHAPE = "where is a list of {\"field\": ..., \"condition\": ..., "
                                               + "\"value\": ...}";
@@ -132,7 +132,7 @@ public class SearchEventsTool extends AbstractWorkspaceTool {
     public ToolPermissions permissions() {
         return ToolPermissions.builder()
                 .checksDocuments(DocumentPermission.USE)
-                .note("With index: Use on the index is checked, as for any search; the raw streams allStreams "
+                .note("With index: Use on the index is checked, as for any search; the raw streams all_streams "
                       + "gives are only those of feeds the user may view.")
                 .build();
     }

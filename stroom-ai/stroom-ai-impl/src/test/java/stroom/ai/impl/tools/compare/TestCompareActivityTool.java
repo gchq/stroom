@@ -921,7 +921,7 @@ class TestCompareActivityTool {
         arguments.put(CompareActivityTool.WINDOW_TO_ARG, WINDOW_TO.minusDays(1).toString());
         arguments.put(CompareActivityTool.CATEGORIES_ARG, false);
         arguments.put(CompareActivityTool.SKILL_ARG, "Leaver review");
-        arguments.put("timeZone", ZONE.getId());
+        arguments.put("time_zone", ZONE.getId());
 
         final Map<String, Object> json = json(mcp(), arguments);
 
@@ -1008,7 +1008,7 @@ class TestCompareActivityTool {
         final Map<String, Object> arguments = arguments();
         arguments.put(CompareActivityTool.SKILL_ARG, "Hours review");
         arguments.put(CompareActivityTool.CATEGORIES_ARG, false);
-        arguments.put("timeZone", "Australia/Adelaide");
+        arguments.put("time_zone", "Australia/Adelaide");
 
         final Map<String, Object> json = json(mcp(), arguments);
 
@@ -1044,7 +1044,7 @@ class TestCompareActivityTool {
         final Map<String, Object> arguments = arguments();
         arguments.put(CompareActivityTool.SKILL_ARG, "Hours review");
         arguments.put(CompareActivityTool.CATEGORIES_ARG, false);
-        arguments.put("timeZone", "Australia/Lord_Howe");
+        arguments.put("time_zone", "Australia/Lord_Howe");
 
         final Map<String, Object> json = json(mcp(), arguments);
 
@@ -1250,7 +1250,7 @@ class TestCompareActivityTool {
         // A date alone is included: the window's last day is the day before WINDOW_TO.
         arguments.put(CompareActivityTool.WINDOW_TO_ARG, WINDOW_TO.minusDays(1).toString());
         arguments.put(CompareActivityTool.BASELINE_FROM_ARG, FROM.toString());
-        arguments.put("timeZone", ZONE.getId());
+        arguments.put("time_zone", ZONE.getId());
         return arguments;
     }
 

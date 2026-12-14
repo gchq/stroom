@@ -29,11 +29,11 @@ analyst to weigh, never a conclusion about the person.
 1. Compare the period with the person's own baseline, scored as this skill's Scoring says (the files written, the
    devices seen, the events outside working hours):
    ```json
-   {"tool": "compare_activity", "arguments": {"skill": "Removable media", "person": "{person}", "windowFrom": "{window_from}", "windowTo": "{window_to}", "baselineFrom": "{baseline_from}", "unit": "day", "timeZone": "{time_zone}", "sources": ["[[the index of device and file events, by name]]"], "breadthFields": ["[[the device field]]"]}}
+   {"tool": "compare_activity", "arguments": {"skill": "Removable media", "person": "{person}", "windowFrom": "{window_from}", "windowTo": "{window_to}", "baselineFrom": "{baseline_from}", "unit": "day", "time_zone": "{time_zone}", "sources": ["[[the index of device and file events, by name]]"], "breadthFields": ["[[the device field]]"]}}
    ```
 2. Find each device attached then written to on the same host within the window:
    ```json
-   {"tool": "sequence_query", "arguments": {"steps": [{"index": "[[the index of device and file events, by name]]", "where": [{"field": "[[the event type field]]", "value": "[[its value for removable media attached, the Events schema's Install of Media]]"}], "by": ["[[the host field]]"], "fields": ["[[the device field]]"]}, {"index": "[[the index of device and file events, by name]]", "where": [{"field": "[[the event type field]]", "value": "[[its value for a file written to removable media, the Events schema's Copy to Media]]"}], "by": ["[[the host field]]"], "fields": ["[[the file name field]]"]}], "maxspan": "{within}", "person": "{person}", "timeFrom": "{window_from}", "timeTo": "{window_to}", "timeZone": "{time_zone}", "out": "/outputs/skills/removable-media-{person}/sequences.csv"}}
+   {"tool": "sequence_query", "arguments": {"steps": [{"index": "[[the index of device and file events, by name]]", "where": [{"field": "[[the event type field]]", "value": "[[its value for removable media attached, the Events schema's Install of Media]]"}], "by": ["[[the host field]]"], "fields": ["[[the device field]]"]}, {"index": "[[the index of device and file events, by name]]", "where": [{"field": "[[the event type field]]", "value": "[[its value for a file written to removable media, the Events schema's Copy to Media]]"}], "by": ["[[the host field]]"], "fields": ["[[the file name field]]"]}], "maxspan": "{within}", "person": "{person}", "timeFrom": "{window_from}", "timeTo": "{window_to}", "time_zone": "{time_zone}", "out": "/outputs/skills/removable-media-{person}/sequences.csv"}}
    ```
 3. Write each sequence on a device that isn't approved as a finding:
    ```json

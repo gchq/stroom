@@ -96,7 +96,7 @@ class TestE2eContextLookups extends AbstractE2eTest {
         dump("upload_sample", uploaded);
         assertThat(uploaded).containsEntry("parts", 2).containsEntry("context", true);
         final long stream = number(uploaded.get("stream_id"));
-        final Map<String, Object> context = json("fetch_events", args("streamId", stream, "childType", "Context"));
+        final Map<String, Object> context = json("fetch_events", args("stream_id", stream, "child_type", "Context"));
         assertThat(strings(context, "available_child_types")).contains("Context");
 
         // The key: provider, event id and version (the version-changing provider has both versions in each
@@ -209,8 +209,8 @@ class TestE2eContextLookups extends AbstractE2eTest {
         final List<String> checked = new ArrayList<>();
         int first = 0;
         while (first < byRecord.size()) {
-            final Map<String, Object> read = json("fetch_events", args("streamId", eventsStream, "firstRecord", first,
-                    "recordCount", 10));
+            final Map<String, Object> read = json("fetch_events", args("stream_id", eventsStream, "first_record", first,
+                    "record_count", 10));
             final List<?> records = (List<?>) read.get("records");
             if (records.isEmpty()) {
                 break;

@@ -262,7 +262,7 @@ class TestE2eInsiderTimeline extends AbstractInsiderE2eTest {
         final Map<String, Object> arguments = new LinkedHashMap<>(who);
         arguments.put("timeFrom", from);
         arguments.put("timeTo", to);
-        arguments.put("timeZone", InsiderDataset.ZONE.getId());
+        arguments.put("time_zone", InsiderDataset.ZONE.getId());
         arguments.put("sources", Arrays.stream(Source.values()).filter(loaded.indexes()::containsKey)
                 .map(loaded::index).toList());
         return arguments;

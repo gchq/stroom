@@ -93,8 +93,8 @@ public class EsqlQueryTool extends AbstractWorkspaceTool {
     static final String INDEX_ARG = "index";
     static final String PIPELINE_ARG = "pipeline";
     static final String WHERE_ARG = SearchEventsTool.WHERE_ARG;
-    static final String TIME_FROM_ARG = "timeFrom";
-    static final String TIME_TO_ARG = "timeTo";
+    static final String TIME_FROM_ARG = "time_from";
+    static final String TIME_TO_ARG = "time_to";
     static final String LIMIT_ARG = "limit";
     /// The most rows shown in the result; the rest are in the table file.
     static final int SHOWN_ROWS = 100;
@@ -130,8 +130,8 @@ public class EsqlQueryTool extends AbstractWorkspaceTool {
     private static final Pattern RLIKE_PATTERN = Pattern.compile(
             "(?i)\\bRLIKE\\s*(?:\"\"\"(.*?)\"\"\"|\"((?:[^\"\\\\]|\\\\.)*)\")", Pattern.DOTALL);
     static final String MAX_ROWS_NOTE = ElasticEsql.MAX_ROWS + " rows is the most a query gives, and ES|QL has no "
-                                        + "offset: to see the rest, split the query by time window (timeFrom and "
-                                        + "timeTo) or narrow it.";
+                                        + "offset: to see the rest, split the query by time window (time_from and "
+                                        + "time_to) or narrow it.";
     static final String RLIKE_AT_NOTE = "The pipeline's RLIKE pattern has an unescaped @, which in Elasticsearch's "
                                         + "regular expressions matches any string, so the rows may be wrong: "
                                         + "escape it (\"a\\\\@b\", or \"\"\"a\\@b\"\"\") or use LIKE for a simple "

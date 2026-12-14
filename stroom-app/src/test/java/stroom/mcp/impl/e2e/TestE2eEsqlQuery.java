@@ -138,8 +138,8 @@ class TestE2eEsqlQuery extends AbstractE2eTest {
         // 02:00Z, 60 events.
         final DocRef index = seededIndex(EVENTS, false);
         final Map<String, Object> arguments = args("index", index.getUuid(), "pipeline",
-                "| STATS n = COUNT(*), earliest = MIN(@timestamp)", "timeFrom", "2026-01-01T12:00:00", "timeTo",
-                "2026-01-01T13:00:00", "timeZone", "Australia/Canberra");
+                "| STATS n = COUNT(*), earliest = MIN(@timestamp)", "time_from", "2026-01-01T12:00:00", "time_to",
+                "2026-01-01T13:00:00", "time_zone", "Australia/Canberra");
 
         final Map<String, Object> inCanberra = json("esql_query", arguments);
         dump("esql_query in Canberra", inCanberra);
@@ -156,7 +156,7 @@ class TestE2eEsqlQuery extends AbstractE2eTest {
         assertThat((Map<String, Object>) inCanberra.get("time_range")).containsEntry("from",
                 "2026-01-01T12:00:00+11:00");
 
-        arguments.put("timeZone", "UTC");
+        arguments.put("time_zone", "UTC");
         final Map<String, Object> inUtc = json("esql_query", arguments);
         assertThat((List<List<Object>>) inUtc.get("rows")).singleElement()
                 .satisfies(row -> {
@@ -172,8 +172,8 @@ class TestE2eEsqlQuery extends AbstractE2eTest {
         final DocRef index = seededIndex(EVENTS, false);
         final Map<String, Object> result = json("esql_query", args("index", index.getUuid(), "pipeline",
                 "| STATS n = COUNT(*)", "where", List.of(Map.of("field", "@timestamp", "condition",
-                        "GREATER_THAN_OR_EQUAL_TO", "value", "2026-01-01T12:30:00")), "timeTo",
-                "2026-01-01T13:00:00", "timeZone", "Australia/Canberra"));
+                        "GREATER_THAN_OR_EQUAL_TO", "value", "2026-01-01T12:30:00")), "time_to",
+                "2026-01-01T13:00:00", "time_zone", "Australia/Canberra"));
         dump("esql_query where in Canberra", result);
 
         assertThat((List<List<Object>>) result.get("rows")).singleElement()
@@ -187,7 +187,7 @@ class TestE2eEsqlQuery extends AbstractE2eTest {
         final DocRef index = seededIndex(EVENTS, false);
         final Map<String, Object> arguments = args("index", index.getUuid(), "pipeline",
                 "| WHERE @timestamp >= \"2026-01-01T12:30:00\" | STATS n = COUNT(*) BY d = DATE_TRUNC(1 day, "
-                + "@timestamp)", "timeFrom", "2026-01-01T12:00:00", "timeTo", "2026-01-01T13:00:00", "timeZone",
+                + "@timestamp)", "time_from", "2026-01-01T12:00:00", "time_to", "2026-01-01T13:00:00", "time_zone",
                 "Australia/Canberra");
 
         final Map<String, Object> inCanberra = json("esql_query", arguments);
@@ -315,7 +315,7 @@ class TestE2eEsqlQuery extends AbstractE2eTest {
 
         final Map<String, Object> result = json("esql_query", args("index", index.getUuid(), "pipeline",
                 "| STATS total = SUM(bytes)", "where", List.of(Map.of("field", "user.name", "value", "alice")),
-                "timeFrom", "2026-01-01T00:00:00.000Z", "timeTo", "2026-01-01T10:00:00.000Z"));
+                "time_from", "2026-01-01T00:00:00.000Z", "time_to", "2026-01-01T10:00:00.000Z"));
 
         long total = 0;
         for (int i = 0; i < 600; i++) {

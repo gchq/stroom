@@ -274,7 +274,7 @@ class TestE2eActivityTimelineAnySource extends AbstractE2eTest {
         arguments.put("entity", user);
         arguments.put("timeFrom", expected.get("time_from"));
         arguments.put("timeTo", expected.get("time_to"));
-        arguments.put("timeZone", "UTC");
+        arguments.put("time_zone", "UTC");
         arguments.put("sources", List.of(Map.of("index", index.getUuid(), "user", "UserName", "host", "Host")));
         arguments.putAll(more);
         return arguments;
