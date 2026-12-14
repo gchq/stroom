@@ -18,6 +18,11 @@ package stroom.index.impl;
 
 import stroom.cache.api.CacheManager;
 import stroom.cache.api.StroomCache;
+import stroom.index.shared.IndexException;
+import stroom.index.shared.IndexShard;
+import stroom.index.shared.IndexShard.IndexShardStatus;
+import stroom.index.shared.LuceneIndexDoc;
+import stroom.index.shared.LuceneVersionUtil;
 import stroom.node.api.NodeInfo;
 import stroom.security.mock.MockSecurityContext;
 import stroom.task.api.ExecutorProvider;
@@ -36,22 +41,29 @@ import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 
 import java.time.Duration;
-import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
+import java.util.function.Function;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -78,19 +90,82 @@ class TestIndexShardWriterCacheImpl {
     @Mock
     private StroomCache<Long, IndexShardWriter> cache;
 
-    private final Map<Long, IndexShardWriter> writers = new HashMap<>();
+    @Mock
+    private LuceneProvider luceneProvider;
+
+    // Stands in for the cache's entries.
+    private final Map<Long, IndexShardWriter> writers = new ConcurrentHashMap<>();
+    // The writers the mock Lucene provider hands out, by shard id, in the order they were opened.
+    private final Map<Long, List<CountingWriter>> openedWriters = new ConcurrentHashMap<>();
+    private Function<Long, CountingWriter> writerFactory = CountingWriter::new;
+    private BiConsumer<Long, IndexShardWriter> removalListener;
     private ExecutorService executorService;
+    private final AtomicInteger pendingTasks = new AtomicInteger();
     private IndexWriterConfig indexWriterConfig;
     private IndexShardWriterCacheImpl indexShardWriterCache;
 
     @BeforeEach
     void setUp() {
-        executorService = Executors.newFixedThreadPool(3);
-        when(executorProvider.get(any(ThreadPool.class))).thenReturn(executorService);
-        doReturn(cache).when(cacheManager).create(anyString(), any(), any());
+        // Unbounded, like the executors ExecutorProvider gives out.
+        executorService = Executors.newCachedThreadPool();
+        // Count tasks still to finish, so tests can wait for the cache's background closes.
+        final Executor countingExecutor = command -> {
+            pendingTasks.incrementAndGet();
+            executorService.execute(() -> {
+                try {
+                    command.run();
+                } finally {
+                    pendingTasks.decrementAndGet();
+                }
+            });
+        };
+        when(executorProvider.get(any(ThreadPool.class))).thenReturn(countingExecutor);
+        doAnswer(invocation -> {
+            removalListener = invocation.getArgument(2);
+            return cache;
+        }).when(cacheManager).create(anyString(), any(), any());
         when(cache.keySet()).thenAnswer(invocation -> writers.keySet());
         when(cache.getIfPresent(anyLong())).thenAnswer(invocation ->
                 Optional.ofNullable(writers.get(invocation.<Long>getArgument(0))));
+        when(cache.get(anyLong(), any())).thenAnswer(invocation -> {
+            final long indexShardId = invocation.<Long>getArgument(0);
+            final IndexShardWriter existing = writers.get(indexShardId);
+            if (existing != null) {
+                return existing;
+            }
+            final Function<Long, IndexShardWriter> loader = invocation.getArgument(1);
+            final IndexShardWriter loaded = loader.apply(indexShardId);
+            writers.put(indexShardId, loaded);
+            return loaded;
+        });
+        doAnswer(invocation -> {
+            evict(invocation.<Long>getArgument(0));
+            return null;
+        }).when(cache).invalidate(anyLong());
+        doAnswer(invocation -> {
+            writers.keySet().forEach(this::evict);
+            return null;
+        }).when(cache).clear();
+
+        when(indexShardDao.fetch(anyLong())).thenAnswer(invocation -> Optional.of(IndexShard.builder()
+                .id(invocation.<Long>getArgument(0))
+                .indexUuid("index-uuid")
+                .indexVersion(LuceneVersionUtil.getCurrentVersion())
+                .status(IndexShardStatus.CLOSED)
+                .build()));
+        when(indexShardDao.setStatus(anyLong(), any())).thenReturn(true);
+        when(luceneIndexDocCache.get(any())).thenReturn(LuceneIndexDoc.builder()
+                .uuid("index-uuid")
+                .maxDocsPerShard(1000)
+                .build());
+        when(luceneProviderFactory.get(any())).thenReturn(luceneProvider);
+        when(luceneProvider.createIndexShardWriter(any(), anyInt())).thenAnswer(invocation -> {
+            final long indexShardId = invocation.<IndexShard>getArgument(0).getId();
+            final CountingWriter writer = writerFactory.apply(indexShardId);
+            openedWriters.computeIfAbsent(indexShardId, k -> new CopyOnWriteArrayList<>()).add(writer);
+            return writer;
+        });
+
         indexWriterConfig = new IndexWriterConfig();
 
         indexShardWriterCache = new IndexShardWriterCacheImpl(
@@ -245,6 +320,150 @@ class TestIndexShardWriterCacheImpl {
         assertThat(future).succeedsWithin(HANG_LIMIT);
     }
 
+    @Test
+    void testEviction_closesWriter() {
+        final IndexShardWriter writer = indexShardWriterCache.getOrOpenWriter(1);
+
+        indexShardWriterCache.close(writer);
+
+        waitFor(() -> openedWriter(1, 0).closeCount.get() == 1);
+        // Shutdown has nothing left to wait for.
+        assertThat(shutdownAsync()).succeedsWithin(HANG_LIMIT);
+    }
+
+    @Test
+    void testEvictionStuckBehindFlushDoesNotBlockOtherShards() {
+        // Before #6226 the close of an evicted writer ran inside openShards.compute(), so while it waited on a
+        // stuck flush it held a map lock that other shards' opens and closes need too.
+        indexWriterConfig = config(StroomDuration.ofMillis(200), StroomDuration.ofMillis(200));
+        writerFactory = indexShardId -> indexShardId == 1
+                ? new BlockingWriter(indexShardId)
+                : new CountingWriter(indexShardId);
+        final BlockingWriter stuckWriter = (BlockingWriter) indexShardWriterCache.getOrOpenWriter(1);
+
+        try {
+            assertThat(flushAllAsync()).succeedsWithin(HANG_LIMIT);
+            waitFor(() -> stuckWriter.flushCount.get() == 1);
+            // The close task now waits for the stuck flush.
+            indexShardWriterCache.close(stuckWriter);
+
+            // Enough shards that some share a map bin with shard 1.
+            final CompletableFuture<Void> opens = CompletableFuture.runAsync(() -> {
+                for (long indexShardId = 2; indexShardId <= 100; indexShardId++) {
+                    indexShardWriterCache.getOrOpenWriter(indexShardId);
+                }
+            });
+            assertThat(opens).succeedsWithin(HANG_LIMIT);
+            assertThat(stuckWriter.closeCount.get())
+                    .isZero();
+        } finally {
+            stuckWriter.release.countDown();
+        }
+
+        waitFor(() -> stuckWriter.closeCount.get() == 1);
+    }
+
+    @Test
+    void testReopenWhileEarlierWriterStuckInFlushFailsFast() {
+        indexWriterConfig = config(StroomDuration.ofMillis(200), StroomDuration.ofMillis(200));
+        writerFactory = BlockingWriter::new;
+        final BlockingWriter stuckWriter = (BlockingWriter) indexShardWriterCache.getOrOpenWriter(1);
+
+        try {
+            assertThat(flushAllAsync()).succeedsWithin(HANG_LIMIT);
+            waitFor(() -> stuckWriter.flushCount.get() == 1);
+            indexShardWriterCache.close(stuckWriter);
+
+            // The caller is told at once, so it can move on to another shard, rather than hang.
+            final CompletableFuture<IndexShardWriter> reopen = CompletableFuture.supplyAsync(() ->
+                    indexShardWriterCache.getOrOpenWriter(1));
+            assertThat(reopen).failsWithin(HANG_LIMIT)
+                    .withThrowableOfType(ExecutionException.class)
+                    .withCauseInstanceOf(IndexException.class);
+        } finally {
+            stuckWriter.release.countDown();
+        }
+
+        // Once the flush ends the earlier writer closes, and the shard opens again.
+        waitFor(() -> stuckWriter.closeCount.get() == 1);
+        waitFor(() -> !isFlushing(stuckWriter));
+        writerFactory = CountingWriter::new;
+        assertThat(indexShardWriterCache.getOrOpenWriter(1))
+                .isNotSameAs(stuckWriter);
+    }
+
+    @Test
+    void testShutdownGivesUpOnStuckClose() {
+        // Before #6226 shutdown waited forever for every writer to close.
+        indexWriterConfig = config(StroomDuration.ofMillis(200), StroomDuration.ofMillis(200));
+        writerFactory = indexShardId -> indexShardId == 1
+                ? new BlockingWriter(indexShardId)
+                : new CountingWriter(indexShardId);
+        final BlockingWriter stuckWriter = (BlockingWriter) indexShardWriterCache.getOrOpenWriter(1);
+        indexShardWriterCache.getOrOpenWriter(2);
+
+        try {
+            assertThat(flushAllAsync()).succeedsWithin(HANG_LIMIT);
+            waitFor(() -> stuckWriter.flushCount.get() == 1);
+
+            assertThat(shutdownAsync()).succeedsWithin(HANG_LIMIT);
+
+            // The other shard still closed.
+            waitFor(() -> openedWriter(2, 0).closeCount.get() == 1);
+        } finally {
+            stuckWriter.release.countDown();
+        }
+    }
+
+    @Test
+    void testShutdownWaitsWithoutLimitWhenZero() {
+        indexWriterConfig = config(StroomDuration.ofMillis(200), StroomDuration.ZERO);
+        writerFactory = BlockingWriter::new;
+        final BlockingWriter slowWriter = (BlockingWriter) indexShardWriterCache.getOrOpenWriter(1);
+
+        final CompletableFuture<Void> shutdown;
+        try {
+            assertThat(flushAllAsync()).succeedsWithin(HANG_LIMIT);
+            waitFor(() -> slowWriter.flushCount.get() == 1);
+
+            shutdown = shutdownAsync();
+            assertThat(shutdown).failsWithin(Duration.ofMillis(300));
+        } finally {
+            slowWriter.release.countDown();
+        }
+
+        assertThat(shutdown).succeedsWithin(HANG_LIMIT);
+        assertThat(slowWriter.closeCount.get())
+                .isEqualTo(1);
+    }
+
+    @Test
+    void testLateEvictionCloseLeavesReopenedWriterOpen() {
+        final IndexShardWriter first = indexShardWriterCache.getOrOpenWriter(1);
+        // The cache drops the entry but its close has not run yet.
+        writers.remove(1L);
+
+        // Opening again closes the earlier writer first.
+        final IndexShardWriter second = indexShardWriterCache.getOrOpenWriter(1);
+        assertThat(second)
+                .isNotSameAs(first);
+        assertThat(openedWriter(1, 0).closeCount.get())
+                .isEqualTo(1);
+
+        // The late close for the first writer must not close the second one.
+        removalListener.accept(1L, first);
+        waitFor(() -> pendingTasks.get() == 0);
+        assertThat(openedWriter(1, 1).closeCount.get())
+                .isZero();
+
+        assertThat(shutdownAsync()).succeedsWithin(HANG_LIMIT);
+        assertThat(openedWriter(1, 0).closeCount.get())
+                .isEqualTo(1);
+        // Closed once, by shutdown, and not by the late close.
+        assertThat(openedWriter(1, 1).closeCount.get())
+                .isEqualTo(1);
+    }
+
     private CompletableFuture<Void> flushAllAsync() {
         // Run on its own thread so a hang fails the assertion instead of the whole test run.
         return CompletableFuture.runAsync(indexShardWriterCache::flushAll);
@@ -269,6 +488,21 @@ class TestIndexShardWriterCacheImpl {
         }
     }
 
+    private CompletableFuture<Void> shutdownAsync() {
+        return CompletableFuture.runAsync(indexShardWriterCache::shutdown);
+    }
+
+    private void evict(final long indexShardId) {
+        final IndexShardWriter removed = writers.remove(indexShardId);
+        if (removed != null) {
+            removalListener.accept(indexShardId, removed);
+        }
+    }
+
+    private CountingWriter openedWriter(final long indexShardId, final int index) {
+        return openedWriters.get(indexShardId).get(index);
+    }
+
     private void addWriters(final IndexShardWriter... indexShardWriters) {
         for (final IndexShardWriter indexShardWriter : indexShardWriters) {
             writers.put(indexShardWriter.getIndexShardId(), indexShardWriter);
@@ -276,12 +510,18 @@ class TestIndexShardWriterCacheImpl {
     }
 
     private static IndexWriterConfig configWithFlushTimeout(final StroomDuration flushTimeout) {
+        return config(flushTimeout, null);
+    }
+
+    private static IndexWriterConfig config(final StroomDuration flushTimeout,
+                                            final StroomDuration shutdownTimeout) {
         return new IndexWriterConfig(
                 null,
                 null,
                 null,
                 StroomDuration.ZERO,
-                flushTimeout);
+                flushTimeout,
+                shutdownTimeout);
     }
 
 
@@ -292,6 +532,7 @@ class TestIndexShardWriterCacheImpl {
 
         private final long indexShardId;
         final AtomicInteger flushCount = new AtomicInteger();
+        final AtomicInteger closeCount = new AtomicInteger();
 
         CountingWriter(final long indexShardId) {
             this.indexShardId = indexShardId;
@@ -303,13 +544,13 @@ class TestIndexShardWriterCacheImpl {
         }
 
         @Override
-        public void flush() {
+        public synchronized void flush() {
             flushCount.incrementAndGet();
         }
 
         @Override
-        public void close() {
-            // Not used.
+        public synchronized void close() {
+            closeCount.incrementAndGet();
         }
 
         @Override
@@ -347,7 +588,7 @@ class TestIndexShardWriterCacheImpl {
         }
 
         @Override
-        public void flush() {
+        public synchronized void flush() {
             super.flush();
             try {
                 // Stand in for a flush stuck on a lock or on IO.

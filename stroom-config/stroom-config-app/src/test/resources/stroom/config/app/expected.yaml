@@ -583,6 +583,7 @@ appConfig:
         maximumSize: 100
         refreshAfterWrite: null
         statisticsMode: "INTERNAL"
+      shutdownTimeout: "PT10M"
       slowIndexWriteWarningThreshold: "PT1S"
   job:
     db:

@@ -34,6 +34,7 @@ import java.util.Objects;
 public class IndexWriterConfig extends AbstractConfig implements IsStroomConfig {
 
     static final StroomDuration DEFAULT_FLUSH_TIMEOUT = StroomDuration.ofMinutes(30);
+    static final StroomDuration DEFAULT_SHUTDOWN_TIMEOUT = StroomDuration.ofMinutes(10);
 
     private final CacheConfig activeShardCache;
     private final CacheConfig indexShardWriterCache;
@@ -41,6 +42,7 @@ public class IndexWriterConfig extends AbstractConfig implements IsStroomConfig 
     private final IndexShardWriterCacheConfig indexShardWriterCacheConfig;
     private final StroomDuration slowIndexWriteWarningThreshold;
     private final StroomDuration flushTimeout;
+    private final StroomDuration shutdownTimeout;
 
     public IndexWriterConfig() {
         activeShardCache = CacheConfig.builder()
@@ -57,6 +59,7 @@ public class IndexWriterConfig extends AbstractConfig implements IsStroomConfig 
                 .build();
         slowIndexWriteWarningThreshold = StroomDuration.ofSeconds(1);
         flushTimeout = DEFAULT_FLUSH_TIMEOUT;
+        shutdownTimeout = DEFAULT_SHUTDOWN_TIMEOUT;
     }
 
     @SuppressWarnings("unused")
@@ -66,12 +69,14 @@ public class IndexWriterConfig extends AbstractConfig implements IsStroomConfig 
             @JsonProperty("indexShardWriterCache") final CacheConfig indexShardWriterCache,
             @JsonProperty("cache") final IndexShardWriterCacheConfig indexShardWriterCacheConfig,
             @JsonProperty("slowIndexWriteWarningThreshold") final StroomDuration slowIndexWriteWarningThreshold,
-            @JsonProperty("flushTimeout") final StroomDuration flushTimeout) {
+            @JsonProperty("flushTimeout") final StroomDuration flushTimeout,
+            @JsonProperty("shutdownTimeout") final StroomDuration shutdownTimeout) {
         this.activeShardCache = activeShardCache;
         this.indexShardWriterCache = indexShardWriterCache;
         this.indexShardWriterCacheConfig = indexShardWriterCacheConfig;
         this.slowIndexWriteWarningThreshold = slowIndexWriteWarningThreshold;
         this.flushTimeout = Objects.requireNonNullElse(flushTimeout, DEFAULT_FLUSH_TIMEOUT);
+        this.shutdownTimeout = Objects.requireNonNullElse(shutdownTimeout, DEFAULT_SHUTDOWN_TIMEOUT);
     }
 
     public CacheConfig getActiveShardCache() {
@@ -103,10 +108,23 @@ public class IndexWriterConfig extends AbstractConfig implements IsStroomConfig 
     @JsonProperty
     @JsonPropertyDescription("The longest the 'Index Writer Flush' job waits for the open index shard writers " +
             "to flush. When this time is reached the job logs the shards that have not finished and ends. " +
-            "Those flushes keep running or queued, and later runs of the job skip those shards until they finish. " +
+            "Those flushes keep running, and later runs of the job skip those shards until they finish. " +
             "A value of '0', 'PT0' or less means wait without limit.")
     public StroomDuration getFlushTimeout() {
         return flushTimeout;
+    }
+
+    /// The longest shutting down waits for the open index shard writers to close.
+    ///
+    /// @return The shutdown timeout. Zero or negative means wait without limit.
+    @NotNull
+    @JsonProperty
+    @JsonPropertyDescription("The longest shutting down waits for the open index shard writers to close. " +
+            "When this time is reached the shards that have not closed are logged and shutdown carries on. " +
+            "Their status is reset when the node next starts. " +
+            "A value of '0', 'PT0' or less means wait without limit.")
+    public StroomDuration getShutdownTimeout() {
+        return shutdownTimeout;
     }
 
     @Override
@@ -117,6 +135,7 @@ public class IndexWriterConfig extends AbstractConfig implements IsStroomConfig 
                 ", indexShardWriterCacheConfig=" + indexShardWriterCacheConfig +
                 ", slowIndexWriteWarningThreshold=" + slowIndexWriteWarningThreshold +
                 ", flushTimeout=" + flushTimeout +
+                ", shutdownTimeout=" + shutdownTimeout +
                 '}';
     }
 }
