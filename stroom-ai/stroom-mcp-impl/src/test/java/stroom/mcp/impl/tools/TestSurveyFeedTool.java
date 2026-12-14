@@ -283,6 +283,20 @@ class TestSurveyFeedTool {
     }
 
     @Test
+    void aSampleReadWholeIsNotSaidToHaveAddedNoNewKinds() {
+        // Measured 2026-12-15: a sample read whole, every kind new, and the hint said "The last streams read added no
+        // new kinds of event".
+        sampleFeedInABuild();
+        stream(7, "ACME-VPN", 0, JSON_LINES, false);
+
+        final Map<String, Object> result = json(call("{\"stream_ids\": [7], \"max_streams\": 1}"));
+
+        assertThat(result.get("saturated")).isEqualTo(true);
+        assertThat((String) result.get("hint")).contains("Every stream of the sample was read")
+                .doesNotContain("added no new kinds");
+    }
+
+    @Test
     void recordFieldsThatAreOneNameOnceWhiteSpaceIsNormalisedAreNoted() {
         // Decided by the user 2026-12-13: the survey says which fields clash; the draft asks rename or stop.
         sampleFeedInABuild();

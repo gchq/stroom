@@ -233,23 +233,24 @@ public final class FeedSampling {
         return SampleProfiler.map("undecodable_bytes", entry);
     }
 
-    /// @param saturated True if the feed looks covered.
+    /// @param covered  Why the survey counts as covered, or [Covered#NOT_YET].
     /// @param newShapes True if the call found kinds of event not known before.
     /// @param known     True if the call was given known signatures.
     /// @return What the agent does next after a survey call.
-    public static String hint(final boolean saturated, final boolean newShapes, final boolean known) {
+    public static String hint(final Covered covered, final boolean newShapes, final boolean known) {
         final String translate = "Translate every shape and check it with step_records(pipeline, locations, "
                                  + "draft_code): the feed's own records are stepped where they are.";
         final String broad = " Then run the broad check (step_sample over a few whole streams with "
                              + "records_per_stream).";
         if (known && !newShapes) {
-            return "No new kinds of event in these streams." + (saturated
-                    ? " The feed looks covered:" + broad.substring(5)
+            return "No new kinds of event in these streams." + (covered != Covered.NOT_YET
+                    ? " " + (covered == Covered.NOTHING_NEW
+                    ? "The feed looks covered"
+                    : covered.said) + ":" + broad.substring(5)
                     : " Read more with skip_stream_ids=every stream read so far.");
         }
-        if (saturated) {
-            return translate + " The last streams read added no new kinds of event, so the feed looks covered."
-                   + broad;
+        if (covered != Covered.NOT_YET) {
+            return translate + " " + covered.said + "." + broad;
         }
         return translate + " Then call again with skip_stream_ids=every stream read so far and known_signatures="
                + "every signature so far, until saturated.";
@@ -354,5 +355,29 @@ public final class FeedSampling {
     ///                     [#MOST_COUNTED_BEING_WRITTEN].
     public record Spread(List<Meta> picked, Map<String, String> span, int beingWritten) {
 
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// Why a survey call counts as covered (saturated), as its hint says it: told apart since a survey of a
+    /// build's sample read whole was said to have "added no new kinds" with 900 new kinds found (measured
+    /// 2026-12-15).
+    public enum Covered {
+        /// A full batch of streams added nothing new to the kinds known.
+        NOTHING_NEW("The last streams read added no new kinds of event, so the feed looks covered"),
+        /// Every stream of the sample (the build's, or the streams given) was read.
+        SAMPLE_READ("Every stream of the sample was read: these are the kinds of event it holds"),
+        /// Every stream of the feed was read.
+        FEED_READ("Every stream of the feed was read: these are the kinds of event it holds"),
+        /// Not covered yet.
+        NOT_YET("");
+
+        private final String said;
+
+        Covered(final String said) {
+            this.said = said;
+        }
     }
 }

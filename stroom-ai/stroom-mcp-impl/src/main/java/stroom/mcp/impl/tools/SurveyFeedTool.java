@@ -4893,8 +4893,8 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         // Covered: a full batch after the first added nothing new, or the feed has no unread streams left (fewer
         // than asked for were there to pick); chosen streams: every one was read, so the sample is covered as far
         // as it goes.
-        boolean saturated = (outcome.known() && newShapes.isEmpty() && readable >= outcome.maxStreams())
-                            || outcome.exhausted() || chosen;
+        final boolean nothingNew = outcome.known() && newShapes.isEmpty() && readable >= outcome.maxStreams();
+        boolean saturated = nothingNew || outcome.exhausted() || chosen;
         // Not when a given stream, or the feed's last, was read only in part: the kinds of event further in weren't
         // seen. Seen in Ask Stroom AI: 334 of a stream's 1,000 records read, and "covered: every stream ... read".
         final boolean wholeOnly = chosen || outcome.exhausted();
@@ -4953,8 +4953,25 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         result.put("new_shapes", newShapes.size());
         // Records of a kind left untranslated are stepped too, expecting no Event.
         result.put("locations", locations(toStep, drop, naming));
-        result.put("hint", FeedSampling.hint(saturated, !newShapes.isEmpty(), outcome.known()));
+        result.put("hint", FeedSampling.hint(covered(saturated, nothingNew, chosen), !newShapes.isEmpty(),
+                outcome.known()));
         return result;
+    }
+
+    // Why a call counts as covered, as its hint says it: a sample (given or the build's) read, the feed's every
+    // stream read, or a full batch with nothing new.
+    private static FeedSampling.Covered covered(final boolean saturated,
+                                                final boolean nothingNew,
+                                                final boolean chosen) {
+        if (!saturated) {
+            return FeedSampling.Covered.NOT_YET;
+        }
+        if (chosen) {
+            return FeedSampling.Covered.SAMPLE_READ;
+        }
+        return nothingNew
+                ? FeedSampling.Covered.NOTHING_NEW
+                : FeedSampling.Covered.FEED_READ;
     }
 
     // The records the unread_items note looks at: each shape's records read that may list word:value items

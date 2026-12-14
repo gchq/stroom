@@ -196,16 +196,26 @@ class TestFeedSampling {
 
     @Test
     void theHintSaysWhatToDoNext() {
-        assertThat(FeedSampling.hint(true, false, true)).isEqualTo("No new kinds of event in these streams. The feed "
-                                                                    + "looks covered: run the broad check (step_sample "
-                                                                    + "over a few whole streams with "
-                                                                    + "records_per_stream).");
-        assertThat(FeedSampling.hint(false, false, true)).endsWith("Read more with skip_stream_ids=every stream read "
-                                                                    + "so far.");
-        assertThat(FeedSampling.hint(true, true, true)).contains("so the feed looks covered.")
+        assertThat(FeedSampling.hint(FeedSampling.Covered.NOTHING_NEW, false, true)).isEqualTo(
+                "No new kinds of event in these streams. The feed looks covered: run the broad check (step_sample "
+                + "over a few whole streams with records_per_stream).");
+        assertThat(FeedSampling.hint(FeedSampling.Covered.NOT_YET, false, true)).endsWith(
+                "Read more with skip_stream_ids=every stream read so far.");
+        assertThat(FeedSampling.hint(FeedSampling.Covered.FEED_READ, true, true))
+                .contains("Every stream of the feed was read")
                 .startsWith("Translate every shape");
-        assertThat(FeedSampling.hint(false, true, false)).endsWith("until saturated.");
+        assertThat(FeedSampling.hint(FeedSampling.Covered.NOT_YET, true, false)).endsWith("until saturated.");
         assertThat(FeedSampling.iso(1_760_000_000_123L)).isEqualTo("2025-10-09T08:53:20.123Z");
+    }
+
+    @Test
+    void aSampleReadWholeWithNewKindsIsNotSaidToHaveAddedNothingNew() {
+        // Measured 2026-12-15: a build's sample read whole, 900 new kinds found, and the hint said "The last streams
+        // read added no new kinds of event".
+        final String hint = FeedSampling.hint(FeedSampling.Covered.SAMPLE_READ, true, false);
+
+        assertThat(hint).contains("Every stream of the sample was read")
+                .doesNotContain("added no new kinds");
     }
 
     @Test
