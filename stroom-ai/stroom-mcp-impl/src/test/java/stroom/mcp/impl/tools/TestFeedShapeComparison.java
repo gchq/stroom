@@ -16,6 +16,8 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.impl.tools.sample.SurveyDoc;
+
 import org.junit.jupiter.api.Test;
 
 import java.util.LinkedHashMap;
@@ -105,6 +107,24 @@ class TestFeedShapeComparison {
         assertThat(FeedShapeComparison.kindOf("fields:a,b")).isEmpty();
         assertThat(FeedShapeComparison.kindOf("text:sshd|Accepted password for <*>"))
                 .contains("text:sshd|Accepted password for <*>");
+    }
+
+    @Test
+    void surveysKeyedByKindGiveTheirFieldsFromTheirFieldBlocks() {
+        // Since 2026-12-15 a kind's key no longer lists its fields: the survey's field blocks do.
+        final Map<String, Map<String, Object>> states = new LinkedHashMap<>();
+        final Map<String, Object> a = state("json lines", Map.of("action=login", List.of("{}")));
+        a.put(SurveyDoc.FIELD_BLOCKS, List.of(List.of("action", "time", "user")));
+        final Map<String, Object> b = state("json lines", Map.of("action=login", List.of("{}"),
+                "action=logout", List.of("{}")));
+        b.put(SurveyDoc.FIELD_BLOCKS, List.of(List.of("action", "time", "user"), List.of("site")));
+        states.put("A", a);
+        states.put("B", b);
+
+        final FeedShapeComparison.Comparison comparison = FeedShapeComparison.compare(states);
+
+        assertThat(comparison.fieldsOnlyIn()).isEqualTo(Map.of("site", List.of("B")));
+        assertThat(comparison.kindsOnlyIn()).isEqualTo(Map.of("action=logout", List.of("B")));
     }
 
     @Test

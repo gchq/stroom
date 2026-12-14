@@ -18,7 +18,9 @@ package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolText;
+import stroom.ai.impl.tools.sample.FieldBlocks;
 import stroom.ai.impl.tools.sample.KindValues;
+import stroom.ai.impl.tools.sample.SurveyDoc;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -37,9 +39,10 @@ import java.util.regex.Pattern;
 /// found, the fields some feeds' records have and others' lack, the kinds of event some feeds show and others
 /// don't, and the time zones or offsets their records' times are written in.
 ///
-/// Read from what the survey keeps of each kind of event (its signature, and its examples' text): a structured
-/// record's signature lists its fields and the values of the fields naming its kind (`fields:a,b | action=x`); a
-/// text record's is its message template. Format-level knowledge only: no source's own field names.
+/// Read from what the survey keeps (its kinds' keys, its field blocks and its examples' text): a structured record's
+/// kind is its kind key (`action=x`), or, with no kind value, its fields' signature (`fields:a,b`); a text record's is
+/// its message template; the fields are the survey's field blocks' ([FieldBlocks]), and a field signature's.
+/// Format-level knowledge only: no source's own field names.
 final class FeedShapeComparison {
 
     /// What the survey's signature of a structured record starts with.
@@ -70,6 +73,11 @@ final class FeedShapeComparison {
             final Set<String> kinds = new TreeSet<>();
             final Set<String> zones = new TreeSet<>();
             final Map<String, Object> shapes = JsonValues.mapOrEmpty(state.get("shapes"));
+            // The survey's fields, in its field blocks (2026-12-15: a kind's key no longer lists them).
+            final FieldBlocks blocks = FieldBlocks.of(state.get(SurveyDoc.FIELD_BLOCKS), 0L);
+            for (int block = 1; block <= blocks.size(); block++) {
+                fields.addAll(blocks.fieldsOf(block));
+            }
             shapes.forEach((signature, shape) -> {
                 fields.addAll(fieldsOf(signature));
                 kindOf(signature).ifPresent(kinds::add);
