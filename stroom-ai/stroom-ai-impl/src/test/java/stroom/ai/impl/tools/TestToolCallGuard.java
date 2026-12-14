@@ -160,6 +160,27 @@ class TestToolCallGuard {
     }
 
     @Test
+    void aSavedTimelineCallsOldNamesAreReadOrRefusedAsTheirNewOnesAllow() {
+        // #5848: activity_timeline's logonIds became logon_ids, read as it with a note; its eventsXml became
+        // read_events_xml, not alike, and names events, so a saved call giving it is refused rather than run
+        // without it, saying the names the tool takes.
+        final StroomTool tool = tool("activity_timeline", ObjectSchema.builder()
+                .addStringProperty("entity", "The user.")
+                .addProperty("logon_ids", ArraySchema.builder().items(StringSchema.builder().build()).build())
+                .addEnumProperty("read_events_xml", List.of("as_needed", "each"), "When to read each event's XML.")
+                .build(), call -> ToolResult.text("{\"ok\":true}"));
+
+        final ToolResult read = call(tool, "{\"entity\":\"jsmith\",\"logonIds\":[\"jsmith\"]}");
+        final ToolResult refused = call(tool, "{\"entity\":\"jsmith\",\"eventsXml\":\"each\"}");
+
+        assertThat(calls).containsExactly("{\"entity\":\"jsmith\",\"logon_ids\":[\"jsmith\"]}");
+        assertThat(read.text()).isEqualTo("{\"argument_notes\":[\"Read logonIds as logon_ids: give it as named.\"],"
+                                          + "\"ok\":true}");
+        assertThat(refused.text()).startsWith("Not run: unknown argument(s) [eventsXml] look like they narrow the call")
+                .contains("This tool takes [entity, logon_ids, read_events_xml]");
+    }
+
+    @Test
     void aNameNarrowsWhenAWholeWordOfItNamesAFilterOrScope() {
         assertThat(List.of("streamId", "STREAM_IDS", "time-from", "feedName", "eventIDs", "where", "user"))
                 .allMatch(ToolCallGuard::narrows);
