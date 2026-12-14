@@ -114,8 +114,10 @@ Every tool implements `stroom.ai.impl.tools.StroomTool`. Its contract:
   and `columns` roles (the visualisation's own setting ids and role names) and, until each family is renamed, the
   names listed in `RenamedArguments.NOT_YET_RENAMED`; it also fails on a renamed name left in a description, a
   bundled resource or a string literal of the main code (`RenamedArguments.OLD_TO_NEW`). A time range is
-  `time_from`/`time_to` and a zone `time_zone` on every tool renamed so far. The resource tools (`list_resources`,
-  `get_resource`) are checked by `TestMcpToolset`.
+  `time_from`/`time_to` and a zone `time_zone` on every tool renamed so far; a count cap is `limit` (grep's and
+  search_history's `maxResults` were renamed so) and a case flag `ignore_case` (find_in_content's `matchCase`, the
+  opposite sense, became `ignore_case` with its default flipped to true, so a call leaving it out still ignores case).
+  The resource tools (`list_resources`, `get_resource`; `mcp_server`) are checked by `TestMcpToolset`.
 
 Where a tool is offered:
 
@@ -529,7 +531,7 @@ XSLT is now treated as hand-written and that `rebuild_mapping` recovers it (`Doc
 checks the XSLT's kept-mapping tag through `XsltSaves`).
 
 * **Arguments**: `uuid` (optional only with `element`, and `type` `XMLSchema` or none); `part` (one part by name, or `own`
-  for a dictionary); `type` (checked against the document); `find` and `contextLines` (Documentation only; several
+  for a dictionary); `type` (checked against the document); `find` and `context_lines` (Documentation only; several
   terms separated by `|`; context default 8, at most 60); `mapping` (XSLT only: the kept mapping whole); `element`
   (event-logging XMLSchema only, e.g. `EventDetail/Authenticate`).
 * **Returns**: text: `<Type> '<name>', <folder path>.`, the parts or the files they were saved to, then the
@@ -628,7 +630,7 @@ directly is listed in full even if ignored. The AGENTS docs that apply to the fo
 
 * **Arguments**: `folder` (UUID or Explorer path; omit or `/` for the top); `show`; `depth` (1 to 5, default 1);
   `types` (documents of these types; folders are still followed); `name` (`*` for everything of `types`); `limit`
-  (with `name`, default 100, at most 500); `includeIgnored`.
+  (with `name`, default 100, at most 500); `include_ignored`.
 * **Returns**: text by section; with `name`, JSON `{total, returned, documents: [{type, uuid, name, path}], hint?,
   left_out?}`, the path without the System root, as the `folder` argument takes it.
 * **Refuses**: a folder not found or not viewable; an unknown `show` value; a name search Stroom fails ("the
@@ -656,8 +658,8 @@ Every candidate, from the index or not, is checked for View and confirmed agains
 Dictionaries are searched as their combined word list, imports included. Credentials are redacted before matching,
 so a search for one doesn't give it away. Documents in folders an AGENTS doc says to ignore are left out and counted.
 
-* **Arguments**: `pattern` (required); `regex`; `matchCase` (default false); `uuids` or `types`; `limit` (matching
-  documents, default 20, at most 100); `out`; `includeIgnored`.
+* **Arguments**: `pattern` (required); `regex`; `ignore_case` (default true; false matches case); `uuids` or
+  `types`; `limit` (matching documents, default 20, at most 100); `out`; `include_ignored`.
 * **Returns**: a summary (how many matched, how it searched, how many documents it read, anything left out or not
   found), then the matches; `out` writes all the matching lines to a file.
 * **Refuses**: a type that has no searchable content (listing those that have).
@@ -925,7 +927,7 @@ needed a section of pays for them all, and the `stroom://guide/<name>` resources
   viewable are listed, not refused.
 * **Notes**: one section of an AGENTS doc is applied by the tools themselves, not only handed to the agent:
   `## Ignore` with a `- folders:` line, which `folder_contents`, `find_in_content` and `list_data_sources` leave
-  out unless `includeIgnored` is given. Other rules read from AGENTS docs for the build tools are in
+  out unless `include_ignored` is given. Other rules read from AGENTS docs for the build tools are in
   `InstructionRules`. It doesn't use the workspace.
 
 ### `xslt_lookups`
@@ -970,7 +972,7 @@ the chat, `McpUserQuestions` over MCP), `ElicitationSchema`
 
 Asks the user questions and waits for the answers, rather than the agent listing them at the end of its answer and
 stopping. The questions are built into an MCP form schema (`AskUserTool.form`): a text field per question, its
-options as `examples` (or as an `enum` when `allowCustom` is false), the recommended option as its `default`, each
+options as `examples` (or as an `enum` when `allow_custom` is false), the recommended option as its `default`, each
 answer at most 2,000 characters. In the chat (`ChatUserQuestions`), the form is shown one question at a time with
 options to click; the run stops until the user answers, however long they take, and the call is made again then
 with the answer. Over MCP (`McpUserQuestions`) the form is sent as an elicitation and the call waits, up to the form
@@ -978,7 +980,7 @@ timeout, with its run slot given back and its time limit paused while it waits.
 
 * **Arguments**: `questions` (1 to 8, each `question` up to 500 characters, `options` 2 to 6, each a label of up to
   120 characters (the model is asked for under 80) with an optional description of up to 500, `recommended`,
-  `allowCustom` default true); `intro` (default "Some questions before I carry on").
+  `allow_custom` default true); `intro` (default "Some questions before I carry on").
 * **Returns**: "The user answered:" with each question and its answer, marked "(in their own words)" when not one of
   the options; or that the user declined (carry on with what was recommended, saying so, or stop), sent a message
   instead (quoted: reply to it first, don't ask again until they've said what they want), or didn't answer (the chat
@@ -1022,13 +1024,13 @@ or the user is away, `AiMemoryService` waits for the user's approval instead. As
 `changesNeedApprovalAfterUntrustedContent()` is false, so the change isn't also put on the chat's approval card.
 The chat's own memory only affects the chat and can always be changed.
 
-* **Arguments**: `command` (`list`, `read`, `write`, `append`, `replace`, `delete`); `path`; `content`; `oldText`
-  and `newText` (for `replace`, the old text appearing exactly once); `version` (for `write` of existing memory and
+* **Arguments**: `command` (`list`, `read`, `write`, `append`, `replace`, `delete`); `path`; `content`; `old_text`
+  and `new_text` (for `replace`, the old text appearing exactly once); `version` (for `write` of existing memory and
   `delete`).
 * **Returns**: what the memory service says: the list, the content with its version, or what was done (or is
   waiting for approval).
 * **Refuses**: outside a chat; an unknown command; whatever the service refuses (a bad path, over the limits, a
-  stale version, `oldText` not found exactly once).
+  stale version, `old_text` not found exactly once).
 * **Notes**: a call whose command can't be read counts as a change.
 
 ### `read_turn`
@@ -1041,7 +1043,7 @@ workspace file holding the full result), and the answer. It is for exact detail 
 a digest since the chat was compacted, or a result of this turn removed to save space. Only the chat the call is
 made in can be read.
 
-* **Arguments**: `turnId` (as shown in its digest, "Turn 123"); leave out for the current turn.
+* **Arguments**: `turn_id` (as shown in its digest, "Turn 123"); leave out for the current turn.
 * **Refuses**: outside a chat; a turn the chat doesn't have.
 * **Notes**: it reads untrusted content, as it copies the chat's stored tool results, which outlive the rows they
   came from if the user deletes those.
@@ -1054,7 +1056,7 @@ Finds text in the chat's questions, additions, answers, tool calls (name and arg
 literally and ignoring case, and lists each place with its turn id, what it is, and a snippet of 80 characters
 either side.
 
-* **Arguments**: `text` (at most 200 characters); `maxResults` (default 10, at most 50).
+* **Arguments**: `text` (at most 200 characters); `limit` (default 10, at most 50).
 * **Returns**: `Found "<text>" in N place(s):` and the list, with how many more weren't listed; or that nothing
   mentions it.
 * **Refuses**: outside a chat; no `text`, or one too long.
@@ -1135,8 +1137,8 @@ Reads lines of a workspace file, numbered from 1, each in full so code can be co
 for a whole read is cut short. A path with files below it is answered as a directory, to list with `ls`, not as no
 file (`ChatWorkspace.fileId`; so for every tool reading a workspace file).
 
-* **Arguments**: `path`; `startLine` (default 1, or negative to count back from the end: -20 reads the last 20);
-  `lineCount` (default 100, at most the lines per read).
+* **Arguments**: `path`; `start_line` (default 1, or negative to count back from the end: -20 reads the last 20);
+  `line_count` (default 100, at most the lines per read).
 * **Returns**: `<path> (lines a-b of N):`, the numbered lines, and how many more there are and where to read on;
   or that there is nothing from that line.
 
@@ -1151,7 +1153,7 @@ regular expression (e.g. `a|b`), it is searched again as one and the result says
 again and again without `regex`, each time matching nothing. With `regex=false` given, it isn't retried, but a miss
 notes that the pattern looks like a regular expression.
 
-* **Arguments**: `path`, `pattern` (required); `regex`; `ignoreCase`; `maxResults` (default 50, at most the lines
+* **Arguments**: `path`, `pattern` (required); `regex`; `ignore_case`; `limit` (default 50, at most the lines
   per read); `out`.
 * **Returns**: matching lines as `[file:]line: text` (a long line notes that `read_file` shows it whole), with how
   many matched in all; or with `out`, how many were written.
@@ -1195,7 +1197,7 @@ Core · write (only the workspace) · reads only trusted content · Classes: `St
 Replaces text in a file in `/outputs/`. The text must appear exactly once, so the change is never made in the
 wrong place. The file keeps the source document it had.
 
-* **Arguments**: `path`, `oldText` (non-empty), `newText`.
+* **Arguments**: `path`, `old_text` (non-empty), `new_text`.
 * **Refuses**: a read-only area (checked before reading, so the right error is given); text not found ("Read the
   file again"); text found more than once.
 
@@ -1325,13 +1327,13 @@ backtracking pattern is stopped at the time limit.
 Core · read-only · Classes: `XPathTool`, `SafeXPath`
 
 Runs an XPath 3.1 expression (Saxon) on an XML file. If the document element is in a namespace and no prefix is
-given for it, it is bound to `d`. Each result is one line: its text, or its XML with `asXml`. `SafeXPath` refuses a
+given for it, it is bound to `d`. Each result is one line: its text, or its XML with `as_xml`. `SafeXPath` refuses a
 DOCTYPE (no external entities, DTDs or entity expansion) and XInclude, refuses `doc()`, `collection()`,
 `unparsed-text()` and the like by name and by resolvers that refuse everything, has no environment variables or
 extension functions, and has no regular expression functions, as their matching can't be stopped part way (the
 description points at `grep` and `table`). Expressions are at most 2,000 characters.
 
-* **Arguments**: `path`, `expression` (required); `namespaces` (prefix to URI); `asXml`; `out`.
+* **Arguments**: `path`, `expression` (required); `namespaces` (prefix to URI); `as_xml`; `out`.
 
 ### `table`
 
@@ -1340,8 +1342,8 @@ Core · read-only · Classes: `TableTool`, `TableEngine`, `TableJoin`, `TableExp
 
 Queries a table (an attachment in `/attachments/`, a tab's results that `current_results` saved in
 `/tabs/results/`, or a `.csv`, `.tsv` or `.jsonl` file) exactly, in code: `eval` adds columns
-worked out per row, `where` filters, `groupBy` with `aggregates` (or `distinct`, with counts) summarises, `orderBy`
-sorts and `limit` cuts. `mask` with `distinct` or `groupBy` counts free text as patterns, with numbers, IPs, dates
+worked out per row, `where` filters, `group_by` with `aggregates` (or `distinct`, with counts) summarises, `order_by`
+sorts and `limit` cuts. `mask` with `distinct` or `group_by` counts free text as patterns, with numbers, IPs, dates
 and IDs masked (`ValueMasker`). The query is typed JSON, never code or a command. Expressions are Stroom's
 expression language as dashboards use it (`${column}`, Stroom's function names, e.g. `average()` not `avg()`);
 `help` with function names describes those functions instead of querying. The description lists the functions by
@@ -1349,12 +1351,12 @@ category, and its examples are checked to work.
 
 * **Arguments**: `path`; `select`; `eval` (`as`, `expression`); `where` (`column`, `op`, `value`; ops `=`, `!=`,
   `<`, `<=`, `>`, `>=`, `contains`, `not_contains`, `starts_with`, `ends_with`, `matches`, `is_empty`,
-  `not_empty`, `in`, `not_in`, the last two with their values as a list or separated by commas); `groupBy`; `aggregates` (`function` count, count_distinct, sum, min, max or avg, or an
-  `expression`; `column`, `as`); `distinct`; `mask`; `orderBy` (`column`, `descending`); `limit` (at least 1);
+  `not_empty`, `in`, `not_in`, the last two with their values as a list or separated by commas); `group_by`; `aggregates` (`function` count, count_distinct, sum, min, max or avg, or an
+  `expression`; `column`, `as`); `distinct`; `mask`; `order_by` (`column`, `descending`); `limit` (at least 1);
   `time_zone` (the zone its expressions' dates are in; see Time zones);
   `out` (`.csv`, `.tsv` or `.md`, written in the format its name gives, as for every tool that writes a table);
-  `join` (`path`, `on`, `rightOn`, `keep` both or unmatched, `within` with `column`, `rightColumn`, `seconds` and
-  `after`, or `during` with `column`, `rightStart` and `rightEnd`); `help`. `join` (`TableJoin`) joins another
+  `join` (`path`, `on`, `right_on`, `keep` both or unmatched, `within` with `column`, `right_column`, `seconds` and
+  `after`, or `during` with `column`, `right_start` and `right_end`); `help`. `join` (`TableJoin`) joins another
   table first and the rest of the query is of the joined rows: rows whose `on` cells are the same text (an empty
   cell matches nothing), optionally only where the other table's time is within `seconds` (at or after this one's
   with `after`; times ISO 8601, UTC without a zone, or epoch milliseconds); the other table's columns follow, bar its key columns, one this table has too named
@@ -1371,7 +1373,7 @@ category, and its examples are checked to work.
   then deleted by user and message id took some 15 calls of `grep`, `jq` and `table`, the `jq` join failing. Its
   rows are held in memory, at most 1,000,000 a table and joined. Loose shapes are taken as meant: a list given as JSON text (surrounding whitespace and
   one stray trailing comma ignored) is read as that list, a single object where a list of objects is expected is a
-  list of one, and an `orderBy` item may be a column's name, `-` before it for largest first (unless a column of
+  list of one, and an `order_by` item may be a column's name, `-` before it for largest first (unless a column of
   the result is called that, `-` and all).
 * **Returns**: "N of M rows matched; the result has K row(s)." (with `join`, first "Joined N rows of … with M of …
   on …: K of the N rows matched, making J joined rows."), and, for a `current_results` snapshot, how much of
@@ -1553,7 +1555,7 @@ from `DataSourceProviderRegistry`. Each is given as `<type> '<name>' (uuid ...)`
 are listed, each also gets the first line of its documentation (cut at 200 characters). At most 200 are listed;
 past that the result says how many more there are and to give a filter.
 
-Data sources in folders an AGENTS doc says to ignore (e.g. an Archive) are left out unless `includeIgnored` is
+Data sources in folders an AGENTS doc says to ignore (e.g. an Archive) are left out unless `include_ignored` is
 given. The result counts what was left out and names the AGENTS docs that ignore it. Elastic and Lucene indexes
 holding no data at all (`IndexDataCheck`: an ES|QL count, a Lucene index's shards; the first 50 checked) are left
 out too, each named with why (decided by the user 2026-11-27: in eval case 117 both Haiku and Sonnet chose a source
@@ -1563,7 +1565,7 @@ the folders of the listed data sources are appended (e.g. which fields to query 
 listed, the model is told to ask the user which to use rather than choose one.
 
 * **Arguments**: `filter` (optional; keeps those whose name or type contains it, ignoring case),
-  `includeIgnored` (optional; list ignored folders too, only when the user asks).
+  `include_ignored` (optional; list ignored folders too, only when the user asks).
 * **Returns**: text: the list, the ignored note, the "choose with the user" note and the AGENTS docs.
 * **Notes**: the listed documents are audit-logged as viewed. Reads untrusted content, as names and documentation
   are written by users.
@@ -2519,7 +2521,7 @@ unnamed, as the timeline's do.
 * **Fields kept** (`TimelineKeptFields`, item 2): the AGENTS doc's or skill's `## Fields to keep` lines (`- <index>:
   <field>, <field>`, `- *:` for every source) and `keepFields` (every source that has them) are fetched with the
   events in the one scan and written as columns of `events.csv`, at most 10 a source (`InstructionRules.
-  MAX_KEPT_FIELDS`), so a measure per span or activity is a `table` step over the membership columns (`groupBy
+  MAX_KEPT_FIELDS`), so a measure per span or activity is a `table` step over the membership columns (`group_by
   span`, `sum bytes`); a key span is bounded by a session-like key found in the data (a destination field among
   them), so that counts each stretch between changes of its value, and a per-activity measure groups by `activity` or
   `periods`. A field no source has is refused for the call's; a doc's line naming one an index lacks is
@@ -2976,7 +2978,7 @@ pass `refresh` only after the user says yes, as a search can be slow or costly. 
 time limit to finish, leaving time for the download, and is stopped once its rows are taken
 (`AgentSearches.terminate`).
 
-`withEventIds` is for the events behind the rows. A query's table, or a dashboard table that already keeps each
+`with_event_ids` is for the events behind the rows. A query's table, or a dashboard table that already keeps each
 row's ids, is snapshotted as usual, with a note saying whether the rows have `StreamId` and `EventId`. A dashboard
 table that is grouped, or lacks those columns, can only give its events by running its search again, separately
 and ungrouped, one row per event (`ResultsRequests.ungroupedWithEventIds`). The user's dashboard isn't changed.
@@ -2986,7 +2988,7 @@ is kept under the table's path with `-events` added.
 
 * **Arguments**: `table` (the table's name, for a dashboard with several; matched ignoring case; a name that matches
   nothing when the tab has only one table uses that table, the result starting with a note saying so), `rows`
-  (only the first n, copied with their own profile), `refresh`, `withEventIds`. All optional.
+  (only the first n, copied with their own profile), `refresh`, `with_event_ids`. All optional.
 * **Returns**: text: what was taken (or reused), rows held of rows found, the time taken, the time range, the
   state with reasons and notes, the path, and the profile.
 * **Refuses**: no attached tab with results tables (`NO_TAB`); a dashboard with several tables and no `table`, or
@@ -4078,7 +4080,7 @@ events reach the XSLT in, and the XSLT is written for that namespace.
   * errors from stepping.
 
 * **Arguments**: `table` (by its name as the user sees it), `path` (a snapshot of the table's rows with `StreamId`
-  and `EventId`, from `current_results` with `withEventIds`), `fields` (list of `{name, xpath, type}`; `type` is
+  and `EventId`, from `current_results` with `with_event_ids`), `fields` (list of `{name, xpath, type}`; `type` is
   `text`, `number` or `date`, default text; at most 100 fields, names up to 100 characters, XPaths up to 500), and
   optional `limit` (events, default 10, clamped to 1–50).
 * **Returns**: text saying where it was tried and how (rewritten or added to), a table of the values extracted per
