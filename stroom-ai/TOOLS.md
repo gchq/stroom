@@ -109,15 +109,19 @@ Every tool implements `stroom.ai.impl.tools.StroomTool`. Its contract:
   whose name has a filter or scope word (`NARROWING_WORDS`: stream, id, time, from, feed, index, user, where...)
   refuses the call rather than run it wider than asked; any other is dropped and noted (`Ignored unknown
   argument(s) [...]: this tool takes [...]`).
-* **Argument names are snake_case** (decided by the user 2026-12-14), at any depth: `TestToolArgumentNames`
-  (stroom-mcp-impl) walks every tool's arguments and fails on any other, but for propose_visualisation's `style` keys
-  and `columns` roles (the visualisation's own setting ids and role names) and, until each family is renamed, the
-  names listed in `RenamedArguments.NOT_YET_RENAMED`; it also fails on a renamed name left in a description, a
-  bundled resource or a string literal of the main code (`RenamedArguments.OLD_TO_NEW`). A time range is
-  `time_from`/`time_to` and a zone `time_zone` on every tool renamed so far; a count cap is `limit` (grep's and
-  search_history's `maxResults` were renamed so) and a case flag `ignore_case` (find_in_content's `matchCase`, the
-  opposite sense, became `ignore_case` with its default flipped to true, so a call leaving it out still ignores case).
-  The resource tools (`list_resources`, `get_resource`; `mcp_server`) are checked by `TestMcpToolset`.
+* **Argument names are snake_case** (decided by the user 2026-12-14), at any depth, on every tool:
+  `TestToolArgumentNames` (stroom-mcp-impl) walks every tool's arguments and fails on any other, but for
+  propose_visualisation's `style` keys and `columns` roles (the visualisation's own setting ids and role names,
+  `RenamedArguments.VIS_ID_PATHS`); it also fails on a renamed name left in a description, a bundled resource or a
+  string literal of the main code (`RenamedArguments.OLD_TO_NEW`). A time range is `time_from`/`time_to` and a zone
+  `time_zone` on every tool (compare_activity's periods `window_from`/`window_to` and
+  `baseline_from`/`baseline_to`); a count cap is `limit` (grep's and search_history's `maxResults` were renamed so)
+  and a case flag `ignore_case` (find_in_content's `matchCase`, the opposite sense, became `ignore_case` with its
+  default flipped to true, so a call leaving it out still ignores case; a sequence or timeline condition's
+  `caseInsensitive`, the same sense, became `ignore_case` with its default false). activity_timeline's `eventsXml`, a
+  choice of when to read each event's XML, is `read_events_xml` (check_events' `events_xml` is the XML itself); its
+  `type_roles` is an object of type to role, compare_activity's a list of `type: role` texts. The resource tools
+  (`list_resources`, `get_resource`; `mcp_server`) are checked by `TestMcpToolset`.
 
 Where a tool is offered:
 
@@ -231,7 +235,7 @@ always offered); **Requires**, **Unlocked by**, **Documents** (`permissions()`);
 | `run_stroomql` | Runs a StroomQL query into a workspace table, refusing a search on an index whose answer would mislead | search | yes | | | | | slot |
 | `search_events` | XPath, text or jq search over fetched events into a table; or, given an index, finds events as a dashboard would | search | yes | | | | Use | slot |
 | `search_history` | Searches the chat's history for text | search | yes | | | | | chat |
-| `sequence_query` | Ordered sequences of events (X then Y by the same entity within N): EQL on Elastic Indexes (steps, join fields, missing, runs, until), or a streaming key-ordered join in Stroom where EQL can't (keysOnly entity steps, join-field transforms, sides too big for EQL); a StroomQL windowed join of two steps on other data sources; optionally one person's only (a person id or logon ids, each step restricted, said in `scope`) | search | yes | sequences | | | Use | slot |
+| `sequence_query` | Ordered sequences of events (X then Y by the same entity within N): EQL on Elastic Indexes (steps, join fields, missing, runs, until), or a streaming key-ordered join in Stroom where EQL can't (keys_only entity steps, join-field transforms, sides too big for EQL); a StroomQL windowed join of two steps on other data sources; optionally one person's only (a person id or logon ids, each step restricted, said in `scope`) | search | yes | sequences | | | Use | slot |
 | `server_tasks` | The tasks running on every node now (Monitoring > Server Tasks) | administration | yes | administration | Manage Tasks | | | |
 | `str_replace` | Replaces text in a workspace file | core | no | | | | | trusted |
 | `stream_meta` | Finds streams and their meta, grouped and aggregated if asked; describes one stream's family | processing | yes | | | View Data | View | |
@@ -720,7 +724,7 @@ a slip, so the agent can propose the corrected text again. So are `## Fields` li
 `- country: Country`, read by `compare_activity` for its default categories and location) naming no field of the
 data sources in the folder (and below) the user can Use (`InstructionRules.fieldProblems`, `IndexFieldNames`).
 
-* **Arguments**: `folder` (UUID or Explorer path), `markdown` (the whole text) or `edits` (`oldText`/`newText`
+* **Arguments**: `folder` (UUID or Explorer path), `markdown` (the whole text) or `edits` (`old_text`/`new_text`
   against the existing doc; a new doc needs `markdown`), `summary` (shown with the diff).
 * **Returns**: text: what the user was shown (naming the folder itself by its whole path, `DocumentAccess.folderPath`,
   as `propose_skill` does, not the folder holding it), the diff, and any lines the tools will leave out; with the
@@ -839,7 +843,7 @@ YAML text: no change to the shared Markdown rendering. The model follows the ste
 * **`run_skill`** (core, read-only, takes a run slot; DESIGN.md's framework, item 5): runs a saved skill (`name`,
   `folder` where two share it) for each person in `people`, or in a table's `column` (default `person`; e.g. a
   screen's `people-ranked.csv`), `first` N of them; `arguments` the skill's other parameters, the same for
-  everyone; `personParameter` the parameter each person is given as (default `person`). The skill's doc is logged as
+  everyone; `person_parameter` the parameter each person is given as (default `person`). The skill's doc is logged as
   read. How it runs is `SkillRunPlan`'s: by **code**, each person's calls made as written (at most 25 people a call);
   by the **model**, each person's calls made by code and then one side call (`SkillJudgement`, `ModelSideCalls`,
   outside the chat; results cut to 12,000 characters each and 60,000 in all) applying the judgement steps to that
@@ -851,14 +855,14 @@ YAML text: no change to the shared Markdown rendering. The model follows the ste
   write, even to the workspace) or that the consent rules would ask about is refused, checked for the first person
   before anything runs, so nothing is run; `run_skill` and `ask_user` are never steps, and a step's context has no
   forms. The cost is asked first: in the chat a short form (Run it, Don't run it); over MCP, or with the user away,
-  refused with the estimate unless `runAnyway`. Each person's run is in its own workspace call
+  refused with the estimate unless `run_anyway`. Each person's run is in its own workspace call
   (`forAnotherCall`); its `skill-findings.csv` rows are read from what it wrote and kept in its folder of
   `/outputs/skill-runs/<skill>-<time>/`; once everyone has run, they are gathered into that folder's
   `skill-findings.csv`, with `summary.csv` (`person`, `status` ran, refused or failed, `findings`, `by_indicator`,
   `detail`). A refused step stops the run at that person (the rest not run). Stoppable between people and inside each
   run (the chat's Stop, an MCP cancel): a stop or the time limit writes the summary, the people not reached said,
   and no gathered file. Refuses: no name; a skill not found or not runnable per person (with `check_skill`'s
-  reasons); no call using `{personParameter}`; more people than the cap (give `first`); the person parameter in
+  reasons); no call using `{person_parameter}`; more people than the cap (give `first`); the person parameter in
   `arguments`; a required parameter missing or an unknown one.
 * **`propose_skill`** (content, read-only: it only offers a button; chat only): `action` is
   * `propose` (default): `markdown` (one skill) or `draft` (a trial's file); `folder` (its `SKILLS` doc) or `doc`
@@ -1490,7 +1494,7 @@ preference." or "..., the user's device's time zone."
 (`given`, `preference`, `browser`, `fallback`) and any `time_zone_note`. Every result also says what its relative times stood
 for, as the Stroom UI works `day()` out in UTC and the agent's "today" may cover other hours: `run_stroomql` adds
 "In its conditions day() = 2026-11-21T00:00:00+11:00." (each date point in `where`, `filter` and `having`, once,
-`StroomQlDatePoints.used`), and `sequence_query` (`timeFrom`/`timeTo`) and `esql_query` (`time_from`/`time_to`) give them resolved to ISO times
+`StroomQlDatePoints.used`), and `sequence_query` (`time_from`/`time_to`) and `esql_query` (`time_from`/`time_to`) give them resolved to ISO times
 (in UTC too, e.g. `day() - 7d` as `2026-11-14T00:00:00Z`). A tool's time given as an ISO 8601 duration (e.g. `P30D`,
 `PT12H`, seen given to `esql_query` in chat 190) is that long before now, in the zone
 (`StroomQlDatePoints.timeInZone`).
@@ -1509,7 +1513,7 @@ How the zone is applied, with no change to Stroom's core (as the user decided, 2
 * A StroomQL column with no format gives a date field's value in UTC whatever the zone, so a result's cells written
   as Stroom writes a UTC time (`2026-11-20T14:00:00.000Z`) are shown in the zone (`2026-11-21T01:00:00.000+11:00`,
   `ToolTimeZone.inZone`): run_stroomql's table, sequence_query's sequences and entities, esql_query's rows.
-* `timeFrom`/`timeTo` of sequence_query and `time_from`/`time_to` of esql_query are put in the zone by the tool
+* `time_from`/`time_to` of sequence_query and `time_from`/`time_to` of esql_query are put in the zone by the tool
   (`StroomQlDatePoints.timeInZone`): a date expression or a time without an offset becomes an ISO time with the
   zone's offset (`day() - 7d` is `2026-11-14T00:00:00+11:00`, in UTC too); one with an offset is sent as given.
 
@@ -1519,7 +1523,7 @@ offset, and the rows' dates) is in the zone too: esql_query gives `ElasticEsql.R
 9.5.3). A cluster that refuses it (an error naming `time_zone`) runs the query again without it, in UTC
 (`Result.timeZone` null), and esql_query's result then says so. A `where` condition's time on a date field
 (esql_query, and sequence_query's Elastic steps; the StroomQL engine's run in the query's zone) is put in the zone
-as timeFrom is (`StroomQlDatePoints.conditionInZone`: each of a between's or an in's values), as Stroom's query
+as time_from is (`StroomQlDatePoints.conditionInZone`: each of a between's or an in's values), as Stroom's query
 builders read one in UTC. The table tool takes `time_zone` too, and its expressions run in the call's zone
 (`TableEngine.Query.dateTimeSettings`: date rounding such as `floorDay`, and `day()`); a result with expressions
 says so. Stroom's `formatDate` and `parseDate` work in UTC unless given a zone as their third argument (in StroomQL
@@ -1913,8 +1917,8 @@ engine follows the data sources, and the result says which ran and why (`engine`
 
 * **Every step on an Elastic Index** (on one cluster): one EQL sequence in Elasticsearch, with everything below;
   or a streaming key-ordered join run in Stroom (see "Streaming join" below), where EQL can't run it: asked for
-  (`engine=stream`), a step EQL can't take (`keysOnly`, `transform`), docs with different time fields, or a first
-  step the pre-flight count says is too big for EQL (past 1,000,000 events, without `runAnyway`). `engine=eql`
+  (`engine=stream`), a step EQL can't take (`keys_only`, `transform`), docs with different time fields, or a first
+  step the pre-flight count says is too big for EQL (past 1,000,000 events, without `run_anyway`). `engine=eql`
   keeps EQL's refusals.
 * **Any step on another data source** (a Lucene index, a view, any Stroom data source): a StroomQL windowed join
   run in Stroom (see "StroomQL windowed join" below), which takes two steps joined by their `by` fields only.
@@ -1926,29 +1930,29 @@ by the same user on the same host", "20 failed logons then a success". Structure
 * **Offered** in the chat in the `sequences` group, and only to a user who can Use a data source (see
   "Usable" above): the chat sends `activate_sequences` (about 290 characters) until the model turns it on,
   and the full definition (about 9,800 characters as sent, 8,400 before the streaming join's `engine`,
-  `keysOnly` and `transform` of 2026-11-23) only from then, while the chat's latest two questions
+  `keys_only` and `transform` of 2026-11-23) only from then, while the chat's latest two questions
   use it. The guidance bullet names it "in the sequences group". The definition carries the rules and
   examples, and `until` and the `any_of` items list their properties (a condition's, a step's index, where, any_of
   and by), as strict providers may refuse an object schema with none. What a call can get wrong is also said by
   the refusal or result that meets it (a `?` in a pattern, nested and text fields, the versions for missing and
-  runs, a Lucene index, docs on different clusters, the counts and `runAnyway`, the limits on `runs`, `fields` and
+  runs, a Lucene index, docs on different clusters, the counts and `run_anyway`, the limits on `runs`, `fields` and
   `limit`, the caveat and which doc to review).
-* **Arguments**: `steps` (2 or more, in order), each `{index, where, any_of, by, missing, runs, fields, keysOnly,
+* **Arguments**: `steps` (2 or more, in order), each `{index, where, any_of, by, missing, runs, fields, keys_only,
   transform}` (the last two for the streaming join only): the doc
-  (uuid or name), conditions as `search_events` takes them plus `caseInsensitive`, `NOT_IN` and `length`, an
+  (uuid or name), conditions as `search_events` takes them plus `ignore_case`, `NOT_IN` and `length`, an
   optional `any_of` group (2 or more plain conditions, at least one must hold), its own join fields (same number and
   order in every step), `missing=true` for "and then NOT", `runs=N` (1 to 100), and up to 5 fields to show;
-  `until` (`{index, where, any_of, by}`); `maxspan` (at most 24h); `timeFrom`/`timeTo`; `limit` (default 1,000, at most
+  `until` (`{index, where, any_of, by}`); `maxspan` (at most 24h); `time_from`/`time_to`; `limit` (default 1,000, at most
   10,000, and for EQL at most as many sequences as fit 10,000 fetched events: 5,000 two-step ones, said in the
   result, as Elasticsearch refuses more ids than its max result window, seen in the 2026-11-20 benchmark; the
-  streaming join: default 10,000, at most 100,000, all counted); `runAnyway`; `engine` (`auto`, the default, `eql`
-  or `stream`); `out` (chat); `person`, `logonIds`, `personField`, `userField` (one person's sequences only, below);
-  `time_zone` (see Time zones: the zone of `timeFrom`/`timeTo`, of the windowed join's conditions' date points, and
+  streaming join: default 10,000, at most 100,000, all counted); `run_anyway`; `engine` (`auto`, the default, `eql`
+  or `stream`); `out` (chat); `person`, `logon_ids`, `person_field`, `user_field` (one person's sequences only, below);
+  `time_zone` (see Time zones: the zone of `time_from`/`time_to`, of the windowed join's conditions' date points, and
   of the result's times, which both engines' results state, `time_zone` in JSON).
-* **One person's sequences** (`person` or `logonIds`, built 2026-11-24, `PersonScope` as `activity_timeline`'s):
-  each step that isn't `keysOnly`, and `until`, gets an `IN` condition on its doc's person field (`personField`, the
-  AGENTS doc's `## Fields` `person:`, the ECS convention `user.id`), else on its user field (`userField`, likewise)
-  holding the logon ids; a doc that can't be restricted is refused (give `personField` or `userField`, or leave the
+* **One person's sequences** (`person` or `logon_ids`, built 2026-11-24, `PersonScope` as `activity_timeline`'s):
+  each step that isn't `keys_only`, and `until`, gets an `IN` condition on its doc's person field (`person_field`, the
+  AGENTS doc's `## Fields` `person:`, the ECS convention `user.id`), else on its user field (`user_field`, likewise)
+  holding the logon ids; a doc that can't be restricted is refused (give `person_field` or `user_field`, or leave the
   step's doc out). The result adds `scope` (per doc: `index`, `by`, `field`, `field_from`, `values`) and, by logon
   id, `other_accounts`; in text, "Restricted to the person:". Close variants of logon ids are offered by
   `activity_timeline` only.
@@ -1958,7 +1962,7 @@ by the same user on the same host", "20 failed logons then a success". Structure
   `user.target.id` or `user.target.name`), with the person's own acts on themselves left out (`NOT_IN` on the field
   they are read by as the actor, where the doc has it), e.g. a privileged group granted to them, then their own
   bulk download. `scope` lists the doc with `role: target` and its `by` ("done to them, by target person id
-  (...)"). Refused: `target` without `person` or `logonIds`, on a `keysOnly` step or `until`, a role that isn't
+  (...)"). Refused: `target` without `person` or `logon_ids`, on a `keys_only` step or `until`, a role that isn't
   one, a doc with no target field.
 * **EQL** (`EqlQueryWriter`): `sequence with maxspan=2m [any where stroom_eql_doc == "1" and ...] by a, b ...`,
   `![...]` for missing, `with runs=N`, `until [...]`. EQUALS is `==` (`:` case-insensitive), `like`/`like~` with
@@ -1984,7 +1988,7 @@ by the same user on the same host", "20 failed logons then a success". Structure
 * **Pre-flight** (`SequenceQueryTool.assess`): each step that must happen is counted with ES|QL up to 1,000,000
   (`| WHERE ... | LIMIT 1000001 | STATS n = COUNT(*)`) on 8.14 or later, else skipped saying so; skipped when the
   time range is 1 hour or less. A first step past the cap is refused before it runs ("narrow the window or the
-  first step", or `runAnyway`); a later one past it is noted; a first step of 1,000 or more events and 10 times a
+  first step", or `run_anyway`); a later one past it is noted; a first step of 1,000 or more events and 10 times a
   later one's, with no missing step or runs, gets "put step k first if the order doesn't matter"; a step with fewer
   events than its runs is noted.
 * **Doc condition**: with several docs, `stroom_eql_doc == "n"` (and its runtime script) only on a step whose
@@ -2022,7 +2026,7 @@ by the same user on the same host", "20 failed logons then a success". Structure
   followed by several step 2 events gives a pair for each). Run through the query service as `run_stroomql` runs a
   query (`SourceType.API`, polled, `SearchProblems` for errors and warnings, each search removed by
   `AgentSearches`). Refused before anything runs, saying it needs Elastic Indexes: 3 or more steps, `until`,
-  `missing`, `runs`; also `caseInsensitive`, `length`, IS_NULL/IS_NOT_NULL and MATCHES_REGEX (no exact StroomQL
+  `missing`, `runs`; also `ignore_case`, `length`, IS_NULL/IS_NOT_NULL and MATCHES_REGEX (no exact StroomQL
   form), unknown fields, a data source with no time field, and a second step with no condition of its own (it would
   read every event in the windows: 14 to 400 s over 1 million events). Then one grouped count of the first step
   (`eval Sequence = 'all' group by Sequence select Sequence, count() as Anchors, countUnique(k) as Keys`): no events, the join
@@ -2038,13 +2042,13 @@ by the same user on the same host", "20 failed logons then a success". Structure
   `ElasticEqlService`; Use on the doc checked on every page, the call's query time limit and the chat's stop on
   every request, each request waited for in 250 ms slices and cancelled on a stop), and the sides merged in Stroom
   holding only the current key's events (`KeyStreamJoin`), so no side is bounded by the 10,000-hit window, the
-  buckets limit, ES|QL's 10,000 rows or EQL's fetches. A step `keysOnly=true` (an entity condition at any time, e.g.
+  buckets limit, ES|QL's 10,000 rows or EQL's fetches. A step `keys_only=true` (an entity condition at any time, e.g.
   a directory's users of team A; not limited by the time range; with `missing=true` the entities not in it) is
   read as keys: a composite aggregation on the join key paged by `after_key`. Every other step is read as events: a
   point-in-time search sorted by the key, then the doc's own time field (`numeric_type: date`), paged by
   `search_after`, with `StreamId`, `EventId` and the step's fields only, the point in time closed at the end. A
   step's conditions are a Stroom expression (`StreamFilters`: CONTAINS/STARTS_WITH/ENDS_WITH as `*` patterns,
-  IS_NULL as `NOT = *`, NOT_IN as `NOT (IN)`, `caseInsensitive` the term's option; `length` refused, EQL takes it)
+  IS_NULL as `NOT = *`, NOT_IN as `NOT (IN)`, `ignore_case` the term's option; `length` refused, EQL takes it)
   made into Query DSL as a search's is.
   * **Steps in time** (`StreamSequences`): a sequence starts at a step 1 event (its `runs` events) and takes for
     each later step its earliest events at or after the step before's, never one event twice, all within `maxspan`
@@ -2064,19 +2068,19 @@ by the same user on the same host", "20 failed logons then a success". Structure
     `ElasticEsql.query`; a join whose estimate is 80% or more of a cap (10,000,000 rows read, 1,000,000 keys merged:
     `stroom.ai.workspace.joinMaxRows`, `joinMaxKeys`) is asked about in the chat (a form, "about N rows to read ...,
     W workers, about T (W workers put W times the search load on the cluster)", Run it / Don't run it), refused
-    with the estimate over MCP unless `runAnyway`. Not asked when a step is pushed down (the estimate is then an
+    with the estimate over MCP unless `run_anyway`. Not asked when a step is pushed down (the estimate is then an
     upper bound). Past a cap, or at the time limit, every worker stops at its next page, keeping what was found,
     and the result says why (`ended_early`).
   * **Time limit**: the query time limit, unless the estimate (at `ROWS_PER_SECOND`, 20,000 rows a second a
     worker) says the join won't fit it: then in the chat the form offers "Run it, for up to <joinTimeLimit>", "Run
     it within <query time limit>" or "Don't run it"; over MCP it runs within the query time limit saying so
-    (`time_note`), and `runAnyway=true` runs it up to `stroom.ai.workspace.joinTimeLimit` (15 minutes). One
+    (`time_note`), and `run_anyway=true` runs it up to `stroom.ai.workspace.joinTimeLimit` (15 minutes). One
     estimated past even the join time limit says it will likely end early. The result gives `time_limit_s`. The
     call's own deadline is the longer of the two limits; EQL, the counts and the StroomQL join keep the query time
     limit.
   * **Push-down**: the step that must happen with the fewest keys, if at most `joinPushDownKeys` (50,000), is read
     first (all its keys) and its keys become terms on every other step's sides, per worker range in batches under
-    Elasticsearch's 65,536 terms limit (each batch a key range of its own, so keys stay in order); a `keysOnly`
+    Elasticsearch's 65,536 terms limit (each batch a key range of its own, so keys stay in order); a `keys_only`
     pushed step is then merged from those keys.
   * **Workers** (`joinWorkers`, 4; at most 16): the key space of the first join field cut into ranges
     (`KeyRanges`): from the pushed-down keys, else, past 50,000 estimated rows, from `sampleKeys` on the step with
@@ -2087,7 +2091,7 @@ by the same user on the same host", "20 failed logons then a success". Structure
     across them all: rows read, keys merged, ranges done.
   * **Result**: `engine: stream`, `engine_reason`, each step (`read_as` keys or events, its estimate, keys read,
     `transform`), the estimate, `workers`, `key_ranges`, `pushed_down`, `rows_read`, `keys_merged`, `took_ms`,
-    `sequence_count` (or `entity_match_count` when every step is `keysOnly`), `entity_count`, the table (as EQL's,
+    `sequence_count` (or `entity_match_count` when every step is `keys_only`), `entity_count`, the table (as EQL's,
     in key order, the first `limit`; `/outputs/sequences/join-<time>.md`), the per-entity summary of those, the
     caveat, the review queries per doc (each doc's own time field). Audited per doc as a Search event.
   * **Diagnosis when nothing is found** (`diagnosis`): each step alone (its events and keys); for each later step
@@ -2145,12 +2149,12 @@ unnamed, as the timeline's do.
   matched to each Elastic Index's name and documentation (a word more than half the indexes have lists them but
   doesn't choose them) and shown to confirm as a multi-choice. Over MCP, all supported, said in `sources_chosen`.
   Supported: every Elastic Index the user can use.
-* **Automatic sources** (no `roles`): each index's user field is the source's `user`, else `userField`, else the
+* **Automatic sources** (no `roles`): each index's user field is the source's `user`, else `user_field`, else the
   AGENTS doc's `## Fields` (`- user: Initiator.Id, user.name`, read by the tool itself, `InstructionRules.fields`;
   `- person: user.id` for the person field, below),
   else the bundled field conventions' (`user.name`, `UserId`), else a field its documentation names on a line about
   the user, else asked in a chat form; the host, element, Action and event code fields the same way (`host`,
-  `elementField`, `actionField`, `eventTypeField`; `## Fields` keys `host`, `element`, `action`, `event type`;
+  `element_field`, `action_field`, `event_type_field`; `## Fields` keys `host`, `element`, `action`, `event type`;
   `person` or `person id` for the person field).
   Each is probed first (its first 200 events of the user): none, also without the domain and in lower case for a
   text field (said as `user_transform`), and it is listed in `left_out` and left out (where more than one source
@@ -2161,20 +2165,20 @@ unnamed, as the timeline's do.
   missed the logons' `CORP\jsmith`, so no lock ended a session).
   With `entity` alone this is as before.
 * **Whose events** (`PersonScope`, built 2026-11-24): `person` (a person id, the same for all of a person's accounts,
-  as processing decorates each event with it) is read in each index by its person field: `personField` (the
+  as processing decorates each event with it) is read in each index by its person field: `person_field` (the
   skill's), else the AGENTS doc's `## Fields` (`- person: user.id`; the key `person id` too), else the convention
   (ECS `EventSource/User/UserDetails/Id` to `user.id`; the flat convention has none); an index without one falls back
-  to `entity` and `logonIds` by its user field. `logonIds` are more logon ids of the person (forms differ by source:
+  to `entity` and `logon_ids` by its user field. `logon_ids` are more logon ids of the person (forms differ by source:
   `alex.chen`, `CORP\achen`, `adm-achen`), read together, each account counted (`accounts`). Each source says
   `by` (by person id or by logon id); by logon id, the result says other accounts of the person (an admin or service
   account) aren't included unless named (`other_accounts`). For a source with none of the logon ids, close variants
   the index holds (the domain added or removed, another case) are offered in `left_out`'s text, never merged
   without the user. A source with `roles` is read by its `user` field, so by logon ids only (`entity` or
-  `logonIds`); with only `person` it is refused.
-* **What was done to them** (`includeTargets`, default false; `TimelineTargets`, built 2026-11-24): one more read of
+  `logon_ids`); with only `person` it is refused.
+* **What was done to them** (`include_targets`, default false; `TimelineTargets`, built 2026-11-24): one more read of
   each source (and of those left out for holding none of the person's own events), its events whose target field
-  holds them (`PersonScope.target`: `targetPersonField`, else the AGENTS doc's `## Fields` `target person:`, else
-  ECS `user.target.id`; else, with logon ids, `targetUserField`, `target user:`, ECS `user.target.name`), the
+  holds them (`PersonScope.target`: `target_person_field`, else the AGENTS doc's `## Fields` `target person:`, else
+  ECS `user.target.id`; else, with logon ids, `target_user_field`, `target user:`, ECS `user.target.name`), the
   person's own acts on themselves left out (`NOT` the actor field holding them; an event with no actor, a failed
   logon, is kept): a group or access granted, a password reset, MFA changed, a failed logon against the account.
   Each is labelled by its type (the Action, else the element, else the event code) and who did it (the actor's
@@ -2201,11 +2205,11 @@ unnamed, as the timeline's do.
   something, a window, tab, application or control, until the next focus on that host; its loss is ignore), open, close, action, ignore), confirmed in a chat form and
   kept per index (`/outputs/timelines/event-codes/<uuid>.json`, the user's workspace where there is one); over MCP
   used unconfirmed, not kept. Where nothing gives any of a source's codes a role (no model to ask, as over a client
-  that doesn't sample, and no skill's or call's `typeRoles`), the call is refused with the source's codes and
+  that doesn't sample, and no skill's or call's `type_roles`), the call is refused with the source's codes and
   counts, the commonest first (at most 100), and the roles, for the calling model to classify them and call again
-  with `typeRoles` (since 2026-11-25: such a timeline had no focus, idle or window, eval case 77's 11 sessions for
-  63); a code `typeRoles` leaves out is an action named by its code. A skill's Event chains roles and a
-  source's `typeRoles` override a type's role (`focus` among them, since eval case 77); `ignore` leaves its events
+  with `type_roles` (since 2026-11-25: such a timeline had no focus, idle or window, eval case 77's 11 sessions for
+  63); a code `type_roles` leaves out is an action named by its code. A skill's Event chains roles and a
+  source's `type_roles` override a type's role (`focus` among them, since eval case 77); `ignore` leaves its events
   out. An automatic source keeps the fields the call names for its events' application (`process`), window title,
   window and text (checked against the index): a code or index field says what an event was, not these, and without
   them focus sessions had no application (eval case 77 with no roles: 55 sessions, not 63). The result counts each
@@ -2220,7 +2224,7 @@ unnamed, as the timeline's do.
   Indexes only, each with a time field.
 * **Focus sessions** (`TimelineSessions`, in code): per host, an interval on a process starts at a `focus` on it and
   ends at the next focus (any process), an `idle_start`, or the idle cap (no event of any source on the host for
-  `idleCap`, default `timelineIdleCap`, 30 minutes), marked `end_mark` ("ended by the idle cap") and `ended_by cap`;
+  `idle_cap`, default `timelineIdleCap`, 30 minutes), marked `end_mark` ("ended by the idle cap") and `ended_by cap`;
   an `idle_end` resumes the process focused before (`start_mark` "resumed after idle"); only a focus starts one: an
   action outside any is left to the activity periods (until 2026-11-25 an action on a process started one, "no
   focus event seen", and a `process` field naming a source's column gave a proxy-only user sessions of `proxy`,
@@ -2244,7 +2248,7 @@ unnamed, as the timeline's do.
   session-like key: held by events of two or more types, repeating on 3 or more values (`PairInference.MIN_KEYS`),
   saying more than the lane, 80% or more of its values making one stretch only (`ONE_RUN_SHARE`), and not a used
   pair's key (a VPN session's id, where a domain or an application recurs all day). Other keys (a destination domain,
-  an application) only when a source's `spanBy` names them (an index field, or a key path such as
+  an application) only when a source's `span_by` names them (an index field, or a key path such as
   `Data[SessionId]`), labelled by the value; a found key's spans are labelled by the key and value (`SessionId
   8614`).
 * **Activity periods**: the actions in no focus session or pair, in a lane (the host, else the source's name),
@@ -2317,7 +2321,7 @@ unnamed, as the timeline's do.
   114 read "no object field" as a fact about an index holding `Object`), so it has nothing to group into thematic
   spans or themes, naming up to three likely fields (JSON `no_object_or_title`). A source with no field holding the
   user says so with its likely user fields and the other things it doesn't map with theirs, and the one `sources`
-  entry that gives them all (`TimelineFieldHints.noUser`); no hint is ever used unasked. `lanes: combined` draws both views in one lane. A period with none of the user's events gives the 7, 30 and 90 days up to their last event (`up_to_last_event`, timeFrom/timeTo). `themes` / `tasks` redraw the last run's chart for only those, from its saved tables (no new scan or model calls). Tiers from the broadest: Themes, Tasks, Activities, Events (`view` `levels` (default) | `spans` | `both`, `lanes` `theme` or `host` for the levels; old `activities`, `actions`, `detail`, `activity` still read; tables `themes.csv`, `levels.csv`, columns `theme`/`theme_label`, `task`). Events carry an imperative `label` (action + title, else object) in `actions.csv` and `events.csv`;
+  entry that gives them all (`TimelineFieldHints.noUser`); no hint is ever used unasked. `lanes: combined` draws both views in one lane. A period with none of the user's events gives the 7, 30 and 90 days up to their last event (`up_to_last_event`, time_from/time_to). `themes` / `tasks` redraw the last run's chart for only those, from its saved tables (no new scan or model calls). Tiers from the broadest: Themes, Tasks, Activities, Events (`view` `levels` (default) | `spans` | `both`, `lanes` `theme` or `host` for the levels; old `activities`, `actions`, `detail`, `activity` still read; tables `themes.csv`, `levels.csv`, columns `theme`/`theme_label`, `task`). Events carry an imperative `label` (action + title, else object) in `actions.csv` and `events.csv`;
   a base span's shown label is its main actions and thing with a count; the model's span phrases are activity
   phrases ("Review Q3 board report"). The activities roll up from their spans: an activity's spans within the idle cap of each other,
   across sources and hosts, merge into one interval, split at midnight in the user's zone.
@@ -2364,7 +2368,7 @@ unnamed, as the timeline's do.
 * **Learning** (`TimelineLearning`, `EventChains`): `skill` names the skill being run (the readable one nearest the
   chat's context); its `## Event chains` lines (`- <index>: pair <start> -> <end> by <key> label <path>`, `-
   <index>: <type> is active|idle|focus|open|close|action|ignore`, `any` for every source) are applied first. What was
-  learned (the clear inferred pairs, and the source's own `pairs` and `typeRoles`) that the skill lacks is in
+  learned (the clear inferred pairs, and the source's own `pairs` and `type_roles`) that the skill lacks is in
   `learned`: with Edit on the skill's doc, the skill with the lines added is written
   (`skill-event-chains.md`) and the agent offers `propose_skill action=propose doc=<uuid> draft=<path>`; with no
   skill, where the user can create a Documentation doc in a context folder or a source index's folder, a new skill
@@ -2372,15 +2376,15 @@ unnamed, as the timeline's do.
   record them. Borderline pairs are listed for the user to confirm. `check_skill` checks the lines (an entry each, a
   usable index) and, by `TimelineChainCheck`, against the index's last 7 days (any user, 5,000 events and their
   XML): types seen, the key held, still alternating (90%) per user and host.
-* **Arguments**: `entity` (no longer required: `entity`, `person` or `logonIds`), `person`, `logonIds`,
-  `personField`, `sources` (each `index`, `name`, `user`, `transform`, `host`, `process`, `title`,
-  `window`, `object`, `text`, `elementField`, `actionField`, `eventTypeField`, `roles` with `focus`, `open`,
+* **Arguments**: `entity` (no longer required: `entity`, `person` or `logon_ids`), `person`, `logon_ids`,
+  `person_field`, `sources` (each `index`, `name`, `user`, `transform`, `host`, `process`, `title`,
+  `window`, `object`, `text`, `element_field`, `action_field`, `event_type_field`, `roles` with `focus`, `open`,
   `close`, `idle_start`, `idle_end` as `{where, any_of}` and `actions` as `[{kind, where, any_of}]`, `pairs`,
-  `spanBy`, `typeRoles`), `userField`, `timeFrom` (default `now()-7d`), `timeTo` (default `now()`; a date alone is a
-  whole day in `time_zone`, an end date included, as compare_activity's, `CompareActivityTool.dateBound`), `idleCap`,
+  `span_by`, `type_roles`), `user_field`, `time_from` (default `now()-7d`), `time_to` (default `now()`; a date alone is a
+  whole day in `time_zone`, an end date included, as compare_activity's, `CompareActivityTool.dateBound`), `idle_cap`,
   `view`,
-  `lanes`, `skill`, `characterise`, `corrections`, `runAnyway`, `includeTargets`, `targetPersonField`,
-  `targetUserField`, `time_zone`, `keepFields`, `accountLinks`, `identity` (the last three 2026-11-27, below).
+  `lanes`, `skill`, `characterise`, `corrections`, `run_anyway`, `include_targets`, `target_person_field`,
+  `target_user_field`, `time_zone`, `keep_fields`, `account_links`, `identity` (the last three 2026-11-27, below).
 * **Returns**: in a chat, Markdown (the sources with their user fields and how their events were classified, the
   spans by kind, the pairs and borderline pairs, active time by host or source and application or place, the flags
   with examples, the activities with their evidence, the tables, the view's gantt_chart calls, what was learned);
@@ -2402,7 +2406,7 @@ unnamed, as the timeline's do.
   says the same: placed in code, reused, sent in N calls (classified, and not as the calls failed, with why), not
   sent, unclear in all),
   `learned` (`event_chains`, `borderline_to_confirm`, `can_record`, `file`, `offer`), `done_to_them` (with
-  `includeTargets`: `events`, `note`, `sources` each with `by`, `events`, `kinds` and `done_by`, `left_out`,
+  `include_targets`: `events`, `note`, `sources` each with `by`, `events`, `kinds` and `done_by`, `left_out`,
   `ended_early`, `listed`: the first 20 with time, type, by, host, object and ids; in a chat a "Done to them"
   section), `time_zone`, `derived`, `caveat`. Tables under `/outputs/timelines/<entity>/`, every run: `spans.csv`
   (span, start, end, label, action, lane, kind focus/pair/key/activity/target, activity, activity_label, host,
@@ -2417,12 +2421,12 @@ unnamed, as the timeline's do.
   period, zone, view, lanes, sources, whether characterised, when built, each table's lane title) is written beside
   them, for
   `propose_timeline_dashboard`.
-* **Refuses**: none of `entity`, `person` or `logonIds`; no source with the user's events and a user field ("No
+* **Refuses**: none of `entity`, `person` or `logon_ids`; no source with the user's events and a user field ("No
   source holds ...": each left out is said, with each source's first and last events and count); a source with
   `roles` and only `person`; a source that isn't an Elastic Index, or whose index has no time field; a field the
   index doesn't have; a user field that can't be one key (a text field with no keyword subfield, a
   transform on a number); a role that isn't one, or with
-  no conditions; a `typeRoles` role that isn't one; a bad period, `idleCap` (1 minute to 24 hours), `view` or
+  no conditions; a `type_roles` role that isn't one; a bad period, `idle_cap` (1 minute to 24 hours), `view` or
   `lanes`; the user declining the sources form.
 
 **Reading (2026-11-25, replaces "classified from the Events XML" first).**
@@ -2436,7 +2440,7 @@ unnamed, as the timeline's do.
   (`RoleConditions`: EQUALS with wildcards, IN, NOT, regex, comparisons, BETWEEN; values compared exactly unless
   case-insensitive, where Elasticsearch would analyse a text field). A role's regex or wildcard that takes over 10 s
   on a value refuses the call, naming the role and source with the `SafePattern` message (2026-12-08).
-* Roles once per event type (`TypeRoleLookup`): the call's or skill's `typeRoles` / Event chains; the catalogue of the
+* Roles once per event type (`TypeRoleLookup`): the call's or skill's `type_roles` / Event chains; the catalogue of the
   stream's translation (`StreamProvenance.timelineRoles`, every source type group's in its notes); AGENTS `## Event types`; the type's own (the schema table,
   else codes classified once); codes the model classified come back as `event_types_lines_to_offer` for
   propose_instructions; `roles_from` per source.
@@ -2468,14 +2472,14 @@ unnamed, as the timeline's do.
   value from the event's Events XML at the thing's schema path (`EventXmlPaths`, within `timelineMaxXmlEvents`), else
   "not read"; said in `fields_by_pipeline`.
 * An unsettled code is classified once from the XML of 3 of its events, read first so the cap reaches every code;
-  the code's other events are read within the cap and classified from their own XML. `eventsXml: each` also reads
+  the code's other events are read within the cap and classified from their own XML. `read_events_xml: each` also reads
   the XML of events the index already types (within the cap); `events_xml.mode` says which ran.
 * Duplicates (the same event in two sources, or a reprocessed event's old and new documents) are counted once, keyed
   by the raw parent stream and EventId (`EventDedupe`; `duplicates_left_out`, `not_deduplicated`).
-* `logonForms` is shared with compare_activity and sequence_query (`PersonScope.logonForms`).
+* `logon_forms` is shared with compare_activity and sequence_query (`PersonScope.logonForms`).
 
 **Periods, noise and levels (2026-11-26; DESIGN.md "Timeline periods").**
-* Roles `period_start <kind>` and `period_end <kind>` (optionally `by <key>`) in `typeRoles`, Event chains, AGENTS
+* Roles `period_start <kind>` and `period_end <kind>` (optionally `by <key>`) in `type_roles`, Event chains, AGENTS
   `## Event types`, the catalogue (`timeline_role` with `timeline_period`, `timeline_period_key`) and the event-code
   classification; Authenticate Connect and Reconnect start a `remote_session`, Disconnect ends it (`TimelineRoles`),
   no longer active and idle. Periods (`TimelinePeriods`) imply no activity: in no session, pair, key span or
@@ -2506,8 +2510,8 @@ unnamed, as the timeline's do.
 * Unmapped fields (`TimelineFieldHints`): a thing nothing names a field for is named with the index's fields whose
   names have its own words and at most one more (`not_mapped`, e.g. `event type (maybe EventCode)`; in the
   no-user refusal `maybe UserName`), never used unasked; where no source has a user field, the refusal ends with
-  the call to make next, `sources=[{index:'<name>', user:'UserName', eventTypeField:'EventCode', host:'Host', ...}]`
-  (each thing's first likely field, a session's as `spanBy`; a thing with none left out, a source with no likely
+  the call to make next, `sources=[{index:'<name>', user:'UserName', event_type_field:'EventCode', host:'Host', ...}]`
+  (each thing's first likely field, a session's as `span_by`; a thing with none left out, a source with no likely
   user field said), to give once the roles are right; beside a source read, the one to add is given; a later call in the chat still leaving the user or event
   type unmapped asks in one form (`timeline-hinted-fields`), the answer kept for the chat
   (`/outputs/timelines/field-hints.json`) and offered as a `## Fields` line.
@@ -2519,7 +2523,7 @@ unnamed, as the timeline's do.
 
 **Investigation framework (2026-11-27; DESIGN.md "Insider investigation skills: the framework").**
 * **Fields kept** (`TimelineKeptFields`, item 2): the AGENTS doc's or skill's `## Fields to keep` lines (`- <index>:
-  <field>, <field>`, `- *:` for every source) and `keepFields` (every source that has them) are fetched with the
+  <field>, <field>`, `- *:` for every source) and `keep_fields` (every source that has them) are fetched with the
   events in the one scan and written as columns of `events.csv`, at most 10 a source (`InstructionRules.
   MAX_KEPT_FIELDS`), so a measure per span or activity is a `table` step over the membership columns (`group_by
   span`, `sum bytes`); a key span is bounded by a session-like key found in the data (a destination field among
@@ -2544,7 +2548,7 @@ unnamed, as the timeline's do.
   person's own and each linked one, across hosts), `combined` (one lane, each bar's label naming its host, source
   and account), a pair (`host+account`, drawn `a / b`), an indexed field (read in the one scan, as kept fields are)
   or an Events XML path below `Event` (`EventSource/Device/IPAddress`: each event's XML read within the cap and the
-  View Data check, asked first in a chat's form, and needing `runAnyway` over MCP); the activities view keeps `day`
+  View Data check, asked first in a chat's form, and needing `run_anyway` over MCP); the activities view keeps `day`
   and `activity`. The spans are worked out by host as before; the lane is what a span is drawn in, from its own
   events: their value, or their values joined by ` + ` (the most frequent first), so no span is split or moved.
   `lane_candidates` gives each choice's count of values in the period and share of events with one (the three that
@@ -2557,7 +2561,7 @@ unnamed, as the timeline's do.
   least 3 characters: `jsmith` in `jsmith_a`; at most 50) and those the person ran as (the `## Fields` `run as:`
   field); those, and the accounts an `## Accounts` `linked:` line or the chat names, are read with the person's.
   After it each is decided, first that decides it winning: a link the user confirmed or rejected in the chat
-  (`accountLinks` `{<account>: true|false}`, only as the user says, kept in `/outputs/accounts/links.json`), the
+  (`account_links` `{<account>: true|false}`, only as the user says, kept in `/outputs/accounts/links.json`), the
   exceptions (`not linked:`, `linked: a to b`), an identity source, `never:`, a domain's shapes then any domain's,
   then the evidence (an elevation naming both; the two on one host within 15 minutes on 2 or more days). A name
   match alone never links: one nothing decides is put to the user in a form (at most 10). Linked accounts' events
@@ -2671,17 +2675,17 @@ says so first (`CompareResult.INDICATORS`). Offered to a user who can use an Ela
 of its own: the tool policies decide who may compare a person's activity.
 
 * **Whose events** (`PersonScope`, as `activity_timeline`'s): `person` (the person id) by each index's person field
-  (`personField`, the AGENTS doc's `## Fields` `person:`, the ECS convention `user.id`), else `logonIds` by its user
-  field (`userField`, likewise); each source says by which, with its field and where it came from. One of `person`
-  or `logonIds` is needed. A `person` alone where an index has no person field but has a user field is refused
-  saying to call again with `logonIds: ["<person>"]` if the value is a logon id: a person id is never taken as a
+  (`person_field`, the AGENTS doc's `## Fields` `person:`, the ECS convention `user.id`), else `logon_ids` by its user
+  field (`user_field`, likewise); each source says by which, with its field and where it came from. One of `person`
+  or `logon_ids` is needed. A `person` alone where an index has no person field but has a user field is refused
+  saying to call again with `logon_ids: ["<person>"]` if the value is a logon id: a person id is never taken as a
   logon id unasked (chat 195).
-* **Periods**: `windowFrom`/`windowTo` (a date, ISO 8601 time or date expression such as `now()-30d`; default today
-  included; `windowFrom` default 30 days before), `baselineFrom`/`baselineTo` (default the 180 days before the
+* **Periods**: `window_from`/`window_to` (a date, ISO 8601 time or date expression such as `now()-30d`; default today
+  included; `window_from` default 30 days before), `baseline_from`/`baseline_to` (default the 180 days before the
   window's start). A date alone (`yyyy-MM-dd`) is a whole day in `time_zone`: a start from the start of that day, an
   end included, to the start of the next day, so `2026-06-01` to `2026-06-30` is all of June and a one-day window is
   the same date twice; a time or expression is an exclusive end (since 2026-11-24, after Haiku's date-only calls:
-  before, an end date was exclusive). A `baselineTo` date of the window's first day is read as the baseline ending
+  before, an end date was exclusive). A `baseline_to` date of the window's first day is read as the baseline ending
   the day before, said in the notes (models pass the window's start as the baseline's end). The baseline ends by the
   window's start, and the two together are at most 3 × 366 days. `unit` (`day`, `week`, the default, or `month`) is what the window is compared in. Days and hours
   are in `time_zone` (the person's).
@@ -2692,7 +2696,7 @@ of its own: the tool policies decide who may compare a person's activity.
   only the wider is read, the other left out "read once there", so the same behaviour isn't found once per doc (one
   person and the screen); each one with no
   time field, or with no person or user field for the person, is listed as left out with why, and refused only if
-  none is left. `sumFields` are numeric fields summed a day (bytes sent); `breadthFields` are fields whose distinct
+  none is left. `sum_fields` are numeric fields summed a day (bytes sent); `breadth_fields` are fields whose distinct
   and new values are counted a day (default the host, application and object fields `TimelineFields` finds, by the
   AGENTS doc's `## Fields` or convention, countable: not a date, nor analysed text on Elasticsearch).
 * **What it asks** (`ActivityProfiles`, run by `IndexAggregates` as the user): per source, the person's events by
@@ -2744,7 +2748,7 @@ of its own: the tool policies decide who may compare a person's activity.
     with the person's. Other features (times, breadth, novelty, categories) aren't checked against the source.
 * **Peers** (`peers`, default false since 2026-11-24, asked for when the question compares the person with their team; on in the leaver and privileged user review templates; off, the notes say how to turn it on; `PeerGroups`): the people active in the source (one aggregate by the person or
   user field), then each one's group read from one of their events' Event XML
-  (`EventSource/User/UserDetails/<peerElement>`, `Organisation` by default, as processing decorates it there and
+  (`EventSource/User/UserDetails/<peer_element>`, `Organisation` by default, as processing decorates it there and
   not in the index; `Unit`, `Group` or `Role` allowed; `Nationality` or any other personal characteristic
   refused). At most 200 people a call (`MAX_PEOPLE`): past it, a chat form asks to read the first 200 or compare
   without peers; over MCP the first 200 are read and the result says the group may be missing members. The map of
@@ -2755,8 +2759,8 @@ of its own: the tool policies decide who may compare a person's activity.
   viewer's volume above the team's). Fewer than 5 peers
   with events: not compared, said. Needs View Data and StreamId and EventId fields; without either, no peers, said.
 * **Categories** (`categories`; `ActivityCategories`): each category's events a day. On by default (since
-  2026-11-24, after models left `categoryField` out and missed the job-site and personal cloud signals) where the
-  source has a category field: `categoryField`, else the AGENTS doc's `## Fields` `category:`, else the flat
+  2026-11-24, after models left `category_field` out and missed the job-site and personal cloud signals) where the
+  source has a category field: `category_field`, else the AGENTS doc's `## Fields` `category:`, else the flat
   profile's `Category` or an ECS-style `*.category` field (not ECS's `event.category`, the event's own kind; neither
   field convention maps a category, so these names are in `CompareActivityTool`); a countable field. The result's
   notes say it was on by default, by which field and where it came from, and that `categories: false` turns it off.
@@ -2766,23 +2770,23 @@ of its own: the tool policies decide who may compare a person's activity.
   breadth field's values (personal cloud storage, webmail, job search, anonymiser, archive or encryption tool, remote
   access, file sharing, social media, else other) classified by the model in side calls; never by default (`ModelSideCalls`, as `activity_timeline`'s; batches of 100, at most 1,000 values a call, the
   commonest first; answers checked against the fixed categories; values treated as data), cached in
-  `/outputs/compare/categories.json` and marked inferred. `categoryList` (the site's own, `value=category`, from the
-  AGENTS doc or a skill) overrides the rest, then `categoryCorrections` (kept for re-runs). Each value's category
+  `/outputs/compare/categories.json` and marked inferred. `category_list` (the site's own, `value=category`, from the
+  AGENTS doc or a skill) overrides the rest, then `category_corrections` (kept for re-runs). Each value's category
   and where it came from is in `<source>-activity-categories.csv`; each category's events a day is one more feature.
-* **Access graph** (`accessField`, a field of the resources people reach: shares, repositories, sites, record types;
+* **Access graph** (`access_field`, a field of the resources people reach: shares, repositories, sites, record types;
   `ActivityAccess`): the baseline's people and resources (one aggregate, capped) clustered by `Leiden`; the
   person's window access outside their cluster (at least 5 events and a tenth of the window's), and resources no
   one in their cluster reached before, are a finding naming up to 10; the people of the person's cluster are noted
   as peers learned from access.
 * **Location** (`location`; `ActivityLocation`): on by default where the source has a country field, said in the
-  notes as categories are (`location: false` turns it off): `countryField`, else the AGENTS doc's `## Fields`
+  notes as categories are (`location: false` turns it off): `country_field`, else the AGENTS doc's `## Fields`
   `country:`, else a `*.geo.country_iso_code` field (`source.*` first), else the flat profile's `Country`; and on an
   Elastic Index a `*.geo.location` point (ES|QL `ST_CENTROID_AGG`), in one hourly aggregate by country: countries new
   in the window; impossible travel (over 900 km/h between two places at least 500 km apart; with countries only, two
   countries within 2 hours, said as such); activity from abroad on leave. `location: true` on a source with no
   country field: "location isn't available", said. No reference data lookups.
-* **What was done to them** (`includeTargets`, default false; `TargetScoring`, built 2026-11-24): per source with a
-  target field (found as `activity_timeline`'s: `targetPersonField`, `targetUserField`, AGENTS `target person:` /
+* **What was done to them** (`include_targets`, default false; `TargetScoring`, built 2026-11-24): per source with a
+  target field (found as `activity_timeline`'s: `target_person_field`, `target_user_field`, AGENTS `target person:` /
   `target user:`, ECS `user.target.id` / `user.target.name`), the events done to the person by others (their own
   acts on themselves left out: `AggregateQuery.excludes`, ES|QL `(f IS NULL OR f NOT IN (...))`, StroomQL
   `not (...)`) by day and by type (the Action, element or event code field), and the accounts acting on them (each
@@ -2796,12 +2800,12 @@ of its own: the tool policies decide who may compare a person's activity.
   ranked with the person's findings, nor in their volume, rhythm, breadth, profile or peers; in
   `baseline-departures.csv` after the rest. Cost: 2 more time-bucketed queries a month per source with a target
   field (daily by type; the population on Elastic) and 1 for the actors.
-* **Arguments**: `person`, `logonIds`, `personField`, `userField`, `windowFrom`, `windowTo`, `baselineFrom`,
-  `baselineTo`, `unit`, `time_zone`, `sources`, `sumFields`, `breadthFields`, `leave`, `exceptions`, `peers`,
-  `peerElement`, `categories`, `categoryField`, `categoryList`, `categoryCorrections`, `accessField`, `location`,
-  `countryField`, `includeTargets`, `targetPersonField`, `targetUserField`; since 2026-11-27 (below) `skill`,
-  `explain`, `identity`, and for a screen `peerField`, `typeRoles`, `runAnyway`, `leaveOutAccounts`,
-  `screenAccounts`.
+* **Arguments**: `person`, `logon_ids`, `person_field`, `user_field`, `window_from`, `window_to`, `baseline_from`,
+  `baseline_to`, `unit`, `time_zone`, `sources`, `sum_fields`, `breadth_fields`, `leave`, `exceptions`, `peers`,
+  `peer_element`, `categories`, `category_field`, `category_list`, `category_corrections`, `access_field`, `location`,
+  `country_field`, `include_targets`, `target_person_field`, `target_user_field`; since 2026-11-27 (below) `skill`,
+  `explain`, `identity`, and for a screen `peer_field`, `type_roles`, `run_anyway`, `leave_out_accounts`,
+  `screen_accounts`.
 * **Returns**: in a chat, Markdown (the note, the sources by what, the ranked findings, those explained by the
   source, values started and stopped, a line a month, notes, files, and the `activity_timeline` call for the flagged
   days); over MCP, JSON (also
@@ -2809,7 +2813,7 @@ of its own: the tool policies decide who may compare a person's activity.
   `sources` (`index`, `by`, `values`, `breadth_fields`, `sum_fields`, or `left_out`), `findings` (at most 20,
   ranked: `source`, `kind` day/week/month/change/drift/rhythm/peers/access/location, `feature`, `window`,
   `baseline`, `value`, `score`, `evidence`, `alternative`), `findings_total`, `source_wide`, `months`, `notes`,
-  `files`, `flagged_days` (up to 5, for `activity_timeline`), `done_to_them` (with `includeTargets`: `note`,
+  `files`, `flagged_days` (up to 5, for `activity_timeline`), `done_to_them` (with `include_targets`: `note`,
   `sources` each with `by`, `in_window` by type, `new_actors` and `notes`, `findings` as above, `source_wide`; in a
   chat a "Done to them" section), `queries`. Files under `/outputs/compare/<person>/`
   (the person id, else the logon ids, made safe): `daily-profile.csv` (the daily features), `monthly-totals.csv`,
@@ -2817,9 +2821,9 @@ of its own: the tool policies decide who may compare a person's activity.
   and stopped), `scored.json` (what `explain` reads), and with categories `<source>-activity-categories.csv`
   (renamed 2026-11-27 from `profile.csv`, `monthly.csv`, `findings.csv`, `values.csv` and
   `<source>-categories.csv`); charted by the table tool, or a CSV Data Connection by hand.
-* **Refuses**: neither `person` nor `logonIds`; a period that ends before it starts, a baseline after the window's
-  start, or more than 3 × 366 days in all; a `unit`, leave or exception that can't be read; a `peerElement` other
-  than Organisation, Unit, Group or Role; a `categoryList` or `categoryCorrections` entry that isn't
+* **Refuses**: neither `person` nor `logon_ids`; a period that ends before it starts, a baseline after the window's
+  start, or more than 3 × 366 days in all; a `unit`, leave or exception that can't be read; a `peer_element` other
+  than Organisation, Unit, Group or Role; a `category_list` or `category_corrections` entry that isn't
   `value=category`; a source the user can't use; no Elastic or Lucene index the user can use; no source that can be
   compared (each with why).
 * **Not built**: speed from numeric latitude and longitude fields on a non-Elastic index (countries only there); a
@@ -2838,10 +2842,10 @@ index (a day with no events from any feed is a gap); peers by the Organisation f
 
 **Evening additions (2026-11-25).** A field's coverage starting or stopping (e.g. a person id held only from a
 reprocessed range) is a boundary like a feed joining: no change point within 7 days, and week/month findings on the
-field scored only over the days it is held (`ActivityScoring.coverageEdge`, `heldDays`). `logonForms` on request or
+field scored only over the days it is held (`ActivityScoring.coverageEdge`, `heldDays`). `logon_forms` on request or
 as a skill gives (Elastic: a scripted ES|QL field, "scripted, slower"; StroomQL matched exactly, with a note).
 
-**Population screen (2026-11-26).** `scope: population` (no person or logonIds) scores everyone in the sources against
+**Population screen (2026-11-26).** `scope: population` (no person or logon_ids) scores everyone in the sources against
 their own baselines (peers only with `peers: true`) from the same aggregates and scoring, the person field a group in
 every aggregate (one aggregate per slice for everyone; about 250 slice queries per source per year), and ranks them:
 a person's score is the sum of their 3 largest, at most one per source and feature; the top 10 with their top 3
@@ -2849,7 +2853,7 @@ findings, the count of others scored, `people-ranked.csv`, `baseline-departures.
 not) and `rare-values.csv` (`people.csv`, `findings.csv` and `rare.csv` until 2026-11-27), and
 a next step (compare_activity or activity_timeline on one person). Defaults: 365 days, the last 182 the window.
 Refused when no source has an event before the window (a window over all the data leaves an empty baseline), with
-the first event's day to give as `baselineFrom` (eval 111, Haiku, 2026-11-26).
+the first event's day to give as `baseline_from` (eval 111, Haiku, 2026-11-26).
 Ranking rules (`PopulationScreen`): re-baselined from a person's own lasting change point (28+ days into the
 baseline, 56+ days before the window: a role change); not ranked: a finding shared by everyone else's data, one
 that 25% of people (and at least 3) have over overlapping days, an empty window, a day's count (days rank only by a
@@ -2860,7 +2864,7 @@ daily volume staying unfiltered for coverage; `rare` (a keyword field) reports v
 the people screened), new for a person if first held in the window (`RareValues`; a new finding kind `rare`): a field
 of hostnames gets a CDN-noise note and subdomains of a parent with 5+ rare subdomains are left out, naming a
 `*registered_domain` or category field; without `rare` the keyword fields with 20+ values are listed. Not in a
-screen: includeTargets, accessField, logonForms, category lists and model-classified categories (said when asked).
+screen: include_targets, access_field, logon_forms, category lists and model-classified categories (said when asked).
 
 **Investigation framework (2026-11-27; DESIGN.md "Insider investigation skills: the framework").**
 * **The screen's scale** (item 8): an Elastic Index's aggregates by person are read a page at a time by a composite
@@ -2876,12 +2880,12 @@ screen: includeTargets, accessField, logonForms, category lists and model-classi
   `ScreenEstimate` counts each source's people first (a distinct count of the person field, one query a source),
   the pages to read and a time; past `screenAskPeople` (300), or estimated past `screenTimeLimit` (60 minutes), it
   is asked first in a chat's form (Screen them all, Narrow it first), and over MCP refused with the estimate unless
-  `runAnyway`. A stop is checked between pages and people and inside scoring: "Stopped after N of M people", no one
+  `run_anyway`. A stop is checked between pages and people and inside scoring: "Stopped after N of M people", no one
   ranked, the pages read kept.
-* **Peers and timeline features in the screen**: `peerField` (or a skill's `- peers:`) gives each person's group as
+* **Peers and timeline features in the screen**: `peer_field` (or a skill's `- peers:`) gives each person's group as
   the field's value on most of their events, compared with a sample of 50 of the group chosen by a hash of their ids
   (`ScreenPeers`). `ScreenRoles` scores, from each person's events a day by type (count, first and last), each
-  type's timeline role (`typeRoles` as `type: role`, else AGENTS `## Event types`, else the schema's element and
+  type's timeline role (`type_roles` as `type: role`, else AGENTS `## Event types`, else the schema's element and
   Action): `period:<kind>`, `period:<kind> hours`, `period:<kind> start`, `consistency:active outside periods` and
   `consistency:remote during on site`; a type no rule settles isn't counted, said. Staging chain counts
   (`ScreenChains`, DESIGN.md's framework, item 8): only under a `skill` whose `## Event chains` has chain lines
@@ -2913,8 +2917,8 @@ screen: includeTargets, accessField, logonForms, category lists and model-classi
   host of its own, used the same day from several people's hosts on 2 or more days) and an orphan privileged account
   (of a privileged rule's shape, its owner not among the people active and no link naming it, saying whether the
   owner was seen in the baseline and when it was last used); never a `never:` account. Accounts a `never:` line
-  names (and `leaveOutAccounts`' globs, offered as a `never:` line) are left out of the people ranked, counted in the
-  notes; `screenAccounts: true` scores them against their own baselines, ranked apart (`account <name>`). With an
+  names (and `leave_out_accounts`' globs, offered as a `never:` line) are left out of the people ranked, counted in the
+  notes; `screen_accounts: true` scores them against their own baselines, ranked apart (`account <name>`). With an
   identity source (`identity`, or the skill's or AGENTS doc's line; `ScreenIdentity`) a person's accounts are grouped
   under them, each with its own baseline, and orphans are only those of a privileged shape the source doesn't hold
   (no one is taken to have left, by a status or a dump: decided by the user 2026-11-27).
@@ -3728,13 +3732,13 @@ pipeline twice, as the user: once with the current code and once with the propos
 stepping, so later elements run as they will (for example a schema filter validating against the event-logging
 schema). A problem is new if no element reports the same severity and message with the current code. Line numbers
 are left out of that comparison, because lines move with the change. New errors (`ERROR`, `FATAL_ERROR`) refuse
-the change unless `allowErrors` is set. New warnings, and how many of the current errors the change clears, are
+the change unless `allow_errors` is set. New warnings, and how many of the current errors the change clears, are
 reported. If the record can't be stepped, the change is still offered, with a note saying why it wasn't tried.
 
 * **Arguments**: `element` (the element id, as named in the pipeline), `summary` (at most 500 characters), and one
   of `code` (the whole code; at most 500,000 characters, `UserActions.MAX_CODE_CHARS`) or `edits` (a list of
-  `{oldText, newText}`, applied in order; each `oldText` must appear exactly once in the code as the earlier edits
-  left it). Optional `allowErrors` (true only when the user has said to offer the change despite its errors).
+  `{old_text, new_text}`, applied in order; each `old_text` must appear exactly once in the code as the earlier edits
+  left it). Optional `allow_errors` (true only when the user has said to offer the change despite its errors).
 * **Returns**: text with the unified diff, the trial's outcome, and the element's output with the proposed code for
   that record (at most 3,000 characters). Up to 20 problems are listed. The standing AGENTS instructions that apply
   to the code's and the pipeline's folders are appended, so the model can check the change follows them. Also an
@@ -3808,9 +3812,9 @@ Adds evidence to a case, new (`CreateAnnotationRequest`; `title` required) or ex
 first with `read_annotation`), in one proposal: rows of a table the chat has as a table entry (`AddAnnotationTable`,
 the columns as the source table names them, in the order picked), the rows' events linked (`LinkEvents`: a row's
 `StreamId` and `EventId` columns, or a findings row's `evidence` list; those already linked skipped and counted,
-rows without either said), a comment (`ChangeComment`), edits to the user's own comments (`editComments`; another
+rows without either said), a comment (`ChangeComment`), edits to the user's own comments (`edit_comments`; another
 user's comment is never changed, the old text shown beside the new), and changes to the title, subject, status,
-assignee, description and tags (labels and collections, `addTags`, `removeTags`). Nothing is deleted. Capped: at
+assignee, description and tags (labels and collections, `add_tags`, `remove_tags`). Nothing is deleted. Capped: at
 most 500 rows and 50 columns a table entry and 1,000 events linked a call, the rest said.
 
 * **Approval**: called first, it returns `needs_showing`: the summary (the annotation with its id, title and
@@ -3824,8 +3828,8 @@ most 500 rows and 50 columns a table entry and 1,000 events linked a call, the r
   confirming call started, its hint saying how long had passed (`ShownAgain`). Approval is only ever given in a form: a client that can't show forms, or a chat
   the user is away from, changes nothing (`FormsRequired`). Then `done`, with what was written.
 * **Arguments**: `annotation`, `title`, `subject`, `status` (one of Stroom's), `assignee`, `description`, `rows`
-  (`path`, and `where`, `select`, `limit` as `table` takes them), `comment`, `editComments` (`entry`, `text`),
-  `addTags`, `removeTags`, `confirm`, `answered`.
+  (`path`, and `where`, `select`, `limit` as `table` takes them), `comment`, `edit_comments` (`entry`, `text`),
+  `add_tags`, `remove_tags`, `confirm`, `answered`.
 * **Refuses**: no Annotations permission; an existing annotation the user can't view or edit; a new one with no
   title, or with comments to edit or tags to remove; nothing to add or change; an entry to edit that isn't there,
   isn't a comment or is someone else's; a column the table hasn't; an assignee, status or tag Stroom hasn't (or a
@@ -3874,13 +3878,13 @@ approximates it; where a timeline is asked for and the user hasn't said where, t
 * **Folding**, each said in the result's "Folded" list: rows with no start time that can be read, or ending before
   they start, left out; the labels kept (`top`, at most 8, the chat's colours): those with the most time, and up to
   half of them labels of markers by their rows, the rest "Other"; at most 20 lanes (the rest in a section "Other");
-  a bar following one of its label in its lane (no other bar between) within `mergeSeconds` (default 300) merged
-  into it; bars shorter than `minSeconds` (default 60) left out; at most 200 bars and markers, the shortest bars
+  a bar following one of its label in its lane (no other bar between) within `merge_seconds` (default 300) merged
+  into it; bars shorter than `min_seconds` (default 60) left out; at most 200 bars and markers, the shortest bars
   left out first, then the latest markers.
 * **Round trip**: every block written is read back by `MermaidGanttParser`, with as many sections and tasks as
   written, or the call fails (a bug, never the data's doing).
 * **Arguments**: `path` (a .csv, .tsv or .md table), `start` and `label` (columns), optional `end`, `lane`, `title`,
-  `top`, `minSeconds`, `mergeSeconds`, `time_zone`. Times are read as the table tool's join reads them (ISO 8601, UTC
+  `top`, `min_seconds`, `merge_seconds`, `time_zone`. Times are read as the table tool's join reads them (ISO 8601, UTC
   without a zone, or epoch milliseconds).
 * **Returns**: the block, its counts (bars, markers, sections, rows of the table, named as the whole table), what
   was folded, the zone, and what the chat draws.
@@ -4278,14 +4282,14 @@ dashboard's description. The model reads it there.
   * `library` (`echarts`, `d3`, `content-pack`), `summary` (at most 500 characters);
   * for one chart: `kind`, `columns` (role to column name), optional `style`, `options` (ECharts option overrides
     as JSON: plain JSON only; for d3 only `color`), `name` (required for echarts/d3; at most 100 characters),
-    `componentName`, `placement` (`charts` default, `bottom`, `below`, `tab`), `table` (when the dashboard has
+    `component_name`, `placement` (`charts` default, `bottom`, `below`, `tab`), `table` (when the dashboard has
     several);
   * dashboard and generated only: `replace` (a pane showing a chart Stroom AI generated of the same table) or
-    `addNew`; `newTable` (`add_table` and column changes for a table the button adds beside this one) or
-    `tableChanges` (changes to the charted table made with the chart), not both; `filter` (the selection filter
+    `add_new`; `new_table` (`add_table` and column changes for a table the button adds beside this one) or
+    `table_changes` (changes to the charted table made with the chart), not both; `filter` (the selection filter
     its clicks drive, as `add_selection_filter` without `chart`);
   * several charts: `charts` (1–12, each `kind`, `columns`, `name`, optional `style`, `options`, `table`,
-    `componentName`) with `layout` (`row`, `column`, `grid` of up to 3, `tabs`).
+    `component_name`) with `layout` (`row`, `column`, `grid` of up to 3, `tabs`).
 * **Returns**: text describing the chart, the library and version, sample notes, warnings, and what a replacement
   loses. Actions:
   * `create_visualisation` holding `doc`, `name`, `plan` and `summary`. The `plan` is a `VisualisationPlan` as
@@ -4301,8 +4305,8 @@ dashboard's description. The model reads it there.
   * a snapshot cut short;
   * an embedded query shown by reference (its chart goes in the referenced Query's `show` clause), or charted with
     `content-pack`;
-  * `newTable`, `tableChanges` or `filter` on anything but a generated dashboard chart; `newTable` and
-    `tableChanges` together; `replace` and `addNew` together; `filter` with `replace` (a replaced chart keeps the
+  * `new_table`, `table_changes` or `filter` on anything but a generated dashboard chart; `new_table` and
+    `table_changes` together; `replace` and `add_new` together; `filter` with `replace` (a replaced chart keeps the
     filters it can, renamed through `ChartConversions`);
   * a library not installed, or no Use on its Script doc ("the chart wouldn't load for them");
   * a failed data check;
@@ -4310,7 +4314,7 @@ dashboard's description. The model reads it there.
   * `charts` with `content-pack`.
 
   It also stops and asks first in two cases. If the table already has a chart Stroom AI generated and neither
-  `replace` nor `addNew` is given, it tells the model to ask the user whether to replace it or add a new one
+  `replace` nor `add_new` is given, it tells the model to ask the user whether to replace it or add a new one
   (`askReplaceOrAdd`). If several charts are given without `layout`, it tells the model to ask how to arrange them
   and recommends a layout.
 * **Notes**:
@@ -4319,7 +4323,7 @@ dashboard's description. The model reads it there.
   * On click, `replace` rewrites the replaced Visualisation for the new chart and renames it, saved at once. It
     stays in its pane, keeps its style unless given another (`ChartConversions.styleKept`), and its selection
     filters follow where the new kind selects the same column under another key.
-  * With `newTable`, a `table` naming the new table is read as the one it is added beside. Seen in testing: given
+  * With `new_table`, a `table` naming the new table is read as the one it is added beside. Seen in testing: given
     the new table's name, the chart was refused.
   * For a date column grouped by `floorDay()` and similar functions, a click's filter covers the whole period.
   * It writes an audit "document viewed" record.
