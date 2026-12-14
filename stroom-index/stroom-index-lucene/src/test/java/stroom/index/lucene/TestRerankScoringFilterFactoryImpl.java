@@ -18,28 +18,57 @@ package stroom.index.lucene;
 
 import stroom.ai.api.AiService;
 import stroom.ai.api.OpenAIModelStore;
+import stroom.dictionary.api.WordListProvider;
 import stroom.docref.DocRef;
+import stroom.index.shared.LuceneIndexField;
+import stroom.openai.shared.OpenAIModelDoc;
 import stroom.query.api.ExpressionOperator;
+import stroom.query.api.ExpressionOperator.Op;
+import stroom.query.api.ExpressionTerm;
+import stroom.query.api.ExpressionTerm.Condition;
+import stroom.query.api.datasource.DenseVectorFieldConfig;
+import stroom.query.api.datasource.DenseVectorFieldConfig.RerankModelType;
+import stroom.query.api.datasource.FieldType;
 import stroom.query.common.v2.ErrorConsumerImpl;
 import stroom.query.common.v2.IndexFieldCache;
 import stroom.query.common.v2.RerankScoringFilter;
 import stroom.query.language.functions.FieldIndex;
+import stroom.query.language.functions.Val;
+import stroom.query.language.functions.ValDouble;
+import stroom.query.language.functions.ValNull;
+import stroom.query.language.functions.ValString;
 import stroom.query.language.functions.ValuesConsumer;
 import stroom.util.shared.ErrorMessage;
+import stroom.util.shared.Severity;
 
+import dev.langchain4j.data.segment.TextSegment;
+import dev.langchain4j.model.output.Response;
+import dev.langchain4j.model.scoring.ScoringModel;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
+import org.mockito.Mockito;
+import org.mockito.invocation.InvocationOnMock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
@@ -48,6 +77,12 @@ class TestRerankScoringFilterFactoryImpl {
     private static final String SCORE_FIELD_SUFFIX = "__rerank_score";
     private static final String VALUE_FIELD_SUFFIX = "__rerank_value";
     private static final String VECTOR_FIELD = "myVector";
+    private static final DocRef INDEX_DOC_REF = DocRef.builder()
+            .type("Index")
+            .uuid("test-uuid")
+            .name("Test Index")
+            .build();
+    private static final DocRef DICTIONARY = new DocRef("Dictionary", "dictionary", "dictionary");
 
     @Mock
     private IndexFieldCache mockIndexFieldCache;
@@ -57,6 +92,8 @@ class TestRerankScoringFilterFactoryImpl {
     private AiService mockAiService;
     @Mock
     private ValuesConsumer mockValuesConsumer;
+    @Mock
+    private WordListProvider mockWordListProvider;
 
     private RerankScoringFilterFactoryImpl factory;
     private ErrorConsumerImpl errorConsumer;
@@ -64,7 +101,7 @@ class TestRerankScoringFilterFactoryImpl {
     @BeforeEach
     void setUp() {
         factory = new RerankScoringFilterFactoryImpl(
-                mockIndexFieldCache, mockOpenAIModelStore, mockAiService);
+                mockIndexFieldCache, mockOpenAIModelStore, mockAiService, mockWordListProvider);
         errorConsumer = new ErrorConsumerImpl();
     }
 
@@ -189,9 +226,191 @@ class TestRerankScoringFilterFactoryImpl {
                         .contains("will not be scored"));
     }
 
+    @Test
+    void testEachRowKeepsItsHighestScoreOverEveryVectorText() {
+        // v = cats OR v in dictionary (dogs, blank, cats), with a NOT and a disabled term that must
+        // not be used as rerank texts.
+        final ExpressionOperator expression = ExpressionOperator.builder()
+                .op(Op.OR)
+                .addTerm(VECTOR_FIELD, Condition.EQUALS, "cats")
+                .addDocRefTerm(VECTOR_FIELD, Condition.IN_DICTIONARY, DICTIONARY)
+                .addOperator(ExpressionOperator.builder()
+                        .op(Op.NOT)
+                        .addTerm(VECTOR_FIELD, Condition.EQUALS, "birds")
+                        .build())
+                .addTerm(ExpressionTerm.builder()
+                        .field(VECTOR_FIELD)
+                        .condition(Condition.EQUALS)
+                        .value("fish")
+                        .enabled(false)
+                        .build())
+                .build();
+        when(mockWordListProvider.getWords(DICTIONARY)).thenReturn(new String[]{"dogs", " ", "cats"});
+
+        // Scores for each text, by query.
+        final Map<String, Map<String, Double>> scores = Map.of(
+                "cats", Map.of("cat pic", 0.9, "dog pic", 0.6, "fish pic", 0.1),
+                "dogs", Map.of("cat pic", 0.2, "dog pic", 0.95, "fish pic", 0.3));
+        final ScoringModel scoringModel = mockScoringModel(scores);
+
+        final List<Val[]> output = new ArrayList<>();
+        final FieldIndex fieldIndex = fieldIndex(VECTOR_FIELD + VALUE_FIELD_SUFFIX, VECTOR_FIELD + SCORE_FIELD_SUFFIX);
+        final RerankScoringFilter filter = factory.create(INDEX_DOC_REF, expression, fieldIndex, output::add,
+                errorConsumer).orElseThrow();
+        for (final String value : List.of("cat pic", "dog pic", "fish pic")) {
+            filter.accept(new Val[]{ValString.create(value), null});
+        }
+        filter.close();
+
+        assertThat(errorMessages())
+                .isEmpty();
+        assertThat(output)
+                .extracting(values -> values[0].toString(), values -> values[1])
+                .containsExactlyInAnyOrder(
+                        tuple("cat pic", ValDouble.create(0.9)),
+                        tuple("dog pic", ValDouble.create(0.95)),
+                        // Under the minimum score for every text.
+                        tuple("fish pic", ValNull.INSTANCE));
+        // One call per text, and none for the negated or disabled terms.
+        verify(scoringModel, times(1)).scoreAll(anyList(), eq("cats"));
+        verify(scoringModel, times(1)).scoreAll(anyList(), eq("dogs"));
+        verify(scoringModel, times(2)).scoreAll(anyList(), anyString());
+    }
+
+    @Test
+    void testMoreTextsThanTheLimitAreNotRerankedAndTheUserIsWarned() {
+        final ScoringModel scoringModel = mockScoringModel(Map.of());
+        final String[] lines = IntStream.rangeClosed(0, RerankScoringFilterFactoryImpl.MAX_RERANK_TEXTS)
+                .mapToObj(i -> "text " + i)
+                .toArray(String[]::new);
+        when(mockWordListProvider.getWords(DICTIONARY)).thenReturn(lines);
+        final ExpressionOperator expression = ExpressionOperator.builder()
+                .addDocRefTerm(VECTOR_FIELD, Condition.IN_DICTIONARY, DICTIONARY)
+                .build();
+
+        final Optional<RerankScoringFilter> result = factory.create(INDEX_DOC_REF,
+                expression,
+                fieldIndex(VECTOR_FIELD + VALUE_FIELD_SUFFIX, VECTOR_FIELD + SCORE_FIELD_SUFFIX),
+                mockValuesConsumer,
+                errorConsumer);
+
+        assertThat(result)
+                .isEmpty();
+        assertThat(errorMessages())
+                .singleElement()
+                .asString()
+                .contains(lines.length + " texts")
+                .contains("will not be scored");
+        verifyNoInteractions(scoringModel);
+    }
+
+    @Test
+    void testNoVectorTextOnFieldIsReported() {
+        mockScoringModel(Map.of());
+        final ExpressionOperator expression = ExpressionOperator.builder()
+                .addTerm(VECTOR_FIELD, Condition.EQUALS, " ")
+                .build();
+
+        final Optional<RerankScoringFilter> result = factory.create(INDEX_DOC_REF,
+                expression,
+                fieldIndex(VECTOR_FIELD + VALUE_FIELD_SUFFIX, VECTOR_FIELD + SCORE_FIELD_SUFFIX),
+                mockValuesConsumer,
+                errorConsumer);
+
+        assertThat(result)
+                .isEmpty();
+        assertThat(errorMessages())
+                .singleElement()
+                .asString()
+                .contains("Unable to get vector query term value");
+    }
+
+    @Test
+    void testEqualsStarAloneHasNoTextToRankAgainstAndTheUserIsWarned() {
+        // `= *` finds every row with a vector, so ranking against "*" would send them all to the model.
+        // The query is valid, so a warning rather than an error.
+        final ScoringModel scoringModel = mockScoringModel(Map.of());
+        final ExpressionOperator expression = ExpressionOperator.builder()
+                .addTerm(VECTOR_FIELD, Condition.EQUALS, "*")
+                .addTerm("feed", Condition.EQUALS, "x")
+                .build();
+
+        final Optional<RerankScoringFilter> result = factory.create(INDEX_DOC_REF,
+                expression,
+                fieldIndex(VECTOR_FIELD + VALUE_FIELD_SUFFIX, VECTOR_FIELD + SCORE_FIELD_SUFFIX),
+                mockValuesConsumer,
+                errorConsumer);
+
+        assertThat(result)
+                .isEmpty();
+        assertThat(errorConsumer.getErrorMessages())
+                .singleElement()
+                .satisfies(message -> {
+                    assertThat(message.getSeverity())
+                            .isEqualTo(Severity.WARNING);
+                    assertThat(message.getMessage())
+                            .contains("only tests whether vector field '" + VECTOR_FIELD + "' has a value");
+                });
+        verifyNoInteractions(scoringModel);
+    }
+
+    @Test
+    void testEqualsStarBesideAVectorTermIsNotARerankText() {
+        final ExpressionOperator expression = ExpressionOperator.builder()
+                .addTerm(VECTOR_FIELD, Condition.EQUALS, "cats")
+                .addTerm(VECTOR_FIELD, Condition.EQUALS, "*")
+                .build();
+        final ScoringModel scoringModel = mockScoringModel(Map.of(
+                "cats", Map.of("cat pic", 0.9)));
+
+        final List<Val[]> output = new ArrayList<>();
+        final RerankScoringFilter filter = factory.create(INDEX_DOC_REF,
+                expression,
+                fieldIndex(VECTOR_FIELD + VALUE_FIELD_SUFFIX, VECTOR_FIELD + SCORE_FIELD_SUFFIX),
+                output::add,
+                errorConsumer).orElseThrow();
+        filter.accept(new Val[]{ValString.create("cat pic"), null});
+        filter.close();
+
+        assertThat(output)
+                .extracting(values -> values[1])
+                .containsExactly(ValDouble.create(0.9));
+        verify(scoringModel, times(1)).scoreAll(anyList(), anyString());
+        verify(scoringModel).scoreAll(anyList(), eq("cats"));
+    }
+
+    /// Sets up the vector field with a Jina rerank model whose scores come from the map, of query
+    /// text to row text to score.
+    private ScoringModel mockScoringModel(final Map<String, Map<String, Double>> scores) {
+        final DocRef rerankModelRef = new DocRef(OpenAIModelDoc.TYPE, "rerank", "rerank");
+        when(mockIndexFieldCache.get(INDEX_DOC_REF, VECTOR_FIELD)).thenReturn(LuceneIndexField.builder()
+                .fldName(VECTOR_FIELD)
+                .fldType(FieldType.DENSE_VECTOR)
+                .denseVectorFieldConfig(DenseVectorFieldConfig.builder()
+                        .rerankModelRef(rerankModelRef)
+                        .rerankModelType(RerankModelType.JINA)
+                        .rerankScoreMinimum(0.5F)
+                        .rerankBatchSize(10)
+                        .build())
+                .build());
+        final OpenAIModelDoc rerankModel = Mockito.mock(OpenAIModelDoc.class);
+        when(mockOpenAIModelStore.readDocument(rerankModelRef)).thenReturn(rerankModel);
+
+        final ScoringModel scoringModel = Mockito.mock(ScoringModel.class);
+        when(scoringModel.scoreAll(anyList(), anyString())).thenAnswer((final InvocationOnMock invocation) -> {
+            final List<TextSegment> segments = invocation.getArgument(0);
+            final Map<String, Double> queryScores = scores.get(invocation.<String>getArgument(1));
+            return Response.from(segments.stream()
+                    .map(segment -> queryScores.get(segment.text()))
+                    .toList());
+        });
+        when(mockAiService.getJinaScoringModel(rerankModel)).thenReturn(scoringModel);
+        return scoringModel;
+    }
+
     private Optional<RerankScoringFilter> create(final FieldIndex fieldIndex) {
         return factory.create(
-                DocRef.builder().type("Index").uuid("test-uuid").name("Test Index").build(),
+                INDEX_DOC_REF,
                 ExpressionOperator.builder().build(),
                 fieldIndex,
                 mockValuesConsumer,

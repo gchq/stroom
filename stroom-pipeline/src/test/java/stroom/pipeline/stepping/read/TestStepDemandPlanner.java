@@ -215,6 +215,54 @@ class TestStepDemandPlanner {
     }
 
     @Test
+    void testForwardWithNoReferenceHereDemandsTheFirstRecord(@TempDir final Path dir) {
+        // No reference, or one in the stream a step crossed from, is how the resolver reads FIRST. The demand
+        // has to agree, or the step is planned as unnameable and falls through to the filtered scan's window.
+        final StepDataStore store = storeWith(dir, 10, 2);
+        final StepLocation first = new StepLocation((long) META_ID, 0L, 0L);
+        assertThat(planner.demandedRecordFor(req(StepType.FORWARD, null), META_ID, store, false))
+                .isEqualTo(first);
+        assertThat(planner.demandedRecordFor(
+                req(StepType.FORWARD, new StepLocation((long) META_ID - 1, 0L, 9L)), META_ID, store, false))
+                .as("a reference into the previous stream")
+                .isEqualTo(first);
+    }
+
+    @Test
+    void testBackwardWithNoReferenceHereDemandsTheLastRecordOnceTheExtentIsFinal(@TempDir final Path dir) {
+        // The mirror of FORWARD: read as LAST, which can only be named once the extent is final.
+        final StepDataStore store = storeWith(dir, 10, 2);
+        final PipelineStepRequest fromNextStream = req(StepType.BACKWARD,
+                new StepLocation((long) META_ID + 1, 0L, 0L));
+        assertThat(planner.demandedRecordFor(fromNextStream, META_ID, store, false)).isNull();
+        assertThat(planner.demandedRecordFor(req(StepType.BACKWARD, null), META_ID, store, false)).isNull();
+        assertThat(planner.demandedRecordFor(fromNextStream, META_ID, store, true))
+                .isEqualTo(new StepLocation((long) META_ID, 1L, 9L));
+        assertThat(planner.demandedRecordFor(req(StepType.BACKWARD, null), META_ID, store, true))
+                .isEqualTo(new StepLocation((long) META_ID, 1L, 9L));
+    }
+
+    @Test
+    void testAForwardWithNoReferenceIsWindowedFromTheFirstRecordWhateverIsAlreadyHeld(
+            @TempDir final Path dir) {
+        // Regression (#6208). Planned as unnameable, this step got the filtered scan's window, which starts past
+        // the records the edited element already holds. The resolver re-plans each time a record lands, so
+        // the window crept forward as the first materialisation filled it in, the store answered the tail,
+        // and FORWARD (first record of what was served) landed on the last record of the window.
+        final StepDataStore store = storeWith(dir, 10, 1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9);
+        for (long r = 0; r < 3; r++) {
+            store.putRecord(new StepLocation((long) META_ID, 0L, r),
+                    List.of(new StepDataStore.ElementRecord(new ElementId(EDITED), "fp-e", data())),
+                    null, null, StepDataStore.RecordOrder.ON_DEMAND);
+        }
+        final PipelineStepRequest request = req(StepType.FORWARD, null);
+        assertThat(planner.onDemandTargetFor(request, null, DECISION, store, META_ID, true))
+                .isEqualTo(new StepLocation((long) META_ID, 0L, 0L));
+        assertThat(planner.onDemandRangeFor(request, null, DECISION, store, FINGERPRINTS, META_ID, true))
+                .isEqualTo(new RecordRange(0, 0, 9));
+    }
+
+    @Test
     void testForwardCrossesAPartBoundary(@TempDir final Path dir) {
         // Multi-part streams are invisible to the user; a FORWARD from a part's true end demands the first
         // record of the next part. The integration streams are single-part, so only a unit test reaches

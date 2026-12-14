@@ -64,6 +64,7 @@ import dev.langchain4j.data.segment.TextSegment;
 import dev.langchain4j.model.scoring.ScoringModel;
 import dev.langchain4j.rag.content.Content;
 import dev.langchain4j.rag.content.ContentMetadata;
+import dev.langchain4j.rag.content.aggregator.ContentAggregator;
 import dev.langchain4j.rag.content.aggregator.ReRankingContentAggregator;
 import dev.langchain4j.rag.query.Query;
 import jakarta.inject.Inject;
@@ -94,6 +95,8 @@ import java.util.stream.Collectors;
 public class ElasticSearchTaskHandler {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(ElasticSearchTaskHandler.class);
+    // Each rerank text costs a model call per batch of hits, so a long dictionary is not reranked.
+    static final int MAX_RERANK_TEXTS = 10;
     private static final char FIELD_PATH_SEPARATOR = '.';
     public static final ThreadPool SCROLL_REQUEST_THREAD_POOL =
             new ThreadPoolImpl("Elasticsearch Scroll Request");
@@ -135,11 +138,15 @@ public class ElasticSearchTaskHandler {
         if (!taskContext.isTerminated()) {
             taskContext.reset();
             taskContext.info(() -> LogUtil.message("Searching Elasticsearch index {}", elasticIndex.getName()));
+            queryBuilder.getWarnings().forEach(warning -> errorConsumer.add(Severity.WARNING, () -> warning));
 
             final ElasticClusterDoc elasticCluster = elasticClusterStore.readDocument(elasticIndex.getClusterRef());
             final List<RerankTarget> rerankTargets;
             try {
-                rerankTargets = createRerankTargets(elasticIndex, queryBuilder);
+                rerankTargets = leaveOutTargetsWithTooManyTexts(
+                        createRerankTargets(elasticIndex, queryBuilder),
+                        queryBuilder,
+                        errorConsumer);
             } catch (final RuntimeException e) {
                 error(errorConsumer, e);
                 return;
@@ -218,6 +225,34 @@ public class ElasticSearchTaskHandler {
                     rerankModel,
                     Objects.requireNonNullElse(config.getRerankScoreMinimum(), 0F),
                     config.getRerankBatchSize()));
+        }
+        return targets;
+    }
+
+    /// Leaves out the rerank targets whose `dense_vector` field the query searches for more than
+    /// [#MAX_RERANK_TEXTS] texts, warning the user about each. Each text costs a call to the rerank
+    /// model for every batch of hits, so such a field is not reranked, and its hits are not cut off
+    /// by the rerank score minimum. Package-private for testing.
+    ///
+    /// @param rerankTargets the rerank targets worked out from the field settings
+    /// @param queryParams   the query, holding the texts each `dense_vector` field is searched for
+    /// @param errorConsumer receives a warning for each target left out
+    /// @return the rerank targets whose field is searched for at most [#MAX_RERANK_TEXTS] texts
+    static List<RerankTarget> leaveOutTargetsWithTooManyTexts(final List<RerankTarget> rerankTargets,
+                                                              final ElasticQueryParams queryParams,
+                                                              final ErrorConsumer errorConsumer) {
+        final List<RerankTarget> targets = new ArrayList<>();
+        for (final RerankTarget target : rerankTargets) {
+            final int textCount = NullSafe.size(queryParams.getKnnFieldQueries().get(target.vectorField()));
+            if (textCount > MAX_RERANK_TEXTS) {
+                errorConsumer.add(Severity.WARNING, () ->
+                        "Field '" + target.scoreField() + "' will not be scored because the query has "
+                        + textCount + " texts for vector field '" + target.vectorField()
+                        + "', and each needs a call to the rerank model for every batch of hits. "
+                        + "At most " + MAX_RERANK_TEXTS + " can be reranked.");
+            } else {
+                targets.add(target);
+            }
         }
         return targets;
     }
@@ -531,8 +566,8 @@ public class ElasticSearchTaskHandler {
                                 final ElasticQueryParams queryParams,
                                 final List<Hit<ObjectNode>> searchHits,
                                 final Map<String, Double> docIdToScoreMap) {
-        final String knnQueryTerm = queryParams.getKnnFieldQueries().get(target.vectorField());
-        if (knnQueryTerm == null) {
+        final Set<String> knnQueryTerms = queryParams.getKnnFieldQueries().get(target.vectorField());
+        if (knnQueryTerms == null) {
             return;
         }
         // Send the hits to the rerank model in batches of at most the configured size
@@ -541,12 +576,12 @@ public class ElasticSearchTaskHandler {
                 : searchHits.size();
         for (int from = 0; from < searchHits.size(); from += batchSize) {
             final List<Hit<ObjectNode>> batch = searchHits.subList(from, Math.min(from + batchSize, searchHits.size()));
-            rerankBatch(target, knnQueryTerm, batch, docIdToScoreMap);
+            rerankBatch(target, knnQueryTerms, batch, docIdToScoreMap);
         }
     }
 
     private void rerankBatch(final RerankTarget target,
-                             final String knnQueryTerm,
+                             final Set<String> knnQueryTerms,
                              final List<Hit<ObjectNode>> searchHits,
                              final Map<String, Double> docIdToScoreMap) {
         final OpenAIModelDoc rerankModel = target.model();
@@ -558,7 +593,6 @@ public class ElasticSearchTaskHandler {
                 .minScore((double) target.scoreMinimum())
                 .build();
 
-        final Map<Query, Collection<List<Content>>> queryContentMap = new HashMap<>();
         final List<Content> fieldValues = new ArrayList<>();
 
         for (final Hit<ObjectNode> searchHit : searchHits) {
@@ -585,12 +619,33 @@ public class ElasticSearchTaskHandler {
             }
         }
 
-        queryContentMap.put(Query.from(knnQueryTerm), List.of(fieldValues));
+        scoreAgainstEveryText(rerankAggregator, knnQueryTerms, fieldValues, docIdToScoreMap);
+    }
 
-        final List<Content> rankedContent = rerankAggregator.aggregate(queryContentMap);
-        for (final Content content : rankedContent) {
-            final Double score = (Double) content.metadata().get(ContentMetadata.RERANKED_SCORE);
-            docIdToScoreMap.put(content.textSegment().metadata().getString("id"), score);
+    /// Scores each hit against every text and keeps the hit's highest score. The aggregator scores
+    /// one query per call, so each text is a call. A hit below the minimum score for every text gets
+    /// no entry.
+    ///
+    /// @param rerankAggregator Scores the hits against one text.
+    /// @param texts            The texts the vector field was searched for.
+    /// @param hits             The text of each hit, with its document id in the `id` metadata.
+    /// @param docIdToScoreMap  Receives the highest score of each hit that has one, by document id.
+    static void scoreAgainstEveryText(final ContentAggregator rerankAggregator,
+                                      final Set<String> texts,
+                                      final List<Content> hits,
+                                      final Map<String, Double> docIdToScoreMap) {
+        for (final String text : texts) {
+            final Map<Query, Collection<List<Content>>> queryContentMap = new HashMap<>();
+            queryContentMap.put(Query.from(text), List.of(hits));
+            final List<Content> rankedContent = rerankAggregator.aggregate(queryContentMap);
+            for (final Content content : rankedContent) {
+                final Object score = content.metadata().get(ContentMetadata.RERANKED_SCORE);
+                if (score instanceof final Number number) {
+                    docIdToScoreMap.merge(content.textSegment().metadata().getString("id"),
+                            number.doubleValue(),
+                            Math::max);
+                }
+            }
         }
     }
 

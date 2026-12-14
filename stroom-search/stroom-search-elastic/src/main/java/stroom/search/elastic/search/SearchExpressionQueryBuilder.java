@@ -37,6 +37,8 @@ import stroom.search.elastic.shared.ElasticIndexDoc;
 import stroom.search.elastic.shared.ElasticIndexField;
 import stroom.search.elastic.shared.ElasticIndexFieldSettings;
 import stroom.search.elastic.shared.ElasticVirtualFieldGroup;
+import stroom.task.api.TaskTerminatedException;
+import stroom.util.concurrent.UncheckedInterruptedException;
 import stroom.util.functions.TriFunction;
 import stroom.util.shared.NullSafe;
 
@@ -49,6 +51,8 @@ import co.elastic.clients.elasticsearch._types.query_dsl.Query;
 import co.elastic.clients.elasticsearch._types.query_dsl.QueryBuilders;
 import co.elastic.clients.elasticsearch._types.query_dsl.UntypedRangeQuery;
 import co.elastic.clients.json.JsonData;
+import dev.langchain4j.data.embedding.Embedding;
+import dev.langchain4j.data.segment.TextSegment;
 import dev.langchain4j.model.embedding.EmbeddingModel;
 import jakarta.inject.Provider;
 
@@ -72,6 +76,13 @@ import java.util.stream.Stream;
 public class SearchExpressionQueryBuilder {
 
     private static final String DELIMITER = ",";
+    /// The most vector texts one query may search for. Each text is embedded and becomes its own
+    /// nearest neighbour search, so the cost grows with every text. Some embedding servers also refuse
+    /// larger batches.
+    public static final int MAX_VECTOR_TEXTS = 32;
+    private static final String VECTOR_AND_MESSAGE = "Two vector terms cannot be ANDed together. Each finds "
+                                                     + "its own nearest matches, so they rarely share any. "
+                                                     + "Join them with OR, or put both texts in one term.";
     private static final String FIELD_PATH_SEPARATOR = ".";
     private static final Pattern FIELD_PATH_SPLIT_PATTERN = Pattern.compile("\\.");
     // The largest value of an Elasticsearch `unsigned_long` field, 2^64 - 1
@@ -97,6 +108,8 @@ public class SearchExpressionQueryBuilder {
     private Map<String, ElasticIndexField> mappedFields;
     // How many virtual field groups are being built, whose fields need not be enabled
     private int virtualGroupDepth;
+    // The vector texts in the query so far, as Elasticsearch limits the clauses in the whole query.
+    private int vectorTextCount;
 
     public SearchExpressionQueryBuilder(
             final Provider<AiService> aiServiceProvider,
@@ -113,9 +126,10 @@ public class SearchExpressionQueryBuilder {
     }
 
     public ElasticQueryParams buildQuery(final ExpressionOperator expression) {
+        vectorTextCount = 0;
         Query query = null;
         if (expression != null) {
-            query = getQuery(expression, List.of());
+            query = getQuery(expression, List.of(), null, false);
         }
         if (query == null) {
             query = MatchAllQuery.of(q -> q)._toQuery();
@@ -131,12 +145,19 @@ public class SearchExpressionQueryBuilder {
      * @param item           the expression term or operator
      * @param enclosingPaths the `nested` object paths (outermost first) that the query will be placed inside,
      *                       which the item's terms must not wrap themselves in again
+     * @param filter         the filter that vector terms in the item must apply when finding their nearest
+     *                       neighbours, made from the conditions ANDed around the item. `null` if there is none.
+     * @param underNot       `true` if the item is inside a NOT
+     * @return the query, or `null` if the item adds nothing to the search
      */
-    private Query getQuery(final ExpressionItem item, final List<String> enclosingPaths) {
+    private Query getQuery(final ExpressionItem item,
+                           final List<String> enclosingPaths,
+                           final List<Query> filter,
+                           final boolean underNot) {
         if (item.enabled()) {
             if (item instanceof final ExpressionTerm term) {
                 // Create queries for single terms.
-                return getTermQuery(term, enclosingPaths);
+                return getTermQuery(term, enclosingPaths, filter, underNot);
             } else if (item instanceof final ExpressionOperator operator) {
                 // Create queries for expression tree nodes.
                 if (operatorHasChildren(operator)) {
@@ -146,12 +167,19 @@ public class SearchExpressionQueryBuilder {
 
                     final BoolQuery.Builder boolQueryBuilder = QueryBuilders.bool();
                     final Op op = operator.getOp();
+                    final boolean childrenUnderNot = underNot || Op.NOT.equals(op);
                     if (op == null || op.equals(Op.AND)) {
-                        getConjunctionQueries(children, enclosingPaths).forEach(boolQueryBuilder::must);
+                        // Two vector terms in one AND are refused, as each finds its own nearest neighbours
+                        // and they rarely share any. Nested ANDs are counted as part of this AND.
+                        if (countVectorChildren(operator) > 1) {
+                            throw new SearchException(VECTOR_AND_MESSAGE);
+                        }
+                        getConjunctionQueries(children, enclosingPaths, filter, childrenUnderNot)
+                                .forEach(boolQueryBuilder::must);
                     } else if (op.equals(Op.OR)) {
                         // Grouping the terms of a nested object makes no difference to an OR, so don't
                         children.stream()
-                                .map(child -> getQuery(child, enclosingPaths))
+                                .map(child -> getQuery(child, enclosingPaths, filter, childrenUnderNot))
                                 .filter(Objects::nonNull)
                                 .forEach(boolQueryBuilder::should);
                     } else if (op.equals(Op.NOT)) {
@@ -159,7 +187,7 @@ public class SearchExpressionQueryBuilder {
                         // only what matches all of them, e.g. one nested object matching all of them, the
                         // children go in an AND within the NOT.
                         children.stream()
-                                .map(child -> getQuery(child, enclosingPaths))
+                                .map(child -> getQuery(child, enclosingPaths, filter, childrenUnderNot))
                                 .filter(Objects::nonNull)
                                 .forEach(boolQueryBuilder::mustNot);
                     }
@@ -179,13 +207,23 @@ public class SearchExpressionQueryBuilder {
      * object too, e.g. `Users.Name = alice AND Users.Role != admin` matches a user who is alice and not an admin.
      * A single item is not grouped, so `Users.Role != admin` on its own still matches documents with no admin
      * user. Grouping is repeated within each group for objects nested within the grouped object.
+     * <p>
+     * The items and groups that hold no vector term are built first and, with the filter from any enclosing
+     * AND, become the `filter` of the knn queries in those that do. So a vector term finds its nearest
+     * neighbours among the documents that meet the other conditions, rather than Elasticsearch applying them
+     * afterwards as a post-filter.
      *
      * @param items          the items that must all match
      * @param enclosingPaths the `nested` object paths (outermost first) that the queries will be placed inside
+     * @param filter         the filter from the conditions ANDed around the items, or `null` if there is none
+     * @param underNot       `true` if the items are inside a NOT
      * @return the queries, all of which must match
      */
-    private List<Query> getConjunctionQueries(final List<ExpressionItem> items, final List<String> enclosingPaths) {
-        final List<Query> queries = new ArrayList<>();
+    private List<Query> getConjunctionQueries(final List<ExpressionItem> items,
+                                              final List<String> enclosingPaths,
+                                              final List<Query> filter,
+                                              final boolean underNot) {
+        final List<ExpressionItem> ungroupedItems = new ArrayList<>();
         // The items of each nested object directly within the enclosing one, keyed by the object's path
         final Map<String, List<ExpressionItem>> nestedGroups = new LinkedHashMap<>();
         for (final ExpressionItem item : items) {
@@ -193,7 +231,54 @@ public class SearchExpressionQueryBuilder {
             if (nestedPath != null) {
                 nestedGroups.computeIfAbsent(nestedPath, k -> new ArrayList<>()).add(item);
             } else {
-                final Query query = getQuery(item, enclosingPaths);
+                ungroupedItems.add(item);
+            }
+        }
+
+        final List<Query> queries = new ArrayList<>();
+        addConjunctionQueries(queries, ungroupedItems, nestedGroups, enclosingPaths, false, filter, underNot);
+        if (items.stream().anyMatch(this::holdsVectorTerm)) {
+            // The AND keeps its other clauses as well, as a vector term may sit in an OR beside a
+            // term that is not filtered.
+            final List<Query> vectorFilter = new ArrayList<>();
+            if (filter != null) {
+                vectorFilter.addAll(filter);
+            }
+            vectorFilter.addAll(queries);
+            addConjunctionQueries(queries,
+                    ungroupedItems,
+                    nestedGroups,
+                    enclosingPaths,
+                    true,
+                    vectorFilter.isEmpty()
+                            ? null
+                            : vectorFilter,
+                    underNot);
+        }
+        return queries;
+    }
+
+    /// Adds the queries for the ungrouped items and nested groups of an AND that hold a vector term, or
+    /// for those that don't.
+    ///
+    /// @param queries        receives the queries
+    /// @param ungroupedItems the items that are not grouped by nested object
+    /// @param nestedGroups   the items of each nested object, keyed by the object's path
+    /// @param enclosingPaths the `nested` object paths (outermost first) that the queries will be placed inside
+    /// @param vectors        `true` to add the queries for the items and groups that hold a vector term,
+    ///                       `false` for the others
+    /// @param filter         the filter for the vector terms, or `null` if there is none
+    /// @param underNot       `true` if the items are inside a NOT
+    private void addConjunctionQueries(final List<Query> queries,
+                                       final List<ExpressionItem> ungroupedItems,
+                                       final Map<String, List<ExpressionItem>> nestedGroups,
+                                       final List<String> enclosingPaths,
+                                       final boolean vectors,
+                                       final List<Query> filter,
+                                       final boolean underNot) {
+        for (final ExpressionItem item : ungroupedItems) {
+            if (holdsVectorTerm(item) == vectors) {
+                final Query query = getQuery(item, enclosingPaths, filter, underNot);
                 if (query != null) {
                     queries.add(query);
                 }
@@ -201,10 +286,13 @@ public class SearchExpressionQueryBuilder {
         }
 
         nestedGroups.forEach((nestedPath, groupItems) -> {
+            if (groupItems.stream().anyMatch(this::holdsVectorTerm) != vectors) {
+                return;
+            }
             if (groupItems.size() == 1) {
                 // Nothing to match within the same object, so leave a single item to wrap itself, keeping the
                 // negation of a single `!=` term outside the nested query, i.e. no object has the value
-                final Query query = getQuery(groupItems.getFirst(), enclosingPaths);
+                final Query query = getQuery(groupItems.getFirst(), enclosingPaths, filter, underNot);
                 if (query != null) {
                     queries.add(query);
                 }
@@ -212,7 +300,7 @@ public class SearchExpressionQueryBuilder {
             }
             final List<String> groupEnclosingPaths = new ArrayList<>(enclosingPaths);
             groupEnclosingPaths.add(nestedPath);
-            final List<Query> groupQueries = getConjunctionQueries(groupItems, groupEnclosingPaths);
+            final List<Query> groupQueries = getConjunctionQueries(groupItems, groupEnclosingPaths, filter, underNot);
             if (!groupQueries.isEmpty()) {
                 final Query groupQuery = groupQueries.size() == 1
                         ? groupQueries.getFirst()
@@ -222,7 +310,53 @@ public class SearchExpressionQueryBuilder {
                         .query(groupQuery)));
             }
         });
-        return queries;
+    }
+
+    /// @return The number of children of the AND that hold a vector term, where the children of a
+    /// nested AND count as children of this one.
+    private int countVectorChildren(final ExpressionOperator and) {
+        int count = 0;
+        for (final ExpressionItem child : and.getChildren()) {
+            if (child.enabled()
+                && child instanceof final ExpressionOperator operator
+                && (operator.op() == null || Op.AND.equals(operator.op()))
+                && operator.getChildren() != null) {
+                count += countVectorChildren(operator);
+            } else if (holdsVectorTerm(child)) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    /// @return `true` if the item is, or holds, an enabled term on a vector field that makes a knn
+    /// query: one that has a value, and is not the `*` that tests whether the field exists.
+    private boolean holdsVectorTerm(final ExpressionItem item) {
+        if (item.enabled()) {
+            if (item instanceof final ExpressionTerm term) {
+                final String field = NullSafe.trim(term.getField());
+                final String value = NullSafe.trim(term.getValue());
+                final boolean makesKnnQuery = Condition.IN_DICTIONARY.equals(term.getCondition())
+                                              || (!value.isEmpty() && !"*".equals(value));
+                if (!field.isEmpty() && makesKnnQuery) {
+                    return resolveField(field) instanceof final ElasticIndexField elasticIndexField
+                           && isVectorField(elasticIndexField);
+                }
+            } else if (item instanceof final ExpressionOperator operator && operator.getChildren() != null) {
+                for (final ExpressionItem child : operator.getChildren()) {
+                    if (holdsVectorTerm(child)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean isVectorField(final ElasticIndexField indexField) {
+        return !indexField.isVirtual()
+               && (FieldType.DENSE_VECTOR.equals(indexField.getFldType())
+                   || Kind.DenseVector.jsonValue().equals(indexField.getNativeType()));
     }
 
     /**
@@ -276,7 +410,10 @@ public class SearchExpressionQueryBuilder {
         return nestedPaths.subList(enclosingPaths.size(), nestedPaths.size());
     }
 
-    private Query getTermQuery(final ExpressionTerm expressionTerm, final List<String> enclosingPaths) {
+    private Query getTermQuery(final ExpressionTerm expressionTerm,
+                               final List<String> enclosingPaths,
+                               final List<Query> filter,
+                               final boolean underNot) {
         String field = expressionTerm.getField();
         final Condition condition = expressionTerm.getCondition();
         String value = expressionTerm.getValue();
@@ -315,6 +452,17 @@ public class SearchExpressionQueryBuilder {
         // through query construction so that the leaf query can be wrapped in one Elasticsearch `nested`
         // query per remaining level of nesting.
         final List<String> nestedPaths = getRemainingNestedPaths(getNestedPaths(fieldName), enclosingPaths);
+
+        if (isVectorField(elasticIndexField)) {
+            return getVectorQuery(expressionTerm,
+                    field,
+                    value,
+                    fieldName,
+                    nestedPaths,
+                    !getNestedPaths(fieldName).isEmpty(),
+                    filter,
+                    underNot);
+        }
 
         // A boolean field is only compared with one of its two values
         if (Kind.Boolean.jsonValue().equals(elasticIndexField.getNativeType())
@@ -392,9 +540,6 @@ public class SearchExpressionQueryBuilder {
         if (ElasticQueryOptionSets.isTermLevelStringType(indexField.getNativeType())) {
             // Elasticsearch field mapping type is `keyword` or `wildcard`, so generate a term-level query
             buildQueryFn = (field, value) -> buildKeywordQuery(field, value, options);
-        } else if (Kind.DenseVector.jsonValue().equals(indexField.getNativeType())) {
-            // Type is `dense_vector`, so generate a `knn` query
-            buildQueryFn = this::buildDenseVectorQuery;
         } else {
             // This is a type such as `text`, so perform a full-text match
             buildQueryFn = (field, value) -> buildTextQuery(field, value, options);
@@ -633,7 +778,7 @@ public class SearchExpressionQueryBuilder {
         if (expression != null) {
             virtualGroupDepth++;
             try {
-                query = getQuery(expression, enclosingPaths);
+                query = getQuery(expression, enclosingPaths, null, false);
             } finally {
                 virtualGroupDepth--;
             }
@@ -677,36 +822,188 @@ public class SearchExpressionQueryBuilder {
                 : trimmed;
     }
 
-    private Query buildDenseVectorQuery(final String fieldName, final String expression) {
-        final DenseVectorFieldConfig config = NullSafe.get(
-                indexDoc.findFieldSettings(fieldName),
-                ElasticIndexFieldSettings::getDenseVector,
-                ElasticDenseVectorSettings::getConfig);
-        final DocRef embeddingModelRef = NullSafe.get(config, DenseVectorFieldConfig::getEmbeddingModelRef);
-        if (embeddingModelRef == null) {
-            throw new IllegalArgumentException("Vector embedding model is not set for field '" + fieldName +
-                                               "' in data source " + indexDoc.getName());
+    /// Builds the query for a term on a vector field. `=` finds the nearest neighbours of the term's
+    /// text, and `in dictionary` is an OR of that for each line of the dictionary. `= *` and `!= *`
+    /// test whether the field has a value, as on other fields. A term inside a NOT, or with `!=`, is
+    /// otherwise refused, as a vector search finds the nearest matches and cannot find everything
+    /// except them.
+    ///
+    /// @param term        the term
+    /// @param field       the field name as given in the term
+    /// @param value       the term's trimmed value
+    /// @param fieldName   the name of the field in the index mapping
+    /// @param nestedPaths the `nested` object paths to wrap the query in
+    /// @param nested      `true` if the field is inside a `nested` object, whether or not the query is
+    ///                    already inside a `nested` query for it
+    /// @param filter      the conditions ANDed around the term, or `null` if there are none
+    /// @param underNot    `true` if the term is inside a NOT
+    private Query getVectorQuery(final ExpressionTerm term,
+                                 final String field,
+                                 final String value,
+                                 final String fieldName,
+                                 final List<String> nestedPaths,
+                                 final boolean nested,
+                                 final List<Query> filter,
+                                 final boolean underNot) {
+        final Condition condition = term.getCondition();
+        if ("*".equals(value)) {
+            if (Condition.EQUALS.equals(condition)) {
+                return wrapInNested(nestedPaths, QueryBuilders.exists(q -> q.field(fieldName)));
+            } else if (Condition.NOT_EQUALS.equals(condition)) {
+                return negate(wrapInNested(nestedPaths, QueryBuilders.exists(q -> q.field(fieldName))));
+            }
+        }
+        if (!Condition.IN_DICTIONARY.equals(condition) && NullSafe.isEmptyString(value)) {
+            // A term with no value adds nothing to the search, as on other fields.
+            return null;
+        }
+        if (underNot || Condition.NOT_EQUALS.equals(condition)) {
+            throw new SearchException("Vector field '" + field + "' cannot be negated. A vector search finds "
+                                      + "the nearest matches; it cannot find everything except them.");
         }
 
-        // Query the embeddings API for a vector representation of the query expression
-        final OpenAIModelDoc modelDoc = aiServiceProvider.get().getOpenAIModelDoc(embeddingModelRef);
-        try {
-            final EmbeddingModel embeddingModel = aiServiceProvider.get().getEmbeddingModel(modelDoc);
-            final List<Float> queryVector = embeddingModel.embed(expression).content().vectorAsList();
-            elasticQueryParams.addKnnFieldQuery(fieldName, expression);
-            // A nearest neighbour count of 0 leaves `k` to Elasticsearch's default
-            final int nearestNeighbourCount = config.getNearestNeighbourCount();
-            return QueryBuilders.knn(q -> {
+        final List<String> texts = switch (condition) {
+            case EQUALS -> List.of(value);
+            case IN_DICTIONARY -> getDictionaryTexts(field, term.getDocRef());
+            default -> throw new SearchException("Condition '" + condition.getDisplayValue()
+                                                 + "' cannot be used on vector field '" + field
+                                                 + "'. Use '=', or 'in dictionary' to search for several texts.");
+        };
+        if (texts.isEmpty()) {
+            // An empty dictionary has nothing to find.
+            return QueryBuilders.matchNone(q -> q);
+        }
+        // Refuse before embedding these texts, rather than make every call and then fail at search time.
+        vectorTextCount += texts.size();
+        if (vectorTextCount > MAX_VECTOR_TEXTS) {
+            throw new SearchException("The query searches for " + vectorTextCount + " vector texts. "
+                                      + "A vector search can use at most " + MAX_VECTOR_TEXTS + ".");
+        }
+
+        final DenseVectorFieldConfig config = getDenseVectorConfig(fieldName);
+        if (NullSafe.hasItems(filter) && nested) {
+            elasticQueryParams.addWarning("Vector field '" + field + "' is inside a nested object, so the "
+                                          + "conditions ANDed with it are applied after its nearest matches "
+                                          + "are found, not before. It may return few or no rows.");
+        }
+        final List<List<Float>> vectors = embed(fieldName, config, texts);
+        // A nearest neighbour count of 0 leaves `k` to Elasticsearch's default
+        final int nearestNeighbourCount = config.getNearestNeighbourCount();
+        final List<Query> queries = new ArrayList<>();
+        for (int i = 0; i < texts.size(); i++) {
+            final List<Float> queryVector = vectors.get(i);
+            elasticQueryParams.addKnnFieldQuery(fieldName, texts.get(i));
+            queries.add(QueryBuilders.knn(q -> {
                 q.field(fieldName).queryVector(queryVector);
                 if (nearestNeighbourCount > 0) {
                     q.k(nearestNeighbourCount);
                 }
+                // The filter is applied while finding the nearest neighbours, not after. It is left
+                // off a vector in a nested object, where the knn query searches the nested documents
+                // and the filter's fields may not be on them.
+                if (filter != null && !nested) {
+                    q.filter(filter);
+                }
                 return q;
-            });
+            }));
+        }
+
+        final Query query = queries.size() == 1
+                ? queries.getFirst()
+                : QueryBuilders.bool().should(queries).build()._toQuery();
+        return wrapInNested(nestedPaths, query);
+    }
+
+    /// @return The settings of a `dense_vector` field, which name the model that embeds its texts.
+    /// @throws IllegalArgumentException if the field has no embedding model.
+    private DenseVectorFieldConfig getDenseVectorConfig(final String fieldName) {
+        final DenseVectorFieldConfig config = NullSafe.get(
+                indexDoc.findFieldSettings(fieldName),
+                ElasticIndexFieldSettings::getDenseVector,
+                ElasticDenseVectorSettings::getConfig);
+        if (NullSafe.get(config, DenseVectorFieldConfig::getEmbeddingModelRef) == null) {
+            throw new IllegalArgumentException("Vector embedding model is not set for field '" + fieldName +
+                                               "' in data source " + indexDoc.getName());
+        }
+        return config;
+    }
+
+    /// @return One vector for each text, in the same order.
+    private List<List<Float>> embed(final String fieldName,
+                                    final DenseVectorFieldConfig config,
+                                    final List<String> texts) {
+        // Query the embeddings API for a vector representation of each text.
+        final OpenAIModelDoc modelDoc = aiServiceProvider.get().getOpenAIModelDoc(config.getEmbeddingModelRef());
+        try {
+            final EmbeddingModel embeddingModel = aiServiceProvider.get().getEmbeddingModel(modelDoc);
+            final List<List<Float>> vectors = texts.size() == 1
+                    ? List.of(embeddingModel.embed(texts.getFirst()).content().vectorAsList())
+                    : embeddingModel.embedAll(texts.stream().map(TextSegment::from).toList())
+                            .content()
+                            .stream()
+                            .map(Embedding::vectorAsList)
+                            .toList();
+            if (vectors.size() != texts.size()) {
+                throw new SearchException("The embedding model returned " + vectors.size()
+                                          + " vectors for " + texts.size() + " texts");
+            }
+            return vectors;
+        } catch (final TaskTerminatedException | UncheckedInterruptedException | SearchException e) {
+            // A stopped search is not an error, and a refusal already says what is wrong.
+            throw e;
         } catch (final Exception e) {
+            if (isInterruption(e)) {
+                // The HTTP client may wrap the interruption of a stopped search. Whoever caught the
+                // interruption may have cleared the thread's flag, so set it again for the callers that
+                // check it.
+                Thread.currentThread().interrupt();
+                throw new TaskTerminatedException();
+            }
             throw new RuntimeException("Failed to create vector embeddings for field " + fieldName + ". " +
                                        e.getMessage(), e);
         }
+    }
+
+    /// @return `true` if the thread was interrupted, or the exception was caused by an interruption.
+    /// An [java.io.InterruptedIOException] alone is not a stop: the HTTP client also throws one for
+    /// its read, connect and connection pool timeouts, which are faults to report.
+    private static boolean isInterruption(final Throwable throwable) {
+        if (Thread.currentThread().isInterrupted()) {
+            return true;
+        }
+        Throwable cause = throwable;
+        while (cause != null) {
+            if (cause instanceof InterruptedException) {
+                return true;
+            }
+            cause = cause.getCause();
+        }
+        return false;
+    }
+
+    /// @return The non-blank lines of the dictionary without repeats, each a text to search for.
+    /// @throws SearchException if there are more lines than a vector search can use.
+    private List<String> getDictionaryTexts(final String field,
+                                            final DocRef docRef) {
+        if (docRef == null || docRef.getUuid() == null) {
+            throw new IllegalArgumentException("Dictionary not set for field: " + field);
+        }
+        final String[] lines = wordListProvider.getWords(docRef);
+        if (lines == null) {
+            throw new SearchException("Dictionary \"" + docRef + "\" not found");
+        }
+        final List<String> texts = Arrays.stream(lines)
+                .map(String::trim)
+                .filter(line -> !line.isEmpty())
+                .distinct()
+                .toList();
+        // Refuse before any embedding call, rather than make them all and then fail at search time.
+        if (texts.size() > MAX_VECTOR_TEXTS) {
+            throw new SearchException("Dictionary '" + docRef.getDisplayValue() + "' on vector field '" + field
+                                      + "' has " + texts.size() + " lines. A vector search can use at most "
+                                      + MAX_VECTOR_TEXTS + ".");
+        }
+        return texts;
     }
 
     /// Creates a full-text query for a field such as `text`. By default this is a `query_string` query, which

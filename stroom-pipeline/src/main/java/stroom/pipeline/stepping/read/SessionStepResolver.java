@@ -94,7 +94,12 @@ public class SessionStepResolver {
             return SessionStepResult.notFound();
         }
         long currentStream = initial.getAsLong();
-        boolean crossed = false;
+        // A FORWARD/BACKWARD whose reference is not in the stream it starts from - none at all, or one outside
+        // the session - is a FIRST/LAST of that stream, just as a step that crosses into the next stream is.
+        // Resolving it as one is what makes a BACKWARD wait for the stream to finish before taking its last
+        // record, rather than landing on the last record captured so far.
+        final boolean anchored = ref != null && ref.getMetaId() == currentStream;
+        boolean fromStreamEdge = (stepType == StepType.FORWARD || stepType == StepType.BACKWARD) && !anchored;
         boolean firstPass = true;
         StreamSweep lastSweep = null;
 
@@ -109,18 +114,21 @@ public class SessionStepResolver {
                         lastSweep == null ? null : lastSweep.getLastCapturedLocation());
             }
             firstPass = false;
-            final StreamSweep sweep = session.sweepFor(currentStream, request, fingerprints);
-            lastSweep = sweep;
-            final long version = sweep.getVersion();
 
-            // On the first stream use the requested step; after crossing a boundary, take the first
-            // (forward) or last (backward) record of the neighbour, preserving any filters.
-            final PipelineStepRequest streamRequest = crossed
+            // On the first stream use the requested step; after crossing a boundary (or with no reference in
+            // the first stream), take the first (forward) or last (backward) record of the stream, preserving
+            // any filters. The launcher plans this per-stream step too: the original one's reference is not in
+            // this stream, so it names no record here.
+            final PipelineStepRequest streamRequest = fromStreamEdge
                     ? request.copy()
                             .stepType(forward ? StepType.FIRST : StepType.LAST)
                             .stepLocation(null)
                             .build()
                     : request;
+
+            final StreamSweep sweep = session.sweepFor(currentStream, streamRequest, fingerprints);
+            lastSweep = sweep;
+            final long version = sweep.getVersion();
 
             // LAST needs the stream fully captured to know the true last record.
             if (streamRequest.getStepType() == StepType.LAST && !sweep.hasEnded()) {
@@ -207,7 +215,7 @@ public class SessionStepResolver {
                 return notFound(sweep);
             }
             currentStream = neighbour.getAsLong();
-            crossed = true;
+            fromStreamEdge = true;
         }
     }
 
