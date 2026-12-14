@@ -242,3 +242,18 @@ A case of a later stage than the one that is built isn't run, unless the system 
 | `'A' in ('a', 'b')` | `false` | boolean | 3 |
 | `5 like '5'` | | refused | 3 |
 | `'the quick fox' has 'fox'` | `true` | boolean | 5 |
+| `'Failed login' has 'LOGIN failed'` | `true` | boolean | 5 |
+| `'login' has 'log'` | `false` | boolean | 5 |
+| `'Failed login' has_cs 'failed'` | `false` | boolean | 5 |
+| `'Failed login' has_cs 'Failed'` | `true` | boolean | 5 |
+| `'a failed login' has '"failed login"'` | `true` | boolean | 5 |
+| `'login failed' has '"failed login"'` | `false` | boolean | 5 |
+| `'user=bob;host=a1' has 'host a1'` | `true` | boolean | 5 |
+| `'Crème brûlée' has 'BRÛLÉE'` | `true` | boolean | 5 |
+| `'abc' !has 'b'` | `true` | boolean | 5 |
+| `'abc' not has 'abc'` | `false` | boolean | 5 |
+| `has('Failed login', 'login')` | `true` | boolean | 5 |
+| `toString(null) has 'a'` | | null | 5 |
+| `'abc' has '!!'` | `has no word` | refused | 5 |
+| `'abc' has '"abc'` | `no other to end its phrase` | refused | 5 |
+| `5 has '5'` | | refused | 5 |

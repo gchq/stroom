@@ -100,7 +100,11 @@ final class ExpressionBuilder extends StroomQLParserBaseVisitor<Param> {
             Map.entry(StroomQLLexer.ENDSWITH, EndsWith.NAME),
             Map.entry(StroomQLLexer.ENDSWITH_CS, EndsWith.CS),
             Map.entry(StroomQLLexer.BANG_ENDSWITH, EndsWith.NAME),
-            Map.entry(StroomQLLexer.BANG_ENDSWITH_CS, EndsWith.CS));
+            Map.entry(StroomQLLexer.BANG_ENDSWITH_CS, EndsWith.CS),
+            Map.entry(StroomQLLexer.HAS, Has.NAME),
+            Map.entry(StroomQLLexer.HAS_CS, Has.CS),
+            Map.entry(StroomQLLexer.BANG_HAS, Has.NAME),
+            Map.entry(StroomQLLexer.BANG_HAS_CS, Has.CS));
 
     private final stroom.query.language.functions.ExpressionContext expressionContext;
     private final FieldIndex fieldIndex;
@@ -260,8 +264,6 @@ final class ExpressionBuilder extends StroomQLParserBaseVisitor<Param> {
         final TextOperatorContext operator = ctx.textOperator();
         final Token last = operator.getStop();
         final String name = switch (last.getType()) {
-            case StroomQLLexer.HAS, StroomQLLexer.HAS_CS, StroomQLLexer.BANG_HAS, StroomQLLexer.BANG_HAS_CS ->
-                    throw refuse(operator.getStart(), "has comes in stage 5 of types-and-comparisons.md");
             case StroomQLLexer.WITH -> operator.STARTS() != null
                     ? StartsWith.NAME
                     : EndsWith.NAME;

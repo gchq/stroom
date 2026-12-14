@@ -57,6 +57,12 @@ Each value is a literal of StroomQL, read as StroomQL reads it, or `null` for no
 | `Name < 'B'` | 2, 7 | 4 |
 | `not (Name = 'apple')` | 2, 3, 4, 5, 6, 7, 9 | 4 |
 | `not (Name != 'apple')` | 1 | 4 |
+| `Name has 'apple'` | 1, 2, 3, 4, 9 | 5 |
+| `Name has 'PIE apple'` | 3, 9 | 5 |
+| `Name has '"apple pie"'` | 3 | 5 |
+| `Name has_cs 'Apple'` | 2 | 5 |
+| `Name has 'crème'` | 5 | 5 |
+| `Name !has 'apple'` | 5, 6, 7 | 5 |
 
 ## Numbers
 

@@ -427,7 +427,7 @@ Nulls are left out, other than by `count()` with nothing in its brackets. All bu
 `startswith`, `endswith`, their `_cs` forms, and `!` before `contains`, `startswith`, `endswith`, `has` and `in`, as
 in `!contains_cs` and `!in~`. The help and the checker's suggestions use StroomQL's own. Either side being null gives
 null. `x between a and b` includes both ends, and `x in (a, b)` is null if `x` is, or if it is none of them and one of
-them is null, as in SQL. Until stage 5, `has` is refused, and until stage 7, `in` takes values in brackets only.
+them is null, as in SQL. Until stage 7, `in` takes values in brackets only.
 
 
 ## Nulls
@@ -1522,6 +1522,39 @@ content can change its meaning, so the branch isn't run against real content unt
    and `${x}` in their values, and the editor of terms in the browser, by `stroom-gwt/UI-GUIDE.md`, with its stories.
    Analytic rules and reports have a time zone that their author can set, and run in that of the user they run as if
    none is set, where today they are in UTC.
+
+   Decided 2026-12-14:
+
+   - **Receipt rules for proxies.** A proxy of this version asks for the new form of the rules, by a parameter of its
+     request, and gets every rule, literals and condition items included. Any other request gets the old form, as
+     today, with a rule that needs the new form left out and the reason logged. A rule that needs the new form is no
+     longer refused when it is saved or imported.
+   - **Old terms become typed when their value is edited.** The editor of terms keeps a term untyped, with its
+     wildcards and its `=` that ignores case, until its value is edited; then the term is saved as a literal of its
+     field's type, and the editor says where a `*` or the case of the text would now be read otherwise. Stage 9's
+     checker moves the rest.
+   - **Built in six tasks:** 5a `has` in expressions and in memory; 5b `has` in each source's own search, with the
+     functions `has()` and `similar()` of a source's options; 5c receipt rules, processor filters and analytic rules
+     typed, with the proxy's form; 5d conditional formatting rules and `${x}` in the values of terms; 5e the editor of
+     terms in the browser, with its stories; 5f the time zones of analytic rules and reports.
+   - **How 5a was built**, 2026-12-14: `has` and `has_cs`, with `!has` and `not has`, are the function `Has`,
+     which can also be called as `has(a, b)`, so `has` is a name of a function as `contains` is. A word is a run of
+     letters and digits, by `Character.isLetterOrDigit`, and every word of the pattern must be a whole word of the
+     text, in any order, so `'login' has 'log'` is false; the words in a pair of double quotes are a phrase, which
+     must be there in that order, one after another. Case is ignored, by lowering both, unless `has_cs`. A pattern
+     with no word, or a double quote with no other to end its phrase, is refused when it is written and an error
+     for the row when it isn't. In a `where`, `has` is a condition item, so every source has Stroom check it on
+     the rows the rest finds, and it is exact everywhere; 5b makes it the source's own search of an analysed field,
+     with a condition of terms of its own. The tables of expressions and of sources have its cases, of stage 5. The
+     help of `where` says to use `has` to find words.
+     - **After review**, 2026-12-14, decided and fixed: a mark that combines with a letter, as an accent written
+       after it or a vowel sign of Devanagari, is part of its word, the text is composed (NFC) before it is split, and
+       case is lowered one character at a time, so `İstanbul` has `istanbul` and a decomposed `crème` is one word;
+       `TestHas` tests it in every build, as the cases of stage 5 run only with `testAllCases`; `has_cs()` and
+       `contains_cs()` can be called as functions, as the help lists them; and the help of the editor reads
+       `contains`, `has` and their `_cs` forms as the name of a function where a bracket follows and no value comes
+       before. A condition item of `has` in a search of Lucene 5.5.3 shards was thought to be refused, but the plan
+       takes it out of what the index searches, as for the current Lucene, which a test now shows.
 6. The grammars of quick filters and column filters, `RowValueFilter`, `ValPredicateFactory`, include and exclude, and
    the quick filters that match in the browser, moved to the server. Those whose rows are only in the browser send
    them or are given them. The old tokeniser and `SimpleStringExpressionParser` go.

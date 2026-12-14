@@ -22,6 +22,7 @@ import stroom.dictionary.shared.WordList;
 import stroom.docref.DocRef;
 import stroom.index.shared.LuceneIndexField;
 import stroom.query.api.DateTimeSettings;
+import stroom.query.api.ExpressionCondition;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionOperator.Op;
 import stroom.query.api.ExpressionTerm;
@@ -181,6 +182,22 @@ public class TestSearchExpressionQueryBuilder {
                         .build());
 
         assertThat(query).isEqualTo("*:*");
+    }
+
+    // A condition item, as StroomQL makes of `has`, is left to Stroom's check, so the index finds every row for it and
+    // searches the rest, rather than refusing the search.
+    @Test
+    void conditionItemIsLeftToStroom() {
+        final String query = build(LuceneIndexField.createField("Name", AnalyzerType.KEYWORD),
+                ExpressionOperator.builder()
+                        .addItem(ExpressionCondition.builder()
+                                .expression("Name has 'fox'")
+                                .fields(List.of("Name"))
+                                .build())
+                        .addTerm(ExpressionTerm.equals("Name", "a"))
+                        .build());
+
+        assertThat(query).isEqualTo("Name:a");
     }
 
     // Not of not a and b unwraps the inner not, as not of not X is X, rather than negating every row.

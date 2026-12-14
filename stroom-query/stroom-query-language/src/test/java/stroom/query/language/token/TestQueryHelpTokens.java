@@ -39,6 +39,25 @@ class TestQueryHelpTokens {
                         TokenType.DOUBLE_QUOTED_STRING);
     }
 
+    /// A text operator that is also a function is a name before a bracket where no value comes before it, as the
+    /// name of any function is, and a condition anywhere else.
+    @Test
+    void textOperatorBeforeABracketIsAFunction() {
+        assertThat(words("eval x = has(Message, 'a')"))
+                .containsExactly(TokenType.EVAL, TokenType.STRING, TokenType.EQUALS, TokenType.STRING,
+                        TokenType.OPEN_BRACKET, TokenType.STRING, TokenType.COMMA, TokenType.SINGLE_QUOTED_STRING,
+                        TokenType.CLOSE_BRACKET);
+        assertThat(words("select contains_cs (")).containsExactly(TokenType.SELECT, TokenType.STRING,
+                TokenType.OPEN_BRACKET);
+        assertThat(words("where Message has ('a')")).containsExactly(TokenType.WHERE, TokenType.STRING,
+                TokenType.EQUALS, TokenType.OPEN_BRACKET, TokenType.SINGLE_QUOTED_STRING, TokenType.CLOSE_BRACKET);
+        assertThat(words("where has(Message, 'a')")).containsExactly(TokenType.WHERE, TokenType.STRING,
+                TokenType.OPEN_BRACKET, TokenType.STRING, TokenType.COMMA, TokenType.SINGLE_QUOTED_STRING,
+                TokenType.CLOSE_BRACKET);
+        assertThat(words("where Message has 'a'")).containsExactly(TokenType.WHERE, TokenType.STRING,
+                TokenType.EQUALS, TokenType.SINGLE_QUOTED_STRING);
+    }
+
     /// Literals are read as the grammar reads them.
     @Test
     void literalsAreReadAsTheGrammarReadsThem() {

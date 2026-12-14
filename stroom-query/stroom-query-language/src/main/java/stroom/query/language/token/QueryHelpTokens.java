@@ -76,6 +76,15 @@ public final class QueryHelpTokens {
                 if (end == token.getStopIndex()) {
                     type = keywordOfName(token, lexed, i, tokens, lastKeyword, valueSinceKeyword);
                 }
+            } else if (isOperatorThatIsAFunction(token)) {
+                // `contains` and `has`, and their `_cs` forms, are the names of functions where a bracket follows
+                // and no value comes before, as in `has(x, 'a')`; after a value, as in `x has ('a')`, they compare.
+                final int next = nextWord(lexed, i);
+                if (next != -1
+                    && lexed.get(next).getType() == StroomQLLexer.LEFT_PAREN
+                    && !isValue(previousWord(lexed, i))) {
+                    type = TokenType.STRING;
+                }
             } else if (token.getType() == StroomQLLexer.IS) {
                 // `is null`, `is not null`, `is distinct from` and `is not distinct from`, or as much of them as is
                 // written, so that the `from` of one isn't taken as the start of a query.
@@ -193,6 +202,43 @@ public final class QueryHelpTokens {
     }
 
     // The index of the next token after one that isn't white space or a comment, or -1 if there is none.
+    // Whether a token is a text operator that is also the name of a function.
+    private static boolean isOperatorThatIsAFunction(final org.antlr.v4.runtime.Token token) {
+        return switch (token.getType()) {
+            case StroomQLLexer.CONTAINS, StroomQLLexer.CONTAINS_CS, StroomQLLexer.HAS, StroomQLLexer.HAS_CS -> true;
+            default -> false;
+        };
+    }
+
+    // The token before one, other than white space and comments, or null if there is none.
+    private static org.antlr.v4.runtime.Token previousWord(final List<? extends org.antlr.v4.runtime.Token> lexed,
+                                                           final int index) {
+        for (int i = index - 1; i >= 0; i--) {
+            final int type = lexed.get(i).getType();
+            if (type != StroomQLLexer.WHITESPACE
+                && type != StroomQLLexer.LINE_COMMENT
+                && type != StroomQLLexer.BLOCK_COMMENT) {
+                return lexed.get(i);
+            }
+        }
+        return null;
+    }
+
+    // Whether a token ends a value, so that what follows it is an operator.
+    private static boolean isValue(final org.antlr.v4.runtime.Token token) {
+        if (token == null) {
+            return false;
+        }
+        return switch (token.getType()) {
+            case StroomQLLexer.NAME, StroomQLLexer.BRACED_NAME, StroomQLLexer.TEXT, StroomQLLexer.TRIPLE_TEXT,
+                 StroomQLLexer.BAD_TEXT, StroomQLLexer.BAD_DATE,
+                 StroomQLLexer.LONG, StroomQLLexer.DOUBLE, StroomQLLexer.DATE, StroomQLLexer.DATETIME,
+                 StroomQLLexer.DURATION, StroomQLLexer.PERIOD, StroomQLLexer.TRUE, StroomQLLexer.FALSE,
+                 StroomQLLexer.NULL, StroomQLLexer.RIGHT_PAREN, StroomQLLexer.RIGHT_BRACKET -> true;
+            default -> false;
+        };
+    }
+
     private static int nextWord(final List<? extends org.antlr.v4.runtime.Token> lexed, final int index) {
         for (int i = index + 1; i < lexed.size(); i++) {
             final int type = lexed.get(i).getType();

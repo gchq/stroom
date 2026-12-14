@@ -149,7 +149,7 @@ primary : literal                                                    # literalPr
         ;
 
 // The keywords that are also the names of functions.
-functionName : NAME | TRUE | FALSE | NULL | AND | OR | CONTAINS | DISTINCT ;
+functionName : NAME | TRUE | FALSE | NULL | AND | OR | CONTAINS | CONTAINS_CS | DISTINCT | HAS | HAS_CS ;
 
 name : NAME | BRACED_NAME ;
 

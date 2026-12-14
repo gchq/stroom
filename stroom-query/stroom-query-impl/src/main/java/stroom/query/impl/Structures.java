@@ -243,12 +243,15 @@ class Structures {
                         A condition finds exactly the rows for which it is true, in every data source. Text is
                         compared whole, with case and accents, and a `*` is itself, not a wildcard, so
                         `Description = 'fox'` finds only a description that is `fox`, even in a field whose
-                        words are indexed. Use `contains` to find a word or part of the text, and `=~` or `in~`
-                        to ignore case, e.g.
+                        words are indexed. Use `has` to find words, anywhere and in any case, `contains` to find
+                        part of the text, and `=~` or `in~` to ignore case, e.g.
                         ```stroomql
-                        where Description contains 'fox'
+                        where Description has 'quick fox'
                         and UserId =~ 'bob'
                         ```
+
+                        A word is a run of letters and digits, so `'login' has 'log'` is false. Words in double
+                        quotes are a phrase, as in `Description has '"quick brown fox"'`, and `has_cs` matches case.
 
                         A field with no value is neither equal nor not equal to a value, so it matches neither
                         `UserId = 'bob'` nor `UserId != 'bob'`. Ask for one with `is null` or `is not null`.
