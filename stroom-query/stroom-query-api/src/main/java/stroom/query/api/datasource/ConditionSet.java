@@ -60,10 +60,10 @@ public enum ConditionSet {
             Condition.NOT_EQUALS,
             Condition.IN,
             Condition.IN_DICTIONARY),
+    // A vector search finds the nearest matches, so it cannot be negated and != is not offered.
+    // `= *` and `!= *`, which test whether a document has a vector, still work when typed in StroomQL.
     DEFAULT_DENSE_VECTOR(
             Condition.EQUALS,
-            Condition.NOT_EQUALS,
-            Condition.IN,
             Condition.IN_DICTIONARY),
     DOC_REF_UUID(
             Condition.IS_DOC_REF,

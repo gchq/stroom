@@ -145,17 +145,10 @@ class SearchExpressionQueryBuilder {
                     if (!innerChildQueries.isEmpty()) {
                         final Occur occur = getOccur(operator);
 
-                        if (innerChildQueries.size() == 1) {
-                            final Query child = innerChildQueries.getFirst();
-
-                            // Add negation to single items if required.
-                            if (Occur.MUST_NOT.equals(occur)) {
-                                final Builder builder = new Builder();
-                                builder.add(child, occur);
-                                return builder.build();
-                            }
-
-                            return child;
+                        if (Occur.MUST_NOT.equals(occur)) {
+                            return not(innerChildQueries);
+                        } else if (innerChildQueries.size() == 1) {
+                            return innerChildQueries.getFirst();
 
                         } else {
                             final Builder builder = new Builder();
@@ -170,33 +163,6 @@ class SearchExpressionQueryBuilder {
                                                 builder.add(clause.getQuery(), Occur.MUST_NOT);
                                             } else if (Occur.MUST.equals(clause.getOccur())) {
                                                 builder.add(clause.getQuery(), Occur.MUST);
-                                            } else {
-                                                orTermsBuilder.add(clause);
-                                            }
-                                        }
-
-                                        final BooleanQuery orTerms = orTermsBuilder.build();
-                                        if (!orTerms.clauses().isEmpty()) {
-                                            if (orTerms.clauses().size() == 1) {
-                                                // Collapse single term.
-                                                builder.add(orTerms.clauses().getFirst().getQuery(), occur);
-                                            } else {
-                                                builder.add(orTerms, occur);
-                                            }
-                                        }
-
-                                    } else {
-                                        builder.add(child, occur);
-                                    }
-                                } else if (Occur.MUST_NOT.equals(occur)) {
-                                    // Remove double negation.
-                                    if (child instanceof final BooleanQuery innerBoolean) {
-                                        final Builder orTermsBuilder = new Builder();
-                                        for (final BooleanClause clause : innerBoolean.clauses()) {
-                                            if (Occur.MUST_NOT.equals(clause.getOccur())) {
-                                                builder.add(clause.getQuery(), Occur.MUST);
-                                            } else if (Occur.MUST.equals(clause.getOccur())) {
-                                                builder.add(clause.getQuery(), Occur.MUST_NOT);
                                             } else {
                                                 orTermsBuilder.add(clause);
                                             }
@@ -782,6 +748,18 @@ class SearchExpressionQueryBuilder {
         }
 
         return words;
+    }
+
+    /// Builds a NOT: everything except the documents that match any of the children. The match all
+    /// clause keeps the query whole on its own, so it gives the same rows inside another NOT or an
+    /// OR. A Lucene query of only NOT clauses matches nothing.
+    private Query not(final List<Query> childQueries) {
+        final Builder builder = new Builder();
+        builder.add(new MatchAllDocsQuery(), Occur.MUST);
+        for (final Query child : childQueries) {
+            builder.add(child, Occur.MUST_NOT);
+        }
+        return builder.build();
     }
 
     private Occur getOccur(final ExpressionOperator operator) {
