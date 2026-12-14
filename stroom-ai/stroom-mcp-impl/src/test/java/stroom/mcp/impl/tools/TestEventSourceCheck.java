@@ -175,7 +175,7 @@ class TestEventSourceCheck {
         world.forms = true;
         final Map<String, Object> drafted = world.call(draft, Map.of("stream_ids", List.of(7), "build", BUILD,
                 "system_name", "Web shop", "environment", "Prod", "source_name", "Web shop app",
-                EventSourceForm.HEADERS_ARG, Map.of()));
+                EventSourceForm.HEADERS_ARG, Map.of(), EventSourceForm.PROPOSALS_ARG, Map.of()));
         assertThat(world.asked).anyMatch(EventSourceForms.ANY);
         assertThat(world.world.records().draftChoice(BUILD, EventSourceAnswers.STEP).orElseThrow())
                 .isEqualTo(Map.of("done", true));
@@ -317,7 +317,8 @@ class TestEventSourceCheck {
         world.forms = true;
         world.answers.put(DEVICE_FALLBACK, "gw-unknown");
         final Map<String, Object> drafted = world.call(draft, Map.of("stream_ids", List.of(8), "build", BUILD,
-                "system_name", "Web shop", "environment", "Prod", "source_name", "Web shop app"));
+                "system_name", "Web shop", "environment", "Prod", "source_name", "Web shop app",
+                EventSourceForm.PROPOSALS_ARG, Map.of()));
         final Map<String, Object> mapping = JsonValues.mapOrEmpty(drafted.get("mapping"));
         final List<Map<String, Object>> common = new ArrayList<>();
         JsonValues.maps(mapping.get("common")).forEach(entry -> {

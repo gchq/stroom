@@ -89,9 +89,10 @@ class TestEventSourceGroups {
         final Map<String, Object> first = world.call(tool, Map.of("stream_ids", List.of(8), "build", BUILD,
                 "source_name", "Shop app"));
 
-        // Nothing in the data for System/Name, Environment or Device: the agent suggests first, no form yet.
+        // Every required element asked, the drafted Generator too (decided by the user 2026-12-14): the agent
+        // suggests first, no form yet.
         assertThat(JsonValues.strings(first.get(EventSourceStep.WANTED_KEY))).containsExactly("System/Name",
-                "System/Environment", "Device");
+                "System/Environment", "Generator", "Device");
         assertThat(JsonValues.strings(first.get("notes"))).anySatisfy(note -> assertThat(note)
                 .contains(EventSourceForm.PROPOSALS_ARG, "Device/Name for a device named rather than a host"));
         assertThat(world.asked).noneMatch(EventSourceForms.ANY);

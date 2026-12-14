@@ -55,6 +55,11 @@ class TestEventSourceStep {
             {"time": "2026-10-01T10:01:00Z", "host": "gw01", "user": "bob", "action": "logout"}
             {"time": "2026-10-01T10:02:00Z", "host": "", "user": "carol", "action": "login"}
             """;
+    // Records naming their environment in a field the draft doesn't map (seen in Haiku eval 154).
+    private static final String ENV_FIELD = """
+            {"time": "2026-10-01T10:00:00Z", "host": "web01", "env": "Staging", "user": "alice", "action": "login"}
+            {"time": "2026-10-01T10:01:00Z", "host": "web02", "env": "Staging", "user": "bob", "action": "logout"}
+            """;
 
     private final TranslationWorld world = new TranslationWorld();
     private final DraftTranslationMappingTool tool = world.draftTool();
@@ -74,6 +79,9 @@ class TestEventSourceStep {
         second.put("Generator", "logstash");
         second.put("MySecurityClassification", "OFFICIAL");
         Mockito.when(world.sampleStreamTexts.partHeaders(List.of(7L))).thenReturn(List.of(first, second));
+        Mockito.when(world.sampleStreamTexts.read(List.of(9L))).thenReturn(new SampleStreamTexts.Texts(
+                Map.of("stream 9", ENV_FIELD), List.of()));
+        Mockito.when(world.sampleStreamTexts.partHeaders(List.of(9L))).thenReturn(List.of(first, second));
     }
 
     @Test
@@ -213,7 +221,7 @@ class TestEventSourceStep {
 
         final Map<String, Object> draft = world.call(tool, Map.of("stream_ids", List.of(7), "build", BUILD,
                 EventSourceForm.HEADERS_ARG, Map.of(), "system_name", "Web shop", "environment", "Prod",
-                "source_name", "Web shop app"));
+                "source_name", "Web shop app", EventSourceForm.PROPOSALS_ARG, Map.of()));
 
         assertThat(JsonValues.strings(draft.get("notes"))).anySatisfy(note -> assertThat(note)
                 .isEqualTo("EventSource values from the records: Device/HostName from 'host'."));
@@ -389,8 +397,10 @@ class TestEventSourceStep {
     private Map<String, Object> draft(final String records, final Map<String, Object> more) {
         Mockito.when(world.sampleStreamTexts.read(List.of(8L))).thenReturn(new SampleStreamTexts.Texts(
                 Map.of("stream 8", records), List.of()));
+        // No suggestions of the agent's ({}), so the forms follow at once.
         final Map<String, Object> args = new LinkedHashMap<>(Map.of("stream_ids", List.of(8), "build", BUILD,
-                "system_name", "Web shop", "environment", "Prod", "source_name", "Web shop app"));
+                "system_name", "Web shop", "environment", "Prod", "source_name", "Web shop app",
+                EventSourceForm.PROPOSALS_ARG, Map.of()));
         args.putAll(more);
         return world.call(tool, args);
     }
@@ -459,6 +469,55 @@ class TestEventSourceStep {
         assertThat(world.asked).anyMatch(EventSourceForms.ANY);
     }
 
+    @Test
+    void theAgentIsAskedForSuggestionsForEveryRequiredRowAndAnUnmappedRecordFieldItSuggestsIsOffered() {
+        // Seen in Haiku eval 154: Environment had a header to offer, so the agent was never asked for its
+        // suggestions, and the records' env field (Staging), which the draft didn't map, was never offered. Decided by
+        // the user 2026-12-14: the suggestions are asked for every required row, still once a build.
+        listHeaders(9L);
+        world.forms = true;
+
+        final Map<String, Object> wanting = world.call(tool, Map.of("stream_ids", List.of(9), "build", BUILD,
+                EventSourceForm.HEADERS_ARG, matching()));
+
+        assertThat(JsonValues.strings(wanting.get(EventSourceStep.WANTED_KEY))).containsExactly("System/Name",
+                "System/Environment", "Generator", "Device");
+        assertThat(world.asked).noneMatch(EventSourceForms.ANY);
+
+        final Map<String, Object> proposals = new LinkedHashMap<>();
+        proposals.put("System/Name", "Web shop");
+        proposals.put("System/Environment", List.of(Map.of("source", "field:env", "why", "the records name it")));
+        world.answers.put("Environment", "Record field 'env'");
+        final Map<String, Object> draft = shownThenCalled(Map.of("stream_ids", List.of(9), "build", BUILD,
+                EventSourceForm.HEADERS_ARG, matching(), EventSourceForm.PROPOSALS_ARG, proposals));
+
+        final String shown = EventSourceForms.shown(world);
+        // Offered as from the records, after the header's own options.
+        assertThat(shown).contains("title=Record field 'env', description=the records name it, "
+                                   + "x-stroom-source=records");
+        final String environment = shown.substring(shown.indexOf("title=Environment"));
+        assertThat(environment.indexOf("Header 'Environment'")).isNotNegative()
+                .isLessThan(environment.indexOf("Record field 'env'"));
+        assertThat(common(draft)).contains(Map.of("path", "EventSource/System/Environment", "field", "env"));
+
+        // Asked once a build: a redraft with nothing new asks the agent no more.
+        final Map<String, Object> again = world.call(tool, Map.of("stream_ids", List.of(9), "build", BUILD));
+        assertThat(again).doesNotContainKey(EventSourceStep.WANTED_KEY);
+    }
+
+    @Test
+    void aSuggestedRecordFieldNoSampledRecordFillsIsRefused() {
+        listHeaders(9L);
+
+        final Map<String, Object> refused = world.call(tool, Map.of("stream_ids", List.of(9), "build", BUILD,
+                EventSourceForm.HEADERS_ARG, matching(), EventSourceForm.PROPOSALS_ARG,
+                Map.of("System/Environment", "field:environment_name")));
+
+        assertThat(String.valueOf(refused.get("error"))).contains(EventSourceForm.PROPOSALS_ARG
+                                                                  + " for System/Environment",
+                "'environment_name' is filled in none of the 2 sampled records");
+    }
+
     // The draft called as an agent following its hint does: again with the same arguments where it shows a table
     // first.
     private Map<String, Object> shownThenCalled(final Map<String, Object> args) {
@@ -470,9 +529,15 @@ class TestEventSourceStep {
 
     // The draft without a proposal, as an agent's first: the headers listed for it to match.
     private void listHeaders() {
+        listHeaders(7L);
+    }
+
+    // The draft of the stream without a proposal, as an agent's first: the headers listed for it to match.
+    private void listHeaders(final long stream) {
         final boolean forms = world.forms;
         world.forms = false;
-        assertThat(world.call(tool, Map.of("stream_ids", List.of(7), "build", BUILD))).containsKey("meta_headers");
+        assertThat(world.call(tool, Map.of("stream_ids", List.of(stream), "build", BUILD)))
+                .containsKey("meta_headers");
         world.forms = forms;
     }
 

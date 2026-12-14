@@ -37,6 +37,7 @@ import jakarta.inject.Provider;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -131,9 +132,10 @@ final class EventSourceStep {
 
     /// Settles the draft's EventSource values: asks the form, or says what is left to ask. The form asks only the
     /// required elements (decided by the user 2026-12-14); the others found are shown in a table in the chat first
-    /// (the draft stopping there, `needs_showing`) and put to the user in one question of the form. Where a required
-    /// element has nothing in the data to offer, the agent is first asked, once a build, for its suggestions
-    /// ([EventSourceForm#PROPOSALS_ARG]), in the same round as the headers to match where they are listed.
+    /// (the draft stopping there, `needs_showing`) and put to the user in one question of the form. The agent is first
+    /// asked, once a build, for its suggestions for every required element asked ([EventSourceForm#PROPOSALS_ARG]),
+    /// even one the data offer values for (decided by the user 2026-12-14), in the same round as the headers to match
+    /// where they are listed; the data's options come first in each row.
     ///
     /// @param call      The draft's call.
     /// @param context   Its context.
@@ -261,11 +263,11 @@ final class EventSourceStep {
             if (asksAgent && !proposalsSettled && !answers.proposalsAsked(build)) {
                 final List<String> wanting = wanting(rows(EventSourceForm.plan(mapping, candidates, headers,
                         Map.of(), givenValues, kept, skip, List.of(), required, EventSourceForm.SampleFill.NONE),
-                        eachNamed, feed, proposals, required, candidates), proposals);
+                        eachNamed, feed, proposals, required, candidates));
                 if (!wanting.isEmpty()) {
                     answers.proposalsAsked(build, true);
                     result.put(WANTED_KEY, wanting);
-                    proposalAsk = " " + proposalAsk(wanting, eachNamed != null, " no header you match fills");
+                    proposalAsk = " " + proposalAsk(wanting, eachNamed != null);
                 }
             }
             notes.add("The sample's parts carry stream meta headers (meta_headers) the records may not hold. "
@@ -324,8 +326,8 @@ final class EventSourceStep {
         final boolean askOptional = !optional.isEmpty() && !awaiting
                                     && !declined.contains(EventSourceAnswers.OPTIONAL);
 
-        // Suggestions wanted for a required element nothing in the data fills: asked once a build, before the form.
-        final List<String> wanting = wanting(rows, proposals);
+        // Suggestions wanted for every required element asked: asked once a build, before the form.
+        final List<String> wanting = wanting(rows);
         if (asksAgent && !wanting.isEmpty() && !proposalsSettled && !answers.proposalsAsked(build)) {
             answers.proposalsAsked(build, true);
             answers.stepUnfinished(build, headers);
@@ -333,8 +335,8 @@ final class EventSourceStep {
             answers.keep(build, chosen);
             namedEach(build, eachNamed, namesEach, mapping);
             result.put(WANTED_KEY, wanting);
-            notes.add(proposalAsk(wanting, eachNamed != null, " nothing in the records or headers fills") + " The "
-                      + "EventSource values are then asked in forms, one a group.");
+            notes.add(proposalAsk(wanting, eachNamed != null) + " The EventSource values are then asked in forms, "
+                      + "one a group.");
             return Optional.empty();
         }
 
@@ -515,24 +517,27 @@ final class EventSourceStep {
                 .toList();
     }
 
-    // The rows with nothing to offer but the agent's suggestions or a typed value, and no suggestion of the agent's.
-    private static List<String> wanting(final List<EventSourceForm.Row> rows,
-                                        final EventSourceForm.Proposals proposals) {
-        return rows.stream()
+    // The elements of the rows asked, a set's questions by their set (Device), once each: every required element is
+    // put to the agent for its suggestions, not only those the data can't fill (decided by the user 2026-12-14; seen
+    // in Haiku eval 154, where Environment had a header to offer, so the records' own field naming it, which the
+    // draft didn't map, was never suggested).
+    private static List<String> wanting(final List<EventSourceForm.Row> rows) {
+        final Set<String> out = new LinkedHashSet<>();
+        rows.stream()
                 .filter(row -> !EventSourceForm.isPerType(row))
-                .filter(row -> !row.hasOwnOption() && proposals.of(row.element()).isEmpty()
-                               && !(EventSourceForm.SYSTEM_NAME.equals(row.element())
-                                    && !proposals.namesEach().isEmpty()))
-                .map(EventSourceForm.Row::element)
-                .toList();
+                .forEach(row -> out.add(row.set() != null
+                        ? row.set()
+                        : row.element()));
+        return List.copyOf(out);
     }
 
     // What the agent is asked for its suggestions: the elements, the argument, and how.
-    private static String proposalAsk(final List<String> wanting, final boolean group, final String why) {
-        return "Suggest values for " + String.join(", ", wanting) + ", which" + why + ": draft again with "
+    private static String proposalAsk(final List<String> wanting, final boolean group) {
+        return "Suggest values for " + String.join(", ", wanting) + ": draft again with "
                + EventSourceForm.PROPOSALS_ARG + "={\"<element>\": [{\"source\": \"<a value, field:<name> or "
-               + "meta:<Header>>\", \"why\": \"<short reason>\"}]} ({} for none). They are offered in the form as "
-               + "suggestions; the user chooses." + (wanting.contains("Device")
+               + "meta:<Header>>\", \"why\": \"<short reason>\"}]} ({} for none); a record field the draft doesn't "
+               + "map may be one. They are offered in the form after the values from the data; the user chooses."
+               + (wanting.contains("Device")
                 ? " For Device, name the element: Device/Name for a device named rather than a host (e.g. a cloud "
                   + "service), Device/HostName for a host."
                 : "") + (group && wanting.contains(EventSourceForm.SYSTEM_NAME)
