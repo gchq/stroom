@@ -1,13 +1,15 @@
-Arguments: {"feeds":["WINDOWS-EVENTS"],"groupBy":["day"],"aggregates":["count","sum(Raw Size)","max:Raw Size"]}
+Arguments: {"feeds":["WINDOWS-EVENTS"],"group_by":["day"],"aggregates":["count","sum(Raw Size)","max:Raw Size"]}
 
 === Output ===
-Found 3 stream(s). Wrote 1 row(s) to /outputs/stream_meta.csv; use the table tool on it to filter, group or sort. Attribute values: 2 from the database, 1 from the stream store (1 stream(s) read). The first rows:
+Found 3 stream(s). Wrote 2 row(s) to /outputs/stream_meta.csv; use the table tool on it to filter, group or sort. Attribute values: 2 from the database, 1 from the stream store (1 stream(s) read). The first rows (times in UTC, as the table keeps them):
 
-| count | sum(Raw Size) | max(Raw Size) |
-| --- | --- | --- |
-| 3 | 350 | 200 |
+| day | count | sum(Raw Size) | max(Raw Size) |
+| --- | --- | --- | --- |
+| 2026-10-01 | 2 | 300 | 200 |
+| 2026-10-02 | 1 | 50 | 50 |
 
 === Workspace file /outputs/stream_meta.csv ===
-count,sum(Raw Size),max(Raw Size)
-3,350,200
+day,count,sum(Raw Size),max(Raw Size)
+2026-10-01,2,300,200
+2026-10-02,1,50,50
 

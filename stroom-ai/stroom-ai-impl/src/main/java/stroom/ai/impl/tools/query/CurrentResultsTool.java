@@ -108,7 +108,7 @@ public class CurrentResultsTool extends AbstractWorkspaceTool {
     public static final String TABLE_ARG = "table";
     static final String ROWS_ARG = "rows";
     static final String REFRESH_ARG = "refresh";
-    static final String WITH_EVENT_IDS_ARG = "withEventIds";
+    static final String WITH_EVENT_IDS_ARG = "with_event_ids";
     /// What a snapshot of the events behind a table has at the end of its path, after the table's own.
     static final String EVENTS_SUFFIX = "-events";
     /// The names of the fields a data source must have for the events behind its rows to be fetched.
@@ -198,7 +198,7 @@ public class CurrentResultsTool extends AbstractWorkspaceTool {
                                  + "search hadn't finished, the row limit cut it, or it holds fewer rows than asked "
                                  + "for while more exist). Asking again reuses the snapshot. Never pass refresh "
                                  + "unless the user has said yes: it runs the search again, which can be slow. Give "
-                                 + "withEventIds for the events behind the rows")
+                                 + "with_event_ids for the events behind the rows")
                         .chatOnly(" (e.g. for fetch_events and search_events)")
                         .general(": each row then has its event's StreamId and EventId, and a grouped dashboard "
                                  + "table is taken ungrouped, one row per event, by running its search again "
@@ -381,7 +381,7 @@ public class CurrentResultsTool extends AbstractWorkspaceTool {
                                    + (grouped
                     ? "ungrouped, one row per event, "
                     : "") + "with each event's StreamId and EventId. As a search can be slow, ask the user "
-                                   + "(ask_user) and, with their yes, call again with withEventIds and refresh.");
+                                   + "(ask_user) and, with their yes, call again with with_event_ids and refresh.");
         }
         final ResultsMeta meta;
         if (refresh) {

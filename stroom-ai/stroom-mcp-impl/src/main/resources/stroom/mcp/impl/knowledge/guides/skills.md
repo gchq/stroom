@@ -73,8 +73,8 @@ A table in the chat, in time order.
   person a linked account is of.
 - A timeline skill's `## Fields to keep`: `- <index>: <field>, <field>` (or `- *:` for every source), at most 10 a
   source, read with each event as columns of `events.csv`, so a measure per span or activity is a `table` step
-  (`groupBy span`, `sum bytes_out`); check_skill checks the index has them. A key span is bounded by a
-  session-like key found in the data (a destination field among them), so `groupBy span` measures each stretch
+  (`group_by span`, `sum bytes_out`); check_skill checks the index has them. A key span is bounded by a
+  session-like key found in the data (a destination field among them), so `group_by span` measures each stretch
   between changes of that key's value; a measure per activity groups by `activity` or `periods` instead.
 - A skill's `## Accounts`: the AGENTS doc's lines (`- domain <domain>: <label> <shape>`, `- any domain:`,
   `- never:`, `- not linked:`, `- linked: <account> to <account>`), applied with the docs' by activity_timeline and

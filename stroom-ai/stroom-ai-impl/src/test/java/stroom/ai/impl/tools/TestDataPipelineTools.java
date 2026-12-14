@@ -219,7 +219,7 @@ class TestDataPipelineTools {
                 new CurrentResultsTool.Outcome("Took a snapshot of Logons: 1 row(s).\nState: ok", "/attachments/7.md"));
 
         final String result = run(pipeline(), "{\"steps\":["
-                                              + "{\"tool\":\"current_results\",\"args\":{\"withEventIds\":true}},"
+                                              + "{\"tool\":\"current_results\",\"args\":{\"with_event_ids\":true}},"
                                               + "{\"tool\":\"table\",\"args\":{\"select\":[\"host\"]}}]}");
 
         assertThat(result)
@@ -227,7 +227,7 @@ class TestDataPipelineTools {
                 .contains("fw1");
         final ArgumentCaptor<ToolCall> step = ArgumentCaptor.forClass(ToolCall.class);
         Mockito.verify(currentResultsTool).outcome(step.capture(), Mockito.argThat(inChat(chatId)));
-        assertThat(step.getValue().arguments()).contains("\"withEventIds\":true");
+        assertThat(step.getValue().arguments()).contains("\"with_event_ids\":true");
     }
 
     @Test
@@ -238,7 +238,7 @@ class TestDataPipelineTools {
                 CurrentResultsTool.Outcome.problem("Getting the events means running its search again."));
 
         assertThat(run(pipeline(), "{\"steps\":["
-                                   + "{\"tool\":\"current_results\",\"args\":{\"withEventIds\":true}},"
+                                   + "{\"tool\":\"current_results\",\"args\":{\"with_event_ids\":true}},"
                                    + "{\"tool\":\"table\",\"args\":{}}]}"))
                 .isEqualTo("Getting the events means running its search again.");
     }

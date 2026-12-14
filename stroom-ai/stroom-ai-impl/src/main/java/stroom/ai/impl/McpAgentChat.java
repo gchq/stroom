@@ -129,7 +129,7 @@ class McpAgentChat {
      */
     private static final List<String> HEADLINE_ARG_KEYS = List.of(
             "query", "q", "question", "prompt", "text", "search",
-            "uri", "url", "path", "resource", "mcpServer", "index", "name", "id");
+            "uri", "url", "path", "resource", "mcp_server", "index", "name", "id");
 
     /**
      * Put before a message the user sent while the model was working, so the model knows when it was said.

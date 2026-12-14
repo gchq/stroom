@@ -382,7 +382,7 @@ class TestMcpToolServerFactory {
                         .contains("stroom://guide/xslt")
                         .contains("How to write XSLT");
                 assertThat(execute(tools, McpToolset.GET_RESOURCE_TOOL,
-                        "{\"mcpServer\":\"s\",\"uri\":\"stroom://guide/xslt\"}"))
+                        "{\"mcp_server\":\"s\",\"uri\":\"stroom://guide/xslt\"}"))
                         .isEqualTo("# XSLT guide");
             }
         }

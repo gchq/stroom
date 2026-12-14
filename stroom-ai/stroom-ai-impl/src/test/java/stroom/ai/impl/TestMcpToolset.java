@@ -144,8 +144,6 @@ class TestMcpToolset {
     @Test
     void theResourceToolsArgumentNamesAreSnakeCase() {
         // The resource tools aren't Stroom's tools, so TestToolArgumentNames doesn't see them (#5848).
-        // TEMPORARY: mcpServer is renamed with the workspace and content tools.
-        final Set<String> notYetRenamed = Set.of("mcpServer");
         Mockito.when(client.listTools()).thenReturn(new ListToolsResult(List.of(), null));
         Mockito.when(client.getServerCapabilities()).thenReturn(ServerCapabilities.builder()
                 .resources(false, false)
@@ -158,7 +156,7 @@ class TestMcpToolset {
 
         assertThat(names).isNotEmpty();
         assertThat(names)
-                .filteredOn(name -> !name.matches("[a-z][a-z0-9]*(_[a-z0-9]+)*") && !notYetRenamed.contains(name))
+                .filteredOn(name -> !name.matches("[a-z][a-z0-9]*(_[a-z0-9]+)*"))
                 .isEmpty();
     }
 

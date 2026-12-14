@@ -718,7 +718,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                                                                         + "every source that has them (at most 10 "
                                                                         + "a source), as columns of events.csv: a "
                                                                         + "measure per span is then a table step "
-                                                                        + "(groupBy span, sum bytes). Several "
+                                                                        + "(group_by span, sum bytes). Several "
                                                                         + "values are one cell joined with ', ' "
                                                                         + "(table split gives a row a value). An "
                                                                         + "object or "

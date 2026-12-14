@@ -129,7 +129,7 @@ public final class TableExpression {
         }
         if (expression.requiresChildData()) {
             throw new ExpressionException("The expression '" + text + "' picks out rows of a group (e.g. first, "
-                                         + "last, nth, top, bottom), which isn't available here: use orderBy and "
+                                         + "last, nth, top, bottom), which isn't available here: use order_by and "
                                          + "limit instead.");
         }
         final int[] columns = new int[fieldIndex.size()];

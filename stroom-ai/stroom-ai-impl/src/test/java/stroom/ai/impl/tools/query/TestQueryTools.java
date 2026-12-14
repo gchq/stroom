@@ -325,10 +325,10 @@ class TestQueryTools {
                 .contains("Windows events")
                 .doesNotContain("Linux events")
                 .contains("1 data source(s) in folders an AGENTS doc says to ignore were left out: /Archive "
-                          + "(ignored by the AGENTS doc in /). Pass includeIgnored only if the user asks for those.")
+                          + "(ignored by the AGENTS doc in /). Pass include_ignored only if the user asks for those.")
                 .contains(AgentInstructions.FOLLOW);
         assertThat(run(listTool(),
-                "{\"includeIgnored\":true}"))
+                "{\"include_ignored\":true}"))
                 .contains("Linux events")
                 .doesNotContain("were left out");
     }

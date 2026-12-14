@@ -49,7 +49,7 @@ skills_docs:
            ```
         3. Write each remote session that started during an on-site period as a finding:
            ```json
-           {"tool": "table", "arguments": {"path": "/outputs/timelines/{user}/periods.csv", "where": [{"column": "kind", "op": "=", "value": "remote_session"}], "join": {"path": "/outputs/skills/site-presence-{user}/on-site.csv", "during": {"column": "start", "rightStart": "start", "rightEnd": "end"}}, "eval": [{"as": "indicator", "expression": "'remote_session_on_site'"}, {"as": "person", "expression": "'{user}'"}, {"as": "time", "expression": "${start}"}, {"as": "evidence", "expression": "replace(${events}, ' ', ';')"}, {"as": "why", "expression": "concat('remote session from ', ${key}, ' started while on site at ', ${right.key})"}, {"as": "confidence", "expression": "'medium'"}, {"as": "skill", "expression": "'Site presence'"}], "select": ["indicator", "person", "time", "end", "source", "evidence", "why", "confidence", "skill"], "out": "/outputs/skills/site-presence-{user}/skill-findings.csv"}}
+           {"tool": "table", "arguments": {"path": "/outputs/timelines/{user}/periods.csv", "where": [{"column": "kind", "op": "=", "value": "remote_session"}], "join": {"path": "/outputs/skills/site-presence-{user}/on-site.csv", "during": {"column": "start", "right_start": "start", "right_end": "end"}}, "eval": [{"as": "indicator", "expression": "'remote_session_on_site'"}, {"as": "person", "expression": "'{user}'"}, {"as": "time", "expression": "${start}"}, {"as": "evidence", "expression": "replace(${events}, ' ', ';')"}, {"as": "why", "expression": "concat('remote session from ', ${key}, ' started while on site at ', ${right.key})"}, {"as": "confidence", "expression": "'medium'"}, {"as": "skill", "expression": "'Site presence'"}], "select": ["indicator", "person", "time", "end", "source", "evidence", "why", "confidence", "skill"], "out": "/outputs/skills/site-presence-{user}/skill-findings.csv"}}
            ```
 
         ## Output
@@ -110,7 +110,7 @@ reference:
         where: [{column: kind, op: '=', value: remote_session}]
         join:
           path: /outputs/skills/site-presence-akhan/on-site.csv
-          during: {column: start, rightStart: start, rightEnd: end}
+          during: {column: start, right_start: start, right_end: end}
         eval:
           - {as: indicator, expression: "'remote_session_on_site'"}
           - {as: person, expression: "'akhan'"}

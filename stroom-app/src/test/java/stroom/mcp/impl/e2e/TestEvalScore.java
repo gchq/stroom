@@ -2506,8 +2506,8 @@ class TestEvalScore {
         final String onSite = "/outputs/skills/site-presence-" + user + "/on-site.csv";
         final Map<String, Object> join = Map.of("path", periods,
                 "where", List.of(Map.of("column", "kind", "op", "=", "value", "remote_session")),
-                "join", Map.of("path", onSite, "during", Map.of("column", "start", "rightStart", "start",
-                        "rightEnd", "end")),
+                "join", Map.of("path", onSite, "during", Map.of("column", "start", "right_start", "start",
+                        "right_end", "end")),
                 "select", List.of("indicator", "person", "time", "end", "source", "evidence", "why", "confidence",
                         "skill"),
                 "out", "/outputs/skills/site-presence-" + user + "/skill-findings.csv");
@@ -2528,7 +2528,7 @@ class TestEvalScore {
     private static Map<String, Object> spansTable(final String user) {
         return Map.of("path", "/outputs/timelines/" + user + "/events.csv",
                 "where", List.of(Map.of("column", "span", "op", "not_empty")),
-                "groupBy", List.of("span"),
+                "group_by", List.of("span"),
                 "aggregates", List.of(Map.of("function", "sum", "column", "BytesOut", "as", "bytes_out")),
                 "out", "/outputs/skills/data-moved-" + user + "/spans.csv");
     }

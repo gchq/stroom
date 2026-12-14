@@ -88,11 +88,11 @@ public class FindInContentTool extends AbstractWorkspaceTool {
     static final String NAME = "find_in_content";
     static final String PATTERN_ARG = "pattern";
     static final String REGEX_ARG = "regex";
-    static final String MATCH_CASE_ARG = "matchCase";
+    static final String IGNORE_CASE_ARG = "ignore_case";
     static final String UUIDS_ARG = "uuids";
     static final String TYPES_ARG = "types";
     static final String LIMIT_ARG = "limit";
-    static final String INCLUDE_IGNORED_ARG = "includeIgnored";
+    static final String INCLUDE_IGNORED_ARG = "include_ignored";
     static final int DEFAULT_LIMIT = 20;
     static final int MAX_LIMIT = 100;
     /// The most matching lines shown for each document.
@@ -166,7 +166,7 @@ public class FindInContentTool extends AbstractWorkspaceTool {
                 .parameters(ObjectSchema.builder()
                         .addStringProperty(PATTERN_ARG, "The text to find.")
                         .addBooleanProperty(REGEX_ARG, "True if pattern is a regular expression.")
-                        .addBooleanProperty(MATCH_CASE_ARG, "True to match case (default false).")
+                        .addBooleanProperty(IGNORE_CASE_ARG, "False to match the case of pattern (default true).")
                         .addProperty(UUIDS_ARG, stringArraySchema("The documents to search."))
                         .addProperty(TYPES_ARG, stringArraySchema("The document types to search, e.g. "
                                                                      + "['XSLT', 'TextConverter'], if no uuids "
@@ -190,7 +190,7 @@ public class FindInContentTool extends AbstractWorkspaceTool {
         final WorkspacePath out = outArg(request);
         final String text = rawArg(request, PATTERN_ARG);
         final boolean regex = booleanArg(request, REGEX_ARG, false);
-        final boolean matchCase = booleanArg(request, MATCH_CASE_ARG, false);
+        final boolean matchCase = !booleanArg(request, IGNORE_CASE_ARG, true);
         final SafePattern pattern = SafePattern.of(text, regex, !matchCase);
         final List<String> uuids = stringListArg(request, UUIDS_ARG);
         final List<String> types = stringListArg(request, TYPES_ARG);

@@ -208,7 +208,7 @@ class TestE2eInsiderCompareActivity extends AbstractInsiderE2eTest {
 
     private String file(final Map<String, Object> result, final int index) {
         final String path = ((List<String>) result.get("files")).get(index);
-        return McpTestClient.text(client.call("read_file", args("path", path, "lineCount", 5_000)));
+        return McpTestClient.text(client.call("read_file", args("path", path, "line_count", 5_000)));
     }
 
     private Map<String, Object> compare(final Loaded loaded,

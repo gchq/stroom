@@ -705,7 +705,7 @@ class TestReadDocumentTool {
         indexable(manual, Map.of("txt", text), DocumentationDoc.builder().uuid(manual.getUuid())
                 .name(manual.getName()).data(text).build());
 
-        final String found = run("{\"uuid\":\"manual-uuid\",\"find\":\"0xc000006a\",\"contextLines\":0}");
+        final String found = run("{\"uuid\":\"manual-uuid\",\"find\":\"0xc000006a\",\"context_lines\":0}");
 
         assertThat(JsonUtil.readValue(found, Map.class))
                 .containsEntry("name", "Acme reference - events")

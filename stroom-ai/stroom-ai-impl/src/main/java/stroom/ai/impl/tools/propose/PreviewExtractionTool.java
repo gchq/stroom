@@ -217,7 +217,7 @@ public class PreviewExtractionTool extends AbstractWorkspaceTool {
                                  + "and number functions.")
                         .chatOnly(" It writes the XSLT to " + XSLT_OUT + ". The events are the rows of a "
                                   + "snapshot of the table with StreamId and EventId: current_results with "
-                                  + "withEventIds first (ask the user, as it runs the "
+                                  + "with_event_ids first (ask the user, as it runs the "
                                   + "search again), and give its path. Show the user the preview table, and agree "
                                   + "the fields with them, before offering to make the extraction.")
                         .build())
@@ -225,7 +225,7 @@ public class PreviewExtractionTool extends AbstractWorkspaceTool {
                         .addStringProperty(TABLE_ARG, "The dashboard table, by its name as the user sees it.")
                         .addStringProperty(PATH_ARG, ToolDescription.builder()
                                 .general("The snapshot of the table's rows with StreamId and EventId")
-                                .chatOnly(", from current_results with withEventIds")
+                                .chatOnly(", from current_results with with_event_ids")
                                 .general(".")
                                 .build())
                         .addProperty(FIELDS_ARG, ArraySchema.builder()
@@ -307,7 +307,7 @@ public class PreviewExtractionTool extends AbstractWorkspaceTool {
                 new Query(null, null, null, null, false, false, null, null)), limit);
         if (samples.isEmpty()) {
             return ToolResult.text("The snapshot has no rows with a StreamId and EventId, so the extraction can't "
-                                   + "be tried. Take one with current_results and withEventIds.");
+                                   + "be tried. Take one with current_results and with_event_ids.");
         }
 
         // The pipeline it is tried in: the table's own extraction pipeline, else one as the template makes.
@@ -419,7 +419,7 @@ public class PreviewExtractionTool extends AbstractWorkspaceTool {
                                 && table.getComponentId().equals(meta.componentId()))
                 .isEmpty()) {
             problem = "its events aren't from a snapshot of this table taken by current_results (with "
-                      + "withEventIds). Take one, and try the extraction on it.";
+                      + "with_event_ids). Take one, and try the extraction on it.";
         } else {
             final ExtractionPlan.Sample sample = new ExtractionPlan.Sample(stepped.streamId(), stepped.eventId());
             try {
@@ -552,7 +552,7 @@ public class PreviewExtractionTool extends AbstractWorkspaceTool {
         final int eventColumn = indexOf(header, EVENT_ID_COLUMN);
         if (streamColumn < 0 || eventColumn < 0) {
             throw new WorkspaceException("The snapshot has no " + STREAM_ID_COLUMN + " and " + EVENT_ID_COLUMN
-                                         + " columns: take one with current_results and withEventIds.");
+                                         + " columns: take one with current_results and with_event_ids.");
         }
         final Map<List<Long>, Sample> samples = new LinkedHashMap<>();
         for (final List<String> row : result.rows()) {

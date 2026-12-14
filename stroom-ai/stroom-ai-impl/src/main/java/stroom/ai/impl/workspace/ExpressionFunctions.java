@@ -55,7 +55,7 @@ public final class ExpressionFunctions {
     private static final Set<FunctionCategory> PICKING_ROWS = EnumSet.of(FunctionCategory.SELECTION);
     private static final Set<String> PICKING_ROWS_NAMES = Set.of("countgroups");
     private static final String OUTSIDE_REASON = "reaches outside the table.";
-    private static final String PICKING_ROWS_REASON = "picks out rows of a group, which aren't kept: use orderBy "
+    private static final String PICKING_ROWS_REASON = "picks out rows of a group, which aren't kept: use order_by "
                                                       + "and limit instead.";
     private static final Pattern CALL = Pattern.compile("([A-Za-z][A-Za-z0-9]*)\\s*\\(");
     // An expression that is one function call, e.g. formatDate(${EventTime}, 'yyyy').

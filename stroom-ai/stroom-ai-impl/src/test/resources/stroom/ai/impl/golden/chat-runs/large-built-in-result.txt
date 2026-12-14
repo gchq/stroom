@@ -86,7 +86,7 @@ Run 1: answered: FEED-007 and FEED-042 had errors.
     {
       "callId" : "call-1",
       "tool" : "read_turn",
-      "arguments" : "{\"turnId\":1}",
+      "arguments" : "{\"turn_id\":1}",
       "rationale" : "Reading the earlier answer again.",
       "responseId" : "response-1"
     }
@@ -134,7 +134,7 @@ Tools offered: ask_user, memory, propose_query, read_turn
 [2] AI
     Thinking: The feeds are in turn 1; read it rather than guess.
     Reading the earlier answer again.
-    Calls read_turn as call-1 with {"turnId":1}
+    Calls read_turn as call-1 with {"turn_id":1}
 [3] TOOL RESULT for call-1 (read_turn)
     The result was too large to show in full (4681 characters, 208 lines), so it has been saved to the workspace file /outputs/turn-3/call-6.txt. It starts with these 30 line(s):
     

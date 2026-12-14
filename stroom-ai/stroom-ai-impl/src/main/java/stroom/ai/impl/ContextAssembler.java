@@ -273,14 +273,14 @@ public class ContextAssembler {
             - Work out figures from snapshots of the tables' rows (current_results, then table), not from what \
             the dashboard shows. Group or count for analysis on the snapshot with table; that changes nothing.
             - For questions about the events behind a table (values by XPath, the commonest or rarest values, \
-            values inside JSON), use one pipeline call: current_results with withEventIds, then fetch_events, \
+            values inside JSON), use one pipeline call: current_results with with_event_ids, then fetch_events, \
             then search_events (with xpath, and jq for JSON), then table. Read a sample event first to find the \
             XPath. Always say how many events the answer covers ("of the first N of M events"). For an answer \
             over all the data, offer a column of the value from the events with a search extraction (below), or \
             suggest a query on an indexed field.
             - To add values from a table's events to it as columns (e.g. each user's organisation or department, which \
             isn't indexed), use a search extraction. Find each value's XPath in a sample event (current_results with \
-            withEventIds, fetch_events, xpath); try the fields with preview_extraction on ten or so events, and show \
+            with_event_ids, fetch_events, xpath); try the fields with preview_extraction on ten or so events, and show \
             the user its table and what it says to check; agree the fields and their names with them; then offer them, \
             exactly as last tried, with propose_extraction_pipeline (it refuses fields not tried so; without the \
             Stepping permission, an extraction can't be tried, nor offered). Stroom writes the XSLT, for the namespace \

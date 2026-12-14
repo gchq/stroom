@@ -259,7 +259,7 @@ class TestE2eTimelineManyFeeds extends AbstractE2eTest {
         assertThat((List<Map<String, Object>>) result.get("days")).allSatisfy(day ->
                 assertThat(((Number) day.get("events")).intValue()).isEqualTo(15));
         final String overview = McpTestClient.text(client.call("read_file", args("path", result.get("file"),
-                "lineCount", 100)));
+                "line_count", 100)));
         assertThat(overview).contains("2026-11-10,TLLONG-INDEX,web-get,10").contains("2026-11-10,TLLONG-INDEX,"
                                                                                        + "web-post,5");
         assertThat(node.getOpenSearchContexts(indexName)).isZero();

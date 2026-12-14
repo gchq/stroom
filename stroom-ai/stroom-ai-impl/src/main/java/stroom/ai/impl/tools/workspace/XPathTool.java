@@ -56,7 +56,7 @@ public class XPathTool extends AbstractWorkspaceTool {
     public static final String NAME = "xpath";
     static final String EXPRESSION_ARG = "expression";
     static final String NAMESPACES_ARG = "namespaces";
-    static final String AS_XML_ARG = "asXml";
+    static final String AS_XML_ARG = "as_xml";
     /**
      * The prefix given to the document's own namespace, if it has one and no prefix is given for it.
      */
@@ -82,7 +82,7 @@ public class XPathTool extends AbstractWorkspaceTool {
                         .chatOnly(" in the workspace")
                         .general(", e.g. '//d:Event/d:EventSource/d:Device/d:HostName'. If the document is in a "
                                  + "namespace, it is bound to the prefix '" + DEFAULT_PREFIX + "' unless you give "
-                                 + "namespaces. Each result is one line: its text, or its XML if asXml is true.")
+                                 + "namespaces. Each result is one line: its text, or its XML if as_xml is true.")
                         .chatOnly(" Give out to write the results to a file.")
                         .general(" Only the document can be read, and regular expression functions are not "
                                  + "available.")

@@ -331,7 +331,7 @@ class TestEventTools {
                 """);
         // So the table tool can count it.
         assertThat(run(new TableTool(workspace, Mockito.mock(ColumnSummariser.class)),
-                "{\"path\":\"/outputs/search_events.csv\",\"groupBy\":[\"success\"]}"))
+                "{\"path\":\"/outputs/search_events.csv\",\"group_by\":[\"success\"]}"))
                 .contains("| Failure | 3 |");
     }
 
@@ -412,7 +412,7 @@ class TestEventTools {
                 {"steps":[
                   {"tool":"fetch_events","args":{"path":"/attachments/5.md"}},
                   {"tool":"search_events","args":{"xpath":"//d:Outcome/d:Success","column":"success"}},
-                  {"tool":"table","args":{"groupBy":["success"]}}]}""");
+                  {"tool":"table","args":{"group_by":["success"]}}]}""");
 
         assertThat(result)
                 .contains("Step 1 (fetch_events): Wrote 4 event(s) from 2 stream(s)")

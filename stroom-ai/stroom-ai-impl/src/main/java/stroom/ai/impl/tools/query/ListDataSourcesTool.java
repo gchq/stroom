@@ -61,7 +61,7 @@ public class ListDataSourcesTool extends AbstractWorkspaceTool {
                                       + "whether they want the search run or a Query document made, ask that in "
                                       + "the same ask_user call.";
     static final String FILTER_ARG = "filter";
-    static final String INCLUDE_IGNORED_ARG = "includeIgnored";
+    static final String INCLUDE_IGNORED_ARG = "include_ignored";
     /// The most data sources listed in one call.
     static final int MAX_LISTED = 200;
     /// Documentation is given for each data source only when there are no more than this many.

@@ -44,8 +44,8 @@ import java.nio.file.Files;
 public class StrReplaceTool extends AbstractWorkspaceTool {
 
     static final String NAME = "str_replace";
-    static final String OLD_TEXT_ARG = "oldText";
-    static final String NEW_TEXT_ARG = "newText";
+    static final String OLD_TEXT_ARG = "old_text";
+    static final String NEW_TEXT_ARG = "new_text";
 
     @Inject
     StrReplaceTool(final ChatWorkspace workspace) {

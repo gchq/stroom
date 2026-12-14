@@ -110,7 +110,7 @@ public class ReadDocumentTool extends AbstractWorkspaceTool {
     static final String PART_ARG = "part";
     static final String TYPE_ARG = "type";
     static final String FIND_ARG = "find";
-    static final String CONTEXT_LINES_ARG = "contextLines";
+    static final String CONTEXT_LINES_ARG = "context_lines";
     static final String MAPPING_ARG = "mapping";
     static final String ELEMENT_ARG = "element";
     // Read as element: the name the result gives several under.

@@ -52,7 +52,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 /// An old name another tool still takes (e.g. `from` on propose_skill, a choice of source) is checked only in the
 /// descriptions of the tools that don't take it, as text elsewhere may mean that tool's argument; one a tool not yet
 /// renamed still takes ([RenamedArguments#NOT_YET_RENAMED]) is not checked in descriptions either, as another tool's
-/// may name it (activity_timeline's names the table tool's `groupBy`). An old name that is
+/// may name it (a propose_ tool's `edits` take `oldText`). An old name that is
 /// a plain word (`since`, `timezone`) is only looked for written as an argument given a value (`since=`); one in
 /// camelCase is looked for as a whole word.
 class TestToolArgumentNames {
@@ -68,10 +68,17 @@ class TestToolArgumentNames {
     /// Text that has an old name in it but is not a tool argument, by file name and the literal text of the match's
     /// surroundings (see [#NOT_ARGUMENT_FORMS] for those recognised wherever they are).
     private static final Map<String, Set<String>> NOT_ARGUMENTS = Map.of(
+            // A dashboard table's own setting, the most results it keeps.
+            "DashboardSettings.java", Set.of("maxResults"),
             // The attribute naming each event's stream in a workspace events file.
             "EventsFile.java", Set.of("streamId"),
             // A JSON property of the extraction plan the chat keeps.
             "ExtractionPlan.java", Set.of("streamId"));
+
+    /// Old names a tool's description names that are not arguments, by tool.
+    private static final Map<String, Set<String>> NOT_ARGUMENTS_IN_DESCRIPTIONS = Map.of(
+            // A dashboard table's own setting, the most results it keeps.
+            "propose_dashboard_change", Set.of("maxResults"));
 
     /// Forms an old name takes in text that are never an argument: an XML attribute in an escaped Java string
     /// (`<stroom-event streamId=\"..\"`, a workspace events file's attribute) or in Markdown/JSON.
@@ -132,9 +139,10 @@ class TestToolArgumentNames {
         RenamedArguments.NOT_YET_RENAMED.values().forEach(notYetRenamed::addAll);
         final List<String> found = new ArrayList<>();
         for (final StroomTool tool : tools) {
-            // A tool may name another's argument not yet renamed (e.g. the table tool's groupBy).
+            // A tool may name another's argument not yet renamed (e.g. a propose_ tool's oldText).
             final Set<String> taken = new HashSet<>(takenBy(tool));
             taken.addAll(notYetRenamed);
+            taken.addAll(NOT_ARGUMENTS_IN_DESCRIPTIONS.getOrDefault(tool.definition().name(), Set.of()));
             final List<String> texts = new ArrayList<>();
             texts.add(tool.definition().description());
             if (tool.definition().parameters() != null) {

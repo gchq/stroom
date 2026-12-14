@@ -393,7 +393,7 @@ class TestContextAssembler {
 
         assertThat(withDashboard).contains(ContextAssembler.DASHBOARD_GUIDANCE)
                 .contains("propose_dashboard_change")
-                .contains("withEventIds")
+                .contains("with_event_ids")
                 .doesNotContain(ContextAssembler.QUERY_GUIDANCE)
                 .doesNotContain(ContextAssembler.STEPPING_GUIDANCE);
         assertThat(withXslt).doesNotContain(ContextAssembler.DASHBOARD_GUIDANCE);

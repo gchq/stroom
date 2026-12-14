@@ -53,8 +53,8 @@ public class GrepTool extends AbstractWorkspaceTool {
     public static final String NAME = "grep";
     static final String PATTERN_ARG = "pattern";
     static final String REGEX_ARG = "regex";
-    static final String IGNORE_CASE_ARG = "ignoreCase";
-    static final String MAX_RESULTS_ARG = "maxResults";
+    static final String IGNORE_CASE_ARG = "ignore_case";
+    static final String LIMIT_ARG = "limit";
     static final int DEFAULT_MAX_RESULTS = 50;
     static final int MAX_FILES = 100;
     private static final int BATCH_LINES = 5_000;
@@ -92,7 +92,7 @@ public class GrepTool extends AbstractWorkspaceTool {
                         .addStringProperty(PATTERN_ARG, "The text to find.")
                         .addBooleanProperty(REGEX_ARG, "True if the pattern is a regular expression.")
                         .addBooleanProperty(IGNORE_CASE_ARG, "True to ignore case.")
-                        .addIntegerProperty(MAX_RESULTS_ARG, "The most matching lines to return (default "
+                        .addIntegerProperty(LIMIT_ARG, "The most matching lines to return (default "
                                                              + DEFAULT_MAX_RESULTS + ").")
                         .addStringProperty(OUT_ARG, ToolDescription.builder()
                                 .chatOnly("A file in /outputs/ to write the matching lines to.")
@@ -109,7 +109,7 @@ public class GrepTool extends AbstractWorkspaceTool {
         final SafePattern pattern = SafePattern.of(rawArg(request, PATTERN_ARG),
                 booleanArg(request, REGEX_ARG, false),
                 booleanArg(request, IGNORE_CASE_ARG, false));
-        final int maxResults = Math.clamp(Objects.requireNonNullElse(intArg(request, MAX_RESULTS_ARG),
+        final int maxResults = Math.clamp(Objects.requireNonNullElse(intArg(request, LIMIT_ARG),
                 DEFAULT_MAX_RESULTS), 1, limits(context).getMaxLinesPerRead());
         final String outArg = stringArg(request, OUT_ARG);
         final WorkspacePath out = outArg != null

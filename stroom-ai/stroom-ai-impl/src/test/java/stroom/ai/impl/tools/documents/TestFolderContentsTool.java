@@ -397,13 +397,13 @@ class TestFolderContentsTool {
                           + "archive-uuid) — not looked in: /Security/Archive (ignored by the AGENTS doc in "
                           + "/Security)")
                 .doesNotContain("Old XSLT")
-                .contains("pass includeIgnored only if the user asks for them")
+                .contains("pass include_ignored only if the user asks for them")
                 .contains(AgentInstructions.FOLLOW)
                 .contains("Feeds are upper case.");
         Mockito.verify(fixture.explorerNodeService, Mockito.never()).getChildren(archive);
 
         // Asked for, it is looked in.
-        assertThat(run("{\"folder\":\"/Security\",\"depth\":3,\"includeIgnored\":true}"))
+        assertThat(run("{\"folder\":\"/Security\",\"depth\":3,\"include_ignored\":true}"))
                 .contains("Old XSLT");
         // As is the ignored folder itself, when it is the one asked about.
         assertThat(run("{\"folder\":\"archive-uuid\"}"))
@@ -484,7 +484,7 @@ class TestFolderContentsTool {
         final Map<String, Object> found = tool().execute(ToolTestFixture.request(FolderContentsTool.NAME,
                 "{\"name\":\"Firewall\"}"), ToolCalls.inChat(1, fixture.workspace)).structuredContent();
         final Map<String, Object> included = tool().execute(ToolTestFixture.request(FolderContentsTool.NAME,
-                "{\"name\":\"Firewall\",\"includeIgnored\":true}"), ToolCalls.inChat(1, fixture.workspace))
+                "{\"name\":\"Firewall\",\"include_ignored\":true}"), ToolCalls.inChat(1, fixture.workspace))
                 .structuredContent();
 
         assertThat(found).containsEntry("total", 0);

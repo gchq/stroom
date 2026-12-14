@@ -142,7 +142,7 @@ public class ProposeSkillTool extends AbstractWorkspaceTool {
             "document_info", "document_documentation", "folder_contents", "get_current_date",
             "get_current_datetime", "get_current_time", "get_utc_time_offset", "search_history", "read_turn",
             "validate_stroomql");
-    private static final Set<String> NOT_PARAMETERS = Set.of("path", "out", "join", "on", "groupBy", "select",
+    private static final Set<String> NOT_PARAMETERS = Set.of("path", "out", "join", "on", "group_by", "select",
             "fields", "by", "column", "as", "expression", "function", "condition", "field", "index", "data_source",
             "namespaces", "xpath", "jq", "time_zone");
     private static final Pattern QUOTED = Pattern.compile(

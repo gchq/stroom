@@ -87,7 +87,7 @@ public final class McpToolset implements AutoCloseable {
 
     static final String LIST_RESOURCES_TOOL = "list_resources";
     static final String GET_RESOURCE_TOOL = "get_resource";
-    private static final String SERVER_ARG = "mcpServer";
+    private static final String SERVER_ARG = "mcp_server";
     private static final String URI_ARG = "uri";
 
     private final List<McpServerConnection> connections;

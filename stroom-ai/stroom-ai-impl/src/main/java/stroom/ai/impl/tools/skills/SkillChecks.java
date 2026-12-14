@@ -242,7 +242,7 @@ final class SkillChecks {
             return Optional.empty();
         }
         final Map<String, Object> made = NullSafe.map(producer.get().arguments());
-        final List<String> groupBy = strings(made.get("groupBy"));
+        final List<String> groupBy = strings(made.get("group_by"));
         final List<String> select = strings(made.get("select"));
         for (final String column : used) {
             if (!groupBy.isEmpty()) {
@@ -281,7 +281,7 @@ final class SkillChecks {
             if (!select.isEmpty()) {
                 return Optional.of(new FindingsWrite(select));
             }
-            final List<String> groupBy = strings(arguments.get("groupBy"));
+            final List<String> groupBy = strings(arguments.get("group_by"));
             if (groupBy.isEmpty()) {
                 return Optional.of(new FindingsWrite(List.of()));
             }

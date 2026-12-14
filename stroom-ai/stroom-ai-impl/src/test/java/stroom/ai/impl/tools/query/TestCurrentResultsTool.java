@@ -360,7 +360,7 @@ class TestCurrentResultsTool {
     void anUngroupedTableWithEventIdsIsSnapshottedAsItIs() {
         dashboardTab(false, true);
 
-        final String result = run("{\"withEventIds\":true}");
+        final String result = run("{\"with_event_ids\":true}");
 
         assertThat(result).contains("Took a snapshot of Logons");
         // The download has the ids only if the table keeps them: this one does, so no search is run.
@@ -372,12 +372,12 @@ class TestCurrentResultsTool {
     void aGroupedTablesEventsNeedTheUsersYesToSearchAgain() {
         dashboardTab(true, true);
 
-        final String result = run("{\"withEventIds\":true}");
+        final String result = run("{\"with_event_ids\":true}");
 
         assertThat(result)
                 .contains("means running its search again")
                 .contains("ungrouped, one row per event")
-                .contains("withEventIds and refresh");
+                .contains("with_event_ids and refresh");
         Mockito.verifyNoInteractions(tableDownloader);
     }
 
@@ -385,7 +385,7 @@ class TestCurrentResultsTool {
     void aGroupedTablesEventsAreTakenUngroupedWithTheirIds() {
         dashboardTab(true, false);
 
-        final String result = run("{\"withEventIds\":true,\"refresh\":true}");
+        final String result = run("{\"with_event_ids\":true,\"refresh\":true}");
 
         final ArgumentCaptor<DashboardSearchRequest> searched = ArgumentCaptor.forClass(DashboardSearchRequest.class);
         Mockito.verify(dashboardService, Mockito.atLeastOnce()).search(searched.capture());
@@ -411,7 +411,7 @@ class TestCurrentResultsTool {
         Mockito.when(queryService.findFields(Mockito.any())).thenReturn(new ResultPage<>(List.of(
                 QueryField.createText("User"))));
 
-        final String result = run("{\"withEventIds\":true,\"refresh\":true}");
+        final String result = run("{\"with_event_ids\":true,\"refresh\":true}");
 
         assertThat(result).contains("doesn't store each event's StreamId and EventId");
         Mockito.verifyNoInteractions(tableDownloader);

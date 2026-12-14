@@ -40,8 +40,8 @@ import java.util.Objects;
 public class ReadFileTool extends AbstractWorkspaceTool {
 
     public static final String NAME = "read_file";
-    static final String START_ARG = "startLine";
-    static final String COUNT_ARG = "lineCount";
+    static final String START_ARG = "start_line";
+    static final String COUNT_ARG = "line_count";
     static final int DEFAULT_LINES = 100;
     /// Room left in a read for a line's number and the note saying it was cut short.
     static final int LINE_NUMBER_ROOM = 100;
@@ -64,8 +64,8 @@ public class ReadFileTool extends AbstractWorkspaceTool {
                 .description(ToolDescription.builder()
                         .general("Reads lines of a ")
                         .chatOnly("workspace ")
-                        .general("file, numbered from 1, each in full. Give startLine to start part way through, or "
-                                 + "a negative startLine to read from the end (-20 reads the last 20 lines). Read "
+                        .general("file, numbered from 1, each in full. Give start_line to start part way through, or "
+                                 + "a negative start_line to read from the end (-20 reads the last 20 lines). Read "
                                  + "large files a part at a time")
                         .chatOnly(", or use grep to find what you need")
                         .general(".")

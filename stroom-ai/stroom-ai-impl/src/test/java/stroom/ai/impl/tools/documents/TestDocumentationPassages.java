@@ -81,7 +81,7 @@ class TestDocumentationPassages {
         final Map<String, Object> found = DocumentationPassages.passages(DOC, String.join("\n", lines), "match",
                 DocumentationPassages.MAX_CONTEXT_LINES);
 
-        assertThat(found.get("note")).asString().endsWith("more passages: narrow find, or lower contextLines");
+        assertThat(found.get("note")).asString().endsWith("more passages: narrow find, or lower context_lines");
     }
 
     private static String longDocument() {

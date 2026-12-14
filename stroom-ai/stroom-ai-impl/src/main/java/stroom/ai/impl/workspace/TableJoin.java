@@ -98,7 +98,7 @@ public final class TableJoin {
                 ? spec.on()
                 : spec.rightOn();
         if (rightOn.size() != spec.on().size()) {
-            throw new WorkspaceException("join.rightOn must name as many columns as join.on (" + spec.on().size()
+            throw new WorkspaceException("join.right_on must name as many columns as join.on (" + spec.on().size()
                                          + "), in the same order.");
         }
         final List<Integer> leftKeys = indexes(spec.on(), leftTable.columns(), "the table");

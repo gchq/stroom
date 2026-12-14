@@ -46,7 +46,7 @@ class TestAskUserTool {
                 "options": ["Unknown, with the fields as Data", "Create"],
                 "recommended": "Unknown, with the fields as Data"},
                {"question": "Which schema version?", "options": ["3.4.2", "3.2.3"], "recommended": "3.4.2",
-                "allowCustom": false}]}""";
+                "allow_custom": false}]}""";
 
     private final McpElicitations elicitations = Mockito.mock(McpElicitations.class);
     private final AiChatRunManager runManager = Mockito.mock(AiChatRunManager.class);
@@ -123,7 +123,7 @@ class TestAskUserTool {
     void badQuestionsAreRefused() {
         assertThat(run("{\"questions\": []}")).startsWith("Error: Give the questions as a list of at least one.");
         assertThat(run("{\"questions\": [{\"options\": [\"a\"]}]}")).contains("needs its question");
-        assertThat(run("{\"questions\": [{\"question\": \"Which?\", \"allowCustom\": false}]}"))
+        assertThat(run("{\"questions\": [{\"question\": \"Which?\", \"allow_custom\": false}]}"))
                 .contains("needs options");
         assertThatThrownBy(() -> AskUserTool.questions("{\"questions\": [" + "{\"question\": \"Q\"},".repeat(8)
                                                        + "{\"question\": \"Q\"}]}"))

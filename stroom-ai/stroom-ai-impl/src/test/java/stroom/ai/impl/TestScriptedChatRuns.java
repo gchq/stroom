@@ -165,7 +165,7 @@ class TestScriptedChatRuns {
         ask("Which of those feeds had errors?");
         final ScriptedChatModel model = new ScriptedChatModel(
                 ScriptedChatModel.toolCalls("Reading the earlier answer again.",
-                                ScriptedChatModel.call("call-1", "read_turn", "{\"turnId\":1}"))
+                                ScriptedChatModel.call("call-1", "read_turn", "{\"turn_id\":1}"))
                         .withThinking("The feeds are in turn 1; read it rather than guess."),
                 ScriptedChatModel.answer("FEED-007 and FEED-042 had errors."));
 

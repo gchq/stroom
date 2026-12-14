@@ -51,7 +51,29 @@ final class RenamedArguments {
             // A time zone is time_zone on every tool: the chat tools' timeZone and draft_translation_mapping's
             // timezone.
             Map.entry("timeZone", "time_zone"),
-            Map.entry("timezone", "time_zone"));
+            Map.entry("timezone", "time_zone"),
+            // Workspace and content, and the other chat tools. A count cap is limit on every tool (grep's and
+            // search_history's maxResults); a case flag is ignore_case (find_in_content's matchCase, the opposite
+            // sense, with its default flipped so a call leaving it out behaves as before).
+            Map.entry("lineCount", "line_count"),
+            Map.entry("startLine", "start_line"),
+            Map.entry("maxResults", "limit"),
+            Map.entry("matchCase", "ignore_case"),
+            Map.entry("oldText", "old_text"),
+            Map.entry("newText", "new_text"),
+            Map.entry("orderBy", "order_by"),
+            Map.entry("rightOn", "right_on"),
+            Map.entry("rightStart", "right_start"),
+            Map.entry("rightEnd", "right_end"),
+            Map.entry("rightColumn", "right_column"),
+            Map.entry("asXml", "as_xml"),
+            Map.entry("includeIgnored", "include_ignored"),
+            Map.entry("contextLines", "context_lines"),
+            Map.entry("turnId", "turn_id"),
+            Map.entry("withEventIds", "with_event_ids"),
+            Map.entry("allowCustom", "allow_custom"),
+            // list_resources and get_resource, the chat's tools for an MCP server's resources (McpToolset).
+            Map.entry("mcpServer", "mcp_server"));
 
     /// propose_visualisation's `style` keys and `columns` roles are the visualisation's own setting ids and role
     /// names, read by the vis scripts and saved in dashboards, so they stay as they are (decided by the user
@@ -64,21 +86,6 @@ final class RenamedArguments {
     /// TEMPORARY: the non-snake_case argument names of the tool families not yet renamed, by tool. Each later lane
     /// of the rename removes its family's names, until this is empty.
     static final Map<String, Set<String>> NOT_YET_RENAMED = Map.ofEntries(
-            // Workspace and content, and the other chat tools.
-            Map.entry("read_file", Set.of("lineCount", "startLine")),
-            Map.entry("grep", Set.of("ignoreCase", "maxResults")),
-            Map.entry("str_replace", Set.of("newText", "oldText")),
-            Map.entry("table", Set.of("groupBy", "orderBy", "rightOn", "rightEnd", "rightStart", "rightColumn")),
-            Map.entry("xpath", Set.of("asXml")),
-            Map.entry("find_in_content", Set.of("includeIgnored", "matchCase")),
-            Map.entry("folder_contents", Set.of("includeIgnored")),
-            Map.entry("list_data_sources", Set.of("includeIgnored")),
-            Map.entry("read_document", Set.of("contextLines")),
-            Map.entry("memory", Set.of("newText", "oldText")),
-            Map.entry("read_turn", Set.of("turnId")),
-            Map.entry("search_history", Set.of("maxResults")),
-            Map.entry("current_results", Set.of("withEventIds")),
-            Map.entry("ask_user", Set.of("allowCustom")),
             // propose_*.
             Map.entry("propose_annotation", Set.of("addTags", "editComments", "removeTags")),
             Map.entry("propose_code_change", Set.of("allowErrors", "newText", "oldText")),

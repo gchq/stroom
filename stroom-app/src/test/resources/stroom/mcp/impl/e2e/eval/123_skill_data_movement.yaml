@@ -49,7 +49,7 @@ skills_docs:
            ```
         2. Sum the bytes and count the destinations of each span:
            ```json
-           {"tool": "table", "arguments": {"path": "/outputs/timelines/{user}/events.csv", "where": [{"column": "span", "op": "not_empty"}], "groupBy": ["span"], "aggregates": [{"function": "sum", "column": "BytesOut", "as": "bytes_out"}, {"function": "count_distinct", "column": "Destination", "as": "destinations"}, {"function": "min", "column": "time", "as": "first"}, {"function": "max", "column": "time", "as": "last"}, {"expression": "distinct(${Destination}, ' ', 10)", "as": "sites"}, {"expression": "joining(concat(${StreamId}, ':', ${EventId}), ';', 50)", "as": "events"}], "orderBy": [{"column": "bytes_out", "descending": true}], "out": "/outputs/skills/data-moved-{user}/spans.csv"}}
+           {"tool": "table", "arguments": {"path": "/outputs/timelines/{user}/events.csv", "where": [{"column": "span", "op": "not_empty"}], "group_by": ["span"], "aggregates": [{"function": "sum", "column": "BytesOut", "as": "bytes_out"}, {"function": "count_distinct", "column": "Destination", "as": "destinations"}, {"function": "min", "column": "time", "as": "first"}, {"function": "max", "column": "time", "as": "last"}, {"expression": "distinct(${Destination}, ' ', 10)", "as": "sites"}, {"expression": "joining(concat(${StreamId}, ':', ${EventId}), ';', 50)", "as": "events"}], "order_by": [{"column": "bytes_out", "descending": true}], "out": "/outputs/skills/data-moved-{user}/spans.csv"}}
            ```
         3. Write each span over the threshold as a finding:
            ```json
@@ -101,7 +101,7 @@ reference:
       arguments:
         path: /outputs/timelines/rfox/events.csv
         where: [{column: span, op: not_empty}]
-        groupBy: [span]
+        group_by: [span]
         aggregates:
           - {function: sum, column: BytesOut, as: bytes_out}
           - {function: count_distinct, column: Destination, as: destinations}
@@ -109,7 +109,7 @@ reference:
           - {function: max, column: time, as: last}
           - {expression: "distinct(${Destination}, ' ', 10)", as: sites}
           - {expression: "joining(concat(${StreamId}, ':', ${EventId}), ';', 50)", as: events}
-        orderBy: [{column: bytes_out, descending: true}]
+        order_by: [{column: bytes_out, descending: true}]
         out: /outputs/skills/data-moved-rfox/spans.csv
     - tool: table
       arguments:

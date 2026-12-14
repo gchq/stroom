@@ -492,7 +492,7 @@ class TestE2eCompareActivity extends AbstractE2eTest {
 
     private String file(final Map<String, Object> result, final int index) {
         final String path = ((List<String>) result.get("files")).get(index);
-        return McpTestClient.text(client.call("read_file", args("path", path, "lineCount", 1_000)));
+        return McpTestClient.text(client.call("read_file", args("path", path, "line_count", 1_000)));
     }
 
     // --------------------------------------------------------------------------------

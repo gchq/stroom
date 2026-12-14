@@ -56,7 +56,7 @@ class TestHistoryTools {
 
     @Test
     void testReadTurn() {
-        final String result = readTurn.execute(request("{\"turnId\":10}"), ToolCalls.inChat(1)).text();
+        final String result = readTurn.execute(request("{\"turn_id\":10}"), ToolCalls.inChat(1)).text();
 
         assertThat(result)
                 .startsWith("Turn 10:")
@@ -76,9 +76,9 @@ class TestHistoryTools {
 
     @Test
     void testReadTurn_onlyReadsItsOwnChat() {
-        assertThat(readTurn.execute(request("{\"turnId\":30}"),
+        assertThat(readTurn.execute(request("{\"turn_id\":30}"),
                 ToolCalls.inChat(1)).text()).startsWith("Error: there is no turn 30");
-        assertThat(readTurn.execute(request("{\"turnId\":\"x\"}"), ToolCalls.inChat(1)).text()).startsWith("Turn 20:");
+        assertThat(readTurn.execute(request("{\"turn_id\":\"x\"}"), ToolCalls.inChat(1)).text()).startsWith("Turn 20:");
         assertThat(readTurn.execute(request("{}"), ToolCalls.outsideChat()).text()).startsWith("Error:");
     }
 
@@ -104,7 +104,7 @@ class TestHistoryTools {
 
     @Test
     void testSearchHistory_limitsAndBadInput() {
-        assertThat(searchHistory.execute(request("{\"text\":\"fw\",\"maxResults\":1}"), ToolCalls.inChat(1)).text())
+        assertThat(searchHistory.execute(request("{\"text\":\"fw\",\"limit\":1}"), ToolCalls.inChat(1)).text())
                 .contains("in 3 place(s)")
                 .contains("(2 more not listed.)");
         assertThat(searchHistory.execute(request("{}"), ToolCalls.inChat(1)).text()).startsWith("Error:");

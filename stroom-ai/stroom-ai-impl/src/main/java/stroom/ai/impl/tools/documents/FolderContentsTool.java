@@ -107,7 +107,7 @@ public class FolderContentsTool extends AbstractBuiltInTool {
     static final String SHOW_ARG = "show";
     static final String DEPTH_ARG = "depth";
     static final String TYPES_ARG = "types";
-    static final String INCLUDE_IGNORED_ARG = "includeIgnored";
+    static final String INCLUDE_IGNORED_ARG = "include_ignored";
     static final String NAME_ARG = "name";
     static final String LIMIT_ARG = "limit";
 

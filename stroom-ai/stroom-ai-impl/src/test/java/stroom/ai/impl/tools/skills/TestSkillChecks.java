@@ -202,7 +202,7 @@ class TestSkillChecks {
                 1. Spans:
                    ```json
                    {"tool": "table", "arguments": {"path": "/outputs/timelines/{user}/events.csv",
-                    "groupBy": ["span"], "aggregates": [{"function": "sum", "column": "BytesOut",
+                    "group_by": ["span"], "aggregates": [{"function": "sum", "column": "BytesOut",
                     "as": "bytes_out"}%s], "out": "/outputs/s/spans.csv"}}
                    ```
                 2. Findings:
@@ -306,7 +306,7 @@ class TestSkillChecks {
                 2. Count each theme's events in /outputs/timelines/{user}/activities.csv:
                    ```json
                    {"tool": "table",
-                    "arguments": {"path": "/outputs/timelines/{user}/events.csv", "groupBy": ["activity"]}}
+                    "arguments": {"path": "/outputs/timelines/{user}/events.csv", "group_by": ["activity"]}}
                    ```
                 3. Draw the spans by activity_label from activity-levels.csv, then put it on a dashboard:
                    ```json
@@ -323,7 +323,7 @@ class TestSkillChecks {
                 6. Count each task's events:
                    ```json
                    {"tool": "table",
-                    "arguments": {"path": "/outputs/timelines/{user}/events.csv", "groupBy": ["merged"]}}
+                    "arguments": {"path": "/outputs/timelines/{user}/events.csv", "group_by": ["merged"]}}
                    ```
                 """).skills().getFirst();
 
@@ -367,7 +367,7 @@ class TestSkillChecks {
                 2. Count each theme's events in daily-activity.csv and themes.csv:
                    ```json
                    {"tool": "table",
-                    "arguments": {"path": "/outputs/timelines/{user}/events.csv", "groupBy": ["theme", "task"],
+                    "arguments": {"path": "/outputs/timelines/{user}/events.csv", "group_by": ["theme", "task"],
                                   "title": "Each theme's activity"}}
                    ```
                 3. Put the levels on a dashboard:

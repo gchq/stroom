@@ -459,8 +459,8 @@ class TestE2eActivityTimeline extends AbstractE2eTest {
         final StringBuilder sb = new StringBuilder();
         int start = 1;
         while (true) {
-            final String page = McpTestClient.text(reader.call("read_file", Map.of("path", path, "startLine", start,
-                    "lineCount", 500)));
+            final String page = McpTestClient.text(reader.call("read_file", Map.of("path", path, "start_line", start,
+                    "line_count", 500)));
             int last = -1;
             for (final String line : page.split("\n")) {
                 final int tab = line.indexOf('\t');

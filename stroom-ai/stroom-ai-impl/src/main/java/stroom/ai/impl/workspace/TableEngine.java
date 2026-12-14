@@ -743,7 +743,7 @@ public final class TableEngine {
             if (expression.isAggregate()) {
                 throw new ExpressionException("The computed column '" + name + "' uses an aggregate (e.g. sum or "
                                              + "count), which works over groups of rows: give it in aggregates, "
-                                             + "with groupBy.");
+                                             + "with group_by.");
             }
             expressions.add(expression);
             header.add(name);

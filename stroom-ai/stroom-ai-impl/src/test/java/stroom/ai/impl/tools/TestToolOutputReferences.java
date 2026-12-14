@@ -868,7 +868,7 @@ class TestToolOutputReferences {
                 fixture.written);
         assertOutput("stream_meta-parts", "{\"feeds\":[\"WINDOWS-EVENTS\"],\"parts\":true,"
                                           + "\"attributes\":[\"RemoteHost\"]}", run, fixture.written);
-        assertOutput("stream_meta-grouped", "{\"feeds\":[\"WINDOWS-EVENTS\"],\"groupBy\":[\"day\"],"
+        assertOutput("stream_meta-grouped", "{\"feeds\":[\"WINDOWS-EVENTS\"],\"group_by\":[\"day\"],"
                                             + "\"aggregates\":[\"count\",\"sum(Raw Size)\",\"max:Raw Size\"]}", run,
                 fixture.written);
     }

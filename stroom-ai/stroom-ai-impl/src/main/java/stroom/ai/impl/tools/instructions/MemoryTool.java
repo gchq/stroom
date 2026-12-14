@@ -43,8 +43,8 @@ public class MemoryTool extends AbstractBuiltInTool {
     static final String COMMAND_ARG = "command";
     static final String PATH_ARG = "path";
     static final String CONTENT_ARG = "content";
-    static final String OLD_TEXT_ARG = "oldText";
-    static final String NEW_TEXT_ARG = "newText";
+    static final String OLD_TEXT_ARG = "old_text";
+    static final String NEW_TEXT_ARG = "new_text";
     static final String VERSION_ARG = "version";
 
     private final AiMemoryService memoryService;
@@ -75,8 +75,8 @@ public class MemoryTool extends AbstractBuiltInTool {
                              + "to approve, every change). " + MemoryPath.CHAT_PREFIX + "<name> is this chat's "
                              + "memory, e.g. plan.md and notes.md, which survives the chat being compacted. "
                              + "Commands: list; read (path); write (path, content, and the version you read if "
-                             + "it exists) to create or replace; append (path, content); replace (path, oldText, "
-                             + "newText) where oldText appears exactly once; delete (path, version).")
+                             + "it exists) to create or replace; append (path, content); replace (path, old_text, "
+                             + "new_text) where old_text appears exactly once; delete (path, version).")
                 .parameters(ObjectSchema.builder()
                         .addEnumProperty(COMMAND_ARG,
                                 List.of("list", "read", "write", "append", "replace", "delete"),

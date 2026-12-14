@@ -103,7 +103,7 @@ public class PipelineTool extends AbstractWorkspaceTool {
                                  + "so intermediate results stay out of the conversation.")
                         .chatOnly(" Each step is {\"tool\": one of grep, jq, xpath, table, fetch_events, "
                                   + "search_events or current_results, \"args\": the tool's arguments}, e.g. "
-                                  + "current_results with withEventIds (only as the first step, with no path), then "
+                                  + "current_results with with_event_ids (only as the first step, with no path), then "
                                   + "fetch_events, then search_events by XPath, then table to count the distinct "
                                   + "values.")
                         .general(" Steps after the first work on the previous step's output unless their args give "

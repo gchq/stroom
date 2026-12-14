@@ -307,8 +307,8 @@ class TestE2eStreamingJoin extends AbstractE2eTest {
         final List<String> rows = new ArrayList<>();
         int start = 1;
         while (true) {
-            final String page = McpTestClient.text(client.call("read_file", args("path", path, "startLine", start,
-                    "lineCount", 500)));
+            final String page = McpTestClient.text(client.call("read_file", args("path", path, "start_line", start,
+                    "line_count", 500)));
             int read = 0;
             int last = start - 1;
             for (final String line : page.split("\n")) {

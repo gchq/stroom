@@ -100,7 +100,7 @@ class TestTableTool {
                 .containsOnlyOnce("Times (UTC in the file) are shown in Australia/Sydney (+10:00 to +11:00).");
 
         final String grouped = run("{\"path\":\"/outputs/themes.csv\",\"time_zone\":\"Australia/Sydney\","
-                                   + "\"groupBy\":[\"theme\"],\"aggregates\":[{\"function\":\"min\",\"column\":"
+                                   + "\"group_by\":[\"theme\"],\"aggregates\":[{\"function\":\"min\",\"column\":"
                                    + "\"start\",\"as\":\"first\"},{\"function\":\"max\",\"column\":\"start\",\"as\":"
                                    + "\"last\"}],\"out\":\"/outputs/first-last.csv\"}");
         assertThat(grouped).contains("| a1 | 2026-10-01T09:45:00+10:00 | 2026-10-30T17:42:58+11:00 |");
@@ -135,9 +135,9 @@ class TestTableTool {
     /// Seen in chat 140: aggregates given as a JSON string, with a stray trailing comma.
     @Test
     void aListGivenAsJsonTextWithATrailingCommaIsRead() {
-        final String result = run("{\"path\":\"" + TABLE + "\",\"groupBy\":\"[\\\"user\\\"]\","
+        final String result = run("{\"path\":\"" + TABLE + "\",\"group_by\":\"[\\\"user\\\"]\","
                                   + "\"aggregates\":\"[{\\\"as\\\": \\\"n\\\", \\\"function\\\": \\\"count\\\"}],\","
-                                  + "\"orderBy\":\" [{\\\"column\\\": \\\"user\\\"}] \"}");
+                                  + "\"order_by\":\" [{\\\"column\\\": \\\"user\\\"}] \"}");
 
         assertThat(result)
                 .startsWith("4 of 4 rows matched; the result has 3 row(s).")
@@ -159,10 +159,10 @@ class TestTableTool {
 
     @Test
     void orderByMayBeGivenAsColumnNames() {
-        final String result = run("{\"path\":\"" + TABLE + "\",\"orderBy\":[\"-n\"],\"limit\":2}");
+        final String result = run("{\"path\":\"" + TABLE + "\",\"order_by\":[\"-n\"],\"limit\":2}");
 
         assertThat(result).contains("| alice | 5 |\n| alice | 3 |");
-        assertThat(run("{\"path\":\"" + TABLE + "\",\"orderBy\":\"n\",\"limit\":1}")).contains("| bob | 1 |");
+        assertThat(run("{\"path\":\"" + TABLE + "\",\"order_by\":\"n\",\"limit\":1}")).contains("| bob | 1 |");
     }
 
     @Test
@@ -193,7 +193,7 @@ class TestTableTool {
     @Test
     void argumentShapeErrorsDontFallBackToSummarising() {
         final ToolRunContext context = new ToolRunContext(Mockito.mock(ChatModel.class), null, () -> false);
-        final String badShape = "{\"path\":\"" + TABLE + "\",\"groupBy\":[\"user\"],\"aggregates\":\"count\"}";
+        final String badShape = "{\"path\":\"" + TABLE + "\",\"group_by\":[\"user\"],\"aggregates\":\"count\"}";
 
         for (int i = 0; i < 3; i++) {
             assertThat(context.run(() -> run(badShape)))
@@ -237,7 +237,7 @@ class TestTableTool {
                 .startsWith("Wrote the result to /outputs/alice.md.");
         assertThat(files.content("/outputs/alice.md")).hasValue("| user | n |\n| --- | --- |\n| alice | 3 |\n"
                                                                 + "| alice | 5 |\n");
-        assertThat(run("{\"path\":\"/outputs/alice.md\",\"groupBy\":[\"user\"]}"))
+        assertThat(run("{\"path\":\"/outputs/alice.md\",\"group_by\":[\"user\"]}"))
                 .contains("| alice | 2 |");
 
         run("{\"path\":\"" + TABLE + "\",\"limit\":1,\"out\":\"/outputs/first.tsv\"}");
@@ -276,7 +276,7 @@ class TestTableTool {
         // The rows nothing matches, grouped.
         assertThat(run("""
                 {"path":"/outputs/accesses.csv","join":{"path":"/outputs/deletes.csv","on":"msg",
-                "keep":"unmatched"},"groupBy":["user"]}"""))
+                "keep":"unmatched"},"group_by":["user"]}"""))
                 .contains("2 of the 3 rows matched, so 1 are unmatched.")
                 .contains("| anja | 1 |");
     }
@@ -297,7 +297,7 @@ class TestTableTool {
 
         assertThat(run("""
                 {"path":"/outputs/events.csv","join":{"path":"/outputs/periods.csv",
-                "during":{"column":"time","rightStart":"start","rightEnd":"end"}},"select":["time","period"]}"""))
+                "during":{"column":"time","right_start":"start","right_end":"end"}},"select":["time","period"]}"""))
                 .startsWith("Joined 3 rows of /outputs/events.csv with 2 of /outputs/periods.csv by time alone, "
                             + "time during start to end there: 2 of the 3 rows matched, making 2 joined rows. 1 "
                             + "row(s) of /outputs/periods.csv had no end, so were taken as open to the data's end.")
@@ -307,14 +307,14 @@ class TestTableTool {
         // The events in no period.
         assertThat(run("""
                 {"path":"/outputs/events.csv","join":{"path":"/outputs/periods.csv","keep":"unmatched",
-                "during":{"column":"time","rightStart":"start","rightEnd":"end"}}}"""))
+                "during":{"column":"time","right_start":"start","right_end":"end"}}}"""))
                 .contains("so 1 are unmatched")
                 .contains("| 2026-11-10T12:30:00Z | h1 |")
                 .doesNotContain("| 2026-11-10T13:30:00Z | h1 |");
         assertThat(run("""
                 {"path":"/outputs/events.csv","join":{"path":"/outputs/periods.csv",
-                "during":{"column":"time","rightStart":"start"}}}"""))
-                .isEqualTo("Error: join.during needs column (this table's time), rightStart and rightEnd (the other "
+                "during":{"column":"time","right_start":"start"}}}"""))
+                .isEqualTo("Error: join.during needs column (this table's time), right_start and right_end (the other "
                            + "table's start and end).");
         assertThat(run("""
                 {"path":"/outputs/events.csv","join":{"path":"/outputs/periods.csv","during":"start"}}"""))
@@ -394,7 +394,7 @@ class TestTableTool {
                 """, null);
 
         final String result = run("{\"path\":\"/outputs/events.csv\",\"split\":{\"column\":\"to\"},"
-                                  + "\"groupBy\":[\"to\"],\"orderBy\":\"to\"}");
+                                  + "\"group_by\":[\"to\"],\"order_by\":\"to\"}");
 
         assertThat(result).startsWith("Split to a row a value: 3 row(s) made 4 row(s) (1 had none, so made no "
                                       + "row).")

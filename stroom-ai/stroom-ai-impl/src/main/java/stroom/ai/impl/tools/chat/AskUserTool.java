@@ -51,7 +51,7 @@ public class AskUserTool extends AbstractBuiltInTool {
     static final String QUESTION = "question";
     static final String OPTIONS = "options";
     static final String RECOMMENDED = "recommended";
-    static final String ALLOW_CUSTOM = "allowCustom";
+    static final String ALLOW_CUSTOM = "allow_custom";
     // An option the model gives as an object rather than as text, e.g. {"label": "Create", "description": "..."}.
     static final String OPTION_LABEL = "label";
     static final String OPTION_DESCRIPTION = "description";

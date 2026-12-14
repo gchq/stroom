@@ -68,14 +68,14 @@ class TestTimelineOldNames {
     @Test
     void aCallReadingATimelineTableByAnOldColumnOrFileIsFoundButTheWordInPassingIsNot() {
         assertThat(TimelineOldNames.inCall("table", Map.of("path", "/outputs/timelines/pat/events.csv",
-                "groupBy", List.of("activity")))).containsExactly(new Renamed("column", "activity",
+                "group_by", List.of("activity")))).containsExactly(new Renamed("column", "activity",
                 "theme"));
         assertThat(TimelineOldNames.inCall("table", Map.of("path", "/outputs/timelines/pat/spans.csv",
                 "expression", "concat(${activity}, ' ', ${label})"))).containsExactly(new Renamed("column",
                 "activity", "theme"));
         // The task's membership column (and its kind in the levels table) was merged.
         assertThat(TimelineOldNames.inCall("table", Map.of("path", "/outputs/timelines/pat/events.csv",
-                "groupBy", List.of("merged")))).containsExactly(new Renamed("column", "merged", "task"));
+                "group_by", List.of("merged")))).containsExactly(new Renamed("column", "merged", "task"));
         assertThat(TimelineOldNames.inCall("table", Map.of("path", "/outputs/timelines/pat/levels.csv",
                 "where", List.of(Map.of("column", "kind", "op", "=", "value", "merged")))))
                 .containsExactly(new Renamed("column", "merged", "task"));
@@ -90,11 +90,11 @@ class TestTimelineOldNames {
         assertThat(TimelineOldNames.inCall("run_stroomql", Map.of("query", "from activity select activity")))
                 .isEmpty();
         assertThat(TimelineOldNames.inCall("table", Map.of("path", "/outputs/timelines/pat/events.csv",
-                "title", "Each theme's activity", "groupBy", "theme"))).isEmpty();
+                "title", "Each theme's activity", "group_by", "theme"))).isEmpty();
         assertThat(TimelineOldNames.inText("daily-activity.csv and themes.csv, by compare_activity")).isEmpty();
         assertThat(TimelineOldNames.inCall("table", Map.of("path", "/outputs/timelines/pat/events.csv",
-                "groupBy", "task"))).isEmpty();
+                "group_by", "task"))).isEmpty();
         assertThat(TimelineOldNames.inCall("table", Map.of("path", "/outputs/compare/merged.csv",
-                "groupBy", "merged"))).isEmpty();
+                "group_by", "merged"))).isEmpty();
     }
 }

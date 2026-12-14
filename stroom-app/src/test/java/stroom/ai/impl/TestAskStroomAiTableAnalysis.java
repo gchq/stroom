@@ -165,7 +165,7 @@ class TestAskStroomAiTableAnalysis extends AbstractAiIntegrationTest {
         final String snapshot = snapshotPath(query, null);
         model.callTool("current_results", "{}")
                 .callTool("table", JsonUtil.writeValueAsString(Map.of("path", snapshot,
-                        "groupBy", List.of("Feed")), false))
+                        "group_by", List.of("Feed")), false))
                 .answer("TABLE-A has 1500 streams.");
 
         final Map<String, ToolResultRecord> byTool = ask(query, "Query 'Streams'", search("Results", null, results),
@@ -191,7 +191,7 @@ class TestAskStroomAiTableAnalysis extends AbstractAiIntegrationTest {
         final String snapshot = snapshotPath(query, null);
         model.callTool("current_results", "{\"rows\": 1000}")
                 .callTool("table", JsonUtil.writeValueAsString(Map.of("path", snapshot,
-                        "groupBy", List.of("Feed")), false))
+                        "group_by", List.of("Feed")), false))
                 .answer("Of the first 1000 streams, most are TABLE-A's.");
 
         final Map<String, ToolResultRecord> byTool = ask(query, "Query 'Streams'", search("Results", null, results),
@@ -217,7 +217,7 @@ class TestAskStroomAiTableAnalysis extends AbstractAiIntegrationTest {
         final String snapshot = snapshotPath(dashboard, TABLE_ID);
         model.callTool("current_results", "{\"table\": \"Streams table\"}")
                 .callTool("table", JsonUtil.writeValueAsString(Map.of("path", snapshot,
-                        "groupBy", List.of("Feed")), false))
+                        "group_by", List.of("Feed")), false))
                 .answer("TABLE-A has 1500 streams.");
 
         final Map<String, ToolResultRecord> byTool = ask(dashboard, "Dashboard 'Streams'",

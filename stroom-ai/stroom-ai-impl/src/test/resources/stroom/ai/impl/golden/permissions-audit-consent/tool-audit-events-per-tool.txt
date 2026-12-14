@@ -824,7 +824,7 @@
 ## read_file {"path":"/outputs/a.txt"}
 (nothing recorded)
 
-## read_turn {"turnId":1}
+## read_turn {"turn_id":1}
 (nothing recorded)
 
 ## run_skill {"name":"Test skill","people":["P1"],"runAnyway":true}
@@ -904,7 +904,7 @@
     "totalResults" : 0
   }
 
-## str_replace {"path":"/outputs/a.txt","oldText":"a","newText":"b"}
+## str_replace {"path":"/outputs/a.txt","old_text":"a","new_text":"b"}
 (nothing recorded)
 
 ## stream_meta {"feeds":["TEST-FEED"]}

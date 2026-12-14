@@ -53,8 +53,8 @@ class TestMemoryTool {
                 ToolCalls.inChat(3));
         Mockito.verify(memoryService).append(3, "/memories/a", "y");
 
-        tool.execute(request("{\"command\":\"replace\",\"path\":\"/memories/a\",\"oldText\":\"y\","
-                             + "\"newText\":\"\"}"), ToolCalls.inChat(3));
+        tool.execute(request("{\"command\":\"replace\",\"path\":\"/memories/a\",\"old_text\":\"y\","
+                             + "\"new_text\":\"\"}"), ToolCalls.inChat(3));
         Mockito.verify(memoryService).replace(3, "/memories/a", "y", "");
 
         tool.execute(request("{\"command\":\"delete\",\"path\":\"/memories/a\",\"version\":4}"), ToolCalls.inChat(3));

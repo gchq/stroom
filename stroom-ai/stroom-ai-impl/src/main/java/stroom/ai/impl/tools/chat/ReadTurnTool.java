@@ -45,7 +45,7 @@ import java.util.OptionalInt;
 public class ReadTurnTool extends AbstractBuiltInTool {
 
     public static final String NAME = "read_turn";
-    static final String TURN_ID_ARG = "turnId";
+    static final String TURN_ID_ARG = "turn_id";
 
     private final AiService aiService;
 

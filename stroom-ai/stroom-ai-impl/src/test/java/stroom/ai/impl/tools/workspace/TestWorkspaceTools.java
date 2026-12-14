@@ -188,8 +188,8 @@ class TestWorkspaceTools {
                 run(tableTool, "{\"path\":" + path + "}"),
                 run(tableTool, "{\"path\":\"/attachments/7.md\",\"out\":" + path + "}"),
                 run(new WriteFileTool(workspace), "{\"path\":" + path + ",\"content\":\"planted\"}"),
-                run(new StrReplaceTool(workspace), "{\"path\":" + path + ",\"oldText\":\"TOP\","
-                                                   + "\"newText\":\"X\"}"),
+                run(new StrReplaceTool(workspace), "{\"path\":" + path + ",\"old_text\":\"TOP\","
+                                                   + "\"new_text\":\"X\"}"),
                 run(new DeleteFileTool(workspace), "{\"path\":" + path + "}"),
                 run(fetchEvents, "{\"path\":" + path + "}"),
                 run(fetchEvents, "{\"path\":\"/attachments/7.md\",\"out\":" + path + "}"),
@@ -224,18 +224,18 @@ class TestWorkspaceTools {
     void testReadFile() {
         final ReadFileTool tool = new ReadFileTool(workspace);
 
-        assertThat(run(tool, "{\"path\":\"/outputs/events.log\",\"lineCount\":2}"))
+        assertThat(run(tool, "{\"path\":\"/outputs/events.log\",\"line_count\":2}"))
                 .startsWith("/outputs/events.log (lines 1-2 of 300):")
                 .contains("     1\tINFO event 1 host=fw1")
                 .contains("     2\tINFO event 2 host=fw0")
                 .contains("(298 more lines; read on from line 3)");
-        assertThat(run(tool, "{\"path\":\"/outputs/events.log\",\"startLine\":299}"))
+        assertThat(run(tool, "{\"path\":\"/outputs/events.log\",\"start_line\":299}"))
                 .contains("lines 299-300 of 300")
                 .doesNotContain("more lines");
         // Tail.
-        assertThat(run(tool, "{\"path\":\"/outputs/events.log\",\"startLine\":-1}"))
+        assertThat(run(tool, "{\"path\":\"/outputs/events.log\",\"start_line\":-1}"))
                 .contains("   300\tERROR event 300");
-        assertThat(run(tool, "{\"path\":\"/outputs/events.log\",\"startLine\":500}"))
+        assertThat(run(tool, "{\"path\":\"/outputs/events.log\",\"start_line\":500}"))
                 .contains("nothing from line 500");
         assertThat(run(tool, "{\"path\":\"/attachments/7.md\"}")).contains("| fw1 | 3 |");
     }
@@ -247,10 +247,10 @@ class TestWorkspaceTools {
                 null, null, null, null, null, null, null, null);
         workspace.write(chatId, WorkspacePath.parse("/outputs/long.txt"), "x".repeat(5_000) + "\n", null);
 
-        assertThat(run(new ReadFileTool(workspace), "{\"path\":\"/outputs/events.log\",\"lineCount\":100}"))
+        assertThat(run(new ReadFileTool(workspace), "{\"path\":\"/outputs/events.log\",\"line_count\":100}"))
                 .contains("lines 1-")
                 .hasSizeLessThan(500);
-        assertThat(run(new ReadFileTool(workspace), "{\"path\":\"/outputs/events.log\",\"lineCount\":100}")
+        assertThat(run(new ReadFileTool(workspace), "{\"path\":\"/outputs/events.log\",\"line_count\":100}")
                 .lines()
                 .filter(line -> line.matches("\\s*\\d+\\t.*"))
                 .count()).isLessThanOrEqualTo(10);
@@ -381,8 +381,8 @@ class TestWorkspaceTools {
                              + "\"regex\":true}"))
                 .contains("10: INFO event 10")
                 .contains("20: INFO event 20");
-        assertThat(run(tool, "{\"path\":\"/outputs/events.log\",\"pattern\":\"error\",\"ignoreCase\":true,"
-                             + "\"maxResults\":3}"))
+        assertThat(run(tool, "{\"path\":\"/outputs/events.log\",\"pattern\":\"error\",\"ignore_case\":true,"
+                             + "\"limit\":3}"))
                 .contains("3: ERROR")
                 .contains("(100 matching lines in all; 97 not shown.");
         // A directory searches every file in it.
@@ -435,16 +435,16 @@ class TestWorkspaceTools {
         assertThat(run(new WriteFileTool(workspace), "{\"path\":\"/outputs/notes.md\",\"content\":\"# Notes\\n"
                                                     + "fw1 is noisy\\n\"}"))
                 .isEqualTo("Wrote /outputs/notes.md (2 lines).");
-        assertThat(run(new StrReplaceTool(workspace), "{\"path\":\"/outputs/notes.md\",\"oldText\":\"noisy\","
-                                                     + "\"newText\":\"quiet\"}"))
+        assertThat(run(new StrReplaceTool(workspace), "{\"path\":\"/outputs/notes.md\",\"old_text\":\"noisy\","
+                                                     + "\"new_text\":\"quiet\"}"))
                 .isEqualTo("Replaced the text in /outputs/notes.md.");
         assertThat(workspace.readLines(chatId, WorkspacePath.parse("/outputs/notes.md"), 0, 10))
                 .containsExactly("# Notes", "fw1 is quiet");
-        assertThat(run(new StrReplaceTool(workspace), "{\"path\":\"/outputs/notes.md\",\"oldText\":\"x\","
-                                                     + "\"newText\":\"y\"}"))
+        assertThat(run(new StrReplaceTool(workspace), "{\"path\":\"/outputs/notes.md\",\"old_text\":\"x\","
+                                                     + "\"new_text\":\"y\"}"))
                 .contains("is not in");
-        assertThat(run(new StrReplaceTool(workspace), "{\"path\":\"/outputs/events.log\",\"oldText\":\"INFO\","
-                                                     + "\"newText\":\"y\"}"))
+        assertThat(run(new StrReplaceTool(workspace), "{\"path\":\"/outputs/events.log\",\"old_text\":\"INFO\","
+                                                     + "\"new_text\":\"y\"}"))
                 .contains("more than once");
         assertThat(run(new DeleteFileTool(workspace), "{\"path\":\"/outputs/notes.md\"}"))
                 .isEqualTo("Deleted /outputs/notes.md.");
@@ -547,8 +547,8 @@ class TestWorkspaceTools {
     void testAttachmentsAndMemoryCannotBeWritten() {
         assertThat(run(new WriteFileTool(workspace), "{\"path\":\"/attachments/7.md\",\"content\":\"x\"}"))
                 .contains("read-only");
-        assertThat(run(new StrReplaceTool(workspace), "{\"path\":\"/attachments/7.md\",\"oldText\":\"fw1\","
-                                                     + "\"newText\":\"y\"}"))
+        assertThat(run(new StrReplaceTool(workspace), "{\"path\":\"/attachments/7.md\",\"old_text\":\"fw1\","
+                                                     + "\"new_text\":\"y\"}"))
                 .contains("read-only");
         assertThat(run(new DeleteFileTool(workspace), "{\"path\":\"/attachments/7.md\"}")).contains("read-only");
         assertThat(run(new WriteFileTool(workspace), "{\"path\":\"/memories/a\",\"content\":\"x\"}"))
@@ -662,7 +662,7 @@ class TestWorkspaceTools {
 
     @Test
     void testTable() {
-        assertThat(run(tableTool(), "{\"path\":\"/attachments/7.md\",\"groupBy\":[\"host\"],"
+        assertThat(run(tableTool(), "{\"path\":\"/attachments/7.md\",\"group_by\":[\"host\"],"
                                                 + "\"aggregates\":[{\"function\":\"sum\",\"column\":\"n\"}]}"))
                 .startsWith("1 of 1 rows matched; the result has 1 row(s).")
                 .contains("| host | sum(n) |")
@@ -680,7 +680,7 @@ class TestWorkspaceTools {
                                     + "\"expression\":\"${n} * 2\"}],\"select\":[\"host\",\"twice\"]}"))
                 .contains("| host | twice |")
                 .contains("| fw1 | 6 |");
-        assertThat(run(tableTool(), "{\"path\":\"/attachments/7.md\",\"groupBy\":[\"host\"],"
+        assertThat(run(tableTool(), "{\"path\":\"/attachments/7.md\",\"group_by\":[\"host\"],"
                                     + "\"aggregates\":[{\"as\":\"mean\",\"expression\":\"sum(${n}) / count()\"}]}"))
                 .contains("| host | mean |")
                 .contains("| fw1 | 3 |");

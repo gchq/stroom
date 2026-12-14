@@ -51,7 +51,7 @@ inference: a line each, a pair as source: pair start -> end by key, or a type's 
 ## Fields to keep
 
 Fields read with each event and written as columns of events.csv, so a measure per span or theme is a table step
-(groupBy span or theme, sum bytes_out): a line each, source: field, field (or *: for every source), at most 10 a source.
+(group_by span or theme, sum bytes_out): a line each, source: field, field (or *: for every source), at most 10 a source.
 
 ## Characterise
 

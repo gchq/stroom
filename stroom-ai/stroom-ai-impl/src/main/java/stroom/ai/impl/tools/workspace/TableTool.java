@@ -167,7 +167,7 @@ public class TableTool extends AbstractWorkspaceTool {
                 .build();
         final ObjectSchema within = ObjectSchema.builder()
                 .addStringProperty("column", "This table's time column (ISO 8601, UTC if no zone, or epoch ms).")
-                .addStringProperty("rightColumn", "The other table's, if named differently.")
+                .addStringProperty("right_column", "The other table's, if named differently.")
                 .addIntegerProperty("seconds", "The most seconds apart.")
                 .addBooleanProperty("after", "True if the other table's time must be at or after this one's "
                                              + "(default either side).")
@@ -179,9 +179,9 @@ public class TableTool extends AbstractWorkspaceTool {
                              + "either table). "
                              + "on may then be left out, to match every interval.")
                 .addStringProperty("column", "This table's time column.")
-                .addStringProperty("rightStart", "The other table's start column.")
-                .addStringProperty("rightEnd", "The other table's end column.")
-                .required("column", "rightStart", "rightEnd")
+                .addStringProperty("right_start", "The other table's start column.")
+                .addStringProperty("right_end", "The other table's end column.")
+                .required("column", "right_start", "right_end")
                 .build();
         final ObjectSchema join = ObjectSchema.builder()
                 .description("Joins another table to this one first; the rest of the query is then of the joined "
@@ -189,7 +189,7 @@ public class TableTool extends AbstractWorkspaceTool {
                 .addStringProperty(PATH_ARG, "The other table.")
                 .addProperty("on", stringArraySchema("Columns whose values must be the same (exact text) in both; "
                                                      + "an empty cell matches nothing."))
-                .addProperty("rightOn", stringArraySchema("The other table's columns for on, in order, if named "
+                .addProperty("right_on", stringArraySchema("The other table's columns for on, in order, if named "
                                                           + "differently."))
                 .addEnumProperty("keep", List.of("both", "unmatched"), "both (default): each row with each row "
                                                                        + "of the other it matches; unmatched: "
@@ -213,13 +213,13 @@ public class TableTool extends AbstractWorkspaceTool {
                         .addProperty("select", stringArraySchema("The columns to keep (default all)."))
                         .addProperty("where", ArraySchema.builder().items(condition)
                                 .description("Conditions every row must meet.").build())
-                        .addProperty("groupBy", stringArraySchema("The columns to group by."))
+                        .addProperty("group_by", stringArraySchema("The columns to group by."))
                         .addProperty("aggregates", ArraySchema.builder().items(aggregate)
                                 .description("What to work out for each group (default count).").build())
                         .addBooleanProperty("distinct", "True for the distinct values of the selected columns, "
                                                         + "with counts.")
                         .addBooleanProperty("mask", "True to mask numbers, IPs, dates and IDs in grouped values.")
-                        .addProperty("orderBy", ArraySchema.builder().items(order)
+                        .addProperty("order_by", ArraySchema.builder().items(order)
                                 .description("How to sort the result.").build())
                         .addIntegerProperty("limit", "The most rows to return.")
                         .addStringProperty(UserTimeZones.ARG, UserTimeZones.DESCRIPTION)
@@ -257,12 +257,12 @@ public class TableTool extends AbstractWorkspaceTool {
                 .chatOnly(" in the workspace (an attached table in /attachments/, a tab's results that current_results "
                           + "saved in /tabs/results/, or a .csv, .tsv or .jsonl file)")
                 .general(" exactly, in code: eval adds columns worked out for each row, where filters rows, then "
-                         + "groupBy and aggregates (or distinct, for each distinct value with its count) summarise "
-                         + "them, orderBy sorts and limit cuts the result. Use mask with distinct or groupBy to count "
-                         + "free text (e.g. messages) as patterns, with numbers, IPs, dates and IDs masked. Use this "
-                         + "for any figures; never count rows or work figures out by reading them. Give join to match "
-                         + "its rows with another table's first, e.g. on a user and an id, within some seconds, or "
-                         + "during another's periods.")
+                         + "group_by and aggregates (or distinct, for each distinct value with its count) summarise "
+                         + "them, order_by sorts and limit cuts the result. Use mask with distinct or group_by to "
+                         + "count free text (e.g. messages) as patterns, with numbers, IPs, dates and IDs masked. Use "
+                         + "this for any figures; never count rows or work figures out by reading them. Give join to "
+                         + "match its rows with another table's first, e.g. on a user and an id, within some seconds, "
+                         + "or during another's periods.")
                 .general(" To join two Stroom data sources, a StroomQL join")
                 .chatOnly(" (run_stroomql)")
                 .general(" is better.")
@@ -450,7 +450,7 @@ public class TableTool extends AbstractWorkspaceTool {
         final List<String> referenced = new ArrayList<>();
         try {
             conditions(args.get("where")).forEach(condition -> referenced.add(condition.column()));
-            referenced.addAll(strings(args.get("groupBy"), "groupBy"));
+            referenced.addAll(strings(args.get("group_by"), "group_by"));
             referenced.addAll(strings(args.get("select"), "select"));
         } catch (final WorkspaceException ignored) {
             // The query itself was malformed; nothing to go on.
@@ -492,11 +492,11 @@ public class TableTool extends AbstractWorkspaceTool {
                 evals,
                 strings(args.get("select"), "select"),
                 conditions(args.get("where")),
-                strings(args.get("groupBy"), "groupBy"),
+                strings(args.get("group_by"), "group_by"),
                 aggregates,
                 Boolean.TRUE.equals(args.get("distinct")) || "true".equals(String.valueOf(args.get("distinct"))),
                 Boolean.TRUE.equals(args.get("mask")) || "true".equals(String.valueOf(args.get("mask"))),
-                orders(args.get("orderBy"), resultColumns::getValueWithLocks),
+                orders(args.get("order_by"), resultColumns::getValueWithLocks),
                 limit(args.get("limit")));
     }
 
@@ -684,13 +684,13 @@ public class TableTool extends AbstractWorkspaceTool {
             if (seconds < 0) {
                 throw new WorkspaceException("join.within.seconds can't be negative.");
             }
-            within = new Within(column, string(map.get("rightColumn")), seconds,
+            within = new Within(column, string(map.get("right_column")), seconds,
                     Boolean.TRUE.equals(map.get("after")) || "true".equals(string(map.get("after"))));
         } else if (withinArg != null) {
             throw new WorkspaceException("join.within must be an object, e.g. {\"column\": \"time\", "
                                          + "\"seconds\": 300}, but was " + quote(withinArg) + ".");
         }
-        return new Spec(strings(join.get("on"), "join.on"), strings(join.get("rightOn"), "join.rightOn"),
+        return new Spec(strings(join.get("on"), "join.on"), strings(join.get("right_on"), "join.right_on"),
                 keepWhat, within, during(join.get("during")));
     }
 
@@ -702,16 +702,16 @@ public class TableTool extends AbstractWorkspaceTool {
         }
         if (duringArg instanceof final Map<?, ?> map) {
             final String column = string(map.get("column"));
-            final String start = string(map.get("rightStart"));
-            final String end = string(map.get("rightEnd"));
+            final String start = string(map.get("right_start"));
+            final String end = string(map.get("right_end"));
             if (column == null || start == null || end == null) {
-                throw new WorkspaceException("join.during needs column (this table's time), rightStart and rightEnd "
+                throw new WorkspaceException("join.during needs column (this table's time), right_start and right_end "
                                              + "(the other table's start and end).");
             }
             return new During(column, start, end);
         }
-        throw new WorkspaceException("join.during must be an object, e.g. {\"column\": \"time\", \"rightStart\": "
-                                     + "\"start\", \"rightEnd\": \"end\"}, but was " + quote(duringArg) + ".");
+        throw new WorkspaceException("join.during must be an object, e.g. {\"column\": \"time\", \"right_start\": "
+                                     + "\"start\", \"right_end\": \"end\"}, but was " + quote(duringArg) + ".");
     }
 
     // The join argument as an object, or null if there is none.
@@ -854,14 +854,14 @@ public class TableTool extends AbstractWorkspaceTool {
     // first.
     private static List<Order> orders(final Object value, final Supplier<Set<String>> resultColumns) {
         final List<Order> orders = new ArrayList<>();
-        for (final Object item : items(value, "orderBy", "objects or column names")) {
+        for (final Object item : items(value, "order_by", "objects or column names")) {
             if (item instanceof final Map<?, ?> map) {
                 orders.add(new Order(string(map.get("column")), Boolean.TRUE.equals(map.get("descending"))
                                                                 || "true".equals(string(map.get("descending")))));
             } else if (item instanceof final String name) {
                 orders.add(order(name.strip(), resultColumns));
             } else {
-                throw new WorkspaceException("Each item of orderBy must be an object or a column's name, but one "
+                throw new WorkspaceException("Each item of order_by must be an object or a column's name, but one "
                                              + "was " + quote(item) + ".");
             }
         }

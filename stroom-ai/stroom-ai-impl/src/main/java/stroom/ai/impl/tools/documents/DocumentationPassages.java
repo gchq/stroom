@@ -98,7 +98,7 @@ final class DocumentationPassages {
         out.put("matches", hits.size());
         out.put("passages", shown);
         if (shown.size() < spans.size()) {
-            out.put("note", (spans.size() - shown.size()) + " more passages: narrow find, or lower contextLines");
+            out.put("note", (spans.size() - shown.size()) + " more passages: narrow find, or lower context_lines");
         }
         if (hits.isEmpty()) {
             out.put("note", "Nothing mentions it: try another term (the vendor's name for the event or field).");

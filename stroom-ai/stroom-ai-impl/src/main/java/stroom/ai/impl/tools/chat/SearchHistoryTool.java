@@ -46,7 +46,7 @@ public class SearchHistoryTool extends AbstractBuiltInTool {
 
     static final String NAME = "search_history";
     static final String TEXT_ARG = "text";
-    static final String MAX_RESULTS_ARG = "maxResults";
+    static final String LIMIT_ARG = "limit";
     static final int DEFAULT_MAX_RESULTS = 10;
     static final int MAX_MAX_RESULTS = 50;
     static final int MAX_TEXT_LENGTH = 200;
@@ -81,7 +81,7 @@ public class SearchHistoryTool extends AbstractBuiltInTool {
                         .build())
                 .parameters(ObjectSchema.builder()
                         .addStringProperty(TEXT_ARG, "The text to find. Matched literally, not as a pattern.")
-                        .addIntegerProperty(MAX_RESULTS_ARG, "The most matches to list (default "
+                        .addIntegerProperty(LIMIT_ARG, "The most matches to list (default "
                                                              + DEFAULT_MAX_RESULTS + ", at most "
                                                              + MAX_MAX_RESULTS + ").")
                         .required(TEXT_ARG)
@@ -102,7 +102,7 @@ public class SearchHistoryTool extends AbstractBuiltInTool {
         if (text.length() > MAX_TEXT_LENGTH) {
             return ToolResult.text("Error: the text to find may be at most " + MAX_TEXT_LENGTH + " characters.");
         }
-        final int maxResults = Math.clamp(Objects.requireNonNullElse(intArg(request, MAX_RESULTS_ARG),
+        final int maxResults = Math.clamp(Objects.requireNonNullElse(intArg(request, LIMIT_ARG),
                 DEFAULT_MAX_RESULTS), 1, MAX_MAX_RESULTS);
         final String needle = text.toLowerCase(Locale.ROOT);
 

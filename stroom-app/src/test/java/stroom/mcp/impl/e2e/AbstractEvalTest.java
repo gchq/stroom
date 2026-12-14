@@ -927,8 +927,8 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
         final StringBuilder sb = new StringBuilder();
         int start = 1;
         while (true) {
-            final CallToolResult result = client.call("read_file", Map.of("path", path, "startLine", start,
-                    "lineCount", 500));
+            final CallToolResult result = client.call("read_file", Map.of("path", path, "start_line", start,
+                    "line_count", 500));
             if (Boolean.TRUE.equals(result.isError())) {
                 return start == 1
                         ? null

@@ -122,12 +122,12 @@ class TestFindInContentTool {
         assertThat(run("{\"pattern\":\"user_to_email\",\"uuids\":[\"users\",\"hosts\"]}"))
                 .contains("0 document(s) matched")
                 .contains("Left out 1 document(s) in folders an AGENTS doc says to ignore: /Lookups/Archive "
-                          + "(ignored by the AGENTS doc in /Lookups); pass includeIgnored only if the user asks "
+                          + "(ignored by the AGENTS doc in /Lookups); pass include_ignored only if the user asks "
                           + "for them.");
         Mockito.verify(xslts, Mockito.never()).getIndexableData(Mockito.argThat(docRef ->
                 "users".equals(docRef.getUuid())));
 
-        assertThat(run("{\"pattern\":\"user_to_email\",\"uuids\":[\"users\"],\"includeIgnored\":true}"))
+        assertThat(run("{\"pattern\":\"user_to_email\",\"uuids\":[\"users\"],\"include_ignored\":true}"))
                 .contains("1 document(s) matched")
                 .doesNotContain("Left out");
     }
@@ -147,7 +147,7 @@ class TestFindInContentTool {
     void givenTypesTheDocumentsAreReadDirectlyWhileTheIndexIsBuilt() {
         Mockito.when(contentIndex.isReady()).thenReturn(false);
 
-        final String result = run("{\"pattern\":\"USER_TO_EMAIL\",\"types\":[\"xslt\"],\"matchCase\":true}");
+        final String result = run("{\"pattern\":\"USER_TO_EMAIL\",\"types\":[\"xslt\"],\"ignore_case\":false}");
 
         assertThat(result)
                 .contains("1 document(s) matched")
@@ -164,9 +164,9 @@ class TestFindInContentTool {
         // The documents are read directly: Users XSLT has USER_TO_EMAIL in upper case.
         final String byDefault = run("{\"pattern\":\"user_to_email\",\"uuids\":[\"users\"]}");
         final String caseIgnored = run("{\"pattern\":\"user_to_email\",\"uuids\":[\"users\"],"
-                                       + "\"matchCase\":false}");
+                                       + "\"ignore_case\":true}");
         final String caseMatched = run("{\"pattern\":\"user_to_email\",\"uuids\":[\"users\"],"
-                                       + "\"matchCase\":true}");
+                                       + "\"ignore_case\":false}");
 
         assertThat(byDefault).contains("1 document(s) matched");
         assertThat(caseIgnored).isEqualTo(byDefault);
@@ -179,8 +179,8 @@ class TestFindInContentTool {
         Mockito.when(contentIndex.findInContent(Mockito.any())).thenReturn(new ResultPage<>(List.of()));
 
         run("{\"pattern\":\"user_to_email\",\"types\":[\"XSLT\"]}");
-        run("{\"pattern\":\"user_to_email\",\"types\":[\"XSLT\"],\"matchCase\":false}");
-        run("{\"pattern\":\"user_to_email\",\"types\":[\"XSLT\"],\"matchCase\":true}");
+        run("{\"pattern\":\"user_to_email\",\"types\":[\"XSLT\"],\"ignore_case\":true}");
+        run("{\"pattern\":\"user_to_email\",\"types\":[\"XSLT\"],\"ignore_case\":false}");
 
         final ArgumentCaptor<FindInContentRequest> requests = ArgumentCaptor.forClass(FindInContentRequest.class);
         Mockito.verify(contentIndex, Mockito.times(3)).findInContent(requests.capture());
