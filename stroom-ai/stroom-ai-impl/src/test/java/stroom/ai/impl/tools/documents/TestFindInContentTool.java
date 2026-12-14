@@ -26,6 +26,7 @@ import stroom.docref.DocRef;
 import stroom.docstore.api.ContentIndex;
 import stroom.docstore.api.ContentIndexable;
 import stroom.explorer.shared.DocContentMatch;
+import stroom.explorer.shared.FindInContentRequest;
 import stroom.pipeline.shared.XsltDoc;
 import stroom.util.shared.ResultPage;
 
@@ -34,6 +35,7 @@ import event.logging.SearchEventAction;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 
 import java.nio.file.Path;
@@ -155,6 +157,36 @@ class TestFindInContentTool {
                 .doesNotContain("Secret");
         // The index is built in the background, without waiting for it.
         Mockito.verify(contentIndex, Mockito.timeout(5_000)).findInContent(Mockito.any());
+    }
+
+    @Test
+    void caseIsIgnoredUnlessTheCallAsksToMatchIt() {
+        // The documents are read directly: Users XSLT has USER_TO_EMAIL in upper case.
+        final String byDefault = run("{\"pattern\":\"user_to_email\",\"uuids\":[\"users\"]}");
+        final String caseIgnored = run("{\"pattern\":\"user_to_email\",\"uuids\":[\"users\"],"
+                                       + "\"matchCase\":false}");
+        final String caseMatched = run("{\"pattern\":\"user_to_email\",\"uuids\":[\"users\"],"
+                                       + "\"matchCase\":true}");
+
+        assertThat(byDefault).contains("1 document(s) matched");
+        assertThat(caseIgnored).isEqualTo(byDefault);
+        assertThat(caseMatched).contains("0 document(s) matched");
+    }
+
+    @Test
+    void theIndexIsAskedToIgnoreCaseUnlessTheCallAsksToMatchIt() {
+        Mockito.when(contentIndex.isReady()).thenReturn(true);
+        Mockito.when(contentIndex.findInContent(Mockito.any())).thenReturn(new ResultPage<>(List.of()));
+
+        run("{\"pattern\":\"user_to_email\",\"types\":[\"XSLT\"]}");
+        run("{\"pattern\":\"user_to_email\",\"types\":[\"XSLT\"],\"matchCase\":false}");
+        run("{\"pattern\":\"user_to_email\",\"types\":[\"XSLT\"],\"matchCase\":true}");
+
+        final ArgumentCaptor<FindInContentRequest> requests = ArgumentCaptor.forClass(FindInContentRequest.class);
+        Mockito.verify(contentIndex, Mockito.times(3)).findInContent(requests.capture());
+        assertThat(requests.getAllValues())
+                .extracting(request -> request.getFilter().isCaseSensitive())
+                .containsExactly(false, false, true);
     }
 
     @Test
