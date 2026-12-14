@@ -66,14 +66,16 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Drives one stream's capture: opens the stream, builds a stepping pipeline around a
- * {@link SteppingController}, and runs every part of it through, so that every record's per-element IO
- * lands in the sweep's store.
+ * {@link SteppingController}, and runs every part of it through - or, for a backbone, the range of parts it
+ * was given ({@link CapturePartRange}) - so that every record's per-element IO lands in the sweep's store.
  * <p>
  * Runs on a sweep thread, and is the producer half of the async model - {@code SessionStepResolver} is
  * blocked on the {@link StreamSweep} this fills. That gives it one hard obligation: <b>every way out must
- * signal the sweep</b>, and only a capture that reached the end of the stream without failing may signal
+ * signal the sweep</b>, and only a capture that reached the end of its range without failing may signal
  * success. A truncated stream that looks complete makes a step navigate straight past the records that were
- * never captured, into the next stream, silently.
+ * never captured, into the next stream, silently. A backbone's range may start after the stream begins or end
+ * before it does, so its success says only that its own parts are captured; {@link BackboneRanges} is what
+ * keeps the launch policy from reading that as the whole stream.
  * <p>
  * {@code @PipelineScoped}, so one instance drives one capture and holds that capture's state.
  */
@@ -100,6 +102,7 @@ public class StreamCaptureDriver {
 
     private TaskContext taskContext;
     private Set<String> stopAfter = Set.of();
+    private CapturePartRange captureParts = CapturePartRange.WHOLE_STREAM;
     private String lastFeedName;
     private Pipeline pipeline;
     private LoggingErrorReceiver loggingErrorReceiver;
@@ -162,6 +165,42 @@ public class StreamCaptureDriver {
                             final StreamSweep streamSweep,
                             final ElementFingerprints fingerprints,
                             final Set<String> stopAfter) {
+        capture(taskContext, request, metaId, streamSweep, fingerprints, stopAfter,
+                CapturePartRange.WHOLE_STREAM);
+    }
+
+    /// As [#capture(TaskContext, PipelineStepRequest, long, StreamSweep, ElementFingerprints, Set)], but
+    /// captures only the given parts of the stream.
+    ///
+    /// Only a backbone may be given less than the whole stream. Its elements start every part afresh, so part
+    /// N is captured exactly as a capture from part 0 would capture it. A whole-pipeline capture may not: an
+    /// element below the boundary can carry state from one part to the next (`IdEnrichmentFilter` numbers
+    /// events across the whole stream), and a capture starting mid-stream would serve different output from
+    /// processing without saying so.
+    ///
+    /// Success means every part of the range was captured; a range that ends before the stream does says
+    /// nothing about the parts after it, which is for the caller to know.
+    ///
+    /// @param taskContext  The task context of the capture task.
+    /// @param request      The step request the capture serves.
+    /// @param metaId       The stream to capture.
+    /// @param streamSweep  The sweep to capture into and signal.
+    /// @param fingerprints The fingerprints that key the captured IO.
+    /// @param stopAfter    The elements to truncate the pipeline after; empty for the whole pipeline.
+    /// @param captureParts The parts to capture. Anything but the whole stream requires a non-empty
+    ///                     `stopAfter`.
+    public void capture(final TaskContext taskContext,
+                        final PipelineStepRequest request,
+                        final long metaId,
+                        final StreamSweep streamSweep,
+                        final ElementFingerprints fingerprints,
+                        final Set<String> stopAfter,
+                        final CapturePartRange captureParts) {
+        if (!CapturePartRange.WHOLE_STREAM.equals(captureParts) && NullSafe.isEmptyCollection(stopAfter)) {
+            throw new IllegalArgumentException(
+                    "Only a backbone may capture part of a stream, not " + captureParts);
+        }
+        this.captureParts = captureParts;
         this.stopAfter = stopAfter;
         // Only a backbone is truncated at the boundary, and only a backbone is held to a share of the cap.
         controller.setBackbone(NullSafe.hasItems(stopAfter));
@@ -227,8 +266,13 @@ public class StreamCaptureDriver {
             final long maxPartIndex = source.count() - 1;
             final String encoding = feedProperties.getEncoding(feedName, meta.getTypeName(), childDataType);
 
-            for (long partIndex = 0;
-                    partIndex <= maxPartIndex && !taskContext.isTerminated() && !captureSweep.isTerminateRequested();
+            final long lastPartIndex = Math.min(maxPartIndex, captureParts.lastPart());
+            LOGGER.debug("captureStream() - capturing parts {} of {} part(s)", captureParts, maxPartIndex + 1);
+
+            for (long partIndex = captureParts.firstPart();
+                    partIndex <= lastPartIndex
+                    && !taskContext.isTerminated()
+                    && !captureSweep.isTerminateRequested();
                     partIndex++) {
                 metaHolder.setPartIndex(partIndex);
                 streamLocationFactory.setPartIndex(partIndex);

@@ -62,7 +62,41 @@ final class GeneratedEventStream {
         }
     }
 
+    /// Write a stream of `partCount` parts of `recordsPerPart` records each to the store under the given feed.
+    /// Every record carries its part in its message, so a record served from the wrong part cannot pass for
+    /// the right one.
+    ///
+    /// @param store          The stream store.
+    /// @param feedName       The feed to load the stream under.
+    /// @param partCount      The number of parts.
+    /// @param recordsPerPart The number of records in each part.
+    /// @return The new stream's meta id.
+    static long loadParts(final Store store,
+                          final String feedName,
+                          final int partCount,
+                          final int recordsPerPart) {
+        try (final Target target = store.openTarget(MetaProperties.builder()
+                .feedName(feedName)
+                .typeName(StreamTypeNames.RAW_EVENTS)
+                .build())) {
+            for (int part = 0; part < partCount; part++) {
+                try (final OutputStreamProvider outputStreamProvider = target.next()) {
+                    try (final OutputStream outputStream = outputStreamProvider.get()) {
+                        outputStream.write(generate(recordsPerPart, "part " + part + " "));
+                    }
+                }
+            }
+            return target.getMeta().getId();
+        } catch (final IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
     static byte[] generate(final int recordCount) {
+        return generate(recordCount, "");
+    }
+
+    private static byte[] generate(final int recordCount, final String messagePrefix) {
         final StringBuilder sb = new StringBuilder();
         sb.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
                 .append("<records xmlns=\"records:2\" ")
@@ -79,7 +113,8 @@ final class GeneratedEventStream {
                     .append("<data name=\"FileNo\" value=\"1\"/>")
                     .append("<data name=\"LineNo\" value=\"").append(i + 1).append("\"/>")
                     .append("<data name=\"User\" value=\"user").append(i % 50).append("\"/>")
-                    .append("<data name=\"Message\" value=\"Benchmark message ").append(i).append("\"/>")
+                    .append("<data name=\"Message\" value=\"Benchmark message ").append(messagePrefix).append(i)
+                    .append("\"/>")
                     .append("</record>\n");
         }
         sb.append("</records>\n");

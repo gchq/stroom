@@ -20,6 +20,7 @@ import stroom.pipeline.shared.stepping.PipelineStepRequest;
 import stroom.pipeline.shared.stepping.StepLocation;
 import stroom.pipeline.shared.stepping.StepType;
 import stroom.pipeline.shared.stepping.SteppingFilterSettings;
+import stroom.pipeline.stepping.capture.CapturePartRange;
 import stroom.pipeline.stepping.capture.StreamSweep;
 import stroom.pipeline.stepping.fingerprint.ElementFingerprints;
 import stroom.pipeline.stepping.read.SessionStepResolver;
@@ -362,6 +363,45 @@ class TestSteppingSession {
         assertThat(priorSeen.get(1)).as("but the session owns it and offers it as prior work")
                 .containsExactly(backbone);
         assertThat(session.getOwnedSweeps()).as("and will terminate it on close").containsExactly(backbone);
+    }
+
+    @Test
+    void testEveryPartRangeOfABackboneIsOwned() {
+        // A backbone that started at a later part is joined by a range of earlier parts when a step needs
+        // them. Both are ranges of the same family under the same boundary code; the session must own and
+        // offer both, not let the second replace the first in its cache.
+        final List<List<StreamSweep>> priorSeen = new ArrayList<>();
+        final StreamSweep tail = new StreamSweep(10L, null, TWO_ELEMENTS);
+        tail.markBackbone("backbone:p1", CapturePartRange.fromPart(29));
+        final StreamSweep earlier = new StreamSweep(10L, null, TWO_ELEMENTS);
+        earlier.markBackbone("backbone:p1", new CapturePartRange(28, 28));
+        final SteppingSession session = new SteppingSession(
+                "session",
+                List.of(10L),
+                (metaId, request, fp, priorSweeps, running) -> {
+                    priorSeen.add(priorSweeps);
+                    return switch (priorSweeps.size()) {
+                        case 0 -> tail;
+                        case 1 -> earlier;
+                        default -> StreamSweep.waitingOn(priorSweeps.getFirst());
+                    };
+                },
+                s -> {
+                },
+                sweep -> {
+                },
+                new SteppingConfig().getMaxSweptStreamsPerSession());
+
+        session.sweepFor(10L, req(StepType.REFRESH, new StepLocation(10L, 29L, 0L)), TWO_ELEMENTS);
+        session.sweepFor(10L, req(StepType.BACKWARD, new StepLocation(10L, 29L, 0L)), TWO_ELEMENTS);
+        final StreamSweep third = session.sweepFor(10L, req(StepType.BACKWARD, new StepLocation(10L, 29L, 0L)),
+                TWO_ELEMENTS);
+
+        assertThat(third.isWaitHandle()).isTrue();
+        assertThat(priorSeen.get(2)).as("both ranges are offered as prior work")
+                .containsExactlyInAnyOrder(tail, earlier);
+        assertThat(session.getOwnedSweeps()).as("and both are terminated on close")
+                .containsExactlyInAnyOrder(tail, earlier);
     }
 
     @Test

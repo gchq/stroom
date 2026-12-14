@@ -59,6 +59,33 @@ class TestStreamSweep {
 
 
     @Test
+    void testMarkBackboneGivesEachRangeItsOwnCacheKey() {
+        final StreamSweep tail = newSweep();
+        final StreamSweep earlier = newSweep();
+
+        tail.markBackbone("backbone:p1", CapturePartRange.fromPart(29));
+        earlier.markBackbone("backbone:p1", new CapturePartRange(28, 28));
+
+        assertThat(tail.getBackboneKey()).isEqualTo("backbone:p1");
+        assertThat(earlier.getBackboneKey()).isEqualTo("backbone:p1");
+        assertThat(tail.getCaptureParts()).isEqualTo(CapturePartRange.fromPart(29));
+        assertThat(earlier.getCaptureParts()).isEqualTo(new CapturePartRange(28, 28));
+        // Distinct cache keys, so the session owns both ranges rather than one replacing the other.
+        assertThat(tail.getCacheKey())
+                .isNotNull()
+                .isNotEqualTo(earlier.getCacheKey())
+                .isNotEqualTo("backbone:p1");
+    }
+
+    @Test
+    void testUnmarkedSweepIsNotARange() {
+        final StreamSweep sweep = newSweep();
+
+        assertThat(sweep.getBackboneKey()).isNull();
+        assertThat(sweep.getCaptureParts()).isNull();
+    }
+
+    @Test
     void testMarkErrorSetsErrorAndCompletes() {
         final StreamSweep sweep = newSweep();
         final RuntimeException boom = new RuntimeException("boom");
