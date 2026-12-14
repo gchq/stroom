@@ -8629,9 +8629,14 @@ records hold no object of is left out.
     options are based on).
   * **The agent's suggestions** (`event_source_proposals={"<element>": [{"source": "<value, field:X or meta:X>",
     "why": "<reason>"}]}`, a string or one object also taken, `{}` for none): asked once a build
-    (`event_source_proposals_asked`), before the forms, where a required row has nothing from the data (no record
-    field, header, given or drafted value): the result's `event_source_proposals_wanted` lists them and a note says
-    how; merged into the `meta_headers` round where that happens. Checked against the sample and refused with the
+    (`event_source_proposals_asked`), before the forms, for every required row asked, even one the data offer
+    values for (decided by the user 2026-12-14; eval 154 never offered the records' unmapped `env`): the result's
+    `event_source_proposals_wanted` lists them (a set's questions by their set, `Device`) and a note says how (`Suggest
+    values for System/Name, System/Environment, Generator, Device: draft again with event_source_proposals=... ({} for
+    none); a record field the draft doesn't map may be one. They are offered in the form after the values from the
+    data; the user chooses.`); merged into the `meta_headers` round where that happens. A suggested record field is
+    checked against the sample's records, not the mapping, so one the draft doesn't map is taken, offered as
+    `Record field 'env'` (`x-stroom-source: records`). Checked against the sample and refused with the
     reason: an element not required (nor a child of a required set), a record field no sampled record fills, a
     header no part carries, a placeholder; a field filled in only some records is said with the reason. Offered after
     the data's options, a plain value labelled `'Production' (suggested)` (`x-stroom-source: suggested`). Kept with
@@ -8643,15 +8648,26 @@ records hold no object of is left out.
     than half the sample), titled by the child (`Device/HostName`), its own fallback asked as before, with `Leave this
     out`; at most 3, the best filled first; the rest of the data's candidates go to the optional values' table, never
     dropped. Where none fills well, one set question titled `Device`: the data's weak options and the agent's
-    suggestions, each saying the element it fills (`Device/Name: 'Microsoft 365' (suggested)`), and a typed value for
-    each child (`Type a value for Device/HostName`, `... Device/Name`, ...: the element is the option chosen); the
+    suggestions, each saying the element it fills (`Device/Name: 'Microsoft 365' (suggested)`), and one `Another
+    value` (decided by the user 2026-12-14, replacing a `Type a value for Device/...` option per child, five in eval
+    56), which shows the typed box and a choice of which child it is: `<key>_element`, `{"type": "string", "title":
+    "Which Device value it is", "default": "Device/HostName", "oneOf": [{"const": "Device/HostName", "title":
+    "HostName"}, ..., {"const": "Device/Name", "title": "Name"}, ...], "x-stroom-typed-for": {"field": <key>,
+    "options": ["Another value"], "required_for": ["Another value"]}}`, not in `required` (none sent: the first); the
     set question is also added after the children's where the agent suggested values. Every question of a set
     carries `x-stroom-at-least-one: Device`, and `x-stroom-leave-out: Leave this out` where it offers it. Every
     question of a set left out is refused ("Device: at least one of its values is required, so not every Device
     question can be left out."), asked again once, then the call is refused and the set kept as declined. A child
     left out has its entries taken out and isn't asked again.
-  * **System/Name of a group of several source types**: the System form holds System/Name (one name; the feed's
-    proposed) and a tab per source type: `Same as System/Name` (the default, unless the agent suggested the source
+  * **The draft's `system_name`** (one name; decided by the user 2026-12-14) is the agent's word and settles nothing
+    unasked: the System form offers it as `'<name>' (suggested)` (`x-stroom-source: suggested`), first, so the
+    field's `default`, where the row has no record field or header (after them where it has); a placeholder (`TODO
+    ...`) is no suggestion. The save's form, where the draft never finished its step, offers the build's recorded name
+    the same way. The user's answer is kept (`event_source`) and a later draft given the same name asks nothing (a
+    feed's answer the same as it stays settled too); another is refused unless `user_changed`, then asked again as
+    suggested. An object (per variant or source type) is as before.
+  * **System/Name of a group of several source types**: the System form holds System/Name (one name; the draft's
+    `system_name` suggested first, the feed's proposed) and a tab per source type: `Same as System/Name` (the default, unless the agent suggested the source
     type's own name, which is then first), the suggestion, another value. All the same: one name; else each source
     type's (a `Same as` one taking System/Name's value), written from the source type field and kept as the build's
     `system_name` per source type. Replaces the `A name for each source type` option and its typed `type=name` box
@@ -8661,8 +8677,9 @@ records hold no object of is left out.
     "title": <label>, "description"?: <reason>, "x-stroom-source"?: "records|header|suggested", "x-stroom-value"?:
     <bare value>}, ...]}` (no `enum`; `const` is the label, so answers read as before); its typed box `<key>_typed`
     has `x-stroom-typed-for: {"field": <key>, "options": [<the options showing it>], "required_for"?: [<those
-    needing text>]}` (the other option always; a source taking an optional fallback shows it without needing it).
-    Typed titles are plain (`Type another name`, `Type the environment for where the chosen source is empty, or
+    needing text>]}` (the other option always; a source taking an optional fallback shows it without needing it);
+    a question whose other value may be one of several elements (a set's) also has `<key>_element`, a choice with
+    the same `x-stroom-typed-for` (above). Typed titles are plain (`Type another name`, `Type the environment for where the chosen source is empty, or
     another environment`, `Type the device's host name`).
   * **Declined, put aside**: a declined form leaves only its group unanswered (kept as declined until the user
     writes in the chat); the next forms are still shown. Each form's answers are kept as soon as it is submitted. A

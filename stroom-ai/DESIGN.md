@@ -6183,15 +6183,15 @@ Log', Device/Name 'Microsoft 365' for a cloud service with no host). Decided by 
   or change some (the user's words to the agent, who calls again with `event_source_choices`; null or "" leaves one
   out, the rest taken as proposed). Accepting a record field alone keeps it as drafted; leaving out takes its
   entries out, on every redraft too. Kept with the build (`event_source_optional`, `event_source_optional_pending`).
-* **The agent suggests** (`event_source_proposals`, option 1): where a required row has nothing from the data, the
-  draft asks the agent once a build for suggestions, in the same round as the headers to match where that happens,
+* **The agent suggests** (`event_source_proposals`, option 1): where a required row has nothing from the data (every
+  required row, from the follow-ups below), the draft asks the agent once a build for suggestions, in the same round as the headers to match where that happens,
   so never two extra steps. Each is checked against the sample (a field some record fills, a header a part carries,
   no placeholder) and offered after the data's options, a plain value labelled suggested; nothing is written without
   the user's choice. No site defaults and no name matching in the tool: the knowledge is the agent's.
 * **Sets** (a required element none of whose children is required, e.g. Device): a question per child the data fill
   well (more than half the sample; three at most, the best filled first, the rest to the optional table), each with
   `Leave this out`; otherwise one set question whose options each say the element they fill, with a typed value per
-  child. The agent's guesses get no question of their own: they are options of the set question. All of a set left
+  child (one `Another value` with a choice of the child, from the follow-ups below). The agent's guesses get no question of their own: they are options of the set question. All of a set left
   out is refused and asked again once (the loop guard of every refusal), then refused plainly and kept as declined.
   (This replaces the first default of 14 Dec, one Device row collapsing every child.)
 * **A form per group** (the element directly below EventSource: System, Generator, Device, in the schema's order;
@@ -6219,6 +6219,34 @@ drafted and not asked unless the set has something else to ask; a record field w
 filling well; the save (`EventSourceCheck`) asks no optional values (a header found then is not written; a record
 field stays as drafted); suggestions are asked for only with a build and forms; a suggestion as kept is read
 without the sample checks.
+
+**Follow-ups (decided by the user 2026-12-14, after Haiku evals 154 and 56):**
+
+* **Suggestions for every required row.** Eval 154: Environment had a header to offer, so the agent was never asked
+  for suggestions, and the records' `env` field (Staging), which the draft never mapped, was never offered. The
+  suggestions round now covers every required row asked (a set's questions by their set, `Device`), still once a
+  build and in the headers round where that happens; the data's options still come first in each row. A suggested
+  record field is checked against the sample's records as they are read, not against the draft's mapping, so one
+  the draft doesn't map is taken (and refused only where no sampled record fills it), offered tagged Records.
+* **The draft's `system_name` is the agent's word.** It settles nothing unasked: the System form offers it as
+  `'<name>' (suggested)` (`x-stroom-source: suggested`), first and so the field's `default` where the row has no
+  record field or header of its own (after them where it has), for the user to confirm or change; a placeholder is
+  no suggestion. The same at the save where the draft never finished its step (the build's recorded name). The
+  user's answer is kept as theirs (`event_source`): a later draft given the same name asks nothing; another name is
+  refused by the draft's `user_changed` check as before, or, with `user_changed`, asked again as suggested. A feed's
+  answer the same as the name given stays settled. For a group of several source types the group's row offers it
+  first, each source type's tab still `Same as System/Name` beside it. An object (`system_name` per variant or per
+  source type) is unchanged.
+* **A set's other value.** Eval 56: the Device question listed a `Type a value for Device/...` option per child
+  (five). The set question now has one `Another value`, which shows the typed box and a choice of which child the
+  value is (`Which Device value it is`: HostName, IPAddress, ..., the first proposed). Form contract: a choice field
+  `<key>_element` (`oneOf` of the children, `const` the element, `title` its short name; `default` the first; not in
+  `required`) carrying `x-stroom-typed-for: {"field": <key>, "options": ["Another value"], "required_for":
+  ["Another value"]}` (`Consent.Targets`, `Consent.TARGET_SUFFIX`). Stroom's UI shows such a choice field on its
+  question's page with the typed box, as a drop-down list shown while an option it lists is chosen
+  (`AiFormPages.Question.target`); another client shows it as an optional field of its own, or sends nothing (the
+  first is taken). The agent's suggestions still name their element; leaving it out and Review's set check are as
+  before.
 
 ### Event type catalogue (built 2026-11-19)
 
