@@ -45,15 +45,45 @@
       </xsl:for-each>
       <xsl:variable name="mcp_record" select="."/>
       <xsl:variable name="mcp_read" as="xs:string*" select="('action', 'host', 'payload.msg', 'payload.ts', 'result', 'src', 'user')"/>
-      <xsl:for-each select="*[normalize-space(@key) = ('payload')]//*[not(*)][normalize-space(.)]">
+      <xsl:for-each select="*[normalize-space(@key) = ('payload')]/descendant-or-self::*[not(*)][normalize-space(.)]">
         <xsl:variable name="mcp_path" select="replace(string-join(for $k in ancestor-or-self::*[@key][. &gt;&gt; $mcp_record]/normalize-space(@key) return if ($k = '' or contains($k, '.') or contains($k, '/') or starts-with($k, '[') or contains($k, &quot;['&quot;)) then concat(&quot;['&quot;, replace($k, &quot;'&quot;, &quot;''&quot;), &quot;']&quot;) else concat('.', $k), ''), '^\.', '')"/>
-        <xsl:if test="not(some $read in $mcp_read satisfies ($mcp_path = $read or starts-with($mcp_path, concat($read, '.')) or starts-with($mcp_path, concat($read, &quot;['&quot;))))">
-          <xsl:variable name="mcp_unread" select="concat('mcp-unread:', $mcp_path)"/>
-          <xsl:if test="not(string(stroom:get($mcp_unread)))">
-            <xsl:value-of select="stroom:put($mcp_unread, 'y')"/>
-            <xsl:sequence select="stroom:log('WARN', concat('No rule reads field ', $mcp_path, ' (map it, or list it in ignored_fields to leave it out)'))"/>
-          </xsl:if>
-        </xsl:if>
+        <xsl:choose>
+          <xsl:when test="some $read in $mcp_read satisfies (starts-with($read, concat($mcp_path, '.')) or starts-with($read, concat($mcp_path, '[''')))">
+            <xsl:variable name="mcp_held" select="mcp:json-to-xml(.)"/>
+            <xsl:choose>
+              <xsl:when test="$mcp_held">
+                <xsl:for-each select="$mcp_held//*[not(*)][normalize-space(.)]">
+                  <xsl:variable name="mcp_held_path" select="concat($mcp_path, string-join(for $k in ancestor-or-self::*[@key]/normalize-space(@key) return if ($k = '' or contains($k, '.') or contains($k, '/') or starts-with($k, '[') or contains($k, &quot;['&quot;)) then concat(&quot;['&quot;, replace($k, &quot;'&quot;, &quot;''&quot;), &quot;']&quot;) else concat('.', $k), ''))"/>
+                  <xsl:if test="not(some $read in $mcp_read satisfies ($mcp_held_path = $read or starts-with($mcp_held_path, concat($read, '.')) or starts-with($mcp_held_path, concat($read, '['''))))">
+                    <xsl:variable name="mcp_unread" select="concat('mcp-unread:', $mcp_held_path)"/>
+                    <xsl:if test="not(string(stroom:get($mcp_unread)))">
+                      <xsl:value-of select="stroom:put($mcp_unread, 'y')"/>
+                      <xsl:sequence select="stroom:log('WARN', concat('No rule reads field ', $mcp_held_path, ' (map it, or list it in ignored_fields to leave it out)'))"/>
+                    </xsl:if>
+                  </xsl:if>
+                </xsl:for-each>
+              </xsl:when>
+              <xsl:otherwise>
+                <xsl:if test="not(some $read in $mcp_read satisfies ($mcp_path = $read or starts-with($mcp_path, concat($read, '.')) or starts-with($mcp_path, concat($read, '['''))))">
+                  <xsl:variable name="mcp_unread" select="concat('mcp-unread:', $mcp_path)"/>
+                  <xsl:if test="not(string(stroom:get($mcp_unread)))">
+                    <xsl:value-of select="stroom:put($mcp_unread, 'y')"/>
+                    <xsl:sequence select="stroom:log('WARN', concat('No rule reads field ', $mcp_path, ' (map it, or list it in ignored_fields to leave it out)'))"/>
+                  </xsl:if>
+                </xsl:if>
+              </xsl:otherwise>
+            </xsl:choose>
+          </xsl:when>
+          <xsl:otherwise>
+            <xsl:if test="not(some $read in $mcp_read satisfies ($mcp_path = $read or starts-with($mcp_path, concat($read, '.')) or starts-with($mcp_path, concat($read, '['''))))">
+              <xsl:variable name="mcp_unread" select="concat('mcp-unread:', $mcp_path)"/>
+              <xsl:if test="not(string(stroom:get($mcp_unread)))">
+                <xsl:value-of select="stroom:put($mcp_unread, 'y')"/>
+                <xsl:sequence select="stroom:log('WARN', concat('No rule reads field ', $mcp_path, ' (map it, or list it in ignored_fields to leave it out)'))"/>
+              </xsl:if>
+            </xsl:if>
+          </xsl:otherwise>
+        </xsl:choose>
       </xsl:for-each>
     </xsl:if>
   </xsl:template>

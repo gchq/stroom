@@ -101,6 +101,115 @@ class TestXsltGeneratorUnreadFields extends XsltRuns {
                 + "<data name=\"pid\" value=\"42\"/></data>" + DATA_TAIL)).isEmpty();
     }
 
+    @Test
+    void keysOfHeldJsonNoRuleReadsAreLoggedByTheirPaths() {
+        // Probe of 2026-12-15: the keys of the JSON Payload holds that no rule read were never logged.
+        final List<String> logged = run(heldPayloadMapping("Payload.user", "Payload"),
+                JSON_HEAD + "<string key=\"Operation\">Set</string>"
+                + "<string key=\"Payload\">{\"user\":\"u1\",\"unreadHeld\":\"x\",\"obj\":{\"a\":1},"
+                + "\"list\":[{\"b\":2}],\"empty\":\"\"}</string>"
+                + JSON_TAIL);
+
+        assertThat(logged).containsExactlyInAnyOrder("Payload.unreadHeld", "Payload.obj.a", "Payload.list.b");
+    }
+
+    @Test
+    void heldJsonInAnObjectIsReadInPartNotLoggedWhole() {
+        // Probe of 2026-12-15: event.Payload, read in part (event.Payload.user), was logged as no rule's.
+        final List<String> logged = run(jsonMapping(List.of(
+                        entry("""
+                                {"path": "EventDetail/TypeId", "field": "Operation"}"""),
+                        entry("""
+                                {"path": "EventDetail/Unknown/Data", "data_name": "uid",
+                                 "field": "event.Payload.user"}"""),
+                        entry("""
+                                {"path": "EventDetail/Unknown/Data", "data_name": "k", "field": "event.Kind"}""")),
+                        "json_fields", List.of("event.Payload")),
+                JSON_HEAD + "<string key=\"Operation\">Set</string><map key=\"event\"><string key=\"Kind\">k</string>"
+                + "<string key=\"Payload\">{\"user\":\"u1\",\"unreadHeld\":\"x\"}</string>"
+                + "<string key=\"Sibling\">s</string></map>"
+                + JSON_TAIL);
+
+        assertThat(logged).containsExactlyInAnyOrder("event.Payload.unreadHeld", "event.Sibling");
+    }
+
+    @Test
+    void keysOfJsonAnXpathReadsWithJsonToXmlAreCheckedToo() {
+        final List<String> logged = run(jsonMapping(List.of(
+                        entry("""
+                                {"path": "EventDetail/TypeId", "field": "Operation"}"""),
+                        entry("""
+                                {"path": "EventDetail/Unknown/Data", "data_name": "uid",
+                                 "xpath": "json-to-xml(*[@key='message'])/*/*[@key='user']"}"""))),
+                JSON_HEAD + "<string key=\"Operation\">Set</string>"
+                + "<string key=\"message\">{\"user\":\"u1\",\"extra\":\"x\"}</string>"
+                + JSON_TAIL);
+
+        assertThat(logged).containsExactly("message.extra");
+    }
+
+    @Test
+    void aKeyReadInPartThatHoldsNoJsonIsLoggedWhole() {
+        // Payload.user read, but Payload holds plain text: nothing reads it.
+        assertThat(run(heldPayloadMapping("Payload.user", "Payload"), JSON_HEAD
+                + "<string key=\"Operation\">Set</string><string key=\"Payload\">not json</string>" + JSON_TAIL))
+                .containsExactly("Payload");
+    }
+
+    @Test
+    void aKeyOfHeldJsonIsLoggedOnceAStream() {
+        final String record = "<map><string key=\"time\">2026-09-28T10:00:00.000Z</string>"
+                              + "<string key=\"host\">h</string><string key=\"Operation\">Set</string>"
+                              + "<string key=\"Payload\">{\"user\":\"u1\",\"unreadHeld\":\"%s\"%s}</string></map>";
+        final List<String> logged = run(heldPayloadMapping("Payload.user", "Payload"),
+                "<array xmlns=\"http://www.w3.org/2013/XSL/json\">" + record.formatted("x", "")
+                + record.formatted("y", ",\"later\":\"z\"") + "</array>");
+
+        assertThat(logged).containsExactly("Payload.unreadHeld", "Payload.later");
+    }
+
+    @Test
+    void heldJsonEveryKeyOfWhichIsReadLogsNothing() {
+        assertThat(run(heldPayloadMapping("Payload.user", "Payload"), JSON_HEAD
+                + "<string key=\"Operation\">Set</string><string key=\"Payload\">{\"user\":\"u1\"}</string>"
+                + JSON_TAIL)).isEmpty();
+        // Read whole: none of its keys is checked.
+        assertThat(run(heldPayloadMapping("Payload", "Payload"), JSON_HEAD
+                + "<string key=\"Operation\">Set</string><string key=\"Payload\">{\"user\":\"u1\",\"x\":1}</string>"
+                + JSON_TAIL)).isEmpty();
+        // Ignored, the same.
+        assertThat(run(jsonMapping(List.of(
+                        entry("""
+                                {"path": "EventDetail/TypeId", "field": "Operation"}"""),
+                        entry("""
+                                {"path": "EventDetail/Unknown/Data", "data_name": "uid", "field": "Payload.user"}""")),
+                        "json_fields", List.of("Payload"), "ignored_fields", List.of("Payload.x")), JSON_HEAD
+                + "<string key=\"Operation\">Set</string><string key=\"Payload\">{\"user\":\"u1\",\"x\":1}</string>"
+                + JSON_TAIL)).isEmpty();
+    }
+
+    @Test
+    void nothingIsLoggedWithLogUnmappedFieldsOff() {
+        assertThat(run(jsonMapping(List.of(
+                        entry("""
+                                {"path": "EventDetail/TypeId", "field": "Operation"}"""),
+                        entry("""
+                                {"path": "EventDetail/Unknown/Data", "data_name": "uid", "field": "Payload.user"}""")),
+                        "json_fields", List.of("Payload"), "log_unmapped_fields", false), JSON_HEAD
+                + "<string key=\"Operation\">Set</string><string key=\"Payload\">{\"user\":\"u1\",\"x\":1}</string>"
+                + "<string key=\"Other\">o</string>" + JSON_TAIL)).isEmpty();
+    }
+
+    // Reads Operation and the field, Payload holding JSON.
+    private static TranslationMapping heldPayloadMapping(final String field, final String held) {
+        return jsonMapping(List.of(
+                        entry("""
+                                {"path": "EventDetail/TypeId", "field": "Operation"}"""),
+                        entry("{\"path\": \"EventDetail/Unknown/Data\", \"data_name\": \"uid\", \"field\": \""
+                              + field + "\"}")),
+                "json_fields", List.of(held));
+    }
+
     // The records, translated by the mapping: the fields logged as unread, by name.
     private static List<String> run(final TranslationMapping mapping, final String xml) {
         final XsltGenerator.Generated result = XsltGenerator.generate(mapping, SCHEMA, "4.1.0");
