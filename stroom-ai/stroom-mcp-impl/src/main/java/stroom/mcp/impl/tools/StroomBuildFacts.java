@@ -555,6 +555,11 @@ class StroomBuildFacts implements BuildFacts {
             // Made since the pipeline's code last changed (EventsFreshness), and only those: older Events show what
             // the old code wrote, so the plan's processing is to do again, by reprocessing their raw streams (seen
             // in an eval: a TextConverter changed, the old Events still checked and documented as current).
+            // The newest Events of each pipeline, made since its code was last saved, were made by the code as it
+            // is now: noted, so a later save that changes no code leaves them current.
+            final Map<String, Long> newest = new LinkedHashMap<>();
+            byBuild.forEach(meta -> newest.merge(meta.getPipelineUuid(), meta.getCreateMs(), Math::max));
+            newest.forEach(freshness::noteMade);
             final Map<String, Long> changed = new LinkedHashMap<>();
             translations.forEach(uuid -> changed.put(uuid, freshness.codeChange(uuid).atMs()));
             current = byBuild.stream()

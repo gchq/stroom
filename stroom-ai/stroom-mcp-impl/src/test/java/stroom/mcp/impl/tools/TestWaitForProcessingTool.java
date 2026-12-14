@@ -119,6 +119,25 @@ class TestWaitForProcessingTool {
     }
 
     @Test
+    void theCodeThatMadeTheOutputIsNoted() {
+        // Seen (Azure onboarding): Events made without a processing call recording the code were dated by its latest
+        // save, so an identical re-save made them old. The newest output found is noted (EventsFreshness#noteMade).
+        inBuildSteppedClean();
+        filters = List.of(filter(9, true));
+        filterTasks = List.of(task(TaskStatus.COMPLETE, null));
+        children.put(5L, List.of(output(20, "Events", 9).copy().createMs(3_000L).build(),
+                output(21, "Error", 9).copy().createMs(4_000L).build()));
+        final EventsFreshness freshness = Mockito.mock(EventsFreshness.class);
+        final WaitForProcessingTool tool = tool();
+        tool.setFreshness(() -> freshness);
+
+        BuildToolCalls.json(tool.execute(BuildToolCalls.call(WaitForProcessingTool.NAME, "{\"pipeline_uuid\": "
+                + "\"p1\", \"stream_ids\": [5], \"timeout_seconds\": 5, \"filter_id\": 9}"), context()).text());
+
+        Mockito.verify(freshness).noteMade("p1", 3_000L);
+    }
+
+    @Test
     void waitCountsOnlyTheGivenFiltersOutputs() {
         inBuildSteppedClean();
         filters = List.of(filter(9, true));

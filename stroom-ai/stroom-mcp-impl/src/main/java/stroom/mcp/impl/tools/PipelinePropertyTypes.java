@@ -64,4 +64,23 @@ class PipelinePropertyTypes {
         });
         return declared;
     }
+
+    /// @return Each element type's category (e.g. `PARSER`, `WRITER`, `DESTINATION`), by element type; empty when
+    /// Stroom gives none.
+    Map<String, PipelineElementType.Category> categories() {
+        final ElementRegistry registry;
+        try {
+            registry = elementRegistryFactoryProvider.get().get();
+        } catch (final RuntimeException e) {
+            LOGGER.debug("Unable to read the pipeline element types", e);
+            return Map.of();
+        }
+        final Map<String, PipelineElementType.Category> categories = new LinkedHashMap<>();
+        NullSafe.map(NullSafe.get(registry, ElementRegistry::getPropertyTypes)).keySet().forEach(type -> {
+            if (type != null && type.getType() != null && type.getCategory() != null) {
+                categories.put(type.getType(), type.getCategory());
+            }
+        });
+        return categories;
+    }
 }

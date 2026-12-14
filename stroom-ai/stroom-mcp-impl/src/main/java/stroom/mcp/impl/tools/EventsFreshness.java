@@ -20,6 +20,7 @@ import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.documents.DocumentAccess;
 import stroom.ai.impl.tools.generation.ImportClosure;
+import stroom.ai.impl.tools.processing.MergedPipeline;
 import stroom.ai.impl.tools.processing.MergedPipeline.TranslationDoc;
 import stroom.ai.impl.tools.streams.StreamReader;
 import stroom.docref.DocRef;
@@ -29,6 +30,7 @@ import stroom.meta.shared.Meta;
 import stroom.pipeline.shared.PipelineDoc;
 import stroom.pipeline.shared.TextConverterDoc;
 import stroom.pipeline.shared.XsltDoc;
+import stroom.pipeline.shared.data.PipelineElementType;
 import stroom.util.json.JsonUtil;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
@@ -57,8 +59,11 @@ import java.util.stream.Collectors;
 /// after the pipeline's code last changed: the code of its own XSLTs and text converters (those its code fingerprint
 /// covers, [BuildRecords#codeFingerprint]), of the XSLTs it inherits from its templates and runs (a template's
 /// decoration step), of the pipeline itself, and of every XSLT those XSLTs pull in through their imports and includes
-/// ([ImportClosure]); a save that changes no code is no change ([#codeChange]). Only pipelines in a build are
-/// judged: a production pipeline's Events are not the build's to make again.
+/// ([ImportClosure]); a save that changes no code is no change ([#codeChange]). Code is compared as it bears on what
+/// the pipeline writes: XSLTs and Data Splitters without comments, the XML declaration or whitespace between tags
+/// ([SignificantCode]), and of the pipeline's settings only those that bear on its output (a Writer's or
+/// Destination's settings only where they name a document). Only pipelines in a build are judged: a production
+/// pipeline's Events are not the build's to make again.
 ///
 /// The one place the build's tools tell old Events from current ones: the plan's `processed` step, check_events
 /// (which refuses old Events, decided by the user 2026-12-01) and the tools that read Events for an index.
@@ -71,6 +76,9 @@ class EventsFreshness {
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(EventsFreshness.class);
     // The most stream ids named in what is said.
     private static final int MAX_NAMED = 20;
+    // The element categories whose settings change only how and where the output is kept, not what it is.
+    private static final Set<PipelineElementType.Category> OUTPUT_ONLY_CATEGORIES = Set.of(
+            PipelineElementType.Category.WRITER, PipelineElementType.Category.DESTINATION);
 
     private final PipelineShapes pipelineShapes;
     private final DocumentAccess documentAccess;
@@ -82,6 +90,8 @@ class EventsFreshness {
     private final Provider<StreamReader> streamsProvider;
     // Keeps when each pipeline's code was first seen as it is now; none where the latest save is taken instead.
     private final Provider<BuildRecords> recordsProvider;
+    // The category of each pipeline element type; none where every setting is taken to bear on the output.
+    private PipelinePropertyTypes propertyTypes;
 
     /// @param pipelineShapes    Reads the documents a pipeline runs.
     /// @param documentAccess    Reads each document, as the user.
@@ -102,6 +112,15 @@ class EventsFreshness {
         this.guardProvider = guardProvider;
         this.streamsProvider = streamsProvider;
         this.recordsProvider = recordsProvider;
+    }
+
+    /// How the pipeline element types are told apart (set by injection; none in tests that make the check
+    /// themselves, where every element's settings are taken to bear on what the pipeline writes).
+    ///
+    /// @param propertyTypes Gives each element type's category.
+    @Inject
+    void setPropertyTypes(final PipelinePropertyTypes propertyTypes) {
+        this.propertyTypes = propertyTypes;
     }
 
     /// A freshness check that reads only the documents the pipeline runs and the pipeline (no imports followed), and
@@ -163,13 +182,21 @@ class EventsFreshness {
         try {
             final Optional<PipelineDoc> pipeline = documentAccess.read(new DocRef(PipelineDoc.TYPE, pipelineUuid),
                     PipelineDoc.class);
+            final MergedPipeline merged = pipelineShapes.merged(pipelineUuid);
             if (pipeline.isPresent()) {
                 latest = later(latest, CodeChange.of("pipeline", pipeline.get()));
-                code.put("pipeline", XsltCode.sha256(NullSafe.string(JsonUtil.writeValueAsString(
-                        pipeline.get().getPipelineData(), false))));
+                code.put("pipeline", XsltCode.sha256(settingsThatBearOnOutput(merged)));
+            }
+            // A template's elements and settings are the pipeline's too.
+            for (final DocRef template : merged.templateChain()) {
+                if (template != null && !pipelineUuid.equals(template.getUuid())) {
+                    latest = later(latest, documentAccess.read(template, PipelineDoc.class)
+                            .map(doc -> CodeChange.of("template pipeline", doc))
+                            .orElse(CodeChange.NONE));
+                }
             }
             final Set<String> seen = new LinkedHashSet<>();
-            for (final TranslationDoc doc : pipelineShapes.merged(pipelineUuid).translationDocs(pipelineUuid)) {
+            for (final TranslationDoc doc : merged.translationDocs(pipelineUuid)) {
                 // A template's XSLT (a decoration step after the translation, say) runs as the pipeline's own do, so
                 // a change of it changes what the pipeline writes; a template's text converter is left to the
                 // pipeline, which sets its own.
@@ -236,12 +263,60 @@ class EventsFreshness {
         return latest;
     }
 
-    // The digest of a document's code: an XSLT's or text converter's data, without the version history comment.
+    // The digest of a document's code, as it bears on what is written ([SignificantCode]): an XSLT's, or a Data
+    // Splitter's. Any other text converter (an XML Fragment's wrapper, whose comments and whitespace are part of the
+    // XML the translation reads) only without the version history comment.
     private static String documentDigest(final AbstractDoc doc) {
         final String data = doc instanceof final HasData hasData
                 ? NullSafe.string(hasData.getData())
                 : "";
-        return XsltCode.sha256(XsltCode.strip(data));
+        final boolean significantOnly = doc instanceof XsltDoc
+                                        || (doc instanceof final TextConverterDoc converter
+                                            && converter.getConverterType()
+                                               == TextConverterDoc.TextConverterType.DATA_SPLITTER);
+        return XsltCode.sha256(significantOnly
+                ? SignificantCode.of(data)
+                : XsltCode.strip(data));
+    }
+
+    // The pipeline's settings that bear on what it writes, as text to digest: its elements and their types, the
+    // links between them, its reference loaders, and its elements' properties, all with what it inherits. A Writer's
+    // or Destination's properties (how its output is encoded, rolled, named or stored, e.g. a stream appender's roll
+    // size) are left out but for those naming a document. Where an element's type isn't known, its properties all
+    // count. A document is digested by its type and UUID, so a rename is no change.
+    private String settingsThatBearOnOutput(final MergedPipeline merged) {
+        final Map<String, PipelineElementType.Category> categories = propertyTypes == null
+                ? Map.of()
+                : propertyTypes.categories();
+        final Map<String, Object> properties = new TreeMap<>();
+        merged.properties().forEach((property, value) -> {
+            final PipelineElementType.Category category = categories.get(merged.elements()
+                    .get(property.element()));
+            final boolean document = value instanceof Map;
+            final boolean outputOnly = category != null && OUTPUT_ONLY_CATEGORIES.contains(category);
+            if (document || !outputOnly) {
+                properties.put(property.element() + "." + property.name(), document
+                        ? documentKey((Map<?, ?>) value)
+                        : value);
+            }
+        });
+        final Map<String, Object> settings = new LinkedHashMap<>();
+        settings.put("elements", new TreeMap<>(merged.elements()));
+        settings.put("links", new TreeMap<>(merged.links()));
+        settings.put("properties", properties);
+        settings.put("references", merged.references().stream()
+                .map(reference -> String.join("|", NullSafe.string(reference.getElement()),
+                        NullSafe.string(reference.getName()),
+                        NullSafe.get(reference.getPipeline(), DocRef::getUuid),
+                        NullSafe.get(reference.getFeed(), DocRef::getUuid),
+                        NullSafe.string(reference.getStreamType())))
+                .sorted()
+                .toList());
+        return NullSafe.string(JsonUtil.writeValueAsString(settings, false));
+    }
+
+    private static String documentKey(final Map<?, ?> document) {
+        return document.get("type") + ":" + document.get("uuid");
     }
 
     /// @param createMs      When an Events stream was made.
@@ -251,7 +326,8 @@ class EventsFreshness {
         return createMs >= codeChangedMs;
     }
 
-    /// The Events streams among these that a build's pipeline made before its code last changed.
+    /// The Events streams among these that a build's pipeline made before its code last changed. The code that made
+    /// the newest current one of each pipeline is noted ([#noteMade]).
     ///
     /// @param streamIds Streams (any that can't be read, or that no build's pipeline made, are left out).
     /// @return Each old one, in the order given.
@@ -260,7 +336,9 @@ class EventsFreshness {
         if (streamsProvider == null || NullSafe.isEmptyCollection(streamIds)) {
             return old;
         }
-        final Map<String, Optional<CodeChange>> changes = new HashMap<>();
+        final Map<String, Optional<Judged>> judged = new HashMap<>();
+        // The newest current stream of each pipeline, to note the code that made it.
+        final Map<String, Long> newestCurrent = new HashMap<>();
         for (final Long streamId : new LinkedHashSet<>(streamIds)) {
             final Meta meta;
             try {
@@ -273,13 +351,46 @@ class EventsFreshness {
             if (pipeline == null) {
                 continue;
             }
-            final Optional<CodeChange> change = changes.computeIfAbsent(pipeline, this::buildsCodeChange);
-            if (change.isPresent() && !current(meta.getCreateMs(), change.get().atMs())) {
-                old.add(new Old(streamId, meta.getParentMetaId(), pipeline, change.get()));
+            final Optional<Judged> pipelineCode = judged.computeIfAbsent(pipeline, this::buildsCode);
+            if (pipelineCode.isEmpty()) {
+                continue;
+            }
+            final CodeChange change = pipelineCode.get().change();
+            if (!current(meta.getCreateMs(), change.atMs())) {
+                old.add(new Old(streamId, meta.getParentMetaId(), pipeline, change));
+            } else {
+                newestCurrent.merge(pipeline, meta.getCreateMs(), Math::max);
             }
         }
+        newestCurrent.forEach((pipeline, createMs) -> judged.get(pipeline)
+                .ifPresent(pipelineCode -> noteCurrent(pipeline, pipelineCode.code(), createMs)));
         return old;
     }
+
+    /// Notes that a pipeline made a stream (Events, say) at a time: if that was at or after the latest save of the
+    /// code it runs, the stream was made by the code as it is now, so that code is recorded in the pipeline's build
+    /// record entry ([#CODE_SINCE]), as [#recordCodeChange] does, where it isn't yet. A later save that changes no
+    /// code then leaves the stream current, though it was made without a processing call recording the code (e.g. a
+    /// filter enabled in Stroom). A stream made before the latest save records nothing: the code then may not be the
+    /// code that made it. Only a pipeline in a build is recorded.
+    ///
+    /// @param pipelineUuid The pipeline that made the stream.
+    /// @param createMs     When the stream was made.
+    void noteMade(final String pipelineUuid, final long createMs) {
+        if (recordsProvider == null || guardProvider == null || pipelineUuid == null) {
+            return;
+        }
+        noteCurrent(pipelineUuid, code(pipelineUuid), createMs);
+    }
+
+    // Records the code, as noteMade says, when the stream was made at or after its latest save.
+    private void noteCurrent(final String pipelineUuid, final Code code, final long createMs) {
+        if (code.digest() == null || code.latest().atMs() == 0 || createMs < code.latest().atMs()) {
+            return;
+        }
+        sinceCodeChanged(pipelineUuid, code.digest(), code.latest(), true);
+    }
+
 
     /// What a tool says of old Events, naming the reprocess that makes them anew.
     ///
@@ -317,8 +428,9 @@ class EventsFreshness {
         return said(old(streamIds), then);
     }
 
-    // The pipeline's last code change, for a pipeline in a build; empty for any other.
-    private Optional<CodeChange> buildsCodeChange(final String pipelineUuid) {
+    // The pipeline's code and its last change, for a pipeline in a build; empty for any other, or when no change is
+    // known.
+    private Optional<Judged> buildsCode(final String pipelineUuid) {
         if (guardProvider != null) {
             try {
                 if (guardProvider.get().buildOf(new DocRef(PipelineDoc.TYPE, pipelineUuid)).isEmpty()) {
@@ -330,9 +442,12 @@ class EventsFreshness {
                 return Optional.empty();
             }
         }
-        final CodeChange change = codeChange(pipelineUuid);
+        final Code code = code(pipelineUuid);
+        final CodeChange change = code.digest() == null
+                ? code.latest()
+                : sinceCodeChanged(pipelineUuid, code.digest(), code.latest(), false);
         return change.atMs() > 0
-                ? Optional.of(change)
+                ? Optional.of(new Judged(code, change))
                 : Optional.empty();
     }
 
@@ -414,6 +529,15 @@ class EventsFreshness {
 
     // The code a pipeline runs: its latest save, and the digest of it all (null when it couldn't be read).
     private record Code(CodeChange latest, String digest) {
+
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    // A pipeline's code, and when it last changed as [#codeChange] says it.
+    private record Judged(Code code, CodeChange change) {
 
     }
 }

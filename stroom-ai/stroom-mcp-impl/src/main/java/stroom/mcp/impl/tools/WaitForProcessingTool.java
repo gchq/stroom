@@ -44,10 +44,14 @@ import stroom.pipeline.shared.PipelineDoc;
 import stroom.processor.shared.ProcessorFilter;
 import stroom.security.shared.AppPermission;
 import stroom.security.shared.DocumentPermission;
+import stroom.util.logging.LambdaLogger;
+import stroom.util.logging.LambdaLoggerFactory;
+import stroom.util.logging.LogUtil;
 import stroom.util.shared.NullSafe;
 import stroom.util.time.StroomDuration;
 
 import jakarta.inject.Inject;
+import jakarta.inject.Provider;
 
 import java.time.Duration;
 import java.time.LocalDate;
@@ -83,6 +87,8 @@ import java.util.stream.Collectors;
 /// Read as the user: the filters and their tasks need the Manage Processors permission and View on the pipeline,
 /// and only streams of feeds the user may view are seen.
 class WaitForProcessingTool extends AbstractBuiltInTool {
+
+    private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(WaitForProcessingTool.class);
 
     static final String NAME = "wait_for_processing";
     static final String PIPELINE_UUID_ARG = "pipeline_uuid";
@@ -126,6 +132,8 @@ class WaitForProcessingTool extends AbstractBuiltInTool {
     private final Consent consent;
     private final LongSupplier clockMs;
     private final Pause pause;
+    // Notes the code that made the output; none in tests that make the tool themselves.
+    private Provider<EventsFreshness> freshnessProvider;
 
     @Inject
     WaitForProcessingTool(final DocumentAccess documentAccess,
@@ -168,6 +176,15 @@ class WaitForProcessingTool extends AbstractBuiltInTool {
         this.consent = consent;
         this.clockMs = clockMs;
         this.pause = pause;
+    }
+
+    /// How the code that made the output is noted (set by injection; none in tests that make the tool
+    /// themselves).
+    ///
+    /// @param freshnessProvider Notes the code that made a pipeline's output.
+    @Inject
+    void setFreshness(final Provider<EventsFreshness> freshnessProvider) {
+        this.freshnessProvider = freshnessProvider;
     }
 
     @Override
@@ -404,9 +421,32 @@ class WaitForProcessingTool extends AbstractBuiltInTool {
             progress.nowAndThen(whereProcessingIs(request, status, outputs, pending, expected, deadline));
             pauseOrStop(context);
         }
+        noteMade(request.pipelineUuid(), outputs);
         final Map<String, Object> result = report(request, status, outputs, pending, expected, outputType, ref,
                 deadline);
         return plan.nextFor(context, ref, result);
+    }
+
+    // The output found was made by the pipeline's code: noted, so a later save that changes no code leaves it
+    // current (EventsFreshness#noteMade).
+    private void noteMade(final String pipelineUuid, final Map<Long, List<Meta>> outputs) {
+        if (freshnessProvider == null) {
+            return;
+        }
+        final long newest = outputs.values().stream()
+                .flatMap(List::stream)
+                .filter(meta -> !"Error".equals(meta.getTypeName()))
+                .mapToLong(Meta::getCreateMs)
+                .max()
+                .orElse(0L);
+        if (newest > 0) {
+            try {
+                freshnessProvider.get().noteMade(pipelineUuid, newest);
+            } catch (final RuntimeException e) {
+                LOGGER.debug(() -> LogUtil.message("Unable to note the code that made pipeline {}'s output: {}",
+                        pipelineUuid, e.getMessage()), e);
+            }
+        }
     }
 
     // What the wait found, with the gate: per input stream once every one is done; until then, only how far it got

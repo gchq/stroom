@@ -281,6 +281,18 @@ final class ProcessingWorld {
                 .property("elasticIndexingFilter", "cluster", CLUSTER));
     }
 
+    /// As [#elastic], with a setting of its XSLT filter changed: a change of the pipeline's code (its document's
+    /// data changed with it).
+    void elasticSettingChanged(final String uuid) {
+        final PipelineLayers changed = layer(uuid, "xsltFilter", "XSLTFilter", "elasticIndexingFilter",
+                "ElasticIndexingFilter")
+                .property("elasticIndexingFilter", "indexName", "ecs-acme-v2")
+                .property("elasticIndexingFilter", "cluster", CLUSTER)
+                .property("xsltFilter", "usePool", "false");
+        layers(uuid, changed);
+        world.docs.put(uuid, pipelineDoc(uuid).copy().pipelineData(changed.data()).build());
+    }
+
     /// p1 as a Lucene indexing pipeline writing to the index.
     void lucene(final String uuid, final DocRef index) {
         layers(uuid, layer(uuid, "xsltFilter", "XSLTFilter", "indexingFilter", "IndexingFilter")

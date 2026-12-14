@@ -266,9 +266,7 @@ class TestReprocessStreamsTool {
 
         assertThat(gated.statuses()).containsExactly("drop_first", "needs_approval");
         assertThat(gated.gates().getFirst()).doesNotContainKey("why_not_added");
-        w.world.docs.put("p1", w.pipelineDoc("p1").copy()
-                .pipelineData(w.layer("p1", "xsltFilter", "XSLTFilter").data())
-                .build());
+        w.elasticSettingChanged("p1");
         assertThat(w.indexingCode.changedSince(w.pipelineDoc("p1"))).isPresent();
         reprocessed(Map.of("stream_ids", List.of(5), "source_pipeline_uuid", "ev"));
         assertThat(w.indexingCode.changedSince(w.pipelineDoc("p1"))).isEmpty();

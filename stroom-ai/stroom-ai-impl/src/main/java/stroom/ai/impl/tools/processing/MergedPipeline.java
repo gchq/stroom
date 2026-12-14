@@ -264,6 +264,11 @@ public final class MergedPipeline {
         return elements;
     }
 
+    /// @return The elements each element's output goes to, by the element's id, leaving out `Source`.
+    public Map<String, List<String>> links() {
+        return links;
+    }
+
     /// @return Each property's value by its element and name: a document as `{type, uuid, name}`, else the
     /// string, number or boolean.
     public Map<ElementProperty, Object> properties() {

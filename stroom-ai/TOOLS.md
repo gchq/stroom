@@ -7740,8 +7740,8 @@ the JSON, and refused: "Stroom has no XML schema").
   * **Old Events refused (decided by the user, 2026-12-01).** `stream_ids` a build's pipeline made before its code
     last changed are refused (`EventsFreshness`: the code is its own XSLTs and text converters, the XSLTs it
     inherits from its templates (a decoration step, 2026-12-02), the pipeline, and every XSLT they import; dated by the code digest's `code_since` in its build record entry, kept while the code
-    stays the same, so a save that changes no code leaves its Events current; else by the latest save of that
-    code), nothing checked or recorded, naming the reprocess: `reprocess_streams
+    stays the same, so a save that changes no code (a comment, re-indenting, a Writer's or Destination's setting)
+    leaves its Events current; else by the latest save of that code), nothing checked or recorded, naming the reprocess: `reprocess_streams
     pipeline_uuid=<it> stream_ids=<their raw streams>`, then check_events over the new Events. Seen in eval 142: a
     TextConverter changed, the old Events passed and the new code was recorded as validated.
   * **A failed check holds indexing (decided by the user, 2026-12-01).** Streams that fail (`ok: false`) are
@@ -11354,10 +11354,15 @@ the user is away from (nothing needing agreement is done unattended).
   only a build's pipelines are judged. A save that changes no code (a description, the version history comment, a
   source notes link) is no change: the code's digest is kept in the pipeline's record entry with the time it was
   first seen (`code_since`), dated by the latest save when new or changed, and recorded only when the pipeline is
-  processed (create_processor_filter, reprocess_streams: `EventsFreshness.recordCodeChange`), so a later
-  description-only write leaves its Events current. Read paths (build_status, check_events, the indexing tools)
-  compute the date without writing the record (2026-12-02): code changed since it was processed is dated by its
-  latest save until it is processed again. `StroomBuildFacts.eventsStreams` gives only those as current, never falling back to older
+  processed (create_processor_filter, reprocess_streams: `EventsFreshness.recordCodeChange`), or when output is
+  found made at or after the code's latest save (`EventsFreshness.noteMade`, 2026-12-14: check_events and the other
+  readers of Events, build_status, wait_for_processing; never for output made before it, which the code may not
+  have made), so a later description-only write leaves its Events current. Code changed since is dated by its
+  latest save until output made by it is found or it is processed again. Code is compared as it bears on output
+  (2026-12-14): XSLTs and Data Splitters without comments, the XML declaration or whitespace-only text between
+  tags (`SignificantCode`: kept inside `xsl:text` and in a document naming `xml:space`), an XML Fragment as
+  written; the pipeline (with its templates) by its elements, links, reference loaders and properties, a Writer's
+  or Destination's properties only where they name a document. `StroomBuildFacts.eventsStreams` gives only those as current, never falling back to older
   ones, with `staleRaw` (the raw streams whose Events are older and not made anew since): from the feed's newest 50
   Events streams, and from a query of their own for the Events each build pipeline made before its code last
   changed (up to `OLD_EVENTS`, 1,000; found in a review, 2026-12-02, L-05: a feed filter's newer Events pushed the

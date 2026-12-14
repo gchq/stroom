@@ -639,9 +639,7 @@ class TestCreateProcessorFilterTool {
         gatedThrough(Map.of("stream_ids", List.of(6), "source_pipeline_uuid", "ev"));
         w.stream(7, "ACME-EVENTS", "Events", "ev", 5L);
         if ("pipeline".equals(changed)) {
-            w.world.docs.put("p1", w.pipelineDoc("p1").copy()
-                    .pipelineData(w.layer("p1", "xsltFilter", "XSLTFilter").data())
-                    .build());
+            w.elasticSettingChanged("p1");
         } else {
             // The template's body changed: the index keeps the mapping it was made with.
             w.world.docs.put("p1", w.pipelineDoc("p1").copy()
@@ -769,9 +767,11 @@ class TestCreateProcessorFilterTool {
         gatedThrough(Map.of("stream_ids", List.of(6), "source_pipeline_uuid", "ev"));
         w.stream(7, "ACME-EVENTS", "Events", "ev", 5L);
         if (codeChanged) {
-            w.world.docs.put("p1", w.pipelineDoc("p1").copy()
-                    .pipelineData(w.layer("p1", "xsltFilter", "XSLTFilter").data())
-                    .build());
+            final PipelineLayers changed = w.layer("p1", "xsltFilter", "XSLTFilter", "indexingFilter", "IndexingFilter")
+                    .property("indexingFilter", "index", index)
+                    .property("xsltFilter", "usePool", "false");
+            w.layers("p1", changed);
+            w.world.docs.put("p1", w.pipelineDoc("p1").copy().pipelineData(changed.data()).build());
         }
 
         final Gated second = gatedThrough(Map.of("stream_ids", List.of(7), "source_pipeline_uuid", "ev"));
