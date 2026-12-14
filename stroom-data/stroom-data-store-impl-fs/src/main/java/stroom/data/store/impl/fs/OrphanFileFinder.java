@@ -50,9 +50,9 @@ import java.util.function.Consumer;
 /**
  * API used by the tasks to interface to the stream store under the bonnet.
  */
-class FsOrphanFileFinder {
+class OrphanFileFinder {
 
-    private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(FsOrphanFileFinder.class);
+    private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(OrphanFileFinder.class);
 
     private static final int BATCH_SIZE = 1_000;
 
@@ -62,10 +62,10 @@ class FsOrphanFileFinder {
     private final PathCreator pathCreator;
 
     @Inject
-    public FsOrphanFileFinder(final FsPathHelper fileSystemStreamPathHelper,
-                              final MetaService metaService,
-                              final SecurityContext securityContext,
-                              final PathCreator pathCreator) {
+    public OrphanFileFinder(final FsPathHelper fileSystemStreamPathHelper,
+                            final MetaService metaService,
+                            final SecurityContext securityContext,
+                            final PathCreator pathCreator) {
         this.fileSystemStreamPathHelper = fileSystemStreamPathHelper;
         this.metaService = metaService;
         this.securityContext = securityContext;
