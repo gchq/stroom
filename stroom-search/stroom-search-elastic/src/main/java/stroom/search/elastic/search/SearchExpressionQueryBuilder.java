@@ -67,6 +67,7 @@ import java.util.stream.Stream;
 public class SearchExpressionQueryBuilder {
 
     private static final String DELIMITER = ",";
+    private static final String KNN_QUERY_NAME_PREFIX = "stroom-knn:";
     /// The most vector texts one query may search for. Each text is embedded and becomes its own
     /// nearest neighbour search, so the cost grows with every text. Some embedding servers also refuse
     /// larger batches.
@@ -87,7 +88,8 @@ public class SearchExpressionQueryBuilder {
     private final IndexFieldCache indexFieldCache;
     private final WordListProvider wordListProvider;
     private final DateTimeSettings dateTimeSettings;
-    private final ElasticQueryParams elasticQueryParams;
+    // Made new for each query, so nothing carries over when the builder is reused.
+    private ElasticQueryParams elasticQueryParams;
     // The vector texts in the query so far, as Elasticsearch limits the clauses in the whole query.
     private int vectorTextCount;
 
@@ -102,10 +104,20 @@ public class SearchExpressionQueryBuilder {
         this.indexFieldCache = indexFieldCache;
         this.wordListProvider = wordListProvider;
         this.dateTimeSettings = dateTimeSettings;
-        this.elasticQueryParams = new ElasticQueryParams();
+    }
+
+    /// The name given to the vector queries on a field, so that each hit's `matched_queries` says
+    /// which vector fields found it. For a field in a nested object, the name is on the outer
+    /// `nested` query, as names inside a nested query may only be reported on inner hits.
+    ///
+    /// @param fieldName The Elasticsearch name of the vector field.
+    /// @return The query name.
+    public static String getKnnQueryName(final String fieldName) {
+        return KNN_QUERY_NAME_PREFIX + fieldName;
     }
 
     public ElasticQueryParams buildQuery(final ExpressionOperator expression) {
+        elasticQueryParams = new ElasticQueryParams();
         vectorTextCount = 0;
         Query query = null;
         if (expression != null) {
@@ -476,6 +488,9 @@ public class SearchExpressionQueryBuilder {
             elasticQueryParams.addKnnFieldQuery(fieldName, texts.get(i));
             queries.add(QueryBuilders.knn(q -> {
                 q.field(fieldName).queryVector(queryVector);
+                if (nestedPaths.isEmpty()) {
+                    q.queryName(getKnnQueryName(fieldName));
+                }
                 // The filter is applied while finding the nearest neighbours, not after. It is left
                 // off a vector in a nested object, where the knn query searches the nested documents
                 // and the filter's fields may not be on them.
@@ -489,7 +504,7 @@ public class SearchExpressionQueryBuilder {
         final Query query = queries.size() == 1
                 ? queries.getFirst()
                 : QueryBuilders.bool().should(queries).build()._toQuery();
-        return wrapInNested(nestedPaths, query);
+        return wrapInNested(nestedPaths, query, getKnnQueryName(fieldName));
     }
 
     /// @return One vector for each text, in the same order.
@@ -758,6 +773,20 @@ public class SearchExpressionQueryBuilder {
      * @return the (possibly wrapped) query
      */
     private Query wrapInNested(final List<String> nestedPaths, final Query query) {
+        return wrapInNested(nestedPaths, query, null);
+    }
+
+    /// Wraps a leaf query in one `nested` query per level of nesting, as
+    /// [#wrapInNested(List, Query)] does, and names the outermost `nested` query.
+    ///
+    /// @param nestedPaths The nesting paths, outermost first.
+    /// @param query       The leaf query to wrap.
+    /// @param queryName   The name for the outermost `nested` query, or `null` for none. It is not
+    ///                    used if the field is not nested.
+    /// @return The query, wrapped if the field is nested.
+    private Query wrapInNested(final List<String> nestedPaths,
+                               final Query query,
+                               final String queryName) {
         if (nestedPaths == null || nestedPaths.isEmpty()) {
             return query;
         }
@@ -767,9 +796,14 @@ public class SearchExpressionQueryBuilder {
         for (int i = nestedPaths.size() - 1; i >= 0; i--) {
             final String path = nestedPaths.get(i);
             final Query inner = wrapped;
-            wrapped = QueryBuilders.nested(n -> n
-                    .path(path)
-                    .query(inner));
+            final boolean outermost = i == 0;
+            wrapped = QueryBuilders.nested(n -> {
+                n.path(path).query(inner);
+                if (outermost && queryName != null) {
+                    n.queryName(queryName);
+                }
+                return n;
+            });
         }
 
         return wrapped;

@@ -66,7 +66,7 @@ public class DenseVectorFieldViewImpl extends ViewImpl implements DenseVectorFie
         nearestNeighbourCount.setMin(1);
         nearestNeighbourCount.setMax(1000000);
         rerankBatchSize.setMin(1);
-        rerankBatchSize.setMax(1000000);
+        rerankBatchSize.setMax(DenseVectorFieldConfig.MAX_RERANK_BATCH_SIZE);
         rerankModelType.addItems(RerankModelType.values());
     }
 

@@ -71,6 +71,8 @@ public class TestSearchExpressionQueryBuilder {
     private static final String VECTOR_FIELD = "vec";
     private static final String NESTED_PATH = "chunks";
     private static final String NESTED_VECTOR_FIELD = NESTED_PATH + ".vec";
+    private static final String NESTED_LANG_FIELD = NESTED_PATH + ".lang";
+    private static final String NESTED_PART_FIELD = NESTED_PATH + ".part";
     private static final String FEED_FIELD = "feed";
     private static final String STATUS_FIELD = "status";
     private static final String TYPE_FIELD = "type";
@@ -495,9 +497,129 @@ public class TestSearchExpressionQueryBuilder {
                 .containsExactly("a", "b");
     }
 
+    @Test
+    void testVectorGroupedWithItsNestedObjectIsNotFiltered() {
+        // chunks.vec = a AND chunks.lang = en AND feed = x
+        // From 7.14, adapted: 7.13 makes each chunks term its own nested query. The knn query
+        // searches the chunks, so it gets no filter, and the user is told.
+        final ElasticQueryParams params = buildQuery(ExpressionOperator.builder()
+                .addTerm(NESTED_VECTOR_FIELD, Condition.EQUALS, "a")
+                .addTerm(NESTED_LANG_FIELD, Condition.EQUALS, "en")
+                .addTerm(FEED_FIELD, Condition.EQUALS, "x")
+                .build());
+
+        assertThat(params.getQuery().bool().must())
+                .extracting(this::describe)
+                .containsExactly(
+                        "nested:chunks[term:chunks.lang=en]",
+                        "term:feed=x",
+                        "nested:chunks[knn:chunks.vec]");
+        assertThat(getKnnQueries(params.getQuery()))
+                .singleElement()
+                .satisfies(knn -> assertThat(knn.filter()).isEmpty());
+        assertThat(params.getWarnings())
+                .singleElement()
+                .asString()
+                .contains("Vector field '" + NESTED_VECTOR_FIELD + "' is inside a nested object");
+    }
+
+    @Test
+    void testNestedTermsFilterAVectorOutsideThem() {
+        // vec = a AND chunks.lang = en AND chunks.part = p
+        // From 7.14, adapted: 7.13 makes each chunks term its own nested query. Both filter the knn
+        // query, which comes after them in the AND.
+        final ElasticQueryParams params = buildQuery(ExpressionOperator.builder()
+                .addTerm(VECTOR_FIELD, Condition.EQUALS, "a")
+                .addTerm(NESTED_LANG_FIELD, Condition.EQUALS, "en")
+                .addTerm(NESTED_PART_FIELD, Condition.EQUALS, "p")
+                .build());
+
+        final List<String> nestedTerms = List.of(
+                "nested:chunks[term:chunks.lang=en]",
+                "nested:chunks[term:chunks.part=p]");
+        assertThat(params.getQuery().bool().must())
+                .extracting(this::describe)
+                .containsExactly(nestedTerms.get(0), nestedTerms.get(1), "knn:vec");
+        assertThat(getKnnQueries(params.getQuery()))
+                .singleElement()
+                .extracting(knn -> knn.filter().stream().map(this::describe).toList())
+                .isEqualTo(nestedTerms);
+        assertThat(params.getWarnings())
+                .isEmpty();
+    }
+
+    @Test
+    void testEachVectorQueryIsNamedForItsField() {
+        final ElasticQueryParams params = buildQuery(ExpressionOperator.builder()
+                .addDocRefTerm(VECTOR_FIELD, Condition.IN_DICTIONARY, DICTIONARY)
+                .build());
+
+        assertThat(getKnnQueries(params.getQuery()))
+                .hasSize(2)
+                .extracting(KnnQuery::queryName)
+                .containsOnly(SearchExpressionQueryBuilder.getKnnQueryName(VECTOR_FIELD));
+    }
+
+    @Test
+    void testNestedVectorQueryIsNamedOnTheOuterNestedQuery() {
+        final ElasticQueryParams params = buildQuery(ExpressionOperator.builder()
+                .addTerm(NESTED_VECTOR_FIELD, Condition.EQUALS, "a")
+                .build());
+
+        final Query nested = params.getQuery().bool().must().stream()
+                .filter(Query::isNested)
+                .findFirst()
+                .orElseThrow();
+        assertThat(nested.nested().queryName())
+                .isEqualTo(SearchExpressionQueryBuilder.getKnnQueryName(NESTED_VECTOR_FIELD));
+        assertThat(getKnnQueries(nested))
+                .singleElement()
+                .extracting(KnnQuery::queryName)
+                .isNull();
+    }
+
+    @Test
+    void testOtherNestedQueriesAreNotNamed() {
+        final ElasticQueryParams params = buildQuery(ExpressionOperator.builder()
+                .addTerm(NESTED_LANG_FIELD, Condition.EQUALS, "en")
+                .build());
+
+        assertThat(params.getQuery().bool().must())
+                .singleElement()
+                .satisfies(query -> assertThat(query.nested().queryName()).isNull());
+    }
+
+    @Test
+    void testReusedBuilderCarriesNothingIntoTheNextQuery() {
+        final SearchExpressionQueryBuilder builder = createBuilder();
+        final ElasticQueryParams first = builder.buildQuery(ExpressionOperator.builder()
+                .addTerm(NESTED_VECTOR_FIELD, Condition.EQUALS, "a")
+                .addTerm(FEED_FIELD, Condition.EQUALS, "x")
+                .build());
+        assertThat(first.getWarnings())
+                .hasSize(1);
+
+        final ElasticQueryParams second = builder.buildQuery(ExpressionOperator.builder()
+                .addTerm(VECTOR_FIELD, Condition.EQUALS, "b")
+                .build());
+
+        assertThat(second.getWarnings())
+                .isEmpty();
+        assertThat(second.getKnnFieldQueries())
+                .containsOnlyKeys(VECTOR_FIELD);
+        // The first query's parameters are left as they were.
+        assertThat(first.getKnnFieldQueries())
+                .containsOnlyKeys(NESTED_VECTOR_FIELD);
+    }
+
     private ElasticQueryParams buildQuery(final ExpressionOperator expression) {
+        return createBuilder().buildQuery(expression);
+    }
+
+    private SearchExpressionQueryBuilder createBuilder() {
         final MockIndexFieldCache indexFieldCache = new MockIndexFieldCache();
-        for (final String field : List.of(FEED_FIELD, STATUS_FIELD, TYPE_FIELD)) {
+        for (final String field : List.of(FEED_FIELD, STATUS_FIELD, TYPE_FIELD, NESTED_LANG_FIELD,
+                NESTED_PART_FIELD)) {
             indexFieldCache.put(field, ElasticIndexField.builder()
                     .fldName(field)
                     .nativeType(Kind.Keyword.jsonValue())
@@ -530,8 +652,7 @@ public class TestSearchExpressionQueryBuilder {
                         .build(),
                 indexFieldCache,
                 wordListProvider,
-                DateTimeSettings.builder().build())
-                .buildQuery(expression);
+                DateTimeSettings.builder().build());
     }
 
     @BeforeEach
@@ -579,6 +700,13 @@ public class TestSearchExpressionQueryBuilder {
             return "exists:" + query.exists().field();
         } else if (query.isMatchNone()) {
             return "match_none";
+        } else if (query.isKnn()) {
+            return "knn:" + query.knn().field();
+        } else if (query.isNested()) {
+            return "nested:" + query.nested().path() + "[" + describe(query.nested().query()) + "]";
+        } else if (query.isBool() && !query.bool().must().isEmpty()) {
+            return "bool:must" + query.bool().must().stream().map(this::describe).toList()
+                    .toString().replace(", ", ",");
         } else if (query.isBool()) {
             return "bool:must_not" + query.bool().mustNot().stream().map(this::describe).toList()
                     .toString().replace(", ", ",");

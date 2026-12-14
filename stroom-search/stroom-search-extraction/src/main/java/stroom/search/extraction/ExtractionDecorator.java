@@ -42,10 +42,12 @@ import stroom.security.api.SecurityContext;
 import stroom.task.api.ExecutorProvider;
 import stroom.task.api.TaskContext;
 import stroom.task.api.TaskContextFactory;
+import stroom.task.api.TaskTerminatedException;
 import stroom.task.api.TerminateHandlerFactory;
 import stroom.task.api.ThreadPoolImpl;
 import stroom.task.shared.ThreadPool;
 import stroom.util.concurrent.CompleteException;
+import stroom.util.concurrent.UncheckedInterruptedException;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.pipeline.scope.PipelineScopeRunnable;
@@ -305,8 +307,32 @@ public class ExtractionDecorator {
             // Wait for all extractions to complete before stopping rerank.
             CompletableFuture.allOf(futures).join();
             // Stop rerank.
-            rerankScoringFilterList.forEach(RerankScoringFilter::close);
+            closeRerankScoringFilters(rerankScoringFilterList, errorConsumer);
         }, executor);
+    }
+
+    /// Closes each filter, which scores its last batch of rows. Nothing waits on the outcome of the
+    /// task that calls this, so a failure is reported to the user here, or they would never see it.
+    /// A failure closing one filter does not stop the others being closed. A stopped search is not a
+    /// failure, so it is passed on and no more filters are closed, as each would call the model.
+    ///
+    /// @param rerankScoringFilters The filters to close.
+    /// @param errorConsumer        Receives any failure.
+    static void closeRerankScoringFilters(final List<RerankScoringFilter> rerankScoringFilters,
+                                          final ErrorConsumer errorConsumer) {
+        for (final RerankScoringFilter rerankScoringFilter : rerankScoringFilters) {
+            try {
+                rerankScoringFilter.close();
+            } catch (final TaskTerminatedException | UncheckedInterruptedException e) {
+                throw e;
+            } catch (final RuntimeException e) {
+                if (Thread.currentThread().isInterrupted()) {
+                    throw e;
+                }
+                LOGGER.debug(e::getMessage, e);
+                errorConsumer.add(e);
+            }
+        }
     }
 
     private void extractData(final TaskContext parentContext,
