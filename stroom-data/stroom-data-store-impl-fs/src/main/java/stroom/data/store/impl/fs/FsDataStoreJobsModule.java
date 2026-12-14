@@ -37,7 +37,7 @@ public class FsDataStoreJobsModule extends AbstractModule {
                         .cronSchedule(CronExpressions.EVERY_DAY_AT_MIDNIGHT.getExpression())
                         .advanced(false))
                 .bindJobTo(OrphanFileFinderWrapper.class, builder -> builder
-                        .name(FsOrphanFileFinderExecutor.TASK_NAME)
+                        .name(OrphanFileFinderExecutor.TASK_NAME)
                         .description("Job to find files that do not exist in the meta store")
                         .cronSchedule(CronExpressions.EVERY_DAY_AT_MIDNIGHT.getExpression())
                         .enabledOnBootstrap(false)
@@ -70,9 +70,9 @@ public class FsDataStoreJobsModule extends AbstractModule {
     private static class OrphanFileFinderWrapper extends RunnableWrapper {
 
         @Inject
-        OrphanFileFinderWrapper(final FsOrphanFileFinderExecutor executor,
+        OrphanFileFinderWrapper(final OrphanFileFinderExecutor executor,
                                 final ClusterLockService clusterLockService) {
-            super(() -> clusterLockService.tryLock(FsOrphanFileFinderExecutor.TASK_NAME, executor::scan));
+            super(() -> clusterLockService.tryLock(OrphanFileFinderExecutor.TASK_NAME, executor::scan));
         }
     }
 

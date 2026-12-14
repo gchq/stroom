@@ -92,7 +92,7 @@ class OrphanFileFinder {
                 return result;
             }
             LOGGER.debug(() -> LogUtil.message("{} - Scanning directory {} with oldestDirTime {}",
-                    FsOrphanFileFinderExecutor.TASK_NAME, directory, oldestDirTime));
+                    OrphanFileFinderExecutor.TASK_NAME, directory, oldestDirTime));
 
             final Map<Long, Set<Path>> fileMap = new HashMap<>();
             final Map<Path, Instant> dirAges = new HashMap<>();

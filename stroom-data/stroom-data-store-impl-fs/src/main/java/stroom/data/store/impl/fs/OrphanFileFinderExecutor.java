@@ -47,25 +47,25 @@ import java.util.function.Consumer;
 /**
  * Task to clean the stream store.
  */
-class FsOrphanFileFinderExecutor {
+class OrphanFileFinderExecutor {
 
-    private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(FsOrphanFileFinderExecutor.class);
+    private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(OrphanFileFinderExecutor.class);
     private static final Logger ORPHAN_FILE_LOGGER = LoggerFactory.getLogger("orphan_file");
     public static final String TASK_NAME = "Orphan File Finder";
 
     private final FsVolumeService volumeService;
     private final Duration oldAge;
-    private final Provider<FsOrphanFileFinder> orphanFileFinderProvider;
+    private final Provider<OrphanFileFinder> orphanFileFinderProvider;
     private final TaskContextFactory taskContextFactory;
     private final PathCreator pathCreator;
 
 
     @Inject
-    FsOrphanFileFinderExecutor(final FsVolumeService volumeService,
-                               final Provider<FsOrphanFileFinder> orphanFileFinderProvider,
-                               final TaskContextFactory taskContextFactory,
-                               final Provider<DataStoreServiceConfig> config,
-                               final PathCreator pathCreator) {
+    OrphanFileFinderExecutor(final FsVolumeService volumeService,
+                             final Provider<OrphanFileFinder> orphanFileFinderProvider,
+                             final TaskContextFactory taskContextFactory,
+                             final Provider<DataStoreServiceConfig> config,
+                             final PathCreator pathCreator) {
         this.volumeService = volumeService;
         this.orphanFileFinderProvider = orphanFileFinderProvider;
         this.taskContextFactory = taskContextFactory;
