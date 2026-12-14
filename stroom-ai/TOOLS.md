@@ -8958,6 +8958,17 @@ read paths are listed in the template (`mcp_read`), so a reported path mapped si
 build_status's `unmapped_fields` tells. Not where the mapping calls shared templates or functions, nor for a mapping
 reading items (`for_each`).
 
+Every field dropped from the Events is flagged (2026-12-15, the user's principle; the probe of that day found four
+gaps). A record's own field counts as read only by a read path whose first key it is, and that a template written names
+(`Role` at the top is unread when only `Actor.Role` is read; an entry of common every rule replaces reads nothing);
+where the mapping calls shared templates or functions, or reads items, every name any template reads counts, as
+before. A leaf some read path is below holds JSON as text (`json_fields`, or an xpath's `json-to-xml`): its parsed
+keys are checked by their paths (`Payload.unreadHeld`, `event.Payload.unreadHeld`), the leaf itself only where it holds
+no JSON; one read below as XML (`xml_fields`) isn't checked. Data Splitter records have the same nested check, names
+joined by `/` (`SYSCALL/uid` with `SYSCALL/exe` read), data holding data some path reads left to its data, the keys of
+JSON a data holds checked as above; and data holding only data, with no value, is logged when no rule reads it
+(`grp`). Held JSON is parsed once more for the check, a record each, while logging is on (`log_unmapped_fields`).
+
 Every Data Name is written without leading underscores (2026-12-02; `TranslationMapping.withoutLeadingUnderscores`,
 and in the XSLT `mcp:data-name` for the names a Data per pair, per property or an old/new value's nested keys take
 from the records), as Stroom's Elasticsearch indexing drops any key starting with `_`: `_type` is `type`, underscores

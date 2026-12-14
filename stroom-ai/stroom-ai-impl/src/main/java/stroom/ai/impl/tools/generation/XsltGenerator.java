@@ -153,6 +153,8 @@ public final class XsltGenerator {
     private static final Pattern DATA_NAME_READ = Pattern.compile("@name\\)?\\s*=\\s*(['\"])([^'\"]+)\\1");
     // What a JSON field's path is followed by in the paths of the fields below it (JsonFieldNames).
     private static final List<String> JSON_BELOW = List.of(".", "['");
+    // What a Data Splitter's data's path is followed by in the paths of the data inside it.
+    private static final List<String> DATA_BELOW = List.of("/");
     private static final Pattern JSON_KEY_READ = Pattern.compile("@key\\)?\\s*=\\s*(['\"])([^'\"]+)\\1");
     /// A json-to-xml call in a mapping's xpath (bare, fn: or stroom:), read through the guarded mcp:json-to-xml.
     public static final Pattern JSON_CALL = Pattern.compile("(?<![\\w:-])(?:fn:|stroom:)?json-to-xml\\(",
@@ -3306,6 +3308,15 @@ public final class XsltGenerator {
                 ? ""
                 : "[not(normalize-space(" + value + ") = (" + m.nilValues().stream().map(XPathText::literal)
                         .collect(Collectors.joining(", ")) + "))]";
+        final String nilValues = m.nilValues().isEmpty()
+                ? ""
+                : "[not(normalize-space(.) = (" + m.nilValues().stream().map(XPathText::literal)
+                        .collect(Collectors.joining(", ")) + "))]";
+        // A Data Splitter's data with a value, or holding data with one (the probe of 2026-12-15: data holding only
+        // data, with no value of its own, was never logged, its data with it).
+        final String filled = data
+                ? "[descendant-or-self::data/@value[normalize-space(.)]" + nilValues + "]"
+                : "[normalize-space(string(.))]" + nils;
         // Turned off and on in the XSLT itself, by its variable near the top (asked for by the user): a team that
         // doesn't want the Error streams can stop them in Stroom's editor.
         final int top = leading(sheet, "import", "output", "strip-space", "preserve-space", "key", "param",
@@ -3321,7 +3332,7 @@ public final class XsltGenerator {
         final XmlElement each = template.addElement(XSL, "if", "test", "$" + logUnmapped())
                 .addElement(XSL, "for-each", "select", (data
                 ? "data"
-                : "*") + "[" + attribute + "]" + known + "[normalize-space(string(" + value + "))]" + nils);
+                : "*") + "[" + attribute + "]" + known + filled);
         each.addElement(XSL, "variable", "name", "mcp_unread", "select", "concat(" + onceKey("unread") + ", "
                                                                          + attribute + ")");
         final XmlElement first = each.addElement(XSL, "if", "test", "not(string(stroom:get($mcp_unread)))");
@@ -3330,7 +3341,9 @@ public final class XsltGenerator {
         first.addElement(XSL, "sequence", "select", "stroom:log('WARN', concat(" + XPathText.literal(UNREAD_FIELD)
                                                     + ", " + attribute + ", " + XPathText.literal(UNREAD_FIELD_END)
                                                     + "))");
-        if (!data && seesEveryRead()) {
+        if (data && seesEveryRead()) {
+            warnOfUnreadNestedData(each.parent(), nils, nilValues, paths, parsesJson);
+        } else if (seesEveryRead()) {
             warnOfUnreadNestedFields(each.parent(), nils, paths, parsesJson);
         }
         sheet.append(new XmlComment(XsltComments.comment(unreadTemplate() + ": a field of the record no rule reads, "
@@ -3489,6 +3502,44 @@ public final class XsltGenerator {
             each.append(choose);
             logUnread(choose.addElement(XSL, "otherwise"), "$mcp_path", JSON_BELOW);
         }
+    }
+
+    // The data nested in a Data Splitter record's data that no rule reads, by their names joined by slashes (the
+    // probe of 2026-12-15: with SYSCALL/exe and SYSCALL/pid read, SYSCALL/uid was never logged), as the JSON check
+    // does a record's keys: below the record's data some path reads part of (a name with a slash read as nested
+    // data, or a key of the JSON a field holds), each data with a value whose path no read path is, nor starts with;
+    // not data holding data some path reads (its data are checked one by one), nor data holding only data (its data
+    // are). Data some path reads below as JSON's keys has its parsed keys checked, as a JSON record's held JSON. The
+    // data itself too: one holding no data (src, beside a heading src/ip read) is checked by its name.
+    private void warnOfUnreadNestedData(final XmlElement holder,
+                                        final String nils,
+                                        final String nilValues,
+                                        final Set<String> paths,
+                                        final boolean parsesJson) {
+        final Set<String> partly = new TreeSet<>();
+        for (final String path : paths) {
+            final String name = ToolText.split(outermostHeld(path), "/").getFirst();
+            if (!name.equals(path) && !paths.contains(name)) {
+                partly.add(name);
+            }
+        }
+        if (partly.isEmpty()) {
+            return;
+        }
+        holder.addElement(XSL, "variable", "name", "mcp_read", "as", "xs:string*", "select", "("
+                + paths.stream().map(XPathText::literal).collect(Collectors.joining(", ")) + ")");
+        final XmlElement each = holder.addElement(XSL, "for-each", "select", "data[normalize-space(@name) = ("
+                + partly.stream().map(XPathText::literal).collect(Collectors.joining(", "))
+                + ")]/descendant-or-self::data[@name][normalize-space(@value)]" + nils);
+        each.addElement(XSL, "variable", "name", "mcp_path", "select",
+                "string-join(ancestor-or-self::data/normalize-space(@name), '/')");
+        final XmlElement choose = each.addElement(XSL, "choose");
+        if (parsesJson) {
+            heldJsonUnread(choose, "$mcp_path", nilValues, DATA_BELOW);
+        }
+        choose.addElement(XSL, "when", "test", "data and (" + readBelow("$mcp_path", DATA_BELOW) + ")")
+                .append(new XmlComment(" its data are checked one by one "));
+        logUnread(choose.addElement(XSL, "otherwise"), "$mcp_path", DATA_BELOW);
     }
 
     // A leaf some path reads below as JSON's keys: the JSON it holds, parsed, each of its leaves checked by its path

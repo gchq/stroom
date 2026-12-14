@@ -189,6 +189,61 @@ class TestXsltGeneratorUnreadFields extends XsltRuns {
     }
 
     @Test
+    void nestedDataNoRuleReadsIsLoggedByItsPath() {
+        // Probe of 2026-12-15: with SYSCALL/exe and SYSCALL/pid read, SYSCALL/uid was never logged.
+        final List<String> logged = run(dataMapping(), DATA_HEAD
+                + "<data name=\"SYSCALL\" value=\"hdr\"><data name=\"exe\" value=\"/bin/sh\"/>"
+                + "<data name=\"pid\" value=\"42\"/><data name=\"uid\" value=\"0\"/>"
+                + "<data name=\"blank\" value=\" \"/></data>" + DATA_TAIL);
+
+        assertThat(logged).containsExactly("SYSCALL/uid");
+    }
+
+    @Test
+    void dataHoldingOnlyDataIsLoggedWhenNoRuleReadsIt() {
+        // Probe of 2026-12-15: grp, with no value of its own, was never logged, its data with it.
+        final List<String> logged = run(dataMapping(), DATA_HEAD
+                + "<data name=\"SYSCALL\"><data name=\"exe\" value=\"/bin/sh\"/>"
+                + "<data name=\"pid\" value=\"42\"/><data name=\"sub\"><data name=\"x\" value=\"1\"/></data>"
+                + "<data name=\"mid\" value=\"m\"><data name=\"y\" value=\"2\"/></data></data>"
+                + "<data name=\"grp\"><data name=\"inner\" value=\"i\"/></data>"
+                + "<data name=\"grp2\" value=\"g\"><data name=\"inner2\" value=\"i2\"/></data>"
+                + "<data name=\"empty\"><data name=\"none\" value=\"\"/></data>" + DATA_TAIL);
+
+        assertThat(logged).containsExactlyInAnyOrder("grp", "grp2", "SYSCALL/sub/x", "SYSCALL/mid",
+                "SYSCALL/mid/y");
+    }
+
+    @Test
+    void aDataNameASlashedNameStartsWithIsLoggedWhenItHoldsNoData() {
+        // src/ip is a CSV heading's one name; src, a column of its own, is read by no rule.
+        final List<String> logged = run(mapping(with("common", BASE.subList(0, 5), "events", List.of(unknown(List.of(
+                entry("""
+                        {"path": "EventDetail/TypeId", "field": "action"}"""),
+                entry("""
+                        {"path": "EventDetail/Unknown/Data", "data_name": "ip", "field": "src/ip"}""")))))),
+                DATA_HEAD + "<data name=\"src/ip\" value=\"192.0.2.1\"/><data name=\"src\" value=\"s\"/>"
+                + DATA_TAIL);
+
+        assertThat(logged).containsExactly("src");
+    }
+
+    @Test
+    void keysOfJsonADataSplitterFieldHoldsAreChecked() {
+        final List<String> logged = run(mapping(with("common", BASE.subList(0, 5), "json_fields", List.of("json"),
+                        "events", List.of(unknown(List.of(
+                                entry("""
+                                        {"path": "EventDetail/TypeId", "field": "action"}"""),
+                                entry("""
+                                        {"path": "EventDetail/Unknown/Data", "data_name": "user",
+                                         "field": "json.user"}""")))))),
+                DATA_HEAD + "<data name=\"json\" value=\"{&quot;user&quot;:&quot;u&quot;,&quot;extra&quot;:1}\"/>"
+                + DATA_TAIL);
+
+        assertThat(logged).containsExactly("json.extra");
+    }
+
+    @Test
     void nothingIsLoggedWithLogUnmappedFieldsOff() {
         assertThat(run(jsonMapping(List.of(
                         entry("""

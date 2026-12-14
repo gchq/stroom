@@ -16,7 +16,7 @@
        purpose); called by the rules that translate their records -->
   <xsl:template name="mcp_unread_fields">
     <xsl:if test="$log_unmapped_fields">
-      <xsl:for-each select="data[@name][not(normalize-space(@name) = ('#Remark', '#Software', 'c-ip', 'cs-categories', 'cs-host', 'cs-method', 'cs-uri-path', 'cs-uri-port', 'cs-username', 'date', 's-action', 'sc-bytes', 'sc-filter-result', 'sc-status', 'time', 'x-virus-id'))][normalize-space(string(@value))]">
+      <xsl:for-each select="data[@name][not(normalize-space(@name) = ('#Remark', '#Software', 'c-ip', 'cs-categories', 'cs-host', 'cs-method', 'cs-uri-path', 'cs-uri-port', 'cs-username', 'date', 's-action', 'sc-bytes', 'sc-filter-result', 'sc-status', 'time', 'x-virus-id'))][descendant-or-self::data/@value[normalize-space(.)]]">
         <xsl:variable name="mcp_unread" select="concat('mcp-unread:', @name)"/>
         <xsl:if test="not(string(stroom:get($mcp_unread)))">
           <xsl:value-of select="stroom:put($mcp_unread, 'y')"/>
