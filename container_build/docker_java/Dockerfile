@@ -21,7 +21,7 @@
 
 # IMPORTANT - If you change this, copy the tag+sha into docker/Dockerfile
 # so they can both use the same base.
-FROM eclipse-temurin:25.0.5.1_2-jdk-ubi10-minimal@sha256:d9e45b4806ed8772cf8c1bbed197537252f4a8616a1a433f432a14c99ec902d0
+FROM eclipse-temurin:25.0.5.1_2-jdk-ubi10-minimal@sha256:708b7456b13e7d4880e230cf1add26e94c5102f8d83de19d0095bba885164f5b
 
 # Work from the shared git repo dir
 WORKDIR /builder/shared
