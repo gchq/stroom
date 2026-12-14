@@ -113,11 +113,13 @@ final class NewSurveyKinds {
             return List.of();
         }
         final Read read = read(draftInput(states), reading, splitter);
+        // Grouped by the same kind fields as the check that kept the catch-all's kinds (KindGroups).
+        final List<String> kindFields = List.copyOf(SurveyKindCounts.of(states).fields());
         final List<String> out = new ArrayList<>();
         int judged = 0;
         for (final Map.Entry<String, List<String>> kind : examples.entrySet()) {
             if (read == null || kind.getValue().isEmpty() || judged++ >= MOST_KINDS
-                || !recognised(catalogue, kind.getValue(), read, cut)) {
+                || !recognised(catalogue, kind.getValue(), read, cut, kindFields)) {
                 out.add(kind.getKey());
             }
         }
@@ -181,17 +183,20 @@ final class NewSurveyKinds {
     }
 
     // Whether the catalogue recognises a kind's examples: read, each is taken by an event type or a drop rule, or is
-    // of a shape the catch-all was confirmed for.
+    // of a kind the catch-all was confirmed for (by kind value: another combination of a confirmed kind's fields is
+    // that kind, decided by the user 2026-12-14).
     private static boolean recognised(final Catalogue catalogue,
                                       final List<String> texts,
                                       final Read read,
-                                      final int cut) {
+                                      final int cut,
+                                      final List<String> kindFields) {
         try {
             final CatalogueSample sample = CatalogueSample.read(read.reading(), texts, read.splitter(), cut, null);
             if (sample.records().isEmpty() || sample.unread() != null) {
                 return false;
             }
-            final CatalogueCheckResult check = CatalogueCheck.check(catalogue, sample, null);
+            final CatalogueCheckResult check = CatalogueCheck.check(catalogue, sample, null,
+                    CatalogueCheck.Drafted.NONE, Set.of(), kindFields);
             final Map<String, Integer> uncatalogued = new LinkedHashMap<>();
             check.uncatalogued().shapes().forEach(shape -> uncatalogued.merge(shape.signature(), shape.records(),
                     Integer::sum));

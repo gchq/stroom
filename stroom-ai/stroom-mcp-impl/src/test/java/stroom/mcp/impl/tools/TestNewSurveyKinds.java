@@ -16,12 +16,18 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.impl.tools.catalogue.Catalogue;
+import stroom.ai.impl.tools.catalogue.CatalogueCheck;
+import stroom.ai.impl.tools.catalogue.CatalogueCheckResult;
+import stroom.ai.impl.tools.catalogue.CatalogueSample;
+
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -48,5 +54,36 @@ class TestNewSurveyKinds {
         // Fewer shapes than the cap: one example of each.
         assertThat(NewSurveyKinds.draftInput(List.of(Map.of("shapes", Map.of("json:a", Map.of("examples",
                 List.of(Map.of("text", "a1"), Map.of("text", "a2")))))))).containsExactly("a1");
+    }
+
+    @Test
+    void aNewCombinationOfFieldsOfAKindTheCatchAllWasConfirmedForIsRecognised() {
+        // Decided by the user 2026-12-14: optional fields made every record a shape of its own, and a known kind
+        // with a field it hadn't had before reopened the catalogue as a new kind.
+        final String known = "fields:Operation,UserId | Operation=Set-Mailbox";
+        final String moreFields = "fields:ClientIP,Operation,UserId | Operation=Set-Mailbox";
+        final String newKind = "fields:Operation,UserId | Operation=New-InboxRule";
+        final Map<String, Object> shapes = new LinkedHashMap<>();
+        shapes.put(known, surveyShape("{\"Operation\": \"Set-Mailbox\", \"UserId\": \"a\"}"));
+        shapes.put(moreFields, surveyShape("{\"ClientIP\": \"10.0.0.1\", \"Operation\": \"Set-Mailbox\", "
+                                           + "\"UserId\": \"b\"}"));
+        shapes.put(newKind, surveyShape("{\"Operation\": \"New-InboxRule\", \"UserId\": \"c\"}"));
+        final List<Map<String, Object>> states = List.of(Map.of("feed", "ACME", "shapes", shapes));
+        // The catch-all confirmed over the known kind's records, as the catalogue's check keeps them.
+        final Catalogue none = new Catalogue(List.of(), Catalogue.CatchAll.CONFIRMED, null);
+        final NewSurveyKinds.Read read = NewSurveyKinds.read(NewSurveyKinds.draftInput(states), null, null);
+        final CatalogueCheckResult confirmedOver = CatalogueCheck.check(none, CatalogueSample.read(read.reading(),
+                List.of("{\"Operation\": \"Set-Mailbox\", \"UserId\": \"a\"}"), read.splitter(), 0, null), null);
+        final Map<String, Integer> caught = new LinkedHashMap<>();
+        confirmedOver.uncatalogued().shapes().forEach(shape -> caught.put(shape.signature(), shape.records()));
+        final Catalogue catalogue = none.withCatchAll(Catalogue.CatchAll.CONFIRMED.caughtFor(caught));
+
+        assertThat(NewSurveyKinds.unrecognised(catalogue, states, Set.of(known), null, null, null, 0))
+                .containsExactly(newKind);
+    }
+
+    private static Map<String, Object> surveyShape(final String text) {
+        return Map.of("count", 1L, "examples", List.of(Map.of("text", text, "location", Map.of("stream", 1L, "part",
+                0L, "record", 0L))));
     }
 }

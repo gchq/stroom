@@ -5972,8 +5972,10 @@ takes (or the catch-all was confirmed for) leave it confirmed (2026-12-07, decid
 `InputDigests.catalogueReopened`, `NewSurveyKinds`): judged with no stream read, from the survey's own examples of
 each new kind, read as the catalogue reads its records (the reading its calls were given, else the one kept with the
 build's translation, else the draft's of the survey's examples; the build's Data Splitter, else the draft's) and
-checked against it; a kind with no example kept, or none read, counts as nothing recognising it. A catalogue whose
-kinds weren't kept reopens on any new kind, as before. The steps after a reopened catalogue's that are done keep
+checked against it; a kind with no example kept, or none read, counts as nothing recognising it. The check groups
+the examples by kind value as it kept the catch-all's (`KindGroups`, by the survey's kind fields), so a survey shape
+that is another combination of a confirmed kind's fields is recognised (2026-12-14). A catalogue whose kinds weren't
+kept reopens on any new kind, as before. The steps after a reopened catalogue's that are done keep
 `state: done` with `state_note: done before the catalogue reopened`. The kinds are those
 survey_feed counts: a known text template widened by a routine record (`user root`, then `user alice`) is kept as
 the kind it widens (`widens` on the survey doc's shape), so it changes nothing, as `new_shapes: 0` says; a structured
@@ -6051,8 +6053,9 @@ the sample has none), with the survey's count in the field's `survey_counts` (th
 among the `examples` first, and one line `commoner_in_survey` saying how many, of which fields, over how many records
 each; such values are found before the survey examples are read, and their shapes' survey examples (up to 3 a shape,
 those not already read, rarest first, within what the examples' budget has left) are read too, the reading derived
-again with them (`sample_streams.shapes_commoner_in_survey`). Record `shapes` (the fields present together, `Shapes`'
-signatures, with counts); `examples` per shape, those that differ most, rare records always among them; and the
+again with them (`sample_streams.shapes_commoner_in_survey`). Record `shapes` (the records by kind, as the check's
+`uncatalogued` groups them, over a catalogue with no event types: each kind with its records and the fields it
+`always` and `sometimes` has beyond `in_every_record`; 2026-12-14); `examples` per kind, those that differ most, rare records always among them; and the
 `seed`: the draft's own rules as proposed event types (`basis: draft`), for the agent to correct rather than start
 from nothing. The seed is evidence only: nothing enters the catalogue unless the agent adds it. A draft of one rule
 alone seeds a sole event type recognised by every record; within a source type group the seed is never told by the
@@ -6172,8 +6175,15 @@ again) is checked once, kept with the reading:
   confirm=true's refusal) to be the one to narrow or remove, in the same call as the event types added (2026-12-07).
   A way's `names` without exactly one `matches` is refused saying to remove names or give it one matches condition
   with named groups; an empty `recognised_by` is refused with its shape (2026-12-07).
-* `uncatalogued`: records no event type recognises, by shape with examples; not refused (the catch-all translates
-  them as Unknown), but counted and shown in the review. Those the build's mapping's own drop rules drop (the draft's
+* `uncatalogued`: records no event type recognises, by kind with examples; not refused (the catch-all translates
+  them as Unknown), but counted and shown in the review. By kind (`KindGroups`, decided by the user 2026-12-14: with
+  optional fields every record was a shape of its own): by the values of the build's kind fields (the survey's,
+  `SurveyKindCounts.fields`, then those the catalogue's event types test with `equals` or `one_of`, the source type
+  field aside), else those `Shapes` takes by name; records with no kind value by their fields, as before (a field
+  signature past 200 characters digested). `in_every_record` names the fields every one has, once; each kind (its
+  `signature` the kind key, `Operation=Set-Mailbox`) has its `records`, the fields it `always` and `sometimes` has
+  beyond those (with how many), at most 10 named and the rest counted (`and N others`), every one in the saved
+  listing. Those the build's mapping's own drop rules drop (the draft's
   and its latest mapping's `drop_when`, the catalogue's own aside, and events rules with `drop: true`) are counted
   apart (`dropped_by_mapping`; 2026-11-26; `may_be_dropped_by_mapping` where a condition can't be told): the
   catch-all's summary and form say how many become Unknown, how many the mapping drops, and how many the catalogue's
@@ -6415,8 +6425,13 @@ form's (decided
 it means, how it is recognised, why it is grouped so) it answers in the chat from `explain=` and puts the set to the
 user again (`confirm: true`; after words in the form, `confirm: true answered: true`, which only shows the set again,
 never accepts it); only a change asked for is proposed; if it can't tell, it asks the user. Last, the catch-all: the uncatalogued records' count
-and shapes shown (kept with it once confirmed, as records per shape, `caught`; a later change that leaves no shape
-with more records uncatalogued keeps it confirmed, a new shape or more of one puts it to the user again; `confirm:
+and kinds shown (`In every record: CreationTime, Id, Operation, UserId`, then a line a kind, `- 4 with
+Operation=Set-Mailbox; sometimes ClientIP (3), ResultStatus (3)`, `- 3 with Operation=MailboxLogin; always
+MailboxGuid; sometimes ClientIP (2), Folder (1)`, at most 30 kinds, the rest counted; decided by the user
+2026-12-14), kept with it once confirmed as records per kind, `caught` (kind keys, `"Operation=Set-Mailbox": 4`;
+records with no kind value by their field signature; a kind key with a kind field added or taken away is the same
+kind, `KindGroups.sameKind`); a later change that leaves no kind with more records uncatalogued keeps it confirmed,
+a new kind or more of one puts it to the user again, another combination of a known kind's fields not; `confirm:
 true` over a catalogue confirmed before puts it to them again where the check finds a kind of uncatalogued record it
 wasn't confirmed for, as after the survey finds a new kind, more records of its kinds not, `CatchAll.coversKinds`;
 decided by the user, 2026-12-02), then a form to keep them as Unknown events, their fields kept as Data, with the agreement given as
@@ -6568,7 +6583,7 @@ catalogue by hand. Once started from it, every set's summary (and the listing's 
   `needs_placements` (2026-11-21: a set confirmed, the next one leaving an element the schema requires empty, with
   `unplaced`), `confirmed`, and the documented event types' `needs_documented_choice`, `documented_decided`,
   `documented_searched`, `documented_stopped`, `documented_settled`);
-  `catalogue`; listing: `evidence` (`fields`, `shapes`, `examples`, `seed`), and with a catalogue `check` and
+  `catalogue`; listing: `evidence` (`fields`, `in_every_record`, `shapes`, `examples`, `seed`), and with a catalogue `check` and
   `listing`; proposals: `recorded`, `source_notes`, `refused`, `check`, `not_in_sample`, `listing` (no `table`:
   only confirm=true's result carries the set the user is shown, decided by the user 2026-11-23 after chats 187 to
   189, where qwen showed the check's table restyled and the confirmation's was shown after it); confirmation: `table` (and `review_id`), `confirmed_now`, `amendments` and `amended`, `check`; `read_with`,

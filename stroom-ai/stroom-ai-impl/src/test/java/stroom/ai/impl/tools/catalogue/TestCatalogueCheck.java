@@ -303,7 +303,7 @@ class TestCatalogueCheck {
     }
 
     @Test
-    void uncataloguedRecordsAreGroupedByShapeWithTheirExamplesAndTheRareOnesAmongThem() {
+    void uncataloguedRecordsAreGroupedByKindWithTheirExamplesAndTheRareOnesAmongThem() {
         final CatalogueCheckResult check = check(catalogue(securityTypes(EventType.AGENT_KNOWLEDGE)
                 .toArray(EventType[]::new)), pegaLines());
 
@@ -317,8 +317,10 @@ class TestCatalogueCheck {
             assertThat(shape.records()).isEqualTo(1);
             assertThat(shape.examples()).singleElement().asString().contains(EXECUTABLE);
         });
-        assertThat(check.uncatalogued().shapes()).allSatisfy(shape -> assertThat(shape.signature())
-                .startsWith("fields:"));
+        // By their logger, the kind field the catalogue's event types are recognised by (2026-12-14).
+        assertThat(check.uncatalogued().shapes()).extracting(CatalogueCheckResult.Shape::signature)
+                .containsExactly("event.logger_name=" + SOAP, "event.logger_name=" + REST,
+                        "event.logger_name=" + EXECUTABLE);
         // The examples of a shape differ: the first, then the one that differs most from it.
         final CatalogueCheckResult.Shape rest = check.uncatalogued().shapes().stream()
                 .filter(shape -> shape.examples().getFirst().contains("RESTService")).findFirst().orElseThrow();
@@ -331,12 +333,12 @@ class TestCatalogueCheck {
     }
 
     @Test
-    void theCompactFormShowsTheCommonestShapesAndTheRarest() {
+    void theCompactFormShowsTheCommonestKindsAndTheRarest() {
         final List<String> lines = new ArrayList<>();
-        // Twelve shapes, each one field of its own: the commonest has 12 records, the rarest 1.
+        // Twelve kinds, each a logger of its own: the commonest has 12 records, the rarest 1.
         for (int s = 0; s < 12; s++) {
             for (int r = 0; r <= s; r++) {
-                lines.add(line(event("other.Logger", "f" + s, "v" + r)));
+                lines.add(line(event("other.Logger" + s, "f" + s, "v" + r)));
             }
         }
         final CatalogueCheckResult check = check(catalogue(type("Process-Nothing", "Nothing",

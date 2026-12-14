@@ -116,6 +116,50 @@ class TestCatalogueTables {
         assertThat(CatalogueTables.translatedAs(operational)).isEqualTo("drop rule (not translated)");
     }
 
+    // Decided by the user 2026-12-14: optional fields made every uncatalogued record a shape of its own (88 of 88),
+    // the form's list of them some 276,000 characters; grouped by kind, every record's fields said once.
+    @Test
+    void theCatchAllFormSaysTheUncataloguedRecordsByKindAndTheFieldsEveryOneHasOnce() {
+        final Map<String, Integer> loginSometimes = new LinkedHashMap<>();
+        loginSometimes.put("ClientIP", 2);
+        loginSometimes.put("Folder", 1);
+        final Map<String, Integer> mailboxSometimes = new LinkedHashMap<>();
+        mailboxSometimes.put("ClientIP", 3);
+        mailboxSometimes.put("ResultStatus", 3);
+        final List<CatalogueCheckResult.Shape> kinds = List.of(
+                new CatalogueCheckResult.Shape("Operation=Set-Mailbox", 4, List.of("{}"), true, List.of(),
+                        mailboxSometimes),
+                new CatalogueCheckResult.Shape("Operation=MailboxLogin", 3, List.of("{}"), true,
+                        List.of("MailboxGuid"), loginSometimes),
+                new CatalogueCheckResult.Shape("Operation=TenantHeartbeat", 1, List.of("{}"), true, List.of(),
+                        Map.of()));
+
+        final String form = CatalogueCatchAll.catchAllShown(uncatalogued(kinds), new Catalogue(List.of(), null,
+                null));
+
+        assertThat(form).contains("""
+                In every record: CreationTime, Id, Operation, UserId
+                - 4 with Operation=Set-Mailbox; sometimes ClientIP (3), ResultStatus (3)
+                - 3 with Operation=MailboxLogin; always MailboxGuid; sometimes ClientIP (2), Folder (1)
+                - 1 with Operation=TenantHeartbeat""");
+    }
+
+    @Test
+    void theCatchAllFormSaysAtMostThirtyKindsAndCountsTheRest() {
+        final List<CatalogueCheckResult.Shape> kinds = new ArrayList<>();
+        for (int k = 0; k < 35; k++) {
+            kinds.add(new CatalogueCheckResult.Shape("Operation=Op" + k, k < 30
+                    ? 2
+                    : 1, List.of("{}"), true, List.of(), Map.of()));
+        }
+
+        final String form = CatalogueCatchAll.catchAllShown(uncatalogued(kinds), new Catalogue(List.of(), null,
+                null));
+
+        assertThat(form.lines().filter(line -> line.startsWith("- ")).toList()).hasSize(31)
+                .endsWith("- and 5 more kinds of record (5 records)");
+    }
+
     // Found in review (2026-11-27): the notes' "Uncatalogued records" row said how many become "Unknown events"
     // counting every uncatalogued record, those the build's mapping drops among them; the catch-all form, from the
     // same check, said only the rest.
@@ -301,5 +345,13 @@ class TestCatalogueTables {
         return new CatalogueCheckResult(counts, List.of(), CatalogueCheckResult.Uncatalogued.NONE,
                 CatalogueCheckResult.Unparsed.NONE, List.of(), List.of(), List.of(),
                 set.stream().map(EventType::typeId).toList());
+    }
+
+    private static CatalogueCheckResult uncatalogued(final List<CatalogueCheckResult.Shape> kinds) {
+        final CatalogueCheckResult.Uncatalogued uncatalogued = new CatalogueCheckResult.Uncatalogued(
+                kinds.stream().mapToInt(CatalogueCheckResult.Shape::records).sum(), kinds, 0, 0, null, 0, List.of(),
+                List.of("CreationTime", "Id", "Operation", "UserId"));
+        return new CatalogueCheckResult(Map.of(), List.of(), uncatalogued, CatalogueCheckResult.Unparsed.NONE,
+                List.of(), List.of(), List.of(), List.of());
     }
 }

@@ -40,8 +40,9 @@ import java.util.Set;
 ///   the build's source type field, whose value is one source type's in every record of it. A kind field's values
 ///   far commoner in the survey than here ([SurveyKindCounts]) are always shown, each with the survey's count
 ///   (`survey_counts`), and a record of each is among the examples (decided by the user, 2026-12-09).
-/// * **Record shapes**: the distinct sets of fields present together, with counts (the check's shapes, over a
-///   catalogue with no event types).
+/// * **Record shapes**: the records by kind value (the check's kinds, over a catalogue with no event types:
+///   [stroom.ai.impl.tools.catalogue.KindGroups]), each with its records and the fields it always and sometimes has
+///   beyond those every record has (`in_every_record`); records with no kind value by their set of fields.
 /// * **Example records**: per shape, those that differ most; rare records (a telling field's value seen once or
 ///   twice) always among them.
 /// * **The seed** ([stroom.ai.impl.tools.catalogue.CatalogueSeed]): the draft's own rules as event types, marked as
@@ -74,7 +75,7 @@ final class CatalogueEvidence {
 
     /// @param records         The scope's records as the draft reads them, the fields inside held values among them.
     /// @param asIs            The check of a catalogue with no event types over the scope's records: every record
-    ///                        uncatalogued, by shape.
+    ///                        uncatalogued, by kind.
     /// @param seed            The draft's seed.
     /// @param sourceTypeField The build's source type field, or null.
     /// @return The evidence: `fields`, `shapes`, `examples` and `seed`.
@@ -161,6 +162,12 @@ final class CatalogueEvidence {
             final Map<String, Object> kept = new LinkedHashMap<>();
             kept.put("signature", shape.get("signature"));
             kept.put("records", shape.get("records"));
+            if (shape.containsKey("always")) {
+                kept.put("always", shape.get("always"));
+            }
+            if (shape.containsKey("sometimes")) {
+                kept.put("sometimes", shape.get("sometimes"));
+            }
             shapes.add(kept);
             for (final Object example : (List<Object>) shape.getOrDefault("examples", List.of())) {
                 if (!examples.contains(String.valueOf(example))) {
@@ -199,6 +206,9 @@ final class CatalogueEvidence {
         }
         if (!commoner.isEmpty()) {
             out.put("commoner_in_survey", commonerSaid(commoner));
+        }
+        if (uncatalogued.containsKey("in_every_record")) {
+            out.put("in_every_record", uncatalogued.get("in_every_record"));
         }
         out.put("shapes", shapes);
         out.put("examples", examples);

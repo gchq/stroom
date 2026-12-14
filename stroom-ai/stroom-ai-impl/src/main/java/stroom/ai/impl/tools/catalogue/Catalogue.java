@@ -28,6 +28,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 
 /// A source's catalogue of event types, as the build's source notes hold it (their `event_types` block): the event
@@ -245,27 +246,46 @@ public record Catalogue(List<EventType> eventTypes,
             this(status, allowUnknown, translation, null);
         }
 
-        /// @param shapes The uncatalogued records the user confirmed it for, by their shape's signature.
+        /// @param shapes The uncatalogued records the user confirmed it for, by their kind ([KindGroups]), with their
+        ///               records.
         /// @return It with those kept.
         public CatchAll caughtFor(final Map<String, Integer> shapes) {
             return new CatchAll(status, allowUnknown, translation, shapes);
         }
 
-        /// @param shapes The uncatalogued records now, by their shape's signature.
-        /// @return True if it was confirmed for them all (no shape new, none with more records); false where what it
-        /// was confirmed for wasn't kept.
+        /// @param shapes The uncatalogued records now, by their kind ([KindGroups]: a kind key, or a signature of
+        ///               fields for records with no kind value).
+        /// @return True if it was confirmed for them all (no kind new, none with more records); false where what it
+        /// was confirmed for wasn't kept. A kind is that of a kept key it is the same kind as ([KindGroups#sameKind]).
         public boolean covers(final Map<String, Integer> shapes) {
-            return caught != null && shapes.entrySet().stream().allMatch(shape -> caught.containsKey(shape.getKey())
-                                                                                   && shape.getValue()
-                                                                                      <= caught.get(shape.getKey()));
+            if (caught == null) {
+                return false;
+            }
+            final Map<String, Integer> byCaught = new LinkedHashMap<>();
+            for (final Map.Entry<String, Integer> shape : shapes.entrySet()) {
+                final Optional<String> kept = caughtAs(shape.getKey());
+                if (kept.isEmpty()) {
+                    return false;
+                }
+                byCaught.merge(kept.get(), shape.getValue(), Integer::sum);
+            }
+            return byCaught.entrySet().stream().allMatch(entry -> entry.getValue() <= caught.get(entry.getKey()));
         }
 
-        /// @param shapes The uncatalogued records now, by their shape's signature.
+        /// @param shapes The uncatalogued records now, by their kind ([KindGroups]).
         /// @return True if it was confirmed for every one of their kinds, whatever their records now (more of the
-        /// same is no new kind of event); true too where what it was confirmed for wasn't kept, which can't be
-        /// judged.
+        /// same is no new kind of event, nor is another combination of a kind's fields: decided by the user,
+        /// 2026-12-14); true too where what it was confirmed for wasn't kept, which can't be judged.
         public boolean coversKinds(final Map<String, Integer> shapes) {
-            return caught == null || caught.keySet().containsAll(shapes.keySet());
+            return caught == null || shapes.keySet().stream().allMatch(key -> caughtAs(key).isPresent());
+        }
+
+        // The kept key of the same kind as a key now: itself, else the first of the same kind.
+        private Optional<String> caughtAs(final String key) {
+            if (caught.containsKey(key)) {
+                return Optional.of(key);
+            }
+            return caught.keySet().stream().filter(kept -> KindGroups.sameKind(kept, key)).findFirst();
         }
 
         /// Reads one from JSON-like values, laxly, every error collected.

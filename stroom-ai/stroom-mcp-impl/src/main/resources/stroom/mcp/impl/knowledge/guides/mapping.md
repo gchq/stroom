@@ -138,8 +138,8 @@ reading keys: `input`, `json_fields`, `xml_fields`, `extract`, `pairs`, `for_eac
   only the keys that change. Each call checks the whole catalogue: counts per event type and per way, `overlaps` (a
   record two event types recognise: refused until one is tightened, by the `telling_fields` named, or by its `fix`:
   the condition, negated, to add to the broader type's ways),
-  `uncatalogued` records by shape (the catch-all translates them as Unknown: propose types for those that are events
-  of their own), `several` (a type whose records split by a field: split it, or say why it is one with
+  `uncatalogued` records by kind value (fields in every one in `in_every_record`, each kind's `always`/`sometimes`
+  fields; the catch-all translates them as Unknown: propose types for those that are events of their own), `several` (a type whose records split by a field: split it, or say why it is one with
   `one_type_because`; blocking for the seed's), `problems` (a proposal bringing one is refused, nothing recorded),
   `not_checked` (conditions the check can't evaluate: said, not refused). An event type from the documentation with
   no sampled record is kept and said to be not in the sample, and the user is asked (a form, at the next listing or

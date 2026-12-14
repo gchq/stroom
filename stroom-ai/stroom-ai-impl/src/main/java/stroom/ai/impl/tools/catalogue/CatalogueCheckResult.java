@@ -16,6 +16,7 @@
 
 package stroom.ai.impl.tools.catalogue;
 
+import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.catalogue.CatalogueValidation.Problem;
 import stroom.ai.impl.tools.sample.ToolJson;
 
@@ -474,13 +475,15 @@ public record CatalogueCheckResult(Map<String, Count> counts,
     /// @param unparsed            How many of them have held values (JSON or XML a field holds) that don't parse.
     /// @param mayBe               The records no event type surely recognises that some may (a condition of its can't
     ///                            be told on them here), by event type: not among [#records].
+    /// @param common              The fields every one of them has, in name order: said once, before their groups.
     public record Uncatalogued(int records,
                                List<Shape> shapes,
                                int dropped,
                                int mayBeDropped,
                                String mayBeDroppedBecause,
                                int unparsed,
-                               List<MayBe> mayBe) {
+                               List<MayBe> mayBe,
+                               List<String> common) {
 
         /// None.
         public static final Uncatalogued NONE = new Uncatalogued(0, List.of());
@@ -489,6 +492,7 @@ public record CatalogueCheckResult(Map<String, Count> counts,
         public Uncatalogued {
             shapes = List.copyOf(shapes);
             mayBe = List.copyOf(Objects.requireNonNullElse(mayBe, List.of()));
+            common = List.copyOf(Objects.requireNonNullElse(common, List.of()));
         }
 
         /// Records no event type recognises, every one told, none of them dropped by the build's mapping.
@@ -505,7 +509,7 @@ public record CatalogueCheckResult(Map<String, Count> counts,
         /// @param shapes  Their shapes, commonest first.
         /// @param dropped How many of them the build's mapping's own drop rules drop.
         public Uncatalogued(final int records, final List<Shape> shapes, final int dropped) {
-            this(records, shapes, dropped, 0, null, 0, List.of());
+            this(records, shapes, dropped, 0, null, 0, List.of(), List.of());
         }
 
         /// @return How many of them the catch-all surely writes (as Unknown, or as the event the user said): those
@@ -529,6 +533,11 @@ public record CatalogueCheckResult(Map<String, Count> counts,
             }
             if (!mayBe.isEmpty()) {
                 out.put("may_be", mayBe.stream().map(MayBe::toJson).toList());
+            }
+            if (!common.isEmpty()) {
+                out.put("in_every_record", full
+                        ? common
+                        : KindGroups.listed(common));
             }
             out.put("shapes", shown(full).stream().map(shape -> shape.toJson(full)).toList());
             return out;
@@ -576,22 +585,83 @@ public record CatalogueCheckResult(Map<String, Count> counts,
     // --------------------------------------------------------------------------------
 
 
-    /// Records of one shape.
+    /// Records of one kind (decided by the user, 2026-12-14: [KindGroups]): those with one kind value, or with no
+    /// kind value, one set of fields.
     ///
-    /// @param signature Their shape's signature (as the survey's shapes sign records).
+    /// @param signature Their key: their kind key (`Operation=Set-Mailbox`), or their fields' signature (as the
+    ///                  survey's shapes sign records) where they have no kind value. The catch-all's `caught` keeps
+    ///                  it.
     /// @param records   How many.
     /// @param examples  Their texts, the records that differ most first.
-    public record Shape(String signature, int records, List<String> examples) {
+    /// @param byKind    True if they are told by a kind value; false by their fields.
+    /// @param always    The fields each of them has, beyond those every uncatalogued record has, in name order.
+    /// @param sometimes The fields some of them have, with how many, the commonest first.
+    public record Shape(String signature,
+                        int records,
+                        List<String> examples,
+                        boolean byKind,
+                        List<String> always,
+                        Map<String, Integer> sometimes) {
 
-        /// Copies the list.
+        /// Copies the lists.
         public Shape {
             examples = List.copyOf(examples);
+            always = List.copyOf(Objects.requireNonNullElse(always, List.of()));
+            sometimes = Collections.unmodifiableMap(new LinkedHashMap<>(Objects.requireNonNullElse(sometimes,
+                    Map.of())));
+        }
+
+        /// Records of one set of fields, its fields not said apart.
+        ///
+        /// @param signature Their fields' signature.
+        /// @param records   How many.
+        /// @param examples  Their texts.
+        public Shape(final String signature, final int records, final List<String> examples) {
+            this(signature, records, examples, false, List.of(), Map.of());
+        }
+
+        /// @return Them said for the user, short: `4 with Operation=Set-Mailbox; always MailboxGuid; sometimes
+        /// ClientIP (3)`, each list at most [KindGroups#FIELDS_SHOWN] fields; records with no kind value `with no
+        /// kind value`, what their message field holds, and their fields beyond those every record has.
+        public String said() {
+            final StringBuilder out = new StringBuilder().append(records).append(" with ").append(shownSignature());
+            if (!always.isEmpty()) {
+                out.append("; always ").append(KindGroups.listed(always));
+            }
+            if (!sometimes.isEmpty()) {
+                out.append("; sometimes ").append(KindGroups.counted(sometimes));
+            }
+            return out.toString();
+        }
+
+        // The key as shown: a kind key whole; for records with no kind value, their fields being listed apart
+        // (always, sometimes), what their message field holds.
+        private String shownSignature() {
+            if (byKind) {
+                return signature;
+            }
+            final int message = signature.indexOf(" > ");
+            return "no kind value" + (message < 0
+                    ? ""
+                    : ToolText.head(signature.substring(message), KindGroups.LONGEST_KEY));
         }
 
         Map<String, Object> toJson(final boolean full) {
             final Map<String, Object> out = new LinkedHashMap<>();
-            out.put("signature", signature);
+            out.put("signature", full
+                    ? signature
+                    : shownSignature());
             out.put("records", records);
+            if (!always.isEmpty()) {
+                out.put("always", full
+                        ? always
+                        : KindGroups.listed(always));
+            }
+            if (!sometimes.isEmpty()) {
+                out.put("sometimes", full
+                        ? sometimes
+                        : KindGroups.counted(sometimes));
+            }
             out.put("examples", (full
                     ? examples
                     : examples.subList(0, Math.min(EXAMPLES_SHOWN, examples.size())))

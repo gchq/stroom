@@ -72,7 +72,7 @@ import java.util.regex.Pattern;
 /// * **Counts** per event type and per way of recognising it.
 /// * **Overlaps** between different event types, refused: the record, both types and the fields whose values tell
 ///   their other records apart ([TellingFields]). Two ways of recognising one type may overlap.
-/// * **Uncatalogued records** (no event type recognises them), by shape ([Shapes]' signatures), with examples that
+/// * **Uncatalogued records** (no event type recognises them), by kind ([KindGroups]), with examples that
 ///   differ most; not refused.
 /// * **Unparsed**: records whose held values, read by a condition, don't parse (counted, and among the uncatalogued
 ///   records where no event type recognises them, as processing writes them to the catch-all).
@@ -188,7 +188,53 @@ public final class CatalogueCheck {
                                              final EventSchema schema,
                                              final Drafted drafted,
                                              final Set<String> longFields) {
-        return new Run(catalogue, new RecordIndex(sample), schema, drafted, longFields).result();
+        return check(catalogue, sample, schema, drafted, longFields, Set.of());
+    }
+
+    /// As [#check(Catalogue, CatalogueSample, EventSchema, Drafted, Set)], knowing the build's kind fields (the
+    /// survey's): the uncatalogued records are grouped by their values, with those the catalogue's event types are
+    /// recognised by ([KindGroups]).
+    ///
+    /// @param catalogue  The catalogue.
+    /// @param sample     The scope's records, as processing reads them.
+    /// @param schema     The event-logging schema, or null to skip the schema's checks.
+    /// @param drafted    What the draft writes: in common, and its own rules.
+    /// @param longFields The fields whose values were seen longer than processing's cut elsewhere.
+    /// @param kindFields The fields the survey told the kinds of event apart by, as the records spell them; none to
+    ///                   take them from the catalogue's event types alone (then by name).
+    /// @return What the check found.
+    public static CatalogueCheckResult check(final Catalogue catalogue,
+                                             final CatalogueSample sample,
+                                             final EventSchema schema,
+                                             final Drafted drafted,
+                                             final Set<String> longFields,
+                                             final Collection<String> kindFields) {
+        return new Run(catalogue, new RecordIndex(sample), schema, drafted, longFields, kindFields).result();
+    }
+
+    /// The kind fields the uncatalogued records are grouped by ([KindGroups]): those given (the survey's), then the
+    /// fields the catalogue's event types test for a value (`equals`, `one_of`), but the build's source type field.
+    ///
+    /// @param catalogue The catalogue.
+    /// @param known     The survey's kind fields.
+    /// @return The fields, in that order.
+    public static List<String> kindFields(final Catalogue catalogue, final Collection<String> known) {
+        final String sourceTypeField = catalogue.scope().sourceTypeField();
+        final Set<String> out = new LinkedHashSet<>(known);
+        for (final EventType type : catalogue.eventTypes()) {
+            for (final Way way : type.recognisedBy()) {
+                for (final Condition condition : way.when()) {
+                    if (condition.field() != null && (condition.equalTo() != null || condition.oneOf() != null)
+                        && !CatalogueValidation.onSourceTypeField(sourceTypeField, condition.field())) {
+                        out.add(condition.field());
+                    }
+                }
+            }
+        }
+        if (sourceTypeField != null) {
+            out.removeIf(field -> CatalogueValidation.onSourceTypeField(sourceTypeField, field));
+        }
+        return List.copyOf(out);
     }
 
     /// The event types given with their conditions on the build's source type field left out where they aren't
@@ -601,6 +647,8 @@ public final class CatalogueCheck {
         private final Map<String, Map<String, Integer>> writtenAlike = new HashMap<>();
         private final Predicate<String> onSourceType;
         private final Drafted drafted;
+        // The survey's kind fields, given.
+        private final List<String> knownKindFields;
 
         private Run(final Catalogue catalogue,
                     final RecordIndex index,
@@ -614,6 +662,16 @@ public final class CatalogueCheck {
                     final EventSchema schema,
                     final Drafted drafted,
                     final Set<String> longFields) {
+            this(catalogue, index, schema, drafted, longFields, Set.of());
+        }
+
+        private Run(final Catalogue catalogue,
+                    final RecordIndex index,
+                    final EventSchema schema,
+                    final Drafted drafted,
+                    final Set<String> longFields,
+                    final Collection<String> kindFields) {
+            this.knownKindFields = List.copyOf(kindFields);
             this.catalogue = catalogue;
             this.drafted = drafted;
             this.longFields = Set.copyOf(longFields);
@@ -1485,7 +1543,7 @@ public final class CatalogueCheck {
                     : new Unparsed(into.cardinality(), List.copyOf(why));
         }
 
-        // The records no event type recognises, nor may, by shape, commonest first: those whose held values don't
+        // The records no event type recognises, nor may, by kind, commonest first: those whose held values don't
         // parse among them, as processing writes them to the catch-all (found in review, 2026-11-27: left out, the
         // catch-all's form never counted them); and those an event type may recognise said apart, by type.
         private Uncatalogued uncatalogued(final BitSet unparsedRecords) {
@@ -1512,22 +1570,27 @@ public final class CatalogueCheck {
                 texts.add(index.recordText(n));
                 parsed.add(index.shapeView(n));
             }
-            final RecordSplitter.Chunk chunk = new RecordSplitter.Chunk(SampleProfiler.JSON_LINES, texts, parsed,
-                    null, null, List.of());
-            final Shapes signer = new Shapes();
-            final Map<String, List<Integer>> bySignature = new LinkedHashMap<>();
-            for (int k = 0; k < at.size(); k++) {
-                bySignature.computeIfAbsent(signer.signature(chunk, k), signature -> new ArrayList<>()).add(at.get(k));
-            }
+            // Grouped by kind value, not by every field they have (decided by the user, 2026-12-14: seen with
+            // optional fields, 88 of 88 records each a shape of its own, the catch-all asked again for each new
+            // combination of fields of a kind it was confirmed for).
+            final KindGroups.Grouped grouped = KindGroups.of(texts, parsed, kindFields());
             final List<Shape> shapes = new ArrayList<>();
-            bySignature.forEach((signature, members) -> shapes.add(new Shape(signature, members.size(),
-                    examples(members).stream().map(index::recordText).toList())));
-            shapes.sort(Comparator.comparingInt(Shape::records).reversed());
+            for (final KindGroups.Group group : grouped.groups()) {
+                final List<Integer> members = group.members().stream().map(at::get).toList();
+                shapes.add(new Shape(group.key(), members.size(),
+                        examples(members).stream().map(index::recordText).toList(), group.byKind(), group.always(),
+                        group.sometimes()));
+            }
             return new Uncatalogued(left.cardinality(), shapes, dropped.cardinality(), mayBeDropped.cardinality(),
                     mayBeDropped.isEmpty()
                             ? null
                             : because(drafted.drops().stream().map(Drafted.Drop::when).toList(), mayBeDropped),
-                    unparsedLeft.cardinality(), mayBe);
+                    unparsedLeft.cardinality(), mayBe, grouped.common());
+        }
+
+        // The kind fields the uncatalogued records are grouped by.
+        private List<String> kindFields() {
+            return CatalogueCheck.kindFields(catalogue, knownKindFields);
         }
 
         // The records no event type surely recognises that one may, by event type, in the catalogue's order.

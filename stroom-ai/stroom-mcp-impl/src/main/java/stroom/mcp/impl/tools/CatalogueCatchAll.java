@@ -74,7 +74,7 @@ class CatalogueCatchAll {
                                            final String untranslatedBy) {
         final Map<String, Object> details = new LinkedHashMap<>();
         details.put("uncatalogued records", check.uncatalogued().records() + " in the sample, of "
-                                            + check.uncatalogued().shapes().size() + " shape(s), in the chat");
+                                            + check.uncatalogued().shapes().size() + " kind(s), in the chat");
         final Catalogue.CatchAll.Translation own = catalogue.catchAll().translation();
         final CatalogueCheckResult.Uncatalogued uncatalogued = check.uncatalogued();
         if (uncatalogued.dropped() > 0 || uncatalogued.mayBeDropped() > 0) {
@@ -210,6 +210,7 @@ class CatalogueCatchAll {
         final List<String> shapes = CatalogueTables.uncataloguedShapes(check);
         if (!shapes.isEmpty()) {
             lines.add("");
+            CatalogueTables.uncataloguedCommon(check).ifPresent(lines::add);
             shapes.forEach(shape -> lines.add("- " + shape));
         }
         final int byCatalogue = droppedByDropRules(check, catalogue);

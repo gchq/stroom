@@ -1071,17 +1071,20 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         final CatalogueReading.Records read = read(calling);
         final Catalogue none = new Catalogue(List.of(), Catalogue.CatchAll.PROPOSED, calling.catalogue().scope());
         // The records as no event type recognises them, checked once over the reading kept.
-        final CatalogueCheckResult asIs = read.checked("as is " + catalogueDigest(none),
-                () -> CatalogueCheck.check(none, read.sample(), null));
+        final List<Map<String, Object>> states = calling.build() == null
+                ? List.of()
+                : builds.surveyStatesInBuild(calling.build());
+        final Set<String> surveyKinds = SurveyKindCounts.of(states).fields();
+        final List<String> kindFields = List.copyOf(surveyKinds);
+        final CatalogueCheckResult asIs = read.checked("as is " + catalogueDigest(none) + " " + kindFields,
+                () -> CatalogueCheck.check(none, read.sample(), null, CatalogueCheck.Drafted.NONE, Set.of(),
+                        kindFields));
         final List<EventType> seed = seed(read, calling.catalogue().scope().sourceTypeField());
         final Map<String, Object> result = new LinkedHashMap<>();
         result.put(STATUS, LISTED);
         read.said(result);
-        final List<Map<String, Object>> states = calling.build() == null
-                ? List.of()
-                : builds.surveyStatesInBuild(calling.build());
         result.put("evidence", CatalogueEvidence.of(read.evidenceRecords(), asIs, seed,
-                calling.catalogue().scope().sourceTypeField(), SurveyKindCounts.of(states).fields(), states.isEmpty()
+                calling.catalogue().scope().sourceTypeField(), surveyKinds, states.isEmpty()
                         ? null
                         : SurveyDoc.docName(ToolText.str(states.getFirst().get("feed"))), read.commoner()));
         if (!calling.catalogue().eventTypes().isEmpty()) {
@@ -1696,7 +1699,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         }
         if (check.uncatalogued().records() > 0) {
             said.add(check.uncatalogued().records() + " record(s) no event type recognises (check.uncatalogued, by "
-                     + "shape): the catch-all translates them as Unknown" + (check.uncatalogued().dropped() > 0
+                     + "kind): the catch-all translates them as Unknown" + (check.uncatalogued().dropped() > 0
                     ? ", but the " + check.uncatalogued().dropped() + " the build's mapping's drop rules drop "
                       + "(check.uncatalogued.dropped_by_mapping)"
                     : "") + "; propose event types for those that are events of their own.");
@@ -1788,12 +1791,22 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         longFields.addAll(LongValues.longFields(buildRecords, calling.build()));
         // The same catalogue checked over the same records as before (the catalogue as it was, a proposal sent
         // again) is checked once (decided by the user 2026-12-03): kept with the reading, by all it is checked with.
+        final List<String> kindFields = surveyKindFields(calling);
         final String key = Consent.reviewId(ToolJson.dumpsSortedKeys(Arrays.asList(catalogue.toJson(), judged,
                 latest, sides, schema == null
                         ? null
-                        : schema.version(), List.copyOf(longFields))));
+                        : schema.version(), List.copyOf(longFields), kindFields)));
         return read.checked(key, () -> CatalogueCheck.check(catalogue, read.sample(), schema,
-                CatalogueCheck.Drafted.of(judged).withChangeSides(sides).withDropsOf(latest), longFields));
+                CatalogueCheck.Drafted.of(judged).withChangeSides(sides).withDropsOf(latest), longFields,
+                kindFields));
+    }
+
+    // The fields the build's survey told the kinds of event apart by (SurveyKindCounts#fields), the uncatalogued
+    // records grouped by their values (KindGroups); none without a build.
+    private List<String> surveyKindFields(final Calling calling) {
+        return calling.build() == null
+                ? List.of()
+                : List.copyOf(SurveyKindCounts.of(builds.surveyStatesInBuild(calling.build())).fields());
     }
 
     // The full listing (the catalogue and its check, in full) saved to the session's workspace: its path, or empty

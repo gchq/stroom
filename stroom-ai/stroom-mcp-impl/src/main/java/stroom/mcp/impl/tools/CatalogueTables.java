@@ -19,6 +19,7 @@ package stroom.mcp.impl.tools;
 import stroom.ai.impl.tools.catalogue.Catalogue;
 import stroom.ai.impl.tools.catalogue.CatalogueCheckResult;
 import stroom.ai.impl.tools.catalogue.EventType;
+import stroom.ai.impl.tools.catalogue.KindGroups;
 import stroom.ai.impl.tools.catalogue.Placement;
 import stroom.ai.impl.tools.catalogue.TimelineRoles;
 import stroom.ai.impl.tools.catalogue.Way;
@@ -29,6 +30,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 /// The catalogue of event types as the user reads it, in the design's words (source type, event type, record,
 /// recognised by, drop rule, uncatalogued records): the table a set of event types is confirmed by, shown in the chat
@@ -55,6 +57,8 @@ final class CatalogueTables {
     // A value longer than this is shortened in words: a qualified name to its last part, any other cut.
     private static final int LONG_VALUE = 40;
     private static final int CUT = 60;
+    // The most kinds of uncatalogued record the catch-all's form says, the rest counted.
+    private static final int KINDS_SHOWN = 30;
 
     private CatalogueTables() {
         // Static only.
@@ -400,13 +404,30 @@ final class CatalogueTables {
     }
 
     /// @param check A check.
-    /// @return The uncatalogued records' shapes, said for the catch-all's form, short: `N records of shape S` each.
+    /// @return The uncatalogued records' kinds, said for the catch-all's form, short (decided by the user,
+    /// 2026-12-14): `4 with Operation=Set-Mailbox; always MailboxGuid; sometimes ClientIP (3)` each
+    /// ([CatalogueCheckResult.Shape#said]), at most [#KINDS_SHOWN], the rest counted in a last line.
     static List<String> uncataloguedShapes(final CatalogueCheckResult check) {
+        final List<CatalogueCheckResult.Shape> shapes = check.uncatalogued().shapes();
         final List<String> out = new ArrayList<>();
-        for (final CatalogueCheckResult.Shape shape : check.uncatalogued().shapes()) {
-            out.add(shape.records() + " with " + shape.signature());
+        shapes.stream().limit(KINDS_SHOWN).forEach(shape -> out.add(shape.said()));
+        if (shapes.size() > KINDS_SHOWN) {
+            final List<CatalogueCheckResult.Shape> rest = shapes.subList(KINDS_SHOWN, shapes.size());
+            out.add("and " + rest.size() + " more kinds of record (" + rest.stream()
+                    .mapToInt(CatalogueCheckResult.Shape::records)
+                    .sum() + " records)");
         }
         return out;
+    }
+
+    /// @param check A check.
+    /// @return The fields every uncatalogued record has, said once before their kinds: `In every record: a, b`
+    /// (at most [KindGroups#FIELDS_SHOWN] fields); empty where there are none.
+    static Optional<String> uncataloguedCommon(final CatalogueCheckResult check) {
+        final List<String> common = check.uncatalogued().common();
+        return common.isEmpty() || check.uncatalogued().shapes().isEmpty()
+                ? Optional.empty()
+                : Optional.of("In every record: " + KindGroups.listed(common));
     }
 
     /// @param json A JSON value's keys, as a map.
