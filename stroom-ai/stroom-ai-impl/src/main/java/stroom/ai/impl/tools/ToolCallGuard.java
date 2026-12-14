@@ -53,9 +53,18 @@ import java.util.stream.Collectors;
 /// What every call of one of Stroom's tools goes through, in the chat and over MCP alike: the arguments are read
 /// leniently, and calls that keep failing are stopped.
 ///
-/// Lenient arguments. Unknown arguments are dropped, not fatal: a small model that invents a flag
+/// Lenient arguments. An argument named as the tool names one but for case, underscores or hyphens (streamId,
+/// STREAM_ID for stream_id) is read as that one, and the result says so; failing that, a singular named for a list
+/// argument or a plural for a singular one (stream_id for stream_ids), the singular's value read as a list of one and
+/// a list of one as its item (seen in the Azure onboarding notes: step_sample given stream_id, refused for no
+/// stream_ids). Only an argument the tool doesn't take is read so, only as the one argument it plainly is (named alike
+/// to two, it is left), and only when that one wasn't given too. Only the top-level arguments are read so, not keys
+/// inside an object argument. Other unknown arguments are dropped, not fatal: a small model that invents a flag
 /// ("save_text_converter": "true") would otherwise be stuck, so the tool is called without it and the result says
-/// which were ignored. A choice given with stray punctuation or in another case (",XML_FRAGMENT", "xml_fragment") is
+/// which were ignored. But an unknown argument named like a filter or scope ([#NARROWING_WORDS]) refuses the call
+/// instead: run without it, the call would cover more than asked, and its result would read as an answer to what was
+/// asked (seen in the Azure onboarding notes: search_events given {index, streamId} searched the whole index). A
+/// choice given with stray punctuation or in another case (",XML_FRAGMENT", "xml_fragment") is
 /// read as the choice it plainly is, and the result says so: seen, an agent sending ",XML_FRAGMENT" again and again,
 /// refused each time. Text mangled by a Windows code page round trip ('â€”' for '—') is put back in every string
 /// argument, and the result says so (see [MojibakeRepair]): seen in VS Code, an agent stalled a terminal trying to
@@ -143,6 +152,19 @@ public class ToolCallGuard {
                                                  + "show the user what you have and ask.";
     // Stray characters round a choice that is plainly meant.
     private static final String STRAY = " \t\r\n,;:.'\"`()[]{}<>";
+    // An unknown argument with any of these words in its name (split at underscores, hyphens and a lower case letter or
+    // digit followed by a capital; a word's plural ending 's' dropped) would have narrowed the call: what to read
+    // (stream, id, uuid, feed, index, pipeline, event, user, part, record), when (time, date, from, to, since, until,
+    // start, end, range) or which (filter, query, where). Dropping one widens the call, so it is refused. Kept to whole
+    // words, so an invented flag (verbose, explain, dry_run, format, save_text_converter, include_raw) is still only
+    // dropped; a name run together in lower case (streamid) is not split, and is only dropped. A false refusal costs
+    // one call, and says to leave the argument out if it narrows nothing; a false drop answers a question not asked.
+    private static final Set<String> NARROWING_WORDS = Set.of("stream", "id", "uuid", "feed", "index", "pipeline",
+            "event", "user", "part", "record", "time", "date", "from", "to", "since", "until", "start", "end", "range",
+            "filter", "query", "where");
+    private static final Pattern WORD_BREAK = Pattern.compile("[^A-Za-z0-9]+|(?<=[a-z0-9])(?=[A-Z])");
+    // What an argument named alike is read as when it can't be: a list of several for a singular argument.
+    private static final Object NOT_READ = new Object();
 
     private final Map<String, SessionFailures> sessions = new ConcurrentHashMap<>();
     private final LongSupplier clock;
@@ -164,7 +186,8 @@ public class ToolCallGuard {
     /// @param context The call's context; its session is whose failures are counted.
     /// @param runner  Runs the tool with the call as read.
     /// @return What the tool returned, with notes on how its arguments were read and on repeated failures; or the
-    /// last failure of the same call, without running it again.
+    /// last failure of the same call, without running it again; or, without running it, a refusal for an unknown
+    /// argument that would have narrowed it.
     public ToolResult run(final StroomTool tool,
                           final ToolCall call,
                           final ToolCallContext context,
@@ -184,8 +207,10 @@ public class ToolCallGuard {
                         read.notes());
             }
         }
-        final ToolResult result = Objects.requireNonNullElseGet(runOnce(name, read.call(), context, runner),
-                () -> ToolResult.text(""));
+        final ToolResult result = read.refusal() != null
+                ? ToolResult.error(read.refusal())
+                : Objects.requireNonNullElseGet(runOnce(name, read.call(), context, runner),
+                        () -> ToolResult.text(""));
         final String failure = failure(result);
         final int sameReads = sameReads(failures, tool, read.call(), context, new CallKey(name, digest),
                 failure == null);
@@ -319,15 +344,17 @@ public class ToolCallGuard {
     ///
     /// @param tool The tool called.
     /// @param call The call, as the model made it.
-    /// @return The call with its arguments read leniently, and what was changed.
+    /// @return The call with its arguments read leniently, and what was changed; or the call as made, with a refusal,
+    /// when an unknown argument would have narrowed it.
     static Read read(final StroomTool tool, final ToolCall call) {
         final Map<String, Object> arguments = arguments(call.arguments());
         if (arguments == null) {
-            return new Read(call, List.of());
+            return new Read(call, List.of(), null);
         }
         final Map<String, ToolSchema> properties = NullSafe.getOrElse(tool.definition().parameters(),
                 ObjectSchema::properties, Map.of());
         final List<String> unfolded = unfolded(arguments, properties);
+        final List<String> renamed = renamed(arguments, properties);
         final List<String> readAs = new ArrayList<>();
         properties.forEach((key, property) -> {
             if (property instanceof final EnumSchema choice) {
@@ -338,12 +365,18 @@ public class ToolCallGuard {
                 }
             }
         });
-        final List<String> ignored = properties.isEmpty()
+        final List<String> unknown = properties.isEmpty()
                 ? List.of()
                 : arguments.keySet().stream()
                         .filter(key -> !properties.containsKey(key))
                         .sorted()
                         .toList();
+        final List<String> narrowing = unknown.stream()
+                .filter(key -> narrows(key) && !givenAlike(key, arguments, properties))
+                .toList();
+        final List<String> ignored = unknown.stream()
+                .filter(key -> !narrowing.contains(key))
+                .toList();
         ignored.forEach(arguments::remove);
         int mended = 0;
         for (final Entry<String, Object> entry : arguments.entrySet()) {
@@ -351,14 +384,19 @@ public class ToolCallGuard {
             entry.setValue(value.value());
             mended += value.count();
         }
+        final Set<String> takes = new TreeSet<>(properties.keySet());
         final List<String> notes = new ArrayList<>();
         if (!unfolded.isEmpty()) {
             notes.add("Read the text of " + String.join(", ", unfolded) + " as the arguments it held: give each "
                       + "argument on its own, its list or object as JSON, not inside another's text.");
         }
+        if (!renamed.isEmpty()) {
+            notes.add("Read " + String.join(", ", renamed) + ": give " + (renamed.size() == 1
+                    ? "it"
+                    : "each") + " as named.");
+        }
         if (!ignored.isEmpty()) {
-            notes.add("Ignored unknown argument(s) " + ignored + ": this tool takes "
-                      + new TreeSet<>(properties.keySet()) + ".");
+            notes.add("Ignored unknown argument(s) " + ignored + ": this tool takes " + takes + ".");
         }
         if (!readAs.isEmpty()) {
             notes.add("Read " + String.join(", ", readAs) + ": give the choice exactly as listed.");
@@ -366,10 +404,116 @@ public class ToolCallGuard {
         if (mended > 0) {
             notes.add(MojibakeRepair.note(mended));
         }
+        if (!narrowing.isEmpty()) {
+            // The call as made, so it is compared with others as made.
+            return new Read(call, List.copyOf(notes), "Not run: unknown argument(s) " + narrowing + " look like they "
+                                                       + "narrow the call, and running without them would cover more "
+                                                       + "than asked. This tool takes " + takes + ": narrow the call "
+                                                       + "with those, or leave the unknown ones out if they narrow "
+                                                       + "nothing.");
+        }
         return notes.isEmpty()
-                ? new Read(call, List.of())
+                ? new Read(call, List.of(), null)
                 : new Read(new ToolCall(call.id(), call.name(), JsonUtil.writeValueAsString(arguments, false)),
-                        List.copyOf(notes));
+                        List.copyOf(notes), null);
+    }
+
+    /// Reads each unknown argument named alike to one argument of the tool as that one ([#alike(String, Set)]),
+    /// when that one wasn't given too. A singular read as a list argument is a list of it; a list read as a singular
+    /// one is its one item, and a list of more is left unread. Top level only.
+    ///
+    /// @param arguments  The call's arguments; changed in place.
+    /// @param properties The tool's arguments, by name.
+    /// @return How each was read ("streamId as stream_id"), in name order; empty for none.
+    static List<String> renamed(final Map<String, Object> arguments, final Map<String, ToolSchema> properties) {
+        final List<String> renamed = new ArrayList<>();
+        final List<String> unknown = arguments.keySet().stream()
+                .filter(key -> !properties.isEmpty() && !properties.containsKey(key))
+                .sorted()
+                .toList();
+        for (final String name : unknown) {
+            final List<String> alike = alike(name, properties.keySet());
+            if (alike.size() != 1 || arguments.containsKey(alike.getFirst())) {
+                continue;
+            }
+            final String known = alike.getFirst();
+            final boolean exact = normal(known).equals(normal(name));
+            final Object value = exact
+                    ? arguments.get(name)
+                    : shaped(arguments.get(name), properties.get(known));
+            if (value != NOT_READ) {
+                arguments.remove(name);
+                arguments.put(known, value);
+                renamed.add(name + " as " + known);
+            }
+        }
+        return renamed;
+    }
+
+    /// @param name  An argument's name the tool doesn't take.
+    /// @param known The names of the arguments it does take.
+    /// @return The arguments named as it is once case, underscores and hyphens are left out; or, if none, those
+    /// named as its plural or its singular (an 's' added or dropped). Read as one only when there is just one.
+    static List<String> alike(final String name, final Set<String> known) {
+        final String normal = normal(name);
+        final List<String> exact = known.stream()
+                .filter(key -> normal(key).equals(normal))
+                .sorted()
+                .toList();
+        if (!exact.isEmpty()) {
+            return exact;
+        }
+        return known.stream()
+                .filter(key -> normal(key).equals(normal + "s") || normal.equals(normal(key) + "s"))
+                .sorted()
+                .toList();
+    }
+
+    // An argument's name with its case, underscores, hyphens and white space left out.
+    private static String normal(final String name) {
+        return name.toLowerCase(Locale.ROOT).replaceAll("[_\\-\\s]", "");
+    }
+
+    // A value read as a singular or plural argument: a list of it for a list, its item for a singular given a list
+    // of one, as it is otherwise; NOT_READ for a list of other than one for a singular.
+    private static Object shaped(final Object value, final ToolSchema property) {
+        if (property instanceof ArraySchema) {
+            return value == null || value instanceof List<?>
+                    ? value
+                    : List.of(value);
+        }
+        if (value instanceof final List<?> list && !acceptsList(property)) {
+            return list.size() == 1
+                    ? list.getFirst()
+                    : NOT_READ;
+        }
+        return value;
+    }
+
+    // True for a list argument, or one that may be a list.
+    private static boolean acceptsList(final ToolSchema property) {
+        return property instanceof ArraySchema
+               || (property instanceof final AnyOfSchema anyOf && anyOf.anyOf().stream()
+                .anyMatch(ToolCallGuard::acceptsList));
+    }
+
+    /// @param name An argument's name.
+    /// @return True if a word of it names a filter or scope ([#NARROWING_WORDS]), so that the call without it would
+    /// cover more than asked.
+    static boolean narrows(final String name) {
+        return WORD_BREAK.splitAsStream(name)
+                .map(word -> word.toLowerCase(Locale.ROOT))
+                .map(word -> word.length() > 2 && word.endsWith("s")
+                        ? word.substring(0, word.length() - 1)
+                        : word)
+                .anyMatch(NARROWING_WORDS::contains);
+    }
+
+    // True if an unknown argument is named alike to one that was given, which narrows the call already.
+    private static boolean givenAlike(final String name,
+                                      final Map<String, Object> arguments,
+                                      final Map<String, ToolSchema> properties) {
+        return alike(name, properties.keySet()).stream().anyMatch(arguments::containsKey);
     }
 
     // True for a list or object argument, or one that may be either.
@@ -653,9 +797,10 @@ public class ToolCallGuard {
 
     /// A call as read: the arguments changed as needed, and notes saying how.
     ///
-    /// @param call  The call to make.
-    /// @param notes What was changed, for the result; empty if nothing was.
-    record Read(ToolCall call, List<String> notes) {
+    /// @param call    The call to make.
+    /// @param notes   What was changed, for the result; empty if nothing was.
+    /// @param refusal Why the call is not to be made, or null to make it.
+    record Read(ToolCall call, List<String> notes, String refusal) {
 
     }
 

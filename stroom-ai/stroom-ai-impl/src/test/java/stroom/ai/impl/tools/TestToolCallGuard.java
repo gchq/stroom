@@ -17,6 +17,7 @@
 package stroom.ai.impl.tools;
 
 import stroom.ai.impl.tools.ToolSchema.ArraySchema;
+import stroom.ai.impl.tools.ToolSchema.IntegerSchema;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
 import stroom.ai.impl.tools.ToolSchema.StringSchema;
 import stroom.ai.impl.workspace.ChatWorkspace;
@@ -63,6 +64,129 @@ class TestToolCallGuard {
         assertThat(result.text()).isEqualTo("{\"argument_notes\":[\"Ignored unknown argument(s) "
                                             + "[save_text_converter]: this tool takes [sample].\"],"
                                             + "\"inferred\":true}");
+    }
+
+    @Test
+    void anArgumentNamedInAnotherCaseOrWithoutUnderscoresIsReadAsTheOneItPlainlyIs() {
+        final StroomTool tool = tool("fetch", ObjectSchema.builder()
+                .addIntegerProperty("stream_id", "The stream.")
+                .addStringProperty("time_from", "From.")
+                .build(), call -> ToolResult.text("{\"ok\":true}"));
+
+        final ToolResult result = call(tool, "{\"streamId\":5,\"timeFrom\":\"day()\"}");
+        final ToolResult shouted = call(tool, "{\"STREAM_ID\":6}");
+
+        assertThat(calls).containsExactly("{\"stream_id\":5,\"time_from\":\"day()\"}", "{\"stream_id\":6}");
+        assertThat(result.text()).isEqualTo("{\"argument_notes\":[\"Read streamId as stream_id, timeFrom as "
+                                            + "time_from: give each as named.\"],\"ok\":true}");
+        assertThat(shouted.text()).isEqualTo("{\"argument_notes\":[\"Read STREAM_ID as stream_id: give it as "
+                                             + "named.\"],\"ok\":true}");
+    }
+
+    @Test
+    void aSingularIsReadAsItsListArgumentAndAListOfOneAsItsSingular() {
+        // Seen in the Azure onboarding notes: step_sample given stream_id, refused for no stream_ids.
+        final StroomTool sample = tool("step_sample", ObjectSchema.builder()
+                .addStringProperty("pipeline_uuid", "The pipeline.")
+                .addProperty("stream_ids", ArraySchema.builder().items(new IntegerSchema(null)).build())
+                .build(), call -> ToolResult.text("stepped"));
+        final StroomTool pipeline = tool("step_pipeline", ObjectSchema.builder()
+                .addIntegerProperty("stream_id", "The stream.")
+                .build(), call -> ToolResult.text("stepped"));
+
+        final ToolResult listed = call(sample, "{\"pipeline_uuid\":\"p\",\"stream_id\":123}");
+        final ToolResult single = call(pipeline, "{\"stream_ids\":[7]}");
+
+        assertThat(calls).containsExactly("{\"pipeline_uuid\":\"p\",\"stream_ids\":[123]}", "{\"stream_id\":7}");
+        assertThat(listed.text()).isEqualTo("stepped Read stream_id as stream_ids: give it as named.");
+        assertThat(single.text()).isEqualTo("stepped Read stream_ids as stream_id: give it as named.");
+    }
+
+    @Test
+    void aListOfSeveralIsNotReadAsASingularAndTheCallIsRefusedNotWidened() {
+        final StroomTool tool = tool("step_pipeline", ObjectSchema.builder()
+                .addIntegerProperty("stream_id", "The stream.")
+                .addStringProperty("pipeline_uuid", "The pipeline.")
+                .build(), call -> ToolResult.text("stepped"));
+
+        final ToolResult result = call(tool, "{\"pipeline_uuid\":\"p\",\"stream_ids\":[7,8]}");
+
+        assertThat(calls).isEmpty();
+        assertThat(result.isError()).isTrue();
+        assertThat(result.text()).isEqualTo(narrowingRefusal("[stream_ids]", "[pipeline_uuid, stream_id]"));
+    }
+
+    @Test
+    void anUnknownArgumentThatWouldHaveNarrowedTheCallRefusesItInsteadOfWideningIt() {
+        // Seen in the Azure onboarding notes: search_events {index, streamId} searched the whole index.
+        final StroomTool tool = searchEvents();
+
+        final ToolResult result = call(tool, "{\"index\":\"azure-signin\",\"streamId\":123,\"verbose\":true}");
+
+        assertThat(calls).isEmpty();
+        assertThat(result.isError()).isTrue();
+        // A harmless flag alongside is still only ignored.
+        assertThat(result.text()).isEqualTo(narrowingRefusal("[streamId]", "[index, path, where]")
+                                            + " Ignored unknown argument(s) [verbose]: this tool takes [index, path, "
+                                            + "where].");
+    }
+
+    @Test
+    void anUnknownArgumentWhoseNameIsNoFilterIsStillOnlyIgnored() {
+        final StroomTool tool = searchEvents();
+
+        call(tool, "{\"index\":\"i\",\"explain\":true,\"dry_run\":false,\"format\":\"json\",\"verbose\":1}");
+
+        assertThat(calls).containsExactly("{\"index\":\"i\"}");
+    }
+
+    @Test
+    void aNameNarrowsWhenAWholeWordOfItNamesAFilterOrScope() {
+        assertThat(List.of("streamId", "STREAM_IDS", "time-from", "feedName", "eventIDs", "where", "user"))
+                .allMatch(ToolCallGuard::narrows);
+        // An invented flag, a word that only holds one (partial, append), or a name run together in lower case.
+        assertThat(List.of("verbose", "explain", "dry_run", "format", "save_text_converter", "include_raw",
+                "partial", "append", "streamid")).noneMatch(ToolCallGuard::narrows);
+    }
+
+    @Test
+    void anArgumentGivenAsNamedIsKeptOverOneNamedAlikeWhichIsIgnoredNotRefused() {
+        final StroomTool tool = tool("fetch", ObjectSchema.builder()
+                .addIntegerProperty("stream_id", "The stream.")
+                .build(), call -> ToolResult.text("{\"ok\":true}"));
+
+        final ToolResult result = call(tool, "{\"stream_id\":1,\"streamId\":2}");
+
+        assertThat(calls).containsExactly("{\"stream_id\":1}");
+        assertThat(result.text()).isEqualTo("{\"argument_notes\":[\"Ignored unknown argument(s) [streamId]: this "
+                                            + "tool takes [stream_id].\"],\"ok\":true}");
+    }
+
+    @Test
+    void anArgumentNamedLikeTwoOfTheToolsIsNotRead() {
+        final StroomTool tool = tool("rows", ObjectSchema.builder()
+                .addIntegerProperty("max_rows", "Rows.")
+                .addIntegerProperty("maxRows", "Rows, as once named.")
+                .addIntegerProperty("max_row", "Not the same.")
+                .build(), call -> ToolResult.text("{\"ok\":true}"));
+
+        final ToolResult result = call(tool, "{\"MAXROWS\":5}");
+
+        assertThat(calls).containsExactly("{}");
+        assertThat(result.text()).contains("Ignored unknown argument(s) [MAXROWS]");
+    }
+
+    @Test
+    void aPluralMatchingTwoArgumentsIsNotRead() {
+        final StroomTool tool = tool("rows", ObjectSchema.builder()
+                .addIntegerProperty("row", "A row.")
+                .addIntegerProperty("ROW_", "Another.")
+                .build(), call -> ToolResult.text("{\"ok\":true}"));
+
+        final ToolResult result = call(tool, "{\"rows\":5}");
+
+        assertThat(calls).containsExactly("{}");
+        assertThat(result.text()).contains("Ignored unknown argument(s) [rows]");
     }
 
     @Test
@@ -604,6 +728,22 @@ class TestToolCallGuard {
         return ToolResult.text(good
                 ? "{\"ok\":true,\"problems\":[]}"
                 : "{\"ok\":false,\"problems\":[\"extract[0]: no match\"]}");
+    }
+
+    // A stand-in for search_events: a file or an index, and conditions.
+    private StroomTool searchEvents() {
+        return tool("search_events", ObjectSchema.builder()
+                .addStringProperty("path", "The events file.")
+                .addStringProperty("index", "The index.")
+                .addProperty("where", ArraySchema.builder().items(new StringSchema(null)).build())
+                .build(), call -> ToolResult.text("{\"total\":5000}"));
+    }
+
+    // What a call is refused with for unknown arguments that would have narrowed it.
+    private static String narrowingRefusal(final String unknown, final String takes) {
+        return "Not run: unknown argument(s) " + unknown + " look like they narrow the call, and running without "
+               + "them would cover more than asked. This tool takes " + takes + ": narrow the call with those, or "
+               + "leave the unknown ones out if they narrow nothing.";
     }
 
     private ToolResult call(final StroomTool tool, final String arguments) {
