@@ -188,9 +188,13 @@ final class EventSourceStep {
                 .map(found -> found.settled(given, groupNamed))
                 .orElse(Map.of()));
         kept.putAll(answers.kept(build));
-        // A System/Name or Environment given now as a value is the user's latest word for it.
+        // A System/Name or Environment given now as a value is the latest word for it: an Environment settles it; a
+        // System/Name other than the one the user chose is asked again, as suggested (decided by the user
+        // 2026-12-14: the agent's system_name settles nothing unasked).
         given.forEach((element, value) -> {
-            if (ToolArgs.raw(call, argumentOf(element)) != null && NullSafe.isNonBlankString(value)) {
+            if (ToolArgs.raw(call, argumentOf(element)) != null && NullSafe.isNonBlankString(value)
+                && !(EventSourceForm.SYSTEM_NAME.equals(element) && EventSourceForm.isValue(kept.get(element),
+                    value))) {
                 kept.remove(element);
             }
         });
@@ -469,7 +473,7 @@ final class EventSourceStep {
                     ? eachNamed.names().stream().sorted(ToolText::compare).toList()
                     : List.of();
             final EventSourceForm.Row asked = each
-                    ? EventSourceForm.groupNameRow(feed.map(SourceTypeGroups.FeedEventSource::systemName)
+                    ? EventSourceForm.groupNameRow(row, feed.map(SourceTypeGroups.FeedEventSource::systemName)
                     .orElse(null), types)
                     : row;
             rows.add(asked.withProposals(proposals.of(row.element())));

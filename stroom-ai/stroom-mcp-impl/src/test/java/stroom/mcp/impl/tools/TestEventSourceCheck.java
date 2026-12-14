@@ -170,6 +170,25 @@ class TestEventSourceCheck {
     }
 
     @Test
+    void theDraftsSystemNameIsSuggestedInTheSavesFormWhereTheDraftNeverFinishedItsStep() {
+        // Decided by the user 2026-12-14: the agent's system_name settles nothing unasked, at the save as at the
+        // draft.
+        final Map<String, Object> mapping = headersListed("Prod");
+        world.forms = true;
+        world.answers.put("Generator", "Header 'Generator': logstash (2 parts)");
+
+        final Map<String, Object> saved = world.call(save, Map.of("mapping", mapping, "build", BUILD, "name", "W",
+                "sample", RECORDS));
+
+        assertThat(saved).as(String.valueOf(saved)).containsKey("saved");
+        final String shown = EventSourceForms.shown(world);
+        assertThat(shown).contains("title=System/Name", "default='Web shop' (suggested)",
+                "x-stroom-source=suggested");
+        assertThat(world.world.records().draftChoice(BUILD, EventSourceForm.KEPT_KEY).orElseThrow()).asString()
+                .contains("System/Name=Web shop");
+    }
+
+    @Test
     void aFinishedDraftStepIsNotAskedAgainAtTheSave() {
         headersListed("Prod");
         world.forms = true;
@@ -198,8 +217,10 @@ class TestEventSourceCheck {
                 "sample", RECORDS));
 
         assertThat(saved).as(String.valueOf(saved)).containsKey("saved");
+        // The draft's System/Name, the agent's, asked as suggested too (decided by the user 2026-12-14).
         assertThat(JsonValues.strings(saved.get("warnings"))).anySatisfy(warning -> assertThat(warning)
-                .isEqualTo("The user declined to give Generator in the EventSource form: left as drafted."));
+                .isEqualTo("The user declined to give System/Name, Generator in the EventSource form: left as "
+                           + "drafted."));
         assertThat(world.world.records().draftChoice(BUILD, EventSourceAnswers.DECLINED)).isPresent();
         final String uuid = String.valueOf(JsonValues.mapOrEmpty(saved.get("saved")).get("uuid"));
 
@@ -244,8 +265,8 @@ class TestEventSourceCheck {
                 EventSourceForm.CHOICES_ARG);
 
         final Map<String, Object> answered = world.call(save, Map.of("mapping", mapping, "build", BUILD, "name",
-                "W", "sample", RECORDS, EventSourceForm.CHOICES_ARG, Map.of("System/Environment",
-                        "meta:Environment|Production", "Generator", "meta:Generator")));
+                "W", "sample", RECORDS, EventSourceForm.CHOICES_ARG, Map.of("System/Name", "Web shop",
+                        "System/Environment", "meta:Environment|Production", "Generator", "meta:Generator")));
 
         assertThat(answered).as(String.valueOf(answered)).containsKey("saved");
         final String uuid = String.valueOf(JsonValues.mapOrEmpty(answered.get("saved")).get("uuid"));

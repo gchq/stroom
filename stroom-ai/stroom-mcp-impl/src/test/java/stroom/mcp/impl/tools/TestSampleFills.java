@@ -111,9 +111,9 @@ class TestSampleFills {
         assertThat(fill.values(field)).as(field).hasValue(Arrays.asList(value, null));
 
         final EventSourceForm.Row row = EventSourceForm.plan(mapping, EventSourceForm.candidates(SCHEMA),
-                EventSourceHeaders.of(List.of()), Map.of(), Map.of("System/Name", "App", "System/Environment", "Prod",
-                        "Generator", "app"), Map.of(), Set.of(), List.of(), EventSourceForm.required(SCHEMA), fill)
-                .rows().getFirst();
+                EventSourceHeaders.of(List.of()), Map.of(), Map.of("System/Environment", "Prod", "Generator", "app"),
+                Map.of("System/Name", EventSourceForm.Answer.parse("App")), Set.of(), List.of(),
+                EventSourceForm.required(SCHEMA), fill).rows().getFirst();
 
         assertThat(row.options()).extracting(EventSourceForm.Option::label)
                 .startsWith("Device/HostName: Record field '" + field + "'");

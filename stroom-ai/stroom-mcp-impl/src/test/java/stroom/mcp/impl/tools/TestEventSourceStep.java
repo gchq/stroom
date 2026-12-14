@@ -225,10 +225,10 @@ class TestEventSourceStep {
 
         assertThat(JsonValues.strings(draft.get("notes"))).anySatisfy(note -> assertThat(note)
                 .isEqualTo("EventSource values from the records: Device/HostName from 'host'."));
-        // Only the Generator, the draft's own and not the user's, is asked.
+        // Only the System/Name and Generator, the draft's own and not the user's, are asked.
         final String shown = EventSourceForms.shown(world);
-        assertThat(shown).contains("title=Generator", "'Web shop app' (proposed)")
-                .doesNotContain("title=System/Name", "title=Device/HostName", "fallback");
+        assertThat(shown).contains("title=Generator", "'Web shop app' (proposed)", "'Web shop' (suggested)")
+                .doesNotContain("title=Device/HostName", "fallback");
     }
 
     @Test
@@ -317,7 +317,8 @@ class TestEventSourceStep {
                         "\"field:host|gw01\"", "\"field:host|<fallback>\"", EventSourceForm.CHOICES_ARG));
 
         final Map<String, Object> answered = draft(SAME_HOST, Map.of(EventSourceForm.CHOICES_ARG, Map.of(
-                "Device/HostName", "field:host|gw-unknown", "Generator", "Web shop app")));
+                "System/Name", "Web shop", "Device/HostName", "field:host|gw-unknown", "Generator",
+                "Web shop app")));
 
         assertThat(JsonValues.strings(answered.get("notes")))
                 .noneSatisfy(note -> assertThat(note).startsWith("EventSource values for the user to settle"));
@@ -516,6 +517,56 @@ class TestEventSourceStep {
         assertThat(String.valueOf(refused.get("error"))).contains(EventSourceForm.PROPOSALS_ARG
                                                                   + " for System/Environment",
                 "'environment_name' is filled in none of the 2 sampled records");
+    }
+
+    @Test
+    void aSystemNameTheAgentPassesIsSuggestedInTheSystemFormNotSettledUnasked() {
+        // Decided by the user 2026-12-14: the draft's system_name is the agent's word, not the user's: offered first
+        // (the form's default), tagged as suggested, for the user to confirm or change.
+        world.forms = true;
+
+        final Map<String, Object> draft = draft(RECORDS, Map.of(EventSourceForm.PROPOSALS_ARG, Map.of()));
+
+        final String shown = EventSourceForms.shown(world);
+        assertThat(shown).contains("title=System/Name", "default='Web shop' (suggested)",
+                "{const='Web shop' (suggested), title='Web shop' (suggested), x-stroom-source=suggested, "
+                + "x-stroom-value=Web shop}");
+        // The user took it: written and kept as theirs.
+        assertThat(common(draft)).contains(Map.of("path", "EventSource/System/Name", "value", "Web shop"));
+        assertThat(world.world.records().draftChoice(BUILD, EventSourceForm.KEPT_KEY).orElseThrow()).asString()
+                .contains("System/Name=Web shop");
+
+        // The user's answer settles it: a redraft given the same name asks no more.
+        world.asked.clear();
+        draft(RECORDS, Map.of());
+        assertThat(world.asked).noneMatch(intro -> intro.startsWith("EventSource System"));
+    }
+
+    @Test
+    void aNameTheUserTypesOverTheSuggestedOneIsTheBuildsAndTheAgentsIsThenRefused() {
+        world.forms = true;
+        world.answers.put("Type another name", "Web shop EU");
+
+        final Map<String, Object> draft = draft(RECORDS, Map.of(EventSourceForm.PROPOSALS_ARG, Map.of()));
+
+        assertThat(common(draft)).contains(Map.of("path", "EventSource/System/Name", "value", "Web shop EU"));
+        assertThat(world.world.records().system(BUILD).orElseThrow()).containsEntry("system_name", "Web shop EU");
+        // The agent's name given again is not the user's.
+        assertThat(String.valueOf(draft(RECORDS, Map.of()).get("error"))).contains(
+                "system_name Web shop EU (not Web shop)");
+    }
+
+    @Test
+    void aPlaceholderSystemNameIsNoSuggestion() {
+        world.forms = true;
+        world.answers.put("Type another name", "Web shop");
+
+        final Map<String, Object> draft = draft(RECORDS, Map.of("system_name", "TODO the system's name",
+                EventSourceForm.PROPOSALS_ARG, Map.of()));
+
+        final String shown = EventSourceForms.shown(world);
+        assertThat(shown).contains("title=System/Name").doesNotContain("TODO", "(suggested)");
+        assertThat(common(draft)).contains(Map.of("path", "EventSource/System/Name", "value", "Web shop"));
     }
 
     // The draft called as an agent following its hint does: again with the same arguments where it shows a table

@@ -170,7 +170,7 @@ final class EventSourceCheck {
                     ? eachNamed.names().stream().sorted(ToolText::compare).toList()
                     : List.of();
             rows.add((each
-                    ? EventSourceForm.groupNameRow(feed == null
+                    ? EventSourceForm.groupNameRow(row, feed == null
                     ? null
                     : feed.systemName(), types)
                     : EventSourceForm.withProposal(row, proposals.get(row.element())))

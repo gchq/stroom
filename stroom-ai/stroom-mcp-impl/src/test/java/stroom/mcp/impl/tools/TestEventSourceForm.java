@@ -164,11 +164,11 @@ class TestEventSourceForm {
         matched.put("Hostname", "Device/HostName");
         matched.put("Generator", "Generator");
 
-        final EventSourceForm.Plan plan = EventSourceForm.plan(mapping, CANDIDATES, HEADERS, matched,
-                Map.of("System/Name", "Web shop"), Map.of(), Set.of());
+        final EventSourceForm.Plan plan = EventSourceForm.plan(mapping, CANDIDATES, HEADERS, matched, Map.of(),
+                Map.of("System/Name", EventSourceForm.Answer.parse("Web shop")), Set.of());
 
         assertThat(plan.rows()).extracting(EventSourceForm.Row::element)
-                // System/Name the user gave, IPAddress one record field alone: no row.
+                // System/Name the user chose, IPAddress one record field alone: no row.
                 .containsExactly("System/Environment", "Generator", "Device/HostName");
         assertThat(plan.fromRecords()).containsExactly("Device/IPAddress from 'ip'");
         final EventSourceForm.Row host = row(plan, "Device/HostName");
@@ -223,7 +223,9 @@ class TestEventSourceForm {
                 Map.of("System/Name", "Shop", "System/Environment", "Prod"),
                 Map.of("Device/Name", EventSourceForm.Answer.parse("Front door")), Set.of());
 
-        assertThat(plan.rows()).extracting(EventSourceForm.Row::element).containsExactly("Generator");
+        // The System/Name given (the agent's) is suggested (decided by the user 2026-12-14); no Device row.
+        assertThat(plan.rows()).extracting(EventSourceForm.Row::element).containsExactly("System/Name",
+                "Generator");
         assertThat(plan.settled()).isEmpty();
     }
 
@@ -233,7 +235,8 @@ class TestEventSourceForm {
                 Map.of("System/Name", "Shop", "System/Environment", "Prod", "Generator", "app"),
                 Map.of("Device/Name", EventSourceForm.Answer.parse("Front door")), Set.of());
 
-        assertThat(plan.rows()).isEmpty();
+        // Only the System/Name given, the agent's, suggested (decided by the user 2026-12-14): no Device/HostName.
+        assertThat(plan.rows()).extracting(EventSourceForm.Row::element).containsExactly("System/Name");
         assertThat(plan.settled()).containsOnlyKeys("Device/Name");
     }
 
@@ -740,12 +743,19 @@ class TestEventSourceForm {
                 "value", "Shop"));
     }
 
-    // The plan of the mapping's EventSource values with the schema's required elements and the sample's fill.
+    // The plan of the mapping's EventSource values with the schema's required elements and the sample's fill, a
+    // System/Name given taken as the user's answer kept (one given to the draft is only suggested).
     private static EventSourceForm.Plan plan(final Map<String, Object> mapping,
                                              final Map<String, String> given,
                                              final EventSourceForm.SampleFill fill) {
-        return EventSourceForm.plan(mapping, CANDIDATES, EventSourceHeaders.of(List.of()), Map.of(), given,
-                Map.of(), Set.of(), List.of(), EventSourceForm.required(SCHEMA), fill);
+        final Map<String, String> values = new LinkedHashMap<>(given);
+        final Map<String, EventSourceForm.Answer> kept = new LinkedHashMap<>();
+        final String name = values.remove("System/Name");
+        if (name != null) {
+            kept.put("System/Name", EventSourceForm.Answer.parse(name));
+        }
+        return EventSourceForm.plan(mapping, CANDIDATES, EventSourceHeaders.of(List.of()), Map.of(), values,
+                kept, Set.of(), List.of(), EventSourceForm.required(SCHEMA), fill);
     }
 
     // The sample's records holding each field's values (null for none).

@@ -77,9 +77,12 @@ class TestEventSourceGroups {
         world.call(tool, Map.of("stream_ids", List.of(8), "build", BUILD, "system_name", "Shop", "environment",
                 "Prod", "source_name", "Shop app", EventSourceForm.PROPOSALS_ARG, Map.of()));
 
-        // System given, so no System form; the Generator drafted (not the user's) and the Device nothing fills.
+        // The System/Name given (the agent's, so suggested), the Generator drafted (not the user's) and the Device
+        // nothing fills; the Environment given asks nothing.
         assertThat(EventSourceForms.intros(world)).extracting(intro -> intro.substring(0, intro.indexOf(':')))
-                .containsExactly("EventSource Generator (1 of 2)", "EventSource Device (2 of 2)");
+                .containsExactly("EventSource System (1 of 3)", "EventSource Generator (2 of 3)",
+                        "EventSource Device (3 of 3)");
+        assertThat(EventSourceForms.shown(world)).doesNotContain("title=Environment");
     }
 
     @Test
@@ -239,8 +242,9 @@ class TestEventSourceGroups {
                 Map.of("DevId", "8")));
 
         final EventSourceForm.Plan plan = EventSourceForm.plan(mapping, EventSourceForm.candidates(SCHEMA),
-                headers, Map.of("DevId", "Device/Id"), Map.of("System/Name", "Shop", "System/Environment", "Prod",
-                        "Generator", "app"), Map.of(), Set.of(), List.of(), EventSourceForm.required(SCHEMA),
+                headers, Map.of("DevId", "Device/Id"), Map.of("System/Environment", "Prod", "Generator", "app"),
+                Map.of("System/Name", EventSourceForm.Answer.parse("Shop")), Set.of(), List.of(),
+                EventSourceForm.required(SCHEMA),
                 field -> Optional.ofNullable(values.get(field)));
 
         // Strong (most of the sample filled), the best filled first: three questions, in the Device set.

@@ -226,6 +226,14 @@ final class EventSourceForm {
         return value != null && String.valueOf(value).strip().startsWith(PLACEHOLDER);
     }
 
+    /// @param answer An answer, or null.
+    /// @param value  A value.
+    /// @return True where the answer writes just the value: a fixed value, read from no field or header.
+    static boolean isValue(final Answer answer, final String value) {
+        return answer != null && answer.field() == null && answer.header() == null
+               && NullSafe.trim(value).equals(answer.value());
+    }
+
     /// @param mapping  A mapping, as JSON (its `common` entries and its rules' `fields` read).
     /// @param required The required elements ([#required]).
     /// @return Those the mapping leaves without a value (no common entry writing one, nor every rule) or writes a
@@ -445,8 +453,25 @@ final class EventSourceForm {
     /// @param sourceTypes The group's source types.
     /// @return The row.
     static Row groupNameRow(final String proposed, final List<String> sourceTypes) {
+        return groupNameRow(null, proposed, sourceTypes);
+    }
+
+    /// As [#groupNameRow(String, List)], the name the draft was given (the agent's) first, as suggested (decided by the
+    /// user 2026-12-14): the form's default, each source type's tab still the same as it or a name of its own.
+    ///
+    /// @param drafted     The row the plan asks System/Name in ([#plan]), whose suggested name is offered first, or
+    ///                    null.
+    /// @param proposed    The feed's System Name, or null.
+    /// @param sourceTypes The group's source types.
+    /// @return The row.
+    static Row groupNameRow(final Row drafted, final String proposed, final List<String> sourceTypes) {
         final List<Option> options = new ArrayList<>();
-        if (NullSafe.isNonBlankString(proposed) && !isPlaceholder(proposed)) {
+        if (drafted != null) {
+            drafted.options().stream().filter(option -> option.suggested() && option.value() != null)
+                    .forEach(options::add);
+        }
+        if (NullSafe.isNonBlankString(proposed) && !isPlaceholder(proposed)
+            && options.stream().noneMatch(option -> proposed.strip().equals(option.value()))) {
             options.add(new Option("'" + cut(proposed) + "' (the feed's System Name)", new Answer(null, null,
                     proposed.strip())));
         }
@@ -822,18 +847,24 @@ final class EventSourceForm {
                     headers.named(name).ifPresent(theirs::add);
                 }
             });
-            final String givenValue = NullSafe.trim(given.get(element));
+            // A placeholder given is no value (the draft's own, until the user gives one).
+            final String givenValue = isPlaceholder(given.get(element))
+                    ? ""
+                    : NullSafe.trim(given.get(element));
             final String drafted = valueAt(common, element);
             final Fallback fallback = fallbackFor(element, required, fallbackAsked, common, sources, theirs,
                     headers.parts(), fill);
             final int count = sources.size() + theirs.size() + (NullSafe.isBlankString(givenValue)
                     ? 0
                     : 1);
+            // A System/Name given (the draft's system_name, the agent's word) is asked too, never settled unasked
+            // (decided by the user 2026-12-14): offered as suggested, for the user to confirm or change.
             final boolean asked = count > 1
                                   || !theirs.isEmpty()
                                   || fallback != null
                                   || USERS_TO_GIVE.contains(element) && sources.isEmpty()
                                      && NullSafe.isBlankString(givenValue)
+                                  || SYSTEM_NAME.equals(element) && NullSafe.isNonBlankString(givenValue)
                                   || HOST_NAME.equals(element) && !deviceMapped && !deviceMatched;
             final boolean child = required.stream().anyMatch(one -> isChild(one, element));
             if (child && (!sources.isEmpty() || !theirs.isEmpty())) {
@@ -1245,7 +1276,11 @@ final class EventSourceForm {
                     ? fallback
                     : null)));
         }
-        if (fallback != null) {
+        if (fallback != null && SYSTEM_NAME.equals(element)) {
+            // The draft's system_name: the agent's, so suggested (decided by the user 2026-12-14).
+            options.add(new Option("'" + cut(fallback) + "'" + SUGGESTED, new Answer(null, null, fallback), null,
+                    null, true));
+        } else if (fallback != null) {
             options.add(new Option("'" + cut(fallback) + "' (as given)", new Answer(null, null, fallback)));
         } else if (NullSafe.isNonBlankString(drafted) && !drafted.strip().startsWith("TODO")) {
             options.add(new Option("'" + cut(drafted) + "'" + PROPOSED, new Answer(null, null, drafted.strip())));

@@ -1082,6 +1082,26 @@ class TestDraftTranslationMappingTool {
 
     @Test
     @SuppressWarnings("unchecked")
+    void aGroupsSystemNameTheAgentPassesIsSuggestedWithEachSourceTypesTabBesideIt() {
+        // Decided by the user 2026-12-14: the agent's system_name settles nothing unasked; the group's row proposes
+        // it, and each source type's tab is still the same as it or a name of its own.
+        scopedOverDbAndWeb(List.of(new SourceTypeRows.Row("db", SourceTypeRows.VALUE, "db"),
+                new SourceTypeRows.Row("web", SourceTypeRows.VALUE, "web")));
+        world.forms = true;
+        world.answers.put("Type another name for web", "Acme Web");
+
+        final Map<String, Object> draft = world.call(tool, Map.of("stream_ids", List.of(7), "build", "acme-v1",
+                "system_name", "Acme", EventSourceForm.PROPOSALS_ARG, Map.of()));
+
+        final String shown = EventSourceForms.shown(world);
+        assertThat(shown).contains("title=System/Name", "default='Acme' (suggested)", "title=db,", "title=web,",
+                EventSourceForm.SAME_AS);
+        assertThat(systemNameEntry((Map<String, Object>) draft.get("mapping"))).containsEntry("field", "source")
+                .containsEntry("map", Map.of("db", "Acme", "web", "Acme Web"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
     void aGroupsOneNameTypedInTheRowIsTheGroupsName() {
         scopedOverDbAndWeb(List.of(new SourceTypeRows.Row("db", SourceTypeRows.VALUE, "db"),
                 new SourceTypeRows.Row("web", SourceTypeRows.VALUE, "web")));

@@ -3013,7 +3013,7 @@ class SourceTypeGroups {
         /// The feed's EventSource values a group's draft (or save) takes as settled, not asked again: the answers its
         /// registry keeps, and its Environment and System Name where it keeps no answer for them (a registry written
         /// before they were asked in the draft's form holds them alone). The build's own System/Name or Environment,
-        /// given by the user, wins over the feed's; a group whose System/Name is its own (one name or each source
+        /// where other than the feed's, wins over it; a group whose System/Name is its own (one name or each source
         /// type's, in the group name row) takes no System/Name from the feed (decided by the user 2026-12-13).
         ///
         /// @param given      Each element's value the build has as the user gave it; only System/Name and
@@ -3025,7 +3025,10 @@ class SourceTypeGroups {
             settle(out, EventSourceForm.ENVIRONMENT, environment);
             settle(out, EventSourceForm.SYSTEM_NAME, systemName);
             for (final String element : List.of(EventSourceForm.ENVIRONMENT, EventSourceForm.SYSTEM_NAME)) {
-                if (NullSafe.isNonBlankString(given.get(element))) {
+                // The feed's own kept where the build's is the same: a System/Name given (the agent's word) is then
+                // settled as the feed's, not asked again (decided by the user 2026-12-14).
+                if (NullSafe.isNonBlankString(given.get(element))
+                    && !EventSourceForm.isValue(out.get(element), given.get(element))) {
                     out.remove(element);
                 }
             }
