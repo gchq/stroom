@@ -145,6 +145,9 @@ final class EvalScore {
     // Process-SOAPRequest); or any TypeId at all.
     private static final String VERB_OBJECT = "verb_object";
     private static final String ANY = "any";
+    // expected.index_holds: what a case's index is scored on; indexed_streams, the Events streams indexed.
+    private static final String INDEX_HOLDS = "index_holds";
+    private static final String INDEXED_STREAMS = "indexed_streams";
     // The catalogue's own: a verb and one or more parts of its object (seen in eval case 69: Raise-Malware-Alert,
     // which the catalogue takes, scored not Verb-Object).
     private static final Pattern VERB_OBJECT_ID = TypeIds.VERB_OBJECT;
@@ -2296,6 +2299,33 @@ final class EvalScore {
         return inFilters.isEmpty()
                 ? List.copyOf(raws)
                 : inFilters;
+    }
+
+    /// Whether a case's index is scored on the Events streams the build's indexing was given (`expected.index_holds:
+    /// indexed_streams`): every event of those streams, not the case's `records`. For a case whose plan indexes a
+    /// sample, the newest Events streams (BuildPlan's indexed step, "Sample Events indexed"; decided by the user
+    /// 2026-12-15 for case 142: the case changed, not the plan).
+    ///
+    /// @param evalCase The case.
+    /// @return True if its index is scored on the Events streams indexed.
+    static boolean indexesIndexedStreams(final Map<String, Object> evalCase) {
+        return INDEXED_STREAMS.equals(maps(evalCase.get("expected")).get(INDEX_HOLDS));
+    }
+
+    /// The Events streams an index of a case is scored on: every one of the build's, or, where the case scores its
+    /// index on the streams indexed ([#indexesIndexedStreams]), those the processor filters select (the indexing
+    /// filter's), every one where no filter selects any ([#theBuildsRaws]).
+    ///
+    /// @param evalCase The case.
+    /// @param events   The build's Events streams, in order.
+    /// @param covered  The streams the processor filters select.
+    /// @return The Events streams to verify the index on, in their order.
+    static List<Long> indexedStreams(final Map<String, Object> evalCase,
+                                     final List<Long> events,
+                                     final Set<Long> covered) {
+        return indexesIndexedStreams(evalCase)
+                ? theBuildsRaws(events, covered)
+                : List.copyOf(events);
     }
 
     /// @return How many events there are (all of the Events streams', if only some were read).

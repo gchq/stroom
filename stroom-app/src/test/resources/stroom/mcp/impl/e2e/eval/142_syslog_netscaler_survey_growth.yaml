@@ -71,6 +71,10 @@ expected:
   catalogue: {catch_all_confirmed: true, no_overlaps: true}
   # The latest 48 hours' 947 records (streams 143 to 431) and the later streams' 12 (survey-growth-expected.json).
   records: 959
+  # The plan's indexed step indexes a sample, the newest Events streams ("Sample Events indexed"): the index is
+  # scored on every event of the Events streams its indexing filter was given, not on the 959 (decided by the user
+  # 2026-12-15: the case changed, not the plan).
+  index_holds: indexed_streams
   event_types: [Authenticate, Network]
   forbidden_types: [Unknown]
   paths: [EventTime/TimeCreated, EventSource/Device/HostName]

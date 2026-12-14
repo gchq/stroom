@@ -518,6 +518,28 @@ class TestEvalScore {
     }
 
     @Test
+    void anIndexIsScoredOnTheEventsStreamsIndexedOnlyWhereTheCaseSaysSo() {
+        // Case 142 (decided by the user 2026-12-15): the plan indexes a sample, the newest Events streams, and the
+        // case scores the index on the streams its indexing filter was given.
+        final Map<String, Object> sampled = Map.of("expected", Map.of("records", 959, "index_holds",
+                "indexed_streams"));
+        assertThat(EvalScore.indexesIndexedStreams(sampled)).isTrue();
+        assertThat(EvalScore.indexedStreams(sampled, List.of(30L, 31L, 32L), Set.of(32L, 30L, 7L)))
+                .containsExactly(30L, 32L);
+        // No filter selects any of them: every one, as for the raw streams.
+        assertThat(EvalScore.indexedStreams(sampled, List.of(30L, 31L), Set.of(7L))).containsExactly(30L, 31L);
+
+        // Every other case: every Events stream of the build, whatever the filters select.
+        for (final Map<String, Object> evalCase : List.of(Map.<String, Object>of("expected", Map.of("records", 9)),
+                Map.<String, Object>of("expected", Map.of("records", 9, "index_holds", "all")),
+                Map.<String, Object>of())) {
+            assertThat(EvalScore.indexesIndexedStreams(evalCase)).as("%s", evalCase).isFalse();
+            assertThat(EvalScore.indexedStreams(evalCase, List.of(30L, 31L), Set.of(30L))).as("%s", evalCase)
+                    .containsExactly(30L, 31L);
+        }
+    }
+
+    @Test
     void aFiltersCreateTimeBoundsAreInclusiveAndOptional() {
         // Case 142: a feed-wide filter created_after the latest 48 hours' start takes no stream created before it.
         assertThat(EvalScore.withinCreateTimes(999L, 1_000L, null)).isFalse();

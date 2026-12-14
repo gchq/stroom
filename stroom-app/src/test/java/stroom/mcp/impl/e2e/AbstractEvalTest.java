@@ -616,12 +616,18 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
                     "elasticsearch", "name", feed + " - Index", "time_field", changed.get("time_field"),
                     "index_name", indexName, "cluster_uuid", cluster.getUuid())));
             final long documents = node.count(indexName, null);
+            // Scored as the case says (expected.index_holds): every event of the Events streams the indexing
+            // filter was given, as an agent's run is.
+            final List<Long> indexedStreams = indexedStreams(evalCase, current);
+            final int expectedDocuments = indexedDocuments(evalCase, indexedStreams);
             final Map<String, Object> verified = agreed("verify_index", args("build", build, "index_uuid",
-                    indexDoc, "backend", "elasticsearch", "stream_ids", sampleEvents, "expected_documents",
-                    documents, "fields", List.of("StreamId", "EventId"), "pipeline_uuid", indexing));
-            score.indexed(documents > 0 && Boolean.TRUE.equals(verified.get("passed")));
+                    indexDoc, "backend", "elasticsearch", "stream_ids", indexedStreams, "expected_documents",
+                    expectedDocuments, "fields", List.of("StreamId", "EventId"), "pipeline_uuid", indexing));
+            score.indexed(documents > 0 && documents == expectedDocuments
+                          && Boolean.TRUE.equals(verified.get("passed")));
             if (!score.indexed()) {
-                score.problem("flow: indexing: " + documents + " documents, verify_index " + firstLines(String.valueOf(
+                score.problem("flow: indexing: " + documents + " documents of " + expectedDocuments + " in streams "
+                              + indexedStreams + ", verify_index " + firstLines(String.valueOf(
                         verified.get("checks"))));
             }
             agreed("write_documentation", args("build", build, "pipeline_uuid", indexing, "markdown", DOC_SKELETON,
@@ -2841,6 +2847,46 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
     /// @param raws The raw streams found in the build's feeds.
     /// @return The raw streams to score the build's raw-stream checks on.
     List<Long> coveredByFilters(final List<Long> raws) {
+        return EvalScore.theBuildsRaws(raws, filtersSelect());
+    }
+
+    /// The Events streams a case's index is verified on ([EvalScore#indexedStreams]): every one of the build's, or
+    /// those its processor filters select (the indexing filter's) where the case scores its index on the streams
+    /// indexed.
+    ///
+    /// @param evalCase The case.
+    /// @param events   The build's Events streams.
+    /// @return The Events streams to verify the index on.
+    List<Long> indexedStreams(final Map<String, Object> evalCase, final List<Long> events) {
+        return EvalScore.indexesIndexedStreams(evalCase)
+                ? EvalScore.indexedStreams(evalCase, events, filtersSelect())
+                : List.copyOf(events);
+    }
+
+    /// The documents a case's index must hold: the case's `records`, or, where the case scores its index on the
+    /// streams indexed ([EvalScore#indexesIndexedStreams]), every event of those streams.
+    ///
+    /// @param evalCase The case.
+    /// @param indexed  The Events streams the index is verified on ([#indexedStreams]).
+    /// @return How many documents the index must hold for them.
+    int indexedDocuments(final Map<String, Object> evalCase, final List<Long> indexed) {
+        if (!EvalScore.indexesIndexedStreams(evalCase)) {
+            return ((Number) map(evalCase, "expected").get("records")).intValue();
+        }
+        int documents = 0;
+        for (final long stream : indexed) {
+            // The stream's count, as fetch_events gives it; else its events read, every one.
+            final Integer total = readEvents(stream, 0, 1).total();
+            documents += total != null
+                    ? total
+                    : readEvents(stream, 0, Integer.MAX_VALUE).records().size();
+        }
+        return documents;
+    }
+
+    // The streams the processor filters in Stroom (not deleted) select, within each filter's create time bounds as
+    // its tracker applies them, every case starting from an empty Stroom.
+    private Set<Long> filtersSelect() {
         final Set<Long> covered = new HashSet<>();
         final List<ProcessorFilter> filters = asUser(admin, () -> processorFilterService.find(
                         new ExpressionCriteria(ExpressionOperator.builder().build())).getValues().stream()
@@ -2855,7 +2901,7 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
                     .map(Meta::getId)
                     .forEach(covered::add);
         }
-        return EvalScore.theBuildsRaws(raws, covered);
+        return covered;
     }
 
     // The raw records of source types outside the group, by the registry's source type field and rows (the first
