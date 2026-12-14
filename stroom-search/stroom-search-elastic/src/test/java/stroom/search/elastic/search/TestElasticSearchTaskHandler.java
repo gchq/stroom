@@ -16,6 +16,8 @@
 
 package stroom.search.elastic.search;
 
+import stroom.search.elastic.search.ElasticSearchTaskHandler.ScoringOutcome;
+
 import dev.langchain4j.data.document.Metadata;
 import dev.langchain4j.data.segment.TextSegment;
 import dev.langchain4j.model.output.Response;
@@ -30,6 +32,7 @@ import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.entry;
@@ -41,6 +44,9 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class TestElasticSearchTaskHandler {
+
+    private static final String VECTOR_FIELD = "vec";
+    private static final String OTHER_VECTOR_FIELD = "other_vec";
 
     @Test
     void testEachHitKeepsItsHighestScoreOverEveryText() {
@@ -76,6 +82,128 @@ class TestElasticSearchTaskHandler {
                 .containsOnly(entry("1", 0.9), entry("2", 0.95));
         verify(scoringModel, times(1)).scoreAll(anyList(), eq("cats"));
         verify(scoringModel, times(1)).scoreAll(anyList(), eq("dogs"));
+    }
+
+    @Test
+    void testFailedCallForOneTextKeepsTheOtherTextsScores() {
+        final ScoringModel scoringModel = Mockito.mock(ScoringModel.class);
+        when(scoringModel.scoreAll(anyList(), eq("cats"))).thenAnswer((final InvocationOnMock invocation) -> {
+            final List<TextSegment> segments = invocation.getArgument(0);
+            return Response.from(segments.stream()
+                    .map(segment -> segment.text().equals("cat pic")
+                            ? 0.9
+                            : 0.1)
+                    .toList());
+        });
+        when(scoringModel.scoreAll(anyList(), eq("dogs"))).thenThrow(new RuntimeException("model unavailable"));
+        final ReRankingContentAggregator aggregator = ReRankingContentAggregator.builder()
+                .scoringModel(scoringModel)
+                .minScore(0.5)
+                .build();
+        final List<Content> hits = List.of(
+                hit("1", "cat pic"),
+                hit("2", "dog pic"));
+
+        final Map<String, Double> docIdToScoreMap = new HashMap<>();
+        final ScoringOutcome outcome = ElasticSearchTaskHandler.scoreAgainstEveryText(aggregator,
+                new LinkedHashSet<>(List.of("dogs", "cats")),
+                hits,
+                docIdToScoreMap);
+
+        assertThat(docIdToScoreMap)
+                .containsOnly(entry("1", 0.9));
+        // The dog hit might have scored for "dogs", so the minimum must not cut it.
+        assertThat(outcome.notScoredDocIds())
+                .containsOnly("2");
+        assertThat(outcome.firstProblem())
+                .isEqualTo("model unavailable");
+    }
+
+    @Test
+    void testNoFailureLeavesNothingUnscored() {
+        final ScoringModel scoringModel = Mockito.mock(ScoringModel.class);
+        when(scoringModel.scoreAll(anyList(), anyString())).thenAnswer((final InvocationOnMock invocation) -> {
+            final List<TextSegment> segments = invocation.getArgument(0);
+            return Response.from(segments.stream().map(segment -> 0.1).toList());
+        });
+        final ReRankingContentAggregator aggregator = ReRankingContentAggregator.builder()
+                .scoringModel(scoringModel)
+                .minScore(0.5)
+                .build();
+
+        final ScoringOutcome outcome = ElasticSearchTaskHandler.scoreAgainstEveryText(aggregator,
+                Set.of("cats"),
+                List.of(hit("1", "fish pic")),
+                new HashMap<>());
+
+        assertThat(outcome.notScoredDocIds())
+                .isEmpty();
+        assertThat(outcome.firstProblem())
+                .isNull();
+    }
+
+    @Test
+    void testHitFoundByARerankedVectorAndBelowTheMinimumIsCut() {
+        assertThat(isCut("1", Set.of(knnName(VECTOR_FIELD)), Set.of(), Set.of()))
+                .isTrue();
+    }
+
+    @Test
+    void testHitFoundByARerankedVectorAndScoredIsKept() {
+        assertThat(isCut("1", Set.of(knnName(VECTOR_FIELD)), Set.of(), Map.of("1", 0.9), Set.of()))
+                .isFalse();
+    }
+
+    @Test
+    void testHitMatchedOnlyByAPlainTermIsKept() {
+        // feed = x OR vec = cats, where the hit matched only feed = x.
+        assertThat(isCut("1", Set.of(), Set.of(), Set.of()))
+                .isFalse();
+    }
+
+    @Test
+    void testHitFoundByALeftOutVectorIsKept() {
+        // The other vector field had too many texts to rerank.
+        assertThat(isCut("1", Set.of(knnName(VECTOR_FIELD), knnName(OTHER_VECTOR_FIELD)),
+                Set.of(OTHER_VECTOR_FIELD), Set.of()))
+                .isFalse();
+    }
+
+    @Test
+    void testHitNotScoredIsKept() {
+        // It had no rerank text, or a failed call left it unscored.
+        assertThat(isCut("1", Set.of(knnName(VECTOR_FIELD)), Set.of(), Set.of("1")))
+                .isFalse();
+    }
+
+    @Test
+    void testHitWithNoIdIsKept() {
+        assertThat(isCut(null, Set.of(knnName(VECTOR_FIELD)), Set.of(), Set.of()))
+                .isFalse();
+    }
+
+    private static boolean isCut(final String docId,
+                                 final Set<String> matchedQueryNames,
+                                 final Set<String> leftOutVectorFields,
+                                 final Set<String> notScoredDocIds) {
+        return isCut(docId, matchedQueryNames, leftOutVectorFields, Map.of(), notScoredDocIds);
+    }
+
+    private static boolean isCut(final String docId,
+                                 final Set<String> matchedQueryNames,
+                                 final Set<String> leftOutVectorFields,
+                                 final Map<String, Double> scores,
+                                 final Set<String> notScoredDocIds) {
+        return ElasticSearchTaskHandler.isCutByScoreMinimum(docId,
+                matchedQueryNames,
+                Set.of(VECTOR_FIELD),
+                leftOutVectorFields,
+                Map.of(VECTOR_FIELD + "_score", scores),
+                notScoredDocIds);
+    }
+
+    private static String knnName(final String vectorField) {
+        return SearchExpressionQueryBuilder.getKnnQueryName(vectorField);
     }
 
     private static Content hit(final String id, final String text) {

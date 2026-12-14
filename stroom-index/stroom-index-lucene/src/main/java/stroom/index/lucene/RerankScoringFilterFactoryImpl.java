@@ -37,8 +37,11 @@ import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValNull;
 import stroom.query.language.functions.ValuesConsumer;
 import stroom.query.language.functions.ref.ErrorConsumer;
+import stroom.task.api.TaskTerminatedException;
+import stroom.util.concurrent.UncheckedInterruptedException;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
+import stroom.util.logging.LogUtil;
 import stroom.util.shared.NullSafe;
 import stroom.util.shared.Severity;
 
@@ -55,13 +58,17 @@ import jakarta.inject.Inject;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.atomic.LongAdder;
 
 public class RerankScoringFilterFactoryImpl implements RerankScoringFilterFactory {
 
@@ -208,11 +215,16 @@ public class RerankScoringFilterFactoryImpl implements RerankScoringFilterFactor
                             .map(Query::from)
                             .toList();
 
+                    final String rerankModelName = rerankModel.getName() != null
+                            ? rerankModel.getName()
+                            : rerankModelRef.getName();
                     return Optional.of(new RerankScoringFilterImpl(
                             fieldRef,
                             rerankQueries,
                             rerankAggregator,
                             valuesConsumer,
+                            errorConsumer,
+                            rerankModelName,
                             denseVectorFieldConfig.getRerankBatchSize()));
                 }
             }
@@ -372,24 +384,46 @@ public class RerankScoringFilterFactoryImpl implements RerankScoringFilterFactor
     }
 
     /// Scores each row against every rerank query and keeps the row's highest score.
+    ///
+    /// Every row is passed on, whatever happens with the rerank model. A row the model did not score
+    /// gets an empty score. If the call for one text fails, the scores from the other texts are kept.
+    /// When the filter is closed, the user is told once how many rows a failed call left unscored.
     static class RerankScoringFilterImpl implements RerankScoringFilter {
 
         private final FieldRef fieldRef;
         private final List<Query> rerankQueries;
         private final ContentAggregator rerankAggregator;
         private final ValuesConsumer valuesConsumer;
+        private final ErrorConsumer errorConsumer;
+        private final String rerankModelName;
         private final BatchedBuffer<Val[]> batchedBuffer;
 
-        public RerankScoringFilterImpl(final FieldRef fieldRef,
-                                       final List<Query> rerankQueries,
-                                       final ContentAggregator rerankAggregator,
-                                       final ValuesConsumer valuesConsumer,
-                                       final int maxBatchSize) {
+        // Batches are scored on several extraction threads at once.
+        private final LongAdder rowCount = new LongAdder();
+        private final LongAdder unscoredRowCount = new LongAdder();
+        private final LongAdder callCount = new LongAdder();
+        private final LongAdder failedCallCount = new LongAdder();
+        private final AtomicReference<String> firstProblem = new AtomicReference<>();
+
+        /// @param maxBatchSize The batch size set on the field. Batches larger than
+        ///                     [DenseVectorFieldConfig#MAX_RERANK_BATCH_SIZE] are sent in calls of that
+        ///                     size.
+        RerankScoringFilterImpl(final FieldRef fieldRef,
+                                final List<Query> rerankQueries,
+                                final ContentAggregator rerankAggregator,
+                                final ValuesConsumer valuesConsumer,
+                                final ErrorConsumer errorConsumer,
+                                final String rerankModelName,
+                                final int maxBatchSize) {
             this.fieldRef = fieldRef;
             this.rerankQueries = rerankQueries;
             this.rerankAggregator = rerankAggregator;
             this.valuesConsumer = valuesConsumer;
-            this.batchedBuffer = new BatchedBuffer<>(maxBatchSize, this::rerank);
+            this.errorConsumer = errorConsumer;
+            this.rerankModelName = rerankModelName;
+            this.batchedBuffer = new BatchedBuffer<>(
+                    Math.max(1, Math.min(maxBatchSize, DenseVectorFieldConfig.MAX_RERANK_BATCH_SIZE)),
+                    this::rerank);
         }
 
         @Override
@@ -399,43 +433,85 @@ public class RerankScoringFilterFactoryImpl implements RerankScoringFilterFactor
 
         @Override
         public void close() {
-            batchedBuffer.close();
+            try {
+                batchedBuffer.close();
+            } finally {
+                reportUnscoredRows();
+            }
         }
 
         private void rerank(final List<Val[]> values) {
-            final List<List<Content>> contentList = new ArrayList<>(values.size());
-
-            // Extract content to pass to the ranking model.
-            final Map<String, List<Val[]>> fieldValueToValuesMap = new HashMap<>();
-            for (final Val[] val : values) {
-                final String fieldValue = val[fieldRef.valueField.index].toString();
-                if (fieldValue == null) {
-                    throw new UnsupportedOperationException(
-                            "Unable to find dense vector stored value field: " +
-                            fieldRef.valueField.name);
-                }
-
-                final List<Content> fieldValues = new ArrayList<>();
-                try {
-                    fieldValueToValuesMap.computeIfAbsent(fieldValue, k -> new ArrayList<>()).add(val);
-                    fieldValues.add(Content.from(TextSegment.from(fieldValue)));
-                } catch (final Exception e) {
-                    throw new RuntimeException("Failed to parse value '" +
-                                               fieldValue +
-                                               "' for field " +
-                                               fieldRef.valueField.name, e);
-                }
-                contentList.add(fieldValues);
+            if (values.isEmpty()) {
+                return;
             }
+            rowCount.add(values.size());
+            try {
+                score(values);
+            } catch (final TaskTerminatedException | UncheckedInterruptedException e) {
+                throw e;
+            } catch (final RuntimeException e) {
+                // Not expected, as each call is caught in score(), but the rows must still go on.
+                LOGGER.debug(e::getMessage, e);
+                recordProblem(e.getMessage());
+                for (final Val[] vals : values) {
+                    if (vals[fieldRef.scoreField.index] == null) {
+                        unscoredRowCount.increment();
+                    }
+                }
+            } finally {
+                // Pass the values on, with an empty score for any row that was not scored.
+                for (final Val[] vals : values) {
+                    if (vals[fieldRef.scoreField.index] == null) {
+                        vals[fieldRef.scoreField.index] = ValNull.INSTANCE;
+                    }
+                    valuesConsumer.accept(vals);
+                }
+            }
+        }
 
-            // Get scores. The aggregator scores one query per call, so each text is a call, and
-            // each value keeps its highest score. A value below the minimum score for every text
-            // is left out by the aggregator, so it gets no score.
+        private void score(final List<Val[]> values) {
+            // Group the rows by the text to rank. A row with no text gets no score.
+            final Map<String, List<Val[]>> textToRows = new LinkedHashMap<>();
+            for (final Val[] vals : values) {
+                final Val value = vals[fieldRef.valueField.index];
+                final String text = value == null
+                        ? null
+                        : value.toString();
+                if (text != null) {
+                    textToRows.computeIfAbsent(text, k -> new ArrayList<>()).add(vals);
+                }
+            }
+            if (textToRows.isEmpty()) {
+                return;
+            }
+            final List<List<Content>> contentList = List.of(textToRows.keySet()
+                    .stream()
+                    .map(text -> Content.from(TextSegment.from(text)))
+                    .toList());
+
+            // The aggregator scores one query per call, so each text is a call, and each row keeps
+            // its highest score. A row below the minimum score for every text is left out by the
+            // JINA and COHERE aggregators, so it gets no score, and that is not a failure.
             final Map<String, Double> bestScores = new HashMap<>();
+            final Set<String> failedTexts = new HashSet<>();
             for (final Query rerankQuery : rerankQueries) {
-                final Map<Query, Collection<List<Content>>> queryContentMap = new HashMap<>();
-                queryContentMap.put(rerankQuery, contentList);
-                final List<Content> rankedContent = rerankAggregator.aggregate(queryContentMap);
+                callCount.increment();
+                List<Content> rankedContent;
+                try {
+                    rankedContent = rerankAggregator.aggregate(
+                            Map.<Query, Collection<List<Content>>>of(rerankQuery, contentList));
+                } catch (final TaskTerminatedException | UncheckedInterruptedException e) {
+                    throw e;
+                } catch (final PartialRerankException e) {
+                    rankedContent = e.getScoredContents();
+                    recordFailedCall(e);
+                    failedTexts.addAll(unscoredTexts(textToRows.keySet(), rankedContent));
+                } catch (final RuntimeException e) {
+                    rankedContent = List.of();
+                    recordFailedCall(e);
+                    failedTexts.addAll(textToRows.keySet());
+                }
+
                 for (final Content content : rankedContent) {
                     final Object score = content.metadata().get(ContentMetadata.RERANKED_SCORE);
                     if (score instanceof final Number number) {
@@ -445,23 +521,48 @@ public class RerankScoringFilterFactoryImpl implements RerankScoringFilterFactor
             }
 
             // Set the scores.
-            for (final Entry<String, Double> entry : bestScores.entrySet()) {
-                final Val scoreVal = Val.create(entry.getValue());
-                final List<Val[]> vals = fieldValueToValuesMap.get(entry.getKey());
-                if (vals != null) {
-                    for (final Val[] val : vals) {
-                        val[fieldRef.scoreField.index] = scoreVal;
+            for (final Entry<String, List<Val[]>> entry : textToRows.entrySet()) {
+                final Double score = bestScores.get(entry.getKey());
+                if (score != null) {
+                    final Val scoreVal = Val.create(score);
+                    for (final Val[] vals : entry.getValue()) {
+                        vals[fieldRef.scoreField.index] = scoreVal;
                     }
+                } else if (failedTexts.contains(entry.getKey())) {
+                    unscoredRowCount.add(entry.getValue().size());
                 }
             }
+        }
 
-            // Pass the values on.
-            for (final Val[] vals : values) {
-                // Ensure null if not scored.
-                if (vals[fieldRef.scoreField.index] == null) {
-                    vals[fieldRef.scoreField.index] = ValNull.INSTANCE;
-                }
-                valuesConsumer.accept(vals);
+        private static Set<String> unscoredTexts(final Set<String> texts,
+                                                 final List<Content> scoredContents) {
+            final Set<String> unscored = new HashSet<>(texts);
+            for (final Content content : scoredContents) {
+                unscored.remove(content.textSegment().text());
+            }
+            return unscored;
+        }
+
+        private void recordFailedCall(final RuntimeException e) {
+            failedCallCount.increment();
+            LOGGER.warn(() -> LogUtil.message("Rerank call to model '{}' for field '{}' failed: {}",
+                    rerankModelName, fieldRef.scoreField.name, e.getMessage()));
+            LOGGER.debug(e::getMessage, e);
+            recordProblem(e.getMessage());
+        }
+
+        private void recordProblem(final String problem) {
+            firstProblem.compareAndSet(null, Objects.requireNonNullElse(problem, "unknown error"));
+        }
+
+        private void reportUnscoredRows() {
+            final long unscored = unscoredRowCount.sum();
+            if (unscored > 0) {
+                errorConsumer.add(Severity.WARNING, () ->
+                        "Field '" + fieldRef.scoreField.name + "': " + unscored + " of " + rowCount.sum()
+                        + " rows have no rerank score because the rerank model '" + rerankModelName
+                        + "' failed (" + failedCallCount.sum() + " of " + callCount.sum()
+                        + " calls). First problem: " + firstProblem.get());
             }
         }
     }

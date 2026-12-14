@@ -305,8 +305,26 @@ public class ExtractionDecorator {
             // Wait for all extractions to complete before stopping rerank.
             CompletableFuture.allOf(futures).join();
             // Stop rerank.
-            rerankScoringFilterList.forEach(RerankScoringFilter::close);
+            closeRerankScoringFilters(rerankScoringFilterList, errorConsumer);
         }, executor);
+    }
+
+    /// Closes each filter, which scores its last batch of rows. Nothing waits on the outcome of the
+    /// task that calls this, so a failure is reported to the user here, or they would never see it.
+    /// A failure closing one filter does not stop the others being closed.
+    ///
+    /// @param rerankScoringFilters The filters to close.
+    /// @param errorConsumer        Receives any failure.
+    static void closeRerankScoringFilters(final List<RerankScoringFilter> rerankScoringFilters,
+                                          final ErrorConsumer errorConsumer) {
+        for (final RerankScoringFilter rerankScoringFilter : rerankScoringFilters) {
+            try {
+                rerankScoringFilter.close();
+            } catch (final RuntimeException e) {
+                LOGGER.debug(e::getMessage, e);
+                errorConsumer.add(e);
+            }
+        }
     }
 
     private void extractData(final TaskContext parentContext,
