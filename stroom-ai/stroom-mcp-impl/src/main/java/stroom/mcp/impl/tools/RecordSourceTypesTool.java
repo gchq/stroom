@@ -422,6 +422,10 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
         // The group's source types: those it translates already (an existing group named), and those chosen now.
         final List<String> groupTypes = new ArrayList<>(groupRows(registry, scope.get().group()));
         scope.get().chosen().stream().filter(name -> !groupTypes.contains(name)).forEach(groupTypes::add);
+        // A source type the call drops is no longer the group's (seen in an eval: a dropped source type still listed
+        // in its group's scope).
+        final Set<String> dropping = lowerCased(stringListArg(call, DROPPED_ARG));
+        groupTypes.removeIf(name -> dropping.contains(name.toLowerCase(Locale.ROOT)));
         if (groupTypes.isEmpty()) {
             throw new ToolRefusal("No source type was chosen for group '" + scope.get().group() + "': a build makes "
                                   + "one source type group, of one or more source types. Ask the user which go in it, "
@@ -1249,6 +1253,9 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
         final List<String> given = stringListArg(call, SCOPE_ARG);
         final String suggested = NullSafe.string(stringArg(call, GROUP_ARG)).strip();
         final List<String> groups = registryGroups(registry);
+        if (names.isEmpty()) {
+            return Optional.of(nothingOffered(call, registry, suggested, groups));
+        }
         // The user's answer said in the chat: where no form can be shown, or the scope form couldn't be.
         final boolean chatAnswer = consent.takesChatAnswer(context, NAME, SCOPE_QUESTION);
         if (given.isEmpty() && emptyScopeGiven(call) && chatAnswer) {
@@ -1307,6 +1314,37 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
         }
         final String named = NullSafe.nonBlankStringElse(answers.get().text(), suggested).strip();
         return Optional.of(new Scope(answers.get().chosen(), "", groupNamed(groups, named), true));
+    }
+
+    // The scope where every source type is translated or dropped already: no form has anything to offer, so a call
+    // naming an existing group changes that group as it says (a drop, a reason), with no source type added; scope may
+    // name only that group's own source types (decided by the user, 2026-12-15: seen in an eval, a call dropping
+    // a source type of a group translating every row was told, five times, to ask the user in the chat, though no
+    // form was ever to be shown).
+    private Scope nothingOffered(final ToolCall call,
+                                 final Map<String, Object> registry,
+                                 final String suggested,
+                                 final List<String> groups) {
+        if (suggested.isEmpty()) {
+            throw new ToolRefusal("Give " + GROUP_ARG + ": every source type of the registry is translated or "
+                                  + "dropped already, so none is left to offer, and a call changes an existing "
+                                  + "group" + groupsSaid(groups) + ". Nothing was written.");
+        }
+        final String group = groupNamed(groups, suggested);
+        if (!groups.contains(group)) {
+            throw new ToolRefusal("Every source type of the registry is translated or dropped already: none is left "
+                                  + "for a new group '" + group + "'. Name an existing group to change it"
+                                  + groupsSaid(groups) + ". Nothing was written.");
+        }
+        final List<String> own = groupRows(registry, group);
+        for (final String name : stringListArg(call, SCOPE_ARG)) {
+            if (own.stream().noneMatch(type -> type.equalsIgnoreCase(name.strip()))) {
+                throw new ToolRefusal("'" + name + "' is none of group '" + group + "''s source types " + own
+                                      + ", and every source type of the registry is translated or dropped already: "
+                                      + "none is left to add. Nothing was written.");
+            }
+        }
+        return new Scope(List.of(), NullSafe.string(stringArg(call, REASON_ARG)).strip(), group, false);
     }
 
     // True when the call gives scope as an empty list: an answer (no source type added), not a scope left out.

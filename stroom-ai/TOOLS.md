@@ -5723,7 +5723,10 @@ shown in the chat)."). A call with forms and no `group` is refused before
 anything is asked. The name matching an existing group's (any case) is that group's: the source types join it (its
 pipeline and output feed, when `build_translation_xslt` builds it; a promoted one through a working copy of its XSLT),
 said in `joins`; with none chosen, the build changes that group alone (without forms, `scope=[]`, an explicit empty
-list, with the group's name; ignored where forms are shown). A new group with no source type chosen is
+list, with the group's name; ignored where forms are shown). Where every source type is translated or dropped
+already, no form has anything to offer: a call naming an existing group changes it as it says (its `dropped`, its
+`reason`), forms or not, its `scope` naming only that group's own source types (decided by the user, 2026-12-15;
+was `needs_user`, "No form can be shown", over and over). A dropped source type leaves its group's scope. A new group with no source type chosen is
 refused, as is a group named `common` or `helpers` (any case: its `<feed> <group> V1.0` would read as the feed's
 shared modules', `<feed> - Common` and `<feed> - Helpers`; also refused by build_translation_xslt). The scope's `source_types` are the group's: those it translates already, and those chosen. Every source type offered is then `parked` (the
 scope's saying so, naming its group; none is `translated` until its group is built; the rest with the user's reason,
@@ -5781,7 +5784,8 @@ scope form again.
   `name = value`, `name ~ ^pattern`, `name ∈ item` (`name in item`) nor `(no value)`; rows that can't be used (`These rows can't be used: ...`); a patterns answer
   that is neither; a scope naming a source type not offered; `scope` without `group`; with forms, no `group` to
   suggest; a group with no name, or a new one with no source type chosen (`scope=[]` naming a new group, or no group); `dropped` without `drop_reason`, or naming no source type
-  of the registry.
+  of the registry; with every source type translated or dropped already, no `group`, a new group, or a `scope` naming
+  a source type not the group's.
 
 ### `set_shape_handling`
 

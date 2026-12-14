@@ -1154,6 +1154,83 @@ class TestRecordSourceTypesTool {
         assertThat(rows()).extracting(row -> row.get("name")).containsExactly("com.x.Auth", SourceTypeRows.NO_VALUE);
     }
 
+    @Test
+    void aCallNamingAnExistingGroupChangesItWhereNoSourceTypeIsLeftToOffer() {
+        // Regression (eval case 112): every row translated in 'Platform', forms available, and a drop of one of the
+        // group's source types was answered needs_user ("No form can be shown"), five times, as no form had
+        // anything to offer. Decided by the user (2026-12-15): act on the call.
+        translatedIn("Platform", List.of("SECURITY", "APPLICATION", "ALERT", "CATALINA"));
+        final GroupUser user = new GroupUser(List.of(), "");
+
+        final Map<String, Object> result = called(user.context(), Map.of("group", "Platform",
+                "dropped", List.of("CATALINA"), "drop_reason", "Tomcat operational logging",
+                "scope", List.of("SECURITY", "APPLICATION", "ALERT")));
+
+        assertThat(result).as("%s", result).doesNotContainKey("error")
+                .doesNotContainEntry("status", "needs_user")
+                .containsEntry("group", "Platform")
+                .containsEntry("scope", List.of("SECURITY", "APPLICATION", "ALERT"));
+        assertThat(user.forms()).isEmpty();
+        assertThat(rowNamed("CATALINA")).containsEntry("status", SourceTypeRegistry.DROPPED);
+        assertThat(JsonValues.mapOrEmpty(rowNamed("CATALINA").get("decided")))
+                .containsEntry("reason", "Tomcat operational logging");
+        assertThat(rowNamed("SECURITY")).containsEntry("status", SourceTypeRegistry.TRANSLATED);
+        assertThat(JsonValues.strings(JsonValues.mapOrEmpty(SourceTypeRegistry.read(written.getLast()).get("scope"))
+                .get("source_types"))).containsExactly("SECURITY", "APPLICATION", "ALERT");
+    }
+
+    @Test
+    void aCallNamingANewGroupOrAnotherGroupsSourceTypeIsRefusedWhereNoSourceTypeIsLeftToOffer() {
+        translatedIn("Platform", List.of("SECURITY", "CATALINA"));
+        final GroupUser user = new GroupUser(List.of(), "");
+
+        assertThat(String.valueOf(called(user.context(), Map.of("group", "Tomcat", "dropped", List.of("CATALINA"),
+                "drop_reason", "noise")).get("error"))).contains("none is left for a new group 'Tomcat'",
+                "Platform");
+        assertThat(String.valueOf(called(user.context(), Map.of("group", "Platform", "scope",
+                List.of("PegaDB"))).get("error"))).contains("'PegaDB' is none of group 'Platform''s source types");
+        assertThat(String.valueOf(called(user.context(), Map.of("dropped", List.of("CATALINA"),
+                "drop_reason", "noise")).get("error"))).contains("Give group");
+        assertThat(written).isEmpty();
+        assertThat(user.forms()).isEmpty();
+    }
+
+    @Test
+    void aCallNamingAnExistingGroupStillAsksInTheFormWhereSourceTypesAreLeftToOffer() {
+        // The scope form isn't bypassed: with a source type left to offer, the user chooses in the form.
+        translatedIn("Platform", List.of("SECURITY", "CATALINA"));
+        final Map<String, Object> state = new LinkedHashMap<>(registries.registry(BUILD, FEED).orElseThrow().state());
+        final List<Map<String, Object>> withParked = new ArrayList<>(JsonValues.maps(state.get("rows")));
+        withParked.add(row("AUDIT", SourceTypeRegistry.PARKED));
+        state.put("rows", withParked);
+        Mockito.when(registries.registry(BUILD, FEED)).thenReturn(Optional.of(new SourceTypeRegistries.Found(
+                new SurveyRecord("r", "PEGA source types", ""), false, state)));
+        final GroupUser user = new GroupUser(List.of("AUDIT"), "");
+
+        final Map<String, Object> result = called(user.context(), Map.of("group", "Platform",
+                "dropped", List.of("CATALINA"), "drop_reason", "noise", "scope", List.of("SECURITY")));
+
+        assertThat(user.forms()).as("the scope form is shown").hasSize(1);
+        assertThat(result).as("%s", result).doesNotContainKey("error")
+                .containsEntry("scope", List.of("SECURITY", "AUDIT"));
+    }
+
+    // The build's registry: these source types, every one translated by this group.
+    private void translatedIn(final String group, final List<String> names) {
+        final Map<String, Object> state = new LinkedHashMap<>();
+        state.put("feed", FEED);
+        state.put("field", "sourcetype");
+        final List<Map<String, Object>> rows = new ArrayList<>();
+        for (final String name : names) {
+            final Map<String, Object> row = row(name, SourceTypeRegistry.TRANSLATED);
+            row.put("group", group);
+            rows.add(row);
+        }
+        state.put("rows", rows);
+        Mockito.when(registries.registry(BUILD, FEED)).thenReturn(Optional.of(new SourceTypeRegistries.Found(
+                new SurveyRecord("r", "PEGA source types", ""), false, state)));
+    }
+
     // A survey of the feed by the pair `system + event>logger_name`: its keys counted (two with a part of no value),
     // and the rows proposed with the pair kept, if any.
     private void surveyedByPair(final List<Map<String, Object>> proposed) {
