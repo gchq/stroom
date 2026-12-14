@@ -203,6 +203,18 @@ final class ToolGroups {
     }
 
     /// @param toolName A tool's name.
+    /// @return The group the tool turns on, if it is the `activate_` tool of one of the groups, or empty if not.
+    Optional<String> groupActivatedBy(final String toolName) {
+        if (!isActivationTool(toolName)) {
+            return Optional.empty();
+        }
+        final String group = toolName.substring(ACTIVATE_PREFIX.length());
+        return groups.containsKey(group)
+                ? Optional.of(group)
+                : Optional.empty();
+    }
+
+    /// @param toolName A tool's name.
     /// @return True if it is a tool that turns on a group.
     static boolean isActivationTool(final String toolName) {
         return toolName != null && toolName.startsWith(ACTIVATE_PREFIX);

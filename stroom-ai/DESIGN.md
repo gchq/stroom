@@ -3918,7 +3918,8 @@ User's view: `how-it-works/runs-and-context.md`, `ask-stroom-ai/chat-interface.m
   and `sequence_query` (sequences, offered only to a user who can Use a data source), are offered behind
   `activate_<group>` tools, each saying what the group is for. Core, search and file tools are always offered. All definitions together came to about 51k tokens; a question now starts at about 14k
   (2026-10-29). A group stays on while either of the latest two questions uses it, and calling a tool from a group
-  that is off turns it on. Activations are rebuilt from the chat's stored calls at each run start, so they survive
+  that is off turns it on. Calling a group's `activate_` tool again once it is on is answered that its tools are
+  already on, not as an unknown tool, and isn't a failed call. Activations are rebuilt from the chat's stored calls at each run start, so they survive
   node changes. A Dashboard tab's guidance turns the dashboards group on from the start.
 * **MCP servers' tools** are grouped separately when a server offers more than `toolGroupThreshold` (24) tools; a
   server's group named as a built-in group is offered as `mcp_<group>`.

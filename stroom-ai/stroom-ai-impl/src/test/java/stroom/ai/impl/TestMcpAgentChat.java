@@ -708,6 +708,38 @@ class TestMcpAgentChat {
     }
 
     @Test
+    void anActivationToolCalledAgainOnceItsGroupIsOnSaysSoAndIsNotAFailedCall() {
+        // Seen (Azure onboarding): activate_indexing called again once on was told it was no such tool.
+        final McpToolset toolset = toolset(Mockito.mock(McpSyncClient.class), namedTool("pipeline_create"),
+                namedTool("pipeline_step"), namedTool("index_create"), namedTool("index_status"));
+        final AiConfig config = new AiConfig(null, null, null, null, null, null, null, null, null, null, null, 2,
+                null, null, null, null, null, null);
+        final McpAgentChat groupingChat = new McpAgentChat(aiService, builtInTools, runManager, workspaceStore,
+                usageTracker, ConsentGates.chat(toolConsent, aiService, runManager), auditLog,
+                new ModelStreamer(aiService),
+                new ToolGroups.Activations(() -> aiDao), new TurnSummaries(), () -> config, aiDao, userActions,
+                workspaceArguments, toolGrants);
+        final StubToolCallingModel model = new StubToolCallingModel(
+                AiMessage.from(List.of(ToolExecutionRequest.builder().id("1").name("activate_pipeline")
+                        .arguments("{}").build())),
+                AiMessage.from(List.of(ToolExecutionRequest.builder().id("2").name("activate_pipeline")
+                        .arguments("{}").build())),
+                AiMessage.from("Done."));
+
+        groupingChat.chat(model, null, 7, messages, toolset, 99,
+                new AtomicBoolean(false), taskContext, 1, new StringBuilder(), 0, ContextBudget.UNKNOWN);
+
+        assertThat(lastToolResult(model.requests.get(2)))
+                .isEqualTo("The 'pipeline' tools are already on: call them directly.");
+        final ArgumentCaptor<String> results = ArgumentCaptor.forClass(String.class);
+        Mockito.verify(aiService, Mockito.atLeastOnce()).storeMessage(Mockito.eq(7),
+                Mockito.eq(AiMessageType.TOOL_RESULT), results.capture());
+        final ToolResultRecord again = JsonUtil.readValue(results.getAllValues().getLast(), ToolResultRecord.class);
+        assertThat(again.callId()).isEqualTo("2");
+        assertThat(again.error()).isFalse();
+    }
+
+    @Test
     void theToolAResultSaysToCallNextIsOfferedFromTheNextStep() {
         // Seen in chats 182 to 186: create_pipeline's next named step_sample, whose group was off, so the call was
         // refused and made again.

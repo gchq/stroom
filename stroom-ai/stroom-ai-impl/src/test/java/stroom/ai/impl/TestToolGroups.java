@@ -97,6 +97,36 @@ class TestToolGroups {
     }
 
     @Test
+    void anActivationToolOfAGroupThatIsOnIsAnsweredAsAlreadyOn() {
+        // Seen (Azure onboarding): activate_indexing called again once the group was on was told it was no such tool.
+        final ToolGroups groups = ToolGroups.of(builtIns("ls", "start_onboarding", "draft_index_mapping",
+                "verify_index"), Map.of(), McpToolset.EMPTY, 2);
+
+        assertThat(names(groups.offered(Set.of(), group -> {
+        }))).contains("activate_indexing");
+        assertThat(names(groups.offered(Set.of(BuiltInToolGroups.INDEXING), group -> {
+        }))).doesNotContain("activate_indexing").contains("draft_index_mapping");
+
+        assertThat(groups.groupActivatedBy("activate_indexing")).contains(BuiltInToolGroups.INDEXING);
+        assertThat(groups.groupActivatedBy("activate_nothing")).isEmpty();
+        assertThat(groups.groupActivatedBy("draft_index_mapping")).isEmpty();
+        assertThat(McpAgentChat.notOfferedReason("activate_indexing", groups))
+                .isEqualTo("The 'indexing' tools are already on: call them directly.");
+        assertThat(McpAgentChat.notOfferedReason("activate_nothing", groups))
+                .isEqualTo("Error: no such tool 'activate_nothing'. Call only the tools you are offered.");
+    }
+
+    @Test
+    void anActivationToolOfAnMcpServersGroupThatIsOnIsAnsweredAsAlreadyOn() {
+        final McpToolset toolset = toolset(null,
+                tool("pipeline_create"), tool("pipeline_step"), tool("index_create"), tool("index_status"));
+        final ToolGroups groups = ToolGroups.of(toolset.tools(), toolset, 2);
+
+        assertThat(McpAgentChat.notOfferedReason("activate_pipeline", groups))
+                .isEqualTo("The 'pipeline' tools are already on: call them directly.");
+    }
+
+    @Test
     void activationsAreKeptPerChat() {
         final ToolGroups.Activations activations = new ToolGroups.Activations(() -> Mockito.mock(AiDao.class));
 

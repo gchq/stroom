@@ -117,7 +117,8 @@ Where a tool is offered:
   the built-in tools offered in each mode, with each description and schema as the model sees it.
 * **Groups**: tools only some questions need are offered as groups (`BuiltInToolGroups`, `ToolGroups`): the model
   is given one `activate_<group>` tool per group naming the group's tools, and once it calls it, the group's tools
-  are offered from its next step. The 103 tools' definitions took about 51k tokens of a 131k context window
+  are offered from its next step. Its `activate_<group>` tool is then no longer offered: a call of it again is
+  answered "The '<group>' tools are already on: call them directly." and isn't counted as a failed call. The 103 tools' definitions took about 51k tokens of a 131k context window
   before the question, so a long question had its steps shortened at every step. The groups are `build`,
   `processing`, `indexing`, `dashboards`, `administration`, `sequences`, `timelines`, `annotations` and `skills`
   (the tables below give each tool's). A group's name may hold `_`: it is only MCP tool names that are split at

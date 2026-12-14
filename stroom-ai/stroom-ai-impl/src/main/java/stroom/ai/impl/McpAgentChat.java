@@ -725,6 +725,11 @@ class McpAgentChat {
         // about it, and the model is told at once. One of a group that is off (e.g. named by the
         // guidance) turns its group on, for the model to call it again once it has seen its definition.
         if (!isOffered(run.tools, toolRequest.name())) {
+            // A group's activation tool isn't offered once the group is on: a call of it again isn't a failure.
+            if (run.toolGroups.groupActivatedBy(toolRequest.name()).isPresent()) {
+                return recordNotRun(chatId, toolRequest, notOfferedReason(toolRequest.name(), run.toolGroups),
+                        unattended, "Its tools already on", false);
+            }
             final Optional<String> group = run.toolGroups.groupOf(toolRequest.name());
             group.ifPresent(name -> toolGroupActivations.activate(chatId, name));
             return recordNotRun(chatId, toolRequest, notOfferedReason(toolRequest.name(), run.toolGroups),
@@ -932,10 +937,20 @@ class McpAgentChat {
                                 final String text,
                                 final boolean unattended,
                                 final String outcome) {
+        return recordNotRun(chatId, toolRequest, text, unattended, outcome, true);
+    }
+
+    // As above, with whether the call counts as a failed one.
+    private String recordNotRun(final int chatId,
+                                final ToolExecutionRequest toolRequest,
+                                final String text,
+                                final boolean unattended,
+                                final String outcome,
+                                final boolean failed) {
         aiService.storeMessage(chatId, AiMessageType.TOOL_RESULT,
-                JsonUtil.writeValueAsString(new ToolResultRecord(toolRequest.id(), toolRequest.name(), true, text,
+                JsonUtil.writeValueAsString(new ToolResultRecord(toolRequest.id(), toolRequest.name(), failed, text,
                         null, text.length(), 0, null), false));
-        auditLog.toolCall(ToolSession.chat(chatId), toolRequest.name(), toolRequest.arguments(), outcome, false,
+        auditLog.toolCall(ToolSession.chat(chatId), toolRequest.name(), toolRequest.arguments(), outcome, !failed,
                 unattended);
         return text;
     }
@@ -1506,9 +1521,14 @@ class McpAgentChat {
         }
     }
 
-    /// @return What the model is told when it calls a tool it isn't offered: if the tool is in a group that was off,
-    /// that the group has been turned on, to call it again.
+    /// @return What the model is told when it calls a tool it isn't offered: if it is the activation tool of a group
+    /// that is on, that the group is on already; if the tool is in a group that was off, that the group has been
+    /// turned on, to call it again.
     static String notOfferedReason(final String toolName, final ToolGroups toolGroups) {
+        final Optional<String> alreadyOn = toolGroups.groupActivatedBy(toolName);
+        if (alreadyOn.isPresent()) {
+            return "The '" + alreadyOn.get() + "' tools are already on: call them directly.";
+        }
         return toolGroups.groupOf(toolName)
                 .map(group -> "Not run: '" + toolName + "' is one of the '" + group + "' tools, which weren't on. "
                               + "They are on now, from your next step: call it again, with the arguments its "
