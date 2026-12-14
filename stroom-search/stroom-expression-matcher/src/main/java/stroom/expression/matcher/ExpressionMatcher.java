@@ -182,7 +182,9 @@ public class ExpressionMatcher {
             if (decided && !canBeNullOrError(child)) {
                 continue;
             }
-            final Val value = truth(matchItem(attributeMap, child));
+            final Val value = decided
+                    ? matchForItsError(attributeMap, child)
+                    : truth(matchItem(attributeMap, child));
             if (value.type().isError()) {
                 if (error == null) {
                     error = value;
@@ -201,6 +203,16 @@ public class ExpressionMatcher {
         return anyNull
                 ? ValNull.INSTANCE
                 : ValBoolean.create(!decider);
+    }
+
+    // Works out a part after an and or an or is decided, only for its error, so a part that can't be worked out at
+    // all, as of a field the matcher doesn't know, is that error rather than thrown, where it wasn't worked out.
+    private Val matchForItsError(final Map<String, Object> attributeMap, final ExpressionItem item) {
+        try {
+            return truth(matchItem(attributeMap, item));
+        } catch (final MatchException e) {
+            return ValErr.create(e.getMessage());
+        }
     }
 
     // The condition that a typed term is worked out as, which is written once for each term.
@@ -808,12 +820,12 @@ public class ExpressionMatcher {
         }
     }
 
-    // The datetime of a date term, and when it was worked out.
     // A condition item read, and when.
     private record Evaluator(long madeMs, ConditionEvaluator evaluator) {
 
     }
 
+    // The datetime of a date term, and when it was worked out.
     private record TermDate(long workedOutMs, long ms) {
 
     }

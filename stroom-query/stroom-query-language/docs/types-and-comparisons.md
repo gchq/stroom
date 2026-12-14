@@ -1484,6 +1484,22 @@ content can change its meaning, so the branch isn't run against real content unt
      - **What waits.** An untyped term of the time under a top-level `or` or `not` still bounds the search as if it
        were under `and`. A rolled up tag is found only by `= '*'` alone, as the statistic of the
        roll-up is chosen by it; a `*` in an `in` finds none.
+   - **How 4i was built**, 2026-12-11: `CaseTable.CURRENT_STAGE` is 4, so every case of stage 4 is run by every
+     source that runs the tables, and all pass; only `has`, of stage 5, waits. The table of expressions gains a
+     period compared with a duration, refused with the advice to cast, its cast, and text compared with a number.
+     `BREAKING_CHANGES.md` says what stage 4 changes: exact comparisons of one kind, as `Age > 1d`; nulls, the
+     refusal of a written null and the logic of `and` and `or`; a `not` of several conditions as none of them, in
+     receipt and retention rules, content auto-creation, explorer filters and SQL; typed conditions in each data
+     source; Solr's untyped ranges and retention; and the Meta Store's `Duration`. The help of `where` and `filter`
+     says how a condition compares, with case and whole values, how a null is found, and what Stroom checks.
+     - **After review**, 2026-12-11, decided and fixed: a typed datetime with part of a millisecond, which Stroom's
+       stores read to the millisecond, is checked by Stroom in a StroomQL search of one, as it is in an index and a
+       statistic; it is still cut to the millisecond in a processor filter or retention rule, which have no rows to
+       check. The search of a rule's results leaves a typed term of the time to the matcher, so a result with no
+       time is found by neither `=` nor `!=`. SQL Statistics stops at the maximum number of rows that passed the
+       check, counted by the check, where it counted rows after any join. Solr compares the bounds of a `between`
+       of longs exactly. A part of an `and` or `or` worked out after it is decided, only for its error, that can't
+       be worked out at all, as of a field `ExpressionMatcher` doesn't know, is that error, where it was thrown.
    - **The test of the sources, 4a**, built 2026-12-08: the table `sources.md` has nine rows of a text, a long, a
      double and a datetime field, with case, accents, a blank, a `*`, words in another order and nulls, and 43
      conditions as StroomQL writes them, each with the rows it finds. `SourceCases`, in the test fixtures of

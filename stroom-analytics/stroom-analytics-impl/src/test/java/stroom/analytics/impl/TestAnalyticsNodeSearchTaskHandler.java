@@ -129,6 +129,21 @@ class TestAnalyticsNodeSearchTaskHandler {
                 .build())).hasSize(TIMES.size());
     }
 
+    // A typed term of a time that a row hasn't got is null, so neither `!=` nor a `not` of one finds the row.
+    @Test
+    void rowWithNoTimeIsNullForATypedTerm() {
+        final ExpressionTerm notEqual = ExpressionTerm.builder()
+                .field(AnalyticFields.TIME)
+                .condition(Condition.NOT_EQUALS)
+                .literal("2024-02-29T10:00:00Z")
+                .build();
+        final ExpressionTerm equal = notEqual.copy().condition(Condition.EQUALS).build();
+
+        assertThat(search(operator(Op.AND, notEqual))).containsExactly(LAST);
+        assertThat(search(operator(Op.NOT, equal))).containsExactly(LAST);
+        assertThat(search(operator(Op.AND, equal))).containsExactly(FIRST);
+    }
+
     @Test
     void searcherIsToldOfTimesThatCannotBeRead() {
         search(ExpressionOperator.builder().build());

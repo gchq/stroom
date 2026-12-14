@@ -210,6 +210,23 @@ class TestExpressionMatcher {
                 .build())).isFalse();
     }
 
+    // A typed part after an and or an or is decided that can't be worked out at all, as of a field the matcher
+    // doesn't know, is an error, which doesn't match, rather than thrown.
+    @Test
+    void aDecidedTreeHasAnErrorForAPartThatCantBeWorkedOut() {
+        final ExpressionMatcher matcher = new ExpressionMatcher(Map.of("Feed", QueryField.createText("Feed")),
+                null, null, DateTimeSettings.builder().build());
+        final ExpressionOperator feedOrUnknown = ExpressionOperator.builder()
+                .op(Op.OR)
+                .addTerm(ExpressionTerm.builder().field("Feed").condition(Condition.EQUALS).value("X").build())
+                .addTerm(ExpressionTerm.builder().field("Unknown").condition(Condition.EQUALS).literal("'a'").build())
+                .build();
+
+        assertThat(matcher.match(Map.of("Feed", "X"), feedOrUnknown)).isFalse();
+        assertThatThrownBy(() -> matcher.match(Map.of("Feed", "Y"), feedOrUnknown))
+                .hasMessageContaining("Unknown");
+    }
+
     private static ExpressionTerm typedTerm(final Condition condition, final String literal) {
         return ExpressionTerm.builder()
                 .field(TYPE.getFldName())

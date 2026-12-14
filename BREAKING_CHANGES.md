@@ -8,6 +8,77 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ## [v8.0]
 
+* Comparisons in expressions are exact and compare values of one kind. A number is compared by its exact value, so
+  `0.1 + 0.2 = 0.3` is false, text by its characters, with case, so `'10' < '9'` and `'Z' < 'a'`, and a date with a
+  datetime as its midnight in the time zone of the query. Values of two kinds, such as text and a number, are refused
+  when the expression is compiled, with the cast to use, or are an error for the row where their types aren't known
+  until then, so `'5' = 5`, which was true, is now refused. A period and a duration are of two kinds, so
+  `Age > 1d`, where `Age` is a duration, such as the task manager's, is refused: write `Age > toDuration(1d)`, a
+  day of 24 hours. A period and a boolean have no order, so `1M < 2M` and `true < false` are refused. The types of
+  fields are those that each data source declares, and a value of a field used as a type that it isn't, such as a
+  text field used as a number, is refused when the expression is compiled, as is a query parameter, `param('x')`,
+  where a type other than text is needed.
+
+  **Review expressions and `where` conditions that compare durations with periods**, e.g. change `Age > 1d` to
+  `Age > toDuration(1d)`, and those that compare text with numbers, e.g. change `x = 5` of a text field to
+  `toLong(x) = 5`.
+
+* A comparison with a null is null, as in SQL, and a condition that is null keeps no row. A comparison with a written
+  null, such as `x = null()`, `x != null`, `x in (1, null)`, `x between null and 10`, `case(null, …)` and
+  `inRange(x, null, 10)`, is refused with the advice to use `x is null`, as it would now never be true where it was
+  once true for a null. A comparison with a value that is null is null, other than by `is distinct from`, which is
+  new, so a value with none is neither `= 5` nor `!= 5`. `and`, `or` and `not` follow the logic of nulls, so
+  `null or true` is true and `null and true` is null, and every part of them is worked out, so an error in one is
+  the result even after a part that decides it: guard with `if()`, as in `if(isNumber(x), toLong(x) > 5, false())`. Every function
+  gives null for a null, and the error for an error, other than those that leave nulls out, such as `concat()`,
+  `coalesce()` and `max(a, b)`, so `upperCase(null)` is null, where it failed, and `hostName(null)` is null,
+  where it was the name of the server. An aggregate, such as `sum()`, leaves out a row whose value is an error, so
+  that one bad row doesn't spoil a total, and the search reports what it left out as a warning.
+
+  **Review expressions that compare with a written null**, e.g. change `if(x = null(), 'none', x)` to
+  `if(x is null, 'none', x)`, and conditions of `and` and `or` that rely on a part not being worked out.
+
+* A `not` with more than one condition in it is true when none of them is, as an index has always read it, in every
+  expression tree. Data receipt rules, data retention rules, content auto-creation, explorer filters and the
+  expressions of other trees that Stroom works out itself matched nothing for one, and the processor filters and
+  retention of streams, and the other stores in Stroom's database, matched where not all of them were true.
+
+  **Review rules and filters that have a `not` with more than one condition in it**, and put the conditions under
+  an `and` or an `or` within the `not` to keep the meaning that was meant.
+
+* A condition whose value has a type, as every condition that a StroomQL query writes, and every one that the API
+  sends as a `literal`, finds exactly the rows for which it is true, in every data source. Text is compared whole,
+  with case and accents, and a `*` is itself, not a wildcard:
+  * `=` on a field that an analyser splits into words compares the whole value, where it found a word in it, so
+    `where Description = 'fox'` finds only a description that is `fox`. Use `contains` to find a word.
+  * `=` on an Elasticsearch `keyword` and a Solr `string` field is exact, with no wildcards.
+  * `=` on the feed, type, pipeline, index or status of Stroom's own stores, such as the Meta Store and processor
+    tasks, finds exactly that name, with case, so `Feed = 'test-feed'` doesn't find `TEST-FEED`.
+  * A tag of an SQL statistic is compared with case.
+  * A condition on the time of an SQL statistic that is `=`, `<` or `<=` finds exactly the times it is true for,
+    where `=` found nothing, `<` left out the millisecond before its time and `<=` its own.
+
+  A condition whose value has no type, as is saved in dashboards, processor filters and rules today, is read as
+  before.
+
+  **Review StroomQL queries that use `=` to find a word in an analysed field**, e.g. change
+  `where Description = 'fox'` to `where Description contains 'fox'`, and queries of Stroom's stores whose names
+  differ in case from the stored names.
+
+* A search of Solr sends a value with no type with only its spaces escaped, so a range with spaces in it, such as
+  `[1 TO 5]`, is no longer read as a range, and other syntax of Solr in it is read as before. A retention rule of a
+  Solr index that has a condition Solr can't search exactly, which would delete too much, deletes nothing and logs
+  an error.
+
+  **Review Solr terms and retention rules** that rely on either.
+
+* The Meta Store's `Duration` field is a duration, where it was a number of milliseconds, though a term can still
+  give it in milliseconds, and the field type `Date` is shown as `Datetime`, though configuration that names it
+  `Date` still works. IP address fields hold IPv6 addresses too.
+
+  **Review expressions that use the Meta Store's `Duration` as a number**, e.g. change `Duration / 1000` to
+  `Duration / 1s`.
+
 * Date terms, such as `EventTime > day() - 1w`, and the ends of time ranges are read by the grammar of expressions,
   where they aren't a datetime that can be read as it is. In the terms of dashboards, processor filters, rules and
   API clients, and in time ranges, any expression of no fields that gives a datetime can be used, as in

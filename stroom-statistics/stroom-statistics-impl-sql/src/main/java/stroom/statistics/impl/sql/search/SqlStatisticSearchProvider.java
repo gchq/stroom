@@ -63,6 +63,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.LongAdder;
 import java.util.stream.Collectors;
 
 @SuppressWarnings("unused")
@@ -241,7 +242,10 @@ public class SqlStatisticSearchProvider implements SearchProvider {
         final CoprocessorsImpl coprocessors =
                 coprocessorsFactory.create(modifiedSearchRequest,
                         DataStoreSettings.createBasicSearchResultStoreSettings());
-        final ValuesConsumer consumer = plan.checking(where, coprocessors, modifiedSearchRequest.getDateTimeSettings());
+        // The rows that pass the check, which the search stops at the maximum of.
+        final LongAdder passed = new LongAdder();
+        final ValuesConsumer consumer =
+                plan.checking(where, coprocessors, modifiedSearchRequest.getDateTimeSettings(), passed);
         final ResultStore resultStore = resultStoreFactory.create(
                 searchRequest.getSearchRequestSource(),
                 coprocessors);
@@ -291,7 +295,7 @@ public class SqlStatisticSearchProvider implements SearchProvider {
                             coprocessors.getErrorConsumer(),
                             consumer == coprocessors
                                     ? null
-                                    : coprocessors::getValueCount);
+                                    : passed::sum);
                 }
 
                 coprocessors.getCompletionState().signalComplete();

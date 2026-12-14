@@ -156,6 +156,13 @@ class TestSearchExpressionQueryBuilder {
         assertThat(queryText(untyped(LONG, Condition.LESS_THAN, "10"))).isEqualTo("count:[* TO 10}");
     }
 
+    // The bounds of a long are compared exactly, as two above 2^53 can be the same double.
+    @Test
+    void largeLongsAreABetween() {
+        assertThat(queryText(untyped(LONG, Condition.BETWEEN, "9007199254740992,9007199254740993")))
+                .isEqualTo("count:[9007199254740992 TO 9007199254740993]");
+    }
+
     // A Solr date is searched by its text, which was a number of milliseconds, and a date Solr holds as a number by
     // its milliseconds.
     @Test

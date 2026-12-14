@@ -240,6 +240,24 @@ class Structures {
                         blank value in the other data source doesn't stop any row from being kept. This
                         differs from SQL, where `not in` gives no rows once the other query holds a null.
 
+                        A condition finds exactly the rows for which it is true, in every data source. Text is
+                        compared whole, with case and accents, and a `*` is itself, not a wildcard, so
+                        `Description = 'fox'` finds only a description that is `fox`, even in a field whose
+                        words are indexed. Use `contains` to find a word or part of the text, and `=~` or `in~`
+                        to ignore case, e.g.
+                        ```stroomql
+                        where Description contains 'fox'
+                        and UserId =~ 'bob'
+                        ```
+
+                        A field with no value is neither equal nor not equal to a value, so it matches neither
+                        `UserId = 'bob'` nor `UserId != 'bob'`. Ask for one with `is null` or `is not null`.
+                        A value is only compared with one of its own kind: cast text to compare it with a
+                        number, as in `toLong(Port) = 80`, and make a period of days a duration to compare it
+                        with one, as in `Age > toDuration(1d)`. A condition that isn't a field compared with a
+                        value, such as `lowerCase(UserId) = 'bob'`, is worked out by Stroom for each row that
+                        the rest of the conditions find.
+
                         Compare dates with a date, or with a time relative to now, e.g.
                         ```stroomql
                         where EventTime >= 2024-07-03T09:00:00Z
@@ -396,6 +414,9 @@ class Structures {
                                             
                         Add boolean logic with `and`, `or` and `not` to build complex criteria as supported by the `where` clause.
                         Use brackets to group logical sub expressions as supported by the `where` clause.
+                        Values are compared as the `where` clause compares them: exactly, with case, and a field
+                        with no value matches neither `=` nor `!=`, so use `is null` to find one. A row whose
+                        condition is an error is left out, and the search reports how many were.
                         """,
                 "filter ${1:field} ${2:=} ${3:value}\n$0");
         add(list, name(TokenType.SORT, TokenType.BY),

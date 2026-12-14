@@ -456,8 +456,12 @@ public class SearchExpressionQueryBuilder {
                     if (between.length != 2) {
                         throw new SearchException("2 numbers needed for between query");
                     }
-                    if (getNumber(fieldName, between[0].trim(), decimal).doubleValue()
-                        >= getNumber(fieldName, between[1].trim(), decimal).doubleValue()) {
+                    final Number from = getNumber(fieldName, between[0].trim(), decimal);
+                    final Number to = getNumber(fieldName, between[1].trim(), decimal);
+                    // Longs are compared exactly, as two above 2^53 can be the same double.
+                    if (decimal
+                            ? from.doubleValue() >= to.doubleValue()
+                            : from.longValue() >= to.longValue()) {
                         throw new SearchException("From number must lower than to number");
                     }
                     return numberRange(fieldName, decimal, between[0].trim(), between[1].trim(), true, true);

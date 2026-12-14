@@ -46,6 +46,7 @@ import stroom.query.common.v2.LmdbDataStore;
 import stroom.query.common.v2.SearchProgressLog;
 import stroom.query.common.v2.SearchProgressLog.SearchPhase;
 import stroom.query.common.v2.TableResultCreator;
+import stroom.query.common.v2.TypedTerms;
 import stroom.query.common.v2.format.FormatterFactory;
 import stroom.query.language.functions.DateUtil;
 import stroom.query.language.functions.FieldIndex;
@@ -346,16 +347,19 @@ class AnalyticsNodeSearchTaskHandler implements NodeSearchTaskHandler {
             this.errorConsumer = errorConsumer;
         }
 
-        // Makes the expression for a row with no time, which the matcher can't compare with one. It is not equal to any
-        // time, nor is it before or after one. As the matcher has no unknown, `!=` and a `not` above a time term find
-        // such a row, as data receipt rules' `!=` does. Stage 4 of stroom-query-language/docs/types-and-comparisons.md
-        // makes them find it no longer, with nulls in every source at once.
+        // Makes the expression for a row with no time, which the matcher can't compare an untyped term with. It is not
+        // equal to any time, nor is it before or after one, and as an untyped term has no unknown, `!=` and a `not`
+        // above one find such a row, as data receipt rules' `!=` does. A typed term is left to the matcher, which
+        // reads a missing time as null, so neither `=` nor `!=` finds the row.
         private static ExpressionOperator removeTimes(final ExpressionOperator operator) {
             final List<ExpressionItem> children = new ArrayList<>();
             for (final ExpressionItem child : NullSafe.list(operator.getChildren())) {
                 if (child instanceof final ExpressionOperator childOperator) {
                     children.add(removeTimes(childOperator));
-                } else if (child instanceof final ExpressionTerm term && term.enabled() && comparesTime(term)) {
+                } else if (child instanceof final ExpressionTerm term &&
+                           term.enabled() &&
+                           comparesTime(term) &&
+                           !TypedTerms.isTyped(term)) {
                     children.add(Condition.NOT_EQUALS.equals(term.getCondition())
                             ? ALWAYS
                             : NEVER);

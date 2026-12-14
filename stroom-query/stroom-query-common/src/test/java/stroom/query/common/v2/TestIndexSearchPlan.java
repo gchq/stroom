@@ -42,6 +42,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.LongAdder;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -203,6 +204,19 @@ class TestIndexSearchPlan {
         assertThat(plan.kind(typed("Name", Condition.MATCHES_REGEX, "'ABC'"))).isEqualTo(Kind.CHECKED);
     }
 
+    // A store reads a datetime to the millisecond, so a typed datetime with part of a millisecond is checked.
+    @Test
+    void aStoreChecksPartOfAMillisecond() {
+        final IndexSearchPlan plan = IndexSearchPlan.exactTerms(List.of(QueryField.createDate("Time")));
+
+        assertThat(plan.kind(typed("Time", Condition.GREATER_THAN_OR_EQUAL_TO, "2024-01-01T00:00:00.001Z")))
+                .isEqualTo(Kind.EXACT);
+        assertThat(plan.kind(typed("Time", Condition.GREATER_THAN_OR_EQUAL_TO, "2024-01-01T00:00:00.0005Z")))
+                .isEqualTo(Kind.CHECKED);
+        assertThat(plan.kind(typed("Time", Condition.BETWEEN, "(2024-01-01T00:00:00Z, 2024-01-01T00:00:00.0005Z)")))
+                .isEqualTo(Kind.CHECKED);
+    }
+
     // A source is given only the parts it searches, every row if none.
     @Test
     void aSourceIsGivenOnlyWhatItSearches() {
@@ -222,17 +236,20 @@ class TestIndexSearchPlan {
         final FieldIndex fieldIndex = new FieldIndex();
         final List<Val[]> rows = new ArrayList<>();
         final Coprocessors coprocessors = coprocessors(fieldIndex, rows);
+        final LongAdder passed = new LongAdder();
 
         final ValuesConsumer consumer = plan.checking(and(typed("Node", Condition.EQUALS, "'a'"),
                         ExpressionCondition.builder().expression("Name =~ 'APPLE'").build()),
                 coprocessors,
-                DTS);
+                DTS,
+                passed);
         final int name = fieldIndex.getPos("Name");
         consumer.accept(row(fieldIndex.size(), name, "Apple"));
         consumer.accept(row(fieldIndex.size(), name, "Pear"));
 
         assertThat(rows).hasSize(1);
         assertThat(rows.getFirst()[name]).isEqualTo(ValString.create("Apple"));
+        assertThat(passed.sum()).isEqualTo(1);
     }
 
     // A `where` that the source searches whole gives the rows straight on.

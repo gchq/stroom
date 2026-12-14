@@ -39,6 +39,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.atomic.LongAdder;
 import java.util.function.BiPredicate;
 import java.util.function.Function;
 import java.util.regex.Pattern;
@@ -155,6 +156,11 @@ public final class IndexSearchPlan {
             if (!typesMatch) {
                 return Kind.CHECKED;
             }
+            // A store reads a datetime to the millisecond, so Stroom checks one with part of a millisecond.
+            if (field.getFldType() == FieldType.DATE &&
+                values.stream().anyMatch(value -> PART_OF_A_MILLISECOND.matcher(value).find())) {
+                return Kind.CHECKED;
+            }
             return exactTypedKind(term.getCondition(), field.getFldType());
         }
         return Kind.EXACT;
@@ -219,6 +225,22 @@ public final class IndexSearchPlan {
     public ValuesConsumer checking(final ExpressionOperator where,
                                    final Coprocessors coprocessors,
                                    final DateTimeSettings dateTimeSettings) {
+        return checking(where, coprocessors, dateTimeSettings, new LongAdder());
+    }
+
+    /// Gives what takes the rows that a source finds, as [#checking(ExpressionOperator, Coprocessors,
+    /// DateTimeSettings)] does, counting the rows that pass the check, so that a source that stops at a number of
+    /// rows can stop once that many have passed it.
+    ///
+    /// @param where            The `where`, or null for none.
+    /// @param coprocessors     What takes the rows that pass.
+    /// @param dateTimeSettings The time zone of the query, which a condition is read in.
+    /// @param passed           Counts the rows that pass the check, when there is one.
+    /// @return What takes the rows, which is `coprocessors` itself if no row is checked.
+    public ValuesConsumer checking(final ExpressionOperator where,
+                                   final Coprocessors coprocessors,
+                                   final DateTimeSettings dateTimeSettings,
+                                   final LongAdder passed) {
         if (where == null) {
             return coprocessors;
         }
@@ -234,6 +256,7 @@ public final class IndexSearchPlan {
                     @Override
                     public void accept(final Val[] values) {
                         if (check.test(values)) {
+                            passed.increment();
                             coprocessors.accept(values);
                         }
                     }
