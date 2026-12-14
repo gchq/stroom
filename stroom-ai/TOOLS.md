@@ -101,6 +101,14 @@ Every tool implements `stroom.ai.impl.tools.StroomTool`. Its contract:
   leniently all the same (`StartOnboardingTool.streamIds`: numbers, numeric strings, `"1,2"`, `"[1, 2]"` alone or
   as an item, blanks dropped), but an id that isn't a whole number (`1.7`, read as stream 1 before) is refused.
   `TestMcpToolSchemas` fails if a tool's stream id list takes anything else.
+* **Argument names** (`ToolCallGuard`, every call in the chat, over `/mcp` and in a skill's steps): an argument a
+  tool doesn't take is read as the one it does take named alike but for case, underscores and hyphens (`streamId` as
+  `stream_id`), else as the one it is the singular or plural of (`stream_id` as `stream_ids`, a value as a list of
+  one; a list of one as its item), only where just one argument is so named and it wasn't given too; the result's
+  `argument_notes` says `Read streamId as stream_id: give it as named.` Top-level arguments only. One left unread
+  whose name has a filter or scope word (`NARROWING_WORDS`: stream, id, time, from, feed, index, user, where...)
+  refuses the call rather than run it wider than asked; any other is dropped and noted (`Ignored unknown
+  argument(s) [...]: this tool takes [...]`).
 
 Where a tool is offered:
 
