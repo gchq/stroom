@@ -161,15 +161,22 @@ class TestKindGroups {
     }
 
     @Test
-    void aKindFieldAddedOrTakenAwayIsTheSameKind() {
-        assertThat(KindGroups.sameKind("Operation=Send", "Operation=Send, Workload=Exchange")).isTrue();
-        assertThat(KindGroups.sameKind("Operation=Send, Workload=Exchange", "Operation=Send")).isTrue();
-        assertThat(KindGroups.sameKind("Operation=Send", "Operation=Receive")).isFalse();
-        assertThat(KindGroups.sameKind("Operation=Send, Workload=Exchange", "Operation=Send, Workload=SharePoint"))
+    void aKeptKeyCoversAKeyNowOnlyWhereItsPairsHoldAllOfTheKeyNowsPairs() {
+        // The same key.
+        assertThat(KindGroups.covers("Operation=Send", "Operation=Send")).isTrue();
+        // A kind field taken away: the key now is coarser, still covered.
+        assertThat(KindGroups.covers("Operation=Send, Workload=Exchange", "Operation=Send")).isTrue();
+        // A finer key now is not covered: its extra pair is a value the user wasn't asked about.
+        assertThat(KindGroups.covers("Workload=Exchange", "Operation=New-InboxRule, Workload=Exchange")).isFalse();
+        // A kind field added: the keys now have an extra pair, so they are asked again.
+        assertThat(KindGroups.covers("Operation=Send", "Operation=Send, Workload=Exchange")).isFalse();
+        assertThat(KindGroups.covers("Operation=Send", "Operation=Receive")).isFalse();
+        assertThat(KindGroups.covers("Operation=Send, Workload=Exchange", "Operation=Send, Workload=SharePoint"))
                 .isFalse();
-        // Signatures of fields are the same only when equal.
-        assertThat(KindGroups.sameKind("fields:a,b", "fields:a,b,c")).isFalse();
-        assertThat(KindGroups.sameKind("fields:a,b", "fields:a,b")).isTrue();
+        // Signatures of fields cover only themselves.
+        assertThat(KindGroups.covers("fields:a,b", "fields:a,b,c")).isFalse();
+        assertThat(KindGroups.covers("fields:a,b,c", "fields:a,b")).isFalse();
+        assertThat(KindGroups.covers("fields:a,b", "fields:a,b")).isTrue();
     }
 
     @Test

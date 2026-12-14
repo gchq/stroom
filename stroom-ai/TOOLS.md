@@ -6431,8 +6431,9 @@ and kinds shown (`In every record: CreationTime, Id, Operation, UserId`, then a 
 Operation=Set-Mailbox; sometimes ClientIP (3), ResultStatus (3)`, `- 3 with Operation=MailboxLogin; always
 MailboxGuid; sometimes ClientIP (2), Folder (1)`, at most 30 kinds, the rest counted; decided by the user
 2026-12-14), kept with it once confirmed as records per kind, `caught` (kind keys, `"Operation=Set-Mailbox": 4`;
-records with no kind value by their field signature; a kind key with a kind field added or taken away is the same
-kind, `KindGroups.sameKind`); a later change that leaves no kind with more records uncatalogued keeps it confirmed,
+records with no kind value by their field signature; a kept kind key covers a key found later only where its pairs
+hold all of that key's: a kind field taken away is still covered, a finer key (a kind field added, or a new value
+under a kept coarser key) is put to the user again, `KindGroups.covers`, decided by the user 2026-12-15); a later change that leaves no kind with more records uncatalogued keeps it confirmed,
 a new kind or more of one puts it to the user again, another combination of a known kind's fields not; `confirm:
 true` over a catalogue confirmed before puts it to them again where the check finds a kind of uncatalogued record it
 wasn't confirmed for, as after the survey finds a new kind, more records of its kinds not, `CatchAll.coversKinds`;

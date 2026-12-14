@@ -135,19 +135,23 @@ public final class KindGroups {
         return String.join(", ", sorted);
     }
 
-    /// Whether two kept keys are of one kind: the same key, or kind keys whose pairs one holds all of the other's
-    /// (a kind field added to the build's, or taken away, as the catalogue's event types changed).
+    /// Whether a key the catch-all kept covers a key found now: the same key, or kind keys where the kept key's pairs
+    /// hold all of the key now's (decided by the user 2026-12-15). So a kept key covers a coarser key now (a kind
+    /// field taken away from the build's), never a finer one: a kept `Workload=Exchange` doesn't cover
+    /// `Operation=New-InboxRule, Workload=Exchange`, whose Operation value the user wasn't asked about. A kind field
+    /// added to the build's gives the keys now an extra pair, so their kinds are asked again, once. Signatures of
+    /// fields cover only themselves.
     ///
-    /// @param one   A key.
-    /// @param other Another.
-    /// @return True if they are of one kind.
-    public static boolean sameKind(final String one, final String other) {
-        if (one.equals(other)) {
+    /// @param kept A key the catch-all kept.
+    /// @param now  A key found now.
+    /// @return True if the kept key covers the key now.
+    public static boolean covers(final String kept, final String now) {
+        if (kept.equals(now)) {
             return true;
         }
-        final List<String> ones = pairs(one);
-        final List<String> others = pairs(other);
-        return !ones.isEmpty() && !others.isEmpty() && (ones.containsAll(others) || others.containsAll(ones));
+        final List<String> keptPairs = pairs(kept);
+        final List<String> nowPairs = pairs(now);
+        return !keptPairs.isEmpty() && !nowPairs.isEmpty() && keptPairs.containsAll(nowPairs);
     }
 
     /// A list of fields said, at most [#FIELDS_SHOWN] of them, the rest counted: `a, b, c and 12 others`.

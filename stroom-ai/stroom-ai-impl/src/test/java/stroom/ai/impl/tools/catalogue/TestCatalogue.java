@@ -189,6 +189,31 @@ class TestCatalogue {
         assertThat(Catalogue.CatchAll.CONFIRMED.coversKinds(Map.of("c", 1))).isTrue();
     }
 
+    @Test
+    void aCatchAllKeptForACoarserKindDoesNotCoverAFinerKindNow() {
+        final Catalogue.CatchAll catchAll = Catalogue.CatchAll.CONFIRMED.caughtFor(Map.of("Workload=Exchange", 4));
+
+        // A new Operation value under a kept Workload is a kind the user wasn't asked about.
+        final Map<String, Integer> finer = Map.of("Operation=New-InboxRule, Workload=Exchange", 1);
+        assertThat(catchAll.coversKinds(finer)).isFalse();
+        assertThat(catchAll.covers(finer)).isFalse();
+    }
+
+    @Test
+    void aCatchAllKeptForAFinerKindCoversTheCoarserKindNow() {
+        final Catalogue.CatchAll catchAll = Catalogue.CatchAll.CONFIRMED.caughtFor(
+                Map.of("Operation=X, Workload=Exchange", 4, "fields:a,b", 2));
+
+        // A kind field taken away from the build's: still covered.
+        assertThat(catchAll.coversKinds(Map.of("Operation=X", 9))).isTrue();
+        assertThat(catchAll.covers(Map.of("Operation=X", 4))).isTrue();
+        assertThat(catchAll.covers(Map.of("Operation=X", 5))).isFalse();
+        // Exact keys and signatures of fields as before.
+        assertThat(catchAll.covers(Map.of("Operation=X, Workload=Exchange", 4, "fields:a,b", 2))).isTrue();
+        assertThat(catchAll.coversKinds(Map.of("fields:a,b,c", 1))).isFalse();
+        assertThat(catchAll.coversKinds(Map.of("fields:a", 1))).isFalse();
+    }
+
     @SuppressWarnings("unchecked")
     private static Map<String, Object> cast(final Map<?, ?> map) {
         return (Map<String, Object>) map;

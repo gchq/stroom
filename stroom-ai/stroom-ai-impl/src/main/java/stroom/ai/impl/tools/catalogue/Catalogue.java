@@ -256,7 +256,7 @@ public record Catalogue(List<EventType> eventTypes,
         /// @param shapes The uncatalogued records now, by their kind ([KindGroups]: a kind key, or a signature of
         ///               fields for records with no kind value).
         /// @return True if it was confirmed for them all (no kind new, none with more records); false where what it
-        /// was confirmed for wasn't kept. A kind is that of a kept key it is the same kind as ([KindGroups#sameKind]).
+        /// was confirmed for wasn't kept. A kind is that of the first kept key that covers it ([KindGroups#covers]).
         public boolean covers(final Map<String, Integer> shapes) {
             if (caught == null) {
                 return false;
@@ -275,17 +275,19 @@ public record Catalogue(List<EventType> eventTypes,
         /// @param shapes The uncatalogued records now, by their kind ([KindGroups]).
         /// @return True if it was confirmed for every one of their kinds, whatever their records now (more of the
         /// same is no new kind of event, nor is another combination of a kind's fields: decided by the user,
-        /// 2026-12-14); true too where what it was confirmed for wasn't kept, which can't be judged.
+        /// 2026-12-14; a kind is covered only by a kept key that holds all of its pairs ([KindGroups#covers]), so a
+        /// finer kind is not: decided by the user, 2026-12-15); true too where what it was confirmed for wasn't kept,
+        /// which can't be judged.
         public boolean coversKinds(final Map<String, Integer> shapes) {
             return caught == null || shapes.keySet().stream().allMatch(key -> caughtAs(key).isPresent());
         }
 
-        // The kept key of the same kind as a key now: itself, else the first of the same kind.
+        // The kept key that covers a key now: itself, else the first kept key whose pairs hold all of its pairs.
         private Optional<String> caughtAs(final String key) {
             if (caught.containsKey(key)) {
                 return Optional.of(key);
             }
-            return caught.keySet().stream().filter(kept -> KindGroups.sameKind(kept, key)).findFirst();
+            return caught.keySet().stream().filter(kept -> KindGroups.covers(kept, key)).findFirst();
         }
 
         /// Reads one from JSON-like values, laxly, every error collected.
