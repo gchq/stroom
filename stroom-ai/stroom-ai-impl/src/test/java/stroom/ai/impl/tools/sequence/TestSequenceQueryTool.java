@@ -95,6 +95,8 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.LocalTime;
+import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -433,6 +435,31 @@ class TestSequenceQueryTool {
         assertThat((List<List<String>>) json.get("rows")).singleElement().asList()
                 .contains("2026-01-01T11:00:00.000+11:00");
         assertThat(run(chat(UserQuestions.NONE), args)).contains("Times are in +11:00.");
+    }
+
+    // Each form a time is given in gives the same time range under the arguments' names (#5848: timeFrom and timeTo
+    // renamed to time_from and time_to): a time with an offset as given, one without it in the zone, a date alone as
+    // given (for Elasticsearch to read), a date expression worked out in the zone, and none at all no time range.
+    @Test
+    void eachFormOfTimeGivesTheSameTimeRange() {
+        assertThat(timeRange("2026-01-01T00:00:00Z", "2026-01-02T12:30:00.000Z"))
+                .containsExactly("2026-01-01T00:00:00Z", "2026-01-02T12:30:00.000Z");
+        assertThat(timeRange("2026-01-01T11:00:00", "2026-01-02T08:00:00"))
+                .containsExactly("2026-01-01T11:00:00+11:00", "2026-01-02T08:00:00+11:00");
+        assertThat(timeRange("2026-01-01", "2026-01-02"))
+                .containsExactly("2026-01-01", "2026-01-02");
+        final List<String> expressions = timeRange("day()-7d", "now()");
+        assertThat(expressions).allSatisfy(time -> assertThat(time).endsWith("+11:00"));
+        final long now = System.currentTimeMillis();
+        assertThat(OffsetDateTime.parse(expressions.getLast()).toInstant().toEpochMilli())
+                .isBetween(now - 60_000L, now + 1_000L);
+        assertThat(OffsetDateTime.parse(expressions.getFirst()).toLocalTime()).isEqualTo(LocalTime.MIDNIGHT);
+
+        final Map<String, Object> none = args("2m");
+        none.remove(SequenceQueryTool.TIME_FROM_ARG);
+        Mockito.clearInvocations(elasticEql);
+        run(mcp(), none);
+        assertThat(request().timeRange()).isNull();
     }
 
     @Test
@@ -785,6 +812,28 @@ class TestSequenceQueryTool {
 
         assertThat(request().query()).contains("message.lower == \"usb\"");
         assertThat(output).contains("its subfield 'message.lower' (keyword, normaliser lowercase)");
+    }
+
+    // A condition's case flag (#5848: caseInsensitive renamed to ignore_case, the same sense) matches text whatever
+    // its case only when true: left out or false it matches exactly. activity_timeline's roles read their conditions
+    // the same way (SequenceSteps.filters).
+    @Test
+    void aConditionIgnoresCaseOnlyWhenItsFlagIsTrue() {
+        final Map<String, Object> flagged = new LinkedHashMap<>(Map.of("field", "action", "value", "copy"));
+        assertThat(firstStepQuery(flagged)).contains("[any where action == \"copy\"]");
+        flagged.put(SequenceQueryTool.CASE_INSENSITIVE_KEY, false);
+        assertThat(firstStepQuery(flagged)).contains("[any where action == \"copy\"]");
+        flagged.put(SequenceQueryTool.CASE_INSENSITIVE_KEY, true);
+        assertThat(firstStepQuery(flagged)).contains("[any where action : \"copy\"]");
+        flagged.put(SequenceQueryTool.CASE_INSENSITIVE_KEY, "true");
+        assertThat(firstStepQuery(flagged)).contains("[any where action : \"copy\"]");
+
+        final Map<String, Object> condition = new LinkedHashMap<>(Map.of("field", "action", "value", "copy"));
+        assertThat(SequenceSteps.filters(List.of(condition), "Source 1", "where")).singleElement()
+                .satisfies(filter -> assertThat(filter.caseInsensitive()).isFalse());
+        condition.put(SequenceQueryTool.CASE_INSENSITIVE_KEY, true);
+        assertThat(SequenceSteps.filters(List.of(condition), "Source 1", "where")).singleElement()
+                .satisfies(filter -> assertThat(filter.caseInsensitive()).isTrue());
     }
 
     @Test
@@ -1512,6 +1561,31 @@ class TestSequenceQueryTool {
         all.put("EventId", List.of(eventId));
         fields.forEach((name, value) -> all.put(name, List.of(value)));
         return new Event("index", "id", false, all);
+    }
+
+    // The EQL searched for a call whose first step has only this condition.
+    private String firstStepQuery(final Map<String, Object> condition) {
+        final Map<String, Object> args = args("2m");
+        final List<Map<String, Object>> steps = new ArrayList<>((List<Map<String, Object>>) args.get("steps"));
+        final Map<String, Object> first = new LinkedHashMap<>(steps.getFirst());
+        first.put("where", List.of(condition));
+        steps.set(0, first);
+        args.put("steps", steps);
+        Mockito.clearInvocations(elasticEql);
+        run(chat(UserQuestions.NONE), args);
+        return request().query();
+    }
+
+    // The time range searched for a call given these times in +11:00.
+    private List<String> timeRange(final String from, final String to) {
+        final Map<String, Object> args = args("2m");
+        args.put(SequenceQueryTool.TIME_FROM_ARG, from);
+        args.put(SequenceQueryTool.TIME_TO_ARG, to);
+        args.put("time_zone", "+11:00");
+        Mockito.clearInvocations(elasticEql);
+        run(mcp(), args);
+        final TimeRange range = request().timeRange();
+        return List.of(range.getFrom(), range.getTo());
     }
 
     private Request request() {

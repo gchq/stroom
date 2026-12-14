@@ -4213,8 +4213,14 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
     // ------------------------------------------------------------------------------------------------
     // Helpers
 
-    // The period, its date expressions and times without an offset in the call's zone, as instants.
-    private Period period(final ToolCall request, final ToolTimeZone zone, final long now) {
+    /// The period a call gives, its date expressions and times without an offset in the call's zone, as instants;
+    /// by default the week to now.
+    ///
+    /// @param request The call.
+    /// @param zone    The call's time zone.
+    /// @param now     What now is.
+    /// @return The period.
+    Period period(final ToolCall request, final ToolTimeZone zone, final long now) {
         final String givenFrom = NullSafe.nonBlankStringElse(stringArg(request, TIME_FROM_ARG), DEFAULT_FROM);
         final String givenTo = NullSafe.nonBlankStringElse(stringArg(request, TIME_TO_ARG), DEFAULT_TO);
         final long from = bound(givenFrom, zone, now, false, TIME_FROM_ARG);

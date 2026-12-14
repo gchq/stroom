@@ -78,6 +78,7 @@ import java.io.IOException;
 import java.io.StringReader;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -241,6 +242,32 @@ class TestActivityTimelineTool {
                 TimelineLanes.parse("theme"))).isEqualTo(TimelineRun.View.LEVELS);
         assertThat(ActivityTimelineTool.view(ToolCalls.call(ActivityTimelineTool.NAME, "{\"view\": \"levels\"}"),
                 TimelineLanes.parse("account"))).isEqualTo(TimelineRun.View.LEVELS);
+    }
+
+    // Each form a time is given in gives the same period under the arguments' names (#5848: timeFrom and timeTo
+    // renamed to time_from and time_to): a date alone the whole day in time_zone (an end date included), a time with
+    // an offset as given, one without it in time_zone, a date expression worked out in time_zone, and by default the
+    // week to now.
+    @Test
+    void eachFormOfTimeGivesTheSamePeriod() {
+        final ToolTimeZone sydney = new ToolTimeZone(ZoneId.of("Australia/Sydney"), ToolTimeZone.Source.GIVEN, null);
+        final long now = Instant.parse("2026-11-10T12:00:00Z").toEpochMilli();
+
+        assertThat(period("2026-11-09", "2026-11-13", sydney, now))
+                .containsExactly("2026-11-08T13:00:00Z", "2026-11-13T13:00:00Z");
+        assertThat(period("2026-11-10T00:00:00Z", "2026-11-10T12:00:00.000Z", sydney, now))
+                .containsExactly("2026-11-10T00:00:00Z", "2026-11-10T12:00:00Z");
+        assertThat(period("2026-11-10T09:00:00", "2026-11-10T17:30:00", sydney, now))
+                .containsExactly("2026-11-09T22:00:00Z", "2026-11-10T06:30:00Z");
+        assertThat(period("now()-1d", "now()", sydney, now))
+                .containsExactly("2026-11-09T12:00:00Z", "2026-11-10T12:00:00Z");
+        // 23:00 on the 10th in Sydney: today started at 13:00 UTC on the 9th.
+        assertThat(period("day()-1d", "day()", sydney, now))
+                .containsExactly("2026-11-08T13:00:00Z", "2026-11-09T13:00:00Z");
+        assertThat(period(null, null, sydney, now))
+                .containsExactly("2026-11-03T12:00:00Z", "2026-11-10T12:00:00Z");
+        assertThat(period(null, "2026-11-10T12:00:00Z", ToolTimeZone.UTC, now))
+                .containsExactly("2026-11-03T12:00:00Z", "2026-11-10T12:00:00Z");
     }
 
     @Test
@@ -1447,6 +1474,21 @@ class TestActivityTimelineTool {
     private void proxyOf(final String user, final String time, final String host, final String url) {
         proxy.add(new LinkedHashMap<>(Map.of("@timestamp", at(time), "user", user, "client_host", host, "url",
                 url)));
+    }
+
+    // The period of a call given these times (null for none), as instants.
+    private List<String> period(final String from, final String to, final ToolTimeZone zone, final long now) {
+        final Map<String, Object> arguments = new LinkedHashMap<>();
+        if (from != null) {
+            arguments.put(ActivityTimelineTool.TIME_FROM_ARG, from);
+        }
+        if (to != null) {
+            arguments.put(ActivityTimelineTool.TIME_TO_ARG, to);
+        }
+        final TimelineRun.Period period = tool.period(ToolCalls.call(ActivityTimelineTool.NAME,
+                JsonUtil.writeValueAsString(arguments, false)), zone, now);
+        return List.of(Instant.ofEpochMilli(period.fromMs()).toString(),
+                Instant.ofEpochMilli(period.toMs()).toString());
     }
 
     private ToolCallContext mcp() {

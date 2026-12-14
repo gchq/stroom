@@ -764,6 +764,43 @@ class TestCompareActivityTool {
                         .isEqualTo("2026-05-11..2026-05-15"));
     }
 
+    // Each form a window or baseline bound is given in gives the same days under the arguments' names (#5848:
+    // windowFrom, windowTo, baselineFrom and baselineTo renamed to window_from, window_to, baseline_from and
+    // baseline_to): a date alone the whole day in time_zone (an end date included), a time the day it falls on there
+    // (an end the exclusive end), a date expression likewise, and by default the window's days to today with the
+    // baseline's before them.
+    @Test
+    void eachFormOfAPeriodsBoundGivesTheSameDays() {
+        final String windowFrom = WINDOW_FROM.toString();
+        final String windowLast = WINDOW_TO.minusDays(1).toString();
+        final String baselineLast = WINDOW_FROM.minusDays(1).toString();
+        assertThat(periods(Map.of(
+                CompareActivityTool.WINDOW_FROM_ARG, windowFrom,
+                CompareActivityTool.WINDOW_TO_ARG, windowLast,
+                CompareActivityTool.BASELINE_FROM_ARG, FROM.toString(),
+                CompareActivityTool.BASELINE_TO_ARG, baselineLast)))
+                .containsExactly(FROM.toString(), baselineLast, windowFrom, windowLast);
+        // Midnight in Sydney given in UTC and with Sydney's offset (+11:00 in January, +10:00 from April).
+        assertThat(periods(Map.of(
+                CompareActivityTool.WINDOW_FROM_ARG, "2026-05-03T14:00:00Z",
+                CompareActivityTool.WINDOW_TO_ARG, "2026-06-01T00:00:00+10:00",
+                CompareActivityTool.BASELINE_FROM_ARG, "2026-01-04T13:00:00Z",
+                CompareActivityTool.BASELINE_TO_ARG, "2026-05-04T00:00:00+10:00")))
+                .containsExactly(FROM.toString(), baselineLast, windowFrom, windowLast);
+
+        final LocalDate today = LocalDate.now(ZONE);
+        assertThat(periods(Map.of(
+                CompareActivityTool.WINDOW_FROM_ARG, "now()-7d",
+                CompareActivityTool.WINDOW_TO_ARG, "now()",
+                CompareActivityTool.BASELINE_FROM_ARG, "now()-37d")))
+                .containsExactly(today.minusDays(37).toString(), today.minusDays(8).toString(),
+                        today.minusDays(7).toString(), today.toString());
+        final LocalDate defaultFrom = today.plusDays(1).minusDays(CompareActivityTool.DEFAULT_WINDOW_DAYS);
+        assertThat(periods(Map.of()))
+                .containsExactly(defaultFrom.minusDays(CompareActivityTool.DEFAULT_BASELINE_DAYS).toString(),
+                        defaultFrom.minusDays(1).toString(), defaultFrom.toString(), today.toString());
+    }
+
     @Test
     void refusals() {
         assertThat(error(Map.of())).contains("Give person (the person id) or logonIds");
@@ -1258,6 +1295,20 @@ class TestCompareActivityTool {
         final Map<String, Object> arguments = arguments();
         arguments.put(CompareActivityTool.UNIT_ARG, "day");
         return arguments;
+    }
+
+    // The baseline's and window's first and last days for a call given these bounds.
+    @SuppressWarnings("unchecked")
+    private List<String> periods(final Map<String, Object> bounds) {
+        final Map<String, Object> arguments = new LinkedHashMap<>();
+        arguments.put(CompareActivityTool.PERSON_ARG, "p1");
+        arguments.put("time_zone", ZONE.getId());
+        arguments.putAll(bounds);
+        final Map<String, Object> json = json(mcp(), arguments);
+        final Map<String, Object> baseline = (Map<String, Object>) json.get("baseline");
+        final Map<String, Object> window = (Map<String, Object>) json.get("window");
+        return List.of(String.valueOf(baseline.get("from")), String.valueOf(baseline.get("to")),
+                String.valueOf(window.get("from")), String.valueOf(window.get("to")));
     }
 
     private String error(final Map<String, Object> arguments) {
