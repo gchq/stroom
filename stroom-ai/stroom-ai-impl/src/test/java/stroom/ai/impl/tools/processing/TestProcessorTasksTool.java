@@ -51,6 +51,7 @@ import stroom.query.api.ExpressionOperator.Op;
 import stroom.query.api.ExpressionTerm;
 import stroom.query.api.ExpressionTerm.Condition;
 import stroom.security.shared.AppPermission;
+import stroom.util.json.JsonUtil;
 import stroom.util.shared.PageRequest;
 import stroom.util.shared.ResultPage;
 
@@ -59,6 +60,7 @@ import event.logging.ViewEventAction;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 
 import java.io.ByteArrayInputStream;
@@ -66,6 +68,8 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -527,6 +531,28 @@ class TestProcessorTasksTool {
                 .doesNotContain("`One`");
     }
 
+    // Each form a time is given in gives the same window under the arguments' names (#5848: since and until renamed
+    // to time_from and time_to).
+    @Test
+    void eachFormOfTimeGivesTheWindow() {
+        assertThat(window("2026-10-01", "2026-10-02")).containsExactly(1_790_812_800_000L, 1_790_899_200_000L);
+        assertThat(window("2026-10-01T12:00:00Z", "2026-10-01T13:00:00.000Z"))
+                .containsExactly(1_790_856_000_000L, 1_790_859_600_000L);
+        final long dayStart = LocalDate.now(ZoneOffset.UTC).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli();
+        assertThat(window("day()-1d", "day()")).containsExactly(dayStart - Duration.ofDays(1).toMillis(), dayStart);
+        final long now = System.currentTimeMillis();
+        for (final List<String> relative : List.of(List.of("P7D", "PT6H"), List.of("-7d", "-6h"),
+                List.of("now()-7d", "now()-6h"))) {
+            final List<Long> window = window(relative.get(0), relative.get(1));
+            assertThat(window.get(0)).as(relative.get(0))
+                    .isBetween(now - Duration.ofDays(7).toMillis() - 60_000L, now - Duration.ofDays(7).toMillis()
+                                                                               + 60_000L);
+            assertThat(window.get(1)).as(relative.get(1))
+                    .isBetween(now - Duration.ofHours(6).toMillis() - 60_000L, now - Duration.ofHours(6).toMillis()
+                                                                               + 60_000L);
+        }
+    }
+
     @Test
     void parsesTimesAndDurations() {
         assertThat(ProcessorTasksTool.time("-7d", "since"))
@@ -546,6 +572,27 @@ class TestProcessorTasksTool {
     // --------------------------------------------------------------------------------
     // The world.
     // --------------------------------------------------------------------------------
+
+    // The window, in milliseconds, of a list of the tasks whose status changed in these times.
+    private List<Long> window(final String from, final String to) {
+        Mockito.clearInvocations(taskService);
+        run(JsonUtil.writeValueAsString(Map.of("mode", "list", ProcessorTasksTool.SINCE_ARG, from,
+                ProcessorTasksTool.UNTIL_ARG, to)));
+        final ArgumentCaptor<ExpressionCriteria> criteria = ArgumentCaptor.forClass(ExpressionCriteria.class);
+        Mockito.verify(taskService, Mockito.atLeastOnce()).find(criteria.capture());
+        final List<ExpressionTerm> times = terms(criteria.getAllValues().getFirst().getExpression()).stream()
+                .filter(term -> ProcessorTaskFields.STATUS_TIME_MS.getFldName().equals(term.getField()))
+                .toList();
+        return List.of(timeOf(times, Condition.GREATER_THAN_OR_EQUAL_TO), timeOf(times, Condition.LESS_THAN));
+    }
+
+    private static long timeOf(final List<ExpressionTerm> terms, final Condition condition) {
+        return terms.stream()
+                .filter(term -> term.getCondition() == condition)
+                .map(term -> Long.parseLong(term.getValue()))
+                .findFirst()
+                .orElseThrow();
+    }
 
     private String run(final String arguments) {
         return run(arguments, ToolCalls.inChat(1, fixture.workspace));

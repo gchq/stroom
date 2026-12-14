@@ -46,6 +46,7 @@ import org.mockito.Mockito;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -124,6 +125,30 @@ class TestSurveyFeedToolWindow {
         assertThat(map(result.get("window"))).containsEntry("streams", 2).containsEntry("left", 0);
         // When they were made, and their records.
         assertThat(map(result.get(StreamCoverage.KEY))).containsEntry("hours_of_day_utc", List.of(11, 12));
+    }
+
+    // Each form a window's ends are given in gives the same window under the arguments' names (#5848: from and to
+    // renamed to time_from and time_to), and latest_hours is the window too.
+    @Test
+    void eachFormOfAWindowsEndsGivesTheWindow() {
+        // A stream an hour, from 08:00 to 12:00.
+        for (int i = 0; i < 5; i++) {
+            stream(10 + i, NEWEST - Duration.ofHours(4 - i).toMillis(), logins(2));
+        }
+
+        assertThat(window(Map.of(SurveyWindow.FROM_ARG, "2020-03-04T10:30:00Z", SurveyWindow.TO_ARG,
+                "2020-03-04T12:00:00.000Z"))).containsExactly(List.of(13, 14), "2020-03-04T10:30:00.000Z",
+                "2020-03-04T12:00:00.000Z");
+        // A time without an offset, or a date, is UTC.
+        assertThat(window(Map.of(SurveyWindow.FROM_ARG, "2020-03-04T10:30:00", SurveyWindow.TO_ARG,
+                "2020-03-04T11:00:00"))).containsExactly(List.of(13), "2020-03-04T10:30:00.000Z",
+                "2020-03-04T11:00:00.000Z");
+        assertThat(window(Map.of(SurveyWindow.FROM_ARG, "2020-03-04", SurveyWindow.TO_ARG, "2020-03-05")))
+                .containsExactly(List.of(10, 11, 12, 13, 14), "2020-03-04T00:00:00.000Z", "2020-03-05T00:00:00.000Z");
+        assertThat(window(Map.of(SurveyWindow.FROM_ARG, "2020-03-04T09:30:00Z")))
+                .containsExactly(List.of(12, 13, 14), "2020-03-04T09:30:00.000Z", null);
+        assertThat(window(Map.of(SurveyWindow.LATEST_HOURS_ARG, 2)))
+                .containsExactly(List.of(13, 14), "2020-03-04T10:00:00.000Z", "2020-03-04T12:00:00.000Z");
     }
 
     @Test
@@ -716,6 +741,17 @@ class TestSurveyFeedToolWindow {
             out.append("time=2020-03-04T10:%02d:00Z action=login user=u%d\n".formatted(i, i));
         }
         return out.toString();
+    }
+
+    // The streams a survey of the feed in a window reads, and the window's ends as the result says them.
+    private List<Object> window(final Map<String, Object> window) {
+        final Map<String, Object> arguments = new LinkedHashMap<>();
+        arguments.put("feed", "ACME-VPN");
+        arguments.putAll(window);
+        final Map<String, Object> result = json(call(JsonUtil.writeValueAsString(arguments)));
+        final Map<String, Object> said = map(result.get("window"));
+        return Arrays.asList(result.get("streams_read"), said.get(SurveyWindow.FROM_ARG),
+                said.get(SurveyWindow.TO_ARG));
     }
 
     private ToolResult call(final String arguments) {

@@ -50,6 +50,8 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -123,6 +125,27 @@ class TestEsqlQueryTool {
             assertThat(from).isBetween(Instant.ofEpochMilli(before).minus(Duration.ofDays(30)).minusSeconds(1),
                     Instant.now().minus(Duration.ofDays(30)).plusSeconds(1));
         }
+    }
+
+    // Each form a time is given in gives the same time range under the arguments' names (#5848: timeFrom and timeTo
+    // renamed to time_from and time_to).
+    @Test
+    void eachFormOfTimeGivesTheTimeRange() {
+        // A date alone is passed on as it is, for Elasticsearch to read.
+        assertThat(timeRange("2026-01-01", "2026-01-02")).containsExactly("2026-01-01", "2026-01-02");
+        assertThat(timeRange("2026-01-01T12:00:00", "2026-01-01T13:30:00Z")).containsExactly(
+                "2026-01-01T12:00:00Z", "2026-01-01T13:30:00Z");
+        assertThat(timeRange("2026-01-01T12:00:00+11:00", null)).containsExactly("2026-01-01T12:00:00+11:00", null);
+        assertThat(timeRange("day()-7d", null)).containsExactly(
+                LocalDate.now(ZoneOffset.UTC).minusDays(7) + "T00:00:00Z", null);
+        assertThat(timeRange(null, "day()")).containsExactly(null, LocalDate.now(ZoneOffset.UTC) + "T00:00:00Z");
+        final long before = System.currentTimeMillis();
+        final List<String> relative = timeRange("now()-1d", "P1D");
+        final long after = System.currentTimeMillis();
+        final Duration day = Duration.ofDays(1);
+        assertThat(relative).allSatisfy(time -> assertThat(Instant.parse(time))
+                .isBetween(Instant.ofEpochMilli(before).minus(day).minusSeconds(1),
+                        Instant.ofEpochMilli(after).minus(day).plusSeconds(1)));
     }
 
     @Test
@@ -697,6 +720,25 @@ class TestEsqlQueryTool {
         return world.builtInTools().tool(EsqlQueryTool.NAME).orElseThrow().execute(ToolCalls.call(EsqlQueryTool.NAME,
                 BuiltInToolWorld.json(Map.of("index", "elastic-index-uuid", "pipeline", GROUPED))),
                 ToolCalls.inChat(1, world.workspace()));
+    }
+
+    // The time range a call asks for with these ends (each null to leave it out), in UTC.
+    private List<String> timeRange(final String from, final String to) {
+        try (BuiltInToolWorld world = BuiltInToolWorld.withEverything(tempDir)) {
+            final Map<String, Object> arguments = new LinkedHashMap<>();
+            arguments.put("index", "elastic-index-uuid");
+            arguments.put("pipeline", GROUPED);
+            arguments.put(UserTimeZones.ARG, "UTC");
+            if (from != null) {
+                arguments.put(EsqlQueryTool.TIME_FROM_ARG, from);
+            }
+            if (to != null) {
+                arguments.put(EsqlQueryTool.TIME_TO_ARG, to);
+            }
+            world.run(EsqlQueryTool.NAME, BuiltInToolWorld.json(arguments));
+            final Request request = request(world);
+            return Arrays.asList(request.timeRange().getFrom(), request.timeRange().getTo());
+        }
     }
 
     private static Request request(final BuiltInToolWorld world) {

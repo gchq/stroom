@@ -17,6 +17,7 @@
 package stroom.ai.impl.tools.query;
 
 import stroom.ai.impl.AiWorkspaceConfig;
+import stroom.ai.impl.BuiltInToolWorld;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolCallGuard;
 import stroom.ai.impl.tools.ToolCalls;
@@ -77,6 +78,28 @@ class TestSearchEventsTool {
         assertThat(asked.getValue()).isEqualTo(new Find("i", List.of(
                 new Term("user.name", Condition.EQUALS, "alice"), new Term("status", Condition.BETWEEN, "100,300")),
                 "day()-7d", null, List.of("host.name"), IndexEvents.MAX_HITS, true));
+    }
+
+    // Each form a time is given in is searched as given, under the arguments' names (#5848: timeFrom and timeTo
+    // renamed to time_from and time_to): Stroom reads it, as for any search.
+    @Test
+    void eachFormOfTimeIsTheTimeRangeAsGiven() {
+        Mockito.when(indexEvents.find(Mockito.any(), Mockito.any())).thenReturn(Map.of());
+        final List<List<String>> forms = List.of(
+                List.of("2026-01-01", "2026-01-02"),
+                List.of("2026-01-01T12:00:00Z", "2026-01-01T13:30:00.000Z"),
+                List.of("day()-7d", "now()"),
+                List.of("now()-1d", "day()+1d"));
+
+        for (final List<String> form : forms) {
+            run(BuiltInToolWorld.json(Map.of("index", "i", SearchEventsTool.TIME_FROM_ARG, form.get(0),
+                    SearchEventsTool.TIME_TO_ARG, form.get(1))));
+        }
+
+        final ArgumentCaptor<Find> asked = ArgumentCaptor.forClass(Find.class);
+        Mockito.verify(indexEvents, Mockito.times(forms.size())).find(Mockito.any(), asked.capture());
+        assertThat(asked.getAllValues()).extracting(find -> List.of(find.timeFrom(), find.timeTo()))
+                .containsExactlyElementsOf(forms);
     }
 
     @Test

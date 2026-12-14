@@ -50,6 +50,7 @@ import org.mockito.Mockito;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -302,6 +303,22 @@ class TestStreamMetaTool {
         assertThat(message("{\"feeds\":[\"X\"],\"status\":\"Gone\"}")).contains("Unlocked, Locked or Deleted");
     }
 
+    // Each form a time is given in gives the same create times under the arguments' names (#5848: from and to
+    // renamed to time_from and time_to).
+    @Test
+    void eachFormOfTimeGivesTheCreateTimes() {
+        assertThat(createTimes("2026-10-01", "2026-10-02")).contains(
+                "Create Time >= 2026-10-01T00:00:00.000Z", "Create Time < 2026-10-02T00:00:00.000Z");
+        assertThat(createTimes("2026-10-01T12:30:00Z", "2026-10-01T18:00:00.000Z")).contains(
+                "Create Time >= 2026-10-01T12:30:00.000Z", "Create Time < 2026-10-01T18:00:00.000Z");
+        final long now = System.currentTimeMillis();
+        final String periods = createTimes("P7D", "PT6H");
+        assertThat(timeAfter(periods, "Create Time >= ")).isBetween(now - Duration.ofDays(7).toMillis() - 60_000L,
+                now - Duration.ofDays(7).toMillis() + 60_000L);
+        assertThat(timeAfter(periods, "Create Time < ")).isBetween(now - Duration.ofHours(6).toMillis() - 60_000L,
+                now - Duration.ofHours(6).toMillis() + 60_000L);
+    }
+
     @Test
     void periodsAreCountedBackFromNow() {
         final long now = System.currentTimeMillis();
@@ -422,6 +439,22 @@ class TestStreamMetaTool {
     private String run(final String arguments) {
         return tool().run(ToolTestFixture.request(StreamMetaTool.NAME, arguments), ToolCalls.inChat(1,
                 fixture.workspace)).text();
+    }
+
+    // The search's terms for a call with these create times.
+    private String createTimes(final String from, final String to) {
+        Mockito.clearInvocations(metaService);
+        run(JsonUtil.writeValueAsString(Map.of("feeds", List.of("WINDOWS-EVENTS"), StreamMetaTool.FROM_ARG, from,
+                StreamMetaTool.TO_ARG, to)));
+        final ArgumentCaptor<FindMetaCriteria> criteria = ArgumentCaptor.forClass(FindMetaCriteria.class);
+        Mockito.verify(metaService).findRows(criteria.capture());
+        return criteria.getValue().getExpression().toString();
+    }
+
+    // The time in the terms after the words, in milliseconds.
+    private static long timeAfter(final String terms, final String words) {
+        final int at = terms.indexOf(words) + words.length();
+        return Instant.parse(terms.substring(at, at + "2026-10-01T00:00:00.000Z".length())).toEpochMilli();
     }
 
     private String message(final String arguments) {
