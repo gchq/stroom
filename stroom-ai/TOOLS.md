@@ -109,6 +109,13 @@ Every tool implements `stroom.ai.impl.tools.StroomTool`. Its contract:
   whose name has a filter or scope word (`NARROWING_WORDS`: stream, id, time, from, feed, index, user, where...)
   refuses the call rather than run it wider than asked; any other is dropped and noted (`Ignored unknown
   argument(s) [...]: this tool takes [...]`).
+* **Argument names are snake_case** (decided by the user 2026-12-14), at any depth: `TestToolArgumentNames`
+  (stroom-mcp-impl) walks every tool's arguments and fails on any other, but for propose_visualisation's `style` keys
+  and `columns` roles (the visualisation's own setting ids and role names) and, until each family is renamed, the
+  names listed in `RenamedArguments.NOT_YET_RENAMED`; it also fails on a renamed name left in a description, a
+  bundled resource or a string literal of the main code (`RenamedArguments.OLD_TO_NEW`). A time range is
+  `time_from`/`time_to` and a zone `time_zone` on every tool renamed so far. The resource tools (`list_resources`,
+  `get_resource`) are checked by `TestMcpToolset`.
 
 Where a tool is offered:
 
@@ -155,7 +162,7 @@ fails if a guide, the server instructions or a tool's description names a tool t
 hints still sent the agent to `find_documents`, `find_streams` and `describe_document`). It also keeps a list of names
 Stroom's tools don't have, whose work built-in tools do, and fails if a tool takes one: `find_documents`
 (`folder_contents name=`, or `find_in_content`), `describe_document` (`read_document`), `find_streams` and
-`describe_stream` (`stream_meta`), `read_stream` (`fetch_events streamId=`), `find_events` (`search_events index=`),
+`describe_stream` (`stream_meta`), `read_stream` (`fetch_events stream_id=`), `find_events` (`search_events index=`),
 `describe_pipeline` and `survey_index`.
 
 ## Built-in tools
@@ -364,7 +371,7 @@ Several tools cover neighbouring ground. Which does what:
   Explorer path; `read_document` gives content, with analysis for a pipeline, an XSLT, the event-logging schema
   and an index; `document_documentation` gives the Documentation tab. `folder_contents` finds documents by name
   (as the Explorer quick filter does) and `find_in_content` by text in their content.
-* **Streams**: `stream_meta` finds streams and their meta (and, given `streamId` alone, describes one stream's
+* **Streams**: `stream_meta` finds streams and their meta (and, given `stream_id` alone, describes one stream's
   family); `fetch_events` reads the events behind result rows, or a stream's records by position;
   `locate_event` traces one event back to its raw record and steps it.
 * **Processing**: `processing_status` reports one pipeline's filters and their progress without judging them (the
@@ -1344,7 +1351,7 @@ category, and its examples are checked to work.
   `<`, `<=`, `>`, `>=`, `contains`, `not_contains`, `starts_with`, `ends_with`, `matches`, `is_empty`,
   `not_empty`, `in`, `not_in`, the last two with their values as a list or separated by commas); `groupBy`; `aggregates` (`function` count, count_distinct, sum, min, max or avg, or an
   `expression`; `column`, `as`); `distinct`; `mask`; `orderBy` (`column`, `descending`); `limit` (at least 1);
-  `timeZone` (the zone its expressions' dates are in; see Time zones);
+  `time_zone` (the zone its expressions' dates are in; see Time zones);
   `out` (`.csv`, `.tsv` or `.md`, written in the format its name gives, as for every tool that writes a table);
   `join` (`path`, `on`, `rightOn`, `keep` both or unmatched, `within` with `column`, `rightColumn`, `seconds` and
   `after`, or `during` with `column`, `rightStart` and `rightEnd`); `help`. `join` (`TableJoin`) joins another
@@ -1446,9 +1453,9 @@ Core · read-only · reads only trusted content · Classes: `GetCurrentDateTool`
 
 The current date and the current date and time in the call's time zone (see Time zones, below), with the zone:
 `2026-11-21 (Australia/Canberra)`, and `2026-11-21T10:42:00+11:00 (Australia/Canberra); UTC 2026-11-20T23:42:00Z`
-(in UTC, `2026-11-20T23:42:00Z (UTC)`), to the second, so the model never guesses them; both take `timeZone`.
+(in UTC, `2026-11-20T23:42:00Z (UTC)`), to the second, so the model never guesses them; both take `time_zone`.
 `get_current_time` gives the time of day in UTC (`09:15:02Z`). `get_utc_time_offset` gives a time zone's current
-offset from UTC, daylight saving included ("Europe/London is currently +00:00 from UTC."), from `timeZone` (an IANA
+offset from UTC, daylight saving included ("Europe/London is currently +00:00 from UTC."), from `time_zone` (an IANA
 ID or a fixed offset such as `+02:00`), or the Stroom server's default zone when none is given; an unknown zone is
 refused with the forms it takes. None touches the workspace.
 
@@ -1457,7 +1464,7 @@ refused with the forms it takes. None touches the workspace.
 Classes: `UserTimeZones`, `ToolTimeZone`, `PreferredTimeZones`, `StroomQlDatePoints`, `ChatBrowserZones`
 
 `run_stroomql`, `sequence_query`, `esql_query`, `table`, `gantt_chart`, `compare_activity`, `activity_timeline`,
-`get_current_datetime` and `get_current_date` take `timeZone`
+`get_current_datetime` and `get_current_date` take `time_zone`
 ("Time zone for the times and results: local, UTC, a zone id or an offset; default the user's."): `local`, `UTC` or
 `GMT` (`Z`), a zone id (`Australia/Canberra`, in any case) or an offset (`+11:00`, `+11`, `UTC+11:00`). It decides
 what `day()` and a time without an offset mean in the call, and the zone its result's times are shown in. Without
@@ -1468,7 +1475,7 @@ default ones), read as the call's user at most once per call (`PreferredTimeZone
 browser sends with each question (`AskStroomAiRequest.localZoneId`, kept per chat in memory by `ChatBrowserZones`).
 Given `local`, the call uses the device's zone whatever the preference. Where the device's zone isn't known (over
 `/mcp`, whose clients send none, or a chat run resumed after a restart before its next question), the zone is UTC,
-with "The user's time zone isn't known here, so times are in UTC: give timeZone to use another."; a preference that
+with "The user's time zone isn't known here, so times are in UTC: give time_zone to use another."; a preference that
 can't be read gives UTC with "The user's Stroom time zone preference isn't known here, ...", and one naming no zone
 gives UTC saying so. `AnnotationTimes` (read_annotation, propose_annotation) uses the same rule
 (`UserTimeZones.ofPreference`). An unknown
@@ -1481,7 +1488,7 @@ preference." or "..., the user's device's time zone."
 (`given`, `preference`, `browser`, `fallback`) and any `time_zone_note`. Every result also says what its relative times stood
 for, as the Stroom UI works `day()` out in UTC and the agent's "today" may cover other hours: `run_stroomql` adds
 "In its conditions day() = 2026-11-21T00:00:00+11:00." (each date point in `where`, `filter` and `having`, once,
-`StroomQlDatePoints.used`), and `sequence_query` and `esql_query` give `timeFrom`/`timeTo` resolved to ISO times
+`StroomQlDatePoints.used`), and `sequence_query` (`timeFrom`/`timeTo`) and `esql_query` (`time_from`/`time_to`) give them resolved to ISO times
 (in UTC too, e.g. `day() - 7d` as `2026-11-14T00:00:00Z`). A tool's time given as an ISO 8601 duration (e.g. `P30D`,
 `PT12H`, seen given to `esql_query` in chat 190) is that long before now, in the zone
 (`StroomQlDatePoints.timeInZone`).
@@ -1500,7 +1507,7 @@ How the zone is applied, with no change to Stroom's core (as the user decided, 2
 * A StroomQL column with no format gives a date field's value in UTC whatever the zone, so a result's cells written
   as Stroom writes a UTC time (`2026-11-20T14:00:00.000Z`) are shown in the zone (`2026-11-21T01:00:00.000+11:00`,
   `ToolTimeZone.inZone`): run_stroomql's table, sequence_query's sequences and entities, esql_query's rows.
-* `timeFrom`/`timeTo` of sequence_query and esql_query are put in the zone by the tool
+* `timeFrom`/`timeTo` of sequence_query and `time_from`/`time_to` of esql_query are put in the zone by the tool
   (`StroomQlDatePoints.timeInZone`): a date expression or a time without an offset becomes an ISO time with the
   zone's offset (`day() - 7d` is `2026-11-14T00:00:00+11:00`, in UTC too); one with an offset is sent as given.
 
@@ -1511,7 +1518,7 @@ offset, and the rows' dates) is in the zone too: esql_query gives `ElasticEsql.R
 (`Result.timeZone` null), and esql_query's result then says so. A `where` condition's time on a date field
 (esql_query, and sequence_query's Elastic steps; the StroomQL engine's run in the query's zone) is put in the zone
 as timeFrom is (`StroomQlDatePoints.conditionInZone`: each of a between's or an in's values), as Stroom's query
-builders read one in UTC. The table tool takes `timeZone` too, and its expressions run in the call's zone
+builders read one in UTC. The table tool takes `time_zone` too, and its expressions run in the call's zone
 (`TableEngine.Query.dateTimeSettings`: date rounding such as `floorDay`, and `day()`); a result with expressions
 says so. Stroom's `formatDate` and `parseDate` work in UTC unless given a zone as their third argument (in StroomQL
 and dashboards too), so run_stroomql and the table tool give each call without one the call's zone before it runs
@@ -1744,7 +1751,7 @@ complete or until Stroom reports errors. The rows are then fetched with `downloa
 for every row the cap allows, with each row's stream and event ids. `StreamId` and `EventId` columns that are empty
 (a data source without streams) are dropped. The workspace file records the data source's uuid as its source.
 
-* **Arguments**: `query` (required), `timeZone` (optional, see Time zones), `out` (optional; a `.md` file in
+* **Arguments**: `query` (required), `time_zone` (optional, see Time zones), `out` (optional; a `.md` file in
   `/outputs/`).
 * **Returns**: text: "Ran the query. The results are in <path>. Times are in <zone>.", any limit note, Stroom's warnings ("Stroom warned:
   …", a join's included, e.g. a joined source's own warnings or a row matching over 1,000 joined rows), and the
@@ -1841,7 +1848,7 @@ written from the doc, so a query never names another index.
   The rows are truncated when they reach it; then a second query (the pipeline without its trailing SORT and
   LIMIT, then `STATS stroom_total_rows = COUNT(*)`) counts the rows, or groups, in all.
 * **Filter**: `where` (as `search_events` takes it, checked against the index's fields and `MisleadingSearches`)
-  and `timeFrom`/`timeTo` (on the doc's time field) become Query DSL through `SearchExpressionQueryBuilder`, as for
+  and `time_from`/`time_to` (on the doc's time field) become Query DSL through `SearchExpressionQueryBuilder`, as for
   a search, sent as the ES|QL request's `filter`.
 * **Streams**: not looked up, for speed (agents ask many queries in turn; the user's choice). A Stroom search
   drops hits whose stream the user can't see (View on its feed) or that is no longer in Stroom; `esql_query`
@@ -1852,8 +1859,8 @@ written from the doc, so a query never names another index.
   …", and when the cluster refused the zone, "The cluster didn't take the time zone, so the pipeline's own date
   functions and dates without an offset (BUCKET, DATE_TRUNC, DATE_EXTRACT, DATE_FORMAT) work in UTC."), and a note of how many rows (groups) there are and whether they were cut short; over
   `/mcp`, the same as JSON (`columns`, `rows`, `row_count`, `limit`, `truncated`, `grouped`, `total_groups` or
-  `total_rows`, `note`, the zone's fields and `time_zone_esql_note`). `timeZone` (see Time zones) sets the zone of
-  `timeFrom`/`timeTo` and of the rows' times. Either way the rows are written to
+  `total_rows`, `note`, the zone's fields and `time_zone_esql_note`). `time_zone` (see Time zones) sets the zone of
+  `time_from`/`time_to` and of the rows' times. Either way the rows are written to
   `/outputs/esql/esql-<time>.md` for the table tool. Audited as a Search event (`AiAuditLog.searched`).
 * **Steered to**: the description, the server instructions and the chat prompt tell the agent to work out derived
   values and cut-offs in the query (EVAL for a conversion, WHERE after STATS for a threshold), not in its reply, so
@@ -1934,7 +1941,7 @@ by the same user on the same host", "20 failed logons then a success". Structure
   result, as Elasticsearch refuses more ids than its max result window, seen in the 2026-11-20 benchmark; the
   streaming join: default 10,000, at most 100,000, all counted); `runAnyway`; `engine` (`auto`, the default, `eql`
   or `stream`); `out` (chat); `person`, `logonIds`, `personField`, `userField` (one person's sequences only, below);
-  `timeZone` (see Time zones: the zone of `timeFrom`/`timeTo`, of the windowed join's conditions' date points, and
+  `time_zone` (see Time zones: the zone of `timeFrom`/`timeTo`, of the windowed join's conditions' date points, and
   of the result's times, which both engines' results state, `time_zone` in JSON).
 * **One person's sequences** (`person` or `logonIds`, built 2026-11-24, `PersonScope` as `activity_timeline`'s):
   each step that isn't `keysOnly`, and `until`, gets an `IN` condition on its doc's person field (`personField`, the
@@ -2368,10 +2375,10 @@ unnamed, as the timeline's do.
   `window`, `object`, `text`, `elementField`, `actionField`, `eventTypeField`, `roles` with `focus`, `open`,
   `close`, `idle_start`, `idle_end` as `{where, any_of}` and `actions` as `[{kind, where, any_of}]`, `pairs`,
   `spanBy`, `typeRoles`), `userField`, `timeFrom` (default `now()-7d`), `timeTo` (default `now()`; a date alone is a
-  whole day in `timeZone`, an end date included, as compare_activity's, `CompareActivityTool.dateBound`), `idleCap`,
+  whole day in `time_zone`, an end date included, as compare_activity's, `CompareActivityTool.dateBound`), `idleCap`,
   `view`,
   `lanes`, `skill`, `characterise`, `corrections`, `runAnyway`, `includeTargets`, `targetPersonField`,
-  `targetUserField`, `timeZone`, `keepFields`, `accountLinks`, `identity` (the last three 2026-11-27, below).
+  `targetUserField`, `time_zone`, `keepFields`, `accountLinks`, `identity` (the last three 2026-11-27, below).
 * **Returns**: in a chat, Markdown (the sources with their user fields and how their events were classified, the
   spans by kind, the pairs and borderline pairs, active time by host or source and application or place, the flags
   with examples, the activities with their evidence, the tables, the view's gantt_chart calls, what was learned);
@@ -2669,13 +2676,13 @@ of its own: the tool policies decide who may compare a person's activity.
   logon id unasked (chat 195).
 * **Periods**: `windowFrom`/`windowTo` (a date, ISO 8601 time or date expression such as `now()-30d`; default today
   included; `windowFrom` default 30 days before), `baselineFrom`/`baselineTo` (default the 180 days before the
-  window's start). A date alone (`yyyy-MM-dd`) is a whole day in `timeZone`: a start from the start of that day, an
+  window's start). A date alone (`yyyy-MM-dd`) is a whole day in `time_zone`: a start from the start of that day, an
   end included, to the start of the next day, so `2026-06-01` to `2026-06-30` is all of June and a one-day window is
   the same date twice; a time or expression is an exclusive end (since 2026-11-24, after Haiku's date-only calls:
   before, an end date was exclusive). A `baselineTo` date of the window's first day is read as the baseline ending
   the day before, said in the notes (models pass the window's start as the baseline's end). The baseline ends by the
   window's start, and the two together are at most 3 × 366 days. `unit` (`day`, `week`, the default, or `month`) is what the window is compared in. Days and hours
-  are in `timeZone` (the person's).
+  are in `time_zone` (the person's).
 * **Sources**: `sources` (names or uuids), default every Elastic and Lucene index the user can use holding documents
   from the baseline's start to the window's end (`IndexDataCheck`, 2026-11-27: one holding none is left out, "no
   documents in the period", "no shards"; one that can't be checked is read, said in the notes); of Elastic Index docs
@@ -2788,7 +2795,7 @@ of its own: the tool policies decide who may compare a person's activity.
   `baseline-departures.csv` after the rest. Cost: 2 more time-bucketed queries a month per source with a target
   field (daily by type; the population on Elastic) and 1 for the actors.
 * **Arguments**: `person`, `logonIds`, `personField`, `userField`, `windowFrom`, `windowTo`, `baselineFrom`,
-  `baselineTo`, `unit`, `timeZone`, `sources`, `sumFields`, `breadthFields`, `leave`, `exceptions`, `peers`,
+  `baselineTo`, `unit`, `time_zone`, `sources`, `sumFields`, `breadthFields`, `leave`, `exceptions`, `peers`,
   `peerElement`, `categories`, `categoryField`, `categoryList`, `categoryCorrections`, `accessField`, `location`,
   `countryField`, `includeTargets`, `targetPersonField`, `targetUserField`; since 2026-11-27 (below) `skill`,
   `explain`, `identity`, and for a screen `peerField`, `typeRoles`, `runAnyway`, `leaveOutAccounts`,
@@ -3024,8 +3031,8 @@ The summary counts what was left out: rows over the limit, rows without ids, eve
 the user can't see, or deleted), ids not in their stream, streams that don't hold separate events, and events too
 large. When the table is a `current_results` snapshot it also says how much of the search the rows cover.
 
-**From a stream.** Given `streamId`, it reads records of that one stream through `StreamReader.readRecords`: the
-raw input, Events XML, or a child part (`childType`, e.g. `Meta Data` for the receipt headers, or `Context`). It
+**From a stream.** Given `stream_id`, it reads records of that one stream through `StreamReader.readRecords`: the
+raw input, Events XML, or a child part (`child_type`, e.g. `Meta Data` for the receipt headers, or `Context`). It
 reads whole records within a budget of characters, not of records. When fewer records fit than were asked for,
 `next_first_record` says where to read on. When record data reaches the budget, `truncated` is set. Binary data in
 the records (a data URI, a base64 or hex run, escaped bytes, a byte array, a PEM block, a multipart body's file) is
@@ -3047,9 +3054,9 @@ XML records (e.g. Events, each a document with its own XML declaration) are writ
 (`EventsFile`), record index `n` as `eventId` `n + 1`, so `search_events` reads the file; anything else (raw input,
 a child type, text) is written one record after another.
 
-* **Arguments**: from a table: `path`, `limit`, `out`. From a stream: `streamId`, `part` (default 0),
-  `firstRecord` (default 0), `recordCount` (default 5, at most 100; with `out`, at most 1,000), `childType`,
-  `maxChars` (default 60,000; 1,000 to 200,000; with `out`, default and most 2,000,000), `out`. Asked for more
+* **Arguments**: from a table: `path`, `limit`, `out`. From a stream: `stream_id`, `part` (default 0),
+  `first_record` (default 0), `record_count` (default 5, at most 100; with `out`, at most 1,000), `child_type`,
+  `max_chars` (default 60,000; 1,000 to 200,000; with `out`, default and most 2,000,000), `out`. Asked for more
   records than a call reads, the result says so in `record_count_capped`, with `next_first_record` (seen: 170 asked
   for, 100 given without a word, and the agent read on from 170, leaving gaps; a 6,000-record scan took 83 calls).
 * **Returns**: from a table: a text summary, plus the events file. From a stream: JSON (also structured content):
@@ -3058,13 +3065,13 @@ a child type, text) is written one record after another.
   `next_first_record`, `hint`, the split's `header` and `records_are`, and `parts` and `part` for a stream of several.
   For a client outside Stroom, a read past 40,000 characters is given in outline (`FetchEventsOutline`, 2026-11-20;
   seen in eval case 36: reads of 60k–127k characters): saved whole to
-  `/outputs/fetch_events/stream-<id>[-part-<p>][-<childType>]-from-<first>.json` (a record a JSON string a line,
+  `/outputs/fetch_events/stream-<id>[-part-<p>][-<child_type>]-from-<first>.json` (a record a JSON string a line,
   `LargeResults.wholeTexts`), `records` the first records whole while they fit, `records_not_given` each of the rest
   by its keys (`stream`, `part` of a stream of several, `record`, and `event_id` = record + 1 for Events; a child read
-  a record a part, `part`), and `read_the_rest` the `fetch_events` call that reads them again (`recordCount` = the
+  a record a part, `part`), and `read_the_rest` the `fetch_events` call that reads them again (`record_count` = the
   records shown) or the jq slice of the saved file. Everything else is kept whole. A record too large to show alone
   is read from the saved file a slice at a time.
-* **Refuses**: neither `path` nor `streamId`; no View Data ("You don't have permission to view data, ..."); a table
+* **Refuses**: neither `path` nor `stream_id`; no View Data ("You don't have permission to view data, ..."); a table
   without `StreamId` and `EventId` columns ("A grouped table has none; ask for the table without grouping."); a
   stream id that isn't a whole number; a stream that can't be read (`StreamReader.StreamReadException`).
 * **Notes**: time limit is the query time limit. Every stream read is audit-logged as viewed. When fewer
@@ -3072,7 +3079,7 @@ a child type, text) is written one record after another.
 
 ### `search_events`
 
-search · read-only · checks Use on the index (with `index`); the raw streams `allStreams` gives are only those of
+search · read-only · checks Use on the index (with `index`); the raw streams `all_streams` gives are only those of
 feeds the user may view · takes a run slot · Classes: `SearchEventsTool`, `IndexEvents`, `IndexSearches`,
 `MisleadingSearches`, `SafeXPath`, `SafePattern`, `SafeJq`, `TableEngine`
 
@@ -3086,7 +3093,7 @@ the first 10 rows.
   event. The event's own namespace is bound to `d` unless `namespaces` binds it. Several values are joined with
   ` | `, white space is collapsed, and values are cut at 1,000 characters.
 * `text` keeps only events containing it, in the XPath value if given, otherwise anywhere in the event. It is a
-  literal unless `regex` is set, and `ignoreCase` defaults to true. Without `xpath`, a snippet of about 200
+  literal unless `regex` is set, and `ignore_case` defaults to true. Without `xpath`, a snippet of about 200
   characters around the match is the result.
 * `jq`, with `xpath`, parses each XPath value as JSON and applies the filter, a row per output. Values that aren't
   JSON are counted, not failed, and so are values the filter fails on (with the first failure).
@@ -3111,7 +3118,7 @@ at, such as one rare event among many indexed streams, which sampling would miss
    meets.
 4. The terms are checked with `MisleadingSearches.refusal` (as for `run_stroomql`, including fields that aren't
    queryable) and refused with what to search instead.
-5. `timeFrom`/`timeTo` become a BETWEEN on the data source's own time field (`DataSourceProvider.getTimeField`).
+5. `time_from`/`time_to` become a BETWEEN on the data source's own time field (`DataSourceProvider.getTimeField`).
    Missing ends default to the epoch and `day()+1d`. An index with no time field is refused when a time range is
    given. A call with neither `where` nor a time range is refused: this finds an event, it doesn't list the index.
 
@@ -3123,7 +3130,7 @@ history not stored:
 * **count**: `count()` grouped on a constant, so one row holds the total. Counting rows instead stops at the first
   page and the table's maxResults: 32,000 documents were once counted as 100;
 * **by stream**: grouped by `StreamId` with a count, the most matches first. This runs only when the index has
-  `StreamId`. It lists 20 streams, or up to 10,000 with `allStreams`.
+  `StreamId`. It lists 20 streams, or up to 10,000 with `all_streams`.
 
 Each search is polled for up to 60 s (`IndexSearches.SEARCH_WAIT`), or for what the call's time limit has left
 less 2 s (`ToolDeadline.remaining()`), whichever is sooner. What it has found by then is the answer, said to be
@@ -3132,7 +3139,7 @@ runs to its end even when nobody reads it. Three whole-index scans of a large El
 carrying on after a survey gave up on them. Stroom's errors come from its `errorMessages`. A search Stroom gives
 no response to has the error "Stroom's dashboard search gave no response".
 
-With `allStreams`, `affected` says what a translation change to these events reaches (`IndexEvents.affected`):
+With `all_streams`, `affected` says what a translation change to these events reaches (`IndexEvents.affected`):
 
 * the Events streams holding them;
 * the raw streams they were made from: their parents, looked up 500 at a time through `MetaService`, so only
@@ -3144,17 +3151,17 @@ With `allStreams`, `affected` says what a translation change to these events rea
 The index name for the label and the delete request is read from the Elastic Index doc with View; without View,
 neither is given.
 
-* **Arguments**: events file: `path`, `xpath`, `namespaces`, `text`, `regex`, `ignoreCase`, `jq`, `join`, `column`
+* **Arguments**: events file: `path`, `xpath`, `namespaces`, `text`, `regex`, `ignore_case`, `jq`, `join`, `column`
   (default `value` with xpath, else `match`), `out`. Index: `index`, `where` (a list of `{field, condition,
   value}`, one such object, or the list as JSON text; `condition` defaults to EQUALS; BETWEEN takes `from,to`; IN
-  takes values separated by commas; EQUALS takes `*` wildcards), `timeFrom`, `timeTo` (ISO 8601 or Stroom date
-  expressions), `fields`, `limit` (1 to 20, default 10), `allStreams`.
+  takes values separated by commas; EQUALS takes `*` wildcards), `time_from`, `time_to` (ISO 8601 or Stroom date
+  expressions), `fields`, `limit` (1 to 20, default 10), `all_streams`.
 * **Returns**: events file: a text summary ("n of m event(s) matched", any jq errors), the CSV path and a preview.
   Index: JSON (also structured content): `index` (`type`, `uuid`, `name`, `backend`), `searched`, `total`,
   `hits` (at most 8 columns a hit: StreamId, EventId, the time, the searched fields, then `fields`),
   `columns_left_out` (2026-11-27: the asked-for columns past the 8, named, with fewer fields or `run_stroomql`'s
-  select as the way to them; never dropped silently), `by_stream` (at most 20 even with `allStreams`), `affected`
-  (with `allStreams`), `errors`, and `next`.
+  select as the way to them; never dropped silently), `by_stream` (at most 20 even with `all_streams`), `affected`
+  (with `all_streams`), `errors`, and `next`.
   `next` says what to do: confirm the hit with the user and trace it with `locate_event`; or, if nothing matched,
   check the values with the user or ask for the ids from the dashboard row; or, if the index has no ids, ask for
   them.
@@ -3190,8 +3197,8 @@ Finds streams, newest first (by id), and writes a CSV of their meta to the works
 * `feeds`, by name or uuid; a uuid must be a Feed the user can view;
 * `pipeline` (uuid): the streams it produced;
 * `folder` (uuid or Explorer path): an `IN_FOLDER` match on feed or pipeline, at any depth;
-* `parentId`: the streams produced from that stream;
-* `type`, `from`/`to` on create time (ISO 8601 date or date-time in UTC, or a period back from now such as `P7D`),
+* `parent_id`: the streams produced from that stream;
+* `type`, `time_from`/`time_to` on create time (ISO 8601 date or date-time in UTC, or a period back from now such as `P7D`),
   and `status` (default Unlocked).
 
 It reads up to `limit` streams (default 1,000, at most 10,000). It reads one more to tell whether there are more.
@@ -3203,11 +3210,11 @@ Reading the stream store needs View Data, checked once and failing closed. It is
 `stroom.ai.workspace.maxStreamStoreReads` (default 500) streams per call and half the call's time. The summary says
 how many values came from each place and how many weren't read, and why.
 
-`parts` gives a row per part (up to 100 parts per stream), with the headers each part was received with. `groupBy`
+`parts` gives a row per part (up to 100 parts per stream), with the headers each part was received with. `group_by`
 (`day`, `hour`, `feed`, `type`, `pipeline`) with `aggregates` (`count`, or `sum`/`min`/`max` of an attribute, e.g.
 `sum(Raw Size)`) gives totals instead. Grouping with no aggregates counts. A table has at most 60 columns.
 
-Given `streamId` alone, it describes that stream as JSON instead:
+Given `stream_id` alone, it describes that stream as JSON instead:
 
 * `children`: the streams produced from it, up to 100, each with `id`, `feed`, `type`, `status`, `created`,
   `parent_id` and `pipeline_uuid`;
@@ -3218,11 +3225,11 @@ Given `streamId` alone, it describes that stream as JSON instead:
   `fatal_errors`. This tells how many events a large stream produced without reading it. Stroom records them a few
   seconds after the stream completes, which the description tells the model.
 
-* **Arguments**: `feeds`, `pipeline`, `folder`, `parentId`, `type`, `from`, `to`, `status`, `attributes`, `parts`,
-  `groupBy`, `aggregates`, `limit`, `out`; or `streamId` alone.
-* **Returns**: text: the summary, the CSV path and a preview of 10 rows. Or, for `streamId`, JSON (also structured
+* **Arguments**: `feeds`, `pipeline`, `folder`, `parent_id`, `type`, `time_from`, `time_to`, `status`, `attributes`, `parts`,
+  `group_by`, `aggregates`, `limit`, `out`; or `stream_id` alone.
+* **Returns**: text: the summary, the CSV path and a preview of 10 rows. Or, for `stream_id`, JSON (also structured
   content).
-* **Refuses**: none of feeds, pipeline, folder, parentId, type or streamId; a folder, pipeline or feed uuid the
+* **Refuses**: none of feeds, pipeline, folder, parent_id, type or stream_id; a folder, pipeline or feed uuid the
   user can't view or that doesn't exist; a time, status, group or aggregate it can't read; "No stream with id n".
 * **Notes**: a search that finds nothing for a feed name the user can't view adds "No feed named ... was found here
   (or you can't view it): ask the user ... Don't go on until they say." This stops the work rather than reading as
@@ -3237,7 +3244,7 @@ processing · read-only · requires Manage Processors; unlocked by View Data (re
 
 The tool for processing across the cluster: what is failing and why, backlogs and throughput, and individual
 tasks. All three modes take the same filters: `pipelines` (pipeline or analytic rule uuids), `filters` (processor
-filter ids or uuids), `feeds`, `streams`, `nodes`, `statuses`, `since` and `until`. Times are ISO 8601, a period
+filter ids or uuids), `feeds`, `streams`, `nodes`, `statuses`, `time_from` and `time_to`. Times are ISO 8601, a period
 back (`P7D`, `PT6H`, `-7d`, `-6h`) or a Stroom date expression (`now()-1d`, `day()`), and apply to when the task's
 status changed.
 
@@ -3276,7 +3283,7 @@ View Data, `failures` gives the counts only.
 * **Arguments**: `mode`, the filters above, `group_by`, `limit`, `out`, `sample`, `stuck_after`.
 * **Returns**: text (Markdown sections), plus the CSV for `list` with `out`.
 * **Refuses**: without Manage Processors, "You need the Manage Processors permission to see processing tasks, as the
-  Active Tasks tab does." and nothing else; an unknown mode, status or group; `since` not before `until`; a feed
+  Active Tasks tab does." and nothing else; an unknown mode, status or group; `time_from` not before `time_to`; a feed
   name the user can't view; a filter that isn't an id or uuid; a time it can't read.
 * **Notes**: time limit is the query time limit. Reads untrusted content: error messages quote the data. Error
   triage by rules (`ErrorTriage`, `error_rules.yaml`) is not used here; the build tools use it.
@@ -3854,7 +3861,7 @@ approximates it; where a timeline is asked for and the user hasn't said where, t
   whose end is empty is still open: a bar to the end of the data's time tagged `active` (the chat draws it faded
   and dashed, its tooltip "no end, still open: at least <duration>"; decided by the user 2026-11-27). Times are
   written in
-  the call's zone (`timeZone`, else the user's device's, else UTC, saying so), across a change of clocks too.
+  the call's zone (`time_zone`, else the user's device's, else UTC, saying so), across a change of clocks too.
 * **Escaping** (a title cut at 40 characters keeps its ` (incomplete)` note whole, before ` (times in …)`): every
   value from the data (labels, lanes, the title) has Mermaid's syntax characters taken out
   (`:`, `,`, `;`, `#`, `%`, quotes, backticks, braces, angle brackets; a backslash is kept, as Mermaid doesn't read
@@ -3871,7 +3878,7 @@ approximates it; where a timeline is asked for and the user hasn't said where, t
 * **Round trip**: every block written is read back by `MermaidGanttParser`, with as many sections and tasks as
   written, or the call fails (a bug, never the data's doing).
 * **Arguments**: `path` (a .csv, .tsv or .md table), `start` and `label` (columns), optional `end`, `lane`, `title`,
-  `top`, `minSeconds`, `mergeSeconds`, `timeZone`. Times are read as the table tool's join reads them (ISO 8601, UTC
+  `top`, `minSeconds`, `mergeSeconds`, `time_zone`. Times are read as the table tool's join reads them (ISO 8601, UTC
   without a zone, or epoch milliseconds).
 * **Returns**: the block, its counts (bars, markers, sections, rows of the table, named as the whole table), what
   was folded, the zone, and what the chat draws.
@@ -5232,7 +5239,7 @@ already the maximum (5,000,000), the advice is to step records further in and re
 processed, rather than survey again at the same size (seen: the advice looped).
 
 **A window of time** (2026-12-02, asked for by the user: "the latest 48 hours" was taken as a spread over the feed's
-whole life, and the rare kinds those hours held were missed; eval case 142). `from`/`to` (ISO times; a date is its
+whole life, and the rare kinds those hours held were missed; eval case 142). `time_from`/`time_to` (ISO times; a date is its
 start in UTC; either end may be left open) or `latest_hours` (the N hours up to the feed's newest stream, measured
 from its create time, not from now: measured from now, the latest 48 hours left out the streams at their start)
 replace the spread (`SurveyWindow`): every stream created in the window is read, oldest first, whole as a feed's last
@@ -5255,12 +5262,12 @@ part tried failed) is tried once, kept in the survey doc's `unreadable` with its
 and not read again while its status stays as it was; each call says them (`unreadable`, their ids; `per_stream` says
 why), apart from those read, and leaves them out of `stream_coverage`; a call none of whose streams can be read is
 said, not refused, while the window has more to read or the survey read others (2026-12-02; seen in lane 5b's
-review: left to read again, they ended the later calls in "Nothing readable"). `window` (`said`, `from`, `to`,
+review: left to read again, they ended the later calls in "Nothing readable"). `window` (`said`, `time_from`, `time_to`,
 `streams`, `read`, `unreadable` when any, `left`, `being_written` when any) and `coverage` say how far: `NOT
 COVERED: 99 of the 289 streams created in ... read, 1 unreadable; 189 left` until every one is read or tried. A
 failed read never counts towards covered, in a window or a spread: a spread's `covered: every stream in the feed has
 been read whole but the 1 unreadable (Stroom couldn't read them)`, and its saturation counts only the streams read.
-Refused: `latest_hours` with `from`/`to`; `from` not before `to` (an empty window, or one ending before it
+Refused: `latest_hours` with `time_from`/`time_to`; `time_from` not before `time_to` (an empty window, or one ending before it
 starts); a time that isn't ISO; a window with `stream_ids` or `find`, or, without a build, `max_streams`; no
 streams created in the window. A window holding more than the most a sample reads (`ai.sampling.surveyMaxStreams`, default 1,000; it was
 refused past 5,000) has that many read, spread evenly over its time (`SurveySamples.spread`: the first stream of each
@@ -5287,7 +5294,7 @@ ceiling (`ai.sampling.surveyMaxStreams`, default 1,000). More than recommended i
 than the ceiling is cut to it (`cut`). An answer naming no number is refused, nothing read. Without forms the call
 reads nothing and says the options; the agent asks in the chat and calls with `max_streams`, `latest_hours`, or both.
 A call that names the sample skips the form: `max_streams` alone, that many spread over the feed's life; a window
-(`latest_hours`, `from`/`to`), its recommended cap spread over it (2026-12-04: it read toward the ceiling), or
+(`latest_hours`, `time_from`/`time_to`), its recommended cap spread over it (2026-12-04: it read toward the ceiling), or
 `max_streams` of them with it; never put to the user, however many streams. A feed the build made, or one of 20
 streams or fewer, has every one of its streams pinned unasked (`kind` `all`, `how` `pinned by the build...`, said
 "all the feed's streams": a feed the build made, its streams as they are at each call; a feed of few streams, those
@@ -5301,7 +5308,7 @@ streams, to read a window, to read deeper or stop there (the depth is the sample
 (another kind, count or period) replaces it and says so (`sample_replaced`: what it was and is now; the streams read
 before stay read); one naming the same keeps it. `stream_ids` outside the sample of an existing feed are refused,
 nothing read, naming how to replace it (a feed the build made holds only its uploads: any of its streams is read). Each call says `sample` (`chosen`, `how`, `streams_in_scope`, `recommended`, `reading`, `cost`,
-`from`/`to` for a period, `note`: `2,345 streams in the period; 1,000 read, spread over them`; `streams`, `read`,
+`time_from`/`time_to` for a period, `note`: `2,345 streams in the period; 1,000 read, spread over them`; `streams`, `read`,
 `left`, `read_as_sampled`), which the survey state keeps (`SurveyDoc.SAMPLE`, a derived copy without stream ids), and
 `coverage`: `covered: 25 of the 25 stream(s) of the build's sample (25 streams spread over the feed's life) read as
 sampled` once every one is (`SampleGate`; a stream read only in part, for its size or parts, counts; one Stroom
@@ -5336,7 +5343,7 @@ off-peak streams with little user activity, and nothing said so). Every call rea
 own uploaded samples, made when uploaded) gives `stream_coverage` (`StreamCoverage`): `first` and `last` (when the
 streams read were made), `days`, `hours_of_day_utc`, `records_per_stream` (`fewest`, `median`, `most`),
 `quiet_streams` (no records, or at most half as many as the busiest: the 90th percentile), `said`, and, when most of
-them are quiet, `busier_window` (`from`, `to`: the day with the most busy streams read, from the hour of its first to
+them are quiet, `busier_window` (`time_from`, `time_to`: the day with the most busy streams read, from the hour of its first to
 the end of the hour of its last), to survey as the user agrees. A size-weighted spread is not made (decided by the
 user, 2026-12-01).
 
@@ -5388,7 +5395,7 @@ kept still reads (see `SurveyDoc` under "Sample analysis").
   `source_type_field` (`none` for one source; `meta:<Attribute>` for a stream meta attribute, below; a reading into
   held values, below: its step `>` written `&gt;` or `&#62;` is read as `>`, the only entities so read
   (`SourceTypeReading.plain`), and `source_type_field_note` says to write `>` plainly), `aggregated`
-  (below); `find` (a registry row's name, below); `from`, `to` or `latest_hours` (a window of time, above).
+  (below); `find` (a registry row's name, below); `time_from`, `time_to` or `latest_hours` (a window of time, above).
 * **Returns**: `feed`, `format`, `formats` (the records read in each envelope format, where more than one),
   `time_range`, `streams_read`, `records_read`, `records_in` (an XML document's root
   with its namespace, which the examples inherit), `saturated`, `coverage`, `per_stream` (each stream's records,
@@ -5882,7 +5889,7 @@ file's 985 records).
   to enrich from it): the parts are packed as Stroom's receipt takes data with child streams, a zip of `NNN.dat` and
   `NNN.ctx` pairs (`ContextSamples`), and sent as `sample-with-context.zip` through `FeedUploads.send`: one stream, a
   part per pair, each with its `Context` child. A file on the user's disk with context data is such a zip, sent with
-  `files`. The reply has `parts` and `context: true`, and points to `fetch_events childType='Context'` and
+  `files`. The reply has `parts` and `context: true`, and points to `fetch_events child_type='Context'` and
   `propose_context_lookup`.
 * **Arguments**: `feed` (required), `sample`, `workspace_file` or `files`, `context`, `parts`, `headers` (extra receipt headers,
   readable with `stroom:meta()`), `stream_type` (Raw Events, or Raw Reference), `effective_time` (reference data; default
@@ -6807,10 +6814,10 @@ local model, which gave neither). The plan's `processed` step proposes the call 
   selected nothing), as is a window overlapping another filter's of the same selection (`refuseDuplicate`: both
   would process the overlap; seen: the same filter made twice, neither selecting anything), saying where a later
   window starts. A window starting before the window of time the build's survey of the feed read (survey_feed
-  `from`/`to` or `latest_hours`: the build's sample's period, its ends read from the build record, the only stored
+  `time_from`/`time_to` or `latest_hours`: the build's sample's period, its ends read from the build record, the only stored
   copy of them, review #19, 2026-12-04; the survey state's `window` for a survey from before samples) is refused,
   naming both, with the two ways on:
-  start at the survey's start, or survey the earlier streams first (`survey_feed ... from=`); its end may be later
+  start at the survey's start, or survey the earlier streams first (`survey_feed ... time_from=`); its end may be later
   than the survey's, and a survey with no window (a spread) or one open at its start refuses nothing (decided by the
   user, 2026-12-03; eval case 142: the latest 48 hours surveyed, a month translated).
 
@@ -8253,18 +8260,18 @@ before the pairs, bare flags, LEEF's header, verbs between pairs, `, ` between p
 reads, its messages split into key=value and text parts, queue ids not tied (interleaved); PostgreSQL reads as
 records over several lines, sessions not tied (the key isn't key=value); ModSecurity reads as keyed sections. Time zones (`TimeSources`, `TimeZones`): a time read with no zone or
 offset gets no `timezone` from the draft; the user is asked (UTC, a zone a field names, or the offset the gap between
-the latest time and the stream's `ReceivedTime` suggests, rounded to a quarter hour, within 15 hours), or `timezone=`
+the latest time and the stream's `ReceivedTime` suggests, rounded to a quarter hour, within 15 hours), or `time_zone=`
 gives it; `build_translation_xslt` warns of any still unset. With a build, the zone chosen (in the form, or given) is
 kept in the build's record (`time_zone`: `zone`, `how`, `recorded`; `BuildRecords.rememberTimeZone`), as the schema
 version and the long values choice are, so a redraft of the build reads its times in it without asking, its note
-saying it is the zone the user chose earlier for this build and that `timezone=` changes it (seen in chats 185 and
-186: a redraft with the System/Name asked the zone again, answered UTC both times); `timezone=` given wins and is kept
+saying it is the zone the user chose earlier for this build and that `time_zone=` changes it (seen in chats 185 and
+186: a redraft with the System/Name asked the zone again, answered UTC both times); `time_zone=` given wins and is kept
 in its place; another build asks its own. The other answers a draft asks, `time_source`, `date_source` and
 `continuation_lines`, are kept the same way (`draft_choices` in the build's record, by argument;
 `BuildRecords.rememberDraftChoice`): given or answered (not "Leave it"), a redraft of the build uses them without
 asking, its note saying the user chose it earlier for this build and that the argument changes it. A zone read record by record
 (`ZoneSource`: `timezone` as `{field|meta, map, default}`, offered where the draft finds a field of zone names, or
-`timezone=field:NAME|ZONE`) is written as `stroom:format-date(value, pattern, mcp:zone(...))`: mapped, plain offsets
+`time_zone=field:NAME|ZONE`) is written as `stroom:format-date(value, pattern, mcp:zone(...))`: mapped, plain offsets
 normalised (`+5:30`), the default where blank; `LocalCheck` names the sample's zones Stroom's `getZoneId` won't read. Times (`TimeSources`): rules that write no `EventTime/TimeCreated` are asked
 about ("When Stroom received the stream", "When the stream was created in Stroom", both approximations, or "Leave
 it"), or `time_source=received|created|none`; times with no date and no header giving it (the draft's
