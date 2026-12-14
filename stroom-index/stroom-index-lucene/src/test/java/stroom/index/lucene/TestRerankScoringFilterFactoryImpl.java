@@ -63,6 +63,7 @@ import java.util.Optional;
 import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -411,6 +412,36 @@ class TestRerankScoringFilterFactoryImpl {
                             .contains("(2 of 2 calls)")
                             .contains("model unavailable");
                 });
+    }
+
+    @Test
+    void testInterruptedCallStopsScoringAndIsNotReportedAsAFailure() {
+        final ScoringModel scoringModel = mockScoringModel(Map.of(), 10);
+        when(scoringModel.scoreAll(anyList(), anyString())).thenAnswer(invocation -> {
+            Thread.currentThread().interrupt();
+            throw new RuntimeException("interrupted");
+        });
+        final ExpressionOperator expression = ExpressionOperator.builder()
+                .op(Op.OR)
+                .addTerm(VECTOR_FIELD, Condition.EQUALS, "cats")
+                .addTerm(VECTOR_FIELD, Condition.EQUALS, "dogs")
+                .build();
+
+        final List<Val[]> output = new ArrayList<>();
+        final RerankScoringFilter filter = createFilter(expression, output);
+        filter.accept(new Val[]{ValString.create("cat pic"), null});
+        try {
+            assertThatThrownBy(filter::close)
+                    .hasMessage("interrupted");
+        } finally {
+            // Clear the flag so it does not leak into other tests.
+            Thread.interrupted();
+        }
+
+        // The second text is not sent, and the model is not blamed.
+        verify(scoringModel, times(1)).scoreAll(anyList(), anyString());
+        assertThat(errorMessages())
+                .isEmpty();
     }
 
     @Test

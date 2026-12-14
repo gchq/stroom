@@ -18,6 +18,7 @@ package stroom.search.extraction;
 
 import stroom.query.common.v2.ErrorConsumerImpl;
 import stroom.query.common.v2.RerankScoringFilter;
+import stroom.task.api.TaskTerminatedException;
 import stroom.util.shared.ErrorMessage;
 
 import org.junit.jupiter.api.Test;
@@ -26,7 +27,9 @@ import org.mockito.Mockito;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 class TestExtractionDecorator {
@@ -46,6 +49,22 @@ class TestExtractionDecorator {
                 .asString()
                 .contains("rerank failed");
         verify(other).close();
+    }
+
+    @Test
+    void testStoppedSearchIsPassedOnAndNoMoreFiltersAreClosed() {
+        final RerankScoringFilter stopped = Mockito.mock(RerankScoringFilter.class);
+        doThrow(new TaskTerminatedException()).when(stopped).close();
+        final RerankScoringFilter other = Mockito.mock(RerankScoringFilter.class);
+        final ErrorConsumerImpl errorConsumer = new ErrorConsumerImpl();
+
+        assertThatThrownBy(() -> ExtractionDecorator.closeRerankScoringFilters(List.of(stopped, other),
+                errorConsumer))
+                .isInstanceOf(TaskTerminatedException.class);
+
+        assertThat(errorConsumer.getErrorMessages())
+                .isEmpty();
+        verify(other, never()).close();
     }
 
     @Test

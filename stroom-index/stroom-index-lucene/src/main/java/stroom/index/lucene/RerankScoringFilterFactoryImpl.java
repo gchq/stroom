@@ -450,6 +450,9 @@ public class RerankScoringFilterFactoryImpl implements RerankScoringFilterFactor
             } catch (final TaskTerminatedException | UncheckedInterruptedException e) {
                 throw e;
             } catch (final RuntimeException e) {
+                if (Thread.currentThread().isInterrupted()) {
+                    throw e;
+                }
                 // Not expected, as each call is caught in score(), but the rows must still go on.
                 LOGGER.debug(e::getMessage, e);
                 recordProblem(e.getMessage());
@@ -507,6 +510,10 @@ public class RerankScoringFilterFactoryImpl implements RerankScoringFilterFactor
                     recordFailedCall(e);
                     failedTexts.addAll(unscoredTexts(textToRows.keySet(), rankedContent));
                 } catch (final RuntimeException e) {
+                    // A stopped search can show up as any exception from the model client.
+                    if (Thread.currentThread().isInterrupted()) {
+                        throw e;
+                    }
                     rankedContent = List.of();
                     recordFailedCall(e);
                     failedTexts.addAll(textToRows.keySet());
@@ -545,8 +552,12 @@ public class RerankScoringFilterFactoryImpl implements RerankScoringFilterFactor
 
         private void recordFailedCall(final RuntimeException e) {
             failedCallCount.increment();
-            LOGGER.warn(() -> LogUtil.message("Rerank call to model '{}' for field '{}' failed: {}",
-                    rerankModelName, fieldRef.scoreField.name, e.getMessage()));
+            // The first failure is logged as a warning. A model that is down fails every call, so the
+            // rest are logged at debug, or they would fill the log.
+            if (firstProblem.get() == null) {
+                LOGGER.warn(() -> LogUtil.message("Rerank call to model '{}' for field '{}' failed: {}",
+                        rerankModelName, fieldRef.scoreField.name, e.getMessage()));
+            }
             LOGGER.debug(e::getMessage, e);
             recordProblem(e.getMessage());
         }

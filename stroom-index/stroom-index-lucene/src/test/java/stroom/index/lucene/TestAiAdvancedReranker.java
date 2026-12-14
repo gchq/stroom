@@ -97,20 +97,8 @@ class TestAiAdvancedReranker {
     }
 
     @Test
-    void testFailedCallIsRetriedOnce() {
-        when(chatModel.chat(anyString()))
-                .thenThrow(new RuntimeException("model unavailable"))
-                .thenReturn("""
-                        [{"id": 1, "score": 0.5}, {"id": 2, "score": 0.6}]""");
-
-        final Map<String, Double> scores = scores(reranker.aggregate(request("a", "b")));
-
-        assertThat(scores)
-                .containsExactly(entry("a", 0.5), entry("b", 0.6));
-    }
-
-    @Test
-    void testFailureOnTheRetryNamesTheFirstProblem() {
+    void testFailedCallIsNotRetried() {
+        // A model that is down or timing out would most likely fail again, at the same cost.
         when(chatModel.chat(anyString()))
                 .thenThrow(new RuntimeException("model unavailable"));
 
@@ -118,7 +106,39 @@ class TestAiAdvancedReranker {
                 .isInstanceOf(PartialRerankException.class)
                 .hasMessageContaining("did not score 2 of 2 texts")
                 .hasMessageContaining("model unavailable");
+        verify(chatModel, times(1)).chat(anyString());
+    }
+
+    @Test
+    void testFailedRetryCallStopsTheRetry() {
+        final int count = AiAdvancedReranker.RETRY_SPLIT_SIZE + 2;
+        when(chatModel.chat(anyString()))
+                .thenReturn("[]")
+                .thenThrow(new RuntimeException("model unavailable"));
+
+        assertThatThrownBy(() -> reranker.aggregate(request(texts(count))))
+                .isInstanceOf(PartialRerankException.class);
+
+        // The second half is not sent after the first half's call fails.
         verify(chatModel, times(2)).chat(anyString());
+    }
+
+    @Test
+    void testInterruptedCallIsPassedOn() {
+        when(chatModel.chat(anyString())).thenAnswer(invocation -> {
+            Thread.currentThread().interrupt();
+            throw new RuntimeException("interrupted");
+        });
+
+        try {
+            assertThatThrownBy(() -> reranker.aggregate(request("a")))
+                    .isNotInstanceOf(PartialRerankException.class)
+                    .hasMessage("interrupted");
+        } finally {
+            // Clear the flag so it does not leak into other tests.
+            Thread.interrupted();
+        }
+        verify(chatModel, times(1)).chat(anyString());
     }
 
     @Test
@@ -231,6 +251,16 @@ class TestAiAdvancedReranker {
                 .containsExactly(entry(1, 0.5), entry(2, 0.25));
         assertThat(reply.problem())
                 .startsWith("the reply could not be read");
+    }
+
+    @Test
+    void testTextBeforeABrokenArrayIsNotScanned() {
+        // The model echoes the prompt's example before its answer.
+        final ParsedReply reply = AiAdvancedReranker.readReply("""
+                Using format {"id": 1, "score": 0.92}: [{"id": 1, "score": 0.1}, {"id": 2 "score": 0.3}]""");
+
+        assertThat(reply.scores())
+                .containsEntry(1, 0.1);
     }
 
     @Test

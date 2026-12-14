@@ -21,6 +21,7 @@ import stroom.util.concurrent.UncheckedInterruptedException;
 import stroom.util.json.JsonUtil;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
+import stroom.util.logging.LogUtil;
 
 import dev.langchain4j.model.chat.ChatModel;
 import dev.langchain4j.rag.content.Content;
@@ -91,16 +92,22 @@ public class AiAdvancedReranker implements ContentAggregator {
 
         // Scores by the candidate's position.
         final Map<Integer, Double> scores = new LinkedHashMap<>();
-        String firstProblem = score(query, candidates, allPositions(candidates.size()), scores);
+        final CallOutcome firstCall = score(query, candidates, allPositions(candidates.size()), scores);
+        String firstProblem = firstCall.problem();
 
         List<Integer> missing = missingPositions(candidates.size(), scores);
-        if (!missing.isEmpty()) {
+        // Only a reply that could not be read in full is retried. A call that failed, such as one
+        // that timed out or was refused, would most likely fail again, and costs as long each time.
+        if (!missing.isEmpty() && !firstCall.callFailed()) {
             final int missingCount = missing.size();
-            LOGGER.debug(() -> "Retrying " + missingCount + " texts the rerank model did not score");
+            LOGGER.debug("Retrying {} texts the rerank model did not score", missingCount);
             for (final List<Integer> part : split(missing)) {
-                final String problem = score(query, candidates, part, scores);
+                final CallOutcome retry = score(query, candidates, part, scores);
                 if (firstProblem == null) {
-                    firstProblem = problem;
+                    firstProblem = retry.problem();
+                }
+                if (retry.callFailed()) {
+                    break;
                 }
             }
             missing = missingPositions(candidates.size(), scores);
@@ -130,8 +137,9 @@ public class AiAdvancedReranker implements ContentAggregator {
     /// Asks the model to score the candidates at the given positions, and adds each score it gives
     /// to the map, by position. A score already in the map is kept.
     ///
-    /// @return What went wrong, if the call failed or its reply was not valid JSON, else `null`.
-    private String score(final Query query,
+    /// @return Whether the call failed, and what went wrong if the call failed or its reply was not
+    /// valid JSON.
+    private CallOutcome score(final Query query,
                          final List<Content> candidates,
                          final List<Integer> positions,
                          final Map<Integer, Double> scores) {
@@ -146,8 +154,8 @@ public class AiAdvancedReranker implements ContentAggregator {
             if (Thread.currentThread().isInterrupted()) {
                 throw e;
             }
-            LOGGER.debug(() -> "Rerank model call failed: " + e.getMessage(), e);
-            return "the call to the model failed: " + e.getMessage();
+            LOGGER.debug(() -> LogUtil.message("Rerank model call failed: {}", e.getMessage()), e);
+            return new CallOutcome(true, "the call to the model failed: " + e.getMessage());
         }
         LOGGER.debug("rerank response = {}", response);
 
@@ -158,7 +166,7 @@ public class AiAdvancedReranker implements ContentAggregator {
                 scores.putIfAbsent(positions.get(id - 1), score);
             }
         });
-        return reply.problem();
+        return new CallOutcome(false, reply.problem());
     }
 
     private String writeJsonPrompt(final Query query,
@@ -197,7 +205,7 @@ public class AiAdvancedReranker implements ContentAggregator {
     /// is scanned for the pairs it holds.
     ///
     /// A pair is left out if its score is not a number. A score outside 0 to 1 is clamped, and the
-    /// first pair for an id wins.
+    /// first pair for an id wins. A reply that is not valid JSON is scanned from its first `[`.
     static ParsedReply readReply(final String response) {
         final Map<Integer, Double> scores = new LinkedHashMap<>();
         if (response == null || response.isBlank()) {
@@ -216,9 +224,16 @@ public class AiAdvancedReranker implements ContentAggregator {
             }
             return new ParsedReply(scores, null);
         } catch (final JacksonException e) {
-            LOGGER.debug(() -> "Rerank reply is not valid JSON, so scanning it: " + e.getOriginalMessage());
-            scan(ID_THEN_SCORE, text, 1, 2, scores);
-            scan(SCORE_THEN_ID, text, 2, 1, scores);
+            LOGGER.debug(() -> LogUtil.message("Rerank reply is not valid JSON, so scanning it: {}",
+                    e.getOriginalMessage()));
+            // Scan from the start of the array, so text before it, such as the example from the
+            // prompt, is not taken as a score.
+            final int arrayStart = text.indexOf('[');
+            final String scanned = arrayStart == -1
+                    ? text
+                    : text.substring(arrayStart);
+            scan(ID_THEN_SCORE, scanned, 1, 2, scores);
+            scan(SCORE_THEN_ID, scanned, 2, 1, scores);
             return new ParsedReply(scores, "the reply could not be read: " + e.getOriginalMessage());
         }
     }
@@ -327,6 +342,15 @@ public class AiAdvancedReranker implements ContentAggregator {
     /// @param problem What went wrong reading the reply, or `null` if it was read in full.
     record ParsedReply(Map<Integer, Double> scores,
                        String problem) {
+
+    }
+
+    /// What came of one call to the model.
+    ///
+    /// @param callFailed `true` if the call itself failed, so there was no reply.
+    /// @param problem    What went wrong, or `null` if the reply was read in full.
+    private record CallOutcome(boolean callFailed,
+                               String problem) {
 
     }
 }

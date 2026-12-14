@@ -16,15 +16,20 @@
 
 package stroom.search.elastic.search;
 
+import stroom.query.api.datasource.DenseVectorFieldConfig;
+import stroom.search.elastic.search.ElasticSearchTaskHandler.FieldScores;
 import stroom.search.elastic.search.ElasticSearchTaskHandler.ScoringOutcome;
+import stroom.task.api.TaskTerminatedException;
 
 import dev.langchain4j.data.document.Metadata;
 import dev.langchain4j.data.segment.TextSegment;
 import dev.langchain4j.model.output.Response;
 import dev.langchain4j.model.scoring.ScoringModel;
 import dev.langchain4j.rag.content.Content;
+import dev.langchain4j.rag.content.aggregator.ContentAggregator;
 import dev.langchain4j.rag.content.aggregator.ReRankingContentAggregator;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 import org.mockito.invocation.InvocationOnMock;
 
@@ -33,8 +38,10 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.entry;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -143,6 +150,47 @@ class TestElasticSearchTaskHandler {
     }
 
     @Test
+    void testHitsAreSentInCallsOfTheBatchLimit() {
+        final int limit = DenseVectorFieldConfig.MAX_RERANK_BATCH_SIZE;
+        final ScoringModel scoringModel = Mockito.mock(ScoringModel.class);
+        when(scoringModel.scoreAll(anyList(), anyString())).thenAnswer((final InvocationOnMock invocation) -> {
+            final List<TextSegment> segments = invocation.getArgument(0);
+            return Response.from(segments.stream().map(segment -> 0.9).toList());
+        });
+        final ReRankingContentAggregator aggregator = ReRankingContentAggregator.builder()
+                .scoringModel(scoringModel)
+                .minScore(0.5)
+                .build();
+        final List<Content> hits = IntStream.range(0, limit + 5)
+                .mapToObj(i -> hit(String.valueOf(i), "pic " + i))
+                .toList();
+
+        final Map<String, Double> docIdToScoreMap = new HashMap<>();
+        ElasticSearchTaskHandler.scoreAgainstEveryText(aggregator, Set.of("cats"), hits, docIdToScoreMap);
+
+        assertThat(docIdToScoreMap)
+                .hasSize(limit + 5);
+        final ArgumentCaptor<List<TextSegment>> captor = ArgumentCaptor.captor();
+        verify(scoringModel, times(2)).scoreAll(captor.capture(), eq("cats"));
+        assertThat(captor.getAllValues())
+                .extracting(List::size)
+                .containsExactly(limit, 5);
+    }
+
+    @Test
+    void testStoppedSearchIsPassedOnNotTreatedAsAFailedCall() {
+        final ContentAggregator aggregator = Mockito.mock(ContentAggregator.class);
+        when(aggregator.aggregate(Mockito.any())).thenThrow(new TaskTerminatedException());
+
+        assertThatThrownBy(() -> ElasticSearchTaskHandler.scoreAgainstEveryText(aggregator,
+                new LinkedHashSet<>(List.of("cats", "dogs")),
+                List.of(hit("1", "cat pic")),
+                new HashMap<>()))
+                .isInstanceOf(TaskTerminatedException.class);
+        verify(aggregator, times(1)).aggregate(Mockito.any());
+    }
+
+    @Test
     void testHitFoundByARerankedVectorAndBelowTheMinimumIsCut() {
         assertThat(isCut("1", Set.of(knnName(VECTOR_FIELD)), Set.of(), Set.of()))
                 .isTrue();
@@ -177,6 +225,38 @@ class TestElasticSearchTaskHandler {
     }
 
     @Test
+    void testHitWithNoTextForAnotherFieldIsStillCutByTheFieldThatFoundIt() {
+        // vec = x OR other_vec = y. Only vec found the hit, and it scored below the minimum there.
+        // It has no text for other_vec, but other_vec did not find it, so that does not save it.
+        assertThat(ElasticSearchTaskHandler.isCutByScoreMinimum("1",
+                Set.of(knnName(VECTOR_FIELD)),
+                Map.of(VECTOR_FIELD, new FieldScores(Map.of(), Set.of()),
+                        OTHER_VECTOR_FIELD, new FieldScores(Map.of(), Set.of("1"))),
+                Set.of()))
+                .isTrue();
+    }
+
+    @Test
+    void testHitEitherFieldFoundIsKeptIfOneCouldNotScoreIt() {
+        assertThat(ElasticSearchTaskHandler.isCutByScoreMinimum("1",
+                Set.of(knnName(VECTOR_FIELD), knnName(OTHER_VECTOR_FIELD)),
+                Map.of(VECTOR_FIELD, new FieldScores(Map.of(), Set.of()),
+                        OTHER_VECTOR_FIELD, new FieldScores(Map.of(), Set.of("1"))),
+                Set.of()))
+                .isFalse();
+    }
+
+    @Test
+    void testHitScoredByAnotherFieldIsKept() {
+        assertThat(ElasticSearchTaskHandler.isCutByScoreMinimum("1",
+                Set.of(knnName(VECTOR_FIELD)),
+                Map.of(VECTOR_FIELD, new FieldScores(Map.of(), Set.of()),
+                        OTHER_VECTOR_FIELD, new FieldScores(Map.of("1", 0.9), Set.of())),
+                Set.of()))
+                .isFalse();
+    }
+
+    @Test
     void testHitWithNoIdIsKept() {
         assertThat(isCut(null, Set.of(knnName(VECTOR_FIELD)), Set.of(), Set.of()))
                 .isFalse();
@@ -196,10 +276,8 @@ class TestElasticSearchTaskHandler {
                                  final Set<String> notScoredDocIds) {
         return ElasticSearchTaskHandler.isCutByScoreMinimum(docId,
                 matchedQueryNames,
-                Set.of(VECTOR_FIELD),
-                leftOutVectorFields,
-                Map.of(VECTOR_FIELD + "_score", scores),
-                notScoredDocIds);
+                Map.of(VECTOR_FIELD, new FieldScores(scores, notScoredDocIds)),
+                leftOutVectorFields);
     }
 
     private static String knnName(final String vectorField) {
