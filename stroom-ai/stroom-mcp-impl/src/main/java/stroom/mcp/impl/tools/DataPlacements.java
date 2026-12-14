@@ -22,6 +22,7 @@ import stroom.ai.impl.tools.validation.EventSchema;
 import org.w3c.dom.Element;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -33,7 +34,17 @@ import java.util.Set;
 /// (asked for by the user: seen in testing, Netskope's Network/Connect events carried a city, a latitude and
 /// longitude, a rule name, a URL, an HTTP method and a status code as Data, though the schema has elements for each,
 /// and the agent mapped them once the user asked). Generic: the schema's own element names, no list of field names.
+///
+/// Every field a rule keeps as Data is offered: its Data entries and its compact `data` list (decided by the user,
+/// 2026-12-14: the compact list was never read, so a flat source's fields were next to never offered). The
+/// catch-all and other rules writing Unknown are left out (nothing to place there), and rules with the same Data
+/// and action element are one entry, each action element's elements listed once.
 final class DataPlacements {
+
+    /// The key of the elements of each action element, by the element.
+    static final String ACTION_ELEMENTS = "action_elements";
+    /// The key of the rules of an entry, and of the entries.
+    static final String RULES = "rules";
 
     // How deep below EventSource or an action element the elements are listed.
     private static final int DEPTH = 4;
@@ -42,74 +53,67 @@ final class DataPlacements {
     private static final String DATA = "Data";
     private static final String EVENT_DETAIL = "EventDetail/";
     private static final String ACTION = "action";
-    private static final String ACTION_ELEMENTS = "action_elements";
+    private static final String UNKNOWN = "Unknown";
 
     private DataPlacements() {
         // Static only.
     }
 
-    /// @param mapping A drafted mapping: `common` and `events`, each entry a `path`, and a Data entry's `data_name`.
+    /// @param mapping A drafted mapping: `common` and `events`, each entry a `path`, a Data entry's `data_name`,
+    ///                and a rule's compact `data` list ([stroom.ai.impl.tools.generation.MappingCompaction]).
     /// @param schema  The event-logging schema the mapping is for.
-    /// @return `event_source` (EventSource's elements, below it) and `rules` (per rule carrying Data: `rule`,
-    /// `data` (its Data entries' names), `action` and `action_elements`); empty when nothing is carried as Data.
+    /// @return `event_source` (EventSource's elements, below it), `action_elements` (each rule's action element's
+    /// elements, by the element) and `rules` (an entry per Data and action element: `rules`, the rules' names,
+    /// `action` and `data`, the fields kept as Data); empty when nothing is carried as Data.
     static Map<String, Object> of(final Map<String, Object> mapping, final EventSchema schema) {
-        final List<Map<String, Object>> rules = new ArrayList<>();
+        final Map<List<Object>, Map<String, Object>> entries = new LinkedHashMap<>();
         final List<String> commonData = dataNames(JsonValues.maps(mapping.get("common")));
         if (!commonData.isEmpty()) {
-            rules.add(rule("common", commonData, null, schema));
+            entry(entries, "common", commonData, null);
         }
+        final Map<String, Object> elements = new LinkedHashMap<>();
         for (final Map<String, Object> rule : JsonValues.maps(mapping.get("events"))) {
             final List<Map<String, Object>> fields = JsonValues.maps(rule.get("fields"));
-            final List<String> data = dataNames(fields);
+            final String action = action(fields, schema);
+            if (Boolean.TRUE.equals(rule.get("catch_all")) || UNKNOWN.equals(action)) {
+                continue;
+            }
+            final Set<String> data = new LinkedHashSet<>(dataNames(fields));
+            data.addAll(JsonValues.strings(rule.get("data")));
             if (!data.isEmpty()) {
-                rules.add(rule(String.valueOf(rule.get("name")), data, action(fields, schema), schema));
+                entry(entries, String.valueOf(rule.get("name")), List.copyOf(data), action);
+                if (action != null) {
+                    elements.computeIfAbsent(action, ignored -> elements(schema, EVENT_DETAIL + action));
+                }
             }
         }
-        if (rules.isEmpty()) {
+        if (entries.isEmpty()) {
             return Map.of();
         }
         final Map<String, Object> out = new LinkedHashMap<>();
         out.put("event_source", elements(schema, "EventSource"));
-        out.put("rules", rules);
-        return out;
-    }
-
-    /// [#of]'s placement with each action element's elements listed once (`action_elements`, by action element)
-    /// rather than in every rule: for a client taking only so much of a result (seen: 13 rules of one action
-    /// element, 36,000 characters of the draft's result).
-    ///
-    /// @param placement A placement [#of] gave.
-    /// @return `event_source`, `action_elements` (by action element) and `rules` (`rule`, `data`, `action`).
-    static Map<String, Object> compact(final Map<String, Object> placement) {
-        final Map<String, Object> elements = new LinkedHashMap<>();
-        final List<Map<String, Object>> rules = new ArrayList<>();
-        for (final Map<String, Object> rule : JsonValues.maps(placement.get("rules"))) {
-            final Map<String, Object> kept = new LinkedHashMap<>(rule);
-            final Object own = kept.remove(ACTION_ELEMENTS);
-            if (kept.get(ACTION) != null && own != null) {
-                elements.putIfAbsent(String.valueOf(kept.get(ACTION)), own);
-            }
-            rules.add(kept);
-        }
-        final Map<String, Object> out = new LinkedHashMap<>();
-        out.put("event_source", placement.get("event_source"));
         out.put(ACTION_ELEMENTS, elements);
-        out.put("rules", rules);
+        out.put(RULES, List.copyOf(entries.values()));
         return out;
     }
 
-    private static Map<String, Object> rule(final String name,
-                                            final List<String> data,
-                                            final String action,
-                                            final EventSchema schema) {
-        final Map<String, Object> out = new LinkedHashMap<>();
-        out.put("rule", name);
-        out.put("data", data);
-        if (action != null) {
-            out.put(ACTION, action);
-            out.put(ACTION_ELEMENTS, elements(schema, EVENT_DETAIL + action));
-        }
-        return out;
+    // A rule's Data added to the entry of its Data and action element.
+    @SuppressWarnings("unchecked")
+    private static void entry(final Map<List<Object>, Map<String, Object>> entries,
+                              final String name,
+                              final List<String> data,
+                              final String action) {
+        final List<Object> key = Arrays.asList(data, action);
+        final Map<String, Object> entry = entries.computeIfAbsent(key, ignored -> {
+            final Map<String, Object> made = new LinkedHashMap<>();
+            made.put(RULES, new ArrayList<String>());
+            if (action != null) {
+                made.put(ACTION, action);
+            }
+            made.put("data", data);
+            return made;
+        });
+        ((List<String>) entry.get(RULES)).add(name);
     }
 
     // The names of the Data entries among a rule's fields.

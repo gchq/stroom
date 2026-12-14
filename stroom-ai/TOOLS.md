@@ -8315,8 +8315,12 @@ values) the draft keeps the first and adds `time_candidates` (`rule` when a rule
 to choose from, the time entry marked `choose_from` (the fields), which a mapping may not carry
 (`FieldMapping.read` refuses it, so build_translation_xslt does, until the agent chooses; the draft's own
 `schema_check` reads it without); a note lists every timestamp field (`Timestamp fields: ...`) with its share, rank and format.
-Where the draft carries fields as Data, `data_placement` (`DataPlacements`) lists each rule's Data entries beside
-the leaf elements below EventSource and the rule's action element (from the schema, Data aside), and a note says to
+Where the draft carries fields as Data, `data_placement` (`DataPlacements`) lists the fields each rule keeps as Data,
+its Data entries and its compact `data` list alike (decided by the user 2026-12-14: the compact list was never read,
+so a flat source's fields were next to never offered), rules writing Unknown (the catch-all) left out and rules with
+the same fields and action element one entry (`rules`: `{"rules": [...], "action": "Process", "data": [...]}`),
+beside the leaf elements below EventSource (`event_source`) and each action element, listed once (`action_elements`,
+from the schema, Data aside), and a note says to
 place each in the element that means it before building (asked for by the user: Netskope's city, coordinates, URL,
 method and status code stayed Data until the user asked); the mapping guide says the same, for EventSource as well
 as the action element. No field names are matched in code: the agent decides.
@@ -8619,12 +8623,11 @@ records hold no object of is left out.
 * **A large draft, outside Stroom** (`DraftOutline`, 2026-11-20): for a client outside Stroom (not Stroom AI's chat)
   a result over 40,000 characters is saved to `/outputs/drafts/<build>.json` and gives `mapping_outline` in place of
   `mapping`: each rule's TypeId, recognised by (in words), Description, vendor-code Data and what else it writes, and
-  the common entries; `writes` dropped, then rules cut with a count, if it is still too large; `data_placement`
-  compact. The hint says how to read one rule's entries from the file (a workspace read cuts lines at 2,000
+  the common entries; `writes` dropped, then rules cut with a count, if it is still too large. The hint says how to read one rule's entries from the file (a workspace read cuts lines at 2,000
   characters) and to build with `changes=` only, `changes={}` building the draft as it stands.
   Still too large once outlined (eval case 68, 300 event types: 58,000 characters): the source notes' lists counted,
-  each note cut to its start, the schema check's warnings in brief, `data_placement`'s rules grouped by Data and
-  action, then `writes` dropped and rules cut, the rest saved to `/outputs/draft_translation_mapping/<build>.json`
+  each note cut to its start, the schema check's warnings in brief, `data_placement`'s entries cut to their first 10
+  rules and 50 Data fields (`more_rules`, `more_data`), then `writes` dropped and rules cut, the rest saved to `/outputs/draft_translation_mapping/<build>.json`
   ([LargeResults](#build-tools)).
 * **EventSource values** (decided by the user 2026-12-11; `EventSourceHeaders`, `EventSourceForm`): the sample
   streams' parts' meta headers, Stroom's own receipt headers skipped (`StandardHeaderArguments`), are returned as

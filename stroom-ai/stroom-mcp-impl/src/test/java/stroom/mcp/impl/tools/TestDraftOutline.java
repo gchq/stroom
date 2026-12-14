@@ -222,22 +222,18 @@ class TestDraftOutline {
     }
 
     @Test
-    void anOutlinedDraftsDataPlacementListsEachActionElementsElementsOnce() {
+    void anOutlinedDraftsDataPlacementIsKeptAsDraftedWhileTheResultFits() {
         final ChatWorkspace chats = Mockito.mock(ChatWorkspace.class);
         Mockito.when(chats.write(anyInt(), any(WorkspacePath.class), anyString(), any())).thenReturn(7);
         final Map<String, Object> result = drafted();
-        final List<String> elements = List.of("Source/Device/HostName", "Destination/Device/HostName");
-        result.put("data_placement", Map.of("event_source", List.of("Device/HostName"), "rules", List.of(
-                Map.of("rule", "a", "data", List.of("x"), "action", "Export", "action_elements", elements),
-                Map.of("rule", "b", "data", List.of("y"), "action", "Export", "action_elements", elements))));
+        final Map<String, Object> placement = Map.of("event_source", List.of("Device/HostName"),
+                "action_elements", Map.of("Export", List.of("Source/Device/HostName")),
+                "rules", List.of(Map.of("rules", List.of("a", "b"), "action", "Export", "data", List.of("x"))));
+        result.put("data_placement", placement);
 
         DraftOutline.outlineIfLarge(CLIENT, result, Optional.of(new SessionWorkspace(chats, 1)), "acme", LIMIT);
 
-        assertThat(result.get("data_placement")).isEqualTo(Map.of(
-                "event_source", List.of("Device/HostName"),
-                "action_elements", Map.of("Export", elements),
-                "rules", List.of(Map.of("rule", "a", "data", List.of("x"), "action", "Export"),
-                        Map.of("rule", "b", "data", List.of("y"), "action", "Export"))));
+        assertThat(result.get("data_placement")).isEqualTo(placement);
     }
 
     @Test
@@ -248,20 +244,21 @@ class TestDraftOutline {
         final Map<String, Object> result = new LinkedHashMap<>();
         final List<Map<String, Object>> rules = new ArrayList<>();
         final List<String> events = new ArrayList<>();
-        final List<Map<String, Object>> placed = new ArrayList<>();
+        final List<String> placed = new ArrayList<>();
         for (int i = 0; i < 300; i++) {
             rules.add(Map.of("name", "process_code" + i,
                     "when", List.of(Map.of("field", "code", "equals", "EV" + i)),
                     "fields", List.of(Map.of("path", "EventDetail/TypeId", "value", "Process-Code" + i))));
             events.add("Process-Code" + i + " (code = EV" + i + ") -> Process");
-            placed.add(Map.of("rule", "process_code" + i, "data", List.of("code"), "action", "Process"));
+            placed.add("process_code" + i);
         }
         result.put("mapping", Map.of("input", "data_splitter", "events", rules));
         result.put("source_notes", Map.of("fields", List.of("code -> EventDetail/TypeId"), "catalogued", true,
                 "events", events, "not_in_sample", events.subList(0, 180)));
         result.put("notes", List.of("Ask the user for EventSource/System/Name and Environment.",
                 "Drafted from the catalogue of event types: " + String.join("; ", events)));
-        result.put("data_placement", Map.of("event_source", List.of("Device/HostName"), "rules", placed));
+        result.put("data_placement", Map.of("event_source", List.of("Device/HostName"), "rules",
+                List.of(Map.of("rules", placed, "action", "Process", "data", List.of("code")))));
         result.put("schema_check", Map.of("valid", true, "warnings", List.of("[" + String.join(", ",
                 events.stream().map(e -> e.substring(0, e.indexOf(' '))).toList()) + "] required ['EventTime'] "
                 + "are left out when their input fields are empty.")));
@@ -282,7 +279,8 @@ class TestDraftOutline {
                                                                              + "Environment.");
         assertThat((String) ((Map<?, ?>) result.get("source_notes")).get("events")).startsWith("300: ");
         assertThat(JsonValues.maps(((Map<?, ?>) result.get("data_placement")).get("rules"))).containsExactly(
-                Map.of("data", List.of("code"), "action", "Process", "rules", 300, "e_g", "process_code0"));
+                Map.of("rules", placed.subList(0, 10), "more_rules", 290, "action", "Process", "data",
+                        List.of("code")));
         final Map<?, ?> saved = JsonUtil.readValue(TestLargeResults.written(chats,
                 "/outputs/draft_translation_mapping/eval-68.json"), Map.class);
         assertThat(saved.get("source_notes")).isEqualTo(before.get("source_notes"));

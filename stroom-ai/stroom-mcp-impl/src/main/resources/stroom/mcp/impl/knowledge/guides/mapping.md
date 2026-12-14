@@ -22,7 +22,8 @@ What a translation mapping (the input to `build_translation_xslt`) may hold, in 
 - Before building, account for every field the draft carries as Data: placed at the schema element that means it, in
   EventSource (Device, Client, Server, User and their Location: city, country, latitude, longitude) as well as the
   action element (a URL, an HTTP method, a response code, a rule), or kept as Data where no element means it. The
-  draft's `data_placement` lists each rule's Data entries beside the elements available, and `read_document
+  draft's `data_placement` lists the fields each rule keeps as Data (`rules`, those keeping the same together) beside
+  the elements available (`event_source`, `action_elements`), and `read_document
   type=XMLSchema element=` says what each takes. Never put a value in an element that means something else (a
   setting's value in a Description).
 - A field that no element of the schema means (a rule id, a byte count, a vendor code) is carried as Data of the action

@@ -58,11 +58,47 @@ class TestDataPlacements {
         assertThat(JsonValues.strings(placement.get("event_source"))).anySatisfy(path -> assertThat(path)
                 .endsWith("Location/City")).noneSatisfy(path -> assertThat(path).endsWith("Data"));
         final List<Map<String, Object>> rules = JsonValues.maps(placement.get("rules"));
-        assertThat(rules).extracting(rule -> rule.get("rule")).containsExactly("common", "connect", "other");
+        // The rule writing Unknown has nothing to place (2026-12-14).
+        assertThat(rules).extracting(rule -> (Object) rule.get("rules")).containsExactly(List.of("common"),
+                List.of("connect"));
         assertThat(rules.get(0)).doesNotContainKey("action");
         assertThat(rules.get(1)).containsEntry("data", List.of("url", "status")).containsEntry("action", "Network");
-        assertThat(JsonValues.strings(rules.get(1).get("action_elements"))).isNotEmpty()
+        final Map<String, Object> elements = JsonValues.map(placement.get("action_elements"));
+        assertThat(elements).containsOnlyKeys("Network");
+        assertThat(JsonValues.strings(elements.get("Network"))).isNotEmpty()
                 .noneSatisfy(path -> assertThat(path).endsWith("Data"));
+    }
+
+    // Decided by the user 2026-12-14: the compact data lists (MappingCompaction) were never read, so a flat source's
+    // fields kept as Data were next to never offered (3 of some 300 a rule).
+    @Test
+    void theFieldsARulesCompactDataListKeepsAsDataAreOffered() {
+        final Map<String, Object> mapping = Map.of("events", List.of(Map.of("name", "logon",
+                "fields", List.of(Map.of("path", "EventDetail/TypeId", "value", "Logon"),
+                        Map.of("path", "EventDetail/Authenticate/Action", "value", "Logon"),
+                        Map.of("path", "EventDetail/Authenticate/Data", "data_name", "DevicePropertiesOS", "field",
+                                "DeviceProperties.OS")),
+                "data", List.of("ClientIP", "UserAgent"))));
+
+        final List<Map<String, Object>> rules = JsonValues.maps(DataPlacements.of(mapping, SCHEMA).get("rules"));
+
+        assertThat(rules).singleElement().satisfies(rule -> assertThat(rule.get("data"))
+                .isEqualTo(List.of("DevicePropertiesOS", "ClientIP", "UserAgent")));
+    }
+
+    @Test
+    void rulesKeepingTheSameDataAsTheSameActionElementShareOneEntryAndTheCatchAllIsLeftOut() {
+        final Map<String, Object> mapping = Map.of("events", List.of(
+                rule("one", "a", "b"), rule("two", "a", "b"), rule("three", "c"),
+                Map.of("name", "uncatalogued", "catch_all", true, "fields", List.of(
+                        Map.of("path", "EventDetail/TypeId", "value", "Unknown"),
+                        Map.of("path", "EventDetail/Process/Data", "data_name", "z", "field", "z")))));
+
+        final List<Map<String, Object>> rules = JsonValues.maps(DataPlacements.of(mapping, SCHEMA).get("rules"));
+
+        assertThat(rules).containsExactly(
+                Map.of("rules", List.of("one", "two"), "action", "Process", "data", List.of("a", "b")),
+                Map.of("rules", List.of("three"), "action", "Process", "data", List.of("c")));
     }
 
     @Test
@@ -79,5 +115,11 @@ class TestDataPlacements {
         } catch (final IOException e) {
             throw new UncheckedIOException(e);
         }
+    }
+
+    // A rule writing Process, its fields kept as Data in its compact data list.
+    private static Map<String, Object> rule(final String name, final String... data) {
+        return Map.of("name", name, "fields", List.of(Map.of("path", "EventDetail/TypeId", "value", name),
+                Map.of("path", "EventDetail/Process/Action", "value", "Execute")), "data", List.of(data));
     }
 }

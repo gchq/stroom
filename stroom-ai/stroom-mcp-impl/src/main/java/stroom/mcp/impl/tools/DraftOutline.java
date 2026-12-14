@@ -63,6 +63,9 @@ final class DraftOutline {
     private static final String SAVED = "mapping_saved";
     private static final String OUTLINE = "mapping_outline";
     private static final String PLACEMENT = "data_placement";
+    // The most rules, and Data fields, an entry of data_placement lists once it is cut.
+    private static final int PLACEMENT_RULES_SHOWN = 10;
+    private static final int PLACEMENT_DATA_SHOWN = 50;
     private static final String EVENTS = "events";
     private static final String PATH = "path";
     private static final String FIELD = "field";
@@ -79,9 +82,8 @@ final class DraftOutline {
     /// whole to the workspace (`mapping_saved`, an entry a line where lists are long, so it reads a part at a
     /// time), and `mapping_outline` gives its input, its common entries and, per rule, its event type's TypeId, how
     /// its records are recognised, its Description, its vendor-code Data, the other paths it writes and how many
-    /// other Data it carries;
-    /// `data_placement` lists each action element's elements once ([DataPlacements#compact]). An
-    /// outline itself past the limit says less of each rule (no other paths), then lists only the rules that fit.
+    /// other Data it carries. An outline itself past the limit says less of each rule (no other paths), then lists
+    /// only the rules that fit, and `data_placement`'s long lists are cut (its whole in the saved result).
     /// The server keeps the draft for the session either way, so the first save sends only what changes. Given
     /// whole to Stroom AI's own chat (which keeps a large result in its workspace itself, and gives its model this
     /// outline of a copy, see [LargeResults#chatOutline]), when there is no workspace, or when the file can't be
@@ -142,9 +144,6 @@ final class DraftOutline {
                            + "write the mapping out yourself: its Descriptions and vendor-code Data would be lost. "
                            + ToolText.str(result.getOrDefault("hint", "")));
         result.put(OUTLINE, outline(mapping, true, catalogue));
-        if (result.get(PLACEMENT) instanceof final Map<?, ?> placement) {
-            result.put(PLACEMENT, DataPlacements.compact(JsonValues.map(placement)));
-        }
         if (length(result) > limit) {
             // Still too large (seen in eval case 68, 300 event types: 58,000 characters outlined, the source
             // notes, the notes and data_placement each some 15,000 listing every event type): the rest outlined.
@@ -155,7 +154,7 @@ final class DraftOutline {
                     .outline("notes", (value, room) -> notes(value))
                     .outline("schema_check", (value, room) -> schemaCheck(value))
                     .outline(RuleFill.KEY, (value, room) -> RuleFill.withoutExamples(JsonValues.strings(value)))
-                    .outline(PLACEMENT, (value, room) -> placementGrouped(value))
+                    .outline(PLACEMENT, (value, room) -> placementCut(value))
                     .step(OUTLINE, (said, room) -> {
                         said.put(OUTLINE, outline(mapping, false, catalogue));
                         return true;
@@ -256,34 +255,42 @@ final class DraftOutline {
         return outlined;
     }
 
-    // data_placement with its rules grouped by the Data they carry and their action: each group's rules counted,
-    // the first named.
-    private static Object placementGrouped(final Object value) {
+    // data_placement with each entry's long lists cut (decided by the user, 2026-12-14): its first rules and Data
+    // fields, the rest counted; every one in the saved result.
+    private static Object placementCut(final Object value) {
         final Map<String, Object> placement = JsonValues.map(value);
-        if (placement == null || !(placement.get("rules") instanceof List<?>)) {
+        if (placement == null || !(placement.get(DataPlacements.RULES) instanceof List<?>)) {
             return value;
         }
-        final Map<List<Object>, Map<String, Object>> groups = new LinkedHashMap<>();
-        for (final Map<String, Object> rule : JsonValues.maps(placement.get("rules"))) {
-            final List<Object> key = List.of(JsonValues.listOrEmpty(rule.get("data")),
-                    ToolText.str(rule.get("action")));
-            final Map<String, Object> group = groups.computeIfAbsent(key, k -> {
-                final Map<String, Object> made = new LinkedHashMap<>();
-                made.put("data", rule.get("data"));
-                if (rule.get("action") != null) {
-                    made.put("action", rule.get("action"));
-                }
-                made.put("rules", 0);
-                made.put("e_g", rule.get("rule"));
-                return made;
-            });
-            group.merge("rules", 1, (a, b) -> (Integer) a + (Integer) b);
+        final List<Map<String, Object>> entries = new ArrayList<>();
+        boolean cut = false;
+        for (final Map<String, Object> entry : JsonValues.maps(placement.get(DataPlacements.RULES))) {
+            final Map<String, Object> kept = new LinkedHashMap<>(entry);
+            cut |= cutList(kept, DataPlacements.RULES, "more_rules", PLACEMENT_RULES_SHOWN);
+            cut |= cutList(kept, "data", "more_data", PLACEMENT_DATA_SHOWN);
+            entries.add(kept);
         }
         final Map<String, Object> outlined = new LinkedHashMap<>(placement);
-        outlined.put("rules", List.copyOf(groups.values()));
-        outlined.put("rules_note", "Rules grouped by the Data they carry and their action (rules: how many; e_g: "
-                                   + "one of them); each rule's own in the saved result.");
+        outlined.put(DataPlacements.RULES, entries);
+        if (cut) {
+            outlined.put("rules_note", "Long lists cut (more_rules, more_data: how many more); every rule and Data "
+                                       + "field in the saved result.");
+        }
         return outlined;
+    }
+
+    // A list of an entry cut to its first, how many more said under another key; true if cut.
+    private static boolean cutList(final Map<String, Object> entry,
+                                   final String key,
+                                   final String moreKey,
+                                   final int shown) {
+        final List<Object> list = JsonValues.listOrEmpty(entry.get(key));
+        if (list.size() <= shown) {
+            return false;
+        }
+        entry.put(key, List.copyOf(list.subList(0, shown)));
+        entry.put(moreKey, list.size() - shown);
+        return true;
     }
 
     /// @param build The build the draft is of, or null.
