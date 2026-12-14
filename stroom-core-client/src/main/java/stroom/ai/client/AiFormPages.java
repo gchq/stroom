@@ -42,21 +42,27 @@ final class AiFormPages {
     }
 
     /// @param fields A form's fields.
-    /// @return The questions they ask, in order: each field, with a box to type a value in asked on the page of the
-    /// choice it belongs to (a box whose choice isn't a choice of one in the form is a question of its own).
+    /// @return The questions they ask, in order: each field, with a box to type a value in, and a choice of what
+    /// that value is for (e.g. which of a device's values), asked on the page of the choice they belong to (one
+    /// whose choice isn't a choice of one in the form is a question of its own).
     static List<Question> questions(final List<AiElicitationForm.Field> fields) {
         final Map<String, AiElicitationForm.Field> typedBoxes = new HashMap<>();
+        final Map<String, AiElicitationForm.Field> targets = new HashMap<>();
         for (final AiElicitationForm.Field field : fields) {
             final AiElicitationForm.TypedFor typedFor = field.getTypedFor();
-            if (typedFor != null && !typedBoxes.containsKey(typedFor.field()) && hasChoiceOfOne(fields,
-                    typedFor.field())) {
-                typedBoxes.put(typedFor.field(), field);
+            if (typedFor != null && hasChoiceOfOne(fields, typedFor.field())) {
+                final Map<String, AiElicitationForm.Field> belonging = isChoiceOfOne(field)
+                        ? targets
+                        : typedBoxes;
+                if (!belonging.containsKey(typedFor.field())) {
+                    belonging.put(typedFor.field(), field);
+                }
             }
         }
         final List<Question> questions = new ArrayList<>();
         for (final AiElicitationForm.Field field : fields) {
-            if (!typedBoxes.containsValue(field)) {
-                questions.add(new Question(field, typedBoxes.get(field.getName())));
+            if (!typedBoxes.containsValue(field) && !targets.containsValue(field)) {
+                questions.add(new Question(field, typedBoxes.get(field.getName()), targets.get(field.getName())));
             }
         }
         return questions;
@@ -108,6 +114,15 @@ final class AiFormPages {
                && question.typed().getTypedFor().options().contains(value);
     }
 
+    /// @param question A question.
+    /// @param value    The option chosen.
+    /// @return True if the option shows the question's choice of what its typed value is for.
+    static boolean revealsTarget(final Question question, final String value) {
+        return question.target() != null
+               && value != null
+               && question.target().getTypedFor().options().contains(value);
+    }
+
     /// Whether choosing an option moves on to the next page: only for the first answer given on a page, chosen by
     /// a click, of a choice of one, and not of an option that shows a box to type in (the user types, then moves
     /// on).
@@ -149,6 +164,9 @@ final class AiFormPages {
             answers.put(field.getName(), initialAnswer(field));
             if (question.typed() != null) {
                 answers.put(question.typed().getName(), initialAnswer(question.typed()));
+            }
+            if (question.target() != null) {
+                answers.put(question.target().getName(), initialAnswer(question.target()));
             }
         }
         return answers;
@@ -288,7 +306,8 @@ final class AiFormPages {
     /// @param question A question.
     /// @param answers  What each field holds, by name.
     /// @return The answer given, as shown: an option by its label, a tick box as Yes or No, a choice of several as
-    /// its labels, with the text typed in its box to type in after the option that shows it; "No answer" if none.
+    /// its labels, with what its typed value is for, where the option shows that choice, and the text typed in its
+    /// box to type in after the option that shows it; "No answer" if none.
     static String shownAnswer(final Question question, final Map<String, List<String>> answers) {
         final AiElicitationForm.Field field = question.field();
         final List<String> answer = answerOf(answers, field);
@@ -308,7 +327,13 @@ final class AiFormPages {
         if (value.equals(field.getLeaveOut())) {
             return LEFT_OUT;
         }
-        final String shown = label(field, value);
+        String shown = label(field, value);
+        if (revealsTarget(question, value)) {
+            final String target = single(answerOf(answers, question.target()));
+            if (!target.isBlank()) {
+                shown = shown + " (" + label(question.target(), target) + ")";
+            }
+        }
         if (revealsTyped(question, value)) {
             final String typed = single(answerOf(answers, question.typed()));
             return typed.isBlank()
@@ -347,10 +372,27 @@ final class AiFormPages {
 
     /// A question, asked on a page of its own.
     ///
-    /// @param field The field it asks for.
-    /// @param typed For a choice, the box to type a value in that some of its options show, or null.
-    record Question(AiElicitationForm.Field field, AiElicitationForm.Field typed) {
+    /// @param field  The field it asks for.
+    /// @param typed  For a choice, the box to type a value in that some of its options show, or null.
+    /// @param target For a choice, the choice of what the typed value is for that some of its options show (e.g.
+    ///               which of a device's values), or null.
+    record Question(AiElicitationForm.Field field, AiElicitationForm.Field typed, AiElicitationForm.Field target) {
 
+        /// @param field  The field it asks for.
+        /// @param typed  For a choice, the box to type a value in that some of its options show, or null.
+        /// @param target For a choice, the choice of what the typed value is for that some of its options show, or
+        ///               null.
+        Question {
+            // Declared for GWT, whose compiler fails on a record with another constructor but no canonical one.
+        }
+
+        /// A question whose typed value, if any, has no choice of what it is for.
+        ///
+        /// @param field The field it asks for.
+        /// @param typed For a choice, the box to type a value in that some of its options show, or null.
+        Question(final AiElicitationForm.Field field, final AiElicitationForm.Field typed) {
+            this(field, typed, null);
+        }
     }
 
 

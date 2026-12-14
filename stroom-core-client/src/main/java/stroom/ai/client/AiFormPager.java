@@ -25,6 +25,7 @@ import com.google.gwt.dom.client.NodeList;
 import com.google.gwt.dom.client.TextAreaElement;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 
@@ -220,10 +221,11 @@ final class AiFormPager {
         }
     }
 
-    // Each chosen option's box shown as chosen, and the page's box to type in shown if a chosen option calls for
-    // it. Returns true if it does.
+    // Each chosen option's box shown as chosen, and the page's box to type in, and its choice of what the typed value
+    // is for, shown if a chosen option calls for it. Returns true if the box is shown.
     private static boolean syncPage(final Element page) {
         boolean reveals = false;
+        String chosen = null;
         final NodeList<Element> labels = page.getElementsByTagName("label");
         for (int i = 0; i < labels.getLength(); i++) {
             final Element box = labels.getItem(i);
@@ -234,6 +236,7 @@ final class AiFormPager {
             if (input.isChecked()) {
                 box.addClassName(AiElicitationCard.CHOSEN_CLASS);
                 reveals = reveals || input.hasAttribute(AiElicitationCard.REVEALS_ATTRIBUTE);
+                chosen = input.getValue();
             } else {
                 box.removeClassName(AiElicitationCard.CHOSEN_CLASS);
             }
@@ -245,6 +248,17 @@ final class AiFormPager {
                 typed.removeClassName(AiElicitationCard.TYPED_HIDDEN_CLASS);
             } else {
                 typed.addClassName(AiElicitationCard.TYPED_HIDDEN_CLASS);
+            }
+        }
+        final Element target = ElementUtil.findChild(page, element ->
+                hasClass(element, AiElicitationCard.TARGET_CLASS));
+        if (target != null) {
+            final List<String> revealedBy = Arrays.asList(target.getAttribute(
+                    AiElicitationCard.REVEALED_BY_ATTRIBUTE).split("\n"));
+            if (chosen != null && revealedBy.contains(chosen)) {
+                target.removeClassName(AiElicitationCard.TYPED_HIDDEN_CLASS);
+            } else {
+                target.addClassName(AiElicitationCard.TYPED_HIDDEN_CLASS);
             }
         }
         return reveals;

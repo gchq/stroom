@@ -103,6 +103,11 @@ final class AiElicitationCard {
     static final String TYPED_HIDDEN_CLASS = "ai-form-typed--hidden";
     /// On an option that shows its choice's box to type a value in.
     static final String REVEALS_ATTRIBUTE = "data-reveals-typed";
+    /// The class of a choice of what a page's typed value is for (e.g. which of a device's values), hidden as its
+    /// box to type in is ([#TYPED_HIDDEN_CLASS]) while no option chosen calls for it.
+    static final String TARGET_CLASS = "ai-form-target";
+    /// On such a choice: the options that show it, a line each.
+    static final String REVEALED_BY_ATTRIBUTE = "data-revealed-by";
     /// The class of a page's heading, over the question its field's description asks.
     static final String PAGE_TITLE_CLASS = "ai-form-page-title";
     /// The class of the question a field's description asks.
@@ -408,6 +413,9 @@ final class AiElicitationCard {
             } else {
                 appendInput(page, field);
             }
+            if (question.target() != null) {
+                appendTarget(page, question);
+            }
             if (question.typed() != null) {
                 appendTypedBox(page, question);
             }
@@ -560,6 +568,35 @@ final class AiElicitationCard {
         }, Attribute.className(TYPED_CLASS + (shown
                 ? ""
                 : " " + TYPED_HIDDEN_CLASS)));
+    }
+
+    // The choice of what a value typed in the page's box is for (e.g. which of a device's values), a drop-down list
+    // its proposal starts on: over the box, hidden unless the chosen option is one it lists.
+    private static void appendTarget(final HtmlBuilder page, final AiFormPages.Question question) {
+        final AiElicitationForm.Field target = question.target();
+        final boolean shown = AiFormPages.revealsTarget(question, question.field().getDefault())
+                              && question.field().getValues().contains(question.field().getDefault());
+        final String chosen = AiFormPages.initialAnswer(target).get(0);
+        page.div(box -> {
+            box.div(target.getTitle(), Attribute.className("ai-elicitation-label"));
+            box.elem(select -> {
+                for (int i = 0; i < target.getValues().size(); i++) {
+                    final String value = target.getValues().get(i);
+                    if (value.equals(chosen)) {
+                        select.elem(target.getLabels().get(i), OPTION, new Attribute("value", value),
+                                new Attribute("selected", "selected"));
+                    } else {
+                        select.elem(target.getLabels().get(i), OPTION, new Attribute("value", value));
+                    }
+                }
+            }, SELECT, Attribute.className("allow-focus ai-elicitation-input"),
+                    new Attribute("aria-label", target.getTitle()),
+                    new Attribute(FIELD_ATTRIBUTE, target.getName()),
+                    new Attribute(KIND_ATTRIBUTE, CHOICE));
+        }, Attribute.className(TARGET_CLASS + (shown
+                        ? ""
+                        : " " + TYPED_HIDDEN_CLASS)),
+                new Attribute(REVEALED_BY_ATTRIBUTE, String.join("\n", target.getTypedFor().options())));
     }
 
     // The user's own answer to a question, sent with Enter or the Send button beside it, held for sending in a

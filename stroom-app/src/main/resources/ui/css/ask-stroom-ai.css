@@ -1890,6 +1890,11 @@
     display: none;
 }
 
+/* The choice of what a page's typed value is for (e.g. which of a device's values), shown with its box. */
+.ai-form-target {
+    margin: 0 0 6px;
+}
+
 .ai-form-nav {
     display: flex;
     align-items: center;

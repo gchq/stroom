@@ -252,6 +252,51 @@ class TestAiFormPages {
     }
 
     @Test
+    void aChoiceOfWhatTheTypedValueIsForIsAskedOnItsChoicesPageAndShownInReview() {
+        // Device's question (decided by the user 2026-12-14): one "Another value", which shows the typed box and a
+        // choice of which of Device's values it is.
+        final Field device = choice("a1", "Device", true, "suggestion",
+                AiElicitationForm.choice("suggestion", "Device/Name: 'Shop cloud' (suggested)", null, "suggested",
+                        "Shop cloud"),
+                AiElicitationForm.choice("another", "Another value", null, null, null));
+        final Field typed = new Field("a1_typed", "Type the value", null, "string", null, false, false, List.of(),
+                List.of(), false, AiElicitationForm.typedFor("a1", List.of("another")));
+        final Field target = new Field("a1_element", "Which Device value it is", null, "string", null, false,
+                false, List.of(AiElicitationForm.choice("Device/HostName", "HostName", null, null, null),
+                AiElicitationForm.choice("Device/Name", "Name", null, null, null)), List.of("Device/HostName"), false,
+                AiElicitationForm.typedFor("a1", List.of("another"), List.of("another")));
+
+        final List<Question> questions = AiFormPages.questions(List.of(device, typed, target, ENVIRONMENT));
+
+        assertThat(questions).containsExactly(new Question(device, typed, target), new Question(ENVIRONMENT, null));
+        assertThat(AiFormPages.revealsTarget(questions.get(0), "another")).isTrue();
+        assertThat(AiFormPages.revealsTarget(questions.get(0), "suggestion")).isFalse();
+        assertThat(AiFormPages.revealsTarget(questions.get(1), "prod")).isFalse();
+        final Map<String, List<String>> answers = new HashMap<>(AiFormPages.initialAnswers(questions));
+        assertThat(answers).containsEntry("a1_element", List.of("Device/HostName"));
+        assertThat(AiFormPages.reviewLines(questions, answers).get(0).answer())
+                .isEqualTo("Device/Name: 'Shop cloud' (suggested)");
+
+        answers.put("a1", List.of("another"));
+        answers.put("a1_element", List.of("Device/Name"));
+        assertThat(AiFormPages.canSubmit(List.of(questions.get(0)), answers)).isFalse();
+        answers.put("a1_typed", List.of("Office 365"));
+        assertThat(AiFormPages.canSubmit(List.of(questions.get(0)), answers)).isTrue();
+        assertThat(AiFormPages.reviewLines(questions, answers).get(0).answer())
+                .isEqualTo("Another value (Name): Office 365");
+    }
+
+    @Test
+    void aChoiceOfWhatTheTypedValueIsForWhoseChoiceIsNotInTheFormIsAQuestionOfItsOwn() {
+        final Field orphan = new Field("b_element", "Which value", null, "string", null, false, false,
+                List.of(AiElicitationForm.choice("x", null, null, null, null)), List.of(), false,
+                AiElicitationForm.typedFor("b", List.of("another")));
+
+        assertThat(AiFormPages.questions(List.of(orphan, ENVIRONMENT))).containsExactly(new Question(orphan, null),
+                new Question(ENVIRONMENT, null));
+    }
+
+    @Test
     void withoutRequiredForEveryRevealingOptionNeedsText() {
         assertThat(AiElicitationForm.typedFor("a1", List.of("x", "y")).requiresText("y")).isTrue();
         assertThat(AiElicitationForm.typedFor("a1", List.of("x", "y"), List.of("y")).requiresText("x")).isFalse();
