@@ -107,7 +107,7 @@ class StepRecordsTool extends AbstractBuiltInTool {
                 .addProperty("part", new IntegerSchema(ToolDescription.of("The zero-based part (default 0).")))
                 .addProperty("record", new IntegerSchema(ToolDescription.of("The zero-based record within the "
                                                                             + "part.")))
-                .addStringProperty("shape", "The survey shape this record is an example of, if any.")
+                .addStringProperty("kind", "The survey's kind of event this record is an example of, if any.")
                 .addEnumProperty("expect", List.of(EXPECT_EVENT, EXPECT_NONE), "none: a kind the user chose to "
                                                                                + "leave untranslated "
                                                                                + "(survey_feed sets it), so no "
@@ -254,7 +254,7 @@ class StepRecordsTool extends AbstractBuiltInTool {
     }
 
     /// The records stepped: `pipeline`, `records_stepped`, `records_with_errors`, `records_not_found`,
-    /// `shapes_not_clean`, `left_untranslated_as_intended`, `draft_code_used`, the triage (`verdict`,
+    /// `kinds_not_clean`, `left_untranslated_as_intended`, `draft_code_used`, the triage (`verdict`,
     /// `groups_by_class`, `groups`) and `records` (the first 100), and any `hint`, `stopped_early` and `record`. A
     /// source type group's pipeline's records passed over are no errors: `records_passed_over`,
     /// `passed_over_by_source_type`, `passed_over_note` and `shapes_passed_over` say them. The call's `child_type`
@@ -362,7 +362,7 @@ class StepRecordsTool extends AbstractBuiltInTool {
         final String outputElement = pipeline.outputElement();
         final Map<String, Object> entry = new LinkedHashMap<>();
         entry.put("record", key);
-        entry.put("shape", location.shape());
+        entry.put("kind", location.shape());
         if (!PipelineStepping.isFound(result)) {
             // Said in records_not_found, with why; judged only if no record was found at all (an XSLT that doesn't
             // compile). Seen in testing: a record past a stream's end turned a clean verdict into review, on
@@ -441,17 +441,17 @@ class StepRecordsTool extends AbstractBuiltInTool {
                 .map(r -> String.valueOf(r.get("record")))
                 .toList();
         final List<String> uncovered = List.copyOf(new TreeSet<>(records.stream()
-                .filter(r -> r.get("shape") != null
+                .filter(r -> r.get("kind") != null
                              && (errors(r) > 0 || (Integer.valueOf(0).equals(r.get("events"))
                                                    && !EXPECT_NONE.equals(r.get("expect"))
                                                    && !passedOver(r))))
-                .map(r -> String.valueOf(r.get("shape")))
+                .map(r -> String.valueOf(r.get("kind")))
                 .toList()));
         // A shape whose example the group's pipeline passed over is another source type's: not this pipeline's to
         // cover, but said, in case the agent took it for one of the group's.
         final List<String> shapesPassedOver = List.copyOf(new TreeSet<>(records.stream()
-                .filter(r -> r.get("shape") != null && passedOver(r))
-                .map(r -> String.valueOf(r.get("shape")))
+                .filter(r -> r.get("kind") != null && passedOver(r))
+                .map(r -> String.valueOf(r.get("kind")))
                 .toList()));
         final Map<String, Object> result = new LinkedHashMap<>();
         result.put("pipeline", pipeline.name());
@@ -466,9 +466,9 @@ class StepRecordsTool extends AbstractBuiltInTool {
         if (walked.cut && notTried > 0) {
             result.put("records_not_tried", notTried);
         }
-        result.put("shapes_not_clean", uncovered);
+        result.put("kinds_not_clean", uncovered);
         if (!shapesPassedOver.isEmpty()) {
-            result.put("shapes_passed_over", shapesPassedOver);
+            result.put("kinds_passed_over", shapesPassedOver);
         }
         result.put("left_untranslated_as_intended", records.stream()
                 .filter(r -> EXPECT_NONE.equals(r.get("expect")) && errors(r) == 0)
@@ -551,7 +551,7 @@ class StepRecordsTool extends AbstractBuiltInTool {
     }
 
     /// @param call A call.
-    /// @return Its locations, from a list of `{stream, part, record, shape, expect}` or that list as JSON text.
+    /// @return Its locations, from a list of `{stream, part, record, kind, expect}` or that list as JSON text.
     /// @throws ToolRefusal if one isn't a location.
     static List<Location> locations(final ToolCall call) {
         Object value = argsMap(call).get(LOCATIONS_ARG);
@@ -643,9 +643,9 @@ class StepRecordsTool extends AbstractBuiltInTool {
             final List<String> sourceTypes = map.get("source_types") instanceof final List<?> types
                     ? types.stream().filter(Objects::nonNull).map(String::valueOf).toList()
                     : List.of();
-            return new Location(stream, part, record, map.get("shape") == null
+            return new Location(stream, part, record, map.get("kind") == null
                     ? null
-                    : String.valueOf(map.get("shape")), expect, sourceTypes);
+                    : String.valueOf(map.get("kind")), expect, sourceTypes);
         }
 
         private static Long whole(final Object value) {

@@ -91,7 +91,7 @@ class TestSurveyFeedToolLongRecords {
         assertThat(result.get("format")).isEqualTo(RecordSplitter.JSON_LINES);
         assertThat(result.get("records_read")).isEqualTo(30);
         assertThat(notes(result)).noneMatch(note -> note.contains("left out"));
-        final List<Map<String, Object>> shapes = (List<Map<String, Object>>) result.get("shapes");
+        final List<Map<String, Object>> shapes = (List<Map<String, Object>>) result.get("kinds");
         assertThat(shapes).anySatisfy(shape -> assertThat(String.valueOf(shape.get("example")))
                 .contains("\"chat_id\":\"c-0000\"",
                         "data:image/png;base64,«binary:base64:image/png:3.0MB:4000000chars»"));
@@ -115,7 +115,7 @@ class TestSurveyFeedToolLongRecords {
         final Map<String, Object> result = survey(jsonLines(30, 0));
 
         // Each shape's first example, and where it is.
-        final List<Map<String, Object>> shapes = (List<Map<String, Object>>) result.get("shapes");
+        final List<Map<String, Object>> shapes = (List<Map<String, Object>>) result.get("kinds");
         assertThat(shapes).isNotEmpty().allSatisfy(shape -> {
             final String chatId = String.valueOf(JsonUtil.readValue(String.valueOf(shape.get("example")), Map.class)
                     .get("chat_id"));
@@ -130,7 +130,7 @@ class TestSurveyFeedToolLongRecords {
         final Map<String, Object> result = survey(jsonLinesSmall(30));
 
         assertThat(result.get("records_read")).isEqualTo(30);
-        assertThat((List<?>) result.get("shapes")).hasSize(2);
+        assertThat((List<?>) result.get("kinds")).hasSize(2);
         assertThat(notes(result)).noneMatch(note -> note.contains("left out"));
     }
 
@@ -156,7 +156,7 @@ class TestSurveyFeedToolLongRecords {
         final Map<String, Object> result = survey(text.toString());
 
         assertThat(result.get("records_read")).isEqualTo(29);
-        assertThat(String.valueOf(result.get("shapes"))).contains("late_kind");
+        assertThat(String.valueOf(result.get("kinds"))).contains("late_kind");
         assertThat(notes(result)).anyMatch(note -> note.contains("left out"));
     }
 

@@ -98,7 +98,7 @@ class TestSurveyAtTranslationInput {
         final Map<String, Object> result = json(call());
 
         // The actions only the pre-processor writes are seen; the raw stream is never read for its records.
-        assertThat(String.valueOf(result.get("shapes"))).contains("action");
+        assertThat(String.valueOf(result.get("kinds"))).contains("action");
         Mockito.verify(streamReader, Mockito.never()).readHead(eq(STREAM), anyInt(), anyInt());
         Mockito.verify(inputs).texts(any(), eq(at), eq(List.of(STREAM)), eq(TranslationInputs.SURVEY_RECORDS));
     }
@@ -123,7 +123,7 @@ class TestSurveyAtTranslationInput {
                 "{\"feed\": \"VPN\", \"build\": \"" + BUILD + "\"}"), BuildToolCalls.context()));
 
         assertThat(again).containsEntry(SurveyDoc.READ_AT, SurveyDoc.AT_TRANSLATION_INPUT);
-        assertThat(String.valueOf(again.get("shapes"))).contains("action");
+        assertThat(String.valueOf(again.get("kinds"))).contains("action");
         Mockito.verify(inputs).texts(any(), eq(at), eq(List.of(STREAM)), eq(TranslationInputs.SURVEY_RECORDS));
     }
 
@@ -133,7 +133,7 @@ class TestSurveyAtTranslationInput {
 
         final Map<String, Object> result = json(call());
 
-        assertThat(String.valueOf(result.get("shapes"))).doesNotContain("action");
+        assertThat(String.valueOf(result.get("kinds"))).doesNotContain("action");
         Mockito.verify(streamReader, Mockito.atLeastOnce()).readHead(eq(STREAM), anyInt(), anyInt());
         Mockito.verify(inputs, Mockito.never()).texts(any(), any(), any(), anyInt());
     }

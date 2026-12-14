@@ -140,6 +140,23 @@ public final class SurveyDoc {
     /// and coverage; no stream ids): the plan says it where processing defaults to it.
     public static final String SAMPLE = "sample";
 
+    /// The state's key for the survey's field blocks ([FieldBlocks#toState()]): the fields of the records read, in
+    /// blocks of identical presence, numbered from 1; each kind counts its records by block ([KindEntries]).
+    public static final String FIELD_BLOCKS = "field_blocks";
+    /// The state's key for the fields past [FieldBlocks#MOST_FIELDS] counted, not placed in blocks.
+    public static final String FIELDS_UNTRACKED = "fields_untracked";
+    /// The key, in a survey_feed call's result as [#merge] takes it (never said), for the blocks the call's records
+    /// split, new block to the block it split from: the kinds kept split alike before the call's are added.
+    public static final String BLOCK_SPLITS = "block_splits";
+    /// The most characters of example records a survey state keeps before each kind keeps only one more, cut short
+    /// (decided by the user, 2026-12-15), so the document stays small whatever is read.
+    public static final int MOST_EXAMPLE_CHARS = 1_500_000;
+    /// The most characters of an example record kept once a survey keeps [#MOST_EXAMPLE_CHARS] of them.
+    public static final int SHORT_EXAMPLE_CHARS = 1_000;
+    /// The most characters of a survey document: past them, examples' text is left out, commonest kind first, their
+    /// locations kept (unreached while the caps hold: a guard, never a refusal to save).
+    public static final int MAX_DOC_CHARS = 4_000_000;
+
     /// The survey doc's section listing every value of each kind field.
     public static final String KIND_VALUES_HEADING = "## Kind values";
     // What the survey says of kinds told apart within source types.
@@ -442,7 +459,7 @@ public final class SurveyDoc {
         }
         if (result.get(ACCEPTED) != null) {
             merged.put(ACCEPTED, result.get(ACCEPTED));
-        } else if (!resultStreams.isEmpty() && result.get("new_shapes") instanceof final Number found
+        } else if (!resultStreams.isEmpty() && result.get("new_kinds") instanceof final Number found
                    && found.intValue() > 0) {
             // Read on since, and new kinds of event found: covered or not by what it reads now. Reading on that
             // finds nothing new leaves the go-ahead standing (decided by the user, 2026-12-01; seen in lane 5a's
@@ -464,8 +481,20 @@ public final class SurveyDoc {
         ((List<Object>) merged.get("surveys")).add(SampleProfiler.map("at", now,
                 "streams", new ArrayList<>(resultStreams),
                 "records", result.getOrDefault("records_read", 0),
-                "new_shapes", result.getOrDefault("new_shapes", 0)));
+                "new_kinds", result.getOrDefault("new_kinds", 0)));
         final Map<String, Object> keptShapes = (Map<String, Object>) merged.get("shapes");
+        // The kinds kept split as the call's records split the blocks (FieldBlocks), before the call's are added.
+        final Map<Integer, Integer> splits = splitsOf(result.get(BLOCK_SPLITS));
+        keptShapes.values().forEach(kind -> KindEntries.split((Map<String, Object>) kind, splits));
+        if (result.get(FIELD_BLOCKS) instanceof final List<?> blocks) {
+            merged.put(FIELD_BLOCKS, blocks);
+        }
+        if (result.get(FIELDS_UNTRACKED) instanceof final Number untracked && untracked.longValue() > 0) {
+            merged.put(FIELDS_UNTRACKED, untracked);
+        }
+        final int examplesNow = exampleChars(keptShapes) >= MOST_EXAMPLE_CHARS
+                ? 1
+                : examplesPerShape;
         int locations = keptShapes.values().stream()
                 .mapToInt(shape -> JsonValues.listOrEmpty(((Map<String, Object>) shape).get(Shapes.LOCATIONS)).size())
                 .sum();
@@ -490,7 +519,9 @@ public final class SurveyDoc {
                     (Collection<Object>) shape.get("streams"));
             kept.put("streams", new ArrayList<>(streams.subList(0, Math.min(50, streams.size()))));
             locations += mergeLocations(kept, shape, locations);
-            addExamples(kept, (List<Map<String, Object>>) shape.get("examples"), examplesPerShape);
+            KindEntries.addCounts(kept, shape);
+            addExamples(kept, (List<Map<String, Object>>) shape.get("examples"), examplesNow);
+            KindEntries.addUncovered(kept, shape);
             for (final String value : JsonValues.strings(shape.get(Shapes.SOURCE_VALUES))) {
                 kept.put(Shapes.SOURCE_VALUES, SourceTypeScope.withValue(kept.get(Shapes.SOURCE_VALUES) == null
                         ? null
@@ -502,14 +533,17 @@ public final class SurveyDoc {
         return merged;
     }
 
-    // Examples added to a kept shape's, up to the most: not one kept already (by its text, or its location: an example
-    // kept with its values cut is the same record as the call's whole one), its long free-text values cut. Records
-    // alike in text at other locations are each added, as before.
+    // Examples added to a kept kind's, chosen to cover its field blocks (KindEntries#offer): not one kept already (by
+    // its text, or its location: an example kept with its values cut is the same record as the call's whole one),
+    // its long free-text values cut, and cut short once the state keeps the most example text.
     @SuppressWarnings("unchecked")
     private static void addExamples(final Map<String, Object> kept,
                                     final List<Map<String, Object>> added,
                                     final int examplesPerShape) {
-        final List<Map<String, Object>> examples = (List<Map<String, Object>>) kept.get("examples");
+        final List<Map<String, Object>> examples = (List<Map<String, Object>>) kept.computeIfAbsent("examples",
+                k -> new ArrayList<Map<String, Object>>());
+        // Alike in text to one kept before the call, or where one is kept: the same record. The call's own records
+        // alike in text at other locations are each offered, as before.
         final Set<Object> texts = new LinkedHashSet<>();
         final Set<String> locations = new LinkedHashSet<>();
         examples.forEach(example -> {
@@ -517,24 +551,47 @@ public final class SurveyDoc {
             locations.add(locationKey(example.get("location")));
         });
         for (final Map<String, Object> example : added) {
-            if (examples.size() >= examplesPerShape) {
-                break;
-            }
             final String location = locationKey(example.get("location"));
-            if (!texts.contains(Shapes.exampleKey(example.get("text")))
-                && (location == null || !locations.contains(location))) {
-                examples.add(example.containsKey(VALUES_CUT)
-                        ? new LinkedHashMap<>(example)
-                        : exampleKept(ToolText.str(example.get("text")), example.get("location")));
-                locations.add(location);
+            if (texts.contains(Shapes.exampleKey(example.get("text")))
+                || location != null && locations.contains(location)) {
+                continue;
             }
+            locations.add(location);
+            final Map<String, Object> keptExample = example.containsKey(VALUES_CUT)
+                    ? new LinkedHashMap<>(example)
+                    : exampleKept(ToolText.str(example.get("text")), example.get("location"), examplesPerShape == 1
+                            ? SHORT_EXAMPLE_CHARS
+                            : MAX_EXAMPLE_CHARS);
+            if (example.get(KindEntries.BLOCKS) != null) {
+                keptExample.put(KindEntries.BLOCKS, example.get(KindEntries.BLOCKS));
+            }
+            KindEntries.offer(kept, keptExample, examplesPerShape);
         }
     }
 
+    // The characters of example text a state's kinds keep.
+    private static long exampleChars(final Map<String, Object> keptShapes) {
+        long chars = 0;
+        for (final Object kind : keptShapes.values()) {
+            for (final Map<String, Object> example : JsonValues.maps(JsonValues.mapOrEmpty(kind).get("examples"))) {
+                chars += ToolText.str(example.get("text")).length();
+            }
+        }
+        return chars;
+    }
+
+    // The blocks a call's records split ([#BLOCK_SPLITS]), new block to the block it split from, in order.
+    private static Map<Integer, Integer> splitsOf(final Object said) {
+        final Map<Integer, Integer> out = new java.util.TreeMap<>();
+        JsonValues.mapOrEmpty(said).forEach((made, from) -> out.put(Integer.valueOf(made),
+                ((Number) from).intValue()));
+        return out;
+    }
+
     // An example as the state keeps it: its long free-text values cut (ExampleValues), then cut to the most kept.
-    private static Map<String, Object> exampleKept(final String text, final Object location) {
+    private static Map<String, Object> exampleKept(final String text, final Object location, final int most) {
         final ExampleValues.Cut cut = ExampleValues.cut(text);
-        final Map<String, Object> example = SampleProfiler.map("text", ToolText.head(cut.text(), MAX_EXAMPLE_CHARS),
+        final Map<String, Object> example = SampleProfiler.map("text", ToolText.head(cut.text(), most),
                 "location", location);
         if (cut.values() > 0) {
             example.put(VALUES_CUT, cut.values());
@@ -563,7 +620,11 @@ public final class SurveyDoc {
                 final Map<String, Object> example = examples.get(i);
                 if (!example.containsKey(VALUES_CUT) && example.get("text") instanceof final String text
                     && ExampleValues.cut(text).values() > 0) {
-                    examples.set(i, exampleKept(text, example.get("location")));
+                    final Map<String, Object> cut = exampleKept(text, example.get("location"), MAX_EXAMPLE_CHARS);
+                    if (example.get(KindEntries.BLOCKS) != null) {
+                        cut.put(KindEntries.BLOCKS, example.get(KindEntries.BLOCKS));
+                    }
+                    examples.set(i, cut);
                 }
             }
         });
@@ -582,9 +643,11 @@ public final class SurveyDoc {
         final Map<String, Long> records = new HashMap<>();
         final Map<String, Set<String>> values = new HashMap<>();
         keptShapes.forEach((signature, shape) -> {
-            final String naming = signature.startsWith("fields:") || signature.startsWith("json:")
-                    ? KindValues.namingPart(signature)
-                    : null;
+            final String naming = !KindKeys.pairs(signature).isEmpty()
+                    ? signature
+                    : signature.startsWith("fields:") || signature.startsWith("json:")
+                            ? KindValues.namingPart(signature)
+                            : null;
             if (naming == null) {
                 return;
             }
@@ -610,8 +673,9 @@ public final class SurveyDoc {
                 ? (Map<String, Object>) kept
                 : null;
         final Map<String, Object> rekeyed = new LinkedHashMap<>();
+        final FieldBlocks blocks = FieldBlocks.of(merged.get(FIELD_BLOCKS), 0L);
         keptShapes.forEach((signature, shape) -> {
-            final String without = Shapes.withoutPairs(signature, fields);
+            final String without = Shapes.kindWithout(signature, (Map<String, Object>) shape, fields, blocks);
             final Object into = rekeyed.get(without);
             if (into == null) {
                 rekeyed.put(without, shape);
@@ -637,7 +701,9 @@ public final class SurveyDoc {
                 JsonValues.listOrEmpty(shape.get("streams")));
         into.put("streams", new ArrayList<>(streams.subList(0, Math.min(50, streams.size()))));
         mergeLocations(into, shape, 0);
+        KindEntries.addCounts(into, shape);
         addExamples(into, JsonValues.maps(shape.get("examples")), examplesPerShape);
+        KindEntries.addUncovered(into, shape);
         for (final String value : JsonValues.strings(shape.get(Shapes.SOURCE_VALUES))) {
             into.put(Shapes.SOURCE_VALUES, SourceTypeScope.withValue(into.get(Shapes.SOURCE_VALUES) == null
                     ? null
@@ -934,9 +1000,42 @@ public final class SurveyDoc {
     /// Writes the survey document.
     ///
     /// @param state A survey state.
-    /// @return The document's Markdown: the kinds of event, their examples, the surveys made, and the state.
-    @SuppressWarnings("unchecked")
+    /// @return The document's Markdown: the kinds of event, their fields, their examples, the surveys made, and the
+    /// state; past [#MAX_DOC_CHARS], its examples' text cut short, then left out (their locations kept).
     public static String render(final Map<String, Object> state) {
+        final String text = renderWhole(state);
+        if (text.length() <= MAX_DOC_CHARS) {
+            return text;
+        }
+        final String cut = renderWhole(examplesCut(state, SHORT_EXAMPLE_CHARS));
+        if (cut.length() <= MAX_DOC_CHARS) {
+            return cut;
+        }
+        return renderWhole(examplesCut(state, 0));
+    }
+
+    // A copy of the state with its examples' text cut to the most characters given (none: left out).
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> examplesCut(final Map<String, Object> state, final int most) {
+        final Map<String, Object> copy = new LinkedHashMap<>(state);
+        final Map<String, Object> kinds = new LinkedHashMap<>();
+        shapes(state).forEach((key, kind) -> {
+            final Map<String, Object> kept = new LinkedHashMap<>((Map<String, Object>) kind);
+            final List<Map<String, Object>> examples = new ArrayList<>();
+            for (final Map<String, Object> example : JsonValues.maps(kept.get("examples"))) {
+                final Map<String, Object> cut = new LinkedHashMap<>(example);
+                cut.put("text", ToolText.head(ToolText.str(example.get("text")), most));
+                examples.add(cut);
+            }
+            kept.put("examples", examples);
+            kinds.put(key, kept);
+        });
+        copy.put("shapes", kinds);
+        return copy;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static String renderWhole(final Map<String, Object> state) {
         final List<Map.Entry<String, Object>> shapes = new ArrayList<>(shapes(state).entrySet());
         shapes.sort((a, b) -> Long.compare(count(b.getValue()), count(a.getValue())));
         final long total = Math.max(1, shapes.stream().mapToLong(entry -> count(entry.getValue())).sum());
@@ -972,7 +1071,7 @@ public final class SurveyDoc {
                 + "(stream:part:record) is given so it can be stepped. Streams expire under retention, so older "
                 + "locations may be gone.", "",
                 "## Kinds of event", "",
-                "| # | Shape | Records | Share | Streams | Handling | Example |",
+                "| # | Kind | Records | Share | Streams | Handling | Example |",
                 "| --- | --- | --- | --- | --- | --- | --- |"));
         final Set<String> everyShapeHas = keysOfEvery(shapes.stream().map(Map.Entry::getKey).toList());
         int n = 1;
@@ -1012,6 +1111,7 @@ public final class SurveyDoc {
             n++;
         }
         lines.add("");
+        lines.addAll(fieldsSaid(state, shapes));
         final Map<String, Long> counts = new LinkedHashMap<>();
         shapes.forEach(entry -> counts.put(entry.getKey(), count(entry.getValue())));
         final List<String> kindValues = KindValues.said(KindValues.count(counts));
@@ -1029,12 +1129,94 @@ public final class SurveyDoc {
             final List<String> streams = new ArrayList<>();
             ((List<?>) survey.get("streams")).forEach(stream -> streams.add(ToolText.str(stream)));
             lines.add("| " + ToolText.str(survey.get("at")) + " | " + String.join(", ", streams) + " | "
-                      + ToolText.str(survey.get("records")) + " | " + ToolText.str(survey.get("new_shapes")) + " |");
+                      + ToolText.str(survey.get("records")) + " | " + ToolText.str(survey.get("new_kinds")) + " |");
         }
         lines.addAll(List.of("", "## Survey state", "",
                 "Read by survey_feed to carry on where the last survey stopped; do not edit.", "",
                 "```json survey-state", ToolJson.dumps(state, 1), "```", ""));
         return String.join("\n", lines);
+    }
+
+    // Each kind's field blocks, and the blocks' fields (decided by the user, 2026-12-14: a wide record's fields said a
+    // block at a time, each field once in the document); none for a survey of no fields (text).
+    private static List<String> fieldsSaid(final Map<String, Object> state,
+                                           final List<Map.Entry<String, Object>> kinds) {
+        final FieldBlocks blocks = FieldBlocks.of(state.get(FIELD_BLOCKS), 0L);
+        if (blocks.size() == 0) {
+            return List.of();
+        }
+        // The blocks every kind's records have, said once.
+        Set<Integer> everyKind = null;
+        for (final Map.Entry<String, Object> kind : kinds) {
+            final Map<?, ?> map = (Map<?, ?>) kind.getValue();
+            if (JsonValues.mapOrEmpty(map.get(KindEntries.BLOCKS)).isEmpty()) {
+                continue;
+            }
+            final Set<Integer> always = new TreeSet<>(KindEntries.always(map));
+            if (everyKind == null) {
+                everyKind = always;
+            } else {
+                everyKind.retainAll(always);
+            }
+        }
+        final Set<Integer> common = everyKind == null
+                ? Set.of()
+                : everyKind;
+        final List<String> lines = new ArrayList<>(List.of("## Fields of each kind", "",
+                "Each kind's field blocks (Field blocks, below): those all its records have, then those some have "
+                + "with how many, then any no example has with where a record of it is (stream:part:record)."
+                + (common.isEmpty()
+                        ? ""
+                        : " Every kind's records have block(s) " + joined(common) + "."), ""));
+        final Map<Integer, Long> records = new java.util.TreeMap<>();
+        int n = 1;
+        for (final Map.Entry<String, Object> entry : kinds) {
+            final Map<?, ?> kind = (Map<?, ?>) entry.getValue();
+            final Map<String, Object> counted = JsonValues.mapOrEmpty(kind.get(KindEntries.BLOCKS));
+            counted.forEach((block, held) -> records.merge(Integer.valueOf(block), ((Number) held).longValue(),
+                    Long::sum));
+            final List<Integer> always = new ArrayList<>(KindEntries.always(kind));
+            always.removeAll(common);
+            final List<String> sometimes = new ArrayList<>();
+            counted.entrySet().stream()
+                    .filter(held -> ((Number) held.getValue()).longValue() < count(kind))
+                    .sorted((a, b) -> Long.compare(((Number) b.getValue()).longValue(),
+                            ((Number) a.getValue()).longValue()))
+                    .forEach(held -> sometimes.add(held.getKey() + " (" + held.getValue() + ")"));
+            final List<String> uncovered = new ArrayList<>();
+            JsonValues.mapOrEmpty(kind.get(KindEntries.UNCOVERED)).forEach((block, location) ->
+                    uncovered.add(block + " (" + locationKey(location) + ")"));
+            final List<String> parts = new ArrayList<>();
+            parts.add("always " + (always.isEmpty()
+                    ? "no others"
+                    : joined(always)));
+            if (!sometimes.isEmpty()) {
+                parts.add("sometimes " + String.join(", ", sometimes));
+            }
+            if (!uncovered.isEmpty()) {
+                parts.add("in no example " + String.join(", ", uncovered));
+            }
+            lines.add(n + ". `" + entry.getKey().replace("`", "'") + "`: " + String.join("; ", parts));
+            n++;
+        }
+        lines.addAll(List.of("", "## Field blocks", "", "Fields in one block are present together in every record "
+                                                        + "read.", "", "| Block | Fields | Records |",
+                "| --- | --- | --- |"));
+        for (int block = 1; block <= blocks.size(); block++) {
+            lines.add("| " + block + " | " + String.join(", ", blocks.fieldsOf(block)).replace("|", "\\|") + " | "
+                      + records.getOrDefault(block, 0L) + " |");
+        }
+        if (state.get(FIELDS_UNTRACKED) instanceof final Number untracked && untracked.longValue() > 0) {
+            lines.add("");
+            lines.add(untracked + " further fields past the first " + FieldBlocks.MOST_FIELDS + " are counted, "
+                      + "not placed in blocks.");
+        }
+        lines.add("");
+        return lines;
+    }
+
+    private static String joined(final Collection<Integer> blocks) {
+        return String.join(", ", blocks.stream().map(String::valueOf).toList());
     }
 
     // What the survey found, as the document's first line starts: the kinds and the records they are of; within a

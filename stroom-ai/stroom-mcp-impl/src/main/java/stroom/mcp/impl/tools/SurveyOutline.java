@@ -33,10 +33,10 @@ import java.util.Set;
 /// and 66 on Haiku, results of 52,000 to 109,000 characters, nearly all the shapes (each with its examples and
 /// locations) and the locations to step. Outlined: the locations counted, stepped all at once from the saved file
 /// (step_records locations_from=); then each shape without its locations and further examples, its example cut
-/// short; then without its example. A shape's signature, which the agent names a shape by, is kept whole.
+/// short; then without its example and fields. A kind's key, which the agent names a kind by, is kept whole.
 final class SurveyOutline {
 
-    private static final String SHAPES = "shapes";
+    private static final String SHAPES = "kinds";
     private static final String LOCATIONS = "locations";
     private static final String EXAMPLE = "example";
     // The most characters of a shape's example kept in its outline.
@@ -61,8 +61,8 @@ final class SurveyOutline {
                                   final int limit) {
         return LargeResults.of(SurveyFeedTool.NAME, key)
                 .keep("feed", "format", "coverage", "source_types", "kind_fields", "survey_doc", "scope",
-                        "scope_read", "read_again", "saturated", "streams_read", "records_read", "new_shapes",
-                        "time_range", "quoted_newlines", "survey", "carried")
+                        "scope_read", "read_again", "saturated", "streams_read", "records_read", "new_kinds",
+                        "new_fields", "time_range", "quoted_newlines", "survey", "carried")
                 .outline(LOCATIONS, SurveyOutline::locations)
                 .outline(SHAPES, SurveyOutline::shapes)
                 .apply(caller, workspace, result, limit);
@@ -89,7 +89,7 @@ final class SurveyOutline {
             outlined.put("left_untranslated", untranslated);
         }
         outlined.put("step_them", StepRecordsTool.NAME + " " + StepRecordsTool.LOCATIONS_FROM_ARG + "='"
-                                  + room.saved() + "' steps every one of them (a record of each shape), "
+                                  + room.saved() + "' steps every one of them (the examples of each kind), "
                                   + "read from the saved survey: no need to list them.");
         return outlined;
     }
@@ -115,7 +115,8 @@ final class SurveyOutline {
                 final String key = String.valueOf(k);
                 if (EXAMPLE.equals(key) && withExample && v instanceof final String text) {
                     said.put(key, LargeResults.head(text, EXAMPLE_CHARS));
-                } else if (!EXAMPLE.equals(key) && !LOCATIONS.equals(key) && !"more_examples".equals(key)) {
+                } else if (!EXAMPLE.equals(key) && !LOCATIONS.equals(key) && !"more_examples".equals(key)
+                           && (withExample || !"fields".equals(key))) {
                     said.put(key, v);
                 }
             });

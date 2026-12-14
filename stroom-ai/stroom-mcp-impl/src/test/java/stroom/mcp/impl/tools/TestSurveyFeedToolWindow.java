@@ -548,21 +548,22 @@ class TestSurveyFeedToolWindow {
         stream(11, NEWEST - Duration.ofMinutes(30).toMillis(), cron("alice", 5));
         final Map<String, Object> second = json(call(args, BuildToolCalls.context()));
 
-        assertThat(second).containsEntry("new_shapes", 0);
+        assertThat(second).containsEntry("new_kinds", 0);
         assertThat(InputDigests.surveyDigest(List.of(surveyState(second)))).isEqualTo(before);
 
         // A kind of line not seen before changes it.
         stream(12, NEWEST, "<86>Mar  4 10:30:00 host1 CRON[4100]: (root) CMD (run-parts /etc/cron.hourly)\n");
         final Map<String, Object> third = json(call(args, BuildToolCalls.context()));
 
-        assertThat(third).containsEntry("new_shapes", 1);
+        assertThat(third).containsEntry("new_kinds", 1);
         assertThat(InputDigests.surveyDigest(List.of(surveyState(third)))).isNotEqualTo(before);
     }
 
     @Test
-    void aKnownKindWithAnOptionalFieldIsStillANewKindOfEvent() {
-        // Kept as it is (the user, 2026-12-02): a structured record's shape is the set of its fields, so a login
-        // with a field the survey hadn't seen is a new kind, and the survey digest changes.
+    void aKnownKindWithAnOptionalFieldIsANewFieldNotANewKindOfEvent() {
+        // Decided by the user 2026-12-14 and 2026-12-15 (superseding 2026-12-02, when a record's shape was the set of
+        // its fields): records are grouped by kind, so a login with a field the survey hadn't seen is a field new to
+        // the login kind, said, and not a new kind; the survey digest covers kinds alone, so it stays as it was.
         sampleFeedInABuild();
         stream(10, NEWEST - Duration.ofHours(1).toMillis(), logins(3));
         final String args = "{\"feed\": \"ACME-VPN\", \"build\": \"acme-v1\"}";
@@ -572,8 +573,10 @@ class TestSurveyFeedToolWindow {
         stream(11, NEWEST, "time=2020-03-04T11:00:00Z action=login user=u7 reason=mfa\n");
         final Map<String, Object> second = json(call(args, BuildToolCalls.context()));
 
-        assertThat(second).containsEntry("new_shapes", 1);
-        assertThat(InputDigests.surveyDigest(List.of(surveyState(second)))).isNotEqualTo(before);
+        assertThat(second).containsEntry("new_kinds", 0)
+                .containsEntry("new_fields", Map.of("action=login", "reason"))
+                .containsEntry("saturated", true);
+        assertThat(InputDigests.surveyDigest(List.of(surveyState(second)))).isEqualTo(before);
     }
 
     @Test

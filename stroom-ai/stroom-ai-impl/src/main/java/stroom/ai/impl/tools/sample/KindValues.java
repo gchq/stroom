@@ -68,8 +68,12 @@ public final class KindValues {
     ///
     /// @param signature A shape's signature.
     /// @return Its naming pairs (`a=x, b=y`), without the shape of a message field's content that may follow them
-    /// in a structured record's; null for a signature without them (text, CEF).
+    /// in a structured record's; a kind key ([KindKeys]) itself; null for a signature without them (text, CEF).
     public static String namingPart(final String signature) {
+        if (!KindKeys.pairs(signature).isEmpty()) {
+            // A kind's key, as the survey keys its kinds (2026-12-15): its pairs are its naming part.
+            return signature;
+        }
         final int bar = signature.indexOf(" | ");
         if (signature.startsWith("kv:") && bar >= 0) {
             // A text of pairs signed by its keys, then its naming pairs (`kv:action,user | action=login`).

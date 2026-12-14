@@ -93,7 +93,7 @@ class TestSurveyFeedToolEnvelopes {
         assertThat(String.valueOf(result.get("per_stream"))).doesNotContain("skipped");
         assertThat(result.get("records_read")).isEqualTo(54);
         // The JSON source's kinds and the delimited source's, each signed in its own format.
-        assertThat(String.valueOf(result.get("shapes"))).contains("action=logout").contains("Event=AU5");
+        assertThat(String.valueOf(result.get("kinds"))).contains("action=logout").contains("Event=AU5");
         assertThat(result.get("formats")).isEqualTo(Map.of("json array", 24, "delimited", 30));
     }
 
@@ -109,7 +109,7 @@ class TestSurveyFeedToolEnvelopes {
 
         assertThat(oneWorker.get("records_read")).isEqualTo(54);
         assertThat(oneWorker.get("format")).isEqualTo("delimited");
-        assertThat(String.valueOf(oneWorker.get("shapes"))).contains("action=logout").contains("Event=AU5");
+        assertThat(String.valueOf(oneWorker.get("kinds"))).contains("action=logout").contains("Event=AU5");
         assertThat(fourWorkers).isEqualTo(oneWorker);
     }
 
@@ -150,7 +150,7 @@ class TestSurveyFeedToolEnvelopes {
 
         assertThat(String.valueOf(scoped.get("per_stream"))).doesNotContain("skipped");
         assertThat(scoped).containsEntry("records_read", 15).containsEntry("format", "delimited");
-        assertThat(String.valueOf(scoped.get("shapes"))).contains("Event=AU").doesNotContain("action=");
+        assertThat(String.valueOf(scoped.get("kinds"))).contains("Event=AU").doesNotContain("action=");
         assertThat((Map<String, Object>) scoped.get("scope")).containsEntry("records_passed_over", 12);
         assertThat(surveyState().get("format")).isEqualTo("delimited");
     }

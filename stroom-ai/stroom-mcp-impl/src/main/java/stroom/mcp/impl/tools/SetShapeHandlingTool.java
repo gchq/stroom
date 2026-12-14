@@ -177,7 +177,7 @@ class SetShapeHandlingTool extends AbstractBuiltInTool {
         final List<Map<String, Object>> left = new ArrayList<>();
         SurveyDoc.dropped(state).forEach((signature, why) -> {
             final Map<String, Object> entry = new LinkedHashMap<>();
-            entry.put("shape", signature);
+            entry.put("kind", signature);
             entry.put("reason", why);
             left.add(entry);
         });
@@ -246,7 +246,7 @@ class SetShapeHandlingTool extends AbstractBuiltInTool {
                     (List<Map<String, Object>>) shapes.get(signature).get("examples"))) {
                 final Map<String, Object> location = new LinkedHashMap<>(NullSafe.map(
                         (Map<String, Object>) example.get("location")));
-                location.put("shape", signature);
+                location.put("kind", signature);
                 if (drop) {
                     location.put("expect", "none");
                 }

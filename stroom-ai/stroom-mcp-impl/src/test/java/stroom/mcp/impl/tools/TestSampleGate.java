@@ -88,7 +88,7 @@ class TestSampleGate {
         final Map<String, Object> state = state(List.of(1L, 2L));
         // Read on since, a new kind found: the survey doc's own go-ahead is dropped, the sample's stands.
         final Map<String, Object> readOn = state(List.of(3L));
-        readOn.put("new_shapes", 1);
+        readOn.put("new_kinds", 1);
 
         final SampleGate.Progress progress = SampleGate.progress(stopped, List.of(state, readOn), live(1, 5));
 

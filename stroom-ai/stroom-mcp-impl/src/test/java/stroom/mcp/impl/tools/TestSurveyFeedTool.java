@@ -144,12 +144,12 @@ class TestSurveyFeedTool {
 
         SurveyFeedTool.putKinds(result, SurveyFeedTool.kinds(loggers(140)), true);
 
-        final Map<String, Object> logger = kindsMap(kindsMap(result.get("kinds")).get("logger"));
+        final Map<String, Object> logger = kindsMap(kindsMap(result.get("kind_values")).get("logger"));
         assertThat(logger).containsEntry("distinct", 140).containsEntry("left_out", 40);
         assertThat(kindsMap(logger.get("values"))).hasSize(SurveyFeedTool.MAX_KIND_VALUES)
                 .containsEntry("com.example.Component0", 200L).doesNotContainKey("com.example.Component100");
-        assertThat(result.get("kinds_full_list")).asString().contains("Kind values");
-        assertThat((List<?>) result.get("kinds_warnings")).singleElement().isEqualTo(
+        assertThat(result.get("kind_values_full_list")).asString().contains("Kind values");
+        assertThat((List<?>) result.get("kind_values_warnings")).singleElement().isEqualTo(
                 "logger: 100 of 140 values shown (the rest are in the survey doc). Rare kinds may be among those "
                 + "not shown: read the full list before proposing event types.");
     }
@@ -160,8 +160,8 @@ class TestSurveyFeedTool {
 
         SurveyFeedTool.putKinds(result, SurveyFeedTool.kinds(loggers(101)), false);
 
-        assertThat(result).doesNotContainKey("kinds_full_list");
-        assertThat((List<?>) result.get("kinds_warnings")).singleElement().asString()
+        assertThat(result).doesNotContainKey("kind_values_full_list");
+        assertThat((List<?>) result.get("kind_values_warnings")).singleElement().asString()
                 .startsWith("logger: 100 of 101 values shown (the rest aren't kept: survey with a build");
     }
 
@@ -171,8 +171,8 @@ class TestSurveyFeedTool {
 
         SurveyFeedTool.putKinds(result, SurveyFeedTool.kinds(loggers(100)), true);
 
-        assertThat(kindsMap(kindsMap(result.get("kinds")).get("logger"))).containsEntry("left_out", 0);
-        assertThat(result).doesNotContainKey("kinds_warnings");
+        assertThat(kindsMap(kindsMap(result.get("kind_values")).get("logger"))).containsEntry("left_out", 0);
+        assertThat(result).doesNotContainKey("kind_values_warnings");
     }
 
     @Test
@@ -183,8 +183,8 @@ class TestSurveyFeedTool {
 
         SurveyFeedTool.putKinds(result, SurveyFeedTool.kinds(found), true);
 
-        assertThat(kindsMap(result.get("kinds")).keySet()).containsExactly("a", "b", "c", "d", "e");
-        assertThat((List<?>) result.get("kinds_warnings")).singleElement().asString()
+        assertThat(kindsMap(result.get("kind_values")).keySet()).containsExactly("a", "b", "c", "d", "e");
+        assertThat((List<?>) result.get("kind_values_warnings")).singleElement().asString()
                 .contains("not shown: f, g", "kind_field");
     }
 
@@ -358,7 +358,7 @@ class TestSurveyFeedTool {
         assertThat((List<Map<String, Object>>) result.get("per_stream")).singleElement()
                 .satisfies(stream -> assertThat(stream).containsEntry("windows", 2).containsEntry("head_only", true));
         // The kind only in the tail, at its own record (line 9,999 of the part, after the header).
-        assertThat(String.valueOf(result.get("shapes"))).contains("useralert");
+        assertThat(String.valueOf(result.get("kinds"))).contains("useralert");
         assertThat((List<Map<String, Object>>) result.get("locations"))
                 .anySatisfy(location -> assertThat(((Number) location.get("record")).longValue()).isEqualTo(9_998L));
         // Read in part, and the client shows no forms: the agent asks the user whether to read deeper.
@@ -521,7 +521,7 @@ class TestSurveyFeedTool {
                                                                       + "only in part.")
                 .contains("Stream 7: 8 of about");
         // Read on from where it stopped: the rare kind further in found; the part read whole, so covered.
-        assertThat(String.valueOf(result.get("shapes"))).contains("csrf_block");
+        assertThat(String.valueOf(result.get("kinds"))).contains("csrf_block");
         assertThat(result.get("records_read")).isEqualTo(10);
         assertThat((List<Map<String, Object>>) result.get(SurveyDepth.DEPTH)).singleElement().satisfies(part ->
                 assertThat(part).containsEntry("whole", true).containsEntry("records_read", 10).containsEntry(
@@ -596,7 +596,7 @@ class TestSurveyFeedTool {
                                                      + "\"max_records_per_stream\": 10, \"read_deeper\": \"another "
                                                      + "5,000\"}"));
 
-        assertThat(String.valueOf(result.get("shapes"))).contains("purge");
+        assertThat(String.valueOf(result.get("kinds"))).contains("purge");
         assertThat((List<Map<String, Object>>) result.get(SurveyDepth.DEPTH)).singleElement().satisfies(part ->
                 assertThat(part).containsEntry("choice", "5008").containsEntry("records_read", 9));
     }
@@ -617,7 +617,7 @@ class TestSurveyFeedTool {
 
         // Each part's eight records read: shared, the second part would have had only two.
         assertThat(result.get("records_read")).isEqualTo(16);
-        assertThat(String.valueOf(result.get("shapes"))).contains("export");
+        assertThat(String.valueOf(result.get("kinds"))).contains("export");
         assertThat(result.get("coverage")).isEqualTo("all 1 given stream(s) read whole: these are the kinds of "
                                                      + "event the sample holds");
     }
@@ -651,7 +651,7 @@ class TestSurveyFeedTool {
 
         assertThat(first.get("format")).isEqualTo("json lines");
         assertThat(first.get("records_read")).isEqualTo(3);
-        final List<?> shapes = (List<?>) first.get("shapes");
+        final List<?> shapes = (List<?>) first.get("kinds");
         assertThat(shapes).hasSize(2);
         final Map<?, ?> login = (Map<?, ?>) shapes.getFirst();
         assertThat(login.get("count")).isEqualTo(2);
@@ -668,7 +668,7 @@ class TestSurveyFeedTool {
 
         // Continued from the doc: its shapes are known, so only new ones are to step.
         final Map<String, Object> again = json(call("{\"stream_ids\": [7], \"build\": \"acme-v1\"}"));
-        assertThat(again.get("new_shapes")).isEqualTo(0);
+        assertThat(again.get("new_kinds")).isEqualTo(0);
         assertThat((List<?>) again.get("locations")).isEmpty();
         assertThat(((Map<?, ?>) again.get("survey_doc")).get("uuid")).isEqualTo(doc.get("uuid"));
         assertThat(world.created.stream().filter(made -> made.startsWith(DocumentationDoc.TYPE))).hasSize(1);
@@ -694,7 +694,7 @@ class TestSurveyFeedTool {
 
         assertThat(again.get("gone_streams")).isEqualTo(List.of(7));
         assertThat(String.valueOf(again.get("gone_note"))).contains("2 shape(s) seen only in them are surveyed again");
-        assertThat(again.get("new_shapes")).isEqualTo(2);
+        assertThat(again.get("new_kinds")).isEqualTo(2);
         assertThat((List<?>) again.get("locations")).hasSize(3)
                 .allSatisfy(location -> assertThat(((Map<?, ?>) location).get("stream")).isEqualTo(8));
         final Map<String, Object> state = SurveyDoc.readState(world.body(String.valueOf(
@@ -753,7 +753,7 @@ class TestSurveyFeedTool {
 
         assertThat(result.get("format")).isEqualTo(SampleProfiler.MIXED_LINES);
         // A window of one format's lines still read, as lines of the part.
-        assertThat(String.valueOf(result.get("shapes"))).contains("Disk nearly full");
+        assertThat(String.valueOf(result.get("kinds"))).contains("Disk nearly full");
         assertThat((String) result.get("coverage")).startsWith("NOT COVERED: 1 part(s) read only in part");
         assertThat((String) result.get("hint")).contains("read_deeper=");
     }
@@ -777,7 +777,7 @@ class TestSurveyFeedTool {
                                                      + "\"max_records_per_stream\": 10}"));
 
         assertThat(String.valueOf(result.get("format"))).startsWith("syslog");
-        assertThat(String.valueOf(result.get("shapes"))).contains("SEGTLS");
+        assertThat(String.valueOf(result.get("kinds"))).contains("SEGTLS");
         assertThat((String) result.get("coverage")).startsWith("NOT COVERED: 1 part(s) read only in part");
         assertThat((String) result.get("hint")).contains("read_deeper=");
     }
@@ -1253,7 +1253,7 @@ class TestSurveyFeedTool {
 
         // Only the scope's records make shapes and count as read; the others are counted by source type only.
         assertThat(scoped).containsEntry("records_read", 20);
-        assertThat(String.valueOf(scoped.get("shapes"))).contains("Security").doesNotContain("Database",
+        assertThat(String.valueOf(scoped.get("kinds"))).contains("Security").doesNotContain("Database",
                 "Integration");
         final Map<String, Object> scope = (Map<String, Object>) scoped.get("scope");
         assertThat(scope).containsEntry("records_passed_over", 40).containsEntry("source_types",
@@ -1287,7 +1287,7 @@ class TestSurveyFeedTool {
                                                      + "\"source\"}"));
 
         assertThat(scoped).containsEntry("records_read", 20);
-        assertThat(String.valueOf(scoped.get("shapes"))).contains("Security").doesNotContain("Database");
+        assertThat(String.valueOf(scoped.get("kinds"))).contains("Security").doesNotContain("Database");
         final Map<String, Object> kept = (Map<String, Object>) ((Map<String, Object>) surveyState()
                 .get("source_types")).get("scope");
         assertThat(kept).containsEntry("build", "acme-v1").containsEntry("source_types", List.of("Security"));
@@ -1336,7 +1336,7 @@ class TestSurveyFeedTool {
                                                        + "\"build\": \"acme-v1\", "
                                                        + "\"source_type_field\": \"source\"}"));
 
-        final List<Map<String, Object>> shapes = (List<Map<String, Object>>) surveyed.get("shapes");
+        final List<Map<String, Object>> shapes = (List<Map<String, Object>>) surveyed.get("kinds");
         assertThat(shapes).isNotEmpty().allSatisfy(shape -> assertThat(shape).containsKey("source_types"));
         assertThat(shapes).anySatisfy(shape -> assertThat(shape.get("source_types"))
                 .isEqualTo(List.of("Security")));
@@ -1364,7 +1364,7 @@ class TestSurveyFeedTool {
 
         // Read again for the source type it wasn't read for: its Security records aren't counted twice.
         assertThat(wider).containsEntry("records_read", 20).containsKey("read_again");
-        assertThat(String.valueOf(wider.get("shapes"))).contains("Database").doesNotContain("Integration");
+        assertThat(String.valueOf(wider.get("kinds"))).contains("Database").doesNotContain("Integration");
         assertThat(SurveyDoc.readFor(surveyState(), 8L)).containsExactly("Database", "Security");
     }
 
@@ -1498,7 +1498,7 @@ class TestSurveyFeedTool {
 
         assertThat((Map<String, Object>) result.get("find")).containsEntry("source_type", "Back end")
                 .containsEntry("records_found", 10);
-        assertThat(String.valueOf(result.get("shapes"))).contains("Integration").doesNotContain("Database",
+        assertThat(String.valueOf(result.get("kinds"))).contains("Integration").doesNotContain("Database",
                 "Security");
     }
 
@@ -1906,7 +1906,7 @@ class TestSurveyFeedTool {
         assertThat(afresh.get(SurveyDoc.KIND_FIELDS)).isEqualTo(Map.of("fields", List.of("direction"), "by",
                 "user"));
         assertThat((String) afresh.get("kind_field_changed")).contains("started afresh");
-        assertThat(String.valueOf(afresh.get("shapes"))).contains("row:direction=inbound")
+        assertThat(String.valueOf(afresh.get("kinds"))).contains("row:direction=inbound")
                 .doesNotContain("msg_act=");
     }
 
@@ -1947,14 +1947,14 @@ class TestSurveyFeedTool {
 
         final Map<String, Object> same = json(call("{\"stream_ids\": [8], \"build\": \"acme-v1\"}"));
 
-        assertThat(same).containsEntry("new_shapes", 0).containsEntry("saturated", true);
+        assertThat(same).containsEntry("new_kinds", 0).containsEntry("saturated", true);
         assertThat((String) same.get("coverage")).startsWith("covered as far as the user chose");
         assertThat(surveyState()).containsKey(SurveyDoc.ACCEPTED);
         stream(9, "ACME-VPN", 2, "time=2026-10-01T11:00:00Z action=logout session=s1\n", false);
 
         final Map<String, Object> found = json(call("{\"stream_ids\": [9], \"build\": \"acme-v1\"}"));
 
-        assertThat(found).containsEntry("new_shapes", 1).containsKey("go_ahead");
+        assertThat(found).containsEntry("new_kinds", 1).containsKey("go_ahead");
         assertThat(surveyState()).doesNotContainKey(SurveyDoc.ACCEPTED);
     }
 

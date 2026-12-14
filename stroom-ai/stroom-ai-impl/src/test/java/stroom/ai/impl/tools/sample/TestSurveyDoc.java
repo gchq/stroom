@@ -43,7 +43,7 @@ class TestSurveyDoc {
 
     private static Map<String, Object> result(final List<Long> streams, final int records, final boolean saturated) {
         return SampleProfiler.map("feed", "SRC", "format", "json array", "streams_read", streams,
-                "records_read", records, "saturated", saturated, "new_shapes", 1,
+                "records_read", records, "saturated", saturated, "new_kinds", 1,
                 "time_range", SampleProfiler.map("oldest", "t0", "newest", "t1"));
     }
 
@@ -410,13 +410,13 @@ class TestSurveyDoc {
         shapes.put("fields:action | action=login", shape(5, 1, "{\"action\": \"login\"}", 0));
         final Map<String, Object> state = SurveyDoc.merge(null, result(List.of(1L), 5, false), shapes, 2, "now");
         final Map<String, Object> goAhead = result(List.of(), 0, true);
-        goAhead.put("new_shapes", 0);
+        goAhead.put("new_kinds", 0);
         goAhead.put(SurveyDoc.ACCEPTED, SampleProfiler.map("at", "now", "streams_read", List.of(1L)));
         SurveyDoc.merge(state, goAhead, Map.of(), 2, "now");
         final Map<String, Map<String, Object>> same = new LinkedHashMap<>();
         same.put("fields:action | action=login", shape(2, 2, "{\"action\": \"login\"}", 0));
         final Map<String, Object> readOn = result(List.of(2L), 2, false);
-        readOn.put("new_shapes", 0);
+        readOn.put("new_kinds", 0);
 
         final Map<String, Object> merged = SurveyDoc.merge(state, readOn, same, 2, "later");
 
@@ -429,7 +429,7 @@ class TestSurveyDoc {
         shapes.put("fields:action | action=login", shape(5, 1, "{\"action\": \"login\"}", 0));
         final Map<String, Object> state = SurveyDoc.merge(null, result(List.of(1L), 5, false), shapes, 2, "now");
         final Map<String, Object> goAhead = result(List.of(), 0, true);
-        goAhead.put("new_shapes", 0);
+        goAhead.put("new_kinds", 0);
         goAhead.put(SurveyDoc.ACCEPTED, SampleProfiler.map("at", "now", "streams_read", List.of(1L)));
         SurveyDoc.merge(state, goAhead, Map.of(), 2, "now");
         final Map<String, Map<String, Object>> more = new LinkedHashMap<>();
@@ -687,5 +687,103 @@ class TestSurveyDoc {
                 .contains("these source types look covered")
                 .contains("The other 60 records read (60.0%) are of other source types")
                 .doesNotContain("the feed looks covered");
+    }
+
+    // A survey call over wide records of a few kinds, each with optional fields, as survey_feed makes it: its result
+    // (with the field blocks FeedSampling#keep hands on) and its kinds.
+    private static Map<String, Object> wideCall(final Map<String, Object> state,
+                                                final long stream,
+                                                final int records,
+                                                final long seed) {
+        final java.util.Random random = new java.util.Random(seed);
+        final StringBuilder text = new StringBuilder();
+        for (int i = 0; i < records; i++) {
+            final Map<String, Object> record = new LinkedHashMap<>();
+            record.put("Operation", "Op" + random.nextInt(20));
+            record.put("Id", "id-" + seed + "-" + i);
+            for (int f = 0; f < 300; f++) {
+                if (f < 60 || random.nextDouble() < 0.4) {
+                    record.put("SomeRatherLongFieldName" + f, "value-" + random.nextInt(50));
+                }
+            }
+            text.append(ToolJson.dumps(record)).append('\n');
+        }
+        final Shapes shapes = new Shapes(state == null
+                ? List.of()
+                : new ArrayList<>(JsonValues.mapOrEmpty(state.get("shapes")).keySet()), 3);
+        shapes.seed(state);
+        final RecordSplitter.Chunk chunk = RecordSplitter.split(text.toString());
+        for (int i = 0; i < chunk.records().size(); i++) {
+            shapes.add(chunk, i, stream);
+        }
+        final Map<String, Object> result = result(List.of(stream), records, false);
+        result.put(SurveyDoc.FIELD_BLOCKS, shapes.fieldBlocks().toState());
+        final Map<String, Object> splits = new LinkedHashMap<>();
+        shapes.splits().forEach((made, from) -> splits.put(String.valueOf(made), from));
+        result.put(SurveyDoc.BLOCK_SPLITS, splits);
+        return SurveyDoc.merge(state, result, shapes.shapes(), 3, "now");
+    }
+
+    @Test
+    void aSurveyDocOfWideRecordsStaysSmallHoweverManyRecordsAreRead() {
+        // Measured 2026-12-15: every wide record its own shape, the doc 2-16 KB a record, out of memory at about
+        // 3,000 records. Grouped by kind, the doc is bounded by kinds and fields, not records.
+        Map<String, Object> state = null;
+        for (int call = 0; call < 5; call++) {
+            state = wideCall(state, call + 1, 1_000, call);
+        }
+        final int afterFive = SurveyDoc.render(state).length();
+        for (int call = 5; call < 20; call++) {
+            state = wideCall(state, call + 1, 1_000, call);
+        }
+        final String doc = SurveyDoc.render(state);
+
+        assertThat(JsonValues.mapOrEmpty(state.get("shapes"))).hasSize(20);
+        assertThat(doc.length()).isLessThan(1_000_000);
+        assertThat(doc.length()).isLessThan(afterFive + afterFive / 5);
+        assertThat(doc).contains("## Field blocks").contains("## Fields of each kind");
+    }
+
+    @Test
+    void theKindsKeptSplitAsTheCallsRecordsSplitTheBlocks() {
+        final Map<String, Object> kept = SampleProfiler.map("count", 2L, "streams", new ArrayList<>(List.of(1L)),
+                "examples", new ArrayList<>(List.of(SampleProfiler.map("text", "{}", "location",
+                        SampleProfiler.map("stream", 1L, "part", 0, "record", 0), KindEntries.BLOCKS,
+                        new ArrayList<>(List.of(1))))), KindEntries.BLOCKS,
+                new LinkedHashMap<>(Map.of("1", 2L)));
+        final Map<String, Object> state = SampleProfiler.map("feed", "SRC", "format", "json lines",
+                "streams_read", new ArrayList<>(List.of(1L)), "surveys", new ArrayList<>(),
+                "shapes", new LinkedHashMap<>(Map.of("Operation=Send", kept)));
+        final Map<String, Object> result = result(List.of(2L), 0, false);
+        result.put(SurveyDoc.BLOCK_SPLITS, Map.of("2", 1));
+        result.put(SurveyDoc.FIELD_BLOCKS, List.of(List.of("b"), List.of("a")));
+
+        SurveyDoc.merge(state, result, Map.of(), 2, "now");
+
+        assertThat(kept.get(KindEntries.BLOCKS)).isEqualTo(Map.of("1", 2L, "2", 2L));
+        assertThat(KindEntries.blocksOf(JsonValues.maps(kept.get("examples")).getFirst())).containsExactly(1, 2);
+        assertThat(state.get(SurveyDoc.FIELD_BLOCKS)).isEqualTo(List.of(List.of("b"), List.of("a")));
+    }
+
+    @Test
+    void aDocPastTheMostCharactersHasItsExamplesCutNotItsKinds() {
+        final Map<String, Object> kinds = new LinkedHashMap<>();
+        for (int i = 0; i < 400; i++) {
+            final List<Map<String, Object>> examples = new ArrayList<>();
+            for (int e = 0; e < 3; e++) {
+                examples.add(SampleProfiler.map("text", "x".repeat(4_000), "location",
+                        SampleProfiler.map("stream", 1L, "part", 0, "record", e)));
+            }
+            kinds.put("Operation=Op" + i, SampleProfiler.map("count", 3L, "streams", List.of(1L),
+                    "examples", examples));
+        }
+        final Map<String, Object> state = SampleProfiler.map("feed", "SRC", "format", "json lines",
+                "streams_read", List.of(1L), "surveys", List.of(), "shapes", kinds);
+
+        final String doc = SurveyDoc.render(state);
+
+        assertThat(doc.length()).isLessThanOrEqualTo(SurveyDoc.MAX_DOC_CHARS);
+        assertThat(JsonValues.mapOrEmpty(SurveyDoc.readState(doc).get("shapes"))).hasSize(400);
+        assertThat(doc).contains("1:0:2");
     }
 }

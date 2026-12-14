@@ -16,6 +16,7 @@
 
 package stroom.ai.impl.tools.sample;
 
+import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolRefusal;
 
 import org.junit.jupiter.api.Test;
@@ -88,9 +89,9 @@ class TestShapes {
         }
 
         // a0: its first 2, then 3 more (the most past the first together); a1: its 2, kept first whatever a0 kept.
-        assertThat(shapes.listing("fields:action,message | action=a0")).hasSize(5)
+        assertThat(shapes.listing("action=a0")).hasSize(5)
                 .allSatisfy(text -> assertThat(text).contains("ViewedBy:"));
-        assertThat(shapes.listing("fields:action,message | action=a1")).hasSize(2)
+        assertThat(shapes.listing("action=a1")).hasSize(2)
                 .anySatisfy(text -> assertThat(text).contains("ViewedBy:u17"));
         assertThat(shapes.listing("no such shape")).isEmpty();
     }
@@ -121,14 +122,14 @@ class TestShapes {
         assertThat(shapes.shapes().keySet().stream().mapToInt(signature -> shapes.listing(signature).size()).sum())
                 .isEqualTo(2_000);
         // Each common shape kept fewer than its five past three quarters of the most, none past its fifth.
-        assertThat(shapes.listing("fields:action,message | action=c0")).hasSize(4);
-        assertThat(shapes.listing("fields:action,message | action=c399")).hasSize(3);
+        assertThat(shapes.listing("action=c0")).hasSize(4);
+        assertThat(shapes.listing("action=c399")).hasSize(3);
         // The rare shape, and the late ones, kept their first while the quarter left for them lasted.
-        assertThat(shapes.listing("fields:action,message | action=rare")).singleElement()
+        assertThat(shapes.listing("action=rare")).singleElement()
                 .satisfies(text -> assertThat(text).contains("ViewedBy:rare"));
-        assertThat(shapes.listing("fields:action,message | action=late0")).hasSize(1);
-        assertThat(shapes.listing("fields:action,message | action=late498")).hasSize(1);
-        assertThat(shapes.listing("fields:action,message | action=late499")).isEmpty();
+        assertThat(shapes.listing("action=late0")).hasSize(1);
+        assertThat(shapes.listing("action=late498")).hasSize(1);
+        assertThat(shapes.listing("action=late499")).isEmpty();
     }
 
     @Test
@@ -137,7 +138,7 @@ class TestShapes {
         shapes.useKindFields(List.of("action"));
         shapes.add(RecordSplitter.split("{\"action\": \"a\", \"message\": \"ViewedBy:u, CaseID:T\"}"), 0, 1L);
 
-        assertThat(shapes.listing("fields:action,message | action=a")).isEmpty();
+        assertThat(shapes.listing("action=a")).isEmpty();
     }
 
     @Test
@@ -307,7 +308,7 @@ class TestShapes {
         final Shapes shapes = shapesOf(text);
 
         assertThat(shapes.shapes()).hasSize(3);
-        assertThat(shapes.shapes().get("fields:action,ts,user | action=login")).containsEntry("count", 2);
+        assertThat(shapes.shapes().get("action=login")).containsEntry("count", 2);
     }
 
     // Syslog shipped as JSON, whose body is an app prefix, a byte order mark and a JSON log record.
@@ -328,15 +329,13 @@ class TestShapes {
                 wrapped("org.infinispan.CLUSTER", "ISPN000094: Received new cluster view 42", "kc-1"),
                 wrapped("org.infinispan.CLUSTER", "ISPN000094: Received new cluster view 43", "kc-1"));
 
-        final Map<String, Integer> kinds = new LinkedHashMap<>();
-        counts(shapesOf(text)).forEach((signature, count) -> kinds.put(signature.split(" > body: ", 2)[1], count));
+        final Map<String, Integer> kinds = counts(shapesOf(text));
 
-        final String prefix = "json:level,loggerName,message,timestamp | ";
         assertThat(kinds).isEqualTo(Map.of(
-                prefix + "loggerName=org.keycloak.events > message: kv:ipAddress,realmId,type,userId | type=LOGIN", 2,
-                prefix + "loggerName=org.keycloak.events > message: kv:error,realmId,type | type=LOGIN_ERROR", 1,
+                "body.loggerName=org.keycloak.events, body.message.type=LOGIN", 2,
+                "body.loggerName=org.keycloak.events, body.message.type=LOGIN_ERROR", 1,
                 // A logger names these, so their free text isn't split further.
-                prefix + "loggerName=org.infinispan.CLUSTER", 2));
+                "body.loggerName=org.infinispan.CLUSTER", 2));
     }
 
     @Test
@@ -416,8 +415,12 @@ class TestShapes {
                 SampleProfiler.map("logger", "CaseAudit", "msg", "<13>Dec  8 10:00:00 app01 CaseAudit: user=bob "
                                                                  + "pxEventType=login action=login"));
 
-        final Set<String> signatures = shapesOf(text).shapes().keySet();
+        final RecordSplitter.Chunk chunk = RecordSplitter.split(text);
+        final Shapes signer = new Shapes();
+        final Set<String> signatures = Set.of(signer.signature(chunk, 0), signer.signature(chunk, 1));
 
+        assertThat(shapesOf(text).shapes().keySet()).containsExactlyInAnyOrder("logger=CaseAudit",
+                "logger=CaseAudit, msg.action=login");
         assertThat(signatures).containsExactlyInAnyOrder(
                 "fields:logger,msg | logger=CaseAudit > msg: kv:case,operator,pxEventType,user",
                 "fields:logger,msg | logger=CaseAudit > msg: kv:action,pxEventType,user | action=login");
@@ -441,8 +444,7 @@ class TestShapes {
         final Map<String, Integer> found = counts(shapesOf(String.join("\n", lines)));
 
         assertThat(found).hasSize(3);
-        assertThat(found.keySet()).anyMatch(k -> k.endsWith("Data: kv:Action,By User,Event,Item Id,Source IP,User | "
-                                                            + "Action=Login Failed, Event=User"));
+        assertThat(found.keySet()).contains("Data.Action=Login Failed, Data.Event=User, EventID=1000");
         // Free text that names nothing isn't masked into a shape of its own (only a field named as a message is).
         final String plain = IntStream.range(0, 3).mapToObj(n -> "<Event><Id>1</Id><Data>The quick brown fox "
                                                                  + "number " + n + " jumped over the lazy dog</Data>"
@@ -510,8 +512,18 @@ class TestShapes {
             final Map<String, Object> shapes = new LinkedHashMap<>();
             shapesOf(chunk, List.of()).shapes().forEach((signature, shape) -> shapes.put(signature,
                     ((Integer) shape.get("count")).longValue()));
-            assertThat(shapes).as(name).isEqualTo(python.get("shapes"));
+            assertThat(shapes).as(name).isEqualTo(byKind((Map<?, ?>) python.get("shapes")));
         }
+    }
+
+    // The recorded shapes, signed as the survey signs records, grouped by kind as the survey groups them since
+    // 2026-12-15 (Shapes#kindOf), the kinds in the order their first signature was recorded.
+    private static Map<String, Object> byKind(final Map<?, ?> recorded) {
+        final Shapes keyed = new Shapes();
+        final Map<String, Object> out = new LinkedHashMap<>();
+        recorded.forEach((signature, count) -> out.merge(keyed.kindOf(String.valueOf(signature)),
+                ((Number) count).longValue(), (a, b) -> (Long) a + (Long) b));
+        return out;
     }
 
     @Test
@@ -572,8 +584,7 @@ class TestShapes {
                         "action", "logout", "user", "b")))));
 
         assertThat(counts(shapesOf(text)).keySet()).containsExactlyInAnyOrder(
-                "fields:message,ts > message: json:action,user | action=login",
-                "fields:message,ts > message: json:action,user | action=logout");
+                "message.action=login", "message.action=logout");
     }
 
     @Test
@@ -616,8 +627,7 @@ class TestShapes {
             shapes.add(chunk, i, 1L);
         }
 
-        assertThat(shapes.shapes().keySet()).containsExactlyInAnyOrder("fields:msg_id,verdict | verdict=allow",
-                "fields:msg_id,verdict | verdict=block");
+        assertThat(shapes.shapes().keySet()).containsExactlyInAnyOrder("verdict=allow", "verdict=block");
     }
 
     @Test
@@ -718,7 +728,7 @@ class TestShapes {
 
         assertThat(chunk.records().stream().filter(record -> record.endsWith("}")).toList()).hasSize(20);
         assertThat(shapes.shapes().keySet())
-                .contains("json:event_type,id | event_type=create", "json:event_type,id | event_type=delete");
+                .contains("event_type=create", "event_type=delete");
     }
 
     @Test
@@ -785,7 +795,7 @@ class TestShapes {
         assertThat(counts(shapes)).hasSize(3)
                 .containsValues(80, 15, 5);
         assertThat(shapes.shapes().keySet()).noneMatch(signature -> signature.contains("MessageId="))
-                .anyMatch(signature -> signature.endsWith("| Operation=MessageSent"));
+                .anyMatch(signature -> signature.endsWith("Operation=MessageSent"));
     }
 
     @Test
@@ -798,7 +808,7 @@ class TestShapes {
                 .containsValues(80, 15, 5);
         assertThat(shapes.notKinds()).containsExactly("event.MessageId");
         final Map<String, Object> sent = shapes.shapes().entrySet().stream()
-                .filter(entry -> entry.getKey().endsWith("| Operation=MessageSent"))
+                .filter(entry -> entry.getKey().endsWith("Operation=MessageSent"))
                 .findFirst()
                 .orElseThrow()
                 .getValue();
@@ -867,5 +877,109 @@ class TestShapes {
     private static String listingRecord(final String action, final int n) {
         return "{\"action\": \"" + action + "\", \"message\": \"Case is Viewed: ViewedBy:" + action + "-" + n
                + ", CaseID:T-" + n + "\"}";
+    }
+
+    @Test
+    void recordsOfOneKindWithDifferentOptionalFieldsAreOneKind() {
+        // Measured 2026-12-15: with optional fields, every wide record was a shape of its own.
+        final String text = json(SampleProfiler.map("Operation", "Send", "UserId", "a", "ClientIP", "1"),
+                SampleProfiler.map("Operation", "Send", "UserId", "b", "Folder", "x"),
+                SampleProfiler.map("Operation", "Send", "UserId", "c", "ClientIP", "2", "Folder", "y"),
+                SampleProfiler.map("Operation", "Delete", "UserId", "d"));
+
+        final Shapes shapes = shapesOf(text);
+
+        assertThat(shapes.shapes().keySet()).containsExactly("Operation=Send", "Operation=Delete");
+        assertThat(shapes.shapes().get("Operation=Send")).containsEntry("count", 3);
+    }
+
+    @Test
+    void aKindsExamplesCoverItsFieldsAndItsBlocksAreCounted() {
+        final String text = json(SampleProfiler.map("Operation", "Send", "UserId", "a"),
+                SampleProfiler.map("Operation", "Send", "UserId", "b"),
+                SampleProfiler.map("Operation", "Send", "UserId", "c"),
+                SampleProfiler.map("Operation", "Send", "UserId", "d", "Folder", "x"));
+        final Shapes shapes = new Shapes(List.of(), 2);
+
+        addAll(shapes, text);
+
+        final Map<String, Object> send = shapes.shapes().get("Operation=Send");
+        assertThat(JsonValues.maps(send.get("examples")))
+                .anySatisfy(example -> assertThat(String.valueOf(example.get("text"))).contains("Folder"));
+        final Integer folder = shapes.fieldBlocks().blockOf("Folder");
+        assertThat(JsonValues.mapOrEmpty(send.get(KindEntries.BLOCKS))).containsEntry(String.valueOf(folder), 1L);
+        assertThat(KindEntries.always(send)).doesNotContain(folder);
+    }
+
+    @Test
+    void aFieldNewToAKindAnEarlierSurveyKnewIsSomethingNew() {
+        final Shapes first = new Shapes(List.of(), 2);
+        addAll(first, json(SampleProfiler.map("Operation", "Send", "UserId", "a")));
+        final Map<String, Object> state = SampleProfiler.map("shapes", first.shapes(), SurveyDoc.FIELD_BLOCKS,
+                first.fieldBlocks().toState());
+        final Shapes later = new Shapes(List.of("Operation=Send"), 2);
+        later.seed(state);
+        final RecordSplitter.Chunk chunk = RecordSplitter.split(json(SampleProfiler.map("Operation", "Send",
+                "UserId", "b"), SampleProfiler.map("Operation", "Send", "UserId", "c", "Folder", "x")));
+
+        final boolean same = later.add(chunk, 0, 2L);
+        final boolean newField = later.add(chunk, 1, 2L);
+
+        assertThat(same).isFalse();
+        assertThat(newField).isTrue();
+        assertThat(later.newFields()).isEqualTo(Map.of("Operation=Send", "Folder"));
+    }
+
+    @Test
+    void withoutAnEarlierSurveysFieldsNewFieldsAreNotTold() {
+        final Shapes shapes = new Shapes(List.of("Operation=Send"), 2);
+        final RecordSplitter.Chunk chunk = RecordSplitter.split(json(SampleProfiler.map("Operation", "Send",
+                "Folder", "x")));
+
+        assertThat(shapes.add(chunk, 0, 1L)).isFalse();
+        assertThat(shapes.fieldsTracked()).isFalse();
+        assertThat(shapes.newFields()).isEmpty();
+    }
+
+    @Test
+    void recordsWithNoKindValueAreKeptApartByFieldsUpToTheMostThenOneKind() {
+        final List<Map<String, Object>> records = new ArrayList<>();
+        for (int i = 0; i < Shapes.MOST_FIELD_SET_KINDS + 5; i++) {
+            records.add(SampleProfiler.map("ts", "t", "f" + i, "v"));
+        }
+
+        final Shapes shapes = shapesOf(ToolJson.dumps(records));
+
+        assertThat(shapes.shapes()).hasSize(Shapes.MOST_FIELD_SET_KINDS + 1);
+        assertThat(shapes.shapes().get(Shapes.OTHER_FIELD_SETS)).containsEntry("count", 5);
+    }
+
+    @Test
+    void aKindPairOfARecordsOwnValueIsDroppedAndItsKindsMerged() {
+        // The existing guard (KindFields#valuesPerRecord): a field named like a kind field whose values turn out each
+        // a record's own is no kind field, and the kinds keyed by it merge.
+        final List<Map<String, Object>> records = new ArrayList<>();
+        for (int i = 0; i < 60; i++) {
+            records.add(SampleProfiler.map("action", "login", "event_type", "e" + i, "user", "u"));
+        }
+
+        final Shapes shapes = shapesOf(ToolJson.dumps(records));
+
+        assertThat(shapes.notKinds()).contains("event_type");
+        assertThat(shapes.shapes().keySet()).containsExactly("action=login");
+        assertThat(shapes.shapes().get("action=login")).containsEntry("count", 60);
+    }
+
+    @Test
+    void aKindKeyWithNoPairLeftIsKeyedByTheFieldsAllItsRecordsHave() {
+        final Map<String, Object> kind = SampleProfiler.map("count", 2, KindEntries.BLOCKS,
+                SampleProfiler.map("1", 2L, "2", 1L));
+        final FieldBlocks blocks = new FieldBlocks();
+        blocks.place(List.of("id", "user", "extra"));
+        blocks.place(List.of("id", "user"));
+
+        assertThat(Shapes.kindWithout("id=7", kind, Set.of("id"), blocks)).isEqualTo("fields:extra");
+        assertThat(Shapes.kindWithout("action=x, id=7", kind, Set.of("id"), blocks)).isEqualTo("action=x");
+        assertThat(Shapes.kindWithout("action=x", kind, Set.of("id"), blocks)).isEqualTo("action=x");
     }
 }

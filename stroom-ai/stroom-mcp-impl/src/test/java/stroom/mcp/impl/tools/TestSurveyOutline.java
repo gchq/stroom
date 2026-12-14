@@ -53,26 +53,26 @@ class TestSurveyOutline {
 
         assertThat(LargeResults.length(result)).isLessThanOrEqualTo(LIMIT);
         for (final String kept : List.of("feed", "coverage", "source_types", "survey_doc", "hint", "next",
-                "new_shapes")) {
+                "new_kinds")) {
             assertThat(result.get(kept)).as(kept).isEqualTo(before.get(kept));
         }
         final Map<?, ?> locations = (Map<?, ?>) result.get("locations");
         assertThat(locations.get("records")).isEqualTo(170);
         assertThat(locations.get("streams")).isEqualTo(List.of(9, 10));
         assertThat((String) locations.get("step_them")).contains("step_records locations_from='" + SAVED + "'",
-                "(a record of each shape)");
-        final List<?> shapes = (List<?>) result.get("shapes");
+                "(the examples of each kind)");
+        final List<?> shapes = (List<?>) result.get("kinds");
         assertThat(shapes).hasSize(60).allSatisfy(shape -> assertThat(TestCatalogueOutline.<String, Object>asMap(shape))
                 .doesNotContainKeys("locations", "more_examples")
-                .containsKeys("signature", "count", "new", "share_percent", "streams", "source_types"));
-        final List<?> shapesBefore = (List<?>) before.get("shapes");
+                .containsKeys("kind", "count", "new", "share_percent", "streams", "source_types"));
+        final List<?> shapesBefore = (List<?>) before.get("kinds");
         for (int i = 0; i < shapes.size(); i++) {
-            assertThat(((Map<?, ?>) shapes.get(i)).get("signature")).as("the signature kept whole")
-                    .isEqualTo(((Map<?, ?>) shapesBefore.get(i)).get("signature"));
+            assertThat(((Map<?, ?>) shapes.get(i)).get("kind")).as("the signature kept whole")
+                    .isEqualTo(((Map<?, ?>) shapesBefore.get(i)).get("kind"));
         }
         final Map<?, ?> saved = JsonUtil.readValue(TestLargeResults.written(chats, SAVED), Map.class);
         assertThat(saved.get("locations")).isEqualTo(before.get("locations"));
-        assertThat(saved.get("shapes")).isEqualTo(before.get("shapes"));
+        assertThat(saved.get("kinds")).isEqualTo(before.get("kinds"));
     }
 
     @Test
@@ -106,7 +106,7 @@ class TestSurveyOutline {
         final List<Map<String, Object>> shapes = new ArrayList<>();
         for (int i = 0; i < shapeCount; i++) {
             final Map<String, Object> shape = new LinkedHashMap<>();
-            shape.put("signature", fields + " | action=ACTION_" + i + ", logger_name=com.acme.audit.Logger" + i);
+            shape.put("kind", fields + " | action=ACTION_" + i + ", logger_name=com.acme.audit.Logger" + i);
             shape.put("new", true);
             shape.put("count", 17);
             shape.put("share_percent", 2.8);
@@ -123,7 +123,7 @@ class TestSurveyOutline {
         for (int i = 0; i < locationCount; i++) {
             locations.add(Map.of("stream", i % 2 == 0
                             ? 9
-                            : 10, "part", 0, "record", i, "shape", fields + " | action=ACTION_" + i % 60,
+                            : 10, "part", 0, "record", i, "kind", fields + " | action=ACTION_" + i % 60,
                     "source_types", List.of("com.acme.audit.Logger" + i % 60)));
         }
         final Map<String, Object> result = new LinkedHashMap<>();
@@ -132,9 +132,9 @@ class TestSurveyOutline {
         result.put("coverage", "covered: no new kinds of event in the last 1 streams read");
         result.put("source_types", Map.of("field", "event>logger_name", "aggregated", true));
         result.put("survey_doc", Map.of("type", "Documentation", "uuid", "d1", "name", "EVAL-65 - Survey"));
-        result.put("kinds", Map.of("event>action", Map.of("LOGIN_SUCCESS", 40)));
-        result.put("shapes", shapes);
-        result.put("new_shapes", shapeCount);
+        result.put("kind_values", Map.of("event>action", Map.of("LOGIN_SUCCESS", 40)));
+        result.put("kinds", shapes);
+        result.put("new_kinds", shapeCount);
         result.put("locations", locations);
         result.put("hint", "Translate every shape and check it with step_records(pipeline, locations, draft_code).");
         result.put("next", Map.of("step", "source_types", "call", Map.of("tool", "record_source_types",

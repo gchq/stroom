@@ -234,11 +234,11 @@ public final class FeedSampling {
     }
 
     /// @param covered  Why the survey counts as covered, or [Covered#NOT_YET].
-    /// @param newShapes True if the call found kinds of event not known before.
-    /// @param known     True if the call was given known signatures.
+    /// @param newShapes True if the call found kinds of event, or fields of a kind, not known before.
+    /// @param known     True if the call was given known kinds.
     /// @return What the agent does next after a survey call.
     public static String hint(final Covered covered, final boolean newShapes, final boolean known) {
-        final String translate = "Translate every shape and check it with step_records(pipeline, locations, "
+        final String translate = "Translate every kind and check it with step_records(pipeline, locations, "
                                  + "draft_code): the feed's own records are stepped where they are.";
         final String broad = " Then run the broad check (step_sample over a few whole streams with "
                              + "records_per_stream).";
@@ -252,8 +252,8 @@ public final class FeedSampling {
         if (covered != Covered.NOT_YET) {
             return translate + " " + covered.said + "." + broad;
         }
-        return translate + " Then call again with skip_stream_ids=every stream read so far and known_signatures="
-               + "every signature so far, until saturated.";
+        return translate + " Then call again with skip_stream_ids=every stream read so far and known_kinds="
+               + "every kind so far, until saturated.";
     }
 
     /// Writes a survey call into the build's survey document, creating it the first time.
@@ -274,6 +274,13 @@ public final class FeedSampling {
                                            final Map<String, Object> result,
                                            final Map<String, Map<String, Object>> shapes,
                                            final int examples) {
+        // The call's field blocks go to the survey's state, never to the agent.
+        final Map<String, Object> blocks = new LinkedHashMap<>();
+        for (final String key : List.of(SurveyDoc.FIELD_BLOCKS, SurveyDoc.FIELDS_UNTRACKED, SurveyDoc.BLOCK_SPLITS)) {
+            if (result.containsKey(key)) {
+                blocks.put(key, result.remove(key));
+            }
+        }
         if (build == null || build.isEmpty()) {
             return result;
         }
@@ -292,7 +299,9 @@ public final class FeedSampling {
                 }
             }
         }
-        final Map<String, Object> merged = SurveyDoc.merge(earlier, result, shapes, examples);
+        final Map<String, Object> called = new LinkedHashMap<>(result);
+        called.putAll(blocks);
+        final Map<String, Object> merged = SurveyDoc.merge(earlier, called, shapes, examples);
         final SurveyRecord saved = found == null
                 ? records.create(build, SurveyDoc.docName(feed), SurveyDoc.render(merged))
                 : records.write(found, SurveyDoc.render(merged));
@@ -366,7 +375,7 @@ public final class FeedSampling {
     /// 2026-12-15).
     public enum Covered {
         /// A full batch of streams added nothing new to the kinds known.
-        NOTHING_NEW("The last streams read added no new kinds of event, so the feed looks covered"),
+        NOTHING_NEW("The last streams read added no new kinds of event or fields, so the feed looks covered"),
         /// Every stream of the sample (the build's, or the streams given) was read.
         SAMPLE_READ("Every stream of the sample was read: these are the kinds of event it holds"),
         /// Every stream of the feed was read.

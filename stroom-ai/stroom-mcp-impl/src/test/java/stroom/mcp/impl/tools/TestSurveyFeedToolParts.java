@@ -97,7 +97,7 @@ class TestSurveyFeedToolParts {
         Mockito.verify(streamReader, Mockito.atLeastOnce()).readHead(eq(STREAM), parts.capture(), anyInt());
         assertThat(parts.getAllValues()).as("the parts read, some from part %s on", LATE_FROM)
                 .anyMatch(part -> part >= LATE_FROM);
-        assertThat(String.valueOf(result.get("shapes"))).as("the kinds of event seen").contains("late");
+        assertThat(String.valueOf(result.get("kinds"))).as("the kinds of event seen").contains("late");
     }
 
     @Test
@@ -155,7 +155,7 @@ class TestSurveyFeedToolParts {
         assertThat(String.valueOf(result.get("per_stream"))).doesNotContain("skipped");
         assertThat(result.get("records_read")).isEqualTo(7);
         assertThat(result.get("format")).isEqualTo("unknown text");
-        assertThat(String.valueOf(result.get("shapes"))).contains("LOGIN_FAILED").contains("UDPFLOWSTAT")
+        assertThat(String.valueOf(result.get("kinds"))).contains("LOGIN_FAILED").contains("UDPFLOWSTAT")
                 .contains("TCPCONNSTAT").contains("LOGOUT");
     }
 
@@ -190,11 +190,11 @@ class TestSurveyFeedToolParts {
                 .toList()).containsExactly(801, 1000, 802);
         assertThat(result.get("records_read")).isEqualTo(2603);
         // Its fields kept apart: no record read with them run together.
-        assertThat(String.valueOf(result.get("shapes"))).doesNotContain("20261201000000sapprd");
+        assertThat(String.valueOf(result.get("kinds"))).doesNotContain("20261201000000sapprd");
         // Read first, a stream whose first part holds two records: that part read as its other parts are.
         final Map<String, Object> reversed = json(call("{\"stream_ids\": [13, 12, 11]}"));
         assertThat(reversed.get("records_read")).isEqualTo(2603);
-        assertThat(String.valueOf(reversed.get("shapes"))).doesNotContain("20261201000000sapprd")
+        assertThat(String.valueOf(reversed.get("kinds"))).doesNotContain("20261201000000sapprd")
                 .doesNotContain("=terminal WS-9");
     }
 

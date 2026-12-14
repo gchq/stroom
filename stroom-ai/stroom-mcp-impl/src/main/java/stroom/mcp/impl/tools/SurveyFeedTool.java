@@ -32,11 +32,14 @@ import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema.IntegerSchema;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
+import stroom.ai.impl.tools.catalogue.KindGroups;
 import stroom.ai.impl.tools.documents.DocumentAccess;
 import stroom.ai.impl.tools.draft.NameClashes;
 import stroom.ai.impl.tools.sample.FeedSampling;
 import stroom.ai.impl.tools.sample.FeedSampling.SurveyRecord;
+import stroom.ai.impl.tools.sample.FieldBlocks;
 import stroom.ai.impl.tools.sample.FieldNames;
+import stroom.ai.impl.tools.sample.KindEntries;
 import stroom.ai.impl.tools.sample.KindFields;
 import stroom.ai.impl.tools.sample.KindValues;
 import stroom.ai.impl.tools.sample.PartSampler;
@@ -145,7 +148,7 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
     static final String STREAM_IDS_ARG = "stream_ids";
     static final String MAX_STREAMS_ARG = "max_streams";
     static final String SKIP_STREAM_IDS_ARG = "skip_stream_ids";
-    static final String KNOWN_SIGNATURES_ARG = "known_signatures";
+    static final String KNOWN_KINDS_ARG = "known_kinds";
     /// The result's key for how many streams were left out as still being written (Locked).
     static final String BEING_WRITTEN = "being_written";
     /// Said when a stream's delimited records hold quoted values over several lines (seen in testing: a Data
@@ -235,7 +238,11 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
     // How many more records than the budget a build's scope may have split from a head or window to find its own: a
     // scope of a tenth of the records gets its budget from the text a whole-feed survey reads.
     static final int SCOPE_SPREAD = 10;
-    static final String EXAMPLES_ARG = "examples_per_shape";
+    static final String EXAMPLES_ARG = "examples_per_kind";
+    // The most kinds whose new fields a call names.
+    private static final int MOST_NEW_FIELD_KINDS = 20;
+    // The examples a kind keeps by default, chosen to cover its fields (decided by the user, 2026-12-15).
+    static final int DEFAULT_EXAMPLES = 3;
     static final String BUILD_ARG = "build";
     static final String SOURCE_TYPE_FIELD_ARG = "source_type_field";
     /// The result's key saying a step written as an XML entity was read as `>`.
@@ -419,10 +426,10 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         return ToolDefinition.builder()
                 .name(NAME)
                 .description("Sample a feed's streams spread over its lifetime (newest, oldest, then the middle, "
-                             + "then the quarters...) and group their records into shapes (kinds of event): by "
-                             + "fields and event-naming values for structured data, by masked message templates "
-                             + "for syslog and other text. Only the head of each stream's parts is read "
-                             + "(max_chars_per_stream a part; max_parts_per_stream parts, spread through a stream "
+                             + "then the quarters...) and group their records into kinds of event: by the values of "
+                             + "the fields that name the event for structured data (else by their fields), by masked "
+                             + "message templates for syslog and other text. Only the head of each stream's parts is "
+                             + "read (max_chars_per_stream a part; max_parts_per_stream parts, spread through a stream "
                              + "of more from its first to its last), so multi-GB streams cost the same as small "
                              + "ones; a sample's streams (stream_ids), and a feed's last streams "
                              + "(fewer left than max_streams), are read whole up to 2,000,000 characters a part "
@@ -430,11 +437,12 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
                              + "covered). Every call reads "
                              + "all max_streams streams it picks (a quiet feed's rare kinds of event can sit behind "
                              + "several streams with nothing new: asked for by the user). The feed counts as "
-                             + "covered (saturated) when a call with known_signatures reads a full max_streams "
-                             + "with nothing new, or when every stream has been read. Returns each shape with its "
-                             + "count, share and examples, and where each example is (stream, part, record) for "
-                             + "step_records. Call again with skip_stream_ids (all streams read so far) and "
-                             + "known_signatures to read further streams for kinds of event not seen yet. With a "
+                             + "covered (saturated) when a call with known_kinds reads a full max_streams "
+                             + "with nothing new (no new kind; with a build, no new field of a kind either), or when "
+                             + "every stream has been read. Returns each kind with its count, share, fields and "
+                             + "examples (chosen to cover its fields), and where each example is (stream, part, "
+                             + "record) for step_records. Call again with skip_stream_ids (all streams read so far) "
+                             + "and known_kinds to read further streams for kinds of event not seen yet. With a "
                              + "build, the results are kept in (and continued from) the build's survey doc; for an "
                              + "aggregated feed, calls first count the source type field over the whole sample (the "
                              + "census), and once the build's scope over its source types is chosen "
@@ -466,9 +474,9 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
                                                              + "user in a form.")
                         .addProperty(SKIP_STREAM_IDS_ARG, streamIdsSchema("Streams already read (streams_read from "
                                                                     + "earlier calls): this call picks others."))
-                        .addProperty(KNOWN_SIGNATURES_ARG, stringArraySchema("Shape signatures from earlier "
-                                                                             + "calls; locations then only cover "
-                                                                             + "new shapes."))
+                        .addProperty(KNOWN_KINDS_ARG, stringArraySchema("Kinds from earlier calls (each "
+                                                                        + "kind's `kind`); locations then only "
+                                                                        + "cover new kinds."))
                         .addIntegerProperty(MAX_CHARS_ARG, "Read at most this many characters from the start of "
                                                            + "each part read (each part its own); big streams are "
                                                            + "only sampled at their head. Default 250,000, or "
@@ -502,7 +510,7 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
                         .addStringProperty(BUILD_ARG, "Keep the survey record in this build: a Documentation doc "
                                                       + "'<feed> - Survey' with the kinds of event, examples and "
                                                       + "survey state. An existing record is continued: its "
-                                                      + "streams are skipped and its shapes are known. It stays "
+                                                      + "streams are skipped and its kinds are known. It stays "
                                                       + "in the build at promotion, so a later build surveys the "
                                                       + "feed afresh.")
                         .addStringProperty(SOURCE_TYPE_FIELD_ARG, "Only what the user said: the field that says "
@@ -609,11 +617,11 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
                 StartOnboardingTool.streamIds(call, STREAM_IDS_ARG),
                 orDefault(maxStreams, FeedSampling.SURVEY_STREAMS),
                 StartOnboardingTool.streamIds(call, SKIP_STREAM_IDS_ARG),
-                stringListArg(call, KNOWN_SIGNATURES_ARG),
+                stringListArg(call, KNOWN_KINDS_ARG),
                 maxChars,
                 bounded(call, MAX_PARTS_ARG, 1, MAX_PARTS),
                 maxRecords,
-                orDefault(bounded(call, EXAMPLES_ARG, 1, 10), 2),
+                orDefault(bounded(call, EXAMPLES_ARG, 1, 10), DEFAULT_EXAMPLES),
                 stringArg(call, BUILD_ARG),
                 stringArg(call, READ_DEEPER_ARG),
                 stringArg(call, KIND_FIELD_ARG),
@@ -922,8 +930,8 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
             result.put("streams_read", List.of());
             result.put("records_read", 0);
             result.put("saturated", true);
-            result.put("shapes", List.of());
-            result.put("new_shapes", 0);
+            result.put("kinds", List.of());
+            result.put("new_kinds", 0);
             result.put("locations", List.of());
             result.put("time_range", span);
             final List<Long> inPart = unsettled(state);
@@ -952,6 +960,10 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
                     : ""));
         }
         final Shapes shapes = new Shapes(new ArrayList<>(known), request.examples());
+        // A build's survey knows its kinds' fields, so a field new to a kind is something new, as a new kind is.
+        if (build != null) {
+            shapes.seed(state);
+        }
         shapes.keepListing(LISTING_EACH, LISTING_MORE, LISTING_MOST);
         // Fields an earlier call found no kind fields (each record's own values): records aren't signed by them.
         shapes.notKinds(state == null
@@ -2271,8 +2283,8 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         result.put("streams_read", reading.streamsRead());
         result.put("records_read", 0);
         result.put("saturated", true);
-        result.put("shapes", List.of());
-        result.put("new_shapes", 0);
+        result.put("kinds", List.of());
+        result.put("new_kinds", 0);
         result.put("locations", List.of());
         result.put("time_range", windowRead.span());
         result.put("per_stream", reading.perStream);
@@ -2286,8 +2298,8 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         result.put("streams_read", List.of());
         result.put("records_read", 0);
         result.put("saturated", true);
-        result.put("shapes", List.of());
-        result.put("new_shapes", 0);
+        result.put("kinds", List.of());
+        result.put("new_kinds", 0);
         result.put("locations", List.of());
         result.put("time_range", windowRead.span());
         putWindowSaid(result, windowRead, windowSaid(windowRead, 0, windowRead.unreadable().size()));
@@ -2408,7 +2420,7 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
             || JsonValues.listOrEmpty(result.get("streams_read")).isEmpty()) {
             return;
         }
-        final int found = result.get("new_shapes") instanceof final Number number
+        final int found = result.get("new_kinds") instanceof final Number number
                 ? number.intValue()
                 : 0;
         if (found == 0) {
@@ -2579,6 +2591,7 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         }
         known.removeAll(surveyed.dropped());
         final Shapes shapes = new Shapes(new ArrayList<>(known), request.examples());
+        shapes.seed(state);
         shapes.keepListing(LISTING_EACH, LISTING_MORE, LISTING_MOST);
         shapes.notKinds(state == null
                 ? null
@@ -3617,8 +3630,8 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
             result.put("coverage", "covered as far as the user chose: they stopped the build's sample early ("
                                    + said + ")");
         }
-        result.put("shapes", List.of());
-        result.put("new_shapes", 0);
+        result.put("kinds", List.of());
+        result.put("new_kinds", 0);
         result.put("locations", List.of());
         result.put("hint", "The user went ahead with the survey as it is: go on with the plan (build_status). "
                            + "review_coverage after processing finds any kind of event the survey didn't see.");
@@ -4417,7 +4430,7 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
                         ? FeedSampling.iso(meta.getCreateMs())
                         : null,
                 "records", readHere, "parts", parts, "head_only", cut || someParts || inPart,
-                "new_shapes", newHere);
+                "new_kinds", newHere);
         if (parts > 1) {
             entry.put(PARTS_READ, partsRead);
         }
@@ -4876,8 +4889,12 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         final List<Map<String, Object>> newShapes = found.stream()
                 .filter(shape -> !Boolean.TRUE.equals(shape.get("known")))
                 .toList();
+        // Fields new to a kind an earlier survey knew (a build's): something new, as a new kind is.
+        final Map<String, String> newFields = shapes.newFields();
         final List<Map<String, Object>> toStep = outcome.known()
-                ? newShapes
+                ? found.stream()
+                .filter(shape -> !Boolean.TRUE.equals(shape.get("known")) || newFields.containsKey(signature(shape)))
+                .toList()
                 : found;
         final Map<String, String> drop = SurveyDoc.dropped(outcome.state());
         final List<Long> readIds = reading.streamsRead();
@@ -4893,7 +4910,8 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         // Covered: a full batch after the first added nothing new, or the feed has no unread streams left (fewer
         // than asked for were there to pick); chosen streams: every one was read, so the sample is covered as far
         // as it goes.
-        final boolean nothingNew = outcome.known() && newShapes.isEmpty() && readable >= outcome.maxStreams();
+        final boolean nothingNew = outcome.known() && newShapes.isEmpty() && newFields.isEmpty()
+                                   && readable >= outcome.maxStreams();
         boolean saturated = nothingNew || outcome.exhausted() || chosen;
         // Not when a given stream, or the feed's last, was read only in part: the kinds of event further in weren't
         // seen. Seen in Ask Stroom AI: 334 of a stream's 1,000 records read, and "covered: every stream ... read".
@@ -4949,12 +4967,33 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
                     String.valueOf(List.copyOf(reading.quotedNewlinesIn))));
         }
         putKinds(result, kinds(found), outcome.keptInDoc());
-        result.put("shapes", shapesShown(found, counts, drop, naming));
-        result.put("new_shapes", newShapes.size());
+        final List<String> everyKindHas = fieldsEveryKindHas(found, shapes.fieldBlocks());
+        if (!everyKindHas.isEmpty()) {
+            result.put("fields_every_kind_has", KindGroups.listed(everyKindHas));
+        }
+        result.put("kinds", shapesShown(found, counts, drop, naming, shapes.fieldBlocks(), everyKindHas));
+        result.put("new_kinds", newShapes.size());
+        if (!newFields.isEmpty()) {
+            final Map<String, String> said = new LinkedHashMap<>();
+            newFields.entrySet().stream().limit(MOST_NEW_FIELD_KINDS).forEach(e -> said.put(e.getKey(),
+                    e.getValue()));
+            result.put("new_fields", said);
+            if (newFields.size() > MOST_NEW_FIELD_KINDS) {
+                result.put("new_fields_more", newFields.size() - MOST_NEW_FIELD_KINDS);
+            }
+        } else if (outcome.known() && !shapes.fieldsTracked()) {
+            result.put("new_fields", "not tracked without a build: covered by new kinds alone");
+        }
+        // The survey's field blocks, for its document only (FeedSampling#keep takes them out of the result).
+        result.put(SurveyDoc.FIELD_BLOCKS, shapes.fieldBlocks().toState());
+        result.put(SurveyDoc.FIELDS_UNTRACKED, shapes.fieldBlocks().untracked());
+        final Map<String, Object> splits = new LinkedHashMap<>();
+        shapes.splits().forEach((made, from) -> splits.put(String.valueOf(made), from));
+        result.put(SurveyDoc.BLOCK_SPLITS, splits);
         // Records of a kind left untranslated are stepped too, expecting no Event.
         result.put("locations", locations(toStep, drop, naming));
-        result.put("hint", FeedSampling.hint(covered(saturated, nothingNew, chosen), !newShapes.isEmpty(),
-                outcome.known()));
+        result.put("hint", FeedSampling.hint(covered(saturated, nothingNew, chosen),
+                !newShapes.isEmpty() || !newFields.isEmpty(), outcome.known()));
         return result;
     }
 
@@ -5031,7 +5070,7 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
                     ? ""
                     : " (only part of stream(s) " + partly + ": big streams are sampled, their head and windows "
                       + "further in)";
-            return "covered: no new kinds of event in the last " + readable + " streams read" + heads
+            return "covered: no new kinds of event or fields in the last " + readable + " streams read" + heads
                    + butUnreadable(unreadable);
         }
         return "NOT COVERED YET: keep surveying before treating the translation as complete";
@@ -5045,18 +5084,68 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
                + "the translation as complete";
     }
 
+    // The fields every kind's records have (each kind's blocks all its records have, in common): said once, not with
+    // each kind.
+    private static List<String> fieldsEveryKindHas(final List<Map<String, Object>> found, final FieldBlocks blocks) {
+        Set<Integer> common = null;
+        for (final Map<String, Object> kind : found) {
+            if (JsonValues.mapOrEmpty(kind.get(KindEntries.BLOCKS)).isEmpty()) {
+                continue;
+            }
+            final Set<Integer> always = new TreeSet<>(KindEntries.always(kind));
+            if (common == null) {
+                common = always;
+            } else {
+                common.retainAll(always);
+            }
+        }
+        return common == null || found.size() < 2
+                ? List.of()
+                : blocks.fieldsOf(common);
+    }
+
+    // A kind's fields, as its records have them: those all have (beyond those every kind has), then those some have
+    // with how many, each list cut short (`and 120 others`); empty for a kind of no fields (text).
+    private static String fieldsSaid(final Map<String, Object> kind,
+                                     final FieldBlocks blocks,
+                                     final List<String> everyKindHas) {
+        final Map<String, Object> counted = JsonValues.mapOrEmpty(kind.get(KindEntries.BLOCKS));
+        if (counted.isEmpty()) {
+            return "";
+        }
+        final List<String> always = new ArrayList<>(blocks.fieldsOf(KindEntries.always(kind)));
+        always.removeAll(everyKindHas);
+        final Map<String, Integer> sometimes = new LinkedHashMap<>();
+        counted.entrySet().stream()
+                .filter(held -> ((Number) held.getValue()).longValue() < count(kind))
+                .sorted((a, b) -> Long.compare(((Number) b.getValue()).longValue(),
+                        ((Number) a.getValue()).longValue()))
+                .forEach(held -> blocks.fieldsOf(Integer.parseInt(held.getKey())).forEach(field ->
+                        sometimes.put(field, ((Number) held.getValue()).intValue())));
+        final List<String> parts = new ArrayList<>();
+        if (!always.isEmpty()) {
+            parts.add("always: " + KindGroups.listed(always));
+        }
+        if (!sometimes.isEmpty()) {
+            parts.add("sometimes: " + KindGroups.counted(sometimes));
+        }
+        return String.join("; ", parts);
+    }
+
     @SuppressWarnings("unchecked")
     private static List<Map<String, Object>> shapesShown(final List<Map<String, Object>> found,
                                                          final Map<String, Long> counts,
                                                          final Map<String, String> drop,
-                                                         final SourceTypeScope naming) {
+                                                         final SourceTypeScope naming,
+                                                         final FieldBlocks blocks,
+                                                         final List<String> everyKindHas) {
         final List<Map<String, Object>> shown = new ArrayList<>();
         int withMore = 0;
         for (final Map<String, Object> shape : found.subList(0, Math.min(60, found.size()))) {
             final String signature = signature(shape);
             final List<Long> streams = (List<Long>) shape.get("streams");
             final List<Map<String, Object>> examples = (List<Map<String, Object>>) shape.get("examples");
-            final Map<String, Object> entry = entry("signature", signature, "new",
+            final Map<String, Object> entry = entry("kind", signature, "new",
                     !Boolean.TRUE.equals(shape.get("known")), "count", count(shape),
                     "share_percent", Shapes.share(counts, signature),
                     "streams", new ArrayList<>(streams.subList(0, Math.min(10, streams.size()))),
@@ -5064,6 +5153,10 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
                             ? null
                             : head(String.valueOf(examples.getFirst().get("text")), 500),
                     "locations", examples.stream().map(example -> example.get("location")).toList());
+            final String fields = fieldsSaid(shape, blocks, everyKindHas);
+            if (!fields.isEmpty()) {
+                entry.put("fields", fields);
+            }
             final List<String> sourceTypes = sourceTypesOf(shape, naming);
             if (!sourceTypes.isEmpty()) {
                 entry.put(SourceTypeScope.SOURCE_TYPES, sourceTypes);
@@ -5104,7 +5197,7 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
             for (final Map<String, Object> example : (List<Map<String, Object>>) shape.get("examples")) {
                 final Map<String, Object> location = new LinkedHashMap<>((Map<String, Object>) example.get(
                         "location"));
-                location.put("shape", signature);
+                location.put("kind", signature);
                 if (!sourceTypes.isEmpty()) {
                     location.put(SourceTypeScope.SOURCE_TYPES, sourceTypes);
                 }
@@ -5322,13 +5415,13 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
                          + String.join(", ", fields.subList(MAX_KIND_FIELDS, fields.size())) + ". Ask the user "
                          + "which fields tell the kinds apart, or pass " + KIND_FIELD_ARG + ".");
         }
-        result.put("kinds", shown);
+        result.put("kind_values", shown);
         if (keptInDoc) {
-            result.put("kinds_full_list", "every value of each kind field, in the survey doc's "
+            result.put("kind_values_full_list", "every value of each kind field, in the survey doc's "
                                           + SurveyDoc.KIND_VALUES_HEADING.substring(3) + " section");
         }
         if (!warnings.isEmpty()) {
-            result.put("kinds_warnings", warnings);
+            result.put("kind_values_warnings", warnings);
         }
     }
 
@@ -5383,7 +5476,7 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
     /// @param streamIds       The streams named, or none.
     /// @param maxStreams      Streams to read in the call.
     /// @param skipStreamIds   Streams already read.
-    /// @param knownSignatures Shape signatures from earlier calls.
+    /// @param knownSignatures Kinds from earlier calls (their keys).
     /// @param maxChars        The most characters of a part, or null for the default.
     /// @param maxParts        The most parts of a stream, or null for the default.
     /// @param maxRecords      The most records of a stream, or null for the default.

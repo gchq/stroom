@@ -203,7 +203,7 @@ class TestFeedSampling {
                 "Read more with skip_stream_ids=every stream read so far.");
         assertThat(FeedSampling.hint(FeedSampling.Covered.FEED_READ, true, true))
                 .contains("Every stream of the feed was read")
-                .startsWith("Translate every shape");
+                .startsWith("Translate every kind");
         assertThat(FeedSampling.hint(FeedSampling.Covered.NOT_YET, true, false)).endsWith("until saturated.");
         assertThat(FeedSampling.iso(1_760_000_000_123L)).isEqualTo("2025-10-09T08:53:20.123Z");
     }

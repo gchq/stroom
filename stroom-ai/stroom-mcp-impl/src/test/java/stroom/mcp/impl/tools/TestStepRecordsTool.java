@@ -196,8 +196,8 @@ class TestStepRecordsTool {
         world.stepper = (stream, at) -> SteppingWorld.step(stream, at.getPartIndex(), at.getRecordIndex(), AN_EVENT);
         final Path file = dir.resolve("eval-65.json");
         Files.writeString(file, "{\"feed\": \"EVAL-65\", \"locations\": [{\"stream\": 7, \"part\": 0, "
-                                + "\"record\": 0, \"shape\": \"a\", \"source_types\": [\"x\"]}, {\"stream\": 8, "
-                                + "\"record\": 5, \"shape\": \"b\"}]}");
+                                + "\"record\": 0, \"kind\": \"a\", \"source_types\": [\"x\"]}, {\"stream\": 8, "
+                                + "\"record\": 5, \"kind\": \"b\"}]}");
         final ChatWorkspace chats = Mockito.mock(ChatWorkspace.class);
         Mockito.when(chats.localFile(1, WorkspacePath.parse("/outputs/survey_feed/eval-65.json"))).thenReturn(file);
         final ToolCallContext context = world.contextBuilder().workspace(new SessionWorkspace(chats, 1)).build();
@@ -275,10 +275,10 @@ class TestStepRecordsTool {
                 : "<Events xmlns=\"event-logging:3\"/>");
 
         final Map<String, Object> result = stepRecords("{\"pipeline_uuid\": \"p-1\", \"locations\": ["
-                                                       + "{\"stream\": 7, \"record\": 0, \"shape\": \"a\"}, "
-                                                       + "{\"stream\": 7, \"record\": 1, \"shape\": \"b\"}]}");
+                                                       + "{\"stream\": 7, \"record\": 0, \"kind\": \"a\"}, "
+                                                       + "{\"stream\": 7, \"record\": 1, \"kind\": \"b\"}]}");
 
-        assertThat(result.get("shapes_not_clean")).isEqualTo(List.of("b"));
+        assertThat(result.get("kinds_not_clean")).isEqualTo(List.of("b"));
         assertThat(TestStepSampleTool.firstMessage(TestStepSampleTool.groups(result).getFirst()))
                 .isEqualTo("The record produced no Event");
         // Not every shape is clean: not recorded.
@@ -294,13 +294,13 @@ class TestStepRecordsTool {
                 : AN_EVENT);
 
         final Map<String, Object> result = stepRecords("{\"pipeline_uuid\": \"p-1\", \"locations\": ["
-                                                       + "{\"stream\": 7, \"record\": 0, \"shape\": \"noise\", "
+                                                       + "{\"stream\": 7, \"record\": 0, \"kind\": \"noise\", "
                                                        + "\"expect\": \"none\"}, "
-                                                       + "{\"stream\": 7, \"record\": 1, \"shape\": \"noise\", "
+                                                       + "{\"stream\": 7, \"record\": 1, \"kind\": \"noise\", "
                                                        + "\"expect\": \"none\"}]}");
 
         assertThat(result.get("left_untranslated_as_intended")).isEqualTo(1);
-        assertThat(result.get("shapes_not_clean")).isEqualTo(List.of("noise"));
+        assertThat(result.get("kinds_not_clean")).isEqualTo(List.of("noise"));
         assertThat(TestStepSampleTool.firstMessage(TestStepSampleTool.groups(result).getFirst()))
                 .isEqualTo("The record produced 1 Event(s), but its kind is left untranslated");
     }
@@ -336,10 +336,10 @@ class TestStepRecordsTool {
                 ? SteppingWorld.step(stream, 0, 0, AN_EVENT)
                 : SteppingWorld.passedOver(stream, 0, at.getRecordIndex(), SteppingWorld.azureRecord("SharePoint"));
         final Path file = dir.resolve("survey.json");
-        Files.writeString(file, "{\"feed\": \"AZ\", \"locations\": [{\"stream\": 7, \"record\": 0, \"shape\": "
+        Files.writeString(file, "{\"feed\": \"AZ\", \"locations\": [{\"stream\": 7, \"record\": 0, \"kind\": "
                                 + "\"mail\", \"source_types\": [\"ExchangeOnline\"]}, {\"stream\": 7, \"record\": 1, "
-                                + "\"shape\": \"file\", \"source_types\": [\"SharePoint\"]}, {\"stream\": 7, "
-                                + "\"record\": 2, \"shape\": \"file2\", \"source_types\": [\"SharePoint\"]}]}");
+                                + "\"kind\": \"file\", \"source_types\": [\"SharePoint\"]}, {\"stream\": 7, "
+                                + "\"record\": 2, \"kind\": \"file2\", \"source_types\": [\"SharePoint\"]}]}");
         final ChatWorkspace chats = Mockito.mock(ChatWorkspace.class);
         Mockito.when(chats.localFile(1, WorkspacePath.parse("/outputs/survey_feed/az.json"))).thenReturn(file);
         final ToolCallContext context = world.contextBuilder().workspace(new SessionWorkspace(chats, 1)).build();
@@ -354,15 +354,15 @@ class TestStepRecordsTool {
         assertThat(said.get("records_stepped")).isEqualTo(1);
         assertThat(said.get("locations_left_out")).isEqualTo(Map.of("SharePoint", 2));
         assertThat(String.valueOf(said.get("locations_left_out_note"))).contains("SharePoint 2", "not stepped");
-        assertThat(said.get("shapes_not_clean")).isEqualTo(List.of());
+        assertThat(said.get("kinds_not_clean")).isEqualTo(List.of());
 
         // Given explicitly, another source type's record is stepped, said passed over as its source type's.
         final Map<String, Object> given = stepRecords("{\"pipeline_uuid\": \"p-1\", \"locations\": [{\"stream\": 7, "
-                                                      + "\"record\": 1, \"shape\": \"file\", \"source_types\": "
+                                                      + "\"record\": 1, \"kind\": \"file\", \"source_types\": "
                                                       + "[\"SharePoint\"]}]}");
         assertThat(records(given).getFirst()).containsEntry(StepRecordsTool.PASSED_OVER, true)
                 .containsEntry("passed_over_source_type", "SharePoint");
-        assertThat(given.get("shapes_not_clean")).isEqualTo(List.of());
+        assertThat(given.get("kinds_not_clean")).isEqualTo(List.of());
     }
 
     @Test
@@ -375,12 +375,12 @@ class TestStepRecordsTool {
                 : SteppingWorld.step(stream, 0, at.getRecordIndex(), AN_EVENT);
 
         final Map<String, Object> result = stepRecords("{\"pipeline_uuid\": \"p-1\", \"locations\": ["
-                                                       + "{\"stream\": 7, \"record\": 1, \"shape\": \"s1\"},"
-                                                       + "{\"stream\": 7, \"record\": 3, \"shape\": \"s2\"}]}");
+                                                       + "{\"stream\": 7, \"record\": 1, \"kind\": \"s1\"},"
+                                                       + "{\"stream\": 7, \"record\": 3, \"kind\": \"s2\"}]}");
 
-        assertThat(List.of(result.get("records_with_errors"), result.get("verdict"), result.get("shapes_not_clean")))
+        assertThat(List.of(result.get("records_with_errors"), result.get("verdict"), result.get("kinds_not_clean")))
                 .containsExactly(0, "clean", List.of());
-        assertThat(result.get("shapes_passed_over")).isEqualTo(List.of("s2"));
+        assertThat(result.get("kinds_passed_over")).isEqualTo(List.of("s2"));
         assertThat(result.get(PassedOverRecords.BY_SOURCE_TYPE)).isEqualTo(Map.of("SharePoint", 1));
         assertThat(records(result).get(1)).containsEntry(StepRecordsTool.PASSED_OVER, true)
                 .containsEntry("errors", 0);

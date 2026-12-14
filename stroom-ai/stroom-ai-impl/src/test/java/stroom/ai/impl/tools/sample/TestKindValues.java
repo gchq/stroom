@@ -58,6 +58,19 @@ class TestKindValues {
     }
 
     @Test
+    void aKindKeyIsItsOwnNamingPartSoItsValuesAreCounted() {
+        // The survey keys its kinds by their kind pairs since 2026-12-15.
+        final Map<String, Long> counts = new LinkedHashMap<>();
+        counts.put("Operation=Send, Workload=Exchange", 5L);
+        counts.put("Operation=Delete, Workload=Exchange", 2L);
+
+        assertThat(KindValues.namingPart("Operation=Send, Workload=Exchange"))
+                .isEqualTo("Operation=Send, Workload=Exchange");
+        assertThat(KindValues.count(counts)).isEqualTo(Map.of("Operation", Map.of("Send", 5L, "Delete", 2L),
+                "Workload", Map.of("Exchange", 7L)));
+    }
+
+    @Test
     void theValuesAreSaidALineAField() {
         final Map<String, Map<String, Long>> kinds = new LinkedHashMap<>();
         kinds.put("event", new LinkedHashMap<>(Map.of("login", 3L)));

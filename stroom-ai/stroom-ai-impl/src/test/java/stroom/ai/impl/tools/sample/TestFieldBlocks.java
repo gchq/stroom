@@ -13,6 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+
 package stroom.ai.impl.tools.sample;
 
 import org.junit.jupiter.api.Test;

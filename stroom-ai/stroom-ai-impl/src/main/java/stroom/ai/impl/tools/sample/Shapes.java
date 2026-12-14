@@ -58,9 +58,17 @@ import java.util.regex.Pattern;
 /// - Syslog and other text: the message with its variable parts masked (numbers, addresses, quoted strings),
 ///   merged with other messages that differ only in a few words (user names, hosts), in the style of Drain.
 ///
-/// A shape is JSON, as the survey doc keeps it: `signature`, `known`, `count`, `examples` (each `text` and
-/// `location`: `stream`, `part`, `record`) and `streams`; for an aggregated feed, `source_values` too (the source
-/// type field's values its records had).
+/// Records are grouped by kind of event, not by signature (decided by the user, 2026-12-14; measured 2026-12-15: with
+/// optional fields every wide record was a shape of its own, the survey never covered and its document grew by
+/// kilobytes a record): a structured record by its kind key ([KindKeys#kindKey]), else by its fields
+/// ([KindKeys#fieldsKey], at most [#MOST_FIELD_SET_KINDS] such kinds); a delimited, CEF or text record by its
+/// signature, which says its kind already. A shape here is a kind.
+///
+/// A shape is JSON, as the survey doc keeps it: `signature` (its key), `known`, `count`, `examples` (each `text`,
+/// `location`: `stream`, `part`, `record`, and its field blocks), `streams`, its field blocks' records and the
+/// blocks no example has ([KindEntries]); for an aggregated feed, `source_values` too (the source type field's values
+/// its records had). The fields are told in blocks of identical presence ([FieldBlocks]); a record with a field its
+/// kind didn't have in an earlier survey ([#seed]) is something new, as a new kind is.
 ///
 /// For a build with a scope over an aggregated feed's source types ([SourceTypeScope]), only the scope's records
 /// make shapes: the others are passed over, told to the observer (the source type profiles count them) and nothing
@@ -74,6 +82,18 @@ public final class Shapes {
     public static final String LOCATIONS = "locations";
     /// The most locations a shape keeps, each in another stream.
     public static final int LOCATIONS_A_SHAPE = 3;
+    /// The most kinds keyed by their fields (structured records with no kind value) a survey keeps apart: past them,
+    /// such records are one kind, [#OTHER_FIELD_SETS].
+    public static final int MOST_FIELD_SET_KINDS = 30;
+    /// The key of structured records with no kind value past [#MOST_FIELD_SET_KINDS] field sets.
+    public static final String OTHER_FIELD_SETS = "fields:(other field sets)";
+    /// The most kinds a survey keeps apart: past them, records of a kind not seen before are one kind,
+    /// [#OTHER_KINDS].
+    public static final int MOST_KINDS = 1_000;
+    /// The key of records of kinds past [#MOST_KINDS].
+    public static final String OTHER_KINDS = "(other kinds)";
+    /// The most names of the fields new to a kind said for it.
+    public static final int MOST_NEW_FIELD_NAMES = 10;
 
     /// A field or column that usually names the kind of event.
     public static final Pattern NAMING = ToolText.re(
@@ -154,6 +174,17 @@ public final class Shapes {
     // The record fields that are one name once white space is normalised, by that name: each spelling, as read, in
     // the order first seen (FieldNames#clashesOf), from the records in scope.
     private final Map<String, Set<String>> nameClashes = new LinkedHashMap<>();
+    // The fields of the records added, in blocks of identical presence (seeded from an earlier survey's).
+    private FieldBlocks fieldBlocks = new FieldBlocks();
+    // The blocks split by the records added, as new block to the block it split from, in the order made.
+    private final Map<Integer, Integer> splitsMade = new LinkedHashMap<>();
+    // True once an earlier survey's fields are known (seed): only then is a field new to a known kind told.
+    private boolean fieldsTracked;
+    // The blocks each kind known from an earlier survey had.
+    private final Map<String, Set<Integer>> knownBlocks = new HashMap<>();
+    // The fields new to each kind known from an earlier survey (at most MOST_NEW_FIELD_NAMES named), and how many.
+    private final Map<String, Set<String>> newFieldNames = new LinkedHashMap<>();
+    private final Map<String, Integer> newFieldCounts = new LinkedHashMap<>();
 
     /// Shapes with none known, keeping two examples each.
     public Shapes() {
@@ -196,6 +227,55 @@ public final class Shapes {
                 : KindFields.oneKind(fields)
                         ? List.of()
                         : List.copyOf(fields);
+    }
+
+    /// Knows an earlier survey's fields: its field blocks and the blocks of each of its kinds, so a field new to a
+    /// known kind is told ([#newFields()]).
+    ///
+    /// @param state An earlier survey's state ([SurveyDoc]), or null for none.
+    public void seed(final Map<String, Object> state) {
+        if (state == null) {
+            return;
+        }
+        fieldsTracked = true;
+        fieldBlocks = FieldBlocks.of(state.get(SurveyDoc.FIELD_BLOCKS), state.get(SurveyDoc.FIELDS_UNTRACKED)
+                instanceof final Number untracked
+                ? untracked.longValue()
+                : 0L);
+        stroom.ai.impl.tools.JsonValues.mapOrEmpty(state.get("shapes")).forEach((key, kind) -> {
+            if (kind instanceof final Map<?, ?> map) {
+                knownBlocks.put(key, new HashSet<>(KindEntries.blocksOf(map)));
+            }
+        });
+    }
+
+    /// @return The fields of the records added (and of an earlier survey's, when seeded), in blocks.
+    public FieldBlocks fieldBlocks() {
+        return fieldBlocks;
+    }
+
+    /// @return The blocks split by the records added, as new block to the block it split from, in the order made:
+    /// an earlier survey's kinds split as these did ([KindEntries#split]).
+    public Map<Integer, Integer> splits() {
+        return splitsMade;
+    }
+
+    /// @return True if an earlier survey's fields were known ([#seed]), so a field new to a known kind is told.
+    public boolean fieldsTracked() {
+        return fieldsTracked;
+    }
+
+    /// @return The fields new to each kind an earlier survey knew, by its key: at most [#MOST_NEW_FIELD_NAMES] named,
+    /// then how many others (`and 12 others`).
+    public Map<String, String> newFields() {
+        final Map<String, String> out = new LinkedHashMap<>();
+        newFieldNames.forEach((key, names) -> {
+            final int others = newFieldCounts.getOrDefault(key, 0) - names.size();
+            out.put(key, String.join(", ", names) + (others > 0
+                    ? " and " + others + " others"
+                    : ""));
+        });
+        return out;
     }
 
     /// Tells an observer of every record added from now on, wherever it was read from (a head, a window, a part read
@@ -307,7 +387,46 @@ public final class Shapes {
     private Map<String, Object> addShape(final String signature, final boolean known) {
         return shapes.computeIfAbsent(signature, k -> SampleProfiler.map("signature", signature, "known", known,
                 "count", 0, "examples", new ArrayList<Map<String, Object>>(), "streams", new ArrayList<Long>(),
-                LOCATIONS, new ArrayList<Map<String, Object>>()));
+                LOCATIONS, new ArrayList<Map<String, Object>>(), KindEntries.BLOCKS,
+                new LinkedHashMap<String, Object>()));
+    }
+
+    /// The kind a record of this signature is of: its kind key for a structured record with kind values, else its
+    /// fields' key (up to [#MOST_FIELD_SET_KINDS] of them, then [#OTHER_FIELD_SETS]); any other record's signature;
+    /// past [#MOST_KINDS] kinds, [#OTHER_KINDS] for one not seen before.
+    ///
+    /// @param signature A record's signature.
+    /// @return Its kind's key.
+    public String kindOf(final String signature) {
+        final String key;
+        if (structured(signature)) {
+            final String kind = KindKeys.kindKey(signature);
+            if (kind != null) {
+                key = kind;
+            } else {
+                final String fields = KindKeys.fieldsKey(signature);
+                key = shapes.containsKey(fields) || fieldSetKinds() < MOST_FIELD_SET_KINDS
+                        ? fields
+                        : OTHER_FIELD_SETS;
+            }
+        } else {
+            key = signature;
+        }
+        return shapes.containsKey(key) || shapes.size() < MOST_KINDS
+                ? key
+                : OTHER_KINDS;
+    }
+
+    // A structured record's signature, which may hold kind pairs.
+    private static boolean structured(final String signature) {
+        return signature.startsWith("fields:") || signature.startsWith("json:") || signature.startsWith("kv:");
+    }
+
+    // The kinds keyed by their fields, the overflow aside.
+    private long fieldSetKinds() {
+        return shapes.keySet().stream()
+                .filter(key -> structured(key) && !OTHER_FIELD_SETS.equals(key))
+                .count();
     }
 
     /// @param chunk A part's records.
@@ -681,6 +800,10 @@ public final class Shapes {
     private void moveShape(final String key, final String name) {
         final Map<String, Object> shape = shapes.remove(key);
         final Map<String, Object> into = shapes.get(name);
+        final Set<Integer> known = knownBlocks.remove(key);
+        if (known != null) {
+            knownBlocks.computeIfAbsent(name, k -> new HashSet<>()).addAll(known);
+        }
         final List<String> listed = listing.remove(key);
         if (listed != null) {
             listing.computeIfAbsent(name, k -> new ArrayList<>()).addAll(listed);
@@ -709,9 +832,15 @@ public final class Shapes {
         for (final String value : (List<String>) shape.getOrDefault(SOURCE_VALUES, List.of())) {
             into.put(SOURCE_VALUES, SourceTypeScope.withValue((List<String>) into.get(SOURCE_VALUES), value));
         }
-        final List<Map<String, Object>> kept = new ArrayList<>((List<Map<String, Object>>) into.get("examples"));
-        kept.addAll((List<Map<String, Object>>) shape.get("examples"));
-        into.put("examples", new ArrayList<>(kept.subList(0, Math.min(examples, kept.size()))));
+        KindEntries.addCounts(into, shape);
+        final List<Map<String, Object>> kept = (List<Map<String, Object>>) into.get("examples");
+        for (final Map<String, Object> example : (List<Map<String, Object>>) shape.get("examples")) {
+            final String text = exampleKey(example.get("text"));
+            if (kept.stream().noneMatch(e -> text.equals(exampleKey(e.get("text"))))) {
+                KindEntries.offer(into, example, examples);
+            }
+        }
+        KindEntries.addUncovered(into, shape);
     }
 
     // Counts the values of the fields a structured record is signed by for their names (no kind field chosen for its
@@ -740,7 +869,7 @@ public final class Shapes {
         notKinds.addAll(found);
         found.forEach(namedValues::remove);
         for (final String key : new ArrayList<>(shapes.keySet())) {
-            final String without = withoutPairs(key, found);
+            final String without = kindWithout(key, shapes.get(key), found, fieldBlocks);
             if (!without.equals(key)) {
                 moveShape(key, without);
             }
@@ -804,6 +933,39 @@ public final class Shapes {
                 : " | " + String.join(", ", kept)) + (message < 0
                 ? ""
                 : rest.substring(message));
+    }
+
+    /// A kind's key without these fields' pairs, as a kind of records never signed by them would be keyed: a kind key
+    /// with the others' pairs (`Operation=Send, MessageId=7` to `Operation=Send`); one with none left keyed by the
+    /// fields every one of its records has ([KindKeys#fieldsKey]); any other key as [#withoutPairs] takes it.
+    ///
+    /// @param key    A kind's key.
+    /// @param kind   The kind (its field blocks' records), or null.
+    /// @param fields The fields whose pairs are taken out.
+    /// @param blocks The survey's field blocks.
+    /// @return The key without them; itself where it holds none.
+    public static String kindWithout(final String key,
+                                     final Map<String, Object> kind,
+                                     final Set<String> fields,
+                                     final FieldBlocks blocks) {
+        final List<String> pairs = KindKeys.pairs(key);
+        if (pairs.isEmpty()) {
+            return withoutPairs(key, fields);
+        }
+        final List<String> kept = pairs.stream()
+                .filter(pair -> !fields.contains(pair.substring(0, pair.indexOf('='))))
+                .toList();
+        if (kept.size() == pairs.size()) {
+            return key;
+        }
+        if (!kept.isEmpty()) {
+            return String.join(", ", kept);
+        }
+        final List<String> always = kind == null
+                ? List.of()
+                : new ArrayList<>(blocks.fieldsOf(KindEntries.always(kind)));
+        always.sort(ToolText::compare);
+        return KindKeys.fieldsKey("fields:" + String.join(",", always));
     }
 
     /// Counts a record. Examples keep where the record is (stream, part, record index), so it can be stepped in
@@ -875,12 +1037,15 @@ public final class Shapes {
         final String signed = withoutPairs(prepared != null && prepared.signature() != null
                 ? prepared.signature()
                 : signature(chunk, index), notKinds);
-        final String signature = countNamed(chunk, index)
+        final String signature = kindOf(countNamed(chunk, index)
                 ? withoutPairs(signed, notKinds)
-                : signed;
+                : signed);
         final boolean isNew = !shapes.containsKey(signature);
         final Map<String, Object> shape = addShape(signature, false);
         shape.put("count", (int) shape.get("count") + 1);
+        final Set<Integer> blocks = placeFields(chunk.parsedAt(index));
+        KindEntries.count(shape, blocks);
+        final boolean newField = !isNew && newToKnownKind(signature, blocks);
         final List<Long> streams = (List<Long>) shape.get("streams");
         if (!streams.contains(streamId)) {
             streams.add(streamId);
@@ -894,9 +1059,11 @@ public final class Shapes {
         final String text = chunk.records().get(index);
         final List<Map<String, Object>> kept = (List<Map<String, Object>>) shape.get("examples");
         final String key = exampleKey(text);
-        if (kept.size() < examples && kept.stream().noneMatch(e -> key.equals(exampleKey(e.get("text"))))) {
-            kept.add(SampleProfiler.map("text", text, "location",
-                    SampleProfiler.map("stream", streamId, "part", part, "record", recordNumber(firstRecord + index))));
+        if (kept.stream().noneMatch(e -> key.equals(exampleKey(e.get("text"))))) {
+            // Examples chosen to cover the kind's fields between them (decided by the user, 2026-12-14).
+            KindEntries.offer(shape, SampleProfiler.map("text", text, "location",
+                    SampleProfiler.map("stream", streamId, "part", part, "record", recordNumber(firstRecord + index)),
+                    KindEntries.BLOCKS, new ArrayList<>(blocks)), examples);
         }
         keepListing(signature, text);
         if (sourceValue != null) {
@@ -908,7 +1075,49 @@ public final class Shapes {
         if (observer != null) {
             observer.added(view(chunk, index), text, chunk.format(), streamId, part, firstRecord + index, observed);
         }
-        return isNew;
+        return isNew || newField;
+    }
+
+    // Places a record's fields in blocks, the kinds' blocks split as the blocks did; none for a record of no fields.
+    private Set<Integer> placeFields(final Map<String, Object> parsed) {
+        if (parsed == null || parsed.isEmpty()) {
+            return Set.of();
+        }
+        final FieldBlocks.Placed placed = fieldBlocks.place(parsed.keySet());
+        if (!placed.splits().isEmpty()) {
+            splitsMade.putAll(placed.splits());
+            shapes.values().forEach(kind -> KindEntries.split(kind, placed.splits()));
+            knownBlocks.values().forEach(known -> placed.splits().forEach((made, from) -> {
+                if (known.contains(from)) {
+                    known.add(made);
+                }
+            }));
+        }
+        return placed.blocks();
+    }
+
+    // True if a record of a kind an earlier survey knew has a field the kind didn't have then: noted by name.
+    private boolean newToKnownKind(final String key, final Set<Integer> blocks) {
+        final Set<Integer> known = knownBlocks.get(key);
+        if (!fieldsTracked || known == null || known.containsAll(blocks)) {
+            return false;
+        }
+        final Set<String> names = newFieldNames.computeIfAbsent(key, k -> new LinkedHashSet<>());
+        int found = 0;
+        for (final int block : blocks) {
+            if (!known.contains(block)) {
+                for (final String field : fieldBlocks.fieldsOf(block)) {
+                    found++;
+                    if (names.size() < MOST_NEW_FIELD_NAMES) {
+                        names.add(field);
+                    }
+                }
+                // Told once: the kind has the block now.
+                known.add(block);
+            }
+        }
+        newFieldCounts.merge(key, found, Integer::sum);
+        return true;
     }
 
     /// @return The record fields added that are one name once white space is normalised (decided by the user

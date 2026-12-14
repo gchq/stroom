@@ -598,7 +598,7 @@ class TestSurveyFeedToolSample {
 
         assertThat(user.shown().getFirst()).contains("indication only");
         assertThat(ids(result.get("streams_read"))).isEmpty();
-        assertThat(result).doesNotContainKey("shapes").containsEntry("saturated", false);
+        assertThat(result).doesNotContainKey("kinds").containsEntry("saturated", false);
         final Map<String, Object> census = map(result.get(SurveyDoc.CENSUS));
         assertThat(census).containsEntry("field", "src").containsEntry("complete", true)
                 .containsEntry("values_found", 3);
@@ -645,7 +645,7 @@ class TestSurveyFeedToolSample {
         assertThat(map(result.get(SurveyDoc.CENSUS))).containsEntry("complete", true);
         assertThat(ids(result.get("streams_read"))).containsExactly(1L, 2L, 3L);
         assertThat(((Number) result.get("records_read")).intValue()).isEqualTo(120);
-        assertThat(String.valueOf(result.get("shapes"))).contains("vpn_only", "proxy_only");
+        assertThat(String.valueOf(result.get("kinds"))).contains("vpn_only", "proxy_only");
         assertThat(result).doesNotContainKey("scope");
         final Map<String, Object> state = surveyState(result);
         assertThat(map(state.get("source_types"))).containsKey("whole_feed").doesNotContainKey("scope");

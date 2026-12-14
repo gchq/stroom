@@ -91,7 +91,7 @@ class TestSetShapeHandlingTool {
         assertThat(done.get("handling")).isEqualTo("drop");
         final String signature = String.valueOf(((List<?>) done.get("shapes")).getFirst());
         assertThat(signature).contains("org.jgroups");
-        assertThat(done.get("left_untranslated")).isEqualTo(List.of(Map.of("shape", signature, "reason",
+        assertThat(done.get("left_untranslated")).isEqualTo(List.of(Map.of("kind", signature, "reason",
                 "cluster housekeeping, no security value")));
         final List<?> locations = (List<?>) done.get("locations");
         assertThat(locations).hasSize(2).allMatch(location -> "none".equals(((Map<?, ?>) location).get("expect")));
@@ -158,7 +158,7 @@ class TestSetShapeHandlingTool {
         result.put("format", chunk.format());
         result.put("streams_read", List.of(7L));
         result.put("records_read", 3);
-        result.put("new_shapes", 2);
+        result.put("new_kinds", 2);
         final Map<String, Object> state = SurveyDoc.merge(null, result, shapes.shapes(), 2);
         final String uuid = world.inBuild("acme-v1", DocumentationDoc.TYPE, SurveyDoc.docName("ACME"), null)
                 .getUuid();

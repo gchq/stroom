@@ -255,7 +255,7 @@ class TestStroomBuildFacts {
         result.put("streams_read", List.of(100));
         result.put("saturated", true);
         result.put("records_read", 30);
-        result.put("new_shapes", 30);
+        result.put("new_kinds", 30);
         final String text = SurveyDoc.render(SurveyDoc.merge(null, result, shapes, 30, "2026-12-04T00:00:00Z"));
         final DocumentAccess documentAccess = Mockito.mock(DocumentAccess.class);
         Mockito.when(documentAccess.read(new DocRef(DocumentationDoc.TYPE, "s1"), DocumentationDoc.class))

@@ -501,7 +501,7 @@ class TestSteppedSamples {
         result.put("streams_read", List.of(7));
         result.put("saturated", true);
         result.put("records_read", shapes.size());
-        result.put("new_shapes", shapes.size());
+        result.put("new_kinds", shapes.size());
         final Map<String, Object> state = SurveyDoc.merge(null, result, shapes, shapes.size(),
                 "2026-11-12T00:00:00Z");
         final DocumentationDoc surveyDoc = DocumentationDoc.builder().uuid("s1").name(survey.name())
