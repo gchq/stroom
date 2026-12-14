@@ -323,8 +323,7 @@ public class S3StreamStore extends AbstractS3StreamStore {
             if (!isTerminated(taskContext)) {
                 final int volumeId = dataVolume.getVolumeId();
                 final S3Manager s3Manager = volIdToS3ManagerMap.computeIfAbsent(volumeId,
-                        ignored -> s3ManagerFactory.createS3Manager(
-                                dataVolume.volume().getS3ClientConfig()));
+                        ignored -> s3VolumeClientKeys.managerFor(dataVolume));
 
                 final Set<S3Location> s3Locations = dataVolumeService.findS3Locations(dataVolume);
                 if (NullSafe.isEmptyCollection(s3Locations)) {
@@ -488,7 +487,7 @@ public class S3StreamStore extends AbstractS3StreamStore {
 
     private S3Manager createS3Manager(final DataVolume dataVolume) {
         // Checks the volume against the aws configuration and resolves its identity when used.
-        return s3VolumeClientKeys.managerFor(dataVolume.volume());
+        return s3VolumeClientKeys.managerFor(dataVolume);
     }
 
     public String createBucketName(final String bucketNamePattern,
