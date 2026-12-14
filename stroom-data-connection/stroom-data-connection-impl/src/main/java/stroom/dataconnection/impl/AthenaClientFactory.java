@@ -16,6 +16,8 @@
 
 package stroom.dataconnection.impl;
 
+import stroom.aws.common.AwsClientWithCredentials;
+
 import software.amazon.awssdk.services.athena.AthenaClient;
 
 /// Makes Amazon Athena clients.
@@ -29,6 +31,6 @@ public interface AthenaClientFactory {
     /// Makes a client for a connection.
     ///
     /// @param connection The resolved connection, giving the region and credentials.
-    /// @return A client the caller must close.
-    AthenaClient create(ResolvedAthenaConnection connection);
+    /// @return A client, with its credentials provider, that the caller must close.
+    AwsClientWithCredentials<AthenaClient> create(ResolvedAthenaConnection connection);
 }

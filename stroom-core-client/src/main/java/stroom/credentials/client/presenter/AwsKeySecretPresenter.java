@@ -29,7 +29,8 @@ import com.gwtplatform.mvp.client.View;
 import java.util.function.Consumer;
 import javax.inject.Inject;
 
-/// Edits the secret of an AWS access key credential: the access key ID and secret access key.
+/// Edits the secret of an AWS access key credential: the access key ID, the secret access key and,
+/// for temporary credentials, the session token.
 public final class AwsKeySecretPresenter
         extends MyPresenterWidget<AwsKeySecretView> implements SecretPresenter<AwsKeySecretView> {
 
@@ -43,7 +44,13 @@ public final class AwsKeySecretPresenter
 
     @Override
     public Secret getSecret() {
-        return new AwsKeySecret(getView().getAccessKeyId().trim(), getView().getSecretAccessKey().trim());
+        final String sessionToken = getView().getSessionToken().trim();
+        return new AwsKeySecret(
+                getView().getAccessKeyId().trim(),
+                getView().getSecretAccessKey().trim(),
+                sessionToken.isEmpty()
+                        ? null
+                        : sessionToken);
     }
 
     @Override
@@ -83,5 +90,11 @@ public final class AwsKeySecretPresenter
 
         /// @param secretAccessKey The secret access key to show.
         void setSecretAccessKey(String secretAccessKey);
+
+        /// @return The session token as entered, empty for a long-term key.
+        String getSessionToken();
+
+        /// @param sessionToken The session token to show.
+        void setSessionToken(String sessionToken);
     }
 }

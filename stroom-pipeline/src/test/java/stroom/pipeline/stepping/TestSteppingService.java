@@ -21,6 +21,7 @@ import stroom.pipeline.factory.PipelineDataHolder;
 import stroom.pipeline.factory.PipelineDataHolderFactory;
 import stroom.pipeline.factory.PipelineFactory.MidPipelineScope;
 import stroom.pipeline.shared.stepping.PipelineStepRequest;
+import stroom.pipeline.shared.stepping.StepLocation;
 import stroom.pipeline.shared.stepping.StepType;
 import stroom.pipeline.shared.stepping.SteppingResult;
 import stroom.pipeline.stepping.capture.ReprocessDriver;
@@ -31,9 +32,12 @@ import stroom.pipeline.stepping.fingerprint.ElementFingerprinter;
 import stroom.pipeline.stepping.fingerprint.ElementFingerprints;
 import stroom.pipeline.stepping.read.SessionStepResolver;
 import stroom.pipeline.stepping.read.SessionStepResolver.SessionStepResult;
+import stroom.pipeline.stepping.read.StagePlanner.PlannerElement;
 import stroom.pipeline.stepping.read.SteppableElements;
+import stroom.pipeline.stepping.read.SteppingGraphBuilder.Graph;
 import stroom.pipeline.stepping.session.SteppingSession;
 import stroom.pipeline.stepping.session.SteppingSessionRegistry;
+import stroom.pipeline.stepping.store.RecordRange;
 import stroom.pipeline.stepping.store.StepDataStore;
 import stroom.pipeline.stepping.store.StepDataStoreManager;
 import stroom.pipeline.stepping.store.SteppingConfig;
@@ -53,6 +57,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
@@ -250,6 +255,145 @@ class TestSteppingService {
         assertThatThrownBy(() -> steppingService.step(stepRequest()))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("boom");
+    }
+
+    @Test
+    void testStartAndBelowFindsElementsListedBeforeTheirParent() {
+        // The graph lists the edited element before the element above it, as it can for a real pipeline.
+        final Graph graph = new Graph(
+                List.of(new PlannerElement("writer", false),
+                        new PlannerElement("edited", false),
+                        new PlannerElement("middle", false),
+                        new PlannerElement("start", false),
+                        new PlannerElement("parser", true)),
+                Map.of("writer", List.of("edited"),
+                        "edited", List.of("middle"),
+                        "middle", List.of("start"),
+                        "start", List.of("parser"),
+                        "parser", List.of()));
+
+        assertThat(SteppingService.startAndBelow(graph, "start"))
+                .containsExactlyInAnyOrder("start", "middle", "edited", "writer")
+                .first()
+                .isEqualTo("start");
+    }
+
+    @Test
+    void testAStepNamingItsRecordWaitsOnlyOnAProducerMakingThatRecord() {
+        // A producer making records 5..14 overlaps the window 0..9 of a step to record 0, but does not make
+        // record 0. Waiting on it would serve record 5 and skip records 0..4.
+        final RecordRange producing = new RecordRange(0L, 5L, 14L);
+        final RecordRange window = new RecordRange(0L, 0L, 9L);
+
+        assertThat(SteppingService.answers(producing, new StepLocation(META_ID, 0L, 0L), window)).isFalse();
+        assertThat(SteppingService.answers(producing, new StepLocation(META_ID, 0L, 5L), window)).isTrue();
+        assertThat(SteppingService.answers(producing, new StepLocation(META_ID, 0L, 14L), window)).isTrue();
+        assertThat(SteppingService.answers(producing, new StepLocation(META_ID, 0L, 15L), window)).isFalse();
+        assertThat(SteppingService.answers(producing, new StepLocation(META_ID, 1L, 7L), window)).isFalse();
+        assertThat(SteppingService.answers(null, new StepLocation(META_ID, 0L, 7L), window)).isFalse();
+    }
+
+    @Test
+    void testAStepLaunchesOnlyTheRecordsNoRunningProducerIsMaking() {
+        final RecordRange producing = new RecordRange(0L, 5L, 14L);
+
+        assertThat(SteppingService.gapBeside(
+                new RecordRange(0L, 0L, 9L), new StepLocation(META_ID, 0L, 0L), producing))
+                .as("a forward window running into the producer stops before it")
+                .isEqualTo(new RecordRange(0L, 0L, 4L));
+        assertThat(SteppingService.gapBeside(
+                new RecordRange(0L, 10L, 19L), new StepLocation(META_ID, 0L, 19L), producing))
+                .as("a backward window running into the producer starts after it")
+                .isEqualTo(new RecordRange(0L, 15L, 19L));
+        assertThat(SteppingService.gapBeside(
+                new RecordRange(0L, 20L, 29L), new StepLocation(META_ID, 0L, 20L), producing))
+                .as("a window clear of the producer is unchanged")
+                .isEqualTo(new RecordRange(0L, 20L, 29L));
+        assertThat(SteppingService.gapBeside(
+                new RecordRange(1L, 0L, 9L), new StepLocation(META_ID, 1L, 0L), producing))
+                .as("a producer in another part is no concern")
+                .isEqualTo(new RecordRange(1L, 0L, 9L));
+        assertThat(SteppingService.gapBeside(
+                new RecordRange(0L, 0L, 9L), new StepLocation(META_ID, 0L, 0L), null))
+                .isEqualTo(new RecordRange(0L, 0L, 9L));
+    }
+
+    @Test
+    void testAStepToARecordNoProducerMakesLaunchesTheGapBeforeIt() {
+        // A FIRST (target record 0, window 0..9) while a producer makes records 5..14: it must not wait on
+        // that producer, which would serve record 5, and must not make 5..9 a second time.
+        final StreamSweep making5to14 = onDemandProducer(new RecordRange(0L, 5L, 14L));
+
+        final SteppingService.RunningCheck check = SteppingService.checkRunning(
+                List.of(making5to14), new StepLocation(META_ID, 0L, 0L), new RecordRange(0L, 0L, 9L));
+
+        assertThat(check.waitOn()).isNull();
+        assertThat(check.launch()).isEqualTo(new RecordRange(0L, 0L, 4L));
+    }
+
+    @Test
+    void testAStepToARecordAProducerMakesWaitsOnIt() {
+        final StreamSweep making5to14 = onDemandProducer(new RecordRange(0L, 5L, 14L));
+
+        final SteppingService.RunningCheck check = SteppingService.checkRunning(
+                List.of(onDemandProducer(new RecordRange(0L, 20L, 29L)), making5to14),
+                new StepLocation(META_ID, 0L, 7L), new RecordRange(0L, 7L, 16L));
+
+        assertThat(check.waitOn()).isSameAs(making5to14);
+    }
+
+    @Test
+    void testAStepLaunchesBetweenTheProducersEitherSideOfIt() {
+        final SteppingService.RunningCheck check = SteppingService.checkRunning(
+                List.of(onDemandProducer(new RecordRange(0L, 0L, 3L)),
+                        onDemandProducer(new RecordRange(0L, 8L, 20L))),
+                new StepLocation(META_ID, 0L, 5L), new RecordRange(0L, 2L, 11L));
+
+        assertThat(check.waitOn()).isNull();
+        assertThat(check.launch()).isEqualTo(new RecordRange(0L, 4L, 7L));
+    }
+
+    @Test
+    void testAStepIgnoresAProducerThatIsNotOnDemand() {
+        // A whole-stream capture is not a bounded materialisation; waiting on it is the frontier's business.
+        final StreamSweep capture = new StreamSweep(META_ID, Mockito.mock(StepDataStore.class));
+        capture.setDemand(new RecordRange(0L, 0L, 9L));
+
+        final SteppingService.RunningCheck check = SteppingService.checkRunning(
+                List.of(capture), new StepLocation(META_ID, 0L, 0L), new RecordRange(0L, 0L, 9L));
+
+        assertThat(check.waitOn()).isNull();
+        assertThat(check.launch()).isEqualTo(new RecordRange(0L, 0L, 9L));
+    }
+
+    @Test
+    void testAFilteredScanWaitsOnAProducerOverlappingItsWindow() {
+        final StreamSweep making5to14 = onDemandProducer(new RecordRange(0L, 5L, 14L));
+
+        final SteppingService.RunningCheck check = SteppingService.checkRunning(
+                List.of(making5to14), null, new RecordRange(0L, 0L, 9L));
+
+        assertThat(check.waitOn()).isSameAs(making5to14);
+    }
+
+    @Test
+    void testAStepNamingNoRecordWaitsOnAnyOverlappingProducer() {
+        // A filtered scan cannot name its record, and its window slides past the running producer's demand
+        // on every poll; it waits on any producer making some of its window.
+        final RecordRange producing = new RecordRange(0L, 5L, 14L);
+
+        assertThat(SteppingService.answers(producing, null, new RecordRange(0L, 0L, 9L))).isTrue();
+        assertThat(SteppingService.answers(producing, null, new RecordRange(0L, 14L, 20L))).isTrue();
+        assertThat(SteppingService.answers(producing, null, new RecordRange(0L, 15L, 20L))).isFalse();
+        assertThat(SteppingService.answers(producing, null, new RecordRange(1L, 5L, 14L))).isFalse();
+        assertThat(SteppingService.answers(null, null, new RecordRange(0L, 0L, 9L))).isFalse();
+    }
+
+    private static StreamSweep onDemandProducer(final RecordRange demand) {
+        final StreamSweep producer = new StreamSweep(META_ID, Mockito.mock(StepDataStore.class));
+        producer.markOnDemand();
+        producer.setDemand(demand);
+        return producer;
     }
 
     // Let step() run as far as resolving the step against a mocked session.

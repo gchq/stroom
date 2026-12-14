@@ -39,6 +39,9 @@ import stroom.security.api.DocumentPermissionService;
 import stroom.security.api.SecurityContext;
 import stroom.security.shared.AppPermission;
 import stroom.security.shared.DocumentPermission;
+import stroom.util.entityevent.EntityAction;
+import stroom.util.entityevent.EntityEvent;
+import stroom.util.entityevent.EntityEventBus;
 import stroom.util.io.FileUtil;
 import stroom.util.io.PathCreator;
 import stroom.util.logging.LambdaLogger;
@@ -84,6 +87,7 @@ public class CredentialsService implements StoredSecrets {
     private final PathCreator pathCreator;
     private final Provider<CredentialsConfig> credentialsConfigProvider;
     private final KeyStoreFilePathChecker keyStoreFilePathChecker;
+    private final Provider<EntityEventBus> entityEventBusProvider;
 
     @SuppressWarnings("unused")
     @Inject
@@ -93,7 +97,8 @@ public class CredentialsService implements StoredSecrets {
                               final Provider<ResourceStore> resourceStoreProvider,
                               final PathCreator pathCreator,
                               final Provider<CredentialsConfig> credentialsConfigProvider,
-                              final KeyStoreFilePathChecker keyStoreFilePathChecker) {
+                              final KeyStoreFilePathChecker keyStoreFilePathChecker,
+                              final Provider<EntityEventBus> entityEventBusProvider) {
         this.credentialsDao = credentialsDao;
         this.securityContext = securityContext;
         this.permissionServiceProvider = permissionServiceProvider;
@@ -101,6 +106,7 @@ public class CredentialsService implements StoredSecrets {
         this.pathCreator = pathCreator;
         this.credentialsConfigProvider = credentialsConfigProvider;
         this.keyStoreFilePathChecker = keyStoreFilePathChecker;
+        this.entityEventBusProvider = entityEventBusProvider;
     }
 
     /// Provides a decoration function that will add security permissions to supplied credentials.
@@ -181,6 +187,9 @@ public class CredentialsService implements StoredSecrets {
             credentialsDao.putStoredSecret(
                     new StoredSecret(newCredential, secret, readKeyStore(secret)),
                     false);
+            // No event: nothing can have been built from a new credential's secret, and the
+            // explorer tree, which hears every CREATE and DELETE, would be rebuilt on every node for
+            // nothing.
 
             // Ensure newly created credentials are owned by the current user.
             permissionServiceProvider.get().setPermission(
@@ -209,6 +218,11 @@ public class CredentialsService implements StoredSecrets {
             if (!updated) {
                 throw new IllegalArgumentException("Credentials not found");
             }
+            // The old name goes with the event, as documents name the credential they use.
+            fireEvent(
+                    new DocRef(Credential.TYPE, uuid, credential.getName()),
+                    existing.asDocRef(),
+                    EntityAction.UPDATE);
         }
     }
 
@@ -271,6 +285,10 @@ public class CredentialsService implements StoredSecrets {
         deleteCachedKeyStore(existingSecret.secret());
 
         final Credential persistedCredential = credentialsDao.getCredentialByUuid(uuid);
+        fireEvent(
+                NullSafe.getOrElse(persistedCredential, Credential::asDocRef, newCredential.asDocRef()),
+                null,
+                EntityAction.UPDATE);
         LOGGER.info(() -> LogUtil.message("Secret replaced for credential '{}' ({})",
                 NullSafe.get(persistedCredential, Credential::getName),
                 uuid));
@@ -464,7 +482,30 @@ public class CredentialsService implements StoredSecrets {
         Objects.requireNonNull(uuid, "uuid must not be null");
         checkAppPermission();
         checkPermission(uuid, DocumentPermission.DELETE);
+        // Looked up first so the event can carry the name, which documents use to refer to it.
+        final Credential existing = credentialsDao.getCredentialByUuid(uuid);
         credentialsDao.deleteCredentialsAndSecret(uuid);
+        if (existing != null) {
+            // Sent as an UPDATE, as the explorer tree, which hears every DELETE, would be rebuilt on
+            // every node for nothing. Anything built from the secret is dropped the same way.
+            fireEvent(existing.asDocRef(), null, EntityAction.UPDATE);
+        }
+    }
+
+    /// Tells every node that a credential has changed or been deleted, so anything built from its
+    /// secret, such as a cached AWS client, can be dropped. Fired only once the change is stored.
+    /// A delete is sent as an UPDATE too, so the explorer tree, which hears every DELETE but holds
+    /// no credentials, is not rebuilt. A credential's UPDATE event therefore means "changed or
+    /// deleted".
+    ///
+    /// @param docRef    The credential as it is now, or as it was if deleted.
+    /// @param oldDocRef The credential as it was before an update to its settings, or `null`.
+    ///                  It is given whether or not the name changed, so compare the names to
+    ///                  tell a rename.
+    /// @param action    What happened to it.
+    private void fireEvent(final DocRef docRef, final DocRef oldDocRef, final EntityAction action) {
+        LOGGER.debug("Firing {} event for credential {}", action, docRef);
+        EntityEvent.fire(entityEventBusProvider.get(), docRef, oldDocRef, action);
     }
 
     @Override

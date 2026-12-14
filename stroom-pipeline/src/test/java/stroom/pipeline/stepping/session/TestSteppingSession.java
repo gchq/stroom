@@ -38,8 +38,11 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
@@ -595,6 +598,35 @@ class TestSteppingSession {
     }
 
     @Test
+    void testTheNextStreamIsPlannedForTheStepThatLandsThere(@TempDir final Path dir) {
+        // Regression (#6208). After crossing, the resolver looks for the neighbour's FIRST (or LAST) record,
+        // so that is what the launcher must plan for - not the original step, whose reference is in the
+        // stream it crossed from and names nothing in this one.
+        final Map<Long, StreamSweep> sweeps = Map.of(
+                10L, sweptStream(dir, 10L, 3, true),
+                20L, sweptStream(dir, 20L, 2, true));
+        final Map<Long, PipelineStepRequest> planned = new HashMap<>();
+        final SteppingSession session = new SteppingSession(
+                "session",
+                List.of(10L, 20L),
+                (metaId, request, fp, priorSweeps, running) -> {
+                    planned.put(metaId, request);
+                    return sweeps.get(metaId);
+                },
+                s -> {
+                },
+                sweep -> {
+                },
+                new SteppingConfig().getMaxSweptStreamsPerSession());
+
+        resolver.resolve(session, req(StepType.FORWARD, new StepLocation(10L, 0L, 2L)), FINGERPRINTS, 5_000);
+
+        assertThat(planned.get(10L).getStepType()).isEqualTo(StepType.FORWARD);
+        assertThat(planned.get(20L).getStepType()).isEqualTo(StepType.FIRST);
+        assertThat(planned.get(20L).getStepLocation()).isNull();
+    }
+
+    @Test
     void testBackwardCrossesToPreviousStream(@TempDir final Path dir) {
         final Map<Long, StreamSweep> sweeps = Map.of(
                 10L, sweptStream(dir, 10L, 3, true),
@@ -734,6 +766,76 @@ class TestSteppingSession {
         assertThat(result.foundLocation())
                 .as("fell back to the last stream's last record")
                 .isEqualTo(new StepLocation(20L, 0L, 1L));
+    }
+
+    @Test
+    void testBackwardWithNoReferenceWaitsForTheLastStreamToEnd(@TempDir final Path dir) {
+        // With no record to step back from, BACKWARD is the last record of the last stream. While that stream
+        // is still being captured, the last record captured so far is not it, so the step must wait.
+        final Map<Long, StreamSweep> sweeps = Map.of(
+                10L, sweptStream(dir, 10L, 3, true),
+                20L, sweptStream(dir, 20L, 2, false));
+        final SteppingSession session = session(List.of(10L, 20L), sweeps, new AtomicInteger());
+
+        final SessionStepResult result = resolver.resolve(
+                session, req(StepType.BACKWARD, null), FINGERPRINTS, 150);
+
+        assertThat(result.foundRecord()).isFalse();
+        assertThat(result.complete()).isFalse();
+    }
+
+    @Test
+    void testBackwardWithNoReferenceLandsOnTheLastRecordOnceTheStreamEnds(@TempDir final Path dir)
+            throws InterruptedException {
+        // The stream is finished only once the step is waiting for its end, so the step cannot pass by
+        // taking the last record captured so far.
+        final CountDownLatch waiting = new CountDownLatch(1);
+        final StepDataStore store = new StepDataStore(dir.resolve("20"), new SteppingConfig());
+        final StreamSweep s20 = new StreamSweep(20L, store) {
+            @Override
+            public boolean awaitEnd(final long timeoutMs) {
+                waiting.countDown();
+                return super.awaitEnd(timeoutMs);
+            }
+        };
+        for (long r = 0; r < 2; r++) {
+            final StepLocation loc = new StepLocation(20L, 0L, r);
+            store.putRecord(loc, List.of(new StepDataStore.ElementRecord(E1, FP, ed("m20r" + r))));
+            s20.recordCaptured(loc);
+        }
+        final Map<Long, StreamSweep> sweeps = Map.of(
+                10L, sweptStream(dir, 10L, 3, true),
+                20L, s20);
+        final SteppingSession session = session(List.of(10L, 20L), sweeps, new AtomicInteger());
+        final Thread finisher = new Thread(() -> {
+            try {
+                if (!waiting.await(5, TimeUnit.SECONDS)) {
+                    return;
+                }
+            } catch (final InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+            final StepLocation record2 = new StepLocation(20L, 0L, 2L);
+            store.putRecord(record2, List.of(new StepDataStore.ElementRecord(E1, FP, ed("m20r2"))));
+            s20.recordCaptured(record2);
+            s20.markFullyCaptured();
+        });
+
+        finisher.start();
+        final SessionStepResult result;
+        try {
+            result = resolver.resolve(session, req(StepType.BACKWARD, null), FINGERPRINTS, 10_000);
+        } finally {
+            // Never leave the thread writing to the store after the test (and its temp dir) is gone.
+            finisher.join(10_000);
+        }
+
+        assertThat(waiting.getCount())
+                .as("the step waited for the stream to end")
+                .isZero();
+        assertThat(finisher.isAlive()).isFalse();
+        assertThat(result.foundLocation()).isEqualTo(new StepLocation(20L, 0L, 2L));
     }
 
     @Test

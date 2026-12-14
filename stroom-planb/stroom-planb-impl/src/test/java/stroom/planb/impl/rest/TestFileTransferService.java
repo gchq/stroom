@@ -16,6 +16,7 @@
 
 package stroom.planb.impl.rest;
 
+import stroom.cluster.api.ClusterConfig;
 import stroom.cluster.task.api.NodeNotFoundException;
 import stroom.cluster.task.api.NullClusterStateException;
 import stroom.cluster.task.api.TargetNodeSetFactory;
@@ -117,7 +118,8 @@ class TestFileTransferService extends AbstractResourceTest<FileTransferResource>
                 null,
                 null,
                 null,
-                executorProvider);
+                executorProvider,
+                ClusterConfig::new);
 
         Mockito
                 .doAnswer(invocation -> {
@@ -168,7 +170,8 @@ class TestFileTransferService extends AbstractResourceTest<FileTransferResource>
                 null,
                 null,
                 null,
-                executorProvider);
+                executorProvider,
+                ClusterConfig::new);
 
         Mockito
                 .doAnswer(invocation -> {
@@ -393,7 +396,8 @@ class TestFileTransferService extends AbstractResourceTest<FileTransferResource>
                 null,
                 null,
                 null,
-                executorProvider);
+                executorProvider,
+                ClusterConfig::new);
     }
 
     /**
@@ -413,7 +417,8 @@ class TestFileTransferService extends AbstractResourceTest<FileTransferResource>
                 url -> getWebTarget(FileTransferResource.FETCH_SNAPSHOT_PATH_PART),
                 null,
                 securityContext,
-                executorProvider);
+                executorProvider,
+                ClusterConfig::new);
     }
 
     /**
@@ -447,7 +452,8 @@ class TestFileTransferService extends AbstractResourceTest<FileTransferResource>
                 webTargetFactory,
                 null,
                 securityContext,
-                executorProvider);
+                executorProvider,
+                ClusterConfig::new);
     }
 
     private NodeInfo mockNodeInfo() {

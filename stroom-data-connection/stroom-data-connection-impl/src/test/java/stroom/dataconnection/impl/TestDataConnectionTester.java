@@ -16,6 +16,7 @@
 
 package stroom.dataconnection.impl;
 
+import stroom.aws.common.AwsClientWithCredentials;
 import stroom.credentials.api.StoredSecrets;
 import stroom.dataconnection.shared.AthenaConnectionSettings;
 import stroom.dataconnection.shared.DataColumn;
@@ -38,6 +39,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
+import software.amazon.awssdk.core.exception.SdkClientException;
 import software.amazon.awssdk.services.athena.AthenaClient;
 import software.amazon.awssdk.services.athena.model.GetDatabaseResponse;
 import software.amazon.awssdk.services.athena.model.GetWorkGroupResponse;
@@ -73,13 +75,13 @@ class TestDataConnectionTester {
     private DataConnectionTester tester(final SecurityContext securityContext) {
         final DataConnectionConfig config = new DataConnectionConfig(
                 List.of(FakeJdbcDriver.ALLOWED_URL_PATTERN), null, null, null, null, null, null, null,
-                List.of("^eu-west-2/primary$"), null, true, null, null, null, null);
+                List.of("^eu-west-2/primary$"), null, null, null, null, null);
         final StoredSecrets storedSecrets = Mockito.mock(StoredSecrets.class);
         final JdbcConnectionResolver resolver = new JdbcConnectionResolver(() -> config, () -> storedSecrets);
         final JdbcDriverLoader driverLoader = new JdbcDriverLoader(() -> config, Mockito.mock(PathCreator.class));
         final AthenaConnectionResolver athenaResolver = new AthenaConnectionResolver(
                 () -> config,
-                () -> storedSecrets);
+                () -> AwsTestIdentities.allowingDefault(storedSecrets));
         final SqlFieldCache fieldCache = Mockito.mock(SqlFieldCache.class);
         final LdapConnector ldapConnector = new LdapConnector(
                 new LdapConnectionResolver(() -> config, () -> storedSecrets),
@@ -90,7 +92,9 @@ class TestDataConnectionTester {
                 () -> securityContext,
                 new Connectors(
                         new JdbcConnector(null, resolver, driverLoader, fieldCache),
-                        new AthenaConnector(null, athenaResolver, connection -> athenaClient, fieldCache),
+                        new AthenaConnector(null, athenaResolver, connection -> new AwsClientWithCredentials<>(
+                                athenaClient, () -> {
+                        }), fieldCache),
                         new CsvConnector(null, () -> config),
                         new ExcelConnector(null, () -> config),
                         ldapConnector),
@@ -107,6 +111,7 @@ class TestDataConnectionTester {
                 .athena(AthenaConnectionSettings.builder()
                         .region(region)
                         .database("events")
+                        .identity(AwsTestIdentities.DEFAULT)
                         .build())
                 .build();
     }
@@ -196,7 +201,7 @@ class TestDataConnectionTester {
                 .contains("Workgroup: primary (ENABLED)")
                 .contains("Workgroup result location: s3://results/stroom/")
                 .contains("Database: AwsDataCatalog.events")
-                .contains("Stroom's own AWS identity")
+                .contains("AWS identity: Stroom's default AWS identity")
                 .contains("Workgroup data scan limit per query: 1.0G")
                 .contains("Document data scan limit: none set")
                 .contains("Workgroup enforces its settings: no, so the document's output location is used")
@@ -241,6 +246,22 @@ class TestDataConnectionTester {
     }
 
     @Test
+    void athenaWithNoIdentityFailsWithoutCallingAws() {
+        final DataConnectionDoc doc = athenaDoc("eu-west-2");
+        final DataConnectionDoc noIdentity = doc.copy()
+                .athena(doc.getAthena().copy()
+                        .identity(null)
+                        .build())
+                .build();
+
+        final DataConnectionTestResponse response = tester(new MockSecurityContext()).test(noIdentity);
+
+        assertThat(response.isOk()).isFalse();
+        assertThat(response.getMessage()).contains("Choose an AWS identity.");
+        Mockito.verifyNoInteractions(athenaClient);
+    }
+
+    @Test
     @SuppressWarnings("unchecked")
     void athenaErrorIsReported() {
         Mockito.when(athenaClient.getWorkGroup(Mockito.any(Consumer.class)))
@@ -250,6 +271,20 @@ class TestDataConnectionTester {
 
         assertThat(response.isOk()).isFalse();
         assertThat(response.getMessage()).contains("security token");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void athenaCredentialFailureIsExplained() {
+        Mockito.when(athenaClient.getWorkGroup(Mockito.any(Consumer.class)))
+                .thenThrow(SdkClientException.create(
+                        "Unable to load credentials from any of the providers in the chain"));
+
+        final DataConnectionTestResponse response = tester(new MockSecurityContext()).test(athenaDoc("eu-west-2"));
+
+        assertThat(response.isOk()).isFalse();
+        assertThat(response.getMessage())
+                .contains("No AWS credentials were found for Stroom's default AWS identity.");
     }
 
     @Test

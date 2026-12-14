@@ -200,6 +200,20 @@ public class FsVolumeRecord extends UpdatableRecordImpl<FsVolumeRecord> {
         return (Integer) get(12);
     }
 
+    /**
+     * Setter for <code>stroom.fs_volume.aws_identity</code>.
+     */
+    public void setAwsIdentity(String value) {
+        set(13, value);
+    }
+
+    /**
+     * Getter for <code>stroom.fs_volume.aws_identity</code>.
+     */
+    public String getAwsIdentity() {
+        return (String) get(13);
+    }
+
     // -------------------------------------------------------------------------
     // Primary key information
     // -------------------------------------------------------------------------
@@ -223,7 +237,7 @@ public class FsVolumeRecord extends UpdatableRecordImpl<FsVolumeRecord> {
     /**
      * Create a detached, initialised FsVolumeRecord
      */
-    public FsVolumeRecord(Integer id, Integer version, Long createTimeMs, String createUser, Long updateTimeMs, String updateUser, String path, Byte status, Long byteLimit, Integer fkFsVolumeStateId, Integer volumeType, byte[] data, Integer fkFsVolumeGroupId) {
+    public FsVolumeRecord(Integer id, Integer version, Long createTimeMs, String createUser, Long updateTimeMs, String updateUser, String path, Byte status, Long byteLimit, Integer fkFsVolumeStateId, Integer volumeType, byte[] data, Integer fkFsVolumeGroupId, String awsIdentity) {
         super(FsVolume.FS_VOLUME);
 
         setId(id);
@@ -239,6 +253,7 @@ public class FsVolumeRecord extends UpdatableRecordImpl<FsVolumeRecord> {
         setVolumeType(volumeType);
         setData(data);
         setFkFsVolumeGroupId(fkFsVolumeGroupId);
+        setAwsIdentity(awsIdentity);
         resetTouchedOnNotNull();
     }
 }

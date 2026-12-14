@@ -36,11 +36,13 @@ public class IndexShardSearchConfig extends AbstractConfig implements IsStroomCo
 
     private final int maxDocIdQueueSize;
     private final int maxThreadsPerTask;
+    private final String nodeGroup;
     private final CacheConfig remoteSearchResultCache;
 
     public IndexShardSearchConfig() {
         maxDocIdQueueSize = DEFAULT_MAX_DOC_ID_QUEUE_SIZE;
         maxThreadsPerTask = DEFAULT_MAX_THREADS_PER_TASK;
+        nodeGroup = null;
         remoteSearchResultCache = CacheConfig.builder()
                 .maximumSize(100L)
                 .expireAfterAccess(StroomDuration.ofMinutes(10))
@@ -50,9 +52,11 @@ public class IndexShardSearchConfig extends AbstractConfig implements IsStroomCo
     @JsonCreator
     public IndexShardSearchConfig(@JsonProperty("maxDocIdQueueSize") final Integer maxDocIdQueueSize,
                                   @JsonProperty("maxThreadsPerTask") final Integer maxThreadsPerTask,
+                                  @JsonProperty("nodeGroup") final String nodeGroup,
                                   @JsonProperty("remoteSearchResultCache") final CacheConfig remoteSearchResultCache) {
         this.maxDocIdQueueSize = Objects.requireNonNullElse(maxDocIdQueueSize, DEFAULT_MAX_DOC_ID_QUEUE_SIZE);
         this.maxThreadsPerTask = Objects.requireNonNullElse(maxThreadsPerTask, DEFAULT_MAX_THREADS_PER_TASK);
+        this.nodeGroup = nodeGroup;
         this.remoteSearchResultCache = remoteSearchResultCache;
     }
 
@@ -67,6 +71,19 @@ public class IndexShardSearchConfig extends AbstractConfig implements IsStroomCo
         return maxThreadsPerTask;
     }
 
+    /// Gets the name of the node group whose nodes read index shards on shared volumes for a search.
+    ///
+    /// @return The node group name, or null or blank if any enabled and active node may read them.
+    @JsonPropertyDescription("The name of the node group whose nodes read index shards that are on shared " +
+                             "index volumes during a search. If not set, any enabled and active node may read " +
+                             "them. Shards on local index volumes are always read by the node that owns them, " +
+                             "and a shard that is still open for writing is read by its writer while it is " +
+                             "running. A search fails if no node group has this name, if the group is " +
+                             "disabled, or if none of its nodes is enabled and active.")
+    public String getNodeGroup() {
+        return nodeGroup;
+    }
+
     public CacheConfig getRemoteSearchResultCache() {
         return remoteSearchResultCache;
     }
@@ -77,6 +94,7 @@ public class IndexShardSearchConfig extends AbstractConfig implements IsStroomCo
         return "IndexShardSearchConfig{" +
                "maxDocIdQueueSize=" + maxDocIdQueueSize +
                ", maxThreadsPerTask=" + maxThreadsPerTask +
+               ", nodeGroup='" + nodeGroup + '\'' +
                ", remoteSearchResultCache=" + remoteSearchResultCache +
                '}';
     }

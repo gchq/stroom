@@ -16,6 +16,9 @@
 
 package stroom.dataconnection.impl;
 
+import stroom.aws.common.AwsClientWithCredentials;
+import stroom.aws.common.AwsIdentityException;
+import stroom.aws.common.ResolvedAwsIdentity;
 import stroom.credentials.api.StoredSecrets;
 import stroom.dataconnection.shared.AthenaConnectionSettings;
 import stroom.dataconnection.shared.DataConnectionDoc;
@@ -31,6 +34,7 @@ import stroom.query.language.functions.ValString;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
+import software.amazon.awssdk.core.exception.SdkClientException;
 import software.amazon.awssdk.services.athena.AthenaClient;
 import software.amazon.awssdk.services.athena.model.ColumnInfo;
 import software.amazon.awssdk.services.athena.model.Datum;
@@ -59,6 +63,8 @@ import static org.assertj.core.api.Assertions.tuple;
 class TestAthenaQueryRunner {
 
     private static final String QUERY_ID = "q-123";
+    private static final ResolvedAwsIdentity IDENTITY = new ResolvedAwsIdentity(
+            AwsTestIdentities.DEFAULT, null, null, "stroom-test", AwsTestIdentities.NODE_NAME);
     private static final List<ColumnInfo> COLUMNS = List.of(
             ColumnInfo.builder().name("id").type("bigint").build(),
             ColumnInfo.builder().name("name").type("varchar").build());
@@ -80,11 +86,12 @@ class TestAthenaQueryRunner {
     void setUp() {
         final DataConnectionConfig config = new DataConnectionConfig(
                 null, null, null, null, null, null, null, null,
-                List.of("^eu-west-2/primary$"), null, true, null, null, null, null);
+                List.of("^eu-west-2/primary$"), null, null, null, null, null);
         final AthenaConnectionResolver resolver = new AthenaConnectionResolver(
                 () -> config,
-                () -> Mockito.mock(StoredSecrets.class));
-        runner = new AthenaQueryRunner(resolver, connection -> client, () -> config, millis -> {
+                () -> AwsTestIdentities.allowingDefault(Mockito.mock(StoredSecrets.class)));
+        runner = new AthenaQueryRunner(resolver, connection -> new AwsClientWithCredentials<>(client, () -> {
+        }), () -> config, millis -> {
             sleeps.add(millis);
             if (interruptSleep) {
                 throw new InterruptedException();
@@ -103,6 +110,7 @@ class TestAthenaQueryRunner {
                 .queryTimeoutSeconds(timeoutSeconds)
                 .athena(AthenaConnectionSettings.builder()
                         .region("eu-west-2")
+                        .identity(AwsTestIdentities.DEFAULT)
                         .build())
                 .build();
     }
@@ -313,6 +321,18 @@ class TestAthenaQueryRunner {
     }
 
     @Test
+    void credentialFailureIsExplained() {
+        // Credentials are first fetched by the first call to Athena.
+        Mockito.when(client.startQueryExecution(Mockito.any(StartQueryExecutionRequest.class)))
+                .thenThrow(SdkClientException.create(
+                        "Unable to load credentials from any of the providers in the chain"));
+
+        assertThatThrownBy(() -> run(doc(100, 60), "select * from events", new QueryCancellation()))
+                .isInstanceOf(AwsIdentityException.class)
+                .hasMessage("No AWS credentials were found for Stroom's default AWS identity.");
+    }
+
+    @Test
     void queryCancelledOutsideStroomIsReported() {
         givenStates(StatementType.DML, QueryExecutionState.RUNNING, QueryExecutionState.CANCELLED);
 
@@ -392,7 +412,7 @@ class TestAthenaQueryRunner {
     @Test
     void startRequestCarriesTheSettingsAndLiteralParameters() {
         final ResolvedAthenaConnection connection = new ResolvedAthenaConnection(
-                "eu-west-2", "stroom", "AwsDataCatalog", "events", "s3://results/stroom/", 30, null);
+                "eu-west-2", "stroom", "AwsDataCatalog", "events", "s3://results/stroom/", 30, IDENTITY);
         final ParsedSql parsedSql = SqlStatementParser.parse(
                 "select * from logs where t >= :from and user = :user and n = :from{epochMillis}");
 
@@ -417,7 +437,7 @@ class TestAthenaQueryRunner {
     @Test
     void requestWithoutOptionsLeavesThemOut() {
         final ResolvedAthenaConnection connection = new ResolvedAthenaConnection(
-                "eu-west-2", "primary", "AwsDataCatalog", "default", null, 0, null);
+                "eu-west-2", "primary", "AwsDataCatalog", "default", null, 0, IDENTITY);
 
         final StartQueryExecutionRequest request = AthenaQueryRunner.startRequest(
                 connection, SqlStatementParser.parse("select 1"), List.of());
@@ -430,7 +450,7 @@ class TestAthenaQueryRunner {
     @Test
     void resultReuseIsCappedAtAthenasMaximum() {
         final ResolvedAthenaConnection connection = new ResolvedAthenaConnection(
-                "eu-west-2", "primary", "AwsDataCatalog", "default", null, 100_000, null);
+                "eu-west-2", "primary", "AwsDataCatalog", "default", null, 100_000, IDENTITY);
 
         final StartQueryExecutionRequest request = AthenaQueryRunner.startRequest(
                 connection, SqlStatementParser.parse("select 1"), List.of());

@@ -149,7 +149,6 @@ class TestDataConnectionLdapIntegration extends AbstractCoreIntegrationTest {
                 config.getFieldCache(),
                 config.getAllowedAthenaWorkGroups(),
                 config.getAllowedAthenaOutputLocations(),
-                config.isAllowDefaultAwsCredentials(),
                 config.getMaxStoredDataSize(),
                 config.getTableCache(),
                 allowedLdapUrlPatterns,

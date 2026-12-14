@@ -644,13 +644,13 @@ public abstract class TranslationTest extends AbstractCoreIntegrationTest {
 
             final String stem = feedName + "~STEPPING~" + elementId;
             if (elementData.getInput() != null) {
-                final Path actualFile = dir.resolve(stem + "~input.out_tmp");
+                final Path actualFile = steppingActualFile(dir, stem + "~input");
                 final Path expectedFile = dir.resolve(stem + "~input.out");
                 write(actualFile, elementData.getInput());
                 compareFiles(expectedFile, actualFile, exceptions);
             }
             if (elementData.getOutput() != null) {
-                final Path actualFile = dir.resolve(stem + "~output.out_tmp");
+                final Path actualFile = steppingActualFile(dir, stem + "~output");
                 final Path expectedFile = dir.resolve(stem + "~output.out");
                 write(actualFile, elementData.getOutput());
                 compareFiles(expectedFile, actualFile, exceptions);
@@ -783,6 +783,15 @@ public abstract class TranslationTest extends AbstractCoreIntegrationTest {
         try (final Source streamSource = streamStore.openSource(meta.getId())) {
             SourceUtil.read(streamSource, outputStream);
         }
+    }
+
+    /// The file a stepping test writes its actual output to, for comparing with the expected `.out` file.
+    ///
+    /// The name carries the test class, as more than one class steps the same corpus into the same directory
+    /// (TestSkeletonSweptStepping extends TestFullTranslationTaskAndStepping) and they may run at once in
+    /// separate test forks. Sharing a name, one class could overwrite or delete the other's file mid-compare.
+    private Path steppingActualFile(final Path dir, final String name) {
+        return dir.resolve(name + "~" + getClass().getSimpleName() + ".out_tmp");
     }
 
     private void compareFiles(final Path expectedFile, final Path actualFile, final List<Exception> exceptions) {

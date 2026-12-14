@@ -16,7 +16,7 @@
 
 package stroom.proxy.app.guice;
 
-import stroom.aws.s3.shared.S3ClientConfigService;
+import stroom.aws.s3.client.S3ClientKeyService;
 import stroom.proxy.app.ProxyConfigHolder;
 import stroom.proxy.app.ProxyConfigMonitor;
 import stroom.util.config.ConfigLocation;
@@ -60,6 +60,6 @@ public class ProxyConfigModule extends AbstractModule {
         bind(ConfigLocation.class)
                 .toInstance(new ConfigLocation(proxyConfigHolder.getConfigFile()));
 
-        bind(S3ClientConfigService.class).to(ProxyS3ClientConfigService.class);
+        bind(S3ClientKeyService.class).to(ProxyS3ClientKeyService.class);
     }
 }

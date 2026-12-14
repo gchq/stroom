@@ -16,6 +16,8 @@
 
 package stroom.dataconnection.shared;
 
+import stroom.aws.common.shared.AwsIdentity;
+import stroom.aws.common.shared.AwsIdentitySource;
 import stroom.util.json.JsonUtil;
 
 import org.junit.jupiter.api.Test;
@@ -44,7 +46,12 @@ class TestDataConnectionDoc {
                 .catalog("AwsDataCatalog")
                 .database("events")
                 .outputLocation("s3://results-bucket/stroom/")
-                .credentialName("athena-keys")
+                .identity(AwsIdentity.builder()
+                        .source(AwsIdentitySource.CREDENTIAL)
+                        .credentialName("athena-keys")
+                        .roleArn("arn:aws:iam::123456789012:role/StroomAthenaReadOnly")
+                        .externalId("stroom-prod")
+                        .build())
                 .resultReuseMinutes(15)
                 .build();
     }

@@ -17,6 +17,7 @@
 ext.moduleName = 'stroom.data.connection.impl'
 
 dependencies {
+    implementation project(':stroom-aws:stroom-aws-client')
     implementation project(':stroom-cache:stroom-cache-api')
     implementation project(':stroom-core-shared')
     implementation project(':stroom-credentials:stroom-credentials-api')
@@ -59,6 +60,8 @@ dependencies {
     testImplementation project(':stroom-cache:stroom-cache-impl')
     testImplementation project(':stroom-docstore:stroom-docstore-impl')
     testImplementation project(':stroom-docstore:stroom-docstore-impl-memory')
+    testImplementation project(':stroom-node:stroom-node-api')
+    testImplementation libs.aws.sts
     testImplementation project(':stroom-security:stroom-security-mock')
     testImplementation project(':stroom-test-common')
     testImplementation libs.bundles.common.test.implementation

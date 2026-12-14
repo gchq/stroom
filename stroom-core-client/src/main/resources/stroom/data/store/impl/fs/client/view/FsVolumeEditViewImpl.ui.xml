@@ -73,10 +73,13 @@
             <g:TextBox ui:field="byteLimit" addStyleNames="w-100"/>
         </form:FormGroup>
 
+        <!-- The AWS identity of an S3 volume, hidden for other volume types -->
+        <g:SimplePanel ui:field="identityContainer"/>
+
         <form:FormGroup identity="fsVolumeConfig"
                         label="S3 Configuration"
                         addStyleNames="default-min-sizes flex-grow-1"
-                        helpText="The JSON configuration for the S3 volume.">
+                        helpText="The JSON configuration for the S3 volume: region, bucket name, endpoint and so on. Choose the AWS identity above rather than setting credentials or assumeRole here.">
             <g:ResizeLayoutPanel ui:field="configEditorContainer"
                                  addStyleNames="dock-max form-control-border"/>
         </form:FormGroup>

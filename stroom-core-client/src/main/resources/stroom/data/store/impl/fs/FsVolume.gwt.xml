@@ -3,7 +3,10 @@
 <module>
   <!-- Inherit the core Web Toolkit stuff. -->
   <inherits name='com.google.gwt.user.User' />
+  <!-- A volume has an AWS identity. -->
+  <inherits name='stroom.aws.common.AwsCommon' />
 
-  <source path="client" />
+  <!-- The volume screens are in FsVolumeClient, as they use the AWS identity part that only the
+       main app has. -->
   <source path="shared" />
 </module>

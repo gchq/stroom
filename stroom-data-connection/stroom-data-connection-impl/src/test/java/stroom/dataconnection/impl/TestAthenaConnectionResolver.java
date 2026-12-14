@@ -16,10 +16,15 @@
 
 package stroom.dataconnection.impl;
 
+import stroom.aws.common.AwsConfig;
+import stroom.aws.common.AwsIdentityException;
+import stroom.aws.common.shared.AwsIdentity;
+import stroom.aws.common.shared.AwsIdentitySource;
 import stroom.credentials.api.StoredSecret;
 import stroom.credentials.api.StoredSecrets;
 import stroom.credentials.shared.AwsKeySecret;
 import stroom.credentials.shared.Credential;
+import stroom.credentials.shared.CredentialType;
 import stroom.credentials.shared.Secret;
 import stroom.credentials.shared.UsernamePasswordSecret;
 import stroom.dataconnection.shared.AthenaConnectionSettings;
@@ -36,26 +41,36 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class TestAthenaConnectionResolver {
 
     private static final String CREDENTIAL_NAME = "athena-reader";
+    private static final String ROLE = "arn:aws:iam::123456789012:role/StroomAthenaReadOnly";
 
     private final StoredSecrets storedSecrets = Mockito.mock(StoredSecrets.class);
-    private final AthenaConnectionResolver resolver = new AthenaConnectionResolver(
-            () -> new DataConnectionConfig(null, null, null, null, null, null, null, null,
-                    List.of("^eu-west-2/.*$"), null, true, null, null, null, null),
-            () -> storedSecrets);
 
-    private void givenSecret(final Secret secret) {
-        Mockito.when(storedSecrets.get(CREDENTIAL_NAME))
-                .thenReturn(new StoredSecret(Mockito.mock(Credential.class), secret, null));
+    private AthenaConnectionResolver resolver(final AwsConfig awsConfig) {
+        return new AthenaConnectionResolver(
+                () -> new DataConnectionConfig(null, null, null, null, null, null, null, null,
+                        List.of("^eu-west-2/.*$"), null, null, null, null, null),
+                () -> AwsTestIdentities.resolver(awsConfig, storedSecrets));
     }
 
-    private static AthenaConnectionSettings.Builder settings() {
+    private AthenaConnectionResolver resolver() {
+        return resolver(new AwsConfig(true, List.of("athena-readonly"), List.of("^.*StroomAthena.*$")));
+    }
+
+    private void givenSecret(final Secret secret) {
+        final Credential credential = new Credential(
+                "cred-uuid", CREDENTIAL_NAME, null, null, null, null, CredentialType.AWS_KEY, null, null);
+        Mockito.when(storedSecrets.get(CREDENTIAL_NAME)).thenReturn(new StoredSecret(credential, secret, null));
+    }
+
+    private static AthenaConnectionSettings.Builder settings(final AwsIdentity identity) {
         return AthenaConnectionSettings.builder()
-                .region("eu-west-2");
+                .region("eu-west-2")
+                .identity(identity);
     }
 
     @Test
     void defaultsAreApplied() {
-        final ResolvedAthenaConnection connection = resolver.resolve(settings()
+        final ResolvedAthenaConnection connection = resolver().resolve(settings(AwsTestIdentities.DEFAULT)
                 .workGroup(null)
                 .catalog(" ")
                 .database(null)
@@ -70,24 +85,54 @@ class TestAthenaConnectionResolver {
     }
 
     @Test
-    void noCredentialMeansStroomsOwnIdentity() {
-        final ResolvedAthenaConnection connection = resolver.resolve(settings().build());
-
-        assertThat(connection.awsKey()).isNull();
+    void noIdentityIsRefusedNotTreatedAsTheDefault() {
+        assertThatThrownBy(() -> resolver().resolve(settings(null).build()))
+                .isInstanceOf(AwsIdentityException.class)
+                .hasMessage("Choose an AWS identity.");
         Mockito.verifyNoInteractions(storedSecrets);
     }
 
     @Test
-    void credentialGivesTheAccessKey() {
+    void defaultIdentityNeedsTheAdministratorsSwitch() {
+        // Otherwise any document creator could query whatever Stroom's own AWS role can read.
+        assertThatThrownBy(() -> resolver(new AwsConfig()).resolve(settings(AwsTestIdentities.DEFAULT).build()))
+                .isInstanceOf(AwsIdentityException.class)
+                .hasMessageContaining("aws.allowDefaultCredentials");
+
+        final ResolvedAthenaConnection connection = resolver().resolve(settings(AwsTestIdentities.DEFAULT).build());
+        assertThat(connection.identity().identity().getSource()).isEqualTo(AwsIdentitySource.DEFAULT);
+        assertThat(connection.identity().awsKey()).isNull();
+        Mockito.verifyNoInteractions(storedSecrets);
+    }
+
+    @Test
+    void profileMustBeAllowed() {
+        final AwsIdentity profile = AwsIdentity.builder()
+                .source(AwsIdentitySource.PROFILE)
+                .profileName("other")
+                .build();
+
+        assertThatThrownBy(() -> resolver().resolve(settings(profile).build()))
+                .isInstanceOf(AwsIdentityException.class)
+                .hasMessageContaining("aws.allowedProfiles");
+        assertThat(resolver().resolve(settings(profile.copy().profileName("athena-readonly").build()).build())
+                .identity()
+                .identity()
+                .getProfileName())
+                .isEqualTo("athena-readonly");
+    }
+
+    @Test
+    void credentialGivesTheAccessKeyAndAUserSessionName() {
         givenSecret(new AwsKeySecret("AKIAEXAMPLE", "s3cret"));
 
-        final ResolvedAthenaConnection connection = resolver.resolve(settings()
-                .credentialName(CREDENTIAL_NAME)
-                .build());
+        final ResolvedAthenaConnection connection = resolver().resolve(
+                settings(AwsTestIdentities.credential(CREDENTIAL_NAME).copy().roleArn(ROLE).build()).build());
 
-        assertThat(connection.awsKey()).isEqualTo(new AwsKeySecret("AKIAEXAMPLE", "s3cret"));
+        assertThat(connection.identity().awsKey()).isEqualTo(new AwsKeySecret("AKIAEXAMPLE", "s3cret"));
+        assertThat(connection.identity().roleSessionName()).isEqualTo("stroom-user-" + AwsTestIdentities.SUBJECT_ID);
         assertThat(connection.toString())
-                .contains("AKIAEXAMPLE")
+                .contains(CREDENTIAL_NAME)
                 .doesNotContain("s3cret");
     }
 
@@ -95,27 +140,36 @@ class TestAthenaConnectionResolver {
     void credentialOfTheWrongTypeIsReported() {
         givenSecret(new UsernamePasswordSecret("reader", "s3cret"));
 
-        assertThatThrownBy(() -> resolver.resolve(settings()
-                .credentialName(CREDENTIAL_NAME)
-                .build()))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("is not an AWS access key");
+        assertThatThrownBy(() -> resolver().resolve(settings(AwsTestIdentities.credential(CREDENTIAL_NAME)).build()))
+                .isInstanceOf(AwsIdentityException.class)
+                .hasMessageContaining("does not hold an AWS access key");
     }
 
     @Test
     void missingOrForbiddenCredentialIsRefused() {
-        assertThatThrownBy(() -> resolver.resolve(settings()
-                .credentialName(CREDENTIAL_NAME)
-                .build()))
+        assertThatThrownBy(() -> resolver().resolve(settings(AwsTestIdentities.credential(CREDENTIAL_NAME)).build()))
                 .isInstanceOf(PermissionException.class)
                 .hasMessageContaining("Unable to use credential 'athena-reader'");
     }
 
     @Test
+    void roleMustBeAllowed() {
+        final AwsIdentity identity = AwsTestIdentities.credential(CREDENTIAL_NAME)
+                .copy()
+                .roleArn("arn:aws:iam::123456789012:role/Admin")
+                .build();
+
+        assertThatThrownBy(() -> resolver().resolve(settings(identity).build()))
+                .isInstanceOf(AwsIdentityException.class)
+                .hasMessageContaining("aws.allowedRoleArns");
+        Mockito.verifyNoInteractions(storedSecrets);
+    }
+
+    @Test
     void workGroupNotAllowedIsRefusedBeforeTheCredentialIsRead() {
-        assertThatThrownBy(() -> resolver.resolve(AthenaConnectionSettings.builder()
+        assertThatThrownBy(() -> resolver().resolve(AthenaConnectionSettings.builder()
                 .region("us-east-1")
-                .credentialName(CREDENTIAL_NAME)
+                .identity(AwsTestIdentities.credential(CREDENTIAL_NAME))
                 .build()))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("allowedAthenaWorkGroups");

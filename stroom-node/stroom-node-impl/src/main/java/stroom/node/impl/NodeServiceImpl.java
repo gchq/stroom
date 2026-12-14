@@ -16,6 +16,7 @@
 
 package stroom.node.impl;
 
+import stroom.cluster.api.ClusterConfig;
 import stroom.config.common.UriFactory;
 import stroom.docref.DocRef;
 import stroom.node.api.FindNodeCriteria;
@@ -28,6 +29,7 @@ import stroom.security.shared.AppPermission;
 import stroom.util.entityevent.EntityAction;
 import stroom.util.entityevent.EntityEvent;
 import stroom.util.entityevent.EntityEventBus;
+import stroom.util.jersey.JerseyTimeouts;
 import stroom.util.jersey.UriBuilderUtil;
 import stroom.util.jersey.WebTargetFactory;
 import stroom.util.logging.LambdaLogger;
@@ -71,6 +73,7 @@ public class NodeServiceImpl implements NodeService {
     private final EntityEventBus entityEventBus;
     private final WebTargetFactory webTargetFactory;
     private final Provider<BuildInfo> buildInfoProvider;
+    private final Provider<ClusterConfig> clusterConfigProvider;
 
     @Inject
     NodeServiceImpl(final SecurityContext securityContext,
@@ -79,7 +82,8 @@ public class NodeServiceImpl implements NodeService {
                     final UriFactory uriFactory,
                     final EntityEventBus entityEventBus,
                     final WebTargetFactory webTargetFactory,
-                    final Provider<BuildInfo> buildInfoProvider) {
+                    final Provider<BuildInfo> buildInfoProvider,
+                    final Provider<ClusterConfig> clusterConfigProvider) {
         this.securityContext = securityContext;
         this.nodeDao = nodeDao;
         this.nodeInfo = nodeInfo;
@@ -87,6 +91,7 @@ public class NodeServiceImpl implements NodeService {
         this.entityEventBus = entityEventBus;
         this.webTargetFactory = webTargetFactory;
         this.buildInfoProvider = buildInfoProvider;
+        this.clusterConfigProvider = clusterConfigProvider;
 
         // Ensure the node record for this node is in the DB
         createOrRefreshNode();
@@ -144,6 +149,11 @@ public class NodeServiceImpl implements NodeService {
             return node.getUrl();
         }
         return null;
+    }
+
+    @Override
+    public Builder withLongReadTimeout(final Builder builder) {
+        return JerseyTimeouts.setReadTimeout(builder, clusterConfigProvider.get().getClusterCallLongReadTimeout());
     }
 
     @Override

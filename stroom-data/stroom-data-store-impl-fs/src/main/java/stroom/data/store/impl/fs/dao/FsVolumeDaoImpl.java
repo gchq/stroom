@@ -16,6 +16,7 @@
 
 package stroom.data.store.impl.fs.dao;
 
+import stroom.aws.common.shared.AwsIdentity;
 import stroom.aws.s3.shared.S3ClientConfig;
 import stroom.data.store.impl.fs.FsVolumeDao;
 import stroom.data.store.impl.fs.db.FsDataStoreDbConnProvider;
@@ -30,6 +31,8 @@ import stroom.db.util.JooqUtil;
 import stroom.util.json.JsonUtil;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
+import stroom.util.logging.LogUtil;
+import stroom.util.shared.NullSafe;
 import stroom.util.shared.ResultPage;
 import stroom.util.shared.Selection;
 import stroom.util.shared.StringUtil;
@@ -98,7 +101,8 @@ public class FsVolumeDaoImpl implements FsVolumeDao {
                         FS_VOLUME.FK_FS_VOLUME_STATE_ID,
                         FS_VOLUME.VOLUME_TYPE,
                         FS_VOLUME.FK_FS_VOLUME_GROUP_ID,
-                        FS_VOLUME.DATA)
+                        FS_VOLUME.DATA,
+                        FS_VOLUME.AWS_IDENTITY)
                 .values(1,
                         fileVolume.getCreateTimeMs(),
                         fileVolume.getCreateUser(),
@@ -110,7 +114,8 @@ public class FsVolumeDaoImpl implements FsVolumeDao {
                         fileVolume.getVolumeState().getId(),
                         volumeType.getId(),
                         fileVolume.getVolumeGroupId(),
-                        finalData)
+                        finalData,
+                        awsIdentityToJson(fileVolume.getAwsIdentity()))
                 .returning(FS_VOLUME.ID)
                 .fetchOne(FS_VOLUME.ID));
         Objects.requireNonNull(id, "Null DB id");
@@ -267,6 +272,11 @@ public class FsVolumeDaoImpl implements FsVolumeDao {
         record.set(FS_VOLUME.VOLUME_TYPE, volumeType.getId());
         record.set(FS_VOLUME.FK_FS_VOLUME_GROUP_ID, fileVolume.getVolumeGroupId());
         record.set(FS_VOLUME.DATA, data);
+        record.set(FS_VOLUME.AWS_IDENTITY, awsIdentityToJson(fileVolume.getAwsIdentity()));
+    }
+
+    private static String awsIdentityToJson(final AwsIdentity awsIdentity) {
+        return NullSafe.get(awsIdentity, JsonUtil::writeValueAsString);
     }
 
     private FsVolume recordToVolume(final Record record) {
@@ -345,6 +355,18 @@ public class FsVolumeDaoImpl implements FsVolumeDao {
                 builder.s3ClientConfig(s3ClientConfig);
             } catch (final RuntimeException e) {
                 LOGGER.error(e::getMessage, e);
+            }
+        }
+        final String awsIdentityJson = record.get(FS_VOLUME.AWS_IDENTITY);
+        if (awsIdentityJson != null) {
+            try {
+                builder.awsIdentity(JsonUtil.readValue(awsIdentityJson, AwsIdentity.class));
+            } catch (final RuntimeException e) {
+                LOGGER.error(() -> LogUtil.message("Unable to read the AWS identity of volume {}: {}",
+                        record.get(FS_VOLUME.ID), e.getMessage()), e);
+                // An identity with no source, which the rules refuse, so the volume's operations
+                // fail rather than fall back to its settings' credentials or the server's own.
+                builder.awsIdentity(AwsIdentity.builder().build());
             }
         }
         final FsVolume fsVolume = builder.build();

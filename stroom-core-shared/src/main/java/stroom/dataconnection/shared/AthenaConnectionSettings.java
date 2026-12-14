@@ -16,6 +16,8 @@
 
 package stroom.dataconnection.shared;
 
+import stroom.aws.common.shared.AwsIdentity;
+
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonInclude.Include;
@@ -26,16 +28,16 @@ import java.util.Objects;
 
 /// The settings a [DataConnectionDoc] uses to query Amazon Athena through the AWS SDK.
 ///
-/// Static AWS keys are held in the Credentials store and referenced here by name only. With no
-/// credential name, the AWS default credentials chain is used (environment, web identity, instance
-/// profile and so on), so this object is safe to send to the browser and to include in exports.
+/// The AWS identity names a stored credential, a profile or Stroom's default identity, and an
+/// optional role, but holds no secret, so this object is safe to send to the browser and to
+/// include in exports. The `aws` configuration decides which identities may be used.
 @JsonPropertyOrder({
         "region",
         "workGroup",
         "catalog",
         "database",
         "outputLocation",
-        "credentialName",
+        "identity",
         "resultReuseMinutes",
         "minRefreshMinutes",
         "maxDataScannedMb"})
@@ -63,7 +65,7 @@ public class AthenaConnectionSettings {
     @JsonProperty
     private final String outputLocation;
     @JsonProperty
-    private final String credentialName;
+    private final AwsIdentity identity;
     @JsonProperty
     private final Integer resultReuseMinutes;
     @JsonProperty
@@ -78,7 +80,7 @@ public class AthenaConnectionSettings {
     /// @param catalog            The data catalog, or `null` for [#DEFAULT_CATALOG].
     /// @param database           The database, or `null` for [#DEFAULT_DATABASE].
     /// @param outputLocation     The S3 URI for query results, or `null` to use the workgroup's.
-    /// @param credentialName     The name of an AWS key credential, or `null` for the default chain.
+    /// @param identity           The AWS identity queries run as, or `null` if none is chosen.
     /// @param resultReuseMinutes How long Athena may reuse a previous result, or `null` to never reuse.
     /// @param minRefreshMinutes  The shortest automatic rerun interval of a dashboard in minutes, or
     ///                           `null` for [#DEFAULT_MIN_REFRESH_MINUTES].
@@ -90,7 +92,7 @@ public class AthenaConnectionSettings {
                                     @JsonProperty("catalog") final String catalog,
                                     @JsonProperty("database") final String database,
                                     @JsonProperty("outputLocation") final String outputLocation,
-                                    @JsonProperty("credentialName") final String credentialName,
+                                    @JsonProperty("identity") final AwsIdentity identity,
                                     @JsonProperty("resultReuseMinutes") final Integer resultReuseMinutes,
                                     @JsonProperty("minRefreshMinutes") final Integer minRefreshMinutes,
                                     @JsonProperty("maxDataScannedMb") final Integer maxDataScannedMb) {
@@ -99,7 +101,7 @@ public class AthenaConnectionSettings {
         this.catalog = catalog;
         this.database = database;
         this.outputLocation = outputLocation;
-        this.credentialName = credentialName;
+        this.identity = identity;
         this.resultReuseMinutes = resultReuseMinutes;
         this.minRefreshMinutes = minRefreshMinutes;
         this.maxDataScannedMb = maxDataScannedMb;
@@ -130,9 +132,9 @@ public class AthenaConnectionSettings {
         return outputLocation;
     }
 
-    /// @return The name of the AWS key credential, or `null` to use the AWS default credentials chain.
-    public String getCredentialName() {
-        return credentialName;
+    /// @return The AWS identity queries run as, or `null` if none is chosen.
+    public AwsIdentity getIdentity() {
+        return identity;
     }
 
     /// @return How long, in minutes, Athena may reuse a previous result, or `null` to never reuse one.
@@ -166,7 +168,7 @@ public class AthenaConnectionSettings {
                Objects.equals(catalog, that.catalog) &&
                Objects.equals(database, that.database) &&
                Objects.equals(outputLocation, that.outputLocation) &&
-               Objects.equals(credentialName, that.credentialName) &&
+               Objects.equals(identity, that.identity) &&
                Objects.equals(resultReuseMinutes, that.resultReuseMinutes) &&
                Objects.equals(minRefreshMinutes, that.minRefreshMinutes) &&
                Objects.equals(maxDataScannedMb, that.maxDataScannedMb);
@@ -179,7 +181,7 @@ public class AthenaConnectionSettings {
                 catalog,
                 database,
                 outputLocation,
-                credentialName,
+                identity,
                 resultReuseMinutes,
                 minRefreshMinutes,
                 maxDataScannedMb);
@@ -193,7 +195,7 @@ public class AthenaConnectionSettings {
                ", catalog='" + catalog + '\'' +
                ", database='" + database + '\'' +
                ", outputLocation='" + outputLocation + '\'' +
-               ", credentialName='" + credentialName + '\'' +
+               ", identity=" + identity +
                ", resultReuseMinutes=" + resultReuseMinutes +
                ", minRefreshMinutes=" + minRefreshMinutes +
                ", maxDataScannedMb=" + maxDataScannedMb +
@@ -218,7 +220,7 @@ public class AthenaConnectionSettings {
         private String catalog;
         private String database;
         private String outputLocation;
-        private String credentialName;
+        private AwsIdentity identity;
         private Integer resultReuseMinutes;
         private Integer minRefreshMinutes;
         private Integer maxDataScannedMb;
@@ -232,7 +234,7 @@ public class AthenaConnectionSettings {
             this.catalog = settings.catalog;
             this.database = settings.database;
             this.outputLocation = settings.outputLocation;
-            this.credentialName = settings.credentialName;
+            this.identity = settings.identity;
             this.resultReuseMinutes = settings.resultReuseMinutes;
             this.minRefreshMinutes = settings.minRefreshMinutes;
             this.maxDataScannedMb = settings.maxDataScannedMb;
@@ -273,10 +275,10 @@ public class AthenaConnectionSettings {
             return this;
         }
 
-        /// @param credentialName The name of an AWS key credential, or `null` for the default chain.
+        /// @param identity The AWS identity queries run as, or `null` if none is chosen.
         /// @return This builder.
-        public Builder credentialName(final String credentialName) {
-            this.credentialName = credentialName;
+        public Builder identity(final AwsIdentity identity) {
+            this.identity = identity;
             return this;
         }
 
@@ -311,7 +313,7 @@ public class AthenaConnectionSettings {
                     catalog,
                     database,
                     outputLocation,
-                    credentialName,
+                    identity,
                     resultReuseMinutes,
                     minRefreshMinutes,
                     maxDataScannedMb);

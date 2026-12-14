@@ -54,6 +54,33 @@ class TestAbstractJerseyClientFactory {
     }
 
     @Test
+    void defaultConfigs_haveReadTimeout() {
+        final Duration expectedTimeout = Duration.seconds(60);
+
+        assertThat(AbstractJerseyClientFactory.buildStroomClientDefaultConfig().getTimeout())
+                .isEqualTo(expectedTimeout);
+        assertThat(AbstractJerseyClientFactory.buildDefaultClientDefaultConfig().getTimeout())
+                .isEqualTo(expectedTimeout);
+        assertThat(AbstractJerseyClientFactory.buildOpenIdClientDefaultConfig().getTimeout())
+                .isEqualTo(expectedTimeout);
+    }
+
+    @Test
+    void mergeInStroomDefaults_zeroTimeoutKept() {
+        // Zero means no limit, which an operator may still want for one client
+        final JerseyClientConfiguration actualConfig = new JerseyClientConfiguration();
+        actualConfig.setTimeout(Duration.seconds(0));
+
+        final JerseyClientConfiguration mergedConfig = AbstractJerseyClientFactory.mergeInStroomDefaults(
+                new JerseyClientConfiguration(),
+                AbstractJerseyClientFactory.buildDefaultClientDefaultConfig(),
+                actualConfig);
+
+        assertThat(mergedConfig.getTimeout())
+                .isEqualTo(Duration.seconds(0));
+    }
+
+    @Test
     void mergeInStroomDefaults_tls() {
 
         final String certAlias = "foo";

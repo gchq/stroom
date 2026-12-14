@@ -186,6 +186,10 @@ appConfig:
     - "format"
     - "schema"
     - "schemaversion"
+  aws:
+    allowDefaultCredentials: false
+    allowedProfiles: []
+    allowedRoleArns: []
   byteBufferPool:
     blockOnExhaustedPool: false
     pooledByteBufferCounts:
@@ -199,9 +203,11 @@ appConfig:
     warningThresholdPercentage: 90
   cluster:
     clusterCallIgnoreSSLHostnameVerifier: true
-    clusterCallReadTimeout: "PT30S"
+    clusterCallLongReadTimeout: "PT30M"
+    clusterCallReadTimeout: "PT1M"
     clusterCallUseLocal: true
     clusterResponseTimeout: "PT30S"
+    pingTimeout: "PT10S"
   clusterLock:
     db:
       connection:
@@ -440,7 +446,6 @@ appConfig:
       fileSystemCleanOldAge: "P1D"
       fsyncMode: "ENABLED"
   dataConnection:
-    allowDefaultAwsCredentials: false
     allowPlainLdap: false
     allowedAthenaOutputLocations: []
     allowedAthenaWorkGroups: []
@@ -1183,10 +1188,9 @@ appConfig:
       maximumSize: 1000
       refreshAfterWrite: null
       statisticsMode: "INTERNAL"
-    skeletonConfigContent: "{\n  \"credentialsProviderType\" : \"DEFAULT\",\n  \"\
-      region\" : \"eu-west-2\",\n  \"bucketName\" : \"XXXX-eu-west-2\",\n  \"keyPattern\"\
-      \ : \"${type}/${year}/${month}/${day}/${idPath}/${feed}/${idPadded}.zip\"\n\
-      }\n"
+    skeletonConfigContent: "{\n  \"region\" : \"eu-west-2\",\n  \"bucketName\" : \"\
+      XXXX-eu-west-2\",\n  \"keyPattern\" : \"${type}/${year}/${month}/${day}/${idPath}/${feed}/${idPadded}.zip\"\
+      \n}\n"
   search:
     extraction:
       extractionDelayMs: 100
@@ -1217,6 +1221,7 @@ appConfig:
     shard:
       maxDocIdQueueSize: 1000000
       maxThreadsPerTask: 5
+      nodeGroup: null
       remoteSearchResultCache:
         expireAfterAccess: "PT10M"
         expireAfterWrite: null

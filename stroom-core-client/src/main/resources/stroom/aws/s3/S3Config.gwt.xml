@@ -4,6 +4,6 @@
   <!-- Inherit the core Web Toolkit stuff. -->
   <inherits name='com.google.gwt.user.User' />
 
-  <source path="client" />
+  <!-- The screens are in S3ConfigClient, as they need the AWS identity part. -->
   <source path="shared" />
 </module>

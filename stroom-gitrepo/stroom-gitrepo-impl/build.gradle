@@ -24,6 +24,7 @@ dependencies {
     implementation project(':stroom-db-util')
     implementation project(':stroom-docref')
     implementation project(':stroom-docstore:stroom-docstore-api')
+    implementation project(':stroom-event-logging:stroom-event-logging-api')
     implementation project(':stroom-event-logging-rs:stroom-event-logging-rs-api')
     implementation project(':stroom-explorer:stroom-explorer-api')
     implementation project(':stroom-gitrepo:stroom-gitrepo-api')
@@ -34,6 +35,7 @@ dependencies {
     implementation project(':stroom-util')
     implementation project(':stroom-util-shared')
 
+    implementation libs.eventLogging
     implementation libs.guice
     implementation libs.jakarta.validation.api
     implementation libs.http.client

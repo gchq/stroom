@@ -16,10 +16,10 @@
 
 package stroom.dataconnection.impl;
 
-import stroom.credentials.shared.AwsKeySecret;
+import stroom.aws.common.ResolvedAwsIdentity;
 
-/// Everything needed to run a query on Amazon Athena, with defaults applied and the credential
-/// looked up.
+/// Everything needed to run a query on Amazon Athena, with defaults applied and the AWS identity
+/// resolved.
 ///
 /// @param region             The AWS region, such as `eu-west-2`.
 /// @param workGroup          The Athena workgroup.
@@ -27,17 +27,17 @@ import stroom.credentials.shared.AwsKeySecret;
 /// @param database           The database queries run in.
 /// @param outputLocation     The S3 URI results are written to, or `null` for the workgroup's.
 /// @param resultReuseMinutes How old a previous result may be and still be reused, or 0 for never.
-/// @param awsKey             A static AWS access key, or `null` to use Stroom's own AWS identity
-///                           from the default credentials chain.
+/// @param identity           The AWS identity, checked against the `aws` configuration, with any
+///                           stored access key looked up as the querying user.
 public record ResolvedAthenaConnection(String region,
                                        String workGroup,
                                        String catalog,
                                        String database,
                                        String outputLocation,
                                        int resultReuseMinutes,
-                                       AwsKeySecret awsKey) {
+                                       ResolvedAwsIdentity identity) {
 
-    // The secret access key is left out.
+    // ResolvedAwsIdentity leaves any secret out.
     @Override
     public String toString() {
         return "ResolvedAthenaConnection{" +
@@ -47,7 +47,7 @@ public record ResolvedAthenaConnection(String region,
                ", database='" + database + '\'' +
                ", outputLocation='" + outputLocation + '\'' +
                ", resultReuseMinutes=" + resultReuseMinutes +
-               ", awsKey=" + awsKey +
+               ", identity=" + identity +
                '}';
     }
 }
