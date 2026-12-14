@@ -17,6 +17,7 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolCallGuard;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.documents.KeptMapping;
@@ -60,6 +61,26 @@ class TestStepSampleTool {
     private static final String AN_EVENT = "<Events xmlns=\"event-logging:3\"><Event/></Events>";
 
     private final SteppingWorld world = new SteppingWorld();
+
+    @Test
+    void aStreamIdGivenForStreamIdsIsReadAsAListOfOneThroughTheGuard() {
+        // Seen in the Azure onboarding notes: stream_id given, refused for no stream_ids. Every call goes through
+        // the guard, in the chat and over /mcp.
+        world.stepper = (stream, at) -> at.getRecordIndex() == 0
+                ? SteppingWorld.step(stream, 0, 0, AN_EVENT)
+                : null;
+        final StepSampleTool tool = new StepSampleTool(world.stepping());
+
+        final ToolResult result = new ToolCallGuard().run(tool, BuildToolCalls.call(StepSampleTool.NAME,
+                "{\"pipeline_uuid\": \"p-1\", \"stream_id\": 7}"), world.context(), tool::execute);
+
+        assertThat(result.isError()).as(result.text()).isFalse();
+        final Map<String, Object> stepped = BuildToolCalls.json(result.text());
+        assertThat(stepped.get("argument_notes"))
+                .isEqualTo(List.of("Read stream_id as stream_ids: give it as named."));
+        assertThat(stepped).containsEntry("records_stepped", 1);
+        assertThat(world.opened).extracting(Map.Entry::getKey).containsExactly(7L);
+    }
 
     @Test
     void aBuildPipelineLackingItsSamplesReadersIsRefusedBeforeItIsStepped() {

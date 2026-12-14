@@ -18,7 +18,9 @@ package stroom.ai.impl.tools.query;
 
 import stroom.ai.impl.AiWorkspaceConfig;
 import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolCallGuard;
 import stroom.ai.impl.tools.ToolCalls;
+import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.query.IndexEvents.Find;
 import stroom.ai.impl.tools.query.IndexEvents.Term;
 import stroom.ai.impl.workspace.ChatWorkspace;
@@ -128,6 +130,20 @@ class TestSearchEventsTool {
                 .isEqualTo(new AiWorkspaceConfig().getQueryTimeLimit().getDuration());
         assertThat(tool.timeLimit(ToolCalls.call(SearchEventsTool.NAME, "{\"path\": \"/outputs/e.xml\"}"),
                 context)).isNotEqualTo(new AiWorkspaceConfig().getQueryTimeLimit().getDuration());
+    }
+
+    @Test
+    void aStreamIdItDoesNotTakeRefusesTheCallInsteadOfSearchingTheWholeIndex() {
+        // Seen in the Azure onboarding notes: {index, streamId} searched the whole index, saying only that streamId
+        // was ignored. Every call goes through the guard, in the chat and over /mcp.
+        final ToolResult result = new ToolCallGuard().run(tool, ToolCalls.call(SearchEventsTool.NAME,
+                "{\"index\": \"azure-signin\", \"streamId\": 123}"), ToolCalls.inChat(1, workspace), tool::execute);
+
+        assertThat(result.isError()).isTrue();
+        assertThat(result.text()).startsWith("Not run: unknown argument(s) [streamId] look like they narrow the call")
+                .contains("This tool takes [")
+                .contains("index, ");
+        Mockito.verifyNoInteractions(indexEvents);
     }
 
     private String run(final String arguments) {
