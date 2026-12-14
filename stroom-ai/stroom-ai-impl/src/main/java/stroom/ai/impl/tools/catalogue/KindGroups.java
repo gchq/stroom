@@ -17,27 +17,22 @@
 package stroom.ai.impl.tools.catalogue;
 
 import stroom.ai.impl.tools.ToolText;
-import stroom.ai.impl.tools.sample.KindValues;
+import stroom.ai.impl.tools.sample.KindKeys;
 import stroom.ai.impl.tools.sample.RecordSplitter;
 import stroom.ai.impl.tools.sample.SampleProfiler;
 import stroom.ai.impl.tools.sample.Shapes;
 import stroom.ai.impl.tools.sample.ToolJson;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
-import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
-import java.util.regex.Pattern;
 
 /// Groups records no event type recognises by their kind of event (decided by the user, 2026-12-14): by the values of
 /// their kind fields (`Operation=Set-Mailbox`), not by every field they have, so records of one kind with different
@@ -56,15 +51,7 @@ public final class KindGroups {
     /// The most of a list of fields said before the rest are counted (`and 12 others`).
     public static final int FIELDS_SHOWN = 10;
     /// The longest key kept whole: a longer field signature is cut and digested.
-    public static final int LONGEST_KEY = 200;
-
-    // The kept start of a digested signature.
-    private static final int DIGESTED_HEAD = 120;
-    // A message field's content after a structured record's own signature (`> message: json:...`).
-    private static final String MESSAGE_PART = " > ";
-    // The pairs of a kind key, each starting `name=`.
-    private static final Pattern PAIRS = Pattern.compile(", (?=[^,=\\s]+=)");
-    private static final Pattern PAIR = Pattern.compile("[^,=\\s]+=.*");
+    public static final int LONGEST_KEY = KindKeys.LONGEST_KEY;
 
     private KindGroups() {
         // Static only.
@@ -95,7 +82,7 @@ public final class KindGroups {
             final String signature = signer.signature(chunk, n);
             final String kind = kindKey(signature);
             final String key = kind == null
-                    ? fieldsKey(signature)
+                    ? KindKeys.fieldsKey(signature)
                     : kind;
             byKey.computeIfAbsent(key, k -> new ArrayList<>()).add(n);
             byKind.put(key, kind != null);
@@ -119,39 +106,21 @@ public final class KindGroups {
                 : null;
     }
 
-    /// The kind key of a record's signature ([Shapes]): its kind pairs, and those of the structured data a message
-    /// field holds (each named by the field and the key: `event.logger_name=x`), sorted, `, ` between them.
+    /// The kind key of a record's signature ([KindKeys#kindKey]).
     ///
     /// @param signature A structured record's signature.
     /// @return Its kind key, or null where it has no kind pair (or isn't structured).
     public static String kindKey(final String signature) {
-        final List<String> pairs = new ArrayList<>();
-        pairsOf(signature, "", pairs);
-        if (pairs.isEmpty()) {
-            return null;
-        }
-        final List<String> sorted = new ArrayList<>(new LinkedHashSet<>(pairs));
-        sorted.sort(ToolText::compare);
-        return String.join(", ", sorted);
+        return KindKeys.kindKey(signature);
     }
 
-    /// Whether a key the catch-all kept covers a key found now: the same key, or kind keys where the kept key's pairs
-    /// hold all of the key now's (decided by the user 2026-12-15). So a kept key covers a coarser key now (a kind
-    /// field taken away from the build's), never a finer one: a kept `Workload=Exchange` doesn't cover
-    /// `Operation=New-InboxRule, Workload=Exchange`, whose Operation value the user wasn't asked about. A kind field
-    /// added to the build's gives the keys now an extra pair, so their kinds are asked again, once. Signatures of
-    /// fields cover only themselves.
+    /// Whether a key the catch-all kept covers a key found now ([KindKeys#covers]).
     ///
     /// @param kept A key the catch-all kept.
     /// @param now  A key found now.
     /// @return True if the kept key covers the key now.
     public static boolean covers(final String kept, final String now) {
-        if (kept.equals(now)) {
-            return true;
-        }
-        final List<String> keptPairs = pairs(kept);
-        final List<String> nowPairs = pairs(now);
-        return !keptPairs.isEmpty() && !nowPairs.isEmpty() && keptPairs.containsAll(nowPairs);
+        return KindKeys.covers(kept, now);
     }
 
     /// A list of fields said, at most [#FIELDS_SHOWN] of them, the rest counted: `a, b, c and 12 others`.
@@ -176,67 +145,6 @@ public final class KindGroups {
                 .toList());
     }
 
-    // A kind key's pairs, or none where it isn't one.
-    private static List<String> pairs(final String key) {
-        if (key.startsWith("fields:") || key.startsWith("json:") || key.startsWith("row:")
-            || key.startsWith("text:") || key.startsWith("cef:") || key.startsWith("kv:")) {
-            return List.of();
-        }
-        final List<String> out = List.of(PAIRS.split(key));
-        return out.stream().allMatch(pair -> PAIR.matcher(pair).matches())
-                ? out
-                : List.of();
-    }
-
-    // The kind pairs of a signature and of what its message field holds, named under the prefix.
-    private static void pairsOf(final String signature, final String prefix, final List<String> into) {
-        if (!(signature.startsWith("fields:") || signature.startsWith("json:") || signature.startsWith("kv:"))) {
-            return;
-        }
-        final String naming = KindValues.namingPart(signature);
-        if (naming != null) {
-            for (final String pair : naming.split(", ")) {
-                final int eq = pair.indexOf('=');
-                if (eq > 0) {
-                    into.add(prefix + pair);
-                }
-            }
-        }
-        if (signature.startsWith("kv:")) {
-            return;
-        }
-        final int message = signature.indexOf(MESSAGE_PART);
-        if (message < 0) {
-            return;
-        }
-        final String held = signature.substring(message + MESSAGE_PART.length());
-        final int colon = held.indexOf(": ");
-        if (colon > 0) {
-            pairsOf(held.substring(colon + 2), prefix + held.substring(0, colon) + ".", into);
-        }
-    }
-
-    // A record with no kind value is grouped by its signature, its fields digested when long (what its message field
-    // holds kept as it is).
-    private static String fieldsKey(final String signature) {
-        final int message = signature.indexOf(MESSAGE_PART);
-        final String fields = message < 0
-                ? signature
-                : signature.substring(0, message);
-        if (ToolText.len(fields) <= LONGEST_KEY) {
-            return signature;
-        }
-        try {
-            final byte[] digest = MessageDigest.getInstance("SHA-256")
-                    .digest(fields.getBytes(StandardCharsets.UTF_8));
-            return fields.substring(0, DIGESTED_HEAD) + "...#" + HexFormat.of().formatHex(digest, 0, 8) + (message < 0
-                    ? ""
-                    : signature.substring(message));
-        } catch (final NoSuchAlgorithmException e) {
-            throw new IllegalStateException(e);
-        }
-    }
-
     // The fields every record has, in name order.
     private static List<String> commonFields(final List<Map<String, Object>> views) {
         final Set<String> common = new LinkedHashSet<>(views.getFirst().keySet());
@@ -254,7 +162,7 @@ public final class KindGroups {
         // The kind fields the key names are said by it.
         final Set<String> named = new LinkedHashSet<>();
         if (byKind) {
-            pairs(key).forEach(pair -> named.add(pair.substring(0, pair.indexOf('='))));
+            KindKeys.pairs(key).forEach(pair -> named.add(pair.substring(0, pair.indexOf('='))));
         }
         final Map<String, Integer> counts = new TreeMap<>(ToolText::compare);
         for (final int member : members) {
