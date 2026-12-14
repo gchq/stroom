@@ -21,6 +21,7 @@ import stroom.ai.impl.tools.sample.KindValues;
 import stroom.ai.impl.tools.sample.RecordSplitter;
 import stroom.ai.impl.tools.sample.SampleProfiler;
 import stroom.ai.impl.tools.sample.Shapes;
+import stroom.ai.impl.tools.sample.ToolJson;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -104,6 +105,18 @@ public final class KindGroups {
         byKey.forEach((key, members) -> groups.add(group(key, byKind.get(key), members, views, common)));
         groups.sort(Comparator.comparingInt((Group group) -> group.members().size()).reversed());
         return new Grouped(common, groups);
+    }
+
+    /// The kind of one record, as [#of] groups it: its kind key.
+    ///
+    /// @param record     The record's fields, flattened.
+    /// @param kindFields The build's known kind fields (none to take them by name).
+    /// @return Its kind key, or null where it has no kind value.
+    public static String kindKeyOf(final Map<String, Object> record, final Collection<String> kindFields) {
+        final Group group = of(List.of(ToolJson.dumps(record)), List.of(record), kindFields).groups().getFirst();
+        return group.byKind()
+                ? group.key()
+                : null;
     }
 
     /// The kind key of a record's signature ([Shapes]): its kind pairs, and those of the structured data a message

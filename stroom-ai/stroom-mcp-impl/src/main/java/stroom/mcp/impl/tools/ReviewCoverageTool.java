@@ -472,9 +472,17 @@ class ReviewCoverageTool extends AbstractBuiltInTool {
         final String loggedUnknown = XsltGenerator.KEPT_UNKNOWN.split("'")[0];
         final boolean logsUnknown = kept.isPresent() && NullSafe.string(kept.get().xslt().getData())
                 .contains(loggedUnknown);
+        // Every rule keeping records as Unknown a catch-all its XSLT logs the records of (`Caught by`): its caught
+        // groups already say them, so its Events aren't sampled as well (decided by the user 2026-12-14: seen with
+        // wide records, the same records reported twice, 32 entries).
+        final boolean caughtSaysThem = mapping != null && !keptUnknown.isEmpty()
+                                       && logsCaught(kept.map(xslt -> xslt.xslt().getData()).orElse(null))
+                                       && NullSafe.list(mapping.events()).stream()
+                                               .filter(rule -> keptUnknown.contains(rule.name()))
+                                               .allMatch(EventRule::catchAll);
         final Set<Long> sampled = new TreeSet<>();
-        if ((!keptUnknown.isEmpty() || mapping == null) && !logsUnknown && !continued) {
-            sampled.addAll(sampledUnknown(pipeline, request.maxStreams(), groups));
+        if ((!keptUnknown.isEmpty() || mapping == null) && !logsUnknown && !continued && !caughtSaysThem) {
+            sampled.addAll(sampledUnknown(pipeline, request.maxStreams(), groups, kindFields(mapping, groups)));
         }
         final Set<Long> affectedIds = new TreeSet<>(raws.keySet());
         if (judged.isPresent() && (!judged.get().passedOver().isEmpty() || !judged.get().otherGroups().isEmpty())) {
@@ -630,19 +638,45 @@ class ReviewCoverageTool extends AbstractBuiltInTool {
         result.put("tell_user", said.toString());
     }
 
-    // Unknown events sampled from the pipeline's newest Events streams, added to the groups; the raw streams they
-    // came from.
+    // Whether an XSLT logs the records its catch-all rule takes (XsltGenerator#CAUGHT).
+    private static boolean logsCaught(final String xslt) {
+        return NullSafe.string(xslt).contains(XsltGenerator.CAUGHT.split("'")[0]);
+    }
+
+    // The kind fields the sampled Unknown events are grouped by (KindGroups): the fields the mapping's rules test for
+    // a value, and those the catch-all logged.
+    private static List<String> kindFields(final TranslationMapping mapping, final List<Map<String, Object>> groups) {
+        final Set<String> out = new LinkedHashSet<>();
+        if (mapping != null) {
+            NullSafe.list(mapping.events()).forEach(rule -> rule.when().stream()
+                    .filter(condition -> condition.field() != null
+                                         && (condition.equalTo() != null || condition.oneOf() != null))
+                    .forEach(condition -> out.add(condition.field())));
+        }
+        caughtValues(groups.stream().filter(ReviewCoverageTool::caught).toList())
+                .forEach(values -> out.addAll(values.keySet()));
+        return List.copyOf(out);
+    }
+
+    // Unknown events sampled from the pipeline's newest Events streams, grouped by kind and added to the groups; the
+    // raw streams they came from.
     private Set<Long> sampledUnknown(final DocRef pipeline,
                                      final int maxStreams,
-                                     final List<Map<String, Object>> groups) {
-        final CoverageReads.SampledUnknown found = reads.sampledUnknown(pipeline, Math.min(maxStreams, 200), 200);
+                                     final List<Map<String, Object>> groups,
+                                     final List<String> kindFields) {
+        final CoverageReads.SampledUnknown found = reads.sampledUnknown(pipeline, Math.min(maxStreams, 200), 200,
+                kindFields);
         mostCommon(found.kinds(), 20).forEach(kind -> {
             final Map<String, Object> group = new LinkedHashMap<>();
             group.put("found_as", "kept as Unknown (its newest Events sampled: its XSLT logs no Unknown records; "
                                   + "save it again from its mapping and they are found exactly)");
             final Map<String, Object> shownKind = new LinkedHashMap<>();
             shownKind.put("TypeId", kind.getKey().typeId());
-            shownKind.put("Data", kind.getKey().data());
+            if (kind.getKey().kind() != null) {
+                shownKind.put("kind", kind.getKey().kind());
+            } else {
+                shownKind.put("Data", kind.getKey().data());
+            }
             group.put("kind", shownKind);
             group.put("events", kind.getValue());
             group.put("example", found.examples().get(kind.getKey()));

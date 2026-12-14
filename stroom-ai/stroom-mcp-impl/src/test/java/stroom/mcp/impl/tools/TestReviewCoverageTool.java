@@ -95,8 +95,8 @@ class TestReviewCoverageTool {
         Mockito.when(reads.anyEvents(any())).thenReturn(List.of());
         Mockito.when(reads.logged(any(), any())).thenAnswer(inv -> new CoverageReads.LoggedRecords(List.of(),
                 ((List<?>) inv.getArgument(1)).size()));
-        Mockito.when(reads.sampledUnknown(any(), anyInt(), anyInt())).thenReturn(new CoverageReads.SampledUnknown(
-                Map.of(), Map.of(), new TreeSet<>()));
+        Mockito.when(reads.sampledUnknown(any(), anyInt(), anyInt(), any())).thenReturn(
+                new CoverageReads.SampledUnknown(Map.of(), Map.of(), new TreeSet<>()));
         Mockito.when(guard.tags(any())).thenReturn(Set.of());
         Mockito.when(processorFilters.followOnPipelines(anyString(), any())).thenReturn(List.of());
     }
@@ -482,6 +482,45 @@ class TestReviewCoverageTool {
         assertThat(progress.get("done")).isEqualTo(false);
         assertThat((String) result.get("tell_user")).startsWith("No untranslated events (in the 1 Error streams "
                                                                 + "this call read; there are more)");
+    }
+
+    // Decided by the user 2026-12-14: seen with wide records, the catch-all's caught groups and the Unknown events
+    // sampled from the same records reported twice (32 entries, the sampled ones split by optional fields).
+    @Test
+    void unknownEventsAreNotSampledWhenTheCatchAllThatKeepsThemLogsWhatItCatches() {
+        keptCatchAll("<xsl:message>Caught by rule 'other': record 1</xsl:message>");
+
+        reviewOfEv();
+
+        Mockito.verify(reads, Mockito.never()).sampledUnknown(any(), anyInt(), anyInt(), any());
+    }
+
+    @Test
+    void unknownEventsAreSampledByTheKindFieldsTheRulesTestWhenNothingLogsThem() {
+        keptCatchAll("<xsl:stylesheet/>");
+
+        reviewOfEv();
+
+        Mockito.verify(reads).sampledUnknown(any(), anyInt(), anyInt(), Mockito.eq(List.of("action")));
+    }
+
+    // The pipeline's XSLT from the mapping whose last rule is a catch-all keeping the rest as Unknown; one Error
+    // stream read, logging nothing.
+    @SuppressWarnings("unchecked")
+    private void keptCatchAll(final String xslt) {
+        final Map<String, Object> mapping = new LinkedHashMap<>(TranslationWorld.mapping());
+        final List<Map<String, Object>> events = new ArrayList<>((List<Map<String, Object>>) mapping.get("events"));
+        final Map<String, Object> other = new LinkedHashMap<>(events.getLast());
+        other.put("catch_all", true);
+        other.put("allow_unknown", "kept as Unknown");
+        events.set(events.size() - 1, other);
+        mapping.put("events", events);
+        Mockito.when(keptMappings.keptXslt("ev")).thenReturn(Optional.of(new KeptMappings.KeptXslt(
+                new KeptMapping.Kept(XsltSaves.TRANSLATION, Map.of("mapping", mapping)),
+                "translationFilter", XsltDoc.builder().uuid("x").name("X").data(xslt).build())));
+        Mockito.when(reads.errorBatch(any(), anyLong(), anyInt())).thenReturn(new CoverageReads.ErrorBatch(
+                List.of(new CoverageReads.ErrorStream(11, 4L, 1_790_000_100_000L, Map.of())), null));
+        Mockito.doReturn(new CoverageReads.LoggedRecords(List.of(), 1)).when(reads).logged(any(), any());
     }
 
     @Test

@@ -17,6 +17,7 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.CallProgress;
+import stroom.ai.impl.tools.cef.CefKeys;
 import stroom.ai.impl.tools.generation.XsltGenerator;
 import stroom.ai.impl.tools.processing.ErrorTriage;
 import stroom.ai.impl.tools.streams.StreamReader;
@@ -37,9 +38,11 @@ import org.mockito.Mockito;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.stream.LongStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -270,5 +273,32 @@ class TestCoverageReads {
 
     private static ErrorTriage.Marker info(final String message) {
         return new ErrorTriage.Marker("INFO", "translationFilter", message, null, null, null);
+    }
+
+    // Decided by the user 2026-12-14: grouped by TypeId and their first six Data names, optional fields split the
+    // Unknown events of one kind into many (seen with wide records).
+    @Test
+    void unknownEventsAreCountedByTheirKindValueWhateverOtherDataTheyCarry() {
+        final String data = "<Events xmlns=\"" + CefKeys.EL + "\">"
+                            + unknown("Set-Mailbox", "<Data Name=\"ClientIP\" Value=\"10.0.0.1\"/>")
+                            + unknown("Set-Mailbox", "<Data Name=\"Folder\" Value=\"Inbox\"/>")
+                            + unknown("MailboxLogin", "")
+                            + "</Events>";
+        final Map<CoverageReads.UnknownKind, Integer> kinds = new LinkedHashMap<>();
+        final Set<Long> raws = new TreeSet<>();
+
+        CoverageReads.unknownIn(data, Meta.builder().id(5).parentDataId(4L).build(), List.of("Operation"), kinds,
+                new LinkedHashMap<>(), raws);
+
+        assertThat(kinds).containsExactly(
+                Map.entry(new CoverageReads.UnknownKind("Unknown", "Operation=Set-Mailbox", List.of()), 2),
+                Map.entry(new CoverageReads.UnknownKind("Unknown", "Operation=MailboxLogin", List.of()), 1));
+        assertThat(raws).containsExactly(4L);
+    }
+
+    private static String unknown(final String operation, final String more) {
+        return "<Event><EventTime><TimeCreated>2026-12-01T00:00:00.000Z</TimeCreated></EventTime><EventDetail>"
+               + "<TypeId>Unknown</TypeId><Unknown><Data Name=\"Operation\" Value=\"" + operation + "\"/>"
+               + "<Data Name=\"UserId\" Value=\"u\"/>" + more + "</Unknown></EventDetail></Event>";
     }
 }

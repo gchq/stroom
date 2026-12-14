@@ -10416,7 +10416,12 @@ is reported with its error, not allowed to hide the others.
     the feed's Raw Events in the affected time window (every stream in it, affected or not; Stroom supersedes their
     Events), which every follow-on pipeline then takes again.
   * An XSLT saved before Unknown records were logged has its newest Events sampled instead (at most 200 streams,
-    200 Events), its Unknown kinds added as groups, and is told to save again from its mapping.
+    200 Events), its Unknown kinds added as groups, and is told to save again from its mapping. The sampled events
+    are grouped by TypeId and kind value (`kind`: the values of the Data the mapping's rules test with `equals` or
+    `one_of`, and of the fields the catch-all logged, else those named like kind fields, `KindGroups`), else by their
+    first six Data names as before (`Data`); and none are sampled when every rule keeping records as Unknown is a
+    catch-all whose XSLT logs what it catches (`Caught by`): its caught groups already say those records (decided by
+    the user 2026-12-14: seen with wide records, 32 entries, the same records twice).
   * Error streams are read until the session's time limit for a long call: `progress.continue_from` is then the
     last stream read and `stopped_early` says why. It reports progress as it goes and stops at once when its thread
     is interrupted.

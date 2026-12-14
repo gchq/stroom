@@ -19,6 +19,7 @@ package stroom.mcp.impl.tools;
 import stroom.ai.impl.tools.CallProgress;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolText;
+import stroom.ai.impl.tools.catalogue.KindGroups;
 import stroom.ai.impl.tools.cef.CefEvents;
 import stroom.ai.impl.tools.draft.LocalCheck;
 import stroom.ai.impl.tools.generation.TranslationMapping;
@@ -49,6 +50,7 @@ import stroom.util.shared.ResultPage;
 import jakarta.inject.Inject;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -80,6 +82,8 @@ class CoverageReads {
             "(?:No event mapping matched record |Kept as Unknown by rule '(.*)': record "
             + "|Caught by rule '(.*)': record )(\\d+)(?: \\((.*)\\))?\\s*$");
     private static final Pattern DATA_NAME = Pattern.compile("Data\\[@Name='([^']+)'\\]");
+    // The value of a Data element (the innermost of nested ones): its name.
+    private static final Pattern DATA_VALUE = Pattern.compile("Data\\[@Name='([^']+)'\\]/@Value$");
     // The INFO line of the records it passed over in a document an older source type group XSLT logged
     // (XsltGenerator.PASSED_OVER).
     private static final Pattern PASSED_OVER_LINE = Pattern.compile(Pattern.quote(XsltGenerator.PASSED_OVER)
@@ -283,13 +287,19 @@ class CoverageReads {
     }
 
     /// For an XSLT that logs no Unknown records (saved before they were logged, or by hand): events kept as Unknown in
-    /// its newest Events streams, grouped by TypeId and the Data they carry.
+    /// its newest Events streams, grouped by TypeId and their kind: the values of the kind fields among their Data
+    /// ([KindGroups], decided by the user 2026-12-14: grouped by the Data they carry, optional fields split one kind
+    /// into many), else the names of the Data they carry.
     ///
-    /// @param pipeline  The pipeline.
-    /// @param streams   The most Events streams to read.
-    /// @param perStream The most records to read of each.
+    /// @param pipeline   The pipeline.
+    /// @param streams    The most Events streams to read.
+    /// @param perStream  The most records to read of each.
+    /// @param kindFields The kind fields the build's rules test (none to take them by name).
     /// @return The counts and an example of each kind, and the raw streams they came from.
-    SampledUnknown sampledUnknown(final DocRef pipeline, final int streams, final int perStream) {
+    SampledUnknown sampledUnknown(final DocRef pipeline,
+                                  final int streams,
+                                  final int perStream,
+                                  final Collection<String> kindFields) {
         final ExpressionOperator expression = ExpressionOperator.builder().op(Op.AND)
                 .addDocRefTerm(MetaFields.PIPELINE, Condition.IS_DOC_REF, pipeline)
                 .addTextTerm(MetaFields.TYPE, Condition.EQUALS, StreamTypeNames.EVENTS)
@@ -319,18 +329,27 @@ class CoverageReads {
             }
             for (final String data : bodies) {
                 if (data.contains("Unknown")) {
-                    unknownIn(data, meta, kinds, examples, raws);
+                    unknownIn(data, meta, kindFields, kinds, examples, raws);
                 }
             }
         }
         return new SampledUnknown(kinds, examples, raws);
     }
 
-    private static void unknownIn(final String data,
-                                  final Meta meta,
-                                  final Map<UnknownKind, Integer> kinds,
-                                  final Map<UnknownKind, Map<String, Object>> examples,
-                                  final Set<Long> raws) {
+    /// The events kept as Unknown in a part of an Events stream, counted by kind, an example of each kept.
+    ///
+    /// @param data       The part's text.
+    /// @param meta       The Events stream.
+    /// @param kindFields The kind fields the build's rules test (none to take them by name).
+    /// @param kinds      The kinds, counted into.
+    /// @param examples   An example of each kind, kept into.
+    /// @param raws       The raw streams they came from, added to.
+    static void unknownIn(final String data,
+                          final Meta meta,
+                          final Collection<String> kindFields,
+                          final Map<UnknownKind, Integer> kinds,
+                          final Map<UnknownKind, Map<String, Object>> examples,
+                          final Set<Long> raws) {
         final List<XmlElement> events;
         try {
             events = CefEvents.eventsOf(StreamReader.rootClosed(data));
@@ -347,9 +366,12 @@ class CoverageReads {
             while (matcher.find()) {
                 found.add(matcher.group(1));
             }
+            final String kind = KindGroups.kindKeyOf(dataValues(values), kindFields);
             final List<String> sorted = found.stream().sorted().toList();
-            final UnknownKind key = new UnknownKind(values.getOrDefault("EventDetail/TypeId", ""),
-                    List.copyOf(sorted.subList(0, Math.min(6, sorted.size()))));
+            final UnknownKind key = kind != null
+                    ? new UnknownKind(values.getOrDefault("EventDetail/TypeId", ""), kind, List.of())
+                    : new UnknownKind(values.getOrDefault("EventDetail/TypeId", ""), null,
+                            List.copyOf(sorted.subList(0, Math.min(6, sorted.size()))));
             kinds.merge(key, 1, Integer::sum);
             examples.computeIfAbsent(key, k -> {
                 final Map<String, Object> example = new LinkedHashMap<>();
@@ -364,6 +386,18 @@ class CoverageReads {
                 raws.add(meta.getParentMetaId());
             }
         }
+    }
+
+    // An event's Data values by their names (the innermost Data's name for a nested one).
+    private static Map<String, Object> dataValues(final Map<String, String> values) {
+        final Map<String, Object> out = new LinkedHashMap<>();
+        values.forEach((path, value) -> {
+            final Matcher valued = DATA_VALUE.matcher(path);
+            if (valued.find()) {
+                out.putIfAbsent(valued.group(1), value);
+            }
+        });
+        return out;
     }
 
     /// @param pipeline The pipeline.
@@ -579,11 +613,12 @@ class CoverageReads {
 
     }
 
-    /// A kind of Unknown event: its TypeId and the names of the Data it carries.
+    /// A kind of Unknown event: its TypeId and its kind value, else the names of the Data it carries.
     ///
     /// @param typeId Its TypeId, or "".
-    /// @param data   Up to 6 Data names, sorted.
-    record UnknownKind(String typeId, List<String> data) {
+    /// @param kind   Its kind key ([KindGroups]: `Operation=Set-Mailbox`), or null where its Data hold no kind value.
+    /// @param data   Without a kind value, up to 6 Data names, sorted; else none.
+    record UnknownKind(String typeId, String kind, List<String> data) {
 
     }
 
