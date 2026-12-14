@@ -72,6 +72,68 @@ class TestWrittenFieldNameNotes {
         assertThat(WrittenFieldNameNotes.notes(mapping("SearchString"), SCHEMA, null, null)).isEmpty();
     }
 
+    // Decided by the user 2026-12-14: one note a field a rule, 70 notes for 14 fields over 5 rules, the same
+    // question each time.
+    @Test
+    void aRulesFieldsNamedWithOneActionElementAreOneNoteAndRulesWithTheSameNoteOneLine() {
+        final List<String> fields = new ArrayList<>();
+        for (int f = 0; f < 12; f++) {
+            fields.add("SearchTerm" + (char) ('A' + f));
+        }
+        final TranslationMapping mapping = twoRules(fields);
+
+        final List<String> notes = WrittenFieldNameNotes.notes(mapping, SCHEMA, twoRulesRecords(mapping, fields),
+                null);
+
+        assertThat(notes).containsExactly("rules 'home', 'billing': its Data fields SearchTermA, SearchTermB, "
+                                          + "SearchTermC, SearchTermD, SearchTermE, SearchTermF, SearchTermG, "
+                                          + "SearchTermH, SearchTermI, SearchTermJ and 2 others are named with "
+                                          + "Search, an action element of its own, but its records are written as "
+                                          + "View: worth a look whether they are Search events");
+    }
+
+    @Test
+    void aFieldTheConfirmedCataloguesCheckNotedIsNotNotedAgain() {
+        final List<String> fields = List.of("SearchString");
+        final TranslationMapping mapping = twoRules(fields);
+        final Catalogue confirmed = Catalogue.fromJson(Map.of("event_types", List.of(Map.of("type_id",
+                "View-Portal", "title", "Portal view", "event_detail", "View", "status", "confirmed"))));
+        final Catalogue proposed = Catalogue.fromJson(Map.of("event_types", List.of(Map.of("type_id",
+                "View-Portal", "title", "Portal view", "event_detail", "View", "status", "proposed"))));
+
+        assertThat(WrittenFieldNameNotes.notes(mapping, SCHEMA, twoRulesRecords(mapping, fields), confirmed))
+                .isEmpty();
+        assertThat(WrittenFieldNameNotes.notes(mapping, SCHEMA, twoRulesRecords(mapping, fields), proposed))
+                .hasSize(1);
+    }
+
+    // Two rules, home and billing (by page), each writing a View with the fields as Data.
+    private static TranslationMapping twoRules(final List<String> fields) {
+        final List<Object> rules = new ArrayList<>();
+        for (final String page : List.of("home", "billing")) {
+            final List<Object> entries = new ArrayList<>(List.of(Map.of("path", "EventDetail/TypeId", "value",
+                    "View-Portal"), Map.of("path", "EventDetail/View/Document/Name", "field", "page")));
+            fields.forEach(field -> entries.add(Map.of("path", "EventDetail/View/Data", "data_name", field, "field",
+                    field)));
+            rules.add(Map.of("name", page, "when", List.of(Map.of("field", "page", "equals", page)), "fields",
+                    entries));
+        }
+        return TranslationMapping.parse(Map.of("input", "json", "common", List.of(Map.of("path",
+                "EventTime/TimeCreated", "field", "ts")), "events", rules));
+    }
+
+    private static CheckedRecords twoRulesRecords(final TranslationMapping mapping, final List<String> fields) {
+        final List<Object> records = new ArrayList<>();
+        for (final String page : List.of("home", "billing")) {
+            final Map<String, Object> record = new LinkedHashMap<>();
+            record.put("ts", "2026-12-02T10:00:00Z");
+            record.put("page", page);
+            fields.forEach(field -> record.put(field, "invoices"));
+            records.add(record);
+        }
+        return CheckedRecords.of(mapping, records);
+    }
+
     // One rule, portal, writing a View with the field as Data.
     private static TranslationMapping mapping(final String field) {
         final Map<String, Object> rule = new LinkedHashMap<>();

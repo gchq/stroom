@@ -60,6 +60,8 @@ final class FieldNameNotes {
     // A child element of an action element that this many action elements, or fewer, have says something of the
     // action (Search's Query, Process's Command); one most of them have (User, File, Outcome) says nothing.
     private static final int FEW_ACTIONS = 2;
+    // The most fields a note names, the rest counted.
+    private static final int FIELDS_SAID = 10;
 
     private final EventSchema schema;
     private final List<String> actions;
@@ -107,8 +109,10 @@ final class FieldNameNotes {
         return List.copyOf(out);
     }
 
-    /// The notes on Data fields alone: a word of a field's name that is another action element's name, or that
-    /// names a child of its own action element few action elements have.
+    /// The notes on Data fields alone: the fields whose names hold a word that is another action element's name,
+    /// one note per such element naming them all (decided by the user, 2026-12-14: one note a field repeated the
+    /// same question 14 times over), and those whose words name a child of their own action element few action
+    /// elements have, one note per child.
     ///
     /// @param detail     The action element the fields are written under (`View`, `Network/Permit`).
     /// @param dataFields The Data fields.
@@ -119,7 +123,8 @@ final class FieldNameNotes {
                                 final Predicate<String> wordy) {
         final List<String> steps = ToolText.split(ToolText.strip(detail, "/"), "/");
         final Map<String, String> others = otherActions(steps);
-        final Set<String> out = new LinkedHashSet<>();
+        final Map<String, List<String>> byOther = new LinkedHashMap<>();
+        final Map<String, List<String>> byChild = new LinkedHashMap<>();
         for (final String field : dataFields) {
             if (!wordy.test(field)) {
                 continue;
@@ -129,14 +134,35 @@ final class FieldNameNotes {
                     .map(others::get)
                     .filter(Objects::nonNull)
                     .findFirst()
-                    .ifPresent(other -> out.add("its Data field " + field + " is named with " + other + ", an "
-                                                + "action element of its own, but its records are written as "
-                                                + detail + ": worth a look whether they are " + other + " events"));
-            childNamed(steps, words).ifPresent(child -> out.add("its Data field " + field + " is named like "
-                                                                + detail + "/" + child + ": worth a look whether "
-                                                                + "that element means it"));
+                    .ifPresent(other -> byOther.computeIfAbsent(other, ignored -> new ArrayList<>()).add(field));
+            childNamed(steps, words).ifPresent(child -> byChild.computeIfAbsent(child, ignored -> new ArrayList<>())
+                    .add(field));
         }
+        final List<String> out = new ArrayList<>();
+        byOther.forEach((other, fields) -> out.add(dataFields(fields) + " named with " + other + ", an action "
+                                                   + "element of its own, but its records are written as " + detail
+                                                   + ": worth a look whether they are " + other + " events"));
+        byChild.forEach((child, fields) -> out.add(dataFields(fields) + " named like " + detail + "/" + child
+                                                   + ": worth a look whether that element means " + (fields.size() == 1
+                ? "it"
+                : "them")));
         return List.copyOf(out);
+    }
+
+    /// Data fields said for a note: `its Data field A is`, `its Data fields A, B and C are`, at most
+    /// ten named, the rest counted (`A, B, ... J and 4 others`).
+    ///
+    /// @param fields The fields, in order.
+    /// @return Them said, with the verb.
+    static String dataFields(final List<String> fields) {
+        if (fields.size() == 1) {
+            return "its Data field " + fields.getFirst() + " is";
+        }
+        final String said = fields.size() > FIELDS_SAID
+                ? String.join(", ", fields.subList(0, FIELDS_SAID)) + " and " + (fields.size() - FIELDS_SAID)
+                  + " others"
+                : String.join(", ", fields.subList(0, fields.size() - 1)) + " and " + fields.getLast();
+        return "its Data fields " + said + " are";
     }
 
     /// @param detail An action element as the translation writes it (`Update`, `Network/Permit`).

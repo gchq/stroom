@@ -6385,7 +6385,9 @@ names the element it is written as (`Process-Create` as Process); and (decision 
 whose words name a child of its own action element that at most two action elements have (`QueryText` on a Search:
 `Search/Query`; User, File and Outcome, which most have, say nothing), and a condition's value whose word is another
 action element's name (a `deny` written as Permit): the schema's names word for word, no synonyms, a field of numbers
-or true/false passed over, as `SendBytes`, `DeleteFlag`, `ProcessId` count or flag); in a medium or low set every one (the summary's header
+or true/false passed over, as `SendBytes`, `DeleteFlag`, `ProcessId` count or flag; the fields named with one other
+action element one note, `its Data fields A, B and C are named with Network, ...`, at most 10 named, the rest
+counted, decided by the user 2026-12-14); in a medium or low set every one (the summary's header
 "Event types the agent isn't sure of", each worth a look "with why"), its why the agent's `doubt` (its confidence,
 `medium confidence`, only for one recorded with no doubt), and its `one_type_because` only where the event type is
 recognised in more than one way or by more than plain `equals` values (2026-12-07); listed changed first, then those a rule or a doubt
@@ -9394,7 +9396,11 @@ rows' pipeline), `output_feed`, `registry` (`uuid`, `name`, `translated`) and `g
   * **Field-name notes** (`WrittenFieldNameNotes`, decided by the user 2026-12-02): a Data field a rule writes whose
     name names another action element (`SearchString` under View) or a child of its own few action elements have is
     a `worth a look: rule '<rule>': ...` warning, never a refusal; fields of only numbers or true/false, and those
-    the catalogue's `kept_as_data` accounts for, are passed over.
+    the catalogue's `kept_as_data` accounts for, are passed over. One note a rule per other action element, naming
+    its fields (at most 10, `and N others`), and rules given the same note one line (`worth a look: rules 'a', 'b':
+    its Data fields NetworkId, NetworkName and ... are named with Network, ...`); a field the sample's records hold
+    themselves, written under the action element of a confirmed event type, is passed over, as the confirmed
+    catalogue's check noted it already (decided by the user 2026-12-14: 70 notes for 14 fields over 5 rules).
   * **After a failed build**, `next_changes_apply_to` says what the next `changes=` start from: this call's mapping,
     kept for its uuid or build and name, not the draft or the saved XSLT; or nothing, without either.
   * **Unknown agreed per rule** (`agreeUnknown`). A rule kept as Unknown (`allow_unknown`) is put to the user with

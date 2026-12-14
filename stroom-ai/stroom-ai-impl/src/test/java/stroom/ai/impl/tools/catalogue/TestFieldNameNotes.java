@@ -56,6 +56,29 @@ class TestFieldNameNotes {
         assertThat(check.refused()).isFalse();
     }
 
+    // Decided by the user 2026-12-14: one note a field repeated one question 14 times over (14 Network* fields of
+    // an event type written as Process), and again for each event type.
+    @Test
+    void theFieldsNamedWithOneOtherActionElementAreOneNote() {
+        final List<String> fields = new ArrayList<>(List.of("NetworkId", "SearchString", "NetworkName"));
+        for (int f = 0; f < 10; f++) {
+            fields.add("NetworkPart" + (char) ('A' + f));
+        }
+
+        final List<String> notes = new FieldNameNotes(SCHEMA).dataFieldNotes("Process", fields, field -> true);
+
+        assertThat(notes).containsExactly(
+                "its Data fields NetworkId, NetworkName, NetworkPartA, NetworkPartB, NetworkPartC, NetworkPartD, "
+                + "NetworkPartE, NetworkPartF, NetworkPartG, NetworkPartH and 2 others are named with Network, an "
+                + "action element of its own, but its records are written as Process: worth a look whether they "
+                + "are Network events",
+                "its Data field SearchString is named with Search, an action element of its own, but its records "
+                + "are written as Process: worth a look whether they are Search events");
+        assertThat(new FieldNameNotes(SCHEMA).dataFieldNotes("Process", List.of("NetworkId", "NetworkName"),
+                field -> true)).singleElement().asString().startsWith("its Data fields NetworkId and NetworkName are "
+                                                                      + "named with Network");
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"UploadName", "DownloadUrl", "LoginName", "QueryText", "ViewCount", "UpdatedAt",
             "CreatedBy", "Searcher"})
