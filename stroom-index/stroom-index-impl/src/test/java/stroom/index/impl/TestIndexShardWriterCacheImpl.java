@@ -45,6 +45,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -169,17 +170,16 @@ class TestIndexShardWriterCacheImpl {
         try {
             assertThat(flushAllAsync()).succeedsWithin(HANG_LIMIT);
 
-            assertThat(stuckWriter.flushCount.get())
-                    .isEqualTo(1);
-            assertThat(goodWriter.flushCount.get())
-                    .isEqualTo(1);
+            // flushAll() gives up after 200ms, so the flushes may still be starting on a slow machine.
+            waitFor(() -> stuckWriter.flushCount.get() == 1);
+            waitFor(() -> goodWriter.flushCount.get() == 1);
         } finally {
             stuckWriter.release.countDown();
         }
     }
 
     @Test
-    void testFlushAll_skipsShardStillFlushingFromEarlierRun() throws InterruptedException {
+    void testFlushAll_skipsShardStillFlushingFromEarlierRun() {
         indexWriterConfig = configWithFlushTimeout(StroomDuration.ofMillis(200));
         final BlockingWriter stuckWriter = new BlockingWriter(1);
         final CountingWriter goodWriter = new CountingWriter(2);
@@ -187,20 +187,22 @@ class TestIndexShardWriterCacheImpl {
 
         try {
             assertThat(flushAllAsync()).succeedsWithin(HANG_LIMIT);
+            waitFor(() -> stuckWriter.flushCount.get() == 1);
+            // Let the good shard's flush end fully, so the next run does not skip it.
+            waitFor(() -> !isFlushing(goodWriter));
+
             assertThat(flushAllAsync()).succeedsWithin(HANG_LIMIT);
+            waitFor(() -> goodWriter.flushCount.get() == 2);
 
             // The stuck shard is not queued again behind its own unfinished flush.
             assertThat(stuckWriter.flushCount.get())
                     .isEqualTo(1);
-            assertThat(goodWriter.flushCount.get())
-                    .isEqualTo(2);
         } finally {
             stuckWriter.release.countDown();
         }
 
-        // Once the earlier flush ends, the shard is flushed again.
-        assertThat(stuckWriter.finished.await(HANG_LIMIT.toMillis(), TimeUnit.MILLISECONDS))
-                .isTrue();
+        // Once the earlier flush ends fully, the shard is flushed again.
+        waitFor(() -> !isFlushing(stuckWriter));
         indexWriterConfig = configWithFlushTimeout(StroomDuration.ZERO);
         assertThat(flushAllAsync()).succeedsWithin(HANG_LIMIT);
         assertThat(stuckWriter.flushCount.get())
@@ -226,9 +228,45 @@ class TestIndexShardWriterCacheImpl {
                 .isZero();
     }
 
+    @Test
+    void testFlushAll_negativeTimeoutWaitsWithoutLimit() {
+        indexWriterConfig = configWithFlushTimeout(StroomDuration.ofMinutes(-1));
+        final BlockingWriter slowWriter = new BlockingWriter(1);
+        addWriters(slowWriter);
+
+        final CompletableFuture<Void> future = flushAllAsync();
+        try {
+            // A negative timeout must not give up at once.
+            assertThat(future).failsWithin(Duration.ofMillis(300));
+        } finally {
+            slowWriter.release.countDown();
+        }
+
+        assertThat(future).succeedsWithin(HANG_LIMIT);
+    }
+
     private CompletableFuture<Void> flushAllAsync() {
         // Run on its own thread so a hang fails the assertion instead of the whole test run.
         return CompletableFuture.runAsync(indexShardWriterCache::flushAll);
+    }
+
+    private boolean isFlushing(final IndexShardWriter indexShardWriter) {
+        return indexShardWriterCache.isFlushing(indexShardWriter.getIndexShardId());
+    }
+
+    private static void waitFor(final BooleanSupplier condition) {
+        final long deadline = System.nanoTime() + HANG_LIMIT.toNanos();
+        while (!condition.getAsBoolean()) {
+            assertThat(System.nanoTime())
+                    .as("Condition not met within %s", HANG_LIMIT)
+                    .isLessThan(deadline);
+            try {
+                Thread.sleep(10);
+            } catch (final InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new RuntimeException(e);
+            }
+        }
     }
 
     private void addWriters(final IndexShardWriter... indexShardWriters) {

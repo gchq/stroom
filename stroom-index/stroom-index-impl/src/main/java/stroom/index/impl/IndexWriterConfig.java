@@ -103,13 +103,13 @@ public class IndexWriterConfig extends AbstractConfig implements IsStroomConfig 
 
     /// The longest the 'Index Writer Flush' job waits for the open index shard writers to flush.
     ///
-    /// @return The flush timeout. Zero means wait without limit.
+    /// @return The flush timeout. Zero or negative means wait without limit.
     @NotNull
     @JsonProperty
     @JsonPropertyDescription("The longest the 'Index Writer Flush' job waits for the open index shard writers " +
             "to flush. When this time is reached the job logs the shards that have not finished and ends. " +
-            "Their flushes carry on, and later runs of the job skip those shards until they finish. " +
-            "A value of '0' or 'PT0' means wait without limit.")
+            "Those flushes keep running or queued, and later runs of the job skip those shards until they finish. " +
+            "A value of '0', 'PT0' or less means wait without limit.")
     public StroomDuration getFlushTimeout() {
         return flushTimeout;
     }

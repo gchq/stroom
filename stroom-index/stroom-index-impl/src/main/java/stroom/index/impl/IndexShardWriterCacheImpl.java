@@ -284,12 +284,13 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
                 IndexWriterConfig::getFlushTimeout,
                 StroomDuration.ZERO);
         try {
-            if (flushTimeout.isZero()) {
+            // Zero or negative means wait without limit.
+            if (flushTimeout.isZero() || flushTimeout.getDuration().isNegative()) {
                 countDownLatch.await();
             } else if (!countDownLatch.await(flushTimeout.toMillis(), TimeUnit.MILLISECONDS)) {
                 LOGGER.error(() -> LogUtil.message(
-                        "Gave up waiting for index shard(s) {} to flush after {}. Their flushes carry on and " +
-                        "later flushes of these shards are skipped until they finish. " +
+                        "Gave up waiting for index shard(s) {} to flush after {}. These flushes are still " +
+                        "running or queued, and later flushes of these shards are skipped until they finish. " +
                         "Configure this with property stroom.index.writer.flushTimeout",
                         pendingShardIds.stream().sorted().toList(),
                         flushTimeout));
@@ -299,6 +300,14 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
             // Continue to interrupt this thread.
             Thread.currentThread().interrupt();
         }
+    }
+
+    /// Whether a flush of the shard started by {@link #flushAll()} has not ended yet.
+    ///
+    /// @param indexShardId The id of the index shard.
+    /// @return True if the shard has a flush that is running or queued.
+    boolean isFlushing(final long indexShardId) {
+        return flushingShardIds.contains(indexShardId);
     }
 
     /**
