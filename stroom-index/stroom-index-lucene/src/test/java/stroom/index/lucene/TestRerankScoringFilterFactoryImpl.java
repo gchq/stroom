@@ -572,6 +572,41 @@ class TestRerankScoringFilterFactoryImpl {
                 .contains("did not score 1 of 2 texts");
     }
 
+    @Test
+    void testScoreMinimumKeepsItsDecimalValue() {
+        // 0.8F widened directly is 0.800000011920929, which would leave out a score of 0.8.
+        assertThat(RerankScoringFilterFactoryImpl.toMinScore(0.8F))
+                .isEqualTo(0.8);
+        assertThat(RerankScoringFilterFactoryImpl.toMinScore(0F))
+                .isEqualTo(0.0);
+    }
+
+    @Test
+    void testOpenAiScoreBelowTheMinimumIsLeftEmptyAndIsNotAFailure() {
+        final ChatModel chatModel = mockChatModel();
+        // The field has the default minimum of 0.8.
+        when(chatModel.chat(anyString()))
+                .thenReturn("[{\"id\": 1, \"score\": 0.9}, {\"id\": 2, \"score\": 0.2}]");
+        final ExpressionOperator expression = ExpressionOperator.builder()
+                .addTerm(VECTOR_FIELD, Condition.EQUALS, "cats")
+                .build();
+
+        final List<Val[]> output = new ArrayList<>();
+        final RerankScoringFilter filter = createFilter(expression, output);
+        filter.accept(new Val[]{ValString.create("cat pic"), null});
+        filter.accept(new Val[]{ValString.create("fish pic"), null});
+        filter.close();
+
+        assertThat(output)
+                .extracting(values -> values[0].toString(), values -> values[1])
+                .containsExactly(
+                        tuple("cat pic", ValDouble.create(0.9)),
+                        tuple("fish pic", ValNull.INSTANCE));
+        assertThat(errorMessages())
+                .isEmpty();
+        verify(chatModel, times(1)).chat(anyString());
+    }
+
     private RerankScoringFilter createFilter(final ExpressionOperator expression,
                                              final List<Val[]> output) {
         return factory.create(INDEX_DOC_REF,

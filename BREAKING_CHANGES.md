@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ## [v7.13]
 
+* A dense vector field on a Lucene index whose rerank model type is OpenAI now applies the field's rerank score
+  minimum, as the Jina and Cohere rerank model types already did. The minimum defaults to 0.8. A row scored below
+  the minimum is still returned, but its rerank score is empty. Before, OpenAI rerank scores were all kept, so
+  queries that sort or filter on the rerank score of such a field may return different results. Lower the
+  field's rerank score minimum to keep more scores.
+
 * Account email addresses must now be unique, so that the internal identity provider's 'Forgot password'
   flow can identify an account from the email address the user gives it. An account may still have no
   email address at all, in which case it cannot reset its password by email, and any number of accounts
