@@ -716,6 +716,7 @@ appConfig:
         minItems: 0
         timeToIdle: "PT0S"
         timeToLive: "PT0S"
+      flushTimeout: "PT5M"
       indexShardWriterCache:
         expireAfterAccess: "PT1H"
         expireAfterWrite: null
@@ -726,6 +727,7 @@ appConfig:
       shardLeaseDuration: "PT1M"
       shardLeaseRenewInterval: "PT20S"
       shardLeaseTakeoverGrace: "PT5M"
+      shutdownTimeout: "PT10M"
       slowIndexWriteWarningThreshold: "PT1S"
   job:
     db:

@@ -77,6 +77,8 @@ class TestIndexWriterConfig {
                 null,
                 leaseDuration,
                 renewInterval,
-                takeoverGrace);
+                takeoverGrace,
+                null,
+                null);
     }
 }

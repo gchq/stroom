@@ -77,7 +77,9 @@ class TestIndexShardStreamRecovery {
                 StroomDuration.ofMinutes(20),
                 null,
                 null,
-                StroomDuration.ofMinutes(7));
+                StroomDuration.ofMinutes(7),
+                null,
+                null);
         recovery = new IndexShardStreamRecovery(
                 indexShardDao,
                 taskDao,

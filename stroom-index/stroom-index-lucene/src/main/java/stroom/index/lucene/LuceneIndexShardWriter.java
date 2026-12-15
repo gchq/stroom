@@ -22,6 +22,7 @@ import stroom.index.impl.IndexShardCommitListener;
 import stroom.index.impl.IndexShardDao;
 import stroom.index.impl.IndexShardUtil;
 import stroom.index.impl.IndexShardWriter;
+import stroom.index.impl.IndexShardWriterCloseUtil;
 import stroom.index.impl.ShardFullException;
 import stroom.index.impl.UncheckedLockObtainException;
 import stroom.index.impl.WriterClosingException;
@@ -554,23 +555,15 @@ class LuceneIndexShardWriter implements IndexShardWriter {
             final long startTime = System.currentTimeMillis();
             LOGGER.debug(() -> "Starting close " + this);
 
+            boolean interrupted = false;
             try {
                 // Perform close.
                 // Nothing can be added from now on, so a commit made once the adds under way have finished
                 // holds everything this writer was given.
                 closing = true;
-                // Wait for us to stop adding docs.
-                try {
-                    while (adding.get() > 0) {
-                        LOGGER.debug(() -> "Waiting for " + adding.get() +
-                                           " docs to finish being added before we can close this shard");
-                        Thread.sleep(1000);
-                    }
-                } catch (final InterruptedException e) {
-                    LOGGER.debug(() -> "Interrupted waiting for docs to be added. " + this);
-                    // Interrupt this thread again.
-                    Thread.currentThread().interrupt();
-                }
+                // Wait for us to stop adding docs, as Lucene must not close while docs are being added.
+                // This clears any interrupt, which would make the close fail and lose documents.
+                interrupted = IndexShardWriterCloseUtil.waitForAddsToFinish(adding, this);
 
                 try {
                     // Commit in two steps as when flushing, with the lease checked again after the slow
@@ -610,6 +603,10 @@ class LuceneIndexShardWriter implements IndexShardWriter {
             } finally {
                 // Update the shard info
                 updateShardInfo(startTime);
+                if (interrupted) {
+                    // The close is done, so give the caller back its interrupt.
+                    Thread.currentThread().interrupt();
+                }
             }
 
             LOGGER.debug(() -> "Finished close in " +
