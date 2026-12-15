@@ -36,6 +36,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
+import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
@@ -127,6 +128,7 @@ class TestIndexShardWriterCacheImpl {
             return cache;
         }).when(cacheManager).create(anyString(), any(), any());
         when(cache.keySet()).thenAnswer(invocation -> writers.keySet());
+        when(cache.values()).thenAnswer(invocation -> writers.values());
         when(cache.getIfPresent(anyLong())).thenAnswer(invocation ->
                 Optional.ofNullable(writers.get(invocation.<Long>getArgument(0))));
         when(cache.get(anyLong(), any())).thenAnswer(invocation -> {
@@ -558,10 +560,16 @@ class TestIndexShardWriterCacheImpl {
     @Test
     void testSweepLeavesWritersInCacheOpen() {
         indexShardWriterCache.getOrOpenWriter(1);
+        Mockito.clearInvocations(cache);
 
         indexShardWriterCache.sweep();
         indexShardWriterCache.sweep();
         waitFor(() -> pendingTasks.get() == 0);
+
+        // Looking a writer up counts as a use, which would stop idle writers ever expiring.
+        Mockito.verify(cache, Mockito.never()).getIfPresent(anyLong());
+        Mockito.verify(cache, Mockito.never()).get(anyLong());
+        Mockito.verify(cache, Mockito.never()).get(anyLong(), any());
 
         assertThat(openedWriter(1, 0).closeCount.get())
                 .isZero();

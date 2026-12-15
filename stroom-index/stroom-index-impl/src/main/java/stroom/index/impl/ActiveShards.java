@@ -132,7 +132,7 @@ public class ActiveShards {
 
     public void addDocument(final IndexDocument document) {
         // Try and add the document silently without locking.
-        final boolean success = addDocument(document, false) == AddResult.ADDED;
+        final boolean success = addDocument(document, false, new ArrayList<>()) == AddResult.ADDED;
 
         // Attempt under lock if we failed to add.
         if (!success) {
@@ -153,7 +153,8 @@ public class ActiveShards {
                     0L);
             int attempt = 0;
             while (!success && attempt < MAX_ATTEMPTS) {
-                final AddResult result = addDocument(document, false);
+                final List<IndexShard> busyShards = new ArrayList<>();
+                final AddResult result = addDocument(document, false, busyShards);
                 success = result == AddResult.ADDED;
                 if (!success) {
                     if (result == AddResult.BUSY
@@ -161,6 +162,15 @@ public class ActiveShards {
                         // A busy shard frees up once its earlier writer has closed, so wait for it rather
                         // than start a new, part filled, shard.
                         ThreadUtil.sleep(BUSY_SHARD_RETRY_MS);
+                    } else if (result == AddResult.BUSY) {
+                        // Busy for too long. Stop using these shards, so later documents don't wait for them
+                        // too. getIndexShards() starts new shards in their place.
+                        LOGGER.warn(() -> LogUtil.message(
+                                "Index shard(s) {} still busy after {}, so no longer adding documents to them",
+                                busyShards.stream().map(IndexShard::getId).toList(),
+                                busyShardWaitSupplier.get()));
+                        busyShards.forEach(this::removeActiveShard);
+                        attempt++;
                     } else {
                         // If we weren't successful then try adding a shard.
                         addActiveShard(indexShardKey);
@@ -172,7 +182,7 @@ public class ActiveShards {
             // One final try that will throw an index exception if needed.
             if (!success) {
                 try {
-                    addDocument(document, true);
+                    addDocument(document, true, new ArrayList<>());
                 } catch (final IndexException e) {
                     throw e;
                 } catch (final RuntimeException e) {
@@ -185,23 +195,25 @@ public class ActiveShards {
     }
 
     private AddResult addDocument(final IndexDocument document,
-                                  final boolean throwException) {
+                                  final boolean throwException,
+                                  final List<IndexShard> busyShards) {
         final List<IndexShard> indexShards = getIndexShards();
         final int offset = sequence.getAndIncrement();
         final int rem = Math.abs(offset % indexShards.size());
 
-        boolean anyBusy = false;
         for (int i = 0; i < indexShards.size(); i++) {
             final IndexShard indexShard = indexShards.get((rem + i) % indexShards.size());
             final AddResult result = addDocument(document, indexShard, throwException);
             if (result == AddResult.ADDED) {
                 return AddResult.ADDED;
             }
-            anyBusy |= result == AddResult.BUSY;
+            if (result == AddResult.BUSY) {
+                busyShards.add(indexShard);
+            }
         }
-        return anyBusy
-                ? AddResult.BUSY
-                : AddResult.FAILED;
+        return busyShards.isEmpty()
+                ? AddResult.FAILED
+                : AddResult.BUSY;
     }
 
     private AddResult addDocument(final IndexDocument document,

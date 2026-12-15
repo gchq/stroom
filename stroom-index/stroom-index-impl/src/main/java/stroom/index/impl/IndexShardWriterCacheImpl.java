@@ -168,7 +168,8 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
 
     private static IndexShardBusyException busy(final long indexShardId) {
         return new IndexShardBusyException(LogUtil.message(
-                "Unable to open index shard {} yet as its earlier writer is still closing", indexShardId));
+                "Unable to open index shard {} yet as it is locked, normally while its earlier writer closes",
+                indexShardId));
     }
 
     private ShardLock acquireShardLock(final long indexShardId) {
@@ -300,10 +301,8 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
         });
     }
 
-    /**
-     * This is called by the lifecycle service and will call flush on all open writers.
-     * It waits for the flushes no longer than {@link IndexWriterConfig#getFlushTimeout()}.
-     */
+    /// This is called by the lifecycle service and will call flush on all open writers.
+    /// It waits for the flushes no longer than {@link IndexWriterConfig#getFlushTimeout()}.
     @Override
     public void flushAll() {
         LOGGER.logDurationIfDebugEnabled(() -> {
@@ -379,10 +378,8 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
         return flushingShardIds.contains(indexShardId);
     }
 
-    /**
-     * This is called by the lifecycle service and remove writers that are past their TTL, TTI or LRU
-     * items that exceed the capacity. It also closes open writers the cache no longer holds.
-     */
+    /// This is called by the lifecycle service and remove writers that are past their TTL, TTI or LRU
+    /// items that exceed the capacity. It also closes open writers the cache no longer holds.
     @Override
     public synchronized void sweep() {
         LOGGER.logDurationIfDebugEnabled(() -> {
@@ -398,12 +395,13 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
     /// briefly open but not yet in the cache while it is being opened, so one is only closed once two
     /// sweeps in a row have found it outside the cache.
     private void closeWritersLeftByCache() {
+        // Read the cache's values rather than look each writer up, as a lookup counts as a use, and would stop
+        // idle writers ever expiring.
+        final Set<IndexShardWriter> inCache = Collections.newSetFromMap(new IdentityHashMap<>());
+        inCache.addAll(cache.values());
         final Set<IndexShardWriter> notInCache = Collections.newSetFromMap(new IdentityHashMap<>());
         openShards.forEach((indexShardId, indexShardWriter) -> {
-            final boolean inCache = cache.getIfPresent(indexShardId)
-                    .filter(cached -> cached == indexShardWriter)
-                    .isPresent();
-            if (!inCache && !closingWriters.contains(indexShardWriter)) {
+            if (!inCache.contains(indexShardWriter) && !closingWriters.contains(indexShardWriter)) {
                 if (notInCacheAtLastSweep.contains(indexShardWriter)) {
                     LOGGER.info("Closing index shard {} writer as the writer cache no longer holds it",
                             indexShardId);
@@ -421,9 +419,8 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
         final long indexShardId = indexShardWriter.getIndexShardId();
         cache.invalidate(indexShardId);
         // The removal listener may run later, so queue the close now. That stops flushAll() flushing this
-        // writer in the meantime. A writer for this shard that the cache no longer holds is closed too.
+        // writer in the meantime. Only this writer: a newer one for the shard may already be in the cache.
         close(indexShardId, indexShardWriter, executor);
-        close(indexShardId, null, executor);
         cache.evictExpiredElements();
     }
 

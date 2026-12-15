@@ -41,9 +41,11 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.verification.VerificationMode;
 
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.UUID;
 import java.util.stream.Stream;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.never;
@@ -178,6 +180,18 @@ class TestActiveShards {
         // Once the wait is over a new shard takes the document.
         Mockito.verify(myIndexShardWriter, never()).addDocument(any());
         Mockito.verify(anotherIndexShardWriter, times(1)).addDocument(any());
+
+        // The busy shard is no longer used, so later documents don't wait for it again.
+        Mockito.clearInvocations(indexShardWriterCache);
+        // Several documents, as each starts at a different shard in turn.
+        final long startNanos = System.nanoTime();
+        for (int i = 0; i < 4; i++) {
+            activeShards.addDocument(new IndexDocument());
+        }
+        assertThat(Duration.ofNanos(System.nanoTime() - startNanos))
+                .isLessThan(Duration.ofMillis(200));
+        Mockito.verify(indexShardWriterCache, never()).getOrOpenWriter(myIndexShard.getId());
+        Mockito.verify(anotherIndexShardWriter, times(5)).addDocument(any());
     }
 
     private IndexShard createShard() {
