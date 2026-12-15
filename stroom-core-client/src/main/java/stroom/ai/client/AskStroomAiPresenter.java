@@ -2407,9 +2407,9 @@ public class AskStroomAiPresenter
         };
         hb.div(card -> {
             if (pending && questions) {
-                card.div(AiElicitationCard.firstLine(message, "Some questions for you"),
-                        Attribute.className("ai-approval-title"));
-                AiElicitationCard.appendPages(card, fields, formId, true, submitButton);
+                final String title = AiElicitationCard.firstLine(message, "Some questions for you");
+                card.div(title, Attribute.className("ai-approval-title"));
+                AiElicitationCard.appendPages(card, fields, formId, true, title, submitButton);
             } else if (pending) {
                 card.div(server + " needs your input", Attribute.className("ai-approval-title"));
                 // As Markdown, sanitised as the chat's answers are.
@@ -2419,7 +2419,7 @@ public class AskStroomAiPresenter
                 if (yesNo != null) {
                     AiElicitationCard.appendYesNoQuestion(card, yesNo, message);
                 } else if (paged || onePage) {
-                    AiElicitationCard.appendPages(card, fields, formId, false, submitButton);
+                    AiElicitationCard.appendPages(card, fields, formId, false, message, submitButton);
                 } else {
                     AiElicitationCard.appendFields(card, fields);
                 }

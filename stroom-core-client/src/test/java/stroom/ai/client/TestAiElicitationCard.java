@@ -175,7 +175,7 @@ class TestAiElicitationCard {
 
         final HtmlBuilder questions = new HtmlBuilder();
         AiElicitationCard.appendPages(questions, List.of(AiElicitationForm.Field.text("q1", "Which zone?", null,
-                true)), "7", true, null);
+                true)), "7", true, null, null);
         assertThat(questions.toSafeHtml().asString())
                 .contains("ai-question-custom ai-textarea-grow\" rows=\"1\" placeholder=\"Type your answer\"");
     }
@@ -324,13 +324,55 @@ class TestAiElicitationCard {
     }
 
     @Test
+    void aHeadingThatRepeatsTheMessageIsLeftOut() {
+        // Seen in chat 222: the server's question as its message, then again as its field's title with " *".
+        final String question = "Some times have no time zone or offset. Which zone does the source write them in?";
+        final AiElicitationForm.Field zone = TestAiFormPages.choice("choice", question, true, null,
+                AiElicitationForm.choice("UTC", null, null, null, null),
+                AiElicitationForm.choice("Europe/London", null, null, null, null));
+
+        assertThat(onePage(List.of(zone), question)).doesNotContain(">" + question)
+                .doesNotContain("ai-question-text")
+                .contains("value=\"UTC\"");
+        // Markdown marks, spaces, a trailing '?' and a title cut short don't make it different.
+        assertThat(AiElicitationCard.saysTheSame(question, "**" + question + "**\n\nMore detail.")).isTrue();
+        assertThat(AiElicitationCard.saysTheSame("Which  zone *", "Which zone?")).isTrue();
+        assertThat(AiElicitationCard.saysTheSame("Some times have no time zone…", question)).isTrue();
+        // With a description, the description still asks the question.
+        final AiElicitationForm.Field described = new AiElicitationForm.Field("choice", question, "Pick the zone.",
+                "string", null, true, false, zone.getChoices(), List.of(), false, null);
+        assertThat(onePage(List.of(described), question))
+                .doesNotContain("ai-form-page-title")
+                .contains("<div class=\"ai-question-text ai-form-page-question\">Pick the zone.</div>");
+    }
+
+    @Test
+    void aHeadingThatAsksSomethingElseIsKept() {
+        final AiElicitationForm.Field zone = TestAiFormPages.choice("choice", "Which zone?", true, null,
+                AiElicitationForm.choice("UTC", null, null, null, null));
+
+        assertThat(onePage(List.of(zone), "Some times have no time zone or offset."))
+                .contains("<div class=\"ai-question-text\">Which zone? *</div>");
+        assertThat(onePage(List.of(zone), null)).contains("<div class=\"ai-question-text\">Which zone? *</div>");
+        assertThat(AiElicitationCard.saysTheSame("Which zone?", "Which zone is it?")).isFalse();
+        assertThat(AiElicitationCard.saysTheSame("Which…", "Where is it?")).isFalse();
+        assertThat(AiElicitationCard.saysTheSame("Which zone?", null)).isFalse();
+        assertThat(AiElicitationCard.saysTheSame(null, "Which zone?")).isFalse();
+        // A paged form's pages keep their headings: each is its page's question.
+        final HtmlBuilder hb = new HtmlBuilder();
+        AiElicitationCard.appendPages(hb, List.of(zone, ENVIRONMENT), "7", false, "Which zone?",
+                nav -> nav.span("SUBMIT"));
+        assertThat(hb.toSafeHtml().asString()).contains("<div class=\"ai-question-text\">Which zone? *</div>");
+    }
+
+    @Test
     void theAgentsQuestionsArePagedWithTheirOwnAnswerBox() {
         final AiElicitationForm.Field zone = new AiElicitationForm.Field("q1", "Which zone?", null, "string",
                 null, false, false, List.of(AiElicitationForm.choice("UTC", null, "Logs say Z", null, null)),
                 List.of("UTC"), true, null);
         final HtmlBuilder hb = new HtmlBuilder();
         AiElicitationCard.appendPages(hb, List.of(zone, AiElicitationForm.Field.text("q2", "Anything else?", null,
-                true)), "9", true, nav -> nav.span("SUBMIT"));
+                true)), "9", true, null, nav -> nav.span("SUBMIT"));
         final String html = hb.toSafeHtml().asString();
 
         assertThat(html).contains("data-form-questions=\"true\"")
@@ -379,7 +421,13 @@ class TestAiElicitationCard {
 
     private static String pages(final List<AiElicitationForm.Field> fields) {
         final HtmlBuilder hb = new HtmlBuilder();
-        AiElicitationCard.appendPages(hb, fields, "7", false, nav -> nav.span("SUBMIT"));
+        AiElicitationCard.appendPages(hb, fields, "7", false, null, nav -> nav.span("SUBMIT"));
+        return hb.toSafeHtml().asString();
+    }
+
+    private static String onePage(final List<AiElicitationForm.Field> fields, final String message) {
+        final HtmlBuilder hb = new HtmlBuilder();
+        AiElicitationCard.appendPages(hb, fields, "7", false, message, nav -> nav.span("SUBMIT"));
         return hb.toSafeHtml().asString();
     }
 

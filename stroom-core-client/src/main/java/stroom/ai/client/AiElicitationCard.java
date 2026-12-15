@@ -300,11 +300,15 @@ final class AiElicitationCard {
     ///                     buttons' groups.
     /// @param asQuestions  True for questions answered by a click (the agent's, or a server's form of suggested
     ///                     answers): with one question, choosing an answer sends it.
+    /// @param message      What the card already shows of the form's message (the message, or its first line as
+    ///                     the card's title), or null. A single question whose title says the same has no heading
+    ///                     of its own, so the question isn't shown twice.
     /// @param submitButton Adds the Submit button to the Review page, or null with one question.
     static void appendPages(final HtmlBuilder hb,
                             final List<AiElicitationForm.Field> fields,
                             final String formId,
                             final boolean asQuestions,
+                            final String message,
                             final Consumer<HtmlBuilder> submitButton) {
         final List<AiFormPages.Question> questions = AiFormPages.questions(fields);
         final boolean paged = questions.size() > 1;
@@ -314,7 +318,9 @@ final class AiElicitationCard {
                 appendTabs(form, questions, answers);
             }
             for (int i = 0; i < questions.size(); i++) {
-                appendPage(form, questions.get(i), i, questions.size(), formId, asQuestions);
+                appendPage(form, questions.get(i), i, questions.size(), formId, asQuestions, paged
+                        ? null
+                        : message);
             }
             if (paged) {
                 form.div(review -> {
@@ -402,10 +408,11 @@ final class AiElicitationCard {
                                    final int index,
                                    final int count,
                                    final String formId,
-                                   final boolean asQuestions) {
+                                   final boolean asQuestions,
+                                   final String message) {
         final AiElicitationForm.Field field = question.field();
         form.div(page -> {
-            appendPageHeading(page, field, asQuestions);
+            appendPageHeading(page, field, asQuestions, message);
             if (AiFormPages.asOptionBoxes(field)) {
                 appendOptionBoxes(page, question, formId);
             } else if (field.isFlag()) {
@@ -465,23 +472,63 @@ final class AiElicitationCard {
     }
 
     /// Adds a page's heading: a field's title (its tab's label) as the question, or, when the field has a
-    /// description, the title as a heading over the description, which then asks the question.
+    /// description, the title as a heading over the description, which then asks the question. A title that says
+    /// the same as the form's message, already shown, is left out (seen in chat 222: a server's question shown as
+    /// its message, then again as its field's title with " *").
     ///
     /// @param page        Where to add it.
     /// @param field       The page's field.
     /// @param asQuestions True for the agent's questions, which mark none as required.
+    /// @param message     What the card already shows of the form's message, or null.
     static void appendPageHeading(final HtmlBuilder page,
                                   final AiElicitationForm.Field field,
-                                  final boolean asQuestions) {
+                                  final boolean asQuestions,
+                                  final String message) {
+        final boolean repeatsMessage = saysTheSame(field.getTitle(), message);
         final String title = field.getTitle() + (field.isRequired() && !asQuestions
                 ? " *"
                 : "");
         if (NullSafe.isBlankString(field.getDescription())) {
-            page.div(title, Attribute.className("ai-question-text"));
+            if (!repeatsMessage) {
+                page.div(title, Attribute.className("ai-question-text"));
+            }
         } else {
-            page.div(title, Attribute.className(PAGE_TITLE_CLASS));
+            if (!repeatsMessage) {
+                page.div(title, Attribute.className(PAGE_TITLE_CLASS));
+            }
             page.div(field.getDescription(), Attribute.className("ai-question-text " + PAGE_QUESTION_CLASS));
         }
+    }
+
+    /// @param title   A field's title.
+    /// @param message A form's message, or null.
+    /// @return True if the title says the same as the message's first line, ignoring Markdown marks, spaces, a
+    /// trailing '?' and a required mark (" *"); a title cut short with "…" (as the Stroom MCP server cuts a long
+    /// question to be its field's title) says the same if the line starts with what it keeps.
+    static boolean saysTheSame(final String title, final String message) {
+        final String titleText = comparable(firstLine(title, null));
+        final String messageText = comparable(firstLine(message, null));
+        if (titleText == null || messageText == null || titleText.isEmpty()) {
+            return false;
+        }
+        if (titleText.endsWith("…")) {
+            final String kept = comparable(titleText.substring(0, titleText.length() - 1));
+            return !kept.isEmpty() && messageText.startsWith(kept);
+        }
+        return titleText.equals(messageText);
+    }
+
+    // A line as compared: without Markdown's emphasis and code marks, its spaces as one, and without a trailing '?'.
+    private static String comparable(final String text) {
+        if (text == null) {
+            return null;
+        }
+        final String plain = text.replaceAll("[*_`]", "")
+                .replaceAll("\\s+", " ")
+                .trim();
+        return plain.endsWith("?")
+                ? plain.substring(0, plain.length() - 1).trim()
+                : plain;
     }
 
     private static void appendOptionBoxes(final HtmlBuilder page,
