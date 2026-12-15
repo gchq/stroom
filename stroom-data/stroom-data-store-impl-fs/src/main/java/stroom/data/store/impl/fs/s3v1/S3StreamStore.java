@@ -21,6 +21,7 @@ import stroom.aws.s3.impl.S3FileExtensions;
 import stroom.aws.s3.impl.S3Manager;
 import stroom.aws.s3.shared.S3Location;
 import stroom.cache.api.TemplateCache;
+import stroom.cluster.lock.api.ClusterLockService;
 import stroom.data.store.api.DataException;
 import stroom.data.store.api.Source;
 import stroom.data.store.api.Target;
@@ -34,14 +35,18 @@ import stroom.data.store.impl.fs.S3VolumeClientKeys;
 import stroom.data.store.impl.fs.shared.DataVolume;
 import stroom.data.store.impl.fs.shared.FsVolume;
 import stroom.data.store.impl.fs.shared.FsVolumeType;
+import stroom.data.store.impl.fs.shared.S3LocationDataVolume;
 import stroom.data.store.impl.fs.shared.ValidationResult;
 import stroom.meta.api.AttributeMap;
 import stroom.meta.api.MetaService;
 import stroom.meta.shared.Meta;
 import stroom.meta.shared.SimpleMeta;
+import stroom.task.api.ExecutorProvider;
 import stroom.task.api.TaskContext;
+import stroom.task.api.TaskContextFactory;
 import stroom.util.io.FileUtil;
 import stroom.util.io.TempDirProvider;
+import stroom.util.logging.DurationTimer;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
@@ -55,6 +60,8 @@ import stroom.util.zip.ZipUtil;
 
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 import org.jspecify.annotations.NonNull;
@@ -76,6 +83,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiConsumer;
@@ -88,6 +96,8 @@ public class S3StreamStore extends AbstractS3StreamStore {
     static final TimeBasis TIME_BASIS = TimeBasis.META_CREATION_TIME;
 
     private static final int MAX_CACHED_ITEMS = 10;
+    private static final int LOCATION_REPAIR_BATCH_SIZE = 500;
+    private static final String LOCATION_REPAIR_LOCK_NAME = "S3StreamStore location repair";
     private static final CIKey FEED_VAR = CIKey.internStaticKey("feed");
     private static final CIKey TYPE_VAR = CIKey.internStaticKey("type");
     private static final CIKey ID_VAR = CIKey.internStaticKey("id");
@@ -102,6 +112,9 @@ public class S3StreamStore extends AbstractS3StreamStore {
     private final DataVolumeService dataVolumeService;
     private final FsMetaS3LocationDao fsMetaS3LocationDao;
     private final Path tempDir;
+    private final ClusterLockService clusterLockService;
+    private final TaskContextFactory taskContextFactory;
+    private final ExecutorProvider executorProvider;
 
     @Inject
     S3StreamStore(final TempDirProvider tempDirProvider,
@@ -109,13 +122,19 @@ public class S3StreamStore extends AbstractS3StreamStore {
                   final DataVolumeService dataVolumeService,
                   final S3VolumeClientKeys s3VolumeClientKeys,
                   final TemplateCache templateCache,
-                  final FsMetaS3LocationDao fsMetaS3LocationDao) {
+                  final FsMetaS3LocationDao fsMetaS3LocationDao,
+                  final ClusterLockService clusterLockService,
+                  final TaskContextFactory taskContextFactory,
+                  final ExecutorProvider executorProvider) {
         super(templateCache);
         this.metaService = metaService;
         this.dataVolumeService = dataVolumeService;
         this.s3VolumeClientKeys = s3VolumeClientKeys;
         this.templateCache = templateCache;
         this.fsMetaS3LocationDao = fsMetaS3LocationDao;
+        this.clusterLockService = clusterLockService;
+        this.taskContextFactory = taskContextFactory;
+        this.executorProvider = executorProvider;
 
         try {
             // TODO should this be in the temp dir?  It could be very big.
@@ -124,6 +143,83 @@ public class S3StreamStore extends AbstractS3StreamStore {
             FileUtil.deleteContents(tempDir);
         } catch (final IOException e) {
             throw new UncheckedIOException(e);
+        }
+
+        startS3LocationRepairIfRequired();
+    }
+
+    private void startS3LocationRepairIfRequired() {
+        // Legacy streams may still exist with no record in the s3Locations table,
+        // as <7.14 we used to always derive the s3 bucket/key.
+        // Check for any fs_meta_volume records for this vol type
+        // that do not have any fs_meta_s3_location records.
+        // config have changed then we have no idea where the data is in S3.
+        final DurationTimer timer = DurationTimer.start();
+        final boolean required = !dataVolumeService
+                .findDataVolumesMissingS3Locations(getVolumeType(), 1)
+                .isEmpty();
+        LOGGER.debug("S3 location repair probe completed in {}", timer);
+        if (required) {
+            // Run it async as it might take a while
+            final Runnable task = taskContextFactory.context(
+                    "Repair S3 v1 data volumes with missing locations",
+                    taskContext -> clusterLockService.tryLock(
+                            LOCATION_REPAIR_LOCK_NAME,
+                            () -> repairS3Locations(taskContext)));
+            CompletableFuture.runAsync(task, executorProvider.get());
+        }
+    }
+
+    private void repairS3Locations(final TaskContext taskContext) {
+        final DurationTimer timer = DurationTimer.start();
+        LOGGER.info("Starting S3 v1 location repair in the background");
+        taskContext.info(() -> "Starting S3 v1 location repair");
+        int processedCount = 0;
+        long minMetaId = 0;
+        final Long2ObjectMap<S3Manager> s3ManagerMap = new Long2ObjectOpenHashMap<>();
+        try {
+            List<DataVolume> dataVolumes;
+            do {
+                if (isTerminated(taskContext)) {
+                    return;
+                }
+                dataVolumes = dataVolumeService.findDataVolumesMissingS3Locations(
+                        FsVolumeType.S3_V1,
+                        minMetaId,
+                        LOCATION_REPAIR_BATCH_SIZE);
+                final List<S3LocationDataVolume> locations = new ArrayList<>();
+                for (final DataVolume dataVolume : dataVolumes) {
+                    if (isTerminated(taskContext)) {
+                        return;
+                    }
+                    final Meta meta = metaService.getMeta(dataVolume.metaId());
+                    final S3Location derivedS3Location = deriveS3Location(dataVolume, meta);
+                    final S3Manager s3Manager = s3ManagerMap.computeIfAbsent(
+                            dataVolume.getVolumeId(),
+                            ignored -> s3VolumeClientKeys.managerFor(dataVolume));
+
+                    if (s3Manager.keyExists(derivedS3Location, null)) {
+                        locations.add(new S3LocationDataVolume(dataVolume, derivedS3Location));
+                    } else {
+                        final String groupName = dataVolume.getVolumeGroupName();
+                        final int volumeId = dataVolume.getVolumeId();
+                        LOGGER.error("S3 object missing for meta ID {} at presumed location {}, " +
+                                     "volume type: {}, volume group name {}, volume ID {}",
+                                meta.getId(), derivedS3Location, getVolumeType(), groupName, volumeId);
+                    }
+                    processedCount++;
+                    final int processedCountCopy = processedCount;
+                    taskContext.info(() -> "Checked " + processedCountCopy + " S3 v1 locations");
+                }
+                fsMetaS3LocationDao.createBatch(locations);
+                if (!dataVolumes.isEmpty()) {
+                    minMetaId = dataVolumes.getLast().metaId();
+                }
+            } while (!dataVolumes.isEmpty());
+        } finally {
+            final int processedCountCopy = processedCount;
+            LOGGER.info("Finished S3 v1 location repair in {}, checked {} locations", timer, processedCountCopy);
+            taskContext.info(() -> "Finished S3 v1 location repair, checked " + processedCountCopy + " locations");
         }
     }
 

@@ -85,6 +85,40 @@ public class FsMetaS3LocationDaoImpl implements FsMetaS3LocationDao {
     }
 
     @Override
+    public void createBatch(final List<S3LocationDataVolume> dataVolumes) {
+        if (NullSafe.isEmptyCollection(dataVolumes)) {
+            return;
+        }
+        final int locationCount = dataVolumes.stream()
+                .mapToInt(dataVolume -> dataVolume.s3Locations().size())
+                .sum();
+        LOGGER.debug("createBatch() - Inserting {} S3 location records", locationCount);
+        JooqUtil.context(fsDataStoreDbConnProvider, context -> {
+            @SuppressWarnings("VariableTypeCanBeExplicit")
+            var insert = context.insertInto(
+                    FS_META_S3_LOCATION,
+                    FS_META_S3_LOCATION.META_ID,
+                    FS_META_S3_LOCATION.S3_REGION,
+                    FS_META_S3_LOCATION.S3_BUCKET,
+                    FS_META_S3_LOCATION.S3_KEY);
+            for (final S3LocationDataVolume dataVolume : dataVolumes) {
+                for (final S3Location s3Location : dataVolume.s3Locations()) {
+                    insert = insert.values(
+                            dataVolume.metaId(),
+                            s3Location.getRegionName(),
+                            s3Location.getBucketName(),
+                            s3Location.getKey());
+                }
+            }
+            // Use a no-op update rather than onDuplicateKeyIgnore(). The latter may be rendered
+            // as INSERT IGNORE on MySQL, which can suppress errors other than duplicate keys.
+            insert.onDuplicateKeyUpdate()
+                    .set(FS_META_S3_LOCATION.META_ID, FS_META_S3_LOCATION.META_ID)
+                    .execute();
+        });
+    }
+
+    @Override
     public S3LocationDataVolume create(final long metaId,
                                        final FsVolume fsVolume,
                                        final Set<S3Location> s3Locations) {

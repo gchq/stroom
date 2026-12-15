@@ -34,6 +34,7 @@ import org.jooq.Condition;
 import org.jooq.DSLContext;
 import org.jooq.Record2;
 import org.jooq.SelectJoinStep;
+import org.jooq.impl.DSL;
 
 import java.util.Collection;
 import java.util.Collections;
@@ -134,6 +135,45 @@ public class DataVolumeDaoImpl implements DataVolumeDao {
         } else {
             return Collections.emptyList();
         }
+    }
+
+    @Override
+    public List<DataVolume> findDataVolumesMissingS3Locations(final FsVolumeType volumeType,
+                                                               final int limit) {
+        return findDataVolumesMissingS3Locations(volumeType, null, limit);
+    }
+
+    @Override
+    public List<DataVolume> findDataVolumesMissingS3Locations(final FsVolumeType volumeType,
+                                                               final long minMetaId,
+                                                               final int limit) {
+        Objects.requireNonNull(volumeType);
+        if (minMetaId < 0 || limit <= 0) {
+            return Collections.emptyList();
+        }
+        return findDataVolumesMissingS3Locations(volumeType, Long.valueOf(minMetaId), limit);
+    }
+
+    private List<DataVolume> findDataVolumesMissingS3Locations(final FsVolumeType volumeType,
+                                                               final Long minMetaId,
+                                                               final int limit) {
+        return JooqUtil.contextResult(fsDataStoreDbConnProvider, context -> context
+                .select(FS_META_VOLUME.META_ID, FS_META_VOLUME.FS_VOLUME_ID)
+                .from(FS_META_VOLUME)
+                .innerJoin(FS_VOLUME)
+                .on(FS_META_VOLUME.FS_VOLUME_ID.eq(FS_VOLUME.ID))
+                .where(FS_VOLUME.VOLUME_TYPE.eq(volumeType.getId()))
+                .and(minMetaId == null
+                        ? DSL.noCondition()
+                        : FS_META_VOLUME.META_ID.greaterThan(minMetaId))
+                .andNotExists(context.selectOne()
+                        .from(stroom.data.store.impl.fs.db.jooq.tables.FsMetaS3Location.FS_META_S3_LOCATION)
+                        .where(stroom.data.store.impl.fs.db.jooq.tables.FsMetaS3Location.FS_META_S3_LOCATION.META_ID
+                                .eq(FS_META_VOLUME.META_ID)))
+                .orderBy(FS_META_VOLUME.META_ID)
+                .limit(limit)
+                .fetch()
+                .map((Record2<Long, Integer> rec) -> mapRecordToDataVolume(context, rec)));
     }
 
     @Override

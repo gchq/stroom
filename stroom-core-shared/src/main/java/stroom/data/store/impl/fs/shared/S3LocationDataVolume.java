@@ -32,6 +32,10 @@ import java.util.Set;
 public record S3LocationDataVolume(DataVolume dataVolume,
                                    Set<S3Location> s3Locations) implements DataVolume {
 
+    public S3LocationDataVolume(final DataVolume dataVolume, final S3Location s3Location) {
+        this(dataVolume, Set.of(s3Location));
+    }
+
     public S3LocationDataVolume(final DataVolume dataVolume,
                                 final Set<S3Location> s3Locations) {
         this.dataVolume = Objects.requireNonNull(dataVolume);

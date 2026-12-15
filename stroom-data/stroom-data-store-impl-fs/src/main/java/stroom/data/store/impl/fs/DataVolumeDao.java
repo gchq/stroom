@@ -33,6 +33,14 @@ public interface DataVolumeDao {
 
     List<DataVolume> findDataVolumes(Collection<Long> metaIds);
 
+    /// Finds data volumes of the supplied type that do not have an S3 location.
+    List<DataVolume> findDataVolumesMissingS3Locations(FsVolumeType volumeType, int limit);
+
+    /// Finds data volumes after the supplied meta ID that do not have an S3 location.
+    List<DataVolume> findDataVolumesMissingS3Locations(FsVolumeType volumeType,
+                                                       long minMetaId,
+                                                       int limit);
+
     /// Gets a batch of data volumes between minId and maxId (inclusive) for a given volume type.
     /// The returned list is in ascending order of metaId.
     List<DataVolume> findBatch(long minId,

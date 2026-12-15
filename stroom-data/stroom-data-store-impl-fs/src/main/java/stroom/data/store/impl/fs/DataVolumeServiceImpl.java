@@ -96,6 +96,21 @@ public class DataVolumeServiceImpl implements DataVolumeService {
     }
 
     @Override
+    public List<DataVolume> findDataVolumesMissingS3Locations(final FsVolumeType volumeType,
+                                                              final int limit) {
+        return securityContext.secureResult(() ->
+                dataVolumeDao.findDataVolumesMissingS3Locations(volumeType, limit));
+    }
+
+    @Override
+    public List<DataVolume> findDataVolumesMissingS3Locations(final FsVolumeType volumeType,
+                                                              final long minMetaId,
+                                                              final int limit) {
+        return securityContext.secureResult(() ->
+                dataVolumeDao.findDataVolumesMissingS3Locations(volumeType, minMetaId, limit));
+    }
+
+    @Override
     public DataVolume createDataVolume(final long metaId, final FsVolume volume) {
         return securityContext.secureResult(() -> {
             return dataVolumeDao.createDataVolume(metaId, volume);

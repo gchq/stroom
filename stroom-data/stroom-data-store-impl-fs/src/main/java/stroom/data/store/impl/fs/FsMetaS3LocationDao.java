@@ -26,6 +26,7 @@ import stroom.meta.shared.SimpleMeta;
 import org.jspecify.annotations.NonNull;
 
 import java.util.Collection;
+import java.util.List;
 import java.util.Set;
 
 public interface FsMetaS3LocationDao {
@@ -37,6 +38,9 @@ public interface FsMetaS3LocationDao {
     void tryCreate(final SimpleMeta meta,
                    final DataVolume dataVolume,
                    final S3Location s3Location);
+
+    /// Creates a batch of S3 location records.
+    void createBatch(List<S3LocationDataVolume> dataVolumes);
 
     /// Creates a {@link DataVolume} and {@link S3LocationDataVolume} in one go.
     S3LocationDataVolume create(final long metaId,
