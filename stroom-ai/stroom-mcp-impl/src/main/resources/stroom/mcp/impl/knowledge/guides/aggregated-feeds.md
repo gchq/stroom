@@ -68,7 +68,7 @@ At promotion the survey doc always stays in the build (nobody is asked); the reg
 ## The source types step
 
 In a build with a sample, the survey first counts the source type field over the whole sample (the census: no
-shapes or kinds yet, a call at a time until it says complete); record_source_types waits for it, then lists every
+kinds yet, a call at a time until it says complete); record_source_types waits for it, then lists every
 value, rare ones flagged, each saying what its profile rests on. The survey then reads the sample for the chosen
 group; or, where the user wants the feed translated whole in no group, `whole_feed=true` reads every record.
 
@@ -153,7 +153,7 @@ A user who doesn't want a pipeline per group treats the feed as a normal source:
 * Step and process a group's pipeline as any events pipeline: records of other source types give no Event and are
   not faults. Stepping tells them by the registry's rows, as the group's XSLT does, and counts them apart
   (`records_passed_over`, by source type), never in `records_with_errors`.
-  Check a group's translation with values of its own source types' records: the survey's shapes and locations say
+  Check a group's translation with values of its own source types' records: the survey's kinds and locations say
   their `source_types`. An unsaved group's code is stepped as `draft_code` for its pipeline's XSLT element, as any
   translation's.
 * Processing logs nothing of them (the other groups', parked, dropped and new source types alike), so a group's

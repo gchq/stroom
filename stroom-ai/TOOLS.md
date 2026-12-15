@@ -5098,8 +5098,24 @@ the feed; the survey doc is made or changed in the build's folder as the user ·
 slot · chat group build · Classes: `SurveyFeedTool`, `FeedSampling`, `RecordSplitter`, `Shapes`, `SurveyDoc`,
 `SurveyDocuments`, `SurveyDepth`, `FewerStreams`, `StreamReader`, `Consent`
 
-Samples an existing feed's streams spread over its lifetime and groups their records into shapes (kinds of event),
-saying plainly whether the feed is covered yet.
+Samples an existing feed's streams spread over its lifetime and groups their records into kinds of event, saying
+plainly whether the feed is covered yet.
+
+**Kinds, not field sets** (decided by the user 2026-12-14, built 2026-12-15; measured: with optional fields every wide
+record was a shape of its own, the survey never covered, the doc grew 2-16 KB a record and ran out of memory at
+about 3,000 wide records). Records are signed as before (`Shapes`, "Sample analysis"), then grouped by kind
+(`Shapes.kindOf`): a structured record by its kind key (`Operation=Set-Mailbox`, the build's kind fields else those
+named like kind fields, held kinds as `event.logger_name=x`: `KindKeys`, as the catalogue's `KindGroups`), one with no
+kind value by its fields' signature (digested past 200 characters; at most 30 such kinds, then
+`fields:(other field sets)`), a delimited, CEF or text record by its signature as before; at most 1,000 kinds, then
+`(other kinds)`. A kind keeps its fields as blocks of identical presence (`FieldBlocks`: fields every record read had
+together or not at all, numbered from 1, only ever split; at most 2,000 fields, the rest counted), how many of its
+records have each block, examples chosen to cover its blocks between them (`KindEntries.offer`: kept while there is
+room, then in place of one adding nothing of its own or one it holds all of), and where a record of each block no
+example has is (`uncovered`, at most 20). Something new is a new kind, or (with a build, whose doc knows its kinds'
+fields: `Shapes.seed`) a field new to a kind. A field named like a kind field whose values turn out each a record's own
+is dropped from the kind keys and its kinds merged, as before (`KindFields.valuesPerRecord`); kind fields the user or
+the tool chose are taken as chosen.
 
 **Binary data read as placeholders** (`BinaryText`, 2026-12-03, decided by the user). Wherever the tools read
 records for analysis (a survey's heads, `StreamReader.readHead`; the samples of the draft, the catalogue and the
@@ -5124,7 +5140,7 @@ placeholder as the characters it stands for (`BinaryText.originalLength`) and sa
 audit lines with multi-megabyte image data URIs were left out of samples whole, their other fields never mapped,
 and a survey whose first record was an image read none.
 
-**Kind fields.** A hint for the survey's own coverage only (its shapes, saturation and depth): the source's event
+**Kind fields.** A hint for the survey's own coverage only (its kinds, saturation and depth): the source's event
 types are catalogued by `catalogue_event_types`, which never takes them as its conditions, and the draft no longer
 makes its rules by them. For structured records (delimited, JSON, key=value) the fields that tell the shapes apart are
 chosen once for the survey (`KindFields`), from the heads the source type candidates are read from, and kept in the survey state as `kind_fields`
@@ -5234,8 +5250,11 @@ or lines of mixed formats (review #13, 2026-12-04). A call runs within the sessi
 3 MB). It stops reading short of that limit by a margin (`PipelineStepping.MARGIN`, 10 s, or a quarter of a shorter
 limit), so its partial results are written and returned before the call itself is cut (2026-12-11).
 
-**Coverage.** A call is `saturated` when a call with known shapes reads a full `max_streams` with nothing new, when
+**Coverage.** A call is `saturated` when a call with known kinds reads a full `max_streams` with nothing new (no new
+kind and, with a build, no field new to a kind; without one, new fields aren't tracked and the result says so), when
 fewer streams were left to pick than asked (the feed's last ones), or when the given `stream_ids` were all read. The
+hint says which (`FeedSampling.Covered`: nothing new, the sample read, the feed read; 2026-12-15, a sample read whole
+with every kind new had been said to have "added no new kinds"). The
 feed's last streams and given streams are read whole up to `ai.sampling.maxCharsPerStream` (2,000,000 characters)
 and 10,000 records a part; a feed's other streams up to 250,000 characters and 1,000 records a part. A stream read only in part is said with the parts read (`per_stream` `parts_read`), not "can't read further
 into it". A given stream, or a last stream, read only in part leaves
@@ -5334,7 +5353,7 @@ early (...)`). The plan's `covered` step and create_processor_filter's gate are 
 see build_status). Without a build the survey reads as before; `max_streams` above 100 is then spread in memory over
 the feed's listed streams.
 
-**Shape locations.** Each shape keeps a record in each of up to 3 streams (`Shapes.LOCATIONS`: `stream`, `part`,
+**Kind locations.** Each kind keeps a record in each of up to 3 streams (`Shapes.LOCATIONS`: `stream`, `part`,
 `record`, the first of its records seen in each), merged call by call in the survey state, each in another stream, at
 most 1,500 in all (past that, one a new shape); a stream gone since drops its locations. The plan's streams for the
 build (`StroomBuildFacts.combine`'s `streams`, the `stream_ids` its steps are given), and the catalogue's and
@@ -5383,7 +5402,7 @@ hours in this node's memory (`FewerStreams`). Streams of a feed a build made (it
 
 **The survey doc.** With `build`, the survey is kept in the build's Documentation doc `<feed> - Survey` (`SurveyDoc`
 format, `SurveyDocuments` through `WriteGuard`), and an existing one is continued: its streams are skipped and its
-shapes known. Streams the doc names that are gone since (deleted, or no longer there) are dropped first
+kinds and their fields known. Streams the doc names that are gone since (deleted, or no longer there) are dropped first
 (`GoneStreams`, `SurveyDoc.withoutStreams`): no longer counted as read, their examples no longer locations, and a shape
 seen only in them is surveyed again so it gets locations where the data is now (`gone_streams`, `gone_note`); the
 survey is then not covered until read again. The plan reads the doc the same way. Seen in testing: a feed's streams
@@ -5393,11 +5412,11 @@ locations carry `expect: none`. The doc's format is stored data, so it changes o
 kept still reads (see `SurveyDoc` under "Sample analysis").
 
 * **Arguments**: `feed` (or `stream_ids`), `stream_type` (default Raw Events), `stream_ids`, `max_streams` (1 or more,
-  cut to `ai.sampling.surveyMaxStreams`; default 10 a call, or a build's sample), `skip_stream_ids`, `known_signatures`, `max_chars_per_stream` (1,000 to 5,000,000; each part's
+  cut to `ai.sampling.surveyMaxStreams`; default 10 a call, or a build's sample), `skip_stream_ids`, `known_kinds`, `max_chars_per_stream` (1,000 to 5,000,000; each part's
   head, its own), `max_parts_per_stream` (1 to 20; default every part, up to 20 spread through the stream, for
   `stream_ids` and a feed's last streams, which are read whole, else 3: seen in testing, a feed's latest streams
-  uploaded again as one stream of five parts was surveyed through three), `max_records_per_stream` (10 to 10,000), `examples_per_shape` (1 to 10,
-  default 2), `build`; as the user said: `kind_field`, `read_deeper` (no forms), `accept_as_is`,
+  uploaded again as one stream of five parts was surveyed through three), `max_records_per_stream` (10 to 10,000), `examples_per_kind` (1 to 10,
+  default 3, chosen to cover the kind's fields), `build`; as the user said: `kind_field`, `read_deeper` (no forms), `accept_as_is`,
   `source_type_field` (`none` for one source; `meta:<Attribute>` for a stream meta attribute, below; a reading into
   held values, below: its step `>` written `&gt;` or `&#62;` is read as `>`, the only entities so read
   (`SourceTypeReading.plain`), and `source_type_field_note` says to write `>` plainly), `aggregated`
@@ -5405,19 +5424,22 @@ kept still reads (see `SurveyDoc` under "Sample analysis").
 * **Returns**: `feed`, `format`, `formats` (the records read in each envelope format, where more than one),
   `time_range`, `streams_read`, `records_read`, `records_in` (an XML document's root
   with its namespace, which the examples inherit), `saturated`, `coverage`, `per_stream` (each stream's records,
-  parts, `parts_read` (a stream of several), `head_only`, `new_shapes`, `windows`, and any undecodable bytes), `quoted_newlines`, `field_name_clashes` (below), `kinds` (each field
+  parts, `parts_read` (a stream of several), `head_only`, `new_kinds`, `windows`, and any undecodable bytes), `quoted_newlines`, `field_name_clashes` (below), `kind_values` (each field
   naming the kind of event, up to 5, with `distinct` (its values), `left_out` (those not shown) and `values`: how many
   records hold each of its commonest values, up to 100, over every shape; seen: a 790 KB survey regrouped by x-type
-  and x-action with jq), `kinds_full_list` (with a build: every value is in the survey doc's Kind values section),
-  `kinds_warnings` (a field with more than 100 values: `<field>: 100 of N values shown (the rest are in the survey
+  and x-action with jq), `kind_values_full_list` (with a build: every value is in the survey doc's Kind values
+  section), `kind_values_warnings` (a field with more than 100 values: `<field>: 100 of N values shown (the rest are in the survey
   doc). Rare kinds may be among those not shown: read the full list before proposing event types.`; more than 5 kind
   fields: those not shown named, to ask the user about or pass as `kind_field`; 2026-12-03: 25 values shown and the
-  rest dropped unsaid), `shapes` (up to 60:
-  `signature`, `new`, `count`, `share_percent`, `streams`, `example` up to 500 characters, `more_examples` (up to
-  two more records whose text differs, 300 characters each, for the first 20 shapes), `locations`), `new_shapes`,
-  `locations` (stream, part, record, shape, for `step_records`; only new shapes once some are known), `hint`,
+  rest dropped unsaid), `fields_every_kind_has` (said once), `kinds` (up to 60:
+  `kind` (its key), `new`, `count`, `share_percent`, `streams`, `fields` (`always: ...; sometimes: x (40), ...`,
+  beyond those every kind has, at most 10 named a list), `example` up to 500 characters, `more_examples` (up to two
+  more records whose text differs, 300 characters each, for the first 20 kinds), `locations`), `new_kinds`,
+  `new_fields` (with a build: the fields new to each known kind, at most 10 named a kind, 20 kinds; without one, that
+  they aren't tracked), `locations` (stream, part, record, kind, for `step_records`; only new kinds, and kinds with new
+  fields, once some are known), `hint`,
   `stream_coverage` and `window` (above), `go_ahead` (the user's go-ahead lapsed). On an
-  aggregated feed each shape and location also gives `source_types`: the source types its records are of (their
+  aggregated feed each kind and location also gives `source_types`: the source types its records are of (their
   source type field's values named by the scope's or registry's rows, the values themselves before there are any;
   seen in chat 177, a SharePoint record's address used to check a messaging group's translation). With a
   build, the survey doc's details too, and on an aggregated feed `source_types` (`field`, `by`,
@@ -5426,8 +5448,8 @@ kept still reads (see `SurveyDoc` under "Sample analysis").
   `status: needs_kind_field` or `needs_source_type_field` (no forms; nothing surveyed), or `needs_user`
   (`accept_as_is` without forms).
 * **Large, outside Stroom** (`SurveyOutline`, 2026-11-20; cases 36, 56, 61, 65, 66: 52k–109k): `locations` counted by
-  stream with `step_them` (`step_records locations_from=<saved>`), then each shape without its locations and further
-  examples, its example cut short, then left out; signatures whole. Saved to `/outputs/survey_feed/<build, else feed>.json`.
+  stream with `step_them` (`step_records locations_from=<saved>`), then each kind without its locations and further
+  examples, its example cut short, then left out with its fields; kind keys whole. Saved to `/outputs/survey_feed/<build, else feed>.json`.
 * **Refuses**: no View Data; neither `feed` nor `stream_ids`; an argument out of range (`<name> must be a whole number
   from <min> to <max>, not '<value>'`); a stream id that doesn't exist; no streams of the type in the feed; nothing
   readable in the streams picked; the fewer-streams form declined.
@@ -5804,14 +5826,15 @@ so they don't reach the "no mapping matched" warning: the `hint` points to the c
 from it carries; to the mapping (an events rule with `drop: true`) only where the build has no catalogue (decided by
 the user, 2026-12-15).
 
-* **Arguments**: `build`, `feed`, `shapes` (signatures, or text found in exactly one signature, e.g.
-  `loggerName=org.jgroups`), `handling` (`drop` or `translate`), all required; `reason` (required for `drop`);
+* **Arguments**: `build`, `feed`, `kinds` (each as survey_feed's `kinds` give it, or its pairs, `Operation=Send`, a
+  pair several kinds hold naming them all, each shown in the table; or text found in exactly one key, e.g.
+  `loggerName=org.jgroups`; 2026-12-15), `handling` (`drop` or `translate`), all required; `reason` (required for `drop`);
   `confirm` (true once the table is shown).
-* **Returns**: without `confirm`, `status`, `table` and `hint`; with it, `feed`, `handling`, `shapes` (the signatures
-  resolved), `left_untranslated` (every dropped kind with its
+* **Returns**: without `confirm`, `status`, `table` and `hint`; with it, `feed`, `handling`, `kinds` (the kinds
+  resolved), `left_untranslated` (every dropped `kind` with its
   reason), `locations` (the kinds' examples to step, with `expect: none` for drop), `hint`, and `next`.
 * **Refuses**: a missing argument; `handling` other than the two; no survey of the feed in the build (`run survey_feed
-  with build first`); a shape that matches no signature or several (`SurveyDoc.resolve`); `drop` without a reason; the
+  with build first`); a name that names no kind, or text found in several keys, the first 5 said (`SurveyDoc.resolve`); `drop` without a reason; the
   form declined.
 
 ### `create_feed`
@@ -7434,12 +7457,12 @@ Processing · read-only (records a clean verdict in the build record) · require
 pipeline · takes a run slot · Classes: `StepRecordsTool`, `PipelineStepping`, `SteppingVerdicts`
 
 Steps chosen records of existing streams in place (typically `survey_feed`'s locations) and returns one verdict
-like `step_sample`'s, with per-record events and errors and which survey shapes didn't step clean. It checks a
+like `step_sample`'s, with per-record events and errors and which survey kinds didn't step clean. It checks a
 translation against every kind of event a feed holds without copying or processing anything. Consecutive locations
 in one stream share a session.
 
-* **Arguments**: `pipeline_uuid`, `locations` (required): each `{stream, part, record, shape, expect}`, `stream`
-  and `record` required, `part` default 0; `shape` names the survey shape the record is an example of; `expect` is
+* **Arguments**: `pipeline_uuid`, `locations` (required): each `{stream, part, record, kind, expect}`, `stream`
+  and `record` required, `part` default 0; `kind` names the survey kind the record is an example of; `expect` is
   `event` (default) or `none` for a kind the user chose to leave untranslated. A single location, or the list as
   JSON text, is read too. Or `locations_from`: the path of a survey_feed result saved to the workspace
   (`whole_result.saved`), every location it lists stepped (2026-11-20); for a source type group's pipeline, only
@@ -7448,8 +7471,8 @@ in one stream share a session.
   counted in `locations_left_out` (by source type) with `locations_left_out_note`; refused where none is the group's.
   A location given of another source type is stepped and said passed over as its source type's. `draft_code`. Only
   the first 500 locations are stepped.
-* **Returns**: `pipeline`, `records_stepped`, `records_with_errors`, `records_not_found`, `shapes_not_clean`,
-  `left_untranslated_as_intended`, `draft_code_used`, the triage, `records` (the first 100, each `record`, `shape`,
+* **Returns**: `pipeline`, `records_stepped`, `records_with_errors`, `records_not_found`, `kinds_not_clean`,
+  `left_untranslated_as_intended`, `draft_code_used`, the triage, `records` (the first 100, each `record`, `kind`,
   `events`, `errors`, and `found: false` with `why` for one not found), and as they apply `hint`, `stopped_early`
   and `record`. Out of time (2026-12-03): `records_not_reached`, the location whose step the call's time ran out in
   (`stream`, `part`, `record`, and `capture_reached` `{part, record}`, how far Stroom's capture had got, as the
@@ -7463,8 +7486,8 @@ in one stream share a session.
   * A record not found (past a stream's end) is listed in `records_not_found` and not judged, unless no record was
     found at all (then stepping's own complaints are triaged): a record past the end once turned a clean verdict
     into review over stepping's complaint that it had nothing to replay.
-  * A shape is not clean if any of its records has errors or (expected to) writes no Event. The build record is
-    written only when every shape is clean. The plan's `next` is not added.
+  * A kind is not clean if any of its records has errors or (expected to) writes no Event. The build record is
+    written only when every kind is clean. The plan's `next` is not added.
   * Nothing stepped because the call's time ran out first is `verdict: blocking` with the hint `No record was
     stepped: the call's time ran out before Stroom's capture of stream S reached part P record R (it had got to part
     p record r).` and what a call made again does (above); the stream's session is kept, so the calls made again
@@ -10010,7 +10033,7 @@ tool generates two sections in it and keeps the version control:
   event types' three records each supersede that fill. Stream by stream so each stream is captured once, and none for
   filling alone; a group's pipeline's of its own source types (its shapes' examples of them). The section starts by
   saying so: "Stepped records chosen from the build's survey: N records, up to three [of each of the T event types of
-  the build's catalogue, then] of each of the S kinds of record (sets of fields) the survey found in the build's
+  the build's catalogue, then] of each of the S kinds of record (by the values naming them, else by their fields) the survey found in the build's
   sample (the sample as survey_feed kept it, e.g. `the 24 hours to ..., 1,000 streams`; else the streams surveyed),
   from K of its streams[, then those streams' first records, up to 300 in all]." then what they cover: "Every event
   type and kind of record has three records, or every one the survey kept of it." or "Stopped at the reading budget
@@ -11565,9 +11588,11 @@ fragment wrapper (`FragmentWrappers`).
 * **`SurveyDoc`** and **`FeedSampling`**: the survey doc (counts, shares, streams, examples' locations, then a
   a `Kind values` section listing every value of each kind field with its records, commonest first (`KindValues`,
   over the doc's shapes: survey_feed's reply shows only the commonest), then a fenced JSON state block: `feed`,
-  `format`, `time_range`, `streams_read`, `saturated`, `surveys`, `shapes`, `handling`) and the sampling helpers (`pickSpread`, `keep`, `hint`, `charsetEntry`, and the limits `SURVEY_STREAMS`
+  `format`, `time_range`, `streams_read`, `saturated`, `surveys`, `shapes` (each a kind, by its key, with its field
+  blocks' records, examples with their blocks and `uncovered`), `field_blocks`, `fields_untracked`, `handling`; since
+  2026-12-15 a `Fields of each kind` and a `Field blocks` section too) and the sampling helpers (`pickSpread`, `keep`, `hint`, `charsetEntry`, and the limits `SURVEY_STREAMS`
   10, `FEED_CHARS` 250,000, `SAMPLE_CHARS` 2,000,000, `FEED_RECORDS` 1,000, `SAMPLE_RECORDS` 10,000). Example records
-  are kept once, in the state block (the Examples section lists each kind's signature and its examples' locations,
+  are kept once, in the state block (the Examples section lists each kind's key and its examples' locations,
   `stream:part:record`), and a JSON record's long free-text values are cut to their first 24 characters and
   `… [cut from N characters]` (`ExampleValues`: a string past 60 characters of six words or more, markup aside, not
   structured data a string holds such as JSON, syslog, key=value pairs that are more than one word in five, or XML
@@ -11575,8 +11600,10 @@ fragment wrapper (`FragmentWrappers`).
   then carries `values_cut`, and examples kept whole before are cut at the next survey (2026-12-05, chat 211: a 1 MB
   doc, every example twice, mail and Teams bodies copied whole). A tool needing a whole record reads it from the
   stream at its location; `SurveyExamples` takes a cut example's record as held by the sample's text by its location,
-  not its text. The Kinds of event table's Shape column shows what tells a structured shape apart first: its kind
-  values, then the fields not every shape has, then its message's shape. Within a build's scope over an aggregated
+  not its text. The Kinds of event table's Kind column shows the kind's key (its kind values; a
+  field signature's fields not every kind has, then its message's shape). A state keeps at most 1,500,000 characters of
+  example text before each kind keeps one more, cut to 1,000; a doc past 4,000,000 characters has its examples' text
+  cut, then left out. Within a build's scope over an aggregated
   feed the first line says the kinds are the build's source types' only, and how many of the records read are of other
   source types. The
   survey doc's format, state block included (JSON indented by one space), is stored data: a later survey carries on
