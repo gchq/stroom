@@ -303,6 +303,8 @@ class Lucene553IndexShardWriter implements IndexShardWriter {
                 throw e;
             }
         } catch (final IOException e) {
+            // The document wasn't added, so don't count it.
+            documentCount.decrementAndGet();
             throw new UncheckedIOException(e);
 
         } finally {

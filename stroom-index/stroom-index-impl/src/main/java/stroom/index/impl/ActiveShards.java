@@ -26,7 +26,6 @@ import stroom.index.shared.IndexVolume.VolumeUseState;
 import stroom.index.shared.LuceneVersion;
 import stroom.index.shared.LuceneVersionUtil;
 import stroom.node.api.NodeInfo;
-import stroom.util.concurrent.ThreadUtil;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
@@ -151,6 +150,7 @@ public class ActiveShards {
                     busyShardWaitSupplier.get(),
                     StroomDuration::toNanos,
                     0L);
+            boolean waitForBusyShards = true;
             int attempt = 0;
             while (!success && attempt < MAX_ATTEMPTS) {
                 final List<IndexShard> busyShards = new ArrayList<>();
@@ -158,10 +158,20 @@ public class ActiveShards {
                 success = result == AddResult.ADDED;
                 if (!success) {
                     if (result == AddResult.BUSY
+                        && waitForBusyShards
                         && System.nanoTime() - busyStartNanos < busyShardWaitNanos) {
                         // A busy shard frees up once its earlier writer has closed, so wait for it rather
-                        // than start a new, part filled, shard.
-                        ThreadUtil.sleep(BUSY_SHARD_RETRY_MS);
+                        // than start a new, part filled, shard. If the task is being stopped, stop waiting.
+                        waitForBusyShards = sleepUnlessInterrupted(BUSY_SHARD_RETRY_MS);
+                    } else if (result == AddResult.STALE) {
+                        // The writer had already been replaced, and the shard is still fine, so try it again.
+                        attempt++;
+                    } else if (result == AddResult.BUSY && !waitForBusyShards) {
+                        // Interrupted, so the task is being stopped. Don't wait, and don't give up on shards that
+                        // are only briefly busy: add a shard for this document.
+                        LOGGER.debug("Interrupted waiting for busy index shards, adding a shard instead");
+                        addActiveShard(indexShardKey);
+                        attempt++;
                     } else if (result == AddResult.BUSY) {
                         // Busy for too long. Stop using these shards, so later documents don't wait for them
                         // too. getIndexShards() starts new shards in their place.
@@ -181,16 +191,37 @@ public class ActiveShards {
 
             // One final try that will throw an index exception if needed.
             if (!success) {
+                final AddResult result;
                 try {
-                    addDocument(document, true, new ArrayList<>());
+                    result = addDocument(document, true, new ArrayList<>());
                 } catch (final IndexException e) {
                     throw e;
                 } catch (final RuntimeException e) {
                     throw new IndexException(e.getMessage(), e);
                 }
+                if (result != AddResult.ADDED) {
+                    // Don't lose the document without saying so.
+                    throw new IndexException(LogUtil.message(
+                            "Unable to add document to any index shard for {} after {} attempts",
+                            indexShardKey,
+                            MAX_ATTEMPTS + 1));
+                }
             }
         } finally {
             lock.unlock();
+        }
+    }
+
+    /// Sleep, unless the thread is interrupted, in which case the interrupt is kept for the caller.
+    ///
+    /// @return False if the thread was interrupted.
+    private static boolean sleepUnlessInterrupted(final long millis) {
+        try {
+            Thread.sleep(millis);
+            return true;
+        } catch (final InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
         }
     }
 
@@ -201,6 +232,7 @@ public class ActiveShards {
         final int offset = sequence.getAndIncrement();
         final int rem = Math.abs(offset % indexShards.size());
 
+        boolean anyStale = false;
         for (int i = 0; i < indexShards.size(); i++) {
             final IndexShard indexShard = indexShards.get((rem + i) % indexShards.size());
             final AddResult result = addDocument(document, indexShard, throwException);
@@ -210,10 +242,14 @@ public class ActiveShards {
             if (result == AddResult.BUSY) {
                 busyShards.add(indexShard);
             }
+            anyStale |= result == AddResult.STALE;
         }
-        return busyShards.isEmpty()
-                ? AddResult.FAILED
-                : AddResult.BUSY;
+        if (!busyShards.isEmpty()) {
+            return AddResult.BUSY;
+        }
+        return anyStale
+                ? AddResult.STALE
+                : AddResult.FAILED;
     }
 
     private AddResult addDocument(final IndexDocument document,
@@ -233,6 +269,8 @@ public class ActiveShards {
                 final boolean wasCurrentWriter = indexShardWriterCache.close(indexShardWriter);
                 if (wasCurrentWriter || e instanceof ShardFullException) {
                     removeActiveShard(indexShard);
+                } else {
+                    return AddResult.STALE;
                 }
 
             } catch (final RuntimeException e) {
@@ -244,11 +282,8 @@ public class ActiveShards {
                 }
             }
         } catch (final IndexShardBusyException e) {
-            // The shard is fine, so keep it, and use another one for now.
-            if (throwException) {
-                LOGGER.error(e::getMessage, e);
-                throw e;
-            }
+            // The shard is fine, so keep it, and use another one for now. Even on the last try, as another
+            // shard may take the document. The caller throws if none does.
             LOGGER.debug(e::getMessage, e);
             return AddResult.BUSY;
         } catch (final RuntimeException e) {
@@ -368,6 +403,8 @@ public class ActiveShards {
         ADDED,
         // The shard's earlier writer is still closing.
         BUSY,
+        // The writer had already been replaced, so the shard is still fine to use.
+        STALE,
         FAILED
     }
 }

@@ -575,6 +575,18 @@ class TestIndexShardWriterCacheImpl {
     }
 
     @Test
+    void testCloseOfWriterDroppedByCacheRebuildReportsCurrent() {
+        // A writer a cache rebuild left behind is still the shard's open writer, so a failure on it must drop
+        // the shard, rather than be taken as a stale writer.
+        final IndexShardWriter writer = indexShardWriterCache.getOrOpenWriter(1);
+        dropCacheWithoutClosing();
+
+        assertThat(indexShardWriterCache.close(writer))
+                .isTrue();
+        waitFor(() -> openedWriter(1, 0).closeCount.get() == 1);
+    }
+
+    @Test
     void testSweepClosesWriterDroppedByCacheRebuild() {
         // Before #6226 a writer dropped by a cache rebuild stayed open until shutdown.
         indexShardWriterCache.getOrOpenWriter(1);

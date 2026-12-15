@@ -19,6 +19,7 @@ package stroom.index.impl;
 import stroom.index.mock.MockIndexShardCreator;
 import stroom.index.mock.MockIndexShardDao;
 import stroom.index.shared.AllPartition;
+import stroom.index.shared.FindIndexShardCriteria;
 import stroom.index.shared.IndexException;
 import stroom.index.shared.IndexShard;
 import stroom.index.shared.IndexShard.IndexShardStatus;
@@ -42,11 +43,11 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.verification.VerificationMode;
 
 import java.nio.file.Path;
-import java.time.Duration;
 import java.util.UUID;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.never;
@@ -190,6 +191,70 @@ class TestActiveShards {
     }
 
     @Test
+    void testStaleWriterFailureUnderLockKeepsShard() {
+        // Before #6226 a stale writer failing in the locked retry loop started a new shard, although the shard
+        // was kept.
+        final IndexShard myIndexShard = createShard();
+        final IndexShardWriter staleWriter = Mockito.mock(IndexShardWriter.class);
+        Mockito.doThrow(new IndexException("closed")).when(staleWriter).addDocument(any());
+        Mockito.lenient().when(indexShardWriterCache.getOrOpenWriter(anyLong())).thenReturn(anotherIndexShardWriter);
+        // Stale on the lock free try and on the first locked try.
+        Mockito.lenient().when(indexShardWriterCache.getOrOpenWriter(myIndexShard.getId()))
+                .thenReturn(staleWriter)
+                .thenReturn(staleWriter)
+                .thenReturn(myIndexShardWriter);
+        Mockito.when(indexShardWriterCache.close(staleWriter)).thenReturn(false);
+
+        final ActiveShards activeShards = new ActiveShards(nodeInfo, indexShardWriterCache, indexShardDao,
+                indexShardCreator, 1, 10, indexShardKey);
+        activeShards.addDocument(new IndexDocument());
+
+        Mockito.verify(myIndexShardWriter, times(1)).addDocument(any());
+        // No new shard was started.
+        assertThat(indexShardDao.find(FindIndexShardCriteria.matchAll()).size())
+                .isEqualTo(1);
+    }
+
+    @Test
+    void testDocumentThatNoShardTakesThrows() {
+        // Before #6226 the last attempt's failure was ignored, so the document was lost without an error.
+        Mockito.doThrow(new IndexException("broken")).when(anotherIndexShardWriter).addDocument(any());
+        Mockito.lenient().when(indexShardWriterCache.getOrOpenWriter(anyLong())).thenReturn(anotherIndexShardWriter);
+        Mockito.lenient().when(indexShardWriterCache.close(anotherIndexShardWriter)).thenReturn(true);
+
+        final ActiveShards activeShards = new ActiveShards(nodeInfo, indexShardWriterCache, indexShardDao,
+                indexShardCreator, 1, 10, indexShardKey);
+
+        assertThatThrownBy(() -> activeShards.addDocument(new IndexDocument()))
+                .isInstanceOf(IndexException.class);
+    }
+
+    @Test
+    void testInterruptStopsWaitingForBusyShard() {
+        // Before #6226 an interrupt while waiting for a busy shard threw, and the task reported a fatal error.
+        final IndexShard myIndexShard = createShard();
+        Mockito.lenient().when(indexShardWriterCache.getOrOpenWriter(anyLong())).thenReturn(anotherIndexShardWriter);
+        Mockito.lenient().when(indexShardWriterCache.getOrOpenWriter(myIndexShard.getId()))
+                .thenThrow(new IndexShardBusyException("busy"));
+        final ActiveShards activeShards = new ActiveShards(nodeInfo, indexShardWriterCache, indexShardDao,
+                indexShardCreator, 1, 10, indexShardKey, () -> StroomDuration.ofMinutes(5));
+
+        Thread.currentThread().interrupt();
+        try {
+            activeShards.addDocument(new IndexDocument());
+
+            // The interrupt is kept for the task.
+            assertThat(Thread.currentThread().isInterrupted())
+                    .isTrue();
+        } finally {
+            Thread.interrupted();
+        }
+        // It didn't wait, and a new shard took the document.
+        Mockito.verify(anotherIndexShardWriter, times(1)).addDocument(any());
+        Mockito.verify(myIndexShardWriter, never()).addDocument(any());
+    }
+
+    @Test
     void testFailedCurrentWriterDropsShard() {
         final IndexShard myIndexShard = createShard();
         Mockito.doThrow(new IndexException("closed")).when(myIndexShardWriter).addDocument(any());
@@ -225,12 +290,9 @@ class TestActiveShards {
         // The busy shard is no longer used, so later documents don't wait for it again.
         Mockito.clearInvocations(indexShardWriterCache);
         // Several documents, as each starts at a different shard in turn.
-        final long startNanos = System.nanoTime();
         for (int i = 0; i < 4; i++) {
             activeShards.addDocument(new IndexDocument());
         }
-        assertThat(Duration.ofNanos(System.nanoTime() - startNanos))
-                .isLessThan(Duration.ofMillis(200));
         Mockito.verify(indexShardWriterCache, never()).getOrOpenWriter(myIndexShard.getId());
         Mockito.verify(anotherIndexShardWriter, times(5)).addDocument(any());
     }

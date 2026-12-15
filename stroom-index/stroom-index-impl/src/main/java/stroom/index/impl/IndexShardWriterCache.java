@@ -55,7 +55,8 @@ public interface IndexShardWriterCache {
     /// A newer writer the cache holds for the same shard is left alone.
     ///
     /// @param indexShardWriter The writer to close.
-    /// @return True if the cache held this writer for its shard, false if it held a different writer or none.
+    /// @return True if this was the shard's open writer, even if the cache no longer held it. False if it was
+    /// stale, as it had already been closed or replaced.
     boolean close(IndexShardWriter indexShardWriter);
 
     void shutdown();
