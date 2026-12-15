@@ -9349,7 +9349,12 @@ rows' pipeline), `output_feed`, `registry` (`uuid`, `name`, `translated`) and `g
   left blank in the save's own form refuses the save as left blank (as below), not as "no form could be shown".
   Where no draft of the build finished its EventSource step (2026-12-12; `event_source_step` in the build record:
   the draft listed `meta_headers` and was never drafted again with `event_source_headers`, or left rows for the
-  chat), the save first asks the draft's own form, its rows worked out as the draft's (System/Name, Environment,
+  chat) and the parts carry headers no draft of the build has `event_source_headers` for (`{}` is an answer;
+  `event_source_choices` is not), the save is refused, nothing asked or saved (2026-12-15): "Nothing was saved: the
+  sample's parts carry stream meta headers (Environment, Generator) and no draft of the build has your
+  event_source_headers. Draft again (draft_translation_mapping, build=) with event_source_headers={"<header>":
+  "<element below EventSource>"} ({} where none fits): its EventSource forms follow, then save." Otherwise
+  the save first asks the draft's own form, its rows worked out as the draft's (System/Name, Environment,
   Generator, a Device/HostName where nothing fills the Device, an element with several candidates; never an element
   a site's shared template writes, as at the draft), each header not matched to an element offered on every
   row after the row's own options (a row with none starts with `No header (type the value below)`, so a header is

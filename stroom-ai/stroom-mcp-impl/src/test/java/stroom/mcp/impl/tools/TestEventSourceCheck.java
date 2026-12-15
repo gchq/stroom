@@ -84,7 +84,7 @@ class TestEventSourceCheck {
         uploaded.put("Environment", "Production");
         uploaded.put("Generator", "logstash");
         Mockito.when(world.sampleStreamTexts.partHeaders(List.of(7L))).thenReturn(List.of(uploaded));
-        final Map<String, Object> mapping = headersListed();
+        final Map<String, Object> mapping = headersAnswered();
         world.forms = true;
         world.answers.put("Environment", "Header 'Environment': Production (1 part)");
         world.answers.put("Generator", "Header 'Generator': logstash (1 part)");
@@ -101,9 +101,9 @@ class TestEventSourceCheck {
 
     @Test
     void aDraftStepNeverFinishedIsAskedInTheSavesFormWithTheHeadersOffered() {
-        // Seen in Haiku evals 01 and 56: the draft listed the headers for the agent to match, the agent never drafted
-        // again, so no form was shown and it asked the Environment itself.
-        final Map<String, Object> mapping = headersListed();
+        // Seen in Haiku evals 01 and 56: no draft showed a form, and the agent asked the Environment itself. The
+        // headers answered (none fits), the save asks the draft's form with them offered.
+        final Map<String, Object> mapping = headersAnswered();
         world.forms = true;
         world.answers.put("Environment", "Header 'Environment': Production (1 part), Test (1 part)");
         world.answers.put("Generator", "Header 'Generator': logstash (2 parts)");
@@ -133,9 +133,70 @@ class TestEventSourceCheck {
     }
 
     @Test
+    void aSaveBeforeTheHeadersAreAnsweredIsHeldWithTheirNamesAndAsksNothing() {
+        // Decided by the user 2026-12-15 (Haiku eval 154): the agent drafted with only event_source_choices, then
+        // saved; the save's form went on without a header's element, so the header was never written.
+        world.forms = true;
+        final Map<String, Object> drafted = world.call(draft, Map.of("stream_ids", List.of(7), "build", BUILD,
+                "system_name", "Web shop", "source_name", "Web shop app", EventSourceForm.CHOICES_ARG,
+                Map.of("System/Environment", "meta:Environment")));
+        assertThat(drafted).as(String.valueOf(drafted)).containsKey("meta_headers");
+        assertThat(world.asked).noneMatch(EventSourceForms.ANY);
+
+        for (final Map<String, Object> choices : List.<Map<String, Object>>of(Map.of(), Map.of(
+                EventSourceForm.CHOICES_ARG, Map.of("Generator", "meta:Generator")))) {
+            final Map<String, Object> args = new LinkedHashMap<>(Map.of("mapping", drafted.get("mapping"), "build",
+                    BUILD, "name", "W", "sample", RECORDS));
+            args.putAll(choices);
+
+            final String refused = String.valueOf(world.call(save, args).get("error"));
+
+            assertThat(refused).startsWith("Nothing was saved: the sample's parts carry stream meta headers "
+                                           + "(Environment, Generator)")
+                    .contains(DraftTranslationMappingTool.NAME, EventSourceForm.HEADERS_ARG + "={");
+            assertThat(world.asked).noneMatch(EventSourceForms.ANY);
+            assertThat(world.xslt("W")).isNull();
+        }
+    }
+
+    @Test
+    void aSaveAfterTheAgentMatchedTheHeadersGoesOn() {
+        headersListed();
+        final Map<String, Object> drafted = world.call(draft, Map.of("stream_ids", List.of(7), "build", BUILD,
+                "system_name", "Web shop", "source_name", "Web shop app", EventSourceForm.HEADERS_ARG,
+                Map.of("Environment", "System/Environment", "Generator", "Generator")));
+        assertThat(world.world.records().draftChoice(BUILD, EventSourceAnswers.STEP).orElseThrow()).asString()
+                .contains("done=false");
+        world.forms = true;
+
+        final Map<String, Object> saved = world.call(save, Map.of("mapping", drafted.get("mapping"), "build", BUILD,
+                "name", "W", "sample", RECORDS));
+
+        assertThat(String.valueOf(saved.get("error"))).as(String.valueOf(saved))
+                .doesNotContain("stream meta headers");
+        assertThat(world.asked).filteredOn(EventSourceForms.FIRST).hasSize(1);
+    }
+
+    @Test
+    void aSampleWhosePartsCarryOnlyStroomsOwnHeadersIsNeverHeld() {
+        Mockito.when(world.sampleStreamTexts.partHeaders(List.of(7L))).thenReturn(List.of(Map.of("Feed", "WEB",
+                "GUID", "g-1")));
+        final Map<String, Object> drafted = world.call(draft, Map.of("stream_ids", List.of(7), "build", BUILD,
+                "system_name", "Web shop", "source_name", "Web shop app"));
+        assertThat(drafted).as(String.valueOf(drafted)).doesNotContainKey("meta_headers");
+        world.forms = true;
+
+        final Map<String, Object> saved = world.call(save, Map.of("mapping", drafted.get("mapping"), "build", BUILD,
+                "name", "W", "sample", RECORDS));
+
+        assertThat(String.valueOf(saved.get("error"))).as(String.valueOf(saved))
+                .doesNotContain("stream meta headers");
+    }
+
+    @Test
     void aRequiredValueLeftBlankInTheSavesFormIsRefusedOnceNotAskedTwiceInTheCall() {
         // The user takes the Environment row's first option, the typed value, and types nothing.
-        final Map<String, Object> mapping = headersListed();
+        final Map<String, Object> mapping = headersAnswered();
         world.forms = true;
 
         final String refused = String.valueOf(world.call(save, Map.of("mapping", mapping, "build", BUILD, "name",
@@ -151,7 +212,7 @@ class TestEventSourceCheck {
     void aSaveFinishingTheDraftsStepAsksTheFallbackOfAFieldItsSampleLeavesEmptyInTheFieldsRow() {
         // Decided by the user 2026-12-13: the save's form, where the draft never finished its step, reads its own
         // sample's records as the draft does, so a field some records leave empty is asked its fallback in its row.
-        final Map<String, Object> mapping = headersListed("Prod");
+        final Map<String, Object> mapping = headersAnswered("Prod");
         world.forms = true;
         world.answers.put(DEVICE_FALLBACK, "gw-unknown");
         world.answers.put("Generator", "Header 'Generator': logstash (2 parts)");
@@ -173,7 +234,7 @@ class TestEventSourceCheck {
     void theDraftsSystemNameIsSuggestedInTheSavesFormWhereTheDraftNeverFinishedItsStep() {
         // Decided by the user 2026-12-14: the agent's system_name settles nothing unasked, at the save as at the
         // draft.
-        final Map<String, Object> mapping = headersListed("Prod");
+        final Map<String, Object> mapping = headersAnswered("Prod");
         world.forms = true;
         world.answers.put("Generator", "Header 'Generator': logstash (2 parts)");
 
@@ -207,7 +268,7 @@ class TestEventSourceCheck {
 
     @Test
     void aSaveFormDeclinedGoesOnAsDraftedAndIsNotAskedAgainUntilTheUserSaysSomethingNew() {
-        final Map<String, Object> mapping = headersListed("Prod");
+        final Map<String, Object> mapping = headersAnswered("Prod");
         world.forms = true;
         final ChatTalk talk = new ChatTalk();
         world.chatPlace = talk;
@@ -239,7 +300,7 @@ class TestEventSourceCheck {
     @Test
     void withoutAChatPlaceADeclinedSaveFormIsNeverAskedAgain() {
         // An MCP client: where the chat stands isn't known, so only event_source_choices settles it.
-        final Map<String, Object> mapping = headersListed("Prod");
+        final Map<String, Object> mapping = headersAnswered("Prod");
         world.forms = true;
         world.declined.add(EventSourceForms.FORM);
         final Map<String, Object> saved = world.call(save, Map.of("mapping", mapping, "build", BUILD, "name", "W",
@@ -254,7 +315,7 @@ class TestEventSourceCheck {
 
     @Test
     void withoutFormsTheSaveSaysWhatToAskAndTheChatsAnswerFinishesTheStep() {
-        final Map<String, Object> mapping = headersListed();
+        final Map<String, Object> mapping = headersAnswered();
 
         // The schema requires the Environment: refused, the rows to ask in the chat with the headers offered.
         final String refused = String.valueOf(world.call(save, Map.of("mapping", mapping, "build", BUILD, "name",
@@ -550,6 +611,30 @@ class TestEventSourceCheck {
         }
         final Map<String, Object> drafted = world.call(draft, args);
         assertThat(drafted).containsKey("meta_headers");
+        assertThat(world.world.records().draftChoice(BUILD, EventSourceAnswers.STEP).orElseThrow()).asString()
+                .contains("done=false");
+        world.forms = forms;
+        return JsonValues.mapOrEmpty(drafted.get("mapping"));
+    }
+
+    // The headers listed, then the agent's answer that none fits an element ({}) drafted again where no form can be
+    // shown: its EventSource step still unfinished. The second draft's mapping.
+    private Map<String, Object> headersAnswered() {
+        return headersAnswered(null);
+    }
+
+    // The same, the user's Environment given to the drafts where not null.
+    private Map<String, Object> headersAnswered(final String environment) {
+        headersListed(environment);
+        final boolean forms = world.forms;
+        world.forms = false;
+        final Map<String, Object> args = new LinkedHashMap<>(Map.of("stream_ids", List.of(7), "build", BUILD,
+                "system_name", "Web shop", "source_name", "Web shop app", EventSourceForm.HEADERS_ARG, Map.of()));
+        if (environment != null) {
+            args.put("environment", environment);
+        }
+        final Map<String, Object> drafted = world.call(draft, args);
+        assertThat(drafted).as(String.valueOf(drafted)).doesNotContainKey("error");
         assertThat(world.world.records().draftChoice(BUILD, EventSourceAnswers.STEP).orElseThrow()).asString()
                 .contains("done=false");
         world.forms = forms;

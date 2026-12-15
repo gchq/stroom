@@ -80,6 +80,9 @@ final class EventSourceCheck {
     /// shared template writes are not asked, as the draft doesn't ask them. The answers are kept with the build as
     /// the draft keeps them and written into the mapping; the save goes on (no redraft). The draft's loop guards
     /// hold: a declined form is kept, and not asked again until the user says something new.
+    /// Where the parts carry headers and no draft of the build has the agent's answer to which element each fills,
+    /// nothing is asked and nothing saved until a draft has it (decided by the user 2026-12-15,
+    /// [#refuseUnmatchedHeaders]).
     ///
     /// @param call      The save's call.
     /// @param context   Its context.
@@ -97,7 +100,8 @@ final class EventSourceCheck {
     /// @param said      What the result says of answers not used, or of rows left to ask in the chat; added to.
     /// @return The given mapping with the answers written in, to plan and generate again; empty where nothing
     /// changed.
-    /// @throws ToolRefusal where the user left a value the schema requires blank, or an answer was refused twice.
+    /// @throws ToolRefusal where the user left a value the schema requires blank, or an answer was refused twice; or
+    /// where the parts carry headers no draft of the build has had the agent's answer to ([#refuseUnmatchedHeaders]).
     @SuppressWarnings("checkstyle:ParameterNumber")
     Optional<TranslationMapping> finishDraftStep(final ToolCall call,
                                                  final ToolCallContext context,
@@ -116,6 +120,7 @@ final class EventSourceCheck {
             return Optional.empty();
         }
         final EventSourceHeaders.Headers headers = unfinished.get();
+        refuseUnmatchedHeaders(build, headers);
         final List<String> candidates = EventSourceForm.candidates(schema);
         final Map<String, String> matched = answers.matched(build, headers);
         final List<EventSourceHeaders.Header> offered = headers.headers().stream()
@@ -300,6 +305,23 @@ final class EventSourceCheck {
                                                 final SourceTypeScope eachNamed) {
         return EventSourceForm.proposals(answers.proposalsKept(build), EventSourceForm.required(schema),
                 EventSourceForm.candidates(schema), headers, fill, eachNamed, false);
+    }
+
+    // Holds the save while the parts carry headers no draft of the build has the agent's answer to (decided by the
+    // user 2026-12-15; Haiku eval 154: the agent saved after the draft listed them, the save's form went on without a
+    // header's element, and the header was never written). Nothing is asked: the draft takes the answer, and its forms
+    // follow.
+    private void refuseUnmatchedHeaders(final String build, final EventSourceHeaders.Headers headers) {
+        if (headers.headers().isEmpty() || answers.headersAnswered(build)) {
+            return;
+        }
+        throw new ToolRefusal("Nothing was saved: the sample's parts carry stream meta headers ("
+                              + String.join(", ", headers.headers().stream()
+                .map(EventSourceHeaders.Header::name)
+                .toList()) + ") and no draft of the build has your " + EventSourceForm.HEADERS_ARG + ". Draft "
+                              + "again (" + DraftTranslationMappingTool.NAME + ", build=) with "
+                              + EventSourceForm.HEADERS_ARG + "={\"<header>\": \"<element below EventSource>\"} ({} "
+                              + "where none fits): its EventSource forms follow, then save.");
     }
 
     // The answer kept for a required element: at it, or for one any one of whose children will do, at a child.

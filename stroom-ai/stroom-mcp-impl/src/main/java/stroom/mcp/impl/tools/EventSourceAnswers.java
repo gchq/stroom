@@ -659,6 +659,22 @@ final class EventSourceAnswers {
         return out;
     }
 
+    /// @param build The build, or null.
+    /// @return True where a draft of the build kept the agent's answer to [EventSourceForm#HEADERS_ARG] (`{}` is an
+    /// answer); false without a build.
+    boolean headersAnswered(final String build) {
+        if (NullSafe.isBlankString(build)) {
+            return false;
+        }
+        try {
+            return buildRecords.get().draftChoice(build, EventSourceForm.HEADERS_ARG).isPresent();
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("Couldn't read build {}'s {}: {}", build,
+                    EventSourceForm.HEADERS_ARG, e.getMessage()));
+            return false;
+        }
+    }
+
     private void rememberSystem(final String build, final String name, final String environment) {
         try {
             buildRecords.get().rememberSystem(build, name, environment);

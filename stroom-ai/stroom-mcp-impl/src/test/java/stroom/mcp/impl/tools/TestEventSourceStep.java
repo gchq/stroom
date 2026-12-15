@@ -207,6 +207,21 @@ class TestEventSourceStep {
     }
 
     @Test
+    void aRedraftWithOnlyChoicesStillHoldsTheFormsForTheHeaders() {
+        // Decided by the user 2026-12-15 (Haiku eval 154): event_source_choices never stands for the headers' answer.
+        world.forms = true;
+        listHeaders();
+
+        final Map<String, Object> draft = world.call(tool, Map.of("stream_ids", List.of(7), "build", BUILD,
+                EventSourceForm.CHOICES_ARG, Map.of("System/Environment", "meta:Environment", "Device/HostName",
+                        "field:host|meta:Hostname")));
+
+        assertThat(JsonValues.maps(draft.get("meta_headers"))).extracting(header -> header.get("name"))
+                .containsExactly("Environment", "Generator", "Hostname", "MySecurityClassification");
+        assertThat(world.asked).noneMatch(EventSourceForms.ANY);
+    }
+
+    @Test
     void aMatchingNamingAHeaderNoPartCarriesOrAnElementNoHeaderCanFillIsRefused() {
         listHeaders();
         assertThat(String.valueOf(world.call(tool, Map.of("stream_ids", List.of(7), "build", BUILD,
