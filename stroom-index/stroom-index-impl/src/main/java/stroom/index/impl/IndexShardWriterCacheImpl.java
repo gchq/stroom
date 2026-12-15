@@ -234,10 +234,8 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
         });
     }
 
-    /**
-     * This is called by the lifecycle service and will call flush on all open writers.
-     * It waits for the flushes no longer than {@link IndexWriterConfig#getFlushTimeout()}.
-     */
+    /// This is called by the lifecycle service and will call flush on all open writers.
+    /// It waits for the flushes no longer than [IndexWriterConfig#getFlushTimeout()].
     @Override
     public void flushAll() {
         LOGGER.logDurationIfDebugEnabled(() -> {
@@ -287,7 +285,7 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
             // Zero or negative means wait without limit.
             if (flushTimeout.isZero() || flushTimeout.getDuration().isNegative()) {
                 countDownLatch.await();
-            } else if (!countDownLatch.await(flushTimeout.toMillis(), TimeUnit.MILLISECONDS)) {
+            } else if (!countDownLatch.await(toNanosCapped(flushTimeout), TimeUnit.NANOSECONDS)) {
                 // The flushes carry on, so nothing is lost, and a commit of a large shard can be slow.
                 LOGGER.warn(() -> LogUtil.message(
                         "Gave up waiting for index shard(s) {} to flush after {}. These flushes are still " +
@@ -450,10 +448,11 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
                 StroomDuration.ZERO);
         // Zero or negative means wait without limit.
         final boolean hasLimit = !shutdownTimeout.isZero() && !shutdownTimeout.getDuration().isNegative();
+        final long limitNanos = toNanosCapped(shutdownTimeout);
         final long startNanos = System.nanoTime();
 
         while (!openShards.isEmpty()) {
-            if (hasLimit && System.nanoTime() - startNanos >= shutdownTimeout.toNanos()) {
+            if (hasLimit && System.nanoTime() - startNanos >= limitNanos) {
                 LOGGER.error(() -> LogUtil.message(
                         "Gave up waiting for index shard(s) {} to close after {}. Documents added to them " +
                         "since their last flush may be lost. Their status is reset when this node next " +
@@ -464,8 +463,17 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
                 return;
             }
             ThreadUtil.sleep(hasLimit
-                    ? Math.max(1, Math.min(500, shutdownTimeout.toMillis()))
+                    ? Math.max(1, Math.min(500, TimeUnit.NANOSECONDS.toMillis(limitNanos)))
                     : 500);
+        }
+    }
+
+    // A duration too long for a long of nanoseconds, about 292 years, is as good as no limit.
+    private static long toNanosCapped(final StroomDuration duration) {
+        try {
+            return duration.getDuration().toNanos();
+        } catch (final ArithmeticException e) {
+            return Long.MAX_VALUE;
         }
     }
 

@@ -368,6 +368,32 @@ class TestIndexShardWriterCacheImpl {
                 .isEqualTo(1);
     }
 
+    @Test
+    void testShutdownWaitsWithHugeTimeout() throws InterruptedException {
+        // A timeout too long for a long of nanoseconds once made shutdown throw instead of waiting.
+        indexWriterConfig = config(StroomDuration.ofMillis(200), StroomDuration.parse("PT9999999999H"));
+        writerFactory = BlockingWriter::new;
+        final BlockingWriter slowWriter = (BlockingWriter) indexShardWriterCache.getOrOpenWriter(1);
+        final CompletableFuture<Void> slowFlush = CompletableFuture.runAsync(() ->
+                indexShardWriterCache.flush(1));
+
+        final CompletableFuture<Void> shutdown;
+        try {
+            waitFor(() -> slowWriter.flushCount.get() == 1);
+
+            shutdown = shutdownAsync();
+            Thread.sleep(300);
+            assertThat(shutdown).isNotDone();
+        } finally {
+            slowWriter.release.countDown();
+        }
+
+        assertThat(slowFlush).succeedsWithin(HANG_LIMIT);
+        assertThat(shutdown).succeedsWithin(HANG_LIMIT);
+        assertThat(slowWriter.closeCount.get())
+                .isEqualTo(1);
+    }
+
     private CompletableFuture<Void> shutdownAsync() {
         // Run on its own thread so a hang fails the assertion instead of the whole test run.
         return CompletableFuture.runAsync(indexShardWriterCache::shutdown);
