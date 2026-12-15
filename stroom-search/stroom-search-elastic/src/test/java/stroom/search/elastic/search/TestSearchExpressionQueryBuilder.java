@@ -2491,7 +2491,96 @@ class TestSearchExpressionQueryBuilder {
                     .containsExactly("a", "b");
         }
 
+        @Test
+        void testEachVectorQueryIsNamedForItsField() {
+            final ElasticQueryParams params = buildParams(ExpressionOperator.builder()
+                    .addDocRefTerm(VECTOR_FIELD, Condition.IN_DICTIONARY, DICTIONARY)
+                    .build());
+
+            assertThat(getKnnQueries(params.getQuery()))
+                    .hasSize(2)
+                    .extracting(KnnQuery::queryName)
+                    .containsOnly(SearchExpressionQueryBuilder.getKnnQueryName(VECTOR_FIELD));
+        }
+
+        @Test
+        void testNestedVectorQueryIsNamedOnTheOuterNestedQuery() {
+            final ElasticQueryParams params = buildParams(ExpressionOperator.builder()
+                    .addTerm(NESTED_VECTOR_FIELD, Condition.EQUALS, "a")
+                    .build());
+
+            final Query nested = params.getQuery().bool().must().stream()
+                    .filter(Query::isNested)
+                    .findFirst()
+                    .orElseThrow();
+            assertThat(nested.nested().queryName())
+                    .isEqualTo(SearchExpressionQueryBuilder.getKnnQueryName(NESTED_VECTOR_FIELD));
+            assertThat(getKnnQueries(nested))
+                    .singleElement()
+                    .extracting(KnnQuery::queryName)
+                    .isNull();
+        }
+
+        @Test
+        void testVectorGroupedWithItsNestedObjectIsNotNamed() {
+            // Elasticsearch would report a name inside the group's nested query only on inner hits,
+            // so no name is given, and the rerank score minimum keeps the hits.
+            final ElasticQueryParams params = buildParams(ExpressionOperator.builder()
+                    .addTerm(NESTED_VECTOR_FIELD, Condition.EQUALS, "a")
+                    .addTerm(NESTED_LANG_FIELD, Condition.EQUALS, "en")
+                    .build());
+
+            final Query nested = params.getQuery().bool().must().stream()
+                    .filter(Query::isNested)
+                    .findFirst()
+                    .orElseThrow();
+            assertThat(nested.nested().queryName())
+                    .isNull();
+            assertThat(getKnnQueries(nested))
+                    .singleElement()
+                    .extracting(KnnQuery::queryName)
+                    .isNull();
+        }
+
+        @Test
+        void testOtherNestedQueriesAreNotNamed() {
+            final ElasticQueryParams params = buildParams(ExpressionOperator.builder()
+                    .addTerm(NESTED_LANG_FIELD, Condition.EQUALS, "en")
+                    .build());
+
+            assertThat(params.getQuery().bool().must())
+                    .singleElement()
+                    .satisfies(query -> assertThat(query.nested().queryName()).isNull());
+        }
+
+        @Test
+        void testReusedBuilderCarriesNothingIntoTheNextQuery() {
+            final SearchExpressionQueryBuilder builder = createVectorRulesBuilder();
+            final ElasticQueryParams first = builder.buildQuery(ExpressionOperator.builder()
+                    .addTerm(NESTED_VECTOR_FIELD, Condition.EQUALS, "a")
+                    .addTerm(FEED_FIELD, Condition.EQUALS, "x")
+                    .build());
+            assertThat(first.getWarnings())
+                    .hasSize(1);
+
+            final ElasticQueryParams second = builder.buildQuery(ExpressionOperator.builder()
+                    .addTerm(VECTOR_FIELD, Condition.EQUALS, "b")
+                    .build());
+
+            assertThat(second.getWarnings())
+                    .isEmpty();
+            assertThat(second.getKnnFieldQueries())
+                    .containsOnlyKeys(VECTOR_FIELD);
+            // The first query's parameters are left as they were.
+            assertThat(first.getKnnFieldQueries())
+                    .containsOnlyKeys(NESTED_VECTOR_FIELD);
+        }
+
         private ElasticQueryParams buildParams(final ExpressionOperator expression) {
+            return createVectorRulesBuilder().buildQuery(expression);
+        }
+
+        private SearchExpressionQueryBuilder createVectorRulesBuilder() {
             final MockIndexFieldCache indexFieldCache = new MockIndexFieldCache();
             for (final String field : List.of(FEED_FIELD, STATUS_FIELD, TYPE_FIELD, NESTED_LANG_FIELD,
                     NESTED_PART_FIELD)) {
@@ -2529,8 +2618,7 @@ class TestSearchExpressionQueryBuilder {
                             .build(),
                     indexFieldCache,
                     wordListProvider,
-                    DateTimeSettings.builder().build())
-                    .buildQuery(expression);
+                    DateTimeSettings.builder().build());
         }
 
         @BeforeEach

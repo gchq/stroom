@@ -32,7 +32,10 @@ public class DenseVectorFieldConfig {
 
     public static final Float DEFAULT_RERANK_SCORE_MINIMUM = 0.8f;
     private static final RerankModelType DEFAULT_RERANK_MODEL_TYPE = RerankModelType.OPEN_AI;
-    private static final int DEFAULT_RERANK_BATCH_SIZE = 1000;
+    /// The most rows sent to the rerank model in one call. A larger saved batch size is sent in
+    /// calls of this size, as a long reply from a chat model is more likely to be broken.
+    public static final int MAX_RERANK_BATCH_SIZE = 200;
+    private static final int DEFAULT_RERANK_BATCH_SIZE = 50;
 
     @JsonProperty
     private final DocRef embeddingModelRef;
