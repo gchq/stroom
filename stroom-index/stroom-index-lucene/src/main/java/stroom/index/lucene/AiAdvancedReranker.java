@@ -107,8 +107,8 @@ public class AiAdvancedReranker implements ContentAggregator {
         List<Integer> missing = missingPositions(candidates.size(), scores);
         // Only a reply that could not be read in full is retried. A call that failed, such as one
         // that timed out or was refused, would most likely fail again, and costs as long each time.
-        // A reply with scores outside 0 to 1 shows the model uses another scale, so it is not retried
-        // either, as the retry would use that scale too.
+        // A reply with scores outside 0 to 1 shows the model uses another scale, so none of its scores
+        // are used and it is not retried either, as the retry would use that scale too.
         if (!missing.isEmpty() && !firstCall.callFailed() && !firstCall.wrongScale()) {
             final int missingCount = missing.size();
             LOGGER.debug("Retrying {} texts the rerank model did not score", missingCount);
@@ -116,6 +116,9 @@ public class AiAdvancedReranker implements ContentAggregator {
                 final CallOutcome retry = score(query, candidates, part, scores);
                 if (firstProblem == null) {
                     firstProblem = retry.problem();
+                } else if (retry.wrongScale()) {
+                    // Say so even when the first call had another problem, as it is why the retry stopped.
+                    firstProblem = firstProblem + ", and the retry: " + retry.problem();
                 }
                 if (retry.callFailed() || retry.wrongScale()) {
                     break;
@@ -240,9 +243,10 @@ public class AiAdvancedReranker implements ContentAggregator {
                     }
                 }
             }
-            return new ParsedReply(scores, outOfRange
-                    ? OUT_OF_RANGE_PROBLEM
-                    : null, outOfRange);
+            if (outOfRange) {
+                return wrongScale(OUT_OF_RANGE_PROBLEM);
+            }
+            return new ParsedReply(scores, null, false);
         } catch (final JacksonException e) {
             LOGGER.debug(() -> LogUtil.message("Rerank reply is not valid JSON, so scanning it: {}",
                     e.getOriginalMessage()));
@@ -254,11 +258,20 @@ public class AiAdvancedReranker implements ContentAggregator {
                     : text.substring(arrayStart);
             final boolean idThenScoreInRange = scan(ID_THEN_SCORE, scanned, 1, 2, scores);
             final boolean scoreThenIdInRange = scan(SCORE_THEN_ID, scanned, 2, 1, scores);
-            final String problem = idThenScoreInRange && scoreThenIdInRange
-                    ? "the reply could not be read: " + e.getOriginalMessage()
-                    : "the reply could not be read and " + OUT_OF_RANGE_PROBLEM + ": " + e.getOriginalMessage();
-            return new ParsedReply(scores, problem, !idThenScoreInRange || !scoreThenIdInRange);
+            if (!idThenScoreInRange || !scoreThenIdInRange) {
+                return wrongScale("the reply could not be read and " + OUT_OF_RANGE_PROBLEM + ": "
+                                  + e.getOriginalMessage());
+            }
+            return new ParsedReply(scores, "the reply could not be read: " + e.getOriginalMessage(), false);
         }
+    }
+
+    /// A score outside 0 to 1 shows the model used another scale, so none of the reply's scores can be
+    /// compared with the minimum, not even those that happen to be inside 0 to 1.
+    ///
+    /// @return A reply with no scores.
+    private static ParsedReply wrongScale(final String problem) {
+        return new ParsedReply(new LinkedHashMap<>(), problem, true);
     }
 
     private static String stripFence(final String text) {
@@ -272,9 +285,10 @@ public class AiAdvancedReranker implements ContentAggregator {
         return text;
     }
 
-    /// @return The node if it is an array, else the object itself as the one item if its id and score
-    /// are numbers, as a model may reply that way when asked about one document, else the first array
-    /// the object holds, else `null`.
+    /// @return The node if it is an array, else the first array the object holds with an id and score
+    /// item in it, else the object itself as the one item if its id and score are numbers, as a model
+    /// may reply that way when asked about one document, else the first array the object holds, else
+    /// `null`.
     private static JsonNode findArray(final JsonNode root) {
         if (root == null) {
             return null;
@@ -283,7 +297,12 @@ public class AiAdvancedReranker implements ContentAggregator {
             return root;
         }
         if (root.isObject()) {
-            if (toNumber(root.get("id")) != null && toNumber(root.get("score")) != null) {
+            for (final JsonNode value : root) {
+                if (value.isArray() && holdsScoreItem(value)) {
+                    return value;
+                }
+            }
+            if (isScoreItem(root)) {
                 return MAPPER.createArrayNode().add(root);
             }
             for (final JsonNode value : root) {
@@ -293,6 +312,21 @@ public class AiAdvancedReranker implements ContentAggregator {
             }
         }
         return null;
+    }
+
+    private static boolean holdsScoreItem(final JsonNode array) {
+        for (final JsonNode item : array) {
+            if (isScoreItem(item)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isScoreItem(final JsonNode node) {
+        return node.isObject()
+               && toNumber(node.get("id")) != null
+               && toNumber(node.get("score")) != null;
     }
 
     private static Double toNumber(final JsonNode node) {

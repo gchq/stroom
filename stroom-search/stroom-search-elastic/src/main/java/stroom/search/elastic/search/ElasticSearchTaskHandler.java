@@ -309,7 +309,8 @@ public class ElasticSearchTaskHandler {
             final SearchResponse<ObjectNode> searchResponse = elasticClient.search(
                     searchRequestBuilder.build(),
                     ObjectNode.class);
-            final String scrollId = searchResponse.scrollId();
+            // Elasticsearch may give a new scroll id with each response, and only the latest is valid.
+            String scrollId = searchResponse.scrollId();
             try {
                 // Retrieve the initial result batch
                 List<Hit<ObjectNode>> searchHits = searchResponse.hits().hits();
@@ -325,12 +326,16 @@ public class ElasticSearchTaskHandler {
                     final long totalHits = totalHitCount;
                     taskContext.info(() -> LogUtil.message("Processed {} hits", totalHits));
 
+                    final String currentScrollId = scrollId;
                     final ScrollResponse<ObjectNode> scrollResponse = elasticClient.scroll(s -> s
-                                    .scrollId(scrollId)
+                                    .scrollId(currentScrollId)
                                     .scroll(scrollTime),
                             ObjectNode.class
                     );
 
+                    if (scrollResponse.scrollId() != null) {
+                        scrollId = scrollResponse.scrollId();
+                    }
                     searchHits = scrollResponse.hits().hits();
                 }
 
@@ -361,16 +366,27 @@ public class ElasticSearchTaskHandler {
         }
     }
 
-    private static void clearScrollQuietly(final ElasticsearchClient elasticClient,
-                                           final String scrollId) {
+    /// Asks the cluster to close a scroll context, without failing if it cannot. If the thread was
+    /// interrupted, as it is when the search is stopped, the interrupt is set aside for the call, so the
+    /// call is still made, and set again afterwards.
+    ///
+    /// @param elasticClient The client to send the request with.
+    /// @param scrollId The scroll context to close, or `null` to do nothing.
+    static void clearScrollQuietly(final ElasticsearchClient elasticClient,
+                                   final String scrollId) {
         if (scrollId == null) {
             return;
         }
+        final boolean interrupted = Thread.interrupted();
         try {
             elasticClient.clearScroll(s -> s.scrollId(scrollId));
         } catch (final IOException | RuntimeException e) {
             // The scroll context expires on its own, so this is not worth telling the user about.
             LOGGER.debug(() -> LogUtil.message("Unable to clear scroll: {}", e.getMessage()), e);
+        } finally {
+            if (interrupted) {
+                Thread.currentThread().interrupt();
+            }
         }
     }
 
