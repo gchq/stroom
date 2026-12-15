@@ -21,8 +21,10 @@ import stroom.meta.shared.FindMetaCriteria;
 import stroom.meta.shared.Meta;
 import stroom.pipeline.factory.PipelineDataHolderFactory;
 import stroom.pipeline.factory.PipelineFactory.MidPipelineScope;
+import stroom.pipeline.shared.SharedElementData;
 import stroom.pipeline.shared.data.PipelineData;
 import stroom.pipeline.shared.stepping.PipelineStepRequest;
+import stroom.pipeline.shared.stepping.SharedStepData;
 import stroom.pipeline.shared.stepping.StepLocation;
 import stroom.pipeline.shared.stepping.SteppingResult;
 import stroom.pipeline.stepping.capture.ReprocessDriver;
@@ -66,6 +68,7 @@ import jakarta.inject.Provider;
 import jakarta.inject.Singleton;
 
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -339,8 +342,15 @@ public class SteppingService {
      * per session as they are the same for every stream.
      */
     public ElementFingerprints computeFingerprints(final PipelineStepRequest request) {
-        final PipelineData mergedPipelineData = pipelineDataHolderFactory.create(request.getPipelineDoc())
-                .getMergedPipelineData();
+        return computeFingerprints(request, mergedPipelineData(request));
+    }
+
+    private PipelineData mergedPipelineData(final PipelineStepRequest request) {
+        return pipelineDataHolderFactory.create(request.getPipelineDoc()).getMergedPipelineData();
+    }
+
+    private ElementFingerprints computeFingerprints(final PipelineStepRequest request,
+                                                    final PipelineData mergedPipelineData) {
         final Map<String, String> code = NullSafe.map(request.getCode());
         return elementFingerprinter.fingerprint(
                 mergedPipelineData,
@@ -993,7 +1003,8 @@ public class SteppingService {
         LOGGER.trace(() -> "step() - " + request);
         return securityContext.secureResult(AppPermission.STEPPING_PERMISSION, () -> {
             final UserIdentity userIdentity = securityContext.getUserIdentity();
-            final ElementFingerprints fingerprints = computeFingerprints(request);
+            final PipelineData pipelineData = mergedPipelineData(request);
+            final ElementFingerprints fingerprints = computeFingerprints(request, pipelineData);
             final List<Long> streamIds = getStreamIdList(request.getCriteria());
 
             final SteppingSession session = sessionRegistry.getOrCreate(
@@ -1031,8 +1042,34 @@ public class SteppingService {
 
             sessionRegistry.reapIdle();
 
-            return resultMapper.toResult(request, session, sessionResult);
+            return resultMapper.toResult(request, session,
+                    withNotProducedMarked(sessionResult, steppableElements.in(pipelineData)));
         });
+    }
+
+    // Give a found record an entry for every steppable element. Capture stores an entry for each of them on
+    // every record it runs, even one that produced nothing, so a steppable element with no entry was never
+    // produced for the record (it was not materialised). Marking it says so, where leaving it out would show
+    // it as an element that produced nothing. Only steppable elements are marked: the others are linked
+    // through rather than captured, so they never have an entry.
+    private static SessionStepResult withNotProducedMarked(final SessionStepResult result,
+                                                           final Set<String> steppableIds) {
+        final SharedStepData stepData = result.stepData();
+        if (!result.foundRecord() || stepData == null) {
+            return result;
+        }
+        final Map<String, SharedElementData> elementMap = new HashMap<>(NullSafe.map(stepData.getElementMap()));
+        for (final String elementId : steppableIds) {
+            elementMap.putIfAbsent(elementId, SharedElementData.notProduced(null));
+        }
+        return new SessionStepResult(
+                result.foundRecord(),
+                result.complete(),
+                result.foundLocation(),
+                new SharedStepData(stepData.getSourceLocation(), elementMap),
+                result.progressLocation(),
+                result.generalError(),
+                result.segmentedData());
     }
 
     public Boolean terminateStepping(final PipelineStepRequest request) {

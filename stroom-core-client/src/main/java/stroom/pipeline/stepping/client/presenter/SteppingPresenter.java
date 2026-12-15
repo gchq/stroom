@@ -110,6 +110,10 @@ public class SteppingPresenter
         implements HasChangeHandlers, ClassificationUiHandlers {
 
     private static final SteppingResource STEPPING_RESOURCE = GWT.create(SteppingResource.class);
+    // Shown in an element's input and output panes when its IO was never produced for the record, so the
+    // gap is not mistaken for an element that ran and produced nothing (which shows blank panes).
+    private static final String NOT_PRODUCED_MESSAGE = "Not produced for this record: this element's data has "
+                                                       + "not been materialised. Step again or refresh to retry.";
 
     private final PipelineStepRequest.Builder requestBuilder = PipelineStepRequest.builder();
     private final PipelineTreePresenter pipelineTreePresenter;
@@ -563,16 +567,21 @@ public class SteppingPresenter
                     // Update the error indicators for all panes
                     elementPresenter.setIndicators(indicators);
 
-                    // Update IO data.
-                    refreshEditorIO(elementPresenter, elementData);
+                    // Update IO data, or say it was never produced rather than show blank panes.
+                    if (elementData.isProduced()) {
+                        refreshEditorIO(elementPresenter, elementData);
+                    } else {
+                        showNotProducedIO(elementPresenter);
+                    }
 
                     // Update with any errors not specific to an editor pane
 //                            refreshGenericErrors(elementPresenter, elementId);
 
                     updateToggleConsoleBtnVisibility(indicators, elementId);
                 } else {
-                    // The step has data, but none for this element, e.g. stepping stopped at an earlier
-                    // element. Don't leave the previous record's input/output on show as if it were this one's.
+                    // The step has data, but no entry at all for this element (a server marks an element it
+                    // has no IO for as not produced, so this is e.g. a response from an older server). Don't
+                    // leave the previous record's input/output on show as if it were this one's.
                     clearIndicators(elementPresenter, elementId);
                     clearEditorIO(elementPresenter);
                 }
@@ -679,6 +688,11 @@ public class SteppingPresenter
     private void clearEditorIO(final ElementPresenter elementPresenter) {
         elementPresenter.setInput("", 1, false);
         elementPresenter.setOutput("", 1, false);
+    }
+
+    private void showNotProducedIO(final ElementPresenter elementPresenter) {
+        elementPresenter.setInput(NOT_PRODUCED_MESSAGE, 1, false);
+        elementPresenter.setOutput(NOT_PRODUCED_MESSAGE, 1, false);
     }
 
     private void refreshEditorIO(final ElementPresenter elementPresenter, final SharedElementData elementData) {

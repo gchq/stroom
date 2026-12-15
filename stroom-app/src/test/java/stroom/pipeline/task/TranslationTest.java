@@ -707,6 +707,11 @@ public abstract class TranslationTest extends AbstractCoreIntegrationTest {
                     // Append new data.
                     final SharedElementData elementData = stepData.getElementData(elementId);
                     if (elementData != null) {
+                        // Every element runs on every record it is stepped to, so none should be served as
+                        // never produced; one that is points at a materialisation gap.
+                        assertThat(elementData.isProduced())
+                                .as("element " + elementId + " is produced at " + stepResponse.getFoundLocation())
+                                .isTrue();
                         if (input == null) {
                             input = elementData.getInput();
                         } else {
