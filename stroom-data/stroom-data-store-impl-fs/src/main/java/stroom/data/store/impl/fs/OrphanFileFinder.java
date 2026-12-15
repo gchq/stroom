@@ -153,7 +153,8 @@ class OrphanFileFinder {
                                     cleanProgress.addOrphanCount();
                                     orphanConsumer.accept(file);
                                 } else {
-                                    fileMap.computeIfAbsent(id, k -> new HashSet<>()).add(file);
+                                    fileMap.computeIfAbsent(id, ignored -> new HashSet<>())
+                                            .add(file);
                                 }
 
                                 if (fileMap.size() >= BATCH_SIZE) {
@@ -200,7 +201,7 @@ class OrphanFileFinder {
             fileMap.values()
                     .forEach(list -> list
                             .stream()
-                            .takeWhile(item ->
+                            .takeWhile(ignored ->
                                     !Thread.currentThread().isInterrupted() && !taskContext.isTerminated())
                             .forEach(file -> {
                                 LOGGER.trace(() -> "Orphan file: " + FileUtil.getCanonicalPath(file));
