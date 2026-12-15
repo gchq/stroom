@@ -16,8 +16,10 @@
 
 package stroom.pipeline.stepping.read;
 
+import stroom.pipeline.shared.SharedElementData;
 import stroom.pipeline.shared.SourceLocation;
 import stroom.pipeline.shared.stepping.PipelineStepRequest;
+import stroom.pipeline.shared.stepping.SharedStepData;
 import stroom.pipeline.shared.stepping.StepLocation;
 import stroom.pipeline.shared.stepping.StepType;
 import stroom.pipeline.shared.stepping.SteppingFilterSettings;
@@ -302,11 +304,38 @@ class TestStoreStepResolver {
 
     @Test
     void testAssembleContainsOnlyElementsWithData(@TempDir final Path tempDir) {
-        final StepDataStore store = singlePart(tempDir, 3);
-        final Optional<ResolvedStep> step =
-                resolver.resolve(store, META, fingerprints, req(StepType.FIRST, null, null));
-        assertThat(step).isPresent();
-        assertThat(step.get().stepData().getElementMap()).containsOnlyKeys(E1, E2);
+        // Only e1 was captured; e2 has a fingerprint but nothing in the store. The resolver cannot tell
+        // whether e2 is an element stepping ever captures, so it leaves it out and SteppingService marks the
+        // steppable elements it is missing as not produced.
+        final StepDataStore store = twoParts(tempDir);
+        final SharedStepData stepData = resolver
+                .resolve(store, META, fingerprints, req(StepType.FIRST, null, null))
+                .orElseThrow()
+                .stepData();
+
+        assertThat(stepData.getElementMap()).containsOnlyKeys(E1);
+        assertThat(stepData.getElementData(E1).isProduced()).isTrue();
+    }
+
+    @Test
+    void testAnElementThatRanAndProducedNothingIsProduced(@TempDir final Path tempDir) {
+        final StepDataStore store = new StepDataStore(tempDir.resolve(String.valueOf(META)), new SteppingConfig());
+        final StepLocation location = new StepLocation((long) META, 0L, 0L);
+        store.putElementData(location, new ElementId(E1), "fp1", ed("e1r0", true));
+        store.putElementData(location, new ElementId(E2), "fp2",
+                new CapturedElementData(null, null, false, false, false, null));
+
+        final SharedElementData empty = resolver
+                .resolve(store, META, fingerprints, req(StepType.FIRST, null, null))
+                .orElseThrow()
+                .stepData()
+                .getElementData(E2);
+
+        assertThat(empty.isProduced())
+                .as("produced, empty is not the same as not produced")
+                .isTrue();
+        assertThat(empty.isHasOutput()).isFalse();
+        assertThat(empty.getOutput()).isNull();
     }
 
     /**

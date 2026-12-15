@@ -21554,6 +21554,8 @@ components:
           type: string
         output:
           type: string
+        produced:
+          type: boolean
     SharedFileStoreSettings:
       type: object
       properties:

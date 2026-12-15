@@ -48,6 +48,11 @@ public class SharedElementData {
     // counter state to restore. Exact wherever materialisation has been contiguous from the stream start.
     @JsonProperty
     private final boolean indicativeCounts;
+    // False when the element's IO was never produced for the record, e.g. it was not materialised, as
+    // opposed to the element having run and produced nothing. Absent from the JSON means produced, which is
+    // all a response from before this flag could mean.
+    @JsonProperty
+    private final boolean produced;
 
     public SharedElementData(final String input,
                              final String output,
@@ -55,7 +60,7 @@ public class SharedElementData {
                              final boolean formatInput,
                              final boolean formatOutput,
                              final boolean hasOutput) {
-        this(input, output, indicators, formatInput, formatOutput, hasOutput, false);
+        this(input, output, indicators, formatInput, formatOutput, hasOutput, false, true);
     }
 
     @JsonCreator
@@ -65,7 +70,8 @@ public class SharedElementData {
                              @JsonProperty("formatInput") final Boolean formatInput,
                              @JsonProperty("formatOutput") final Boolean formatOutput,
                              @JsonProperty("hasOutput") final Boolean hasOutput,
-                             @JsonProperty("indicativeCounts") final Boolean indicativeCounts) {
+                             @JsonProperty("indicativeCounts") final Boolean indicativeCounts,
+                             @JsonProperty("produced") final Boolean produced) {
         this.input = input;
         this.output = output;
         this.indicators = indicators;
@@ -73,6 +79,17 @@ public class SharedElementData {
         this.formatOutput = Objects.requireNonNullElse(formatOutput, false);
         this.hasOutput = Objects.requireNonNullElse(hasOutput, false);
         this.indicativeCounts = Objects.requireNonNullElse(indicativeCounts, false);
+        this.produced = Objects.requireNonNullElse(produced, true);
+    }
+
+    /// The data for an element whose IO was never produced for the record, e.g. because it was not
+    /// materialised, so the UI can say so rather than show it as an element that produced nothing.
+    ///
+    /// @param indicators Any indicators the element raised anyway, e.g. while the pipeline started up. May be
+    ///                   null.
+    /// @return Element data with no input or output, marked as not produced.
+    public static SharedElementData notProduced(final Indicators indicators) {
+        return new SharedElementData(null, null, indicators, false, false, false, false, false);
     }
 
     public String getInput() {
@@ -109,6 +126,14 @@ public class SharedElementData {
         return hasOutput;
     }
 
+    /// Whether the element's IO was produced for the record. False means it was never produced, e.g. because
+    /// it was not materialised, which is not the same as the element running and producing nothing.
+    ///
+    /// @return True if the element's IO was produced for the record.
+    public boolean isProduced() {
+        return produced;
+    }
+
     @Override
     public String toString() {
         return "SharedElementData{" +
@@ -118,6 +143,8 @@ public class SharedElementData {
                 ", formatInput=" + formatInput +
                 ", formatOutput=" + formatOutput +
                 ", hasOutput=" + hasOutput +
+                ", indicativeCounts=" + indicativeCounts +
+                ", produced=" + produced +
                 '}';
     }
 }

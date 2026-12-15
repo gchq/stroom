@@ -20,7 +20,9 @@ import stroom.meta.api.MetaService;
 import stroom.pipeline.factory.PipelineDataHolder;
 import stroom.pipeline.factory.PipelineDataHolderFactory;
 import stroom.pipeline.factory.PipelineFactory.MidPipelineScope;
+import stroom.pipeline.shared.SharedElementData;
 import stroom.pipeline.shared.stepping.PipelineStepRequest;
+import stroom.pipeline.shared.stepping.SharedStepData;
 import stroom.pipeline.shared.stepping.StepLocation;
 import stroom.pipeline.shared.stepping.StepType;
 import stroom.pipeline.shared.stepping.SteppingResult;
@@ -65,6 +67,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
@@ -105,6 +108,7 @@ class TestSteppingService {
     private final SessionStepResolver sessionStepResolver = Mockito.mock(SessionStepResolver.class);
     private final SteppingSessionRegistry sessionRegistry = Mockito.mock(SteppingSessionRegistry.class);
     private final SteppingSession session = Mockito.mock(SteppingSession.class);
+    private final SteppableElements steppableElements = Mockito.mock(SteppableElements.class);
     private final TaskContext producerTaskContext = Mockito.mock(TaskContext.class);
     private final TaskId producerTaskId = new TaskId("producer", null);
 
@@ -187,7 +191,7 @@ class TestSteppingService {
                 SteppingConfig::new,
                 sessionStepResolver,
                 sessionRegistry,
-                Mockito.mock(SteppableElements.class));
+                steppableElements);
     }
 
     @AfterEach
@@ -261,6 +265,55 @@ class TestSteppingService {
         assertThat(result.isComplete()).isTrue();
         assertThat(result.isFoundRecord()).isFalse();
         assertThat(result.getGeneralErrors()).containsExactly("Unable to create pipeline for stepping capture");
+    }
+
+    @Test
+    void testAFoundRecordMarksASteppableElementWithNoDataAsNotProduced() {
+        givenAStepCanReachTheResolver();
+        Mockito.when(steppableElements.in(any())).thenReturn(Set.of("parser", "xslt"));
+        final SharedElementData parserData = new SharedElementData("in", "out", null, false, false, true);
+        Mockito.when(sessionStepResolver.resolve(any(), any(), any(), anyLong()))
+                .thenReturn(found(Map.of("parser", parserData)));
+
+        final SharedStepData stepData = steppingService.step(stepRequest()).getStepData();
+
+        assertThat(stepData.getElementMap()).containsOnlyKeys("parser", "xslt");
+        assertThat(stepData.getElementData("parser")).isSameAs(parserData);
+        assertThat(stepData.getElementData("xslt").isProduced())
+                .as("a steppable element the store holds nothing for was never produced")
+                .isFalse();
+    }
+
+    @Test
+    void testAFoundRecordWithEveryElementProducedIsUnchanged() {
+        givenAStepCanReachTheResolver();
+        Mockito.when(steppableElements.in(any())).thenReturn(Set.of("parser"));
+        final SharedElementData empty = new SharedElementData(null, null, null, false, false, false);
+        Mockito.when(sessionStepResolver.resolve(any(), any(), any(), anyLong()))
+                .thenReturn(found(Map.of("parser", empty)));
+
+        final SharedStepData stepData = steppingService.step(stepRequest()).getStepData();
+
+        assertThat(stepData.getElementMap()).containsOnlyKeys("parser");
+        assertThat(stepData.getElementData("parser").isProduced())
+                .as("an element that ran and produced nothing was still produced")
+                .isTrue();
+    }
+
+    @Test
+    void testAStepThatFoundNoRecordIsNotMarked() {
+        givenAStepCanReachTheResolver();
+        Mockito.when(steppableElements.in(any())).thenReturn(Set.of("parser", "xslt"));
+        // A pipeline that failed to start: no record, only the startup errors of the element that raised them.
+        final SharedStepData startupErrors = new SharedStepData(null, Map.of(
+                "parser", new SharedElementData(null, null, null, false, false, false)));
+        Mockito.when(sessionStepResolver.resolve(any(), any(), any(), anyLong()))
+                .thenReturn(new SessionStepResult(false, true, null, startupErrors, null, "failed", false));
+
+        final SteppingResult result = steppingService.step(stepRequest());
+
+        assertThat(result.getStepData().getElementMap()).containsOnlyKeys("parser");
+        assertThat(result.getStepData().getElementData("parser").isProduced()).isTrue();
     }
 
     @Test
@@ -554,6 +607,19 @@ class TestSteppingService {
         Mockito.when(session.getSessionId()).thenReturn(SESSION_ID);
         Mockito.when(session.getStreamIdList()).thenReturn(List.of(META_ID));
         Mockito.when(sessionRegistry.getOrCreate(any(), any(), any(), any())).thenReturn(session);
+    }
+
+    // A step that found record 0 of the stream, with the given element data.
+    private static SessionStepResult found(final Map<String, SharedElementData> elementMap) {
+        final StepLocation location = new StepLocation(META_ID, 0L, 0L);
+        return new SessionStepResult(
+                true,
+                true,
+                location,
+                new SharedStepData(null, elementMap),
+                null,
+                null,
+                false);
     }
 
     // A completed step whose capture failed with the given message.
