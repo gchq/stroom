@@ -197,13 +197,43 @@ class TestAiElicitationCard {
         assertThat(html).contains("class=\"ai-question\" data-form-page=\"0\"")
                 .contains("class=\"ai-question ai-question--later\" data-form-page=\"1\"")
                 .contains("class=\"ai-question ai-form-review ai-question--later\" data-form-page=\"2\"")
-                .contains(">Next</button>")
-                .contains(">Review</button>")
+                .contains("<span>Next</span>")
                 .contains("SUBMIT");
         // The Review page's lines, from the proposal.
         assertThat(html).contains("<span class=\"ai-form-review-title\">System/Name</span>"
                                   + "<span class=\"ai-form-review-value\">"
                                   + "<span class=\"ai-form-review-answer\">Acme Firewall</span></span>");
+    }
+
+    @Test
+    void backAndNextCarryArrows() {
+        final String html = pages(List.of(NAME, NAME_TYPED, ENVIRONMENT));
+
+        // Decided by the user (2026-12-15, chat 222): a left arrow before Back's text, a right arrow at Next's end.
+        assertThat(html).contains("<button class=\"allow-focus ai-form-nav-button ai-form-nav-button--back\" "
+                                  + "data-question-back=\"true\"><span class=\"svg-image svg-image__arrow-left "
+                                  + "ai-form-nav-icon\" aria-hidden=\"true\"><svg")
+                .contains("</svg> \n</span><span>Back</span></button>")
+                .contains("<button class=\"allow-focus ai-form-nav-button ai-form-nav-button--next\" "
+                          + "data-form-next=\"true\"><span>Next</span><span class=\"svg-image "
+                          + "svg-image__arrow-right ai-form-nav-icon\" aria-hidden=\"true\"><svg");
+        // Each page's Next, and Back on each page after the first and on Review.
+        assertThat(count(html, "svg-image__arrow-right")).isEqualTo(2);
+        assertThat(count(html, "svg-image__arrow-left")).isEqualTo(2);
+    }
+
+    @Test
+    void theLastQuestionsPageSaysNextToo() {
+        final String html = pages(List.of(NAME, NAME_TYPED, ENVIRONMENT));
+
+        // Seen in chat 222: the last page's button said Review; it still shows the Review page, whose tab keeps
+        // its name.
+        assertThat(html).doesNotContain("<span>Review</span>")
+                .doesNotContain(">Review</button>")
+                .contains("<span class=\"ai-form-tab-title\">Review</span>");
+        final int lastPage = html.indexOf("data-form-page=\"1\"");
+        final int reviewPage = html.indexOf("data-form-page=\"2\"");
+        assertThat(html.substring(lastPage, reviewPage)).contains("data-form-next=\"true\"><span>Next</span>");
     }
 
     @Test
@@ -257,7 +287,7 @@ class TestAiElicitationCard {
 
         assertThat(html).doesNotContain("role=\"tab\"")
                 .doesNotContain("ai-form-review")
-                .doesNotContain(">Next</button>")
+                .doesNotContain("data-form-next")
                 .doesNotContain("SUBMIT")
                 .contains("class=\"ai-form\" data-form-questions=\"false\"")
                 .contains("type=\"radio\"");

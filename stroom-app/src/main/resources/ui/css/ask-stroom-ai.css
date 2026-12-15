@@ -1903,6 +1903,9 @@
 }
 
 .ai-form-nav-button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
     padding: 4px 12px;
     border: 1px solid var(--control__border-color);
     border-radius: 4px;
@@ -1920,6 +1923,20 @@
 
 .ai-form-nav-button--next {
     border-color: rgba(var(--blue-500-rgb), 0.7);
+}
+
+/* The arrow before Back's text and at Next's right end. */
+.ai-form-nav-icon {
+    flex: 0 0 auto;
+    display: flex;
+    width: 10px;
+    height: 10px;
+}
+
+/* The icon's own SVG declares its size in pixels, so it is sized here, not by the button. */
+.ai-form-nav-icon svg {
+    width: 100%;
+    height: 100%;
 }
 
 /* The Review page: each question's title and answer, a line each, clicked to change it. */

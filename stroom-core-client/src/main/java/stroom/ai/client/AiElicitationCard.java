@@ -16,6 +16,7 @@
 
 package stroom.ai.client;
 
+import stroom.svg.shared.SvgImage;
 import stroom.util.shared.NullSafe;
 import stroom.widget.util.client.HtmlBuilder;
 import stroom.widget.util.client.HtmlBuilder.Attribute;
@@ -85,6 +86,8 @@ final class AiElicitationCard {
     static final String NEXT_ATTRIBUTE = "data-form-next";
     /// The class of a page's Back and Next buttons' row.
     static final String NAV_CLASS = "ai-form-nav";
+    /// The class of the arrow on a Back or Next button.
+    static final String NAV_ICON_CLASS = "ai-form-nav-icon";
     /// The class of the Review page.
     static final String REVIEW_CLASS = "ai-form-review";
     /// The class of the Review page's lines.
@@ -319,8 +322,7 @@ final class AiElicitationCard {
                     review.div(lines -> appendReviewLines(lines, questions, answers),
                             Attribute.className(REVIEW_LINES_CLASS));
                     review.div(nav -> {
-                        nav.elem("Back", BUTTON, Attribute.className("allow-focus ai-form-nav-button"),
-                                new Attribute(BACK_ATTRIBUTE, "true"));
+                        appendBackButton(nav);
                         if (submitButton != null) {
                             submitButton.accept(nav);
                         }
@@ -425,20 +427,41 @@ final class AiElicitationCard {
             if (count > 1) {
                 page.div(nav -> {
                     if (index > 0) {
-                        nav.elem("Back", BUTTON, Attribute.className("allow-focus ai-form-nav-button"),
-                                new Attribute(BACK_ATTRIBUTE, "true"));
+                        appendBackButton(nav);
                     }
-                    nav.elem(index == count - 1
-                                    ? "Review"
-                                    : "Next", BUTTON,
-                            Attribute.className("allow-focus ai-form-nav-button ai-form-nav-button--next"),
-                            new Attribute(NEXT_ATTRIBUTE, "true"));
+                    // Next on the last question's page too, though it shows the Review page (decided by the user,
+                    // 2026-12-15, from chat 222).
+                    appendNextButton(nav);
                 }, Attribute.className(NAV_CLASS));
             }
         }, Attribute.className(QUESTION_CLASS + (index == 0
                         ? ""
                         : " " + LATER_CLASS)),
                 new Attribute(PAGE_ATTRIBUTE, String.valueOf(index)));
+    }
+
+    // Back: a left arrow before its text.
+    private static void appendBackButton(final HtmlBuilder nav) {
+        nav.elem(button -> {
+            appendNavIcon(button, SvgImage.ARROW_LEFT);
+            button.span("Back");
+        }, BUTTON, Attribute.className("allow-focus ai-form-nav-button ai-form-nav-button--back"),
+                new Attribute(BACK_ATTRIBUTE, "true"));
+    }
+
+    // Next: a right arrow at its right end.
+    private static void appendNextButton(final HtmlBuilder nav) {
+        nav.elem(button -> {
+            button.span("Next");
+            appendNavIcon(button, SvgImage.ARROW_RIGHT);
+        }, BUTTON, Attribute.className("allow-focus ai-form-nav-button ai-form-nav-button--next"),
+                new Attribute(NEXT_ATTRIBUTE, "true"));
+    }
+
+    private static void appendNavIcon(final HtmlBuilder button, final SvgImage image) {
+        button.span(icon -> icon.appendTrustedString(image.getSvg()),
+                Attribute.className("svg-image " + image.getClassName() + " " + NAV_ICON_CLASS),
+                new Attribute("aria-hidden", "true"));
     }
 
     /// Adds a page's heading: a field's title (its tab's label) as the question, or, when the field has a
