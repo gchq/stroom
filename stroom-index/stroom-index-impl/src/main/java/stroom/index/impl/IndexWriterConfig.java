@@ -27,15 +27,22 @@ import com.fasterxml.jackson.annotation.JsonPropertyDescription;
 import com.fasterxml.jackson.annotation.JsonPropertyOrder;
 import jakarta.validation.constraints.NotNull;
 
+import java.util.Objects;
+
 
 @JsonPropertyOrder(alphabetic = true)
 public class IndexWriterConfig extends AbstractConfig implements IsStroomConfig {
+
+    static final StroomDuration DEFAULT_FLUSH_TIMEOUT = StroomDuration.ofMinutes(5);
+    static final StroomDuration DEFAULT_SHUTDOWN_TIMEOUT = StroomDuration.ofMinutes(10);
 
     private final CacheConfig activeShardCache;
     private final CacheConfig indexShardWriterCache;
     @Deprecated
     private final IndexShardWriterCacheConfig indexShardWriterCacheConfig;
     private final StroomDuration slowIndexWriteWarningThreshold;
+    private final StroomDuration flushTimeout;
+    private final StroomDuration shutdownTimeout;
 
     public IndexWriterConfig() {
         activeShardCache = CacheConfig.builder()
@@ -51,6 +58,8 @@ public class IndexWriterConfig extends AbstractConfig implements IsStroomConfig 
                 .withMaxItems(100)
                 .build();
         slowIndexWriteWarningThreshold = StroomDuration.ofSeconds(1);
+        flushTimeout = DEFAULT_FLUSH_TIMEOUT;
+        shutdownTimeout = DEFAULT_SHUTDOWN_TIMEOUT;
     }
 
     @SuppressWarnings("unused")
@@ -59,11 +68,15 @@ public class IndexWriterConfig extends AbstractConfig implements IsStroomConfig 
             @JsonProperty("activeShardCache") final CacheConfig activeShardCache,
             @JsonProperty("indexShardWriterCache") final CacheConfig indexShardWriterCache,
             @JsonProperty("cache") final IndexShardWriterCacheConfig indexShardWriterCacheConfig,
-            @JsonProperty("slowIndexWriteWarningThreshold") final StroomDuration slowIndexWriteWarningThreshold) {
+            @JsonProperty("slowIndexWriteWarningThreshold") final StroomDuration slowIndexWriteWarningThreshold,
+            @JsonProperty("flushTimeout") final StroomDuration flushTimeout,
+            @JsonProperty("shutdownTimeout") final StroomDuration shutdownTimeout) {
         this.activeShardCache = activeShardCache;
         this.indexShardWriterCache = indexShardWriterCache;
         this.indexShardWriterCacheConfig = indexShardWriterCacheConfig;
         this.slowIndexWriteWarningThreshold = slowIndexWriteWarningThreshold;
+        this.flushTimeout = Objects.requireNonNullElse(flushTimeout, DEFAULT_FLUSH_TIMEOUT);
+        this.shutdownTimeout = Objects.requireNonNullElse(shutdownTimeout, DEFAULT_SHUTDOWN_TIMEOUT);
     }
 
     public CacheConfig getActiveShardCache() {
@@ -88,6 +101,33 @@ public class IndexWriterConfig extends AbstractConfig implements IsStroomConfig 
         return slowIndexWriteWarningThreshold;
     }
 
+    /// The longest the 'Index Writer Flush' job waits for the open index shard writers to flush.
+    ///
+    /// @return The flush timeout. Zero or negative means wait without limit.
+    @NotNull
+    @JsonProperty
+    @JsonPropertyDescription("The longest the 'Index Writer Flush' job waits for the open index shard writers " +
+            "to flush. When this time is reached the job logs the shards that have not finished and ends. " +
+            "Those flushes keep running, and later runs of the job skip those shards until they finish. " +
+            "A value of '0', 'PT0' or less means wait without limit.")
+    public StroomDuration getFlushTimeout() {
+        return flushTimeout;
+    }
+
+    /// The longest shutting down waits for the open index shard writers to close.
+    ///
+    /// @return The shutdown timeout. Zero or negative means wait without limit.
+    @NotNull
+    @JsonProperty
+    @JsonPropertyDescription("The longest shutting down waits for the open index shard writers to close. " +
+            "When this time is reached the shards that have not closed are logged and shutdown carries on. " +
+            "Documents added to them since their last flush may be lost, and their status is reset when the " +
+            "node next starts. " +
+            "A value of '0', 'PT0' or less means wait without limit.")
+    public StroomDuration getShutdownTimeout() {
+        return shutdownTimeout;
+    }
+
     @Override
     public String toString() {
         return "IndexWriterConfig{" +
@@ -95,6 +135,8 @@ public class IndexWriterConfig extends AbstractConfig implements IsStroomConfig 
                 ", indexShardWriterCache=" + indexShardWriterCache +
                 ", indexShardWriterCacheConfig=" + indexShardWriterCacheConfig +
                 ", slowIndexWriteWarningThreshold=" + slowIndexWriteWarningThreshold +
+                ", flushTimeout=" + flushTimeout +
+                ", shutdownTimeout=" + shutdownTimeout +
                 '}';
     }
 }
