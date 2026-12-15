@@ -50,6 +50,25 @@ class TestSessionStepResolver {
     }
 
     @Test
+    void testStartupIndicatorsWithNoRecordAreNotMarkedNotProduced() {
+        final SharedStepData stepData = SessionStepResolver.startProcessStepData(
+                Map.of(new ElementId(MISSING), indicators(MISSING)));
+
+        final SharedElementData data = stepData.getElementData(MISSING);
+        assertThat(data.getIndicators().getMaxSeverity()).isEqualTo(Severity.ERROR);
+        assertThat(data.isProduced())
+                .as("with no record there is nothing to produce, so stepping again will not fill the gap")
+                .isTrue();
+        assertThat(data.getInput()).isNull();
+        assertThat(data.getOutput()).isNull();
+    }
+
+    @Test
+    void testNoStartupIndicatorsAndNoRecordHasNoStepData() {
+        assertThat(SessionStepResolver.startProcessStepData(Map.of())).isNull();
+    }
+
+    @Test
     void testStartupIndicatorsKeepWhetherAnElementWasProduced() {
         final SharedStepData stepData = new SharedStepData(null, Map.of(
                 PRODUCED, new SharedElementData("in", "out", null, false, false, true),

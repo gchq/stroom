@@ -1382,7 +1382,8 @@ audit cannot mistake it for accident.
   entry for every steppable element (`SteppableElements.in`, the same pipeline-derived set the planner uses;
   the store cannot say which elements stepping captures), marking the missing ones
   `SharedElementData.notProduced` (`isProduced() == false`, absent from the JSON means produced). Startup
-  indicators for an element with no entry are folded into a not-produced entry too. The UI shows a "Not
+  indicators for an element with no entry are folded into a not-produced entry too; a step that found no
+  record is never marked, as there is nothing to produce and stepping again would not help. The UI shows a "Not
   produced" note in both panes instead of blank. `TranslationTest` asserts that every element of every
   stepped record in the corpora is produced, so a gap there now fails the tests rather than passing as empty.
 - **Eviction pinning - decided and built** (it was due before stage 3 widened concurrency): the retention LRU

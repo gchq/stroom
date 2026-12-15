@@ -288,13 +288,14 @@ class TestSteppingService {
         Mockito.when(steppableElements.in(any())).thenReturn(Set.of("parser", "xslt"));
         // A pipeline that failed to start: no record, only the startup errors of the element that raised them.
         final SharedStepData startupErrors = new SharedStepData(null, Map.of(
-                "parser", SharedElementData.notProduced(null)));
+                "parser", new SharedElementData(null, null, null, false, false, false)));
         Mockito.when(sessionStepResolver.resolve(any(), any(), any(), anyLong()))
                 .thenReturn(new SessionStepResult(false, true, null, startupErrors, null, "failed", false));
 
         final SteppingResult result = steppingService.step(stepRequest());
 
         assertThat(result.getStepData().getElementMap()).containsOnlyKeys("parser");
+        assertThat(result.getStepData().getElementData("parser").isProduced()).isTrue();
     }
 
     @Test
