@@ -180,9 +180,9 @@ abstract class AbstractE2eTest extends AbstractAiIntegrationTest {
     /// The start choice's option for starting a build from the existing pipeline.
     static final String START_FROM_EXISTING = "Start from the existing pipeline (recommended)";
     /// A catalogue form's message: how many event types it puts to the user, and how many drop rules (counted apart:
-    /// "Accept all 2 event types and 1 drop rule", "Accept all 1 drop rule").
-    static final Pattern ACCEPT_ALL = Pattern.compile("Accept all (?:(\\d+) event types?)?(?: and )?(?:(\\d+) drop "
-                                                      + "rules?)?");
+    /// "Accept all 2 event types and 1 drop rule"; a set of one "Accept the 1 drop rule").
+    static final Pattern ACCEPT_ALL = Pattern.compile("Accept (?:all|the) (?=\\d)(?:(\\d+) event types?)?(?: and )?"
+                                                      + "(?:(\\d+) drop rules?)?");
 
     // The next calls [#leadsOn] makes: those that only read or step, so following them leaves the suite's state
     // as it was.

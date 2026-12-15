@@ -134,9 +134,10 @@ class TestE2eCatalogueEventTypes extends AbstractE2eTest {
         final Map<String, Object> confirmed = confirmedCatalogue(build);
         assertThat(formsSince(beforeLast)).as("the low one's form, and no catch-all form").singleElement()
                 .satisfies(form -> {
-                    assertThat(form.message()).startsWith("Accept all 1 event type,");
+                    // A set of one read as one (seen in chat 222).
+                    assertThat(form.message()).startsWith("Accept the 1 event type,");
                     assertThat(map(map(form.requestedSchema(), "properties"), "amendments"))
-                            .containsEntry("examples", List.of("Accept all 1 event type"))
+                            .containsEntry("examples", List.of("Accept the 1 event type"))
                             .doesNotContainKey("default");
                 });
         assertThat(String.valueOf(confirmed.get("hint"))).contains("No sampled record is uncatalogued");
