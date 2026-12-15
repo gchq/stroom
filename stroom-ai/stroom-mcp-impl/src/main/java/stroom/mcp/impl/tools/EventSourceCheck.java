@@ -72,6 +72,31 @@ final class EventSourceCheck {
         this.answers = new EventSourceAnswers(consent, buildRecords);
     }
 
+    /// The agent's [EventSourceForm#CHOICES_ARG] the save doesn't settle (decided by the user 2026-12-16, as the
+    /// draft doesn't, [EventSourceAnswers#unasked]): where forms can be shown, those for a required element whose
+    /// group's form the user hasn't been shown for the build. They are pre-selected in the save's forms instead. Worked
+    /// out once a save, before any of its forms, so an answer the user gives in the draft step's form is not then
+    /// overwritten by the same call's choice in the save's own check.
+    ///
+    /// @param call    The save's call.
+    /// @param context Its context.
+    /// @param build   The build, or null.
+    /// @param schema  The build's schema, or null where it can't be read.
+    /// @return The choices held back, by element; none without a build, a schema's required elements or forms.
+    /// @throws ToolRefusal for a choice naming an element that isn't a candidate, or an answer that can't be read.
+    Map<String, EventSourceForm.Answer> held(final ToolCall call,
+                                             final ToolCallContext context,
+                                             final String build,
+                                             final EventSchema schema) {
+        final List<EventSourceForm.Required> required = EventSourceForm.required(schema);
+        if (NullSafe.isBlankString(build) || required.isEmpty() || !context.userQuestions().canAsk()) {
+            return Map.of();
+        }
+        final List<String> candidates = EventSourceForm.candidates(schema);
+        return answers.unasked(build, EventSourceForm.choices(JsonValues.mapOrEmpty(ToolArgs.raw(call,
+                EventSourceForm.CHOICES_ARG)), candidates), EventSourceForm.proposable(required, candidates));
+    }
+
     /// The draft's EventSource step, where a draft of the build left it unfinished (decided by the user 2026-12-12;
     /// seen in Haiku evals 01 and 56: the draft listed the stream meta headers for the agent to match, the agent
     /// never drafted again with its proposal, so no form was shown, and it asked the user Environment and the Device
@@ -103,6 +128,7 @@ final class EventSourceCheck {
     /// @param said      What the result says of answers not used, or of rows left to ask in the chat; added to.
     /// @param typeField The stream meta header the build's source types are read from, or null: never offered, nor
     ///                  held for (decided by the user 2026-12-15).
+    /// @param held      The agent's choices pre-selected in the form rather than settled ([#held]).
     /// @return The given mapping with the answers written in, to plan and generate again (none where nothing
     /// changed); or the result showing the optional values' table, the save stopping there.
     /// @throws ToolRefusal where the user left a value the schema requires blank, or an answer was refused twice; or
@@ -120,7 +146,8 @@ final class EventSourceCheck {
                                                  final EventSourceAnswers.Validator validator,
                                                  final EventSourceForm.SampleFill fill,
                                                  final List<String> said,
-                                                 final String typeField) {
+                                                 final String typeField,
+                                                 final Map<String, EventSourceForm.Answer> held) {
         final long startedMs = System.currentTimeMillis();
         final Optional<EventSourceHeaders.Headers> unfinished = answers.unfinishedStep(build);
         if (unfinished.isEmpty()) {
@@ -161,6 +188,8 @@ final class EventSourceCheck {
                 .map(EventSourceHeaders.Header::name)
                 .toList());
         refuseAny(chosen, sourcesAsFallbacks);
+        final Map<String, EventSourceForm.Answer> preselected = new LinkedHashMap<>(held);
+        chosen.keySet().removeAll(preselected.keySet());
         if (eachNamed != null && chosen.containsKey(EventSourceForm.SYSTEM_NAME)
             && EventSourceAnswers.namesEach(chosen.get(EventSourceForm.SYSTEM_NAME), eachNamed).isPresent()) {
             // Each source type's System/Name: the save's check below takes it.
@@ -168,13 +197,15 @@ final class EventSourceCheck {
             namedEach = true;
         }
         kept.putAll(chosen);
+        final EventSourceForm.Proposals suggested = withNamesEach(suggested(build, schema, headers, fill,
+                eachNamed), preselected, eachNamed);
+        final Set<String> forced = forced(preselected, kept, written);
         // The fallbacks asked with their sources: a header's, and a record field's where the save's sample shows it
         // empty in some records (decided by the user 2026-12-13), as the draft asks them.
         final EventSourceForm.Plan plan = EventSourceForm.plan(written, candidates, headers, matched, givenValues,
                 kept, namedEach
                         ? Set.of(EventSourceForm.SYSTEM_NAME)
-                        : Set.of(), offered, EventSourceForm.required(schema), fill);
-        final EventSourceForm.Proposals suggested = suggested(build, schema, headers, fill, eachNamed);
+                        : Set.of(), offered, EventSourceForm.required(schema), fill, forced);
         final List<EventSourceForm.Row> rows = new ArrayList<>();
         for (final EventSourceForm.Row row : plan.rows()) {
             final boolean each = eachNamed != null && EventSourceForm.SYSTEM_NAME.equals(row.element());
@@ -190,6 +221,8 @@ final class EventSourceCheck {
             rows.addAll(EventSourceForm.typeRows(types, suggested.namesEach()));
         }
         EventSourceStep.withSetQuestions(rows, suggested, EventSourceForm.required(schema), candidates);
+        final Map<String, EventSourceForm.Answer> placed = EventSourceStep.preselect(rows, preselected, forced,
+                EventSourceForm.required(schema), candidates);
         // Declined before, and the user has said nothing since: not asked again.
         final Set<String> declined = answers.stillDeclined(build, context);
         final List<String> notAsked = new ArrayList<>(rows.stream()
@@ -208,6 +241,8 @@ final class EventSourceCheck {
         // before not asked again, their table shown in the chat first, then the last form asks of them all.
         final Map<String, String> decided = new LinkedHashMap<>(answers.optionalDecided(build));
         final List<EventSourceForm.Extra> optional = new ArrayList<>(plan.optional());
+        // A value pre-selected in a form is not in the optional values' table too.
+        optional.removeIf(extra -> placed.containsKey(extra.element()));
         final boolean awaiting = answers.takeOptionalChoices(build, JsonValues.mapOrEmpty(ToolArgs.raw(call,
                 EventSourceForm.CHOICES_ARG)), optional, decided, answered, answered);
         final boolean askOptional = !optional.isEmpty() && !awaiting
@@ -237,6 +272,7 @@ final class EventSourceCheck {
                     askOptional && asksAgent
                             ? optional.size()
                             : 0);
+            answers.preselected(build, placed, asked.answers().keySet());
             asked.declined().forEach(row -> notAsked.add(row.element()));
             if (!asked.unanswered().isEmpty()) {
                 // A form put aside by a message in the chat: nothing saved, the next save shows the forms left.
@@ -347,6 +383,37 @@ final class EventSourceCheck {
             SourceTypeSystemNames.apply(json, eachNamed, namesEach);
         }
         return new Finished(TranslationMapping.parse(json), null);
+    }
+
+    // The suggestions with a group's System/Name pre-selected as each source type's suggested in their tabs, the
+    // choice then taken out of those pre-selected (as the draft does).
+    private static EventSourceForm.Proposals withNamesEach(final EventSourceForm.Proposals suggested,
+                                                           final Map<String, EventSourceForm.Answer> preselected,
+                                                           final SourceTypeScope eachNamed) {
+        if (eachNamed == null || !preselected.containsKey(EventSourceForm.SYSTEM_NAME)) {
+            return suggested;
+        }
+        final Optional<Map<String, String>> names = EventSourceAnswers.namesEach(preselected.get(
+                EventSourceForm.SYSTEM_NAME), eachNamed);
+        if (names.isEmpty()) {
+            return suggested;
+        }
+        preselected.remove(EventSourceForm.SYSTEM_NAME);
+        return suggested.withNamesEach(names.get());
+    }
+
+    // The elements pre-selected that are asked for their choice (as the draft asks them): not kept already, and not
+    // written just so already.
+    private static Set<String> forced(final Map<String, EventSourceForm.Answer> preselected,
+                                      final Map<String, EventSourceForm.Answer> kept,
+                                      final Map<String, Object> written) {
+        final Set<String> out = new LinkedHashSet<>();
+        preselected.forEach((element, answer) -> {
+            if (!kept.containsKey(element) && !EventSourceForm.writes(written, element, answer)) {
+                out.add(element);
+            }
+        });
+        return out;
     }
 
     // The agent's suggestions kept with the build, read as the draft reads them (a field's or header's checks only
@@ -484,6 +551,7 @@ final class EventSourceCheck {
     /// @param reasons   Why an answer kept for an element was refused, by element: asked again, with the reason.
     /// @param validator Checks an answer.
     /// @param said      What the result says of answers not used; added to.
+    /// @param held      The agent's choices pre-selected in the form rather than settled ([#held]).
     /// @return The given mapping with the answers written in, to plan and generate again; empty where nothing
     /// changed.
     /// @throws ToolRefusal where a value is still to come from the user: no form could be shown, the user left it
@@ -500,7 +568,8 @@ final class EventSourceCheck {
                                         final Map<String, String> proposals,
                                         final Map<String, String> reasons,
                                         final EventSourceAnswers.Validator validator,
-                                        final List<String> said) {
+                                        final List<String> said,
+                                        final Map<String, EventSourceForm.Answer> held) {
         final List<EventSourceForm.Required> required = EventSourceForm.required(schema);
         if (required.isEmpty()) {
             return Optional.empty();
@@ -526,6 +595,23 @@ final class EventSourceCheck {
                 JsonValues.mapOrEmpty(ToolArgs.raw(call, EventSourceForm.CHOICES_ARG)),
                 EventSourceForm.candidates(schema)));
         refuseAny(chosen, checks);
+        // The choices held back ([#held]) are said not used as any answer is, but neither kept nor written:
+        // pre-selected in this form where it asks their element; one the draft step's form showed or the user
+        // answered (kept) already is left to that. One no form of the save shows (its element written already) is
+        // taken as before.
+        final Set<String> givenNow = Set.copyOf(chosen.keySet());
+        final Map<String, EventSourceForm.Answer> allChosen = new LinkedHashMap<>(chosen);
+        final Map<String, EventSourceForm.Answer> keptBefore = answers.kept(build);
+        final Map<String, EventSourceForm.Answer> preselected = new LinkedHashMap<>();
+        held.forEach((element, answer) -> {
+            final boolean askedHere = recordOnly.contains(element) || unfilled.stream()
+                    .anyMatch(one -> one.element().equals(element) || one.row().equals(element)
+                                     || !one.isLeaf() && element.startsWith(one.element() + "/"));
+            if (askedHere || keptBefore.containsKey(element) || answers.wasPreselected(build, element)) {
+                preselected.put(element, answer);
+            }
+        });
+        chosen.keySet().removeAll(preselected.keySet());
         Map<String, String> namesEach = Map.of();
         if (chosen.containsKey(EventSourceForm.SYSTEM_NAME)) {
             final Optional<Map<String, String>> each = EventSourceAnswers.namesEach(chosen.get(
@@ -539,17 +625,17 @@ final class EventSourceCheck {
         if (!namesEach.isEmpty()) {
             answers.keepNamesEach(build, namesEach);
         }
-        notUsed(written, chosen, unfilled, recordOnly, said);
+        notUsed(written, allChosen, unfilled, recordOnly, said);
         // Said on the call that gives them only, not at every save after (decided by the user 2026-12-12).
-        said.addAll(byTemplate(written, chosen.keySet()));
+        said.addAll(byTemplate(written, givenNow));
         final Map<String, EventSourceForm.Answer> kept = kept(build);
         reasons.keySet().forEach(kept::remove);
         if (namesEach.isEmpty()) {
             namesEach = keptNamesEach(build, eachNamed);
         }
 
-        final EventSourceForm.Proposals suggested = suggested(build, schema, EventSourceHeaders.of(List.of()),
-                EventSourceForm.SampleFill.NONE, eachNamed);
+        final EventSourceForm.Proposals suggested = withNamesEach(suggested(build, schema,
+                EventSourceHeaders.of(List.of()), EventSourceForm.SampleFill.NONE, eachNamed), preselected, eachNamed);
         final Map<String, EventSourceForm.Answer> toApply = new LinkedHashMap<>();
         final List<EventSourceForm.Row> rows = new ArrayList<>();
         boolean namesToApply = false;
@@ -584,6 +670,8 @@ final class EventSourceCheck {
             }
         }
 
+        final Map<String, EventSourceForm.Answer> placed = EventSourceStep.preselect(rows, preselected, Set.of(),
+                required, EventSourceForm.candidates(schema));
         // Declined, and the user has said nothing since: refused plainly, not asked again.
         final Set<String> declined = answers.stillDeclined(build, context);
         final List<String> stillDeclined = rows.stream()
@@ -603,6 +691,7 @@ final class EventSourceCheck {
             });
             final EventSourceAnswers.Asked asked = answers.ask(call, context, BuildTranslationXsltTool.NAME, build,
                     rows, askedAgain, checks);
+            answers.preselected(build, placed, asked.answers().keySet());
             if (!asked.unanswered().isEmpty()) {
                 // A form put aside by a message in the chat: the answers of the forms submitted are kept already.
                 throw new ToolRefusal("Nothing was saved. " + EventSourceForm.putAside(asked.unanswered(),

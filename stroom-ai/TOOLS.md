@@ -9337,7 +9337,10 @@ rows' pipeline), `output_feed`, `registry` (`uuid`, `name`, `translated`) and `g
   `feed_generator` (the feed's own Generator as the user said it in the chat, where no form can be shown; from
   2026-12-11 the Generator is asked in draft_translation_mapping's EventSource form, and the build's recorded answer
   is taken as the feed's; from 2026-12-12 a save with none asks it in the same form); `event_source_choices` (as
-  draft_translation_mapping takes it: only where no form can be shown or the user answered in the chat) and
+  draft_translation_mapping takes it: only where no form can be shown or the user answered in the chat; from
+  2026-12-16, as at the draft, a choice for a required element whose group's form the user hasn't been shown for
+  the build is pre-selected in the save's forms, the draft step's and the save's own, not settled; worked out once a
+  save, before either form; one neither form asks, its element written already, is taken as before) and
   `references`.
 * **Returns**: the generator's result (`ok`, `xslt` only with `include_xslt`: unsaved, `xslt_chars` and
   `xslt_path`, the code written to `/outputs/build_translation_xslt/<build or name>.xsl` in the session's workspace

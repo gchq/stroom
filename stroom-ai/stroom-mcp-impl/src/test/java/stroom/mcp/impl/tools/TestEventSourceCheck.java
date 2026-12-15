@@ -654,6 +654,91 @@ class TestEventSourceCheck {
                 .startsWith("Nothing in the mapping writes EventSource/System/Organisation"));
     }
 
+    @Test
+    void choicesGivenToASaveFinishingTheDraftsStepArePreselectedNotSettledUnasked() {
+        // Decided by the user 2026-12-16, at the save as at the draft: the agent's choices given before the form was
+        // shown are pre-selected in it (its default), for the user to confirm or change.
+        final Map<String, Object> mapping = headersAnswered();
+        world.forms = true;
+        world.answers.put("Environment", "Header 'Environment': Production (1 part), Test (1 part)");
+
+        final Map<String, Object> saved = world.call(save, Map.of("mapping", mapping, "build", BUILD, "name", "W",
+                "sample", RECORDS, EventSourceForm.CHOICES_ARG, Map.of("System/Environment",
+                        "meta:Environment|Production", "Generator", "Acme agent")));
+
+        assertThat(saved).as(String.valueOf(saved)).containsKey("saved");
+        final String shown = EventSourceForms.shown(world);
+        assertThat(shown).contains("default=Header 'Environment', else 'Production'",
+                "default='Acme agent' (suggested)");
+        // The Environment the user changed is the build's; the Generator they confirmed.
+        assertThat(world.world.records().draftChoice(BUILD, EventSourceForm.KEPT_KEY).orElseThrow()).asString()
+                .contains("System/Environment=meta:Environment,", "Generator=Acme agent")
+                .doesNotContain("Production");
+    }
+
+    @Test
+    void aChoiceGivenToTheSavesOwnFormBeforeItWasShownIsPreselected() {
+        world.forms = true;
+
+        final Map<String, Object> saved = world.call(save, Map.of("mapping", withoutEnvironment(), "build", VPN,
+                "name", "S", "sample", LOGINS, EventSourceForm.CHOICES_ARG, Map.of("System/Environment", "Prod")));
+
+        assertThat(saved).as(String.valueOf(saved)).containsKey("saved");
+        assertThat(world.asked).anyMatch(EventSourceForms.ANY);
+        assertThat(EventSourceForms.shown(world)).contains("default='Prod' (suggested)");
+        assertThat(world.world.records().draftChoice(VPN, EventSourceForm.KEPT_KEY).orElseThrow()).asString()
+                .contains("System/Environment=Prod");
+    }
+
+    @Test
+    void aChoiceNoFormOfTheSaveShowsIsTakenAsBefore() {
+        // The element is written already, so no form of the save asks it: there is nothing to pre-select it in.
+        world.forms = true;
+
+        final Map<String, Object> saved = world.call(save, Map.of("mapping", TranslationWorld.mapping(), "build",
+                VPN, "name", "S", "sample", LOGINS, EventSourceForm.CHOICES_ARG, Map.of("Generator", "acme")));
+
+        assertThat(saved).as(String.valueOf(saved)).containsKey("saved");
+        assertThat(world.asked).noneMatch(EventSourceForms.ANY);
+        assertThat(JsonValues.strings(saved.get("warnings"))).contains("EventSource/Generator is already written as "
+                                                                       + "'vpnd': the answer 'acme' wasn't used "
+                                                                       + "(change it with changes=).");
+        assertThat(world.world.records().draftChoice(VPN, EventSourceForm.KEPT_KEY).orElseThrow()).asString()
+                .contains("Generator=acme");
+    }
+
+    @Test
+    void aChoiceGivenToTheSaveWhereNoFormCanBeShownIsSettled() {
+        final Map<String, Object> saved = world.call(save, Map.of("mapping", withoutEnvironment(), "build", VPN,
+                "name", "S", "sample", LOGINS, EventSourceForm.CHOICES_ARG, Map.of("System/Environment", "Prod")));
+
+        assertThat(saved).as(String.valueOf(saved)).containsKey("saved");
+        assertThat(world.asked).noneMatch(EventSourceForms.ANY);
+        assertThat(world.world.records().draftChoice(VPN, EventSourceForm.KEPT_KEY).orElseThrow()).asString()
+                .contains("System/Environment=Prod");
+    }
+
+    @Test
+    void aChoiceGivenToTheSaveAfterItsFormWasDeclinedIsSettled() {
+        world.forms = true;
+        final ChatTalk talk = new ChatTalk();
+        world.chatPlace = talk;
+        world.declined.add("EventSource System");
+        assertThat(String.valueOf(world.call(save, Map.of("mapping", withoutEnvironment(), "build", VPN, "name",
+                "S", "sample", LOGINS)).get("error"))).contains("declined");
+
+        talk.userAsks();
+        world.declined.clear();
+        world.asked.clear();
+        final Map<String, Object> saved = world.call(save, Map.of("mapping", withoutEnvironment(), "build", VPN,
+                "name", "S", "sample", LOGINS, EventSourceForm.CHOICES_ARG, Map.of("System/Environment", "Prod")));
+
+        assertThat(saved).as(String.valueOf(saved)).containsKey("saved");
+        assertThat(world.asked).noneMatch(EventSourceForms.ANY);
+        assertThat(world.world.records().draftChoice(VPN, EventSourceForm.KEPT_KEY).orElseThrow()).asString()
+                .contains("System/Environment=Prod");
+    }
+
     // The site's Device template, in the build's folder; its href.
     private String siteDevice() {
         world.world.guard().buildFolder(VPN);

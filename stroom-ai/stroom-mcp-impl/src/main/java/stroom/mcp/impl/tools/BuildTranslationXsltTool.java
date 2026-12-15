@@ -496,7 +496,9 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
                                                                           + DraftTranslationMappingTool.NAME
                                                                           + " takes it: only where no form can "
                                                                           + "be shown or the user answered in "
-                                                                          + "the chat."))
+                                                                          + "the chat; before a required "
+                                                                          + "value's form was shown, only "
+                                                                          + "pre-selected in it."))
                         .addEnumProperty(DOMAIN_SPLIT_ARG, List.of(DomainSplits.SPLIT, DomainSplits.KEEP),
                                 "Only on the user's word in the chat: split the domain off users' Ids, or keep them "
                                 + "whole. The latest word, over an answer kept with the XSLT or the feed's groups'.")
@@ -1147,9 +1149,13 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         // The draft's EventSource step, where no draft of the build finished it: its form asked here first.
         TranslationMapping given = asGiven;
         final TranslationMapping effective = checked(b);
+        // The agent's choices for values whose form the user hasn't been shown: pre-selected, not settled (decided by
+        // the user 2026-12-16), worked out once for both forms below.
+        final Map<String, EventSourceForm.Answer> held = eventSource.held(call, context, build, schema);
         final EventSourceCheck.Finished stepped = eventSource.finishDraftStep(call, context, build, schema,
                 asGiven, effective, groups.feedEventSource(build).orElse(null), eachNamed, proposals,
-                validator, sampleFill(b, effective), b.eventSourceSaid, builds.sourceTypeHeader(build).orElse(null));
+                validator, sampleFill(b, effective), b.eventSourceSaid, builds.sourceTypeHeader(build).orElse(null),
+                held);
         if (stepped.showing() != null) {
             return Optional.of(stepped.showing());
         }
@@ -1161,7 +1167,8 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         final Optional<TranslationMapping> answered = eventSource.settle(call, context, build, schema, given,
                 checked(b), b.group == null
                         ? null
-                        : b.group.common(), eachNamed, proposals, b.refusedAnswers, validator, b.eventSourceSaid);
+                        : b.group.common(), eachNamed, proposals, b.refusedAnswers, validator, b.eventSourceSaid,
+                held);
         if (answered.isEmpty()) {
             return Optional.empty();
         }

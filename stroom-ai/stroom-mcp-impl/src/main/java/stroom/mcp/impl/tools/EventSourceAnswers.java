@@ -462,6 +462,14 @@ final class EventSourceAnswers {
         }
     }
 
+    /// @param build   The build, or null.
+    /// @param element An element below EventSource.
+    /// @return True where the agent's choice for it was pre-selected in a form shown and not answered there
+    /// ([#PRESELECTED]).
+    boolean wasPreselected(final String build, final String element) {
+        return choice(build, PRESELECTED).containsKey(element);
+    }
+
     // Marks a group's form of required values shown to the user ([#ASKED]).
     private void markAsked(final String build, final String group) {
         final Map<String, Object> asked = new LinkedHashMap<>(choice(build, ASKED));
