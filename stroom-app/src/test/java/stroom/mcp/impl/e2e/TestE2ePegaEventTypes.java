@@ -145,6 +145,21 @@ class TestE2ePegaEventTypes extends AbstractE2eTest {
         final Map<String, Object> drafted = draftedMapping(draft);
         final String rules = JsonUtil.writeValueAsString(drafted.get("events"), false);
         assertThat(rules).contains(EXPECTED.keySet().toArray(String[]::new));
+        // Each event type listed by the name event_types= takes; one type's rules read by it, in full, from the draft
+        // the server holds, a small part of the whole (decided by the user 2026-12-15; seen: a 4.8 MB draft dug
+        // into with jq and read_file).
+        assertThat(map(map(draft, "mapping_outline"), "event_types")).containsKeys(
+                EXPECTED.keySet().toArray(String[]::new));
+        final Map<String, Object> page = json("draft_translation_mapping", args("build", BUILD, "event_types",
+                List.of("Update-Password")));
+        dump("draft_translation_mapping event_types", page);
+        assertThat(list(page, "rules")).isNotEmpty().allSatisfy(rule -> assertThat(jsonOf(rule))
+                .contains("\"Update-Password\"").doesNotContain("\"Update-Operator\""));
+        final int whole = jsonOf(drafted).length();
+        final int outlined = jsonOf(draft).length();
+        final int paged = jsonOf(page).length();
+        dump("draft sizes", Map.of("whole", whole, "outline", outlined, "one_event_type", paged));
+        assertThat(paged).as("one event type's page of a %s-character draft", whole).isLessThan(whole / 5);
 
         // ### The group saved from the draft the server keeps, sending only what changes (the time chosen); its
         // pipeline stepped clean and processed.
