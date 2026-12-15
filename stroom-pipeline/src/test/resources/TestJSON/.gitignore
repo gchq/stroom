@@ -1,0 +1,4 @@
+*_out_tmp
+*.err_tmp
+# Written by TestJSONParser.testVeryLargeArray each time it runs.
+VeryLargeArray.in

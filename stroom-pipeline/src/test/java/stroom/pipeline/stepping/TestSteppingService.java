@@ -20,7 +20,9 @@ import stroom.meta.api.MetaService;
 import stroom.pipeline.factory.PipelineDataHolder;
 import stroom.pipeline.factory.PipelineDataHolderFactory;
 import stroom.pipeline.factory.PipelineFactory.MidPipelineScope;
+import stroom.pipeline.shared.SharedElementData;
 import stroom.pipeline.shared.stepping.PipelineStepRequest;
+import stroom.pipeline.shared.stepping.SharedStepData;
 import stroom.pipeline.shared.stepping.StepLocation;
 import stroom.pipeline.shared.stepping.StepType;
 import stroom.pipeline.shared.stepping.SteppingResult;
@@ -37,6 +39,8 @@ import stroom.pipeline.stepping.read.SteppableElements;
 import stroom.pipeline.stepping.read.SteppingGraphBuilder.Graph;
 import stroom.pipeline.stepping.session.SteppingSession;
 import stroom.pipeline.stepping.session.SteppingSessionRegistry;
+import stroom.pipeline.stepping.store.CapturedData;
+import stroom.pipeline.stepping.store.CapturedElementData;
 import stroom.pipeline.stepping.store.RecordRange;
 import stroom.pipeline.stepping.store.StepDataStore;
 import stroom.pipeline.stepping.store.StepDataStoreManager;
@@ -48,16 +52,22 @@ import stroom.task.api.TaskContext;
 import stroom.task.api.TaskContextFactory;
 import stroom.task.api.TaskManager;
 import stroom.task.shared.TaskId;
+import stroom.util.shared.ElementId;
 import stroom.util.shared.PermissionException;
 import stroom.util.shared.ResultPage;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.mockito.Mockito;
 
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
@@ -75,6 +85,17 @@ class TestSteppingService {
 
     private static final long META_ID = 123L;
     private static final String SESSION_ID = "session-1";
+    // parser -> A, then A feeds both B and C.
+    private static final Graph FORK = new Graph(
+            List.of(new PlannerElement("parser", true),
+                    new PlannerElement("A", false),
+                    new PlannerElement("B", false),
+                    new PlannerElement("C", false)),
+            Map.of("parser", List.of(),
+                    "A", List.of("parser"),
+                    "B", List.of("A"),
+                    "C", List.of("A")));
+
 
     private final TaskContextFactory taskContextFactory = Mockito.mock(TaskContextFactory.class);
     private final ReprocessDriver reprocessDriver = Mockito.mock(ReprocessDriver.class);
@@ -87,6 +108,7 @@ class TestSteppingService {
     private final SessionStepResolver sessionStepResolver = Mockito.mock(SessionStepResolver.class);
     private final SteppingSessionRegistry sessionRegistry = Mockito.mock(SteppingSessionRegistry.class);
     private final SteppingSession session = Mockito.mock(SteppingSession.class);
+    private final SteppableElements steppableElements = Mockito.mock(SteppableElements.class);
     private final TaskContext producerTaskContext = Mockito.mock(TaskContext.class);
     private final TaskId producerTaskId = new TaskId("producer", null);
 
@@ -169,7 +191,7 @@ class TestSteppingService {
                 SteppingConfig::new,
                 sessionStepResolver,
                 sessionRegistry,
-                Mockito.mock(SteppableElements.class));
+                steppableElements);
     }
 
     @AfterEach
@@ -246,6 +268,55 @@ class TestSteppingService {
     }
 
     @Test
+    void testAFoundRecordMarksASteppableElementWithNoDataAsNotProduced() {
+        givenAStepCanReachTheResolver();
+        Mockito.when(steppableElements.in(any())).thenReturn(Set.of("parser", "xslt"));
+        final SharedElementData parserData = new SharedElementData("in", "out", null, false, false, true);
+        Mockito.when(sessionStepResolver.resolve(any(), any(), any(), anyLong()))
+                .thenReturn(found(Map.of("parser", parserData)));
+
+        final SharedStepData stepData = steppingService.step(stepRequest()).getStepData();
+
+        assertThat(stepData.getElementMap()).containsOnlyKeys("parser", "xslt");
+        assertThat(stepData.getElementData("parser")).isSameAs(parserData);
+        assertThat(stepData.getElementData("xslt").isProduced())
+                .as("a steppable element the store holds nothing for was never produced")
+                .isFalse();
+    }
+
+    @Test
+    void testAFoundRecordWithEveryElementProducedIsUnchanged() {
+        givenAStepCanReachTheResolver();
+        Mockito.when(steppableElements.in(any())).thenReturn(Set.of("parser"));
+        final SharedElementData empty = new SharedElementData(null, null, null, false, false, false);
+        Mockito.when(sessionStepResolver.resolve(any(), any(), any(), anyLong()))
+                .thenReturn(found(Map.of("parser", empty)));
+
+        final SharedStepData stepData = steppingService.step(stepRequest()).getStepData();
+
+        assertThat(stepData.getElementMap()).containsOnlyKeys("parser");
+        assertThat(stepData.getElementData("parser").isProduced())
+                .as("an element that ran and produced nothing was still produced")
+                .isTrue();
+    }
+
+    @Test
+    void testAStepThatFoundNoRecordIsNotMarked() {
+        givenAStepCanReachTheResolver();
+        Mockito.when(steppableElements.in(any())).thenReturn(Set.of("parser", "xslt"));
+        // A pipeline that failed to start: no record, only the startup errors of the element that raised them.
+        final SharedStepData startupErrors = new SharedStepData(null, Map.of(
+                "parser", new SharedElementData(null, null, null, false, false, false)));
+        Mockito.when(sessionStepResolver.resolve(any(), any(), any(), anyLong()))
+                .thenReturn(new SessionStepResult(false, true, null, startupErrors, null, "failed", false));
+
+        final SteppingResult result = steppingService.step(stepRequest());
+
+        assertThat(result.getStepData().getElementMap()).containsOnlyKeys("parser");
+        assertThat(result.getStepData().getElementData("parser").isProduced()).isTrue();
+    }
+
+    @Test
     void testStepFailingOnAnOpenSessionStillFails() {
         givenAStepCanReachTheResolver();
         Mockito.when(session.isClosed()).thenReturn(false);
@@ -255,6 +326,83 @@ class TestSteppingService {
         assertThatThrownBy(() -> steppingService.step(stepRequest()))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("boom");
+    }
+
+    @Test
+    void testAnElementWithNoFingerprintBelowTheStartDoesNotBlockAStoreAnswer(@TempDir final Path dir) {
+        // "unconfigured" sits below the start but has no fingerprint, so a reprocess never writes it: it
+        // has nothing to hold, and must not stop the store answering records the start and "writer" hold.
+        final StepDataStore store = storeHolding(dir, 0, 4, "start", "writer");
+        final ElementFingerprints fingerprints = fingerprints("start", "writer");
+
+        final StreamSweep answered = steppingService.satisfiedFromStore(META_ID, store,
+                List.of("start", "unconfigured", "writer"), fingerprints, new RecordRange(0L, 2L, 4L));
+
+        assertThat(answered).isNotNull();
+        assertThat(answered.getDemand()).isEqualTo(new RecordRange(0L, 2L, 4L));
+    }
+
+    @Test
+    void testAStartWithNoFingerprintIsNeverAnsweredFromTheStore(@TempDir final Path dir) {
+        final StepDataStore store = storeHolding(dir, 0, 4, "writer");
+
+        assertThat(steppingService.satisfiedFromStore(META_ID, store, List.of("start", "writer"),
+                fingerprints("writer"), new RecordRange(0L, 2L, 4L)))
+                .isNull();
+    }
+
+    @Test
+    void testAnElementBelowTheStartMissingARecordBlocksAStoreAnswer(@TempDir final Path dir) {
+        // "writer" holds records 0..3 only, so the window 2..4 is not answered.
+        final StepDataStore store = storeHolding(dir, 0, 4, "start");
+        putRecords(store, 0, 3, "writer");
+
+        assertThat(steppingService.satisfiedFromStore(META_ID, store, List.of("start", "writer"),
+                fingerprints("start", "writer"), new RecordRange(0L, 2L, 4L)))
+                .isNull();
+    }
+
+    @Test
+    void testAnEditBelowAnElementThatHoldsTheRecordReprocessesFromIt(@TempDir final Path dir) {
+        // Only B is edited, and A holds record 4: re-run B alone, fed from A.
+        final StepDataStore store = forkStore(dir);
+
+        final SteppingService.Plan plan = steppingService.planFor(FORK, store,
+                forkFingerprints("fp-B-edited", "fp-C"), new RecordRange(0L, 4L, 4L), true);
+
+        assertThat(plan.decision().startElementId()).isEqualTo("B");
+        assertThat(plan.decision().upstreamElementId()).isEqualTo("A");
+        assertThat(plan.forSpanOnly()).isTrue();
+    }
+
+    @Test
+    void testEditsEitherSideOfAForkReprocessFromAboveItOnceTheCaptureHasCompleted(@TempDir final Path dir) {
+        // B and C are both edited. Against record 4, A is reused and there are two entries (B and C), which
+        // cannot be reprocessed. Against the whole stream A, which holds only records 0..5, is re-run too:
+        // one entry, fed from the parser - a reprocess, not a full sweep from source.
+        final StepDataStore store = forkStore(dir);
+        final ElementFingerprints bothEdited = forkFingerprints("fp-B-edited", "fp-C-edited");
+
+        final SteppingService.Plan plan = steppingService.planFor(FORK, store, bothEdited,
+                new RecordRange(0L, 4L, 4L), true);
+
+        assertThat(plan.decision().fullSweep()).isFalse();
+        assertThat(plan.decision().startElementId()).isEqualTo("A");
+        assertThat(plan.decision().upstreamElementId()).isEqualTo("parser");
+        assertThat(plan.forSpanOnly())
+                .as("the plan was made against the whole stream")
+                .isFalse();
+    }
+
+    @Test
+    void testEditsEitherSideOfAForkNeedAFullSweepWhileTheCaptureIsRunning(@TempDir final Path dir) {
+        // Without a completed capture, a plan against the whole stream is not safe to reprocess from.
+        final StepDataStore store = forkStore(dir);
+
+        final SteppingService.Plan plan = steppingService.planFor(FORK, store,
+                forkFingerprints("fp-B-edited", "fp-C-edited"), new RecordRange(0L, 4L, 4L), false);
+
+        assertThat(plan.decision().fullSweep()).isTrue();
     }
 
     @Test
@@ -389,6 +537,57 @@ class TestSteppingService {
         assertThat(SteppingService.answers(null, null, new RecordRange(0L, 0L, 9L))).isFalse();
     }
 
+    // The parser holds the whole stream, records 0..9. A, B and C hold records 0..5, which were visited
+    // before the edit.
+    private static StepDataStore forkStore(final Path dir) {
+        final StepDataStore store = storeHolding(dir, 0, 5, "parser", "A", "B", "C");
+        putRecords(store, 6, 9, "parser");
+        return store;
+    }
+
+    private static ElementFingerprints forkFingerprints(final String bFingerprint, final String cFingerprint) {
+        final Map<String, String> fingerprints = Map.of(
+                "parser", "fp-parser",
+                "A", "fp-A",
+                "B", bFingerprint,
+                "C", cFingerprint);
+        return new ElementFingerprints(fingerprints, fingerprints);
+    }
+
+    // A store holding records first..last for each of the elements, each under its own fingerprint.
+    private static StepDataStore storeHolding(final Path dir,
+                                              final long first,
+                                              final long last,
+                                              final String... elementIds) {
+        final StepDataStore store = new StepDataStore(dir.resolve("store"), new SteppingConfig());
+        putRecords(store, first, last, elementIds);
+        return store;
+    }
+
+    private static void putRecords(final StepDataStore store,
+                                   final long first,
+                                   final long last,
+                                   final String... elementIds) {
+        for (long record = first; record <= last; record++) {
+            final List<StepDataStore.ElementRecord> elements = new ArrayList<>();
+            for (final String elementId : elementIds) {
+                elements.add(new StepDataStore.ElementRecord(new ElementId(elementId), "fp-" + elementId,
+                        new CapturedElementData(null, CapturedData.text(elementId + record), false, false,
+                                true, null)));
+            }
+            store.putRecord(new StepLocation(META_ID, 0L, record), elements);
+        }
+    }
+
+    // Fingerprints for the elements, matching what storeHolding writes them under.
+    private static ElementFingerprints fingerprints(final String... elementIds) {
+        final Map<String, String> fingerprints = new HashMap<>();
+        for (final String elementId : elementIds) {
+            fingerprints.put(elementId, "fp-" + elementId);
+        }
+        return new ElementFingerprints(fingerprints, fingerprints);
+    }
+
     private static StreamSweep onDemandProducer(final RecordRange demand) {
         final StreamSweep producer = new StreamSweep(META_ID, Mockito.mock(StepDataStore.class));
         producer.markOnDemand();
@@ -408,6 +607,19 @@ class TestSteppingService {
         Mockito.when(session.getSessionId()).thenReturn(SESSION_ID);
         Mockito.when(session.getStreamIdList()).thenReturn(List.of(META_ID));
         Mockito.when(sessionRegistry.getOrCreate(any(), any(), any(), any())).thenReturn(session);
+    }
+
+    // A step that found record 0 of the stream, with the given element data.
+    private static SessionStepResult found(final Map<String, SharedElementData> elementMap) {
+        final StepLocation location = new StepLocation(META_ID, 0L, 0L);
+        return new SessionStepResult(
+                true,
+                true,
+                location,
+                new SharedStepData(null, elementMap),
+                null,
+                null,
+                false);
     }
 
     // A completed step whose capture failed with the given message.

@@ -257,24 +257,34 @@ public class SessionStepResolver {
     }
 
     /// Step data holding only the indicators the pipeline raised while starting up, for a step with no
-    /// record to fold them into.
+    /// record to fold them into. With no record there is nothing an element could have produced, so the
+    /// entries are not marked as not produced: the UI shows their errors and leaves the panes blank.
     ///
+    /// @param startProcessIndicators The indicators each element raised while the pipeline started up.
     /// @return The step data, or null if there are no indicators.
-    private SharedStepData startProcessStepData(final Map<ElementId, Indicators> startProcessIndicators) {
+    static SharedStepData startProcessStepData(final Map<ElementId, Indicators> startProcessIndicators) {
         if (startProcessIndicators.isEmpty()) {
             return null;
         }
-        return mergeStartProcessIndicators(new SharedStepData(null, Map.of()), startProcessIndicators);
+        final Map<String, SharedElementData> elementMap = new HashMap<>();
+        startProcessIndicators.forEach((elementId, indicators) -> elementMap.put(
+                elementId.getId(),
+                new SharedElementData(null, null, indicators, false, false, false)));
+        return new SharedStepData(null, elementMap);
     }
 
-    /**
-     * Fold a stream's startup indicators into the step data for a record. The live path merges these into
-     * the element data it is about to return; here the data has been read back from the store, so the
-     * (immutable) element data is rebuilt with the combined indicators. An element that raised indicators
-     * while starting up but never captured any IO still gets an entry, or its errors would be invisible.
-     */
-    private SharedStepData mergeStartProcessIndicators(final SharedStepData stepData,
-                                                       final Map<ElementId, Indicators> startProcessIndicators) {
+    /// Fold a stream's startup indicators into the step data for a found record. The live path merges these
+    /// into the element data it is about to return; here the data has been read back from the store, so the
+    /// (immutable) element data is rebuilt with the combined indicators. An element that raised indicators
+    /// while starting up but captured no IO for the record still gets an entry, or its errors would be
+    /// invisible; the entry is marked as not produced, so it is not mistaken for an element that ran and
+    /// produced nothing.
+    ///
+    /// @param stepData               The step data read back from the store for the record. May be null.
+    /// @param startProcessIndicators The indicators each element raised while the pipeline started up.
+    /// @return The step data with the indicators folded in, or `stepData` itself if there are none.
+    static SharedStepData mergeStartProcessIndicators(final SharedStepData stepData,
+                                                      final Map<ElementId, Indicators> startProcessIndicators) {
         if (stepData == null || startProcessIndicators.isEmpty()) {
             return stepData;
         }
@@ -282,7 +292,7 @@ public class SessionStepResolver {
         startProcessIndicators.forEach((elementId, indicators) -> {
             final SharedElementData existing = merged.get(elementId.getId());
             merged.put(elementId.getId(), existing == null
-                    ? new SharedElementData(null, null, indicators, false, false, false)
+                    ? SharedElementData.notProduced(indicators)
                     : new SharedElementData(
                             existing.getInput(),
                             existing.getOutput(),
@@ -290,7 +300,8 @@ public class SessionStepResolver {
                             existing.isFormatInput(),
                             existing.isFormatOutput(),
                             existing.isHasOutput(),
-                            existing.isIndicativeCounts()));
+                            existing.isIndicativeCounts(),
+                            existing.isProduced()));
         });
         return new SharedStepData(stepData.getSourceLocation(), merged);
     }

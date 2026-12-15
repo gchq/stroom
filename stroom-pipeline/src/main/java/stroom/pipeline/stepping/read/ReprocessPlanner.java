@@ -40,7 +40,8 @@ public class ReprocessPlanner {
     private final StagePlanner stagePlanner = new StagePlanner();
 
     /**
-     * @param elements  the steppable elements in topological order, with the record-boundary flag.
+     * @param elements  the steppable elements, in any order, with the record-boundary flag. Each is judged on
+     *                  its own, so the order changes nothing; the graph does not list them in processing order.
      * @param parentsOf steppable child id → its steppable upstream neighbour ids.
      * @param store     the stream's current store (holds the chunks a prior sweep captured).
      * @param current   the fingerprints for the current pipeline configuration.
