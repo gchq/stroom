@@ -129,6 +129,30 @@ class TestSearchExpressionQueryBuilder {
         assertThat(queryText(noWords)).isEqualTo("*:*");
     }
 
+    // Has of an analysed field is Solr's own search: every word, as has splits it, and each phrase, which Solr's
+    // analyser reads; has_cs is narrowed, as Solr's analyser may lower case.
+    @Test
+    void hasOfAnAnalysedFieldIsEachWordAndPhrase() {
+        final ExpressionTerm term = typed(TEXT, Condition.HAS, "'NOT failed: \"user login\"'");
+
+        assertThat(queryText(term)).isEqualTo("message:(+\\NOT +failed +\"user login\")");
+        assertThat(kind(term)).isEqualTo(Kind.EXACT);
+        assertThat(kind(typed(TEXT, Condition.HAS_CASE_SENSITIVE, "'Failed'"))).isEqualTo(Kind.NARROWED);
+    }
+
+    // A field without positions finds each word of a phrase, which Stroom checks, and a string field has has checked
+    // by Stroom alone.
+    @Test
+    void hasWithoutPositionsOrOfAStringIsChecked() {
+        final ExpressionTerm phrase = typed(NOTES, Condition.HAS, "'\"user login\"'");
+        final ExpressionTerm string = typed(STRING, Condition.HAS, "'a'");
+
+        assertThat(queryText(phrase)).isEqualTo("notes:(+user +login)");
+        assertThat(kind(phrase)).isEqualTo(Kind.NARROWED);
+        assertThat(kind(string)).isEqualTo(Kind.CHECKED);
+        assertThat(queryText(string)).isEqualTo("*:*");
+    }
+
     // A condition item is left to Stroom's check, rather than refused.
     @Test
     void aConditionItemIsLeftToTheCheck() {

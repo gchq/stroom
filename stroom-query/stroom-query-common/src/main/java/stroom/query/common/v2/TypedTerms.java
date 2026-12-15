@@ -31,22 +31,31 @@ import java.util.Optional;
 /// keeps its own meaning and isn't written.
 public final class TypedTerms {
 
+    /// The option that `similar()` gives its term, which marks it as the search of a field of vectors by the meaning
+    /// of text, so that a source refuses it of any other field rather than comparing the field with the text.
+    public static final String SIMILAR_OPTION = "similar";
+
     private TypedTerms() {
         // Utility class.
     }
 
     /// Writes a term as a condition, if it is typed and its condition is one that StroomQL writes as a term with a
-    /// literal: a comparison, `between` or `in`.
+    /// literal: a comparison, `between`, `in` or `has`.
     ///
     /// @param term The term.
     /// @return The condition, or empty if the term has no literal or another condition, so keeps its own meaning.
     /// @throws IllegalArgumentException If the term is typed but has no field, or one whose name can't be written,
-    ///                                  or a `between` hasn't two values.
+    ///                                  or a `between` hasn't two values, or a `has` has options, which only a
+    ///                                  source's own search can use.
     public static Optional<ExpressionCondition> condition(final ExpressionTerm term) {
         if (!isTyped(term)) {
             return Optional.empty();
         } else if (term.getField() == null || term.getField().isBlank()) {
             throw new IllegalArgumentException("Field not set");
+        } else if (isHas(term.getCondition()) && term.getOptions() != null && !term.getOptions().isEmpty()) {
+            // Options, as fuzziness, are the source's own search, which Stroom can't do.
+            throw new IllegalArgumentException("The term '" + term + "' has options of the source's own search, "
+                                               + "which only a source that searches the field itself can use");
         }
         final String literal = term.getLiteral();
         final String operator = operator(term.getCondition());
@@ -68,6 +77,32 @@ public final class TypedTerms {
                 .build());
     }
 
+    /// Tells whether a condition is `has` or `has_cs`, which find words.
+    ///
+    /// @param condition The condition.
+    /// @return True if it is.
+    public static boolean isHas(final Condition condition) {
+        return Condition.HAS.equals(condition) || Condition.HAS_CASE_SENSITIVE.equals(condition);
+    }
+
+    /// Tells whether a term is `similar()`'s search of a field of vectors, which only a source with such a field
+    /// can do.
+    ///
+    /// @param term The term.
+    /// @return True if it is.
+    public static boolean isSimilar(final ExpressionTerm term) {
+        return term.getOptions() != null && term.getOptions().containsKey(SIMILAR_OPTION);
+    }
+
+    /// Says why a term of `similar()` is refused of a field that isn't of vectors.
+    ///
+    /// @param field The name of the field.
+    /// @return The message.
+    public static String similarRefusal(final String field) {
+        return "similar() finds the rows of a field of vectors nearest in meaning to text, and field \"" + field
+               + "\" isn't of vectors";
+    }
+
     /// Tells whether a term is typed, so is worked out as its condition, which can be null or an error for a row.
     ///
     /// @param term The term.
@@ -87,6 +122,8 @@ public final class TypedTerms {
             case GREATER_THAN_OR_EQUAL_TO -> ">=";
             case BETWEEN -> "between";
             case IN -> "in";
+            case HAS -> "has";
+            case HAS_CASE_SENSITIVE -> "has_cs";
             case null, default -> null;
         };
     }

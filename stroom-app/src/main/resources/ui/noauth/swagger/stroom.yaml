@@ -15193,12 +15193,14 @@ components:
             - IS_NOT_NULL
             - MATCHES_REGEX
             - WORD_BOUNDARY
+            - HAS
             - CONTAINS_CASE_SENSITIVE
             - EQUALS_CASE_SENSITIVE
             - NOT_EQUALS_CASE_SENSITIVE
             - STARTS_WITH_CASE_SENSITIVE
             - ENDS_WITH_CASE_SENSITIVE
             - MATCHES_REGEX_CASE_SENSITIVE
+            - HAS_CASE_SENSITIVE
             - OF_DOC_REF
             - USER_HAS_PERM
             - USER_HAS_OWNER
@@ -23609,12 +23611,14 @@ components:
           - IS_NOT_NULL
           - MATCHES_REGEX
           - WORD_BOUNDARY
+          - HAS
           - CONTAINS_CASE_SENSITIVE
           - EQUALS_CASE_SENSITIVE
           - NOT_EQUALS_CASE_SENSITIVE
           - STARTS_WITH_CASE_SENSITIVE
           - ENDS_WITH_CASE_SENSITIVE
           - MATCHES_REGEX_CASE_SENSITIVE
+          - HAS_CASE_SENSITIVE
           - OF_DOC_REF
           - USER_HAS_PERM
           - USER_HAS_OWNER

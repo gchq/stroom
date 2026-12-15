@@ -25,9 +25,11 @@ import stroom.query.api.ExpressionTerm;
 import stroom.query.api.ExpressionTerm.Condition;
 import stroom.query.api.ExpressionUtil;
 import stroom.query.api.StroomQLLiterals;
+import stroom.query.common.v2.TypedTerms;
 import stroom.query.language.functions.Expression;
 import stroom.query.language.functions.ExpressionParser;
 import stroom.query.language.functions.FieldIndex;
+import stroom.query.language.functions.HasPattern;
 import stroom.query.language.functions.ParamFactory;
 import stroom.query.language.functions.ParamKeys;
 import stroom.query.language.functions.SourceText;
@@ -70,6 +72,8 @@ import stroom.query.language.grammar.StroomQLParser.PostfixContext;
 import stroom.query.language.grammar.StroomQLParser.PrimaryContext;
 import stroom.query.language.grammar.StroomQLParser.QualifiedNameContext;
 import stroom.query.language.grammar.StroomQLParser.QueryPrimaryContext;
+import stroom.query.language.grammar.StroomQLParser.TextConditionContext;
+import stroom.query.language.grammar.StroomQLParser.TextOperatorContext;
 import stroom.query.language.grammar.StroomQLParser.UnaryContext;
 import stroom.query.language.token.TimeLiteral;
 
@@ -79,6 +83,7 @@ import org.antlr.v4.runtime.tree.ParseTree;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -115,6 +120,10 @@ final class ConditionReader {
     private static final String TRUE = "true";
     // What goes between the values of a literal of in or between.
     private static final String SEPARATOR = ", ";
+    /// The function that is a source's own search of a field of vectors, as `similar(Vector, 'text')`.
+    static final String SIMILAR_FUNCTION = "similar";
+    // How has() is written with options.
+    private static final String HAS_OPTIONS_EXAMPLE = "has(Message, 'login', 'fuzziness', 'AUTO')";
     // The largest exponent, either way, of a number in a condition, which is that of a double.
     private static final int MAX_NUMBER_EXPONENT = 308;
 
@@ -207,6 +216,15 @@ final class ConditionReader {
         if (ctx.condition().size() == 1 && isText(ctx.additive())) {
             throw source.refuse(ctx.additive(), quotedTextMessage(source.text(ctx.additive())));
         }
+        // A source's own search of a field, as has(Message, 'login', 'fuzziness', 'AUTO'), is a term in where.
+        if (ctx.condition().isEmpty()
+            && "where".equals(clause)
+            && single(ctx.additive()) instanceof final FunctionPrimaryContext function) {
+            final ExpressionTerm term = functionTerm(function);
+            if (term != null) {
+                return term;
+            }
+        }
         final ExpressionItem term = ctx.condition().size() == 1
                 ? term(ctx, clause, columns)
                 : null;
@@ -269,6 +287,7 @@ final class ConditionReader {
             case final CompareConditionContext compare -> compare(field, compare, clause);
             case final BetweenConditionContext between -> between(field, between, clause);
             case final InConditionContext in -> in(field, in, clause);
+            case final TextConditionContext text -> has(field, text, clause);
             case final IsNullConditionContext isNull -> ExpressionTerm.builder()
                     .field(field.get())
                     .condition(isNull.NOT() != null
@@ -347,6 +366,147 @@ final class ConditionReader {
         return not(negated, Value.join(list, "(", ")")
                 .addTo(ExpressionTerm.builder().field(field.get()).condition(Condition.IN))
                 .build());
+    }
+
+    // A term of has, as Message has 'failed login', or null if the operator isn't has or has_cs, or the pattern
+    // isn't a value of text, so is worked out for each row.
+    private ExpressionItem has(final Supplier<String> field, final TextConditionContext ctx, final String clause) {
+        final TextOperatorContext operator = ctx.textOperator();
+        final Condition condition;
+        if (operator.HAS() != null || operator.BANG_HAS() != null) {
+            condition = Condition.HAS;
+        } else if (operator.HAS_CS() != null || operator.BANG_HAS_CS() != null) {
+            condition = Condition.HAS_CASE_SENSITIVE;
+        } else {
+            return null;
+        }
+        final Value pattern = hasPattern(ctx.additive(), clause);
+        if (pattern == null) {
+            return null;
+        }
+        final boolean negated = operator.NOT() != null
+                                || operator.BANG_HAS() != null
+                                || operator.BANG_HAS_CS() != null;
+        return not(negated, pattern.addTo(ExpressionTerm.builder().field(field.get()).condition(condition)).build());
+    }
+
+    // The pattern of has, which is refused if it has no word or a quote with no other, or null if it isn't a value
+    // of text.
+    private Value hasPattern(final AdditiveContext ctx, final String clause) {
+        final Value pattern = value(ctx, clause);
+        if (pattern == null || (pattern.literal() != null && !StroomQLLiterals.isText(pattern.literal()))) {
+            return null;
+        }
+        try {
+            HasPattern.of(pattern.text());
+        } catch (final IllegalArgumentException e) {
+            throw source.refuse(ctx, e.getMessage());
+        }
+        return pattern;
+    }
+
+    // A function of a where that is a source's own search of a field, as a term of the field: has() and has_cs(),
+    // with any options of the search after the field and the pattern, as names and values in turn, and similar(),
+    // which is the term of a field of vectors that a search of one has always had. Null if it is another function,
+    // or its first argument isn't a field, when it is worked out as a function, which refuses options and similar().
+    private ExpressionTerm functionTerm(final FunctionPrimaryContext ctx) {
+        final String name = ctx.functionName().getText().toLowerCase(Locale.ROOT);
+        final Condition condition;
+        if (HasPattern.NAME.equals(name)) {
+            condition = Condition.HAS;
+        } else if (HasPattern.CS.equals(name)) {
+            condition = Condition.HAS_CASE_SENSITIVE;
+        } else if (SIMILAR_FUNCTION.equals(name)) {
+            condition = Condition.EQUALS;
+        } else {
+            return null;
+        }
+        final List<ExpressionContext> args = ctx.expression();
+        final AdditiveContext fieldArg = args.isEmpty()
+                ? null
+                : additive(args.getFirst());
+        final String field = fieldArg == null
+                ? null
+                : fieldName(fieldArg);
+        final boolean similar = Condition.EQUALS.equals(condition);
+        if (similar && (field == null || args.size() != 2)) {
+            throw source.refuse(ctx, "similar() takes a field of vectors and text, as in similar(Vector, 'text')");
+        } else if (field == null && args.size() > 2) {
+            throw source.refuse(args.getFirst(), "The first argument of has() with options is a field, which the "
+                                                 + "source searches itself, as in " + HAS_OPTIONS_EXAMPLE);
+        } else if (field == null || args.size() < 2) {
+            return null;
+        }
+        final AdditiveContext textArg = additive(args.get(1));
+        if (similar) {
+            final Value text = textArg == null
+                    ? null
+                    : value(textArg, "where");
+            if (text == null || (text.literal() != null && !StroomQLLiterals.isText(text.literal()))) {
+                throw source.refuse(args.get(1), "The text of similar() is a value of text, as in similar(Vector, "
+                                                 + "'failed login')");
+            }
+            // A field of vectors is searched by the text of an untyped term, as it always has been, marked so that
+            // a source refuses it of any other field.
+            return ExpressionTerm.builder()
+                    .field(field)
+                    .condition(condition)
+                    .value(text.text())
+                    .options(Map.of(TypedTerms.SIMILAR_OPTION, "true"))
+                    .build();
+        }
+        final Value pattern = textArg == null
+                ? null
+                : hasPattern(textArg, "where");
+        if (pattern == null) {
+            if (args.size() > 2) {
+                throw source.refuse(args.get(1), "The pattern of has() with options is a value of text, as in "
+                                                 + HAS_OPTIONS_EXAMPLE);
+            }
+            return null;
+        }
+        return pattern.addTo(ExpressionTerm.builder()
+                        .field(field)
+                        .condition(condition)
+                        .options(hasOptions(args.subList(2, args.size()))))
+                .build();
+    }
+
+    // The options of has(), as names and values in turn, or null if it has none.
+    private Map<String, String> hasOptions(final List<ExpressionContext> args) {
+        if (args.isEmpty()) {
+            return null;
+        } else if (args.size() % 2 != 0) {
+            throw source.refuse(args.getLast(), "The options of has() are names and values in turn, as in "
+                                                + HAS_OPTIONS_EXAMPLE + ", so this name has no value");
+        }
+        final Map<String, String> options = new LinkedHashMap<>();
+        for (int i = 0; i < args.size(); i += 2) {
+            final String option = optionValue(args.get(i));
+            if (option == null || options.containsKey(option)) {
+                throw source.refuse(args.get(i), option == null
+                        ? "The name of an option of has() is text, as in " + HAS_OPTIONS_EXAMPLE
+                        : "The option '" + option + "' of has() is given more than once");
+            }
+            final String value = optionValue(args.get(i + 1));
+            if (value == null) {
+                throw source.refuse(args.get(i + 1), "The value of an option of has() is text, a number or a "
+                                                     + "boolean, as in " + HAS_OPTIONS_EXAMPLE);
+            }
+            options.put(option, value);
+        }
+        return options;
+    }
+
+    // The text of a name or value of an option, which is a constant, or null if it isn't one.
+    private String optionValue(final ExpressionContext ctx) {
+        final AdditiveContext additive = additive(ctx);
+        final Value value = additive == null
+                ? null
+                : value(additive, "where");
+        return value == null || value.text().isBlank()
+                ? null
+                : value.text();
     }
 
     // A term, or not the term.

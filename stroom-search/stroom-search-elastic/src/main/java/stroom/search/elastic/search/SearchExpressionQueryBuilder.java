@@ -31,11 +31,14 @@ import stroom.query.api.StroomQLLiterals;
 import stroom.query.api.datasource.DenseVectorFieldConfig;
 import stroom.query.api.datasource.FieldType;
 import stroom.query.api.datasource.IndexField;
+import stroom.query.api.datasource.QueryOptionDefinition;
 import stroom.query.api.datasource.QueryOptionUtil;
 import stroom.query.common.v2.DateExpressionParser;
 import stroom.query.common.v2.IndexFieldCache;
 import stroom.query.common.v2.IndexSearchPlan;
 import stroom.query.common.v2.TypedTerms;
+import stroom.query.language.functions.HasPattern;
+import stroom.query.language.functions.HasPattern.Part;
 import stroom.search.elastic.shared.ElasticDenseVectorSettings;
 import stroom.search.elastic.shared.ElasticIndexDoc;
 import stroom.search.elastic.shared.ElasticIndexField;
@@ -166,6 +169,9 @@ public class SearchExpressionQueryBuilder {
         if (!(indexField instanceof final ElasticIndexField field)) {
             return null;
         }
+        if (TypedTerms.isHas(term.getCondition())) {
+            return hasKind(term, field);
+        }
         final Integer ignoreAbove = ignoreAbove(field);
         if (IndexSearchPlan.isNullTerm(term) && ignoreAbove != null) {
             // A value longer than the limit isn't indexed, so a row that has only such values seems to have none.
@@ -219,6 +225,21 @@ public class SearchExpressionQueryBuilder {
         return equality
                 ? IndexSearchPlan.Kind.NARROWED
                 : IndexSearchPlan.Kind.CHECKED;
+    }
+
+    // Has of a text field is Elasticsearch's own search, by the words of the field's analyser, which usually lowers
+    // case, so has_cs is narrowed. Of any other field, as a keyword one, Stroom checks it.
+    private static IndexSearchPlan.Kind hasKind(final ExpressionTerm term, final ElasticIndexField field) {
+        final boolean text = term.getLiteral() == null
+                             || StroomQLLiterals.values(term.getLiteral()).stream().allMatch(StroomQLLiterals::isText);
+        if (!text
+            || field.isVirtual()
+            || ElasticQueryOptionSets.get(field.getNativeType()) != ElasticQueryOptionSets.TEXT) {
+            return IndexSearchPlan.Kind.CHECKED;
+        }
+        return Condition.HAS_CASE_SENSITIVE.equals(term.getCondition())
+                ? IndexSearchPlan.Kind.NARROWED
+                : IndexSearchPlan.Kind.EXACT;
     }
 
     // Whether a typed term on a field of a native type is searched for its values as they are, by term queries.
@@ -449,6 +470,15 @@ public class SearchExpressionQueryBuilder {
             return Condition.IS_NULL.equals(condition)
                     ? negate(exists)
                     : exists;
+        }
+
+        // The plan gives has to Elasticsearch only for a text field.
+        if (TypedTerms.isHas(condition)) {
+            return wrapInNested(nestedPaths, buildHasQuery(fieldName, expressionTerm));
+        }
+        if (Kind.DenseVector.jsonValue().equals(elasticIndexField.getNativeType())
+            && TypedTerms.isTyped(expressionTerm)) {
+            throw new SearchException(IndexSearchPlan.similarMessage(field));
         }
 
         // A boolean field is only compared with one of its two values
@@ -968,6 +998,80 @@ public class SearchExpressionQueryBuilder {
                 .analyzeWildcard(true)
                 .defaultOperator(operator)
         );
+    }
+
+    /// Creates the query of `has` on a text field: the text between phrases as a match of all of its words, and each
+    /// phrase as a match of the phrase, which a row must all have, as the field's analyser reads them, so a word that
+    /// it drops is left out. Its options are those of `has()`: fuzziness, with its settings, for the words, and the
+    /// slop of the phrases.
+    private Query buildHasQuery(final String fieldName, final ExpressionTerm term) {
+        final Map<String, String> options = hasOptions(fieldName, term.getOptions(), false);
+        final Map<String, String> phraseOptions = hasOptions(fieldName, term.getOptions(), true);
+        final HasPattern pattern;
+        try {
+            pattern = HasPattern.of(term.getValue());
+        } catch (final IllegalArgumentException e) {
+            throw new SearchException("Field \"" + fieldName + "\": " + e.getMessage());
+        }
+        final String fuzziness = getFuzziness(options);
+        // A part with no word is left out, as is one of whose words the analyser keeps none, as has leaves out a
+        // word that the analyser drops.
+        final List<Query> queries = new ArrayList<>();
+        for (final Part part : pattern.getParts()) {
+            if (HasPattern.words(part.text(), false).isEmpty()) {
+                continue;
+            }
+            if (part.phrase()) {
+                queries.add(QueryBuilders.matchPhrase(q -> q
+                        .field(fieldName)
+                        .query(part.text().trim())
+                        .slop(QueryOptionUtil.getInteger(phraseOptions, ElasticQueryOptionSets.PHRASE_SLOP))
+                        .zeroTermsQuery(ZeroTermsQuery.All)));
+            } else {
+                queries.add(QueryBuilders.match(q -> {
+                    q.field(fieldName)
+                            .query(part.text().trim())
+                            .operator(Operator.And)
+                            .zeroTermsQuery(ZeroTermsQuery.All);
+                    if (fuzziness != null) {
+                        q.fuzziness(fuzziness)
+                                .prefixLength(QueryOptionUtil.getInteger(
+                                        options, ElasticQueryOptionSets.FUZZY_PREFIX_LENGTH))
+                                .maxExpansions(QueryOptionUtil.getInteger(
+                                        options, ElasticQueryOptionSets.FUZZY_MAX_EXPANSIONS));
+                    }
+                    return q;
+                }));
+            }
+        }
+        return queries.size() == 1
+                ? queries.getFirst()
+                : BoolQuery.of(b -> b.must(queries))._toQuery();
+    }
+
+    // The options of has() on a text field, each checked, with the others at their defaults, for its words or, in
+    // the match mode of a phrase, for its phrases, as its quotes say which is which.
+    private static Map<String, String> hasOptions(final String fieldName,
+                                                  final Map<String, String> options,
+                                                  final boolean phrase) {
+        if (options != null) {
+            for (final Map.Entry<String, String> option : options.entrySet()) {
+                final QueryOptionDefinition definition = ElasticQueryOptionSets.TEXT.getDefinition(option.getKey());
+                if (definition == null || !ElasticQueryOptionSets.HAS_OPTIONS.contains(option.getKey())) {
+                    throw new SearchException("'" + option.getKey() + "' isn't an option of has() on field \""
+                                              + fieldName + "\", which takes "
+                                              + String.join(", ", ElasticQueryOptionSets.HAS_OPTIONS));
+                } else if (!definition.isValid(option.getValue())) {
+                    throw new SearchException("The option '" + option.getKey() + "' of has() on field \""
+                                              + fieldName + "\" can't be '" + option.getValue() + "'");
+                }
+            }
+        }
+        final Map<String, String> withMode = new HashMap<>(NullSafe.map(options));
+        withMode.put(ElasticQueryOptionSets.MATCH_MODE, phrase
+                ? ElasticQueryOptionSets.MATCH_MODE_PHRASE
+                : ElasticQueryOptionSets.MATCH_MODE_STANDARD);
+        return QueryOptionUtil.resolve(ElasticQueryOptionSets.TEXT, withMode);
     }
 
     /// @return True if the case-insensitive option is set, otherwise null so that Elasticsearch's default

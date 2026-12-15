@@ -548,7 +548,9 @@ public class ExpressionUtil {
                  LESS_THAN_OR_EQUAL_TO,
                  BETWEEN, MATCHES_REGEX,
                  MATCHES_REGEX_CASE_SENSITIVE,
-                 WORD_BOUNDARY -> {
+                 WORD_BOUNDARY,
+                 HAS,
+                 HAS_CASE_SENSITIVE -> {
                 if (allowBlankValues) {
                     yield term.getValue() != null;
                 }

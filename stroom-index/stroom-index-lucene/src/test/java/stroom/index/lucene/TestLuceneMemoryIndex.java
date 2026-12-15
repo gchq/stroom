@@ -30,6 +30,7 @@ import stroom.query.api.SearchRequest;
 import stroom.query.api.datasource.AnalyzerType;
 import stroom.query.api.datasource.FieldType;
 import stroom.query.api.datasource.QueryField;
+import stroom.query.common.v2.TypedTerms;
 import stroom.query.language.cases.SourceCases;
 import stroom.query.language.cases.SourceCases.SourceCase;
 import stroom.query.language.cases.SourceCases.SourceRow;
@@ -46,6 +47,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
 
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -345,6 +347,11 @@ class TestLuceneMemoryIndex {
 
     private static void testCase(final SourceCase sourceCase, final List<SourceRow> rows, final LuceneIndexField text) {
         Assumptions.assumeThat(sourceCase.isDue()).as("Holds from stage %s", sourceCase.c().stage()).isTrue();
+        // Has of an analysed field finds the words that its analyser makes, which for these rows are has's own
+        // words only if it lowers case and splits at what isn't a letter, as hasFindsTheAnalysersWords shows.
+        Assumptions.assumeThat(!usesHas(sourceCase.expression()) || splitsAsHasDoes(text))
+                .as("Has of a field analysed by %s finds the analyser's words", describe(text))
+                .isTrue();
         final SearchRequest request = new SearchRequest(
                 null,
                 new QueryKey("cases"),
@@ -360,6 +367,62 @@ class TestLuceneMemoryIndex {
                 FieldFactory::new);
         SourceCases.assertFindsExactly(sourceCase,
                 SourceCases.matching(rows, row -> index.match(request, fieldValues(row, text))));
+    }
+
+    // Has of an analysed field finds the words of its analyser, with its case, so the rows that has finds of text
+    // depend on the analyser, as they do in an index; a keyword field has it checked by Stroom.
+    @Test
+    void hasFindsTheAnalysersWords() {
+        final List<SourceRow> rows = SourceCases.rows();
+        final ExpressionOperator hasApple = ExpressionOperator.builder()
+                .addTerm(ExpressionTerm.builder()
+                        .field(SourceCases.NAME)
+                        .condition(Condition.HAS)
+                        .literal("'apple'")
+                        .build())
+                .build();
+
+        // A case-sensitive analyser doesn't find Apple, and one that splits at spaces doesn't find apple*.
+        assertThat(rowsFound(hasApple, rows, text(AnalyzerType.ALPHA_NUMERIC, true))).containsExactly(1, 3, 4, 9);
+        assertThat(rowsFound(hasApple, rows, text(AnalyzerType.WHITESPACE, false))).containsExactly(1, 3, 9);
+        assertThat(rowsFound(hasApple, rows, text(AnalyzerType.ALPHA_NUMERIC, false)))
+                .containsExactly(1, 2, 3, 4, 9);
+        assertThat(rowsFound(hasApple, rows, text(AnalyzerType.KEYWORD, true))).containsExactly(1, 2, 3, 4, 9);
+    }
+
+    // The numbers of the rows of the table of sources that a rule matches.
+    private static Set<Integer> rowsFound(final ExpressionOperator where,
+                                           final List<SourceRow> rows,
+                                           final LuceneIndexField text) {
+        final SearchRequest request = new SearchRequest(
+                null,
+                new QueryKey("has"),
+                Query.builder()
+                        .dataSource(new DocRef("Index", SourceCases.DATA_SOURCE))
+                        .expression(where)
+                        .build(),
+                List.of(),
+                SourceCases.dateTimeSettings(),
+                false);
+        final LuceneMemoryIndex index = new LuceneMemoryIndex(
+                new SearchExpressionQueryBuilderFactory(null, SearchConfig::new, () -> null),
+                FieldFactory::new);
+        return SourceCases.matching(rows, row -> index.match(request, fieldValues(row, text)));
+    }
+
+    // Whether a where has a term of has or has_cs.
+    private static boolean usesHas(final ExpressionOperator where) {
+        return where.containsTerm(term -> TypedTerms.isHas(term.getCondition()));
+    }
+
+    // Whether an analyser makes the words that has does of the rows of the table: a keyword field is checked by
+    // Stroom, and an analyser that lowers case and splits at what isn't a letter or a digit makes them.
+    private static boolean splitsAsHasDoes(final LuceneIndexField text) {
+        return switch (text.getAnalyzerType()) {
+            case KEYWORD -> true;
+            case ALPHA, ALPHA_NUMERIC, STANDARD, STOP -> !text.isCaseSensitive();
+            default -> false;
+        };
     }
 
     // The value of each field of a row, with null for none, as an event's values are given.

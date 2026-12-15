@@ -32,6 +32,7 @@ import stroom.query.common.v2.TypedFieldKeys.TermKeys;
 import stroom.query.language.filter.SimpleStringExpressionParser;
 import stroom.query.language.filter.SimpleStringExpressionParser.FieldProvider;
 import stroom.query.language.filter.SingleFieldProvider;
+import stroom.query.language.functions.HasPattern;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValBoolean;
 import stroom.query.language.functions.ValDateTime;
@@ -89,14 +90,30 @@ public class ExpressionPredicateFactory {
             .thenComparing(Score::index);
 
     private final WordListProvider wordListProvider;
+    private final Function<ExpressionTerm, Predicate<String>> hasTests;
 
     public ExpressionPredicateFactory() {
-        this.wordListProvider = null;
+        this(null, null);
     }
 
     @Inject
     ExpressionPredicateFactory(final WordListProvider wordListProvider) {
+        this(wordListProvider, null);
+    }
+
+    private ExpressionPredicateFactory(final WordListProvider wordListProvider,
+                                       final Function<ExpressionTerm, Predicate<String>> hasTests) {
         this.wordListProvider = wordListProvider;
+        this.hasTests = hasTests;
+    }
+
+    /// Gives a factory that works out a term of `has` by a source's own test of a value's text, where it has one, as
+    /// the analyser of an index's field finds words, so that Stroom's check finds what the index does.
+    ///
+    /// @param hasTests Gives the test of a term of `has`, or null for one that has's own words decide.
+    /// @return The factory.
+    public ExpressionPredicateFactory withHasTests(final Function<ExpressionTerm, Predicate<String>> hasTests) {
+        return new ExpressionPredicateFactory(wordListProvider, hasTests);
     }
 
     public Stream<String> filterAndSortStream(final Stream<String> stream,
@@ -443,6 +460,13 @@ public class ExpressionPredicateFactory {
         if (!term.enabled()) {
             return Optional.empty();
         }
+        if (TypedTerms.isSimilar(term)) {
+            throw new MatchException(TypedTerms.similarRefusal(term.getField()));
+        }
+        final Optional<ScoringPredicate<T>> ownHas = ownHasPredicate(term, valueFunctionFactories);
+        if (ownHas.isPresent()) {
+            return ownHas;
+        }
 
         // A term with a literal is worked out as the condition StroomQL wrote it from, by the rules of expressions.
         final Optional<ExpressionCondition> typed;
@@ -473,6 +497,11 @@ public class ExpressionPredicateFactory {
             return IsNullPredicate.create(term, valueFunctionFactory.createNullCheck());
         } else if (Condition.IS_NOT_NULL.equals(condition)) {
             return NotPredicate.create(IsNullPredicate.create(term, valueFunctionFactory.createNullCheck()));
+        }
+
+        // Has finds the words of a value's text, whatever the field's type.
+        if (TypedTerms.isHas(condition)) {
+            return createTextTermPredicate(term, valueFunctionFactory, wordListProvider);
         }
 
         final Optional<Function<T, Long>> durationExtractor = valueFunctionFactory.createDurationExtractor();
@@ -710,6 +739,8 @@ public class ExpressionPredicateFactory {
             case MATCHES_REGEX -> StringRegex.create(term, stringExtractor);
             case MATCHES_REGEX_CASE_SENSITIVE -> StringRegexCaseSensitive.create(term, stringExtractor);
             case WORD_BOUNDARY -> StringWordBoundary.create(term, stringExtractor);
+            case HAS -> StringHas.create(term, stringExtractor, true);
+            case HAS_CASE_SENSITIVE -> StringHas.create(term, stringExtractor, false);
             case IN -> StringIn.create(term, stringExtractor);
             case IN_DICTIONARY -> StringInDictionary.create(term, stringExtractor, wordListProvider);
             default -> throw new MatchException("Unexpected condition '" +
@@ -945,6 +976,23 @@ public class ExpressionPredicateFactory {
 
     // A value of a condition as true, false, null or an error: anything else is an error, as a condition is a
     // boolean.
+    // A term of has that the source finds by its own test, or empty for one that has's own words decide.
+    private <T> Optional<ScoringPredicate<T>> ownHasPredicate(final ExpressionTerm term,
+                                                              final ValueFunctionFactories<T> valueFunctionFactories) {
+        if (hasTests == null || !TypedTerms.isHas(term.getCondition())) {
+            return Optional.empty();
+        }
+        final Predicate<String> test = hasTests.apply(term);
+        if (test == null) {
+            return Optional.empty();
+        }
+        final ValueFunctionFactory<T> valueFunctionFactory = valueFunctionFactories.get(term.getField().trim());
+        if (valueFunctionFactory == null) {
+            throw new MatchException("Field not found: " + term.getField().trim());
+        }
+        return Optional.of(new OwnHas<>(term, valueFunctionFactory.createStringExtractor(), test));
+    }
+
     private static Val truth(final Val value) {
         if (value instanceof ValBoolean || value.type().isNull() || value.type().isError()) {
             return value;
@@ -2571,6 +2619,90 @@ public class ExpressionPredicateFactory {
                 return false;
             }
             return predicate.test(val);
+        }
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    // A term of has that a source finds by its own test, as an index's analyser finds words.
+    private static class OwnHas<T> extends ExpressionTermPredicate<T> {
+
+        private final Function<T, String> extractionFunction;
+        private final Predicate<String> predicate;
+
+        private OwnHas(final ExpressionTerm term,
+                       final Function<T, String> extractionFunction,
+                       final Predicate<String> predicate) {
+            super(term);
+            this.extractionFunction = extractionFunction;
+            this.predicate = predicate;
+        }
+
+        @Override
+        public boolean test(final T values) {
+            return isTrue(evaluate(values));
+        }
+
+        // A typed term of a field with no value is null, as has of null is, so not of it doesn't keep the row.
+        @Override
+        public Val evaluate(final T values) {
+            final String val = extractionFunction.apply(values);
+            if (val == null) {
+                return TypedTerms.isTyped(term)
+                        ? ValNull.INSTANCE
+                        : FALSE;
+            }
+            return ValBoolean.create(predicate.test(val));
+        }
+
+        @Override
+        public boolean canBeNullOrError() {
+            return TypedTerms.isTyped(term);
+        }
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    // The words of a pattern, as has finds them, with no options, as those are a source's own search.
+    private static class StringHas<T> extends ExpressionTermPredicate<T> {
+
+        private final Function<T, String> extractionFunction;
+        private final Predicate<String> predicate;
+
+        private StringHas(final ExpressionTerm term,
+                          final Function<T, String> extractionFunction,
+                          final Predicate<String> predicate) {
+            super(term);
+            this.extractionFunction = extractionFunction;
+            this.predicate = predicate;
+        }
+
+        private static <T> Optional<ScoringPredicate<T>> create(final ExpressionTerm term,
+                                                                final Function<T, String> extractionFunction,
+                                                                final boolean ignoreCase) {
+            if (term.getOptions() != null && !term.getOptions().isEmpty()) {
+                throw new MatchException("The term '" + term + "' has options of the source's own search, which "
+                                         + "only a source that searches the field itself can use");
+            }
+            return ifValue(term, () -> {
+                final Predicate<String> predicate;
+                try {
+                    predicate = HasPattern.of(term.getValue()).test(ignoreCase);
+                } catch (final IllegalArgumentException e) {
+                    throw new MatchException("Field \"" + term.getField() + "\": " + e.getMessage());
+                }
+                return new StringHas<>(term, extractionFunction, predicate);
+            });
+        }
+
+        @Override
+        public boolean test(final T values) {
+            final String val = extractionFunction.apply(values);
+            return val != null && predicate.test(val);
         }
     }
 

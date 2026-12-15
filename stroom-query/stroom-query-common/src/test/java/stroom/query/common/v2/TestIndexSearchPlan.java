@@ -45,6 +45,7 @@ import java.util.Map;
 import java.util.concurrent.atomic.LongAdder;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
@@ -58,7 +59,16 @@ class TestIndexSearchPlan {
             "Words", field("Words", FieldType.TEXT, AnalyzerType.ALPHA_NUMERIC, false, false),
             "Count", field("Count", FieldType.LONG, AnalyzerType.NUMERIC, false, true),
             "Ratio", field("Ratio", FieldType.FLOAT, AnalyzerType.NUMERIC, false, true),
-            "Time", field("Time", FieldType.DATE, AnalyzerType.KEYWORD, false, true));
+            "Time", field("Time", FieldType.DATE, AnalyzerType.KEYWORD, false, true),
+            "Cased", field("Cased", FieldType.TEXT, AnalyzerType.ALPHA_NUMERIC, true, false),
+            "Standard", field("Standard", FieldType.TEXT, AnalyzerType.STANDARD, true, false),
+            "Vectors", field("Vectors", FieldType.DENSE_VECTOR, null, false, false),
+            "Phrases", IndexFieldImpl.builder()
+                    .fldName("Phrases")
+                    .fldType(FieldType.TEXT)
+                    .analyzerType(AnalyzerType.ALPHA_NUMERIC)
+                    .termPositions(true)
+                    .build());
     // An analyser that makes no word of text with "the" in it, as one of stop words does.
     private static final DateTimeSettings DTS = DateTimeSettings.builder().build();
     private static final IndexSearchPlan PLAN = IndexSearchPlan.create(FIELDS::get,
@@ -105,6 +115,47 @@ class TestIndexSearchPlan {
         assertThat(PLAN.kind(typed(field, condition, literal))).isEqualTo(kind);
     }
 
+    // Has of an analysed field is the index's own search, with its analyser's case, so has_cs of a field whose
+    // analyser lowers case, as the standard one does whatever the field says, is narrowed, as is a phrase of a field
+    // without positions, whose analyser may make several words of one of has's. Stroom checks any other.
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', quoteCharacter = '`', value = {
+            "Words   | HAS                | 'apple pie'       | EXACT",
+            "Words   | HAS                | 'crème the'       | EXACT",
+            "Words   | HAS_CASE_SENSITIVE | 'Apple'           | NARROWED",
+            "Cased   | HAS_CASE_SENSITIVE | 'Apple'           | EXACT",
+            "Standard | HAS_CASE_SENSITIVE | 'Apple'          | NARROWED",
+            "Standard | HAS               | 'Apple'           | EXACT",
+            "Words   | HAS                | '\"apple pie\"'   | NARROWED",
+            "Words   | HAS                | '\"apple\" pie'   | NARROWED",
+            "Phrases | HAS                | '\"apple pie\"'   | EXACT",
+            "Keyword | HAS                | 'apple'           | CHECKED",
+            "Count   | HAS                | 'apple'           | CHECKED",
+            "Words   | HAS                | 5                 | CHECKED",
+            "Missing | HAS                | 'a'               | EXACT"})
+    void hasIsTheIndexsOwnSearchOfAnAnalysedField(final String field,
+                                                  final Condition condition,
+                                                  final String literal,
+                                                  final Kind kind) {
+        assertThat(PLAN.kind(typed(field, condition, literal))).isEqualTo(kind);
+    }
+
+    // A has without a literal, as a parameter gives, is searched or checked in the same way.
+    @Test
+    void untypedHasIsSearchedOrCheckedAsTypedIs() {
+        assertThat(PLAN.kind(ExpressionTerm.builder().field("Words").condition(Condition.HAS).value("apple").build()))
+                .isEqualTo(Kind.EXACT);
+        assertThat(PLAN.kind(ExpressionTerm.builder().field("Keyword").condition(Condition.HAS).value("a").build()))
+                .isEqualTo(Kind.CHECKED);
+    }
+
+    // A source that searches each term exactly, as a database, leaves has to the check.
+    @Test
+    void aStoreOfExactTermsChecksHas() {
+        final IndexSearchPlan plan = IndexSearchPlan.exactTerms(List.of(QueryField.createText("Name")));
+        assertThat(plan.kind(typed("Name", Condition.HAS, "'apple'"))).isEqualTo(Kind.CHECKED);
+    }
+
     // A term without a literal keeps its meaning in the index, and isn't checked, but for is null, which an index
     // can't find; a condition item is checked.
     @Test
@@ -137,6 +188,83 @@ class TestIndexSearchPlan {
         assertThat(PLAN.searched(and(notApple))).isEmpty();
         assertThat(PLAN.searched(and(or(count, typed("Words", Condition.EQUALS, "'apple'")))))
                 .contains(and(or(count, typed("Words", Condition.EQUALS, "'apple'"))));
+    }
+
+    // A field of vectors is searched by similar(), which is refused of any other field rather than compared.
+    @Test
+    void similarIsOnlyOfAFieldOfVectors() {
+        final ExpressionTerm.Builder similar = ExpressionTerm.builder()
+                .condition(Condition.EQUALS)
+                .value("failed login")
+                .options(Map.of(TypedTerms.SIMILAR_OPTION, "true"));
+
+        assertThat(PLAN.kind(similar.field("Vectors").build())).isEqualTo(Kind.EXACT);
+        assertThat(PLAN.kind(similar.field("Missing").build())).isEqualTo(Kind.EXACT);
+        assertThatThrownBy(() -> PLAN.kind(similar.field("Words").build()))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("similar() finds the rows of a field of vectors nearest in meaning to text, and field "
+                            + "\"Words\" isn't of vectors");
+        assertThatThrownBy(() -> namesAndNodes().kind(similar.field("Name").build()))
+                .hasMessageContaining("field \"Name\" isn't of vectors");
+    }
+
+    // An index whose analyser Stroom can't run finds has's words as Stroom doesn't, so has of it is refused in a part
+    // of the where that Stroom checks, other than a not of it alone, which Stroom only checks has a value, as
+    // the index finds the rest; has() with options, which only the index can use, is refused in any part checked.
+    @Test
+    void hasThatStroomCantCheckIsRefusedWhereItWouldChange() {
+        final ExpressionTerm has = typed("Words", Condition.HAS, "'apple'");
+        final ExpressionTerm checked = typed("Count", Condition.NOT_EQUALS, "5");
+
+        // The value of a not is needed only as is null's is, so its search isn't refused if it can't be had.
+        assertThat(PLAN.unfetchable(and(not(has), checked), false, DTS)).isEmpty();
+        assertThat(PLAN.unfetchable(and(has, checked), false, DTS)).isEmpty();
+        assertThatThrownBy(() -> PLAN.unfetchable(or(has, checked), false, DTS))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("has of field \"Words\" is the source's own search, by the words of its analyser, "
+                            + "which Stroom can't find, so it can't be in an or or a not with a part that Stroom "
+                            + "checks, nor in a not of more than it");
+        assertThatThrownBy(() -> PLAN.unfetchable(not(or(has, typed("Keyword", Condition.EQUALS, "'a'"))),
+                false,
+                DTS))
+                .hasMessageContaining("has of field \"Words\" is the source's own search");
+        // Has of a field that Stroom checks has has's own words wherever it is.
+        assertThat(PLAN.unfetchable(or(typed("Keyword", Condition.HAS, "'a'"), checked), false, DTS)).isEmpty();
+
+        final ExpressionTerm.Builder options = ExpressionTerm.builder()
+                .literal("'apple'")
+                .options(Map.of("fuzziness", "AUTO"));
+        assertThat(PLAN.unfetchable(not(options.field("Words").condition(Condition.HAS).build()), false, DTS))
+                .isEmpty();
+        assertThatThrownBy(() -> PLAN.unfetchable(
+                and(options.field("Words").condition(Condition.HAS_CASE_SENSITIVE).build()), false, DTS))
+                .hasMessageStartingWith("The options of has() of field \"Words\" are of the source's own search");
+        assertThatThrownBy(() -> PLAN.unfetchable(
+                and(options.field("Keyword").condition(Condition.HAS).build()), false, DTS))
+                .hasMessage("The source doesn't search field \"Keyword\" by has itself, so has() of it has no "
+                            + "options");
+    }
+
+    // An index whose analysers Stroom runs, as Lucene's, has Stroom's check of has find what the analyser does,
+    // wherever has is.
+    @Test
+    void hasIsCheckedByTheTestOfAnIndexThatGivesOne() {
+        final IndexSearchPlan plan = IndexSearchPlan.create(FIELDS::get,
+                (field, text) -> true,
+                (term, field) -> value -> value.startsWith("["));
+        final FieldIndex fieldIndex = new FieldIndex();
+        final List<Val[]> rows = new ArrayList<>();
+
+        final ValuesConsumer consumer = plan.checking(or(typed("Words", Condition.HAS, "'apple'"),
+                        ExpressionCondition.builder().expression("Words = 'pear'").build()),
+                coprocessors(fieldIndex, rows),
+                DTS);
+        final int words = fieldIndex.getPos("Words");
+        consumer.accept(row(fieldIndex.size(), words, "[apple]"));
+        consumer.accept(row(fieldIndex.size(), words, "apple"));
+        consumer.accept(row(fieldIndex.size(), words, "pear"));
+
+        assertThat(rows).extracting(row -> row[words].toString()).containsExactly("[apple]", "pear");
     }
 
     // A field that Stroom checks must be stored, unless the rows are extracted.

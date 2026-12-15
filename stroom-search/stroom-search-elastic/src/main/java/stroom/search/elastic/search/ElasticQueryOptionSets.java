@@ -22,6 +22,8 @@ import stroom.query.api.datasource.QueryOptionSet;
 
 import co.elastic.clients.elasticsearch._types.mapping.Property.Kind;
 
+import java.util.List;
+
 /// The field-level query options Elasticsearch supports, and which Elasticsearch field mapping types
 /// support them. {@link SearchExpressionQueryBuilder} applies the options when it builds a search.
 public final class ElasticQueryOptionSets {
@@ -55,6 +57,14 @@ public final class ElasticQueryOptionSets {
     public static final String OPERATOR_OR = "OR";
     /// The {@link #DEFAULT_OPERATOR} value for matching every word.
     public static final String OPERATOR_AND = "AND";
+
+    /// The options of a text field that `has()` takes, which keep its meaning: its quotes say what is a phrase, and
+    /// it finds every word, so the match mode and the words to match aren't among them.
+    public static final List<String> HAS_OPTIONS = List.of(
+            FUZZINESS,
+            FUZZY_PREFIX_LENGTH,
+            FUZZY_MAX_EXPANSIONS,
+            PHRASE_SLOP);
 
     /// Options for `keyword` and `wildcard` fields.
     public static final QueryOptionSet KEYWORD = QueryOptionSet.of(

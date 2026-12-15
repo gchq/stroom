@@ -24,24 +24,29 @@ import stroom.query.api.ExpressionOperator.Op;
 import stroom.query.api.ExpressionTerm;
 import stroom.query.api.ExpressionTerm.Condition;
 import stroom.query.api.StroomQLLiterals;
+import stroom.query.api.StroomQLNames;
 import stroom.query.api.datasource.AnalyzerType;
 import stroom.query.api.datasource.DenseVectorFieldConfig;
 import stroom.query.api.datasource.Field;
 import stroom.query.api.datasource.FieldType;
 import stroom.query.api.datasource.IndexField;
 import stroom.query.api.datasource.QueryField;
+import stroom.query.language.functions.HasPattern;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValuesConsumer;
 import stroom.query.language.functions.ref.LeftOut;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.LongAdder;
+import java.util.function.BiFunction;
 import java.util.function.BiPredicate;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
 /// What an index, as Lucene's, does with each part of a `where`: searches it exactly, narrows it, finding at least
@@ -61,13 +66,16 @@ public final class IndexSearchPlan {
     private final Function<String, IndexField> fields;
     private final BiPredicate<IndexField, String> analysesToWords;
     private final Function<ExpressionTerm, Kind> ownKinds;
+    private final BiFunction<ExpressionTerm, IndexField, Predicate<String>> hasTests;
 
     private IndexSearchPlan(final Function<String, IndexField> fields,
                             final BiPredicate<IndexField, String> analysesToWords,
-                            final Function<ExpressionTerm, Kind> ownKinds) {
+                            final Function<ExpressionTerm, Kind> ownKinds,
+                            final BiFunction<ExpressionTerm, IndexField, Predicate<String>> hasTests) {
         this.fields = fields;
         this.analysesToWords = analysesToWords;
         this.ownKinds = ownKinds;
+        this.hasTests = hasTests;
     }
 
     /// Makes the plan of an index.
@@ -78,7 +86,22 @@ public final class IndexSearchPlan {
     /// @return The plan.
     public static IndexSearchPlan create(final Function<String, IndexField> fields,
                                          final BiPredicate<IndexField, String> analysesToWords) {
-        return new IndexSearchPlan(fields, analysesToWords, term -> null);
+        return new IndexSearchPlan(fields, analysesToWords, term -> null, null);
+    }
+
+    /// Makes the plan of an index whose analysers Stroom can run, as Lucene's, so that Stroom's check of `has` of an
+    /// analysed field finds the words of the field's analyser, as the index does, wherever it is in a `where`.
+    ///
+    /// @param fields          Gives the index's field of a name, or null if it has none.
+    /// @param analysesToWords Says whether the analyser of an analysed field makes at least one word of some text,
+    ///                        so that a term of it finds the rows whose value is that text.
+    /// @param hasTests        Gives the test of a value's text that a term of `has` of an analysed field is, by the
+    ///                        field's analyser.
+    /// @return The plan.
+    public static IndexSearchPlan create(final Function<String, IndexField> fields,
+                                         final BiPredicate<IndexField, String> analysesToWords,
+                                         final BiFunction<ExpressionTerm, IndexField, Predicate<String>> hasTests) {
+        return new IndexSearchPlan(fields, analysesToWords, term -> null, hasTests);
     }
 
     /// Makes the plan of an index that searches some terms its own way, as Elasticsearch finds a row with no value
@@ -93,7 +116,7 @@ public final class IndexSearchPlan {
     public static IndexSearchPlan create(final Function<String, IndexField> fields,
                                          final BiPredicate<IndexField, String> analysesToWords,
                                          final Function<ExpressionTerm, Kind> ownKinds) {
-        return new IndexSearchPlan(fields, analysesToWords, ownKinds);
+        return new IndexSearchPlan(fields, analysesToWords, ownKinds, null);
     }
 
     /// Makes the plan of a source that searches each term it can exactly, as a database does, and leaves to Stroom's
@@ -133,7 +156,8 @@ public final class IndexSearchPlan {
                     return own != null
                             ? own
                             : exactTermKind(term, byName);
-                });
+                },
+                null);
     }
 
     // What a source that searches each term exactly does with a term.
@@ -245,12 +269,12 @@ public final class IndexSearchPlan {
             return coprocessors;
         }
         return WhereCheck.create(
-                        where,
+                        forCheck(where),
                         this::isChecked,
                         coprocessors.getFieldIndex(),
                         this::fieldType,
                         dateTimeSettings,
-                        new ExpressionPredicateFactory(),
+                        new ExpressionPredicateFactory().withHasTests(this::hasTest),
                         ConditionErrors.where(coprocessors, where))
                 .map(check -> (ValuesConsumer) new ValuesConsumer() {
                     @Override
@@ -318,7 +342,7 @@ public final class IndexSearchPlan {
         if (extracted || where == null) {
             return List.of();
         }
-        final ExpressionOperator withoutIsNull = withoutIsNull(where);
+        final ExpressionOperator withoutIsNull = withoutIsNull(forCheck(where));
         return WhereCheck.checkedParts(withoutIsNull, this::isChecked)
                 .map(checked -> WhereCheck.fields(checked, dateTimeSettings))
                 .orElse(List.of())
@@ -398,6 +422,12 @@ public final class IndexSearchPlan {
     }
 
     private Kind termKind(final ExpressionTerm term) {
+        if (TypedTerms.isSimilar(term) && term.getField() != null) {
+            final IndexField field = fields.apply(term.getField().trim());
+            if (field != null && field.getFldType() != FieldType.DENSE_VECTOR) {
+                throw new IllegalArgumentException(TypedTerms.similarRefusal(term.getField().trim()));
+            }
+        }
         final Kind own = ownKinds.apply(term);
         if (own != null) {
             return own;
@@ -407,12 +437,19 @@ public final class IndexSearchPlan {
             // An index can't find what a row hasn't got.
             return Kind.CHECKED;
         }
-        if (!TypedTerms.isTyped(term)) {
-            return Kind.EXACT;
-        }
         final IndexField field = term.getField() == null
                 ? null
                 : fields.apply(term.getField().trim());
+        if (TypedTerms.isHas(condition)) {
+            return hasKind(term, field);
+        }
+        if (field != null && field.getFldType() == FieldType.DENSE_VECTOR) {
+            // A field of vectors is the index's own search, which refuses a typed term, as similar() is its search.
+            return Kind.EXACT;
+        }
+        if (!TypedTerms.isTyped(term)) {
+            return Kind.EXACT;
+        }
         if (field == null) {
             // A field the index hasn't got finds nothing, as Stroom does, but its != finds every row, which Stroom
             // leaves out as null.
@@ -441,6 +478,152 @@ public final class IndexSearchPlan {
                     : Kind.CHECKED;
             default -> Kind.CHECKED;
         };
+    }
+
+    /// Says what an index does with a term of `has` or `has_cs`, typed or not. On an analysed field it is the
+    /// index's own search, of the words that the field's analyser makes of the pattern, with the analyser's case, so
+    /// `has_cs` is narrowed where the analyser lowers case, as is a phrase where the field has no positions of words.
+    /// On any other field, as a keyword one, Stroom checks it, with the words of `has`.
+    ///
+    /// @param term  The term.
+    /// @param field The field of the term, or null if the index hasn't got it, when it finds nothing, as Stroom does.
+    /// @return The kind.
+    public static Kind hasKind(final ExpressionTerm term, final IndexField field) {
+        if (field == null) {
+            return Kind.EXACT;
+        }
+        final boolean text = term.getLiteral() == null
+                             || StroomQLLiterals.values(term.getLiteral()).stream().allMatch(StroomQLLiterals::isText);
+        final FieldType type = field.getFldType();
+        if (!text
+            || (type != FieldType.TEXT && type != FieldType.KEYWORD)
+            || field.getAnalyzerType() == null
+            || AnalyzerType.KEYWORD.equals(field.getAnalyzerType())) {
+            return Kind.CHECKED;
+        }
+        if (!field.isTermPositions() && hasPhrase(term.getValue())) {
+            return Kind.NARROWED;
+        }
+        return Condition.HAS_CASE_SENSITIVE.equals(term.getCondition()) && lowersCase(field)
+                ? Kind.NARROWED
+                : Kind.EXACT;
+    }
+
+    // Whether the analyser of a field lowers the case of its words, as the standard and English ones always do,
+    // whatever the field says.
+    private static boolean lowersCase(final IndexField field) {
+        return switch (field.getAnalyzerType()) {
+            case STANDARD, STOP -> true;
+            case ALPHA, ALPHA_NUMERIC, KEYWORD -> !field.isCaseSensitive();
+            default -> false;
+        };
+    }
+
+    /// Says why a field of vectors refuses a typed term, as `Vector = 'text'`, which is searched by `similar()`.
+    ///
+    /// @param field The name of the field.
+    /// @return The message.
+    public static String similarMessage(final String field) {
+        return "Field \"" + field + "\" is of vectors, which aren't compared with a value but found by similar(), "
+               + "as in where similar(" + StroomQLNames.format(field) + ", 'text')";
+    }
+
+    /// Says whether the pattern of `has` has a phrase, which an index without the positions of words can only
+    /// narrow, by finding each of its words, as its analyser may make several words of even one of has's.
+    ///
+    /// @param pattern The pattern, or null.
+    /// @return True if it has one, and false if not or if it isn't a pattern.
+    public static boolean hasPhrase(final String pattern) {
+        if (pattern == null) {
+            return false;
+        }
+        try {
+            return HasPattern.of(pattern).getParts()
+                    .stream()
+                    .anyMatch(HasPattern.Part::phrase);
+        } catch (final IllegalArgumentException e) {
+            return false;
+        }
+    }
+
+    // The where as Stroom checks it. A not of a term of has that the index searches exactly, as a part of the where
+    // by itself, needs only that the row has a value of the field, as Stroom leaves out a row without one. Any other
+    // has that is the index's own search, by its analyser, is worked out by the analyser if Stroom can run it, and
+    // is refused if not, as Stroom's own words would change what it finds; so is has() with options, which only the
+    // index can use.
+    private ExpressionOperator forCheck(final ExpressionOperator where) {
+        final List<ExpressionItem> parts = new ArrayList<>();
+        WhereCheck.addParts(where, parts);
+        final ExpressionOperator.Builder builder = ExpressionOperator.builder().op(Op.AND);
+        for (final ExpressionItem part : parts) {
+            final ExpressionItem checked = notOfExactHas(part)
+                    .<ExpressionItem>map(term -> ExpressionTerm.builder()
+                            .field(term.getField())
+                            .condition(Condition.IS_NOT_NULL)
+                            .build())
+                    .orElse(part);
+            if (isChecked(checked)) {
+                refuseUncheckableHas(checked, checked);
+            }
+            builder.addItem(checked);
+        }
+        return builder.build();
+    }
+
+    // The term of a not of just a term of has that the index searches exactly.
+    private Optional<ExpressionTerm> notOfExactHas(final ExpressionItem part) {
+        if (part instanceof final ExpressionOperator operator && Op.NOT.equals(operator.op())) {
+            final List<ExpressionItem> children = operator.getEnabledChildren();
+            if (children.size() == 1
+                && children.getFirst() instanceof final ExpressionTerm term
+                && TypedTerms.isHas(term.getCondition())
+                && termKind(term) == Kind.EXACT) {
+                return Optional.of(term);
+            }
+        }
+        return Optional.empty();
+    }
+
+    // Refuses a term of has in a part that Stroom checks, if Stroom can't find what the index does.
+    private void refuseUncheckableHas(final ExpressionItem item, final ExpressionItem part) {
+        if (!item.enabled()) {
+            return;
+        }
+        if (item instanceof final ExpressionOperator operator) {
+            operator.getEnabledChildren().forEach(child -> refuseUncheckableHas(child, part));
+        } else if (item instanceof final ExpressionTerm term && TypedTerms.isHas(term.getCondition())) {
+            final String field = term.getField() == null
+                    ? ""
+                    : term.getField().trim();
+            final boolean own = termKind(term) != Kind.CHECKED && fields.apply(field) != null;
+            if (term.getOptions() != null && !term.getOptions().isEmpty()) {
+                throw new IllegalArgumentException(own
+                        ? "The options of has() of field \"" + field + "\" are of the source's own search, so it "
+                          + "can only have them where the source finds just the right rows itself: not as has_cs, "
+                          + "with a phrase that it can't find exactly, or in an or or a not with a part that Stroom "
+                          + "checks"
+                        : "The source doesn't search field \"" + field + "\" by has itself, so has() of it has no "
+                          + "options");
+            }
+            if (own && hasTests == null && item != part) {
+                throw new IllegalArgumentException("has of field \"" + field + "\" is the source's own search, by "
+                                                   + "the words of its analyser, which Stroom can't find, so it "
+                                                   + "can't be in an or or a not with a part that Stroom checks, nor "
+                                                   + "in a not of more than it");
+            }
+        }
+    }
+
+    // The test of a term of has that the index searches by its analyser, for Stroom's check, or null for one that
+    // has's own words decide.
+    private Predicate<String> hasTest(final ExpressionTerm term) {
+        if (hasTests == null || term.getField() == null || termKind(term) == Kind.CHECKED) {
+            return null;
+        }
+        final IndexField field = fields.apply(term.getField().trim());
+        return field == null
+                ? null
+                : hasTests.apply(term, field);
     }
 
     private Kind textKind(final IndexField field, final Condition condition, final List<String> literals) {

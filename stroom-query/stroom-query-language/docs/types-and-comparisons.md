@@ -536,6 +536,8 @@ has them.
 - **A source's other searches are functions** that only it has, in a `where`:
   `has(Message, 'login', 'fuzziness', 'AUTO')` for Elasticsearch's options, as names and values in turn, and
   `similar(Vector, 'text')` for vectors. They are refused anywhere else. The options of saved terms become these.
+  `has()` takes only the options that keep its meaning: `fuzziness`, `fuzzyPrefixLength`, `fuzzyMaxExpansions`
+  and `phraseSlop`, as its quotes say what is a phrase and it finds every word.
 
 
 ## Queries and filters
@@ -1555,6 +1557,50 @@ content can change its meaning, so the branch isn't run against real content unt
        `contains`, `has` and their `_cs` forms as the name of a function where a bracket follows and no value comes
        before. A condition item of `has` in a search of Lucene 5.5.3 shards was thought to be refused, but the plan
        takes it out of what the index searches, as for the current Lucene, which a test now shows.
+   - **Decided for 5b**, 2026-12-14: `has` and `has_cs` are conditions of a term, `HAS` and
+     `HAS_CASE_SENSITIVE`, so that a source can search them and the editor of terms can offer them, rather than
+     condition items that each index would have to read as StroomQL; the API only gains the two values. A word of the
+     pattern that a field's analyser drops is left out, and a pattern of which it keeps none is refused, as it would
+     mean nothing. `similar(Vector, 'text')` is the untyped `=` of a field of vectors that saved searches already have,
+     so no condition is added for it. `has()` takes the options of Elasticsearch's text fields that keep its meaning,
+     and the options of a keyword field, its case and the fuzziness of whole values, stay with the `=` of the
+     editor's terms for now.
+   - **How 5b was built**, 2026-12-14: StroomQL reads `x has 'text'` and its forms with `_cs`, `not` and `!` as a
+     term, typed as text, in every clause, and `has(x, 'text', ...)` and `similar(x, 'text')` as terms in a `where`;
+     a pattern with no word or an unclosed quote is refused when it is read. Anything else, as
+     `lowerCase(x) has 'a'` or a pattern that isn't text, is still a condition item, and `has()` with options or
+     `similar()` outside a `where` is refused by the function. `HasPattern` holds a pattern, its parts between and
+     inside quotes, and the words of text, for `Has` and every source. Stroom works out a typed `has` term as its
+     condition, by `TypedTerms`, and an untyped one, as a parameter gives, by `has`'s words in
+     `ExpressionPredicateFactory`; either refuses options, which only a source's own search can use.
+     `IndexSearchPlan` searches `has` of an analysed text field exactly, by the analyser's words and case, narrows
+     `has_cs` where the analyser lowers case, as Lucene's standard and English ones do whatever the field says, and
+     any phrase where the field has no positions of words, as the analyser may make several words of one of has's,
+     and leaves it to Stroom's check on any other field. Where Stroom checks a part of a `where` that holds a `has`
+     that is the index's own search, it keeps the index's meaning: a `not` of just that `has`, as a part by itself,
+     is searched by the index, and Stroom only checks that the row has a value of the field, which, as for
+     `is null`, doesn't refuse a search whose values can't be had; Lucene gives Stroom the test of its analyser, by
+     its words and their positions, for any other part; Solr and Elasticsearch, whose analysers Stroom can't run,
+     refuse `has` in an `or` or a `not` with a part that Stroom checks, and in a `not` of more than it. `has()` with
+     options is refused in any part that Stroom checks, as only the index can use them. Lucene, of both versions, searches each word that the analyser makes of
+     the text between phrases, and each phrase at the positions of its words, all of which a row must have, and
+     refuses a pattern of which the analyser keeps no word; streamed rules, which use Lucene in memory, find the
+     same. Solr searches each word, as `has` splits it, and each phrase, through its own analyser, and has `has_cs`
+     checked by Stroom, as its analyser's case isn't known. Elasticsearch searches a text field with a match of all
+     the words between phrases and a phrase match of each, leaving out a part with no word and, by `zero_terms_query`
+     of `all`, one of which the analyser keeps none, with the options of `has()`, whose phrase slop applies to
+     the quoted phrases, and refuses any other option or a value that the option hasn't. A typed term of a field of
+     vectors, as `Vector = 'text'`, is refused, with `similar()` suggested. The term of `similar()` is marked by its
+     option `similar`, so that every source refuses it of a field that isn't of vectors rather than comparing the
+     field with the text. The cases of `has` in `sources.md` hold
+     in memory, in SQL by Stroom's check, and in Lucene for each analyser that lowers case and splits at what isn't
+     a letter; with another analyser `has` finds its words, as `TestLuceneMemoryIndex` shows. The help of `where`
+     says that `has` is a source's own search of an analysed field, and lists the options and `similar()`.
+     - **Left as they are**: Solr and Elasticsearch analyse the pattern themselves, so a pattern of which their
+       analyser keeps no word isn't refused: Elasticsearch finds every row for it, and Solr what its parser makes of
+       none. An index can't tell a value of no words, as `''`, from none, so a `not` of `has` leaves out a row
+       whose value its analyser makes no word of. The condition sets of fields don't offer `has` yet, which 5e's
+       editor of terms does.
 6. The grammars of quick filters and column filters, `RowValueFilter`, `ValPredicateFactory`, include and exclude, and
    the quick filters that match in the browser, moved to the server. Those whose rows are only in the browser send
    them or are given them. The old tokeniser and `SimpleStringExpressionParser` go.

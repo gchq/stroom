@@ -21,12 +21,14 @@ import stroom.query.api.DateTimeSettings;
 import stroom.query.api.ExpressionCondition;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionTerm;
+import stroom.query.api.ExpressionTerm.Condition;
 import stroom.query.api.Param;
 import stroom.query.api.Query;
 import stroom.query.api.QueryKey;
 import stroom.query.api.SearchRequest;
 import stroom.query.api.TableSettings;
 import stroom.query.api.token.TokenException;
+import stroom.query.common.v2.TypedTerms;
 import stroom.query.language.functions.ExpressionContext;
 import stroom.security.mock.MockSecurityContext;
 
@@ -37,6 +39,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -267,6 +270,95 @@ class TestConditionReader {
         assertThatThrownBy(() -> where(condition))
                 .isInstanceOf(TokenException.class)
                 .hasMessageContaining(message);
+    }
+
+    // Has of a field is a term, which a source that analyses the field searches itself.
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "UserId has 'failed login'          | AND {UserId has 'failed login'}",
+            "UserId has_cs 'Failed'             | AND {UserId has (CS) 'Failed'}",
+            "UserId !has 'a'                    | NOT {UserId has 'a'}",
+            "UserId not has_cs 'a'              | NOT {UserId has (CS) 'a'}",
+            "UserId !has_cs 'a'                 | NOT {UserId has (CS) 'a'}",
+            "has(UserId, 'a b')                 | AND {UserId has 'a b'}",
+            "has_cs(UserId, 'A')                | AND {UserId has (CS) 'A'}",
+            "not has(UserId, 'a')               | NOT {UserId has 'a'}",
+            "lowerCase(UserId) has 'a'          | AND {lowerCase(UserId) has 'a'}",
+            "UserId has UserName                | AND {UserId has UserName}",
+            "has(lowerCase(UserId), 'a')        | AND {has(lowerCase(UserId), 'a')}",
+            "similar(UserId, 'failed login')    | AND {UserId = failed login}"})
+    void hasAndSimilarOfAFieldAreTerms(final String condition, final String expected) {
+        assertThat(where(condition)).isEqualTo(expected);
+    }
+
+    @Test
+    void hasTermIsTypedText() {
+        final ExpressionTerm term = (ExpressionTerm) whereWithParamsExpression("UserId has '\"failed login\"'")
+                .getChildren()
+                .getFirst();
+        assertThat(term.getCondition()).isEqualTo(Condition.HAS);
+        assertThat(term.getLiteral()).isEqualTo("'\"failed login\"'");
+        assertThat(term.getOptions()).isNull();
+    }
+
+    // The options of has() are those of a source's own search, as names and values in turn.
+    @Test
+    void hasOptionsAreTheTermsOptions() {
+        final ExpressionTerm term = (ExpressionTerm) whereWithParamsExpression(
+                "has(UserId, 'login', 'fuzziness', 'AUTO', 'fuzzyPrefixLength', 2)")
+                .getChildren()
+                .getFirst();
+        assertThat(term.getCondition()).isEqualTo(Condition.HAS);
+        assertThat(term.getLiteral()).isEqualTo("'login'");
+        assertThat(term.getOptions()).containsExactly(
+                Map.entry("fuzziness", "AUTO"),
+                Map.entry("fuzzyPrefixLength", "2"));
+    }
+
+    // Similar() is the untyped term of a field of vectors that a search of one has always had.
+    @Test
+    void similarIsTheUntypedTermOfAFieldOfVectors() {
+        final ExpressionTerm term = (ExpressionTerm) whereWithParamsExpression("similar(UserId, 'failed login')")
+                .getChildren()
+                .getFirst();
+        assertThat(term.getCondition()).isEqualTo(Condition.EQUALS);
+        assertThat(term.getLiteral()).isNull();
+        assertThat(term.getValue()).isEqualTo("failed login");
+        // Marked, so that a source refuses it of a field that isn't of vectors.
+        assertThat(TypedTerms.isSimilar(term)).isTrue();
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "UserId has '!'                         | The pattern of has has no word",
+            "UserId has '\"a'                       | a double quote with no other to end its phrase",
+            "has(UserId, 'a', 'fuzziness')          | The options of has() are names and values in turn",
+            "has(UserId, 'a', 'fuzziness', 'AUTO', 'fuzziness', 1) | The option 'fuzziness' of has() is given more",
+            "has(UserId, 'a', 1 + UserId, 'AUTO')   | The name of an option of has() is text",
+            "has(UserId, UserName, 'fuzziness', 'AUTO') | The pattern of has() with options is a value of text",
+            "has(lowerCase(UserId), 'a', 'fuzziness', 'AUTO') | The first argument of has() with options is a field",
+            "similar(UserId, 'a', 'b')              | similar() takes a field of vectors and text",
+            "similar(UserId)                        | similar() takes a field of vectors and text",
+            "similar(UserId, 1)                     | The text of similar() is a value of text",
+            "similar(lowerCase(UserId), 'a')        | similar() takes a field of vectors and text"})
+    void hasAndSimilarRefuse(final String condition, final String message) {
+        assertThatThrownBy(() -> where(condition))
+                .isInstanceOf(TokenException.class)
+                .hasMessageContaining(message);
+    }
+
+    // Outside where, has of a field is a term too, which Stroom works out, and has() with options and similar() are
+    // refused, as only a source's own search has them.
+    @Test
+    void filterHasIsATermAndOptionsAreRefused() {
+        assertThat(table("from index_view filter UserId has 'a' select UserId").getValueFilter().toString())
+                .isEqualTo("AND {UserId has 'a'}");
+        assertThatThrownBy(() -> table("from index_view filter has(UserId, 'a', 'fuzziness', 'AUTO') select UserId"))
+                .isInstanceOf(TokenException.class)
+                .hasMessageContaining("they are only given in a where");
+        assertThatThrownBy(() -> table("from index_view filter similar(UserId, 'a') select UserId"))
+                .isInstanceOf(TokenException.class)
+                .hasMessageContaining("only written in a where");
     }
 
     @Test

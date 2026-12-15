@@ -69,7 +69,8 @@ class Lucene980Provider implements LuceneProvider {
     @Override
     public IndexSearchPlan createSearchPlan(final DocRef indexDocRef, final IndexFieldCache indexFieldCache) {
         return IndexSearchPlan.create(field -> indexFieldCache.get(indexDocRef, field),
-                SearchExpressionQueryBuilder::analysesToWords);
+                SearchExpressionQueryBuilder::analysesToWords,
+                SearchExpressionQueryBuilder::hasTest);
     }
 
     @Override

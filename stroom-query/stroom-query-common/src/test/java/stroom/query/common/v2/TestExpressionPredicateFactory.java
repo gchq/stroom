@@ -66,6 +66,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -836,6 +837,70 @@ class TestExpressionPredicateFactory {
                 DateTimeSettings.builder().build(), "2024-02-29"))
                 .hasMessageContaining("Field \"Day\"")
                 .hasMessageContaining("'day() +' can't be read as a day");
+    }
+
+    // Has without a literal, as a parameter gives, finds the words of the text of any field.
+    @Test
+    void untypedHasFindsWords() {
+        final DateTimeSettings utc = DateTimeSettings.builder().build();
+
+        assertThat(matches(QueryField.createText("Name"), Condition.HAS, "LOGIN failed", utc, "Failed login"))
+                .isTrue();
+        assertThat(matches(QueryField.createText("Name"), Condition.HAS, "log", utc, "Failed login")).isFalse();
+        assertThat(matches(QueryField.createText("Name"), Condition.HAS_CASE_SENSITIVE, "failed", utc,
+                "Failed login")).isFalse();
+        assertThat(matches(QueryField.createIpV4Address("Ip"), Condition.HAS, "\"1 2\"", utc, "10.1.2.3")).isTrue();
+        assertThatThrownBy(() -> matches(QueryField.createText("Name"), Condition.HAS, "!", utc, "a"))
+                .hasMessageContaining("The pattern of has has no word");
+    }
+
+    // The options of has are the source's own search, which Stroom can't do, typed or not.
+    // A source's own test of has, as an index's analyser is, decides a term of has, and similar() is refused, as
+    // only a source with a field of vectors can search it.
+    @Test
+    void hasIsASourcesOwnTestWhereItHasOneAndSimilarIsRefused() {
+        final QueryField field = QueryField.createText("Name");
+        final DateTimeSettings utc = DateTimeSettings.builder().build();
+        final ExpressionOperator has = ExpressionOperator.builder()
+                .addTerm(ExpressionTerm.builder().field("Name").condition(Condition.HAS).literal("'apple'").build())
+                .build();
+        final Predicate<String> predicate = new ExpressionPredicateFactory()
+                .withHasTests(term -> value -> value.startsWith("["))
+                .createOptional(has, StringValueFunctionFactory.create(field), utc)
+                .orElseThrow();
+
+        assertThat(predicate.test("[pear]")).isTrue();
+        assertThat(predicate.test("apple")).isFalse();
+
+        final ExpressionOperator similar = ExpressionOperator.builder()
+                .addTerm(ExpressionTerm.builder()
+                        .field("Name")
+                        .condition(Condition.EQUALS)
+                        .value("apple")
+                        .options(Map.of(TypedTerms.SIMILAR_OPTION, "true"))
+                        .build())
+                .build();
+        assertThatThrownBy(() -> new ExpressionPredicateFactory().createOptional(
+                similar, StringValueFunctionFactory.create(field), utc))
+                .hasMessageContaining("field \"Name\" isn't of vectors");
+    }
+
+    @Test
+    void hasWithOptionsIsRefused() {
+        final QueryField field = QueryField.createText("Name");
+        for (final ExpressionTerm.Builder term : List.of(
+                ExpressionTerm.builder().literal("'a'"),
+                ExpressionTerm.builder().value("a"))) {
+            final ExpressionOperator where = ExpressionOperator.builder()
+                    .addTerm(term.field("Name")
+                            .condition(Condition.HAS)
+                            .options(Map.of("fuzziness", "AUTO"))
+                            .build())
+                    .build();
+            assertThatThrownBy(() -> new ExpressionPredicateFactory(null).createOptional(
+                    where, StringValueFunctionFactory.create(field), DateTimeSettings.builder().build()))
+                    .hasMessageContaining("options of the source's own search");
+        }
     }
 
     private static boolean matches(final QueryField field,

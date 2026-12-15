@@ -374,6 +374,9 @@ public final class ExpressionTerm extends ExpressionItem {
         WORD_BOUNDARY("?",
                 "word boundary",
                 "word boundary"),
+        HAS("has",
+                "has",
+                "has words"),
 
         CONTAINS_CASE_SENSITIVE("=+",
                 "contains (CS)",
@@ -393,6 +396,9 @@ public final class ExpressionTerm extends ExpressionItem {
         MATCHES_REGEX_CASE_SENSITIVE("=/",
                 "matches regex (CS)",
                 "matches regex (case sensitive)"),
+        HAS_CASE_SENSITIVE("has_cs",
+                "has (CS)",
+                "has words (case sensitive)"),
 
         // Permission related conditions.
         OF_DOC_REF("of"),

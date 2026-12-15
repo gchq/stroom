@@ -61,7 +61,7 @@ class TestHas {
     @Test
     void accentsAreTheirLetters() {
         final String decomposed = "crème";
-        assertThat(Has.words(decomposed, false)).containsExactly("crème");
+        assertThat(HasPattern.words(decomposed, false)).containsExactly("crème");
         assertThat(new Has(Has.NAME).createTest(decomposed, true).test("Crème brûlée")).isTrue();
         assertThat(new Has(Has.NAME).createTest("cre me", true).test(decomposed)).isFalse();
     }
@@ -69,14 +69,15 @@ class TestHas {
     // Vowel signs and viramas are marks, which are part of their word.
     @Test
     void marksOfOtherScriptsArePartOfTheirWord() {
-        assertThat(Has.words("नमस्ते दुनिया", false)).containsExactly("नमस्ते", "दुनिया");
+        assertThat(HasPattern.words("नमस्ते दुनिया", false)).containsExactly("नमस्ते", "दुनिया");
     }
 
     @Test
     void wordsAreRunsOfLettersAndDigits() {
-        assertThat(Has.words("user=bob; id 42, x_y", false)).containsExactly("user", "bob", "id", "42", "x", "y");
-        assertThat(Has.words("", false)).isEmpty();
-        assertThat(Has.words("İI", true)).isEqualTo(List.of("ii"));
+        assertThat(HasPattern.words("user=bob; id 42, x_y", false))
+                .containsExactly("user", "bob", "id", "42", "x", "y");
+        assertThat(HasPattern.words("", false)).isEmpty();
+        assertThat(HasPattern.words("İI", true)).isEqualTo(List.of("ii"));
     }
 
     @Test

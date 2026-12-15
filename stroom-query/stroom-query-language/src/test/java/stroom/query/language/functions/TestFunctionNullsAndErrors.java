@@ -46,6 +46,9 @@ class TestFunctionNullsAndErrors {
     // The functions that choose a value, which only work out what they give, so an error elsewhere isn't seen.
     private static final Set<String> CHOOSING = Set.of("if", "case", "decode", "coalesce");
 
+    // The functions that are a source's own search, which a where reads as a term, so are refused anywhere else.
+    private static final Set<String> SOURCE_SEARCHES = Set.of("similar");
+
     // The calls that no sample values give a value for: those that need a store, AI, XML or a query parameter, the
     // operators like, startswith, endswith and in, which are not called as functions, and some with a unit, a
     // pattern or a time zone that the samples don't have.
@@ -63,9 +66,11 @@ class TestFunctionNullsAndErrors {
             final Set<FunctionCategory> categories = Set.of(def.commonCategory());
             final String name = callName(def);
             if (name == null
+                || SOURCE_SEARCHES.contains(def.name())
                 || categories.contains(FunctionCategory.AGGREGATE)
                 || categories.contains(FunctionCategory.TYPE_CHECKING)) {
-                // Aggregates leave nulls and errors out, and the tests of type see them.
+                // Aggregates leave nulls and errors out, the tests of type see them, and a source's own search has
+                // no value of its own.
                 continue;
             }
             final boolean leavesNullsOut = NULLS_LEFT_OUT.contains(def.name())

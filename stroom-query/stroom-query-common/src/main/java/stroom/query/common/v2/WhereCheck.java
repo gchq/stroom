@@ -361,7 +361,11 @@ public final class WhereCheck {
     }
 
     // The parts of an item at its top-level and, with an and inside an and taken apart too.
-    private static void addParts(final ExpressionItem item, final List<ExpressionItem> parts) {
+    /// Adds the parts of an item that are joined by `and`, at any depth, as Stroom checks each by itself.
+    ///
+    /// @param item  The item.
+    /// @param parts The parts.
+    static void addParts(final ExpressionItem item, final List<ExpressionItem> parts) {
         if (!item.enabled()) {
             return;
         }

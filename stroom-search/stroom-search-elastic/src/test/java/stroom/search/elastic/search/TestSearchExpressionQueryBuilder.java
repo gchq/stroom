@@ -741,6 +741,76 @@ class TestSearchExpressionQueryBuilder {
         assertThat(lines.getFirst().isMatchPhrase()).isTrue();
     }
 
+    // Has of a text field is Elasticsearch's own search: all of the words between phrases, and each phrase.
+    @Test
+    void testHasOfATextFieldMatchesEveryWordAndEachPhrase() {
+        final Query query = buildSingleTerm(typed(TEXT_FIELD, Condition.HAS, "'failed \"user login\" now'"));
+
+        assertThat(query.isBool()).as("Is a bool query").isTrue();
+        final List<Query> must = query.bool().must();
+        assertThat(must).hasSize(3);
+        assertThat(must.get(0).match().query()._get()).isEqualTo("failed");
+        assertThat(must.get(0).match().operator()).isEqualTo(Operator.And);
+        assertThat(must.get(0).match().fuzziness()).isNull();
+        assertThat(must.get(1).matchPhrase().query()).isEqualTo("user login");
+        assertThat(must.get(1).matchPhrase().slop()).isZero();
+        assertThat(must.get(2).match().query()._get()).isEqualTo("now");
+        // A part of which the analyser keeps no word, as one of stop words, is left out, not a match of none.
+        assertThat(must.get(0).match().zeroTermsQuery()).isEqualTo(ZeroTermsQuery.All);
+        assertThat(must.get(1).matchPhrase().zeroTermsQuery()).isEqualTo(ZeroTermsQuery.All);
+    }
+
+    // A phrase with no word is no part of has, as it isn't in Stroom's has.
+    @Test
+    void testHasLeavesOutAPhraseOfNoWord() {
+        final Query query = buildSingleTerm(typed(TEXT_FIELD, Condition.HAS, "'login \"-\"'"));
+
+        assertThat(query.isMatch()).as("Is a match query").isTrue();
+        assertThat(query.match().query()._get()).isEqualTo("login");
+    }
+
+    // The options of has() that keep its meaning are those of Elasticsearch's search.
+    @Test
+    void testHasOptions() {
+        final Query query = buildSingleTerm(typed(TEXT_FIELD, Condition.HAS, "'pasword \"net user\"'").copy()
+                .options(Map.of(
+                        ElasticQueryOptionSets.FUZZINESS, ElasticQueryOptionSets.FUZZINESS_AUTO,
+                        ElasticQueryOptionSets.FUZZY_PREFIX_LENGTH, "2",
+                        ElasticQueryOptionSets.PHRASE_SLOP, "1"))
+                .build());
+
+        final List<Query> must = query.bool().must();
+        assertThat(must.get(0).match().fuzziness()).isEqualTo(ElasticQueryOptionSets.FUZZINESS_AUTO);
+        assertThat(must.get(0).match().prefixLength()).isEqualTo(2);
+        assertThat(must.get(1).matchPhrase().slop()).isEqualTo(1);
+    }
+
+    // Match mode and words to match are has's own, and an option must have one of its values.
+    @Test
+    void testHasRefusesOtherOptionsAndBadValues() {
+        assertThatThrownBy(() -> buildSingleTerm(typed(TEXT_FIELD, Condition.HAS, "'login'").copy()
+                .options(Map.of(ElasticQueryOptionSets.DEFAULT_OPERATOR, ElasticQueryOptionSets.OPERATOR_OR))
+                .build()))
+                .isInstanceOf(SearchException.class)
+                .hasMessageContaining("'defaultOperator' isn't an option of has()");
+        assertThatThrownBy(() -> buildSingleTerm(typed(TEXT_FIELD, Condition.HAS, "'login'").copy()
+                .options(Map.of(ElasticQueryOptionSets.FUZZINESS, "3"))
+                .build()))
+                .isInstanceOf(SearchException.class)
+                .hasMessageContaining("can't be '3'");
+    }
+
+    // Has of a keyword field is Stroom's check, so every row is found; has_cs of a text field is narrowed, as its
+    // analyser usually lowers case.
+    @Test
+    void testHasOfAKeywordFieldIsLeftToStroom() {
+        assertThat(buildQuery(and(typed(KEYWORD_FIELD, Condition.HAS, "'apple'"))).isMatchAll()).isTrue();
+        assertThat(createBuilder().plan().kind(typed(TEXT_FIELD, Condition.HAS_CASE_SENSITIVE, "'Apple'")))
+                .isEqualTo(IndexSearchPlan.Kind.NARROWED);
+        assertThat(createBuilder().plan().kind(typed(TEXT_FIELD, Condition.HAS, "'apple'")))
+                .isEqualTo(IndexSearchPlan.Kind.EXACT);
+    }
+
     @Test
     void testOptionsIgnoredForUnsupportedFieldsAndUnknownIds() {
         // Text options don't apply to keyword fields, and keyword options don't apply to text fields
@@ -1623,10 +1693,13 @@ class TestSearchExpressionQueryBuilder {
                 .map(condition -> Arguments.of(scalarCase, condition)));
     }
 
-    // The conditions of a kind of field, with is null and is not null.
+    // The conditions of a kind of field, with is null and is not null, and has, which is Elasticsearch's own search
+    // of a text field and Stroom's check of any other.
     private static EnumSet<Condition> supported(final Set<Condition> conditions) {
         final EnumSet<Condition> supported = EnumSet.copyOf(conditions);
         supported.addAll(NULL_CONDITIONS);
+        supported.add(Condition.HAS);
+        supported.add(Condition.HAS_CASE_SENSITIVE);
         return supported;
     }
 

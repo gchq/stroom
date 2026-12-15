@@ -31,6 +31,8 @@ import stroom.query.common.v2.DateExpressionParser;
 import stroom.query.common.v2.IndexFieldCache;
 import stroom.query.common.v2.IndexSearchPlan;
 import stroom.query.common.v2.TypedTerms;
+import stroom.query.language.functions.HasPattern;
+import stroom.query.language.functions.HasPattern.Part;
 import stroom.query.language.token.InTermsUtil;
 import stroom.search.solr.SolrFieldStorage;
 import stroom.search.solr.shared.SolrIndexField;
@@ -149,6 +151,9 @@ public class SearchExpressionQueryBuilder {
                     : IndexSearchPlan.Kind.CHECKED;
         }
         final FieldType type = field.getFldType();
+        if (TypedTerms.isHas(term.getCondition())) {
+            return hasKind(term, field);
+        }
         if (!TypedTerms.isTyped(term) || (type != FieldType.TEXT && type != FieldType.KEYWORD)) {
             return null;
         }
@@ -173,6 +178,23 @@ public class SearchExpressionQueryBuilder {
                 : IndexSearchPlan.Kind.CHECKED;
     }
 
+    // Has of an analysed text field is Solr's own search, by the words of its analyser, whose case is unknown, so
+    // has_cs is narrowed, as is a phrase of a field without the positions of words. Of a string field, or of any
+    // other, Stroom checks it.
+    private static IndexSearchPlan.Kind hasKind(final ExpressionTerm term, final SolrIndexField field) {
+        final FieldType type = field.getFldType();
+        final boolean text = term.getLiteral() == null
+                             || StroomQLLiterals.values(term.getLiteral()).stream().allMatch(StroomQLLiterals::isText);
+        if (!text || (type != FieldType.TEXT && type != FieldType.KEYWORD) || SolrFieldStorage.isString(field)) {
+            return IndexSearchPlan.Kind.CHECKED;
+        }
+        if (Condition.HAS_CASE_SENSITIVE.equals(term.getCondition())
+            || (SolrFieldStorage.omitsPositions(field) && IndexSearchPlan.hasPhrase(term.getValue()))) {
+            return IndexSearchPlan.Kind.NARROWED;
+        }
+        return IndexSearchPlan.Kind.EXACT;
+    }
+
     private static boolean hasLetterOrDigit(final String text) {
         return text != null && text.codePoints().anyMatch(Character::isLetterOrDigit);
     }
@@ -183,13 +205,47 @@ public class SearchExpressionQueryBuilder {
         final List<String> words = new ArrayList<>();
         for (final String word : WHITESPACE.split(text.trim())) {
             if (!word.isEmpty()) {
-                final String escaped = escape(word);
-                words.add("+" + (OPERATORS.contains(escaped)
-                        ? "\\" + escaped
-                        : escaped));
+                words.add(required(word));
             }
         }
         return "(" + String.join(" ", words) + ")";
+    }
+
+    // A word that Solr must find, with its syntax escaped, an operator's word as itself.
+    private static String required(final String word) {
+        final String escaped = escape(word);
+        return "+" + (OPERATORS.contains(escaped)
+                ? "\\" + escaped
+                : escaped);
+    }
+
+    // Has of an analysed field, as the plan only gives it one: each word of the text between phrases, as has splits
+    // it, and each phrase, which Solr's analyser reads, and which a row must all have. A phrase is each of its words
+    // if the field has no positions of words, when Stroom checks it.
+    private Query getHasQuery(final IndexField field, final ExpressionTerm term, final Set<String> terms) {
+        final String fieldName = field.getFldName();
+        if (term.getOptions() != null && !term.getOptions().isEmpty()) {
+            throw new SearchException("Field \"" + fieldName + "\" has no options of has, which only fields of "
+                                      + "Elasticsearch have");
+        }
+        final HasPattern pattern;
+        try {
+            pattern = HasPattern.of(term.getValue());
+        } catch (final IllegalArgumentException e) {
+            throw new SearchException("Field \"" + fieldName + "\": " + e.getMessage(), e);
+        }
+        final boolean phrases = !SolrFieldStorage.omitsPositions(field);
+        final List<String> clauses = new ArrayList<>();
+        for (final Part part : pattern.getParts()) {
+            final List<String> words = HasPattern.words(part.text(), false);
+            terms.addAll(words);
+            if (part.phrase() && phrases && !words.isEmpty()) {
+                clauses.add("+" + phrase(part.text()));
+            } else {
+                words.forEach(word -> clauses.add(required(word)));
+            }
+        }
+        return new TermQuery(new Term(fieldName, "(" + String.join(" ", clauses) + ")"));
     }
 
     // Escapes all of Solr's syntax in a word.
@@ -382,6 +438,11 @@ public class SearchExpressionQueryBuilder {
             return Condition.IS_NULL.equals(condition)
                     ? negate(hasValue)
                     : hasValue;
+        }
+
+        // The plan gives has to Solr only for an analysed field.
+        if (TypedTerms.isHas(condition)) {
+            return getHasQuery(indexField, term, terms);
         }
 
         // A typed term on a text field: of Solr's string type, its exact values, and of another, the rows with its

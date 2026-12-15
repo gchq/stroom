@@ -252,6 +252,18 @@ class Structures {
 
                         A word is a run of letters and digits, so `'login' has 'log'` is false. Words in double
                         quotes are a phrase, as in `Description has '"quick brown fox"'`, and `has_cs` matches case.
+                        On a field whose words an index or Elasticsearch splits with an analyser, `has` is the
+                        source's own search, so its words are the analyser's, with the analyser's case, and a word
+                        that the analyser leaves out, such as `the`, is left out. Options of Elasticsearch's
+                        search follow the text in `has()`, as names and values, e.g.
+                        ```stroomql
+                        where has(Description, 'quick fox', 'fuzziness', 'AUTO')
+                        ```
+
+                        These options are `fuzziness`, `fuzzyPrefixLength`, `fuzzyMaxExpansions` and
+                        `phraseSlop`. As Stroom can't split words as Elasticsearch or Solr does, `has` of such a
+                        field can't be in an `or` or a `not` with a part that the source can't search itself. A field of vectors is searched with `similar()`, which finds the rows nearest
+                        in meaning to the text, as in `where similar(Embedding, 'failed login')`.
 
                         A field with no value is neither equal nor not equal to a value, so it matches neither
                         `UserId = 'bob'` nor `UserId != 'bob'`. Ask for one with `is null` or `is not null`.

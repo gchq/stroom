@@ -41,7 +41,9 @@ class TestTypedTerms {
             "Time       | BETWEEN                  | (day() - 1w, now()) | Time between day() - 1w and now()",
             "Feed       | IN                       | ('a, b', 'c')     | Feed in ('a, b', 'c')",
             "Event Time | GREATER_THAN             | 2024-01-01        | ${Event Time} > 2024-01-01",
-            "group      | EQUALS                   | 1                 | ${group} = 1"})
+            "group      | EQUALS                   | 1                 | ${group} = 1",
+            "Name       | HAS                      | 'a \"b c\"'       | Name has 'a \"b c\"'",
+            "Name       | HAS_CASE_SENSITIVE       | 'A'               | Name has_cs 'A'"})
     void aTypedTermIsWrittenAsItsCondition(final String field,
                                            final Condition condition,
                                            final String literal,
