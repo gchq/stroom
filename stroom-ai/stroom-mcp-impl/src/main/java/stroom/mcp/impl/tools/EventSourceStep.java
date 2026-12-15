@@ -64,11 +64,6 @@ final class EventSourceStep {
     static final String WANTED_KEY = "event_source_proposals_wanted";
     /// The draft result's key holding the optional values' table where no form can be shown.
     static final String OPTIONAL_TABLE_KEY = "event_source_optional";
-    /// The build record's mark of the optional values' table shown: its digest, when, and the call asking its form.
-    static final String SHOWN = "event_source_shown";
-    private static final String DIGEST = "digest";
-    private static final String AT = "at";
-    private static final String ASKED_BY = "asked_by";
 
     // The start of DraftMapping's note asking for System/Name and Environment.
     private static final String SYSTEM_NOTE = DraftMapping.systemNote(null).substring(0, 40);
@@ -311,33 +306,8 @@ final class EventSourceStep {
 
         final List<String> pending = answers.optionalPending(build);
         final List<EventSourceForm.Extra> optional = new ArrayList<>(plan.optional());
-        optional.removeIf(extra -> decided.containsKey(extra.element()) || chosen.containsKey(extra.element()));
-        if (!pending.isEmpty() && !choicesGiven.isEmpty()) {
-            // The agent's choices after the user chose to change some (or was asked in the chat): those not named are
-            // taken as proposed.
-            final Map<String, String> now = new LinkedHashMap<>();
-            for (final EventSourceForm.Extra extra : optional) {
-                if (pending.contains(extra.element())) {
-                    now.put(extra.element(), EventSourceAnswers.ACCEPTED);
-                    accept(extra, settled, chosen);
-                }
-            }
-            pending.forEach(element -> {
-                if (chosen.containsKey(element)) {
-                    now.put(element, EventSourceAnswers.ACCEPTED);
-                }
-            });
-            leftOutNow.forEach(element -> now.put(element, EventSourceAnswers.LEFT_OUT));
-            answers.decideOptional(build, now);
-            decided.putAll(now);
-            answers.optionalPending(build, List.of());
-            optional.removeIf(extra -> now.containsKey(extra.element()));
-        } else if (!leftOutNow.isEmpty()) {
-            answers.decideOptional(build, leftOutNow.stream().collect(LinkedHashMap::new, (map, element) ->
-                    map.put(element, EventSourceAnswers.LEFT_OUT), Map::putAll));
-        }
+        final boolean awaiting = answers.takeOptionalChoices(build, choicesGiven, optional, decided, settled, chosen);
         EventSourceForm.remove(mapping, leftOutOf(decided));
-        final boolean awaiting = !pending.isEmpty() && choicesGiven.isEmpty();
         final boolean askOptional = !optional.isEmpty() && !awaiting
                                     && !declined.contains(EventSourceAnswers.OPTIONAL);
 
@@ -360,7 +330,8 @@ final class EventSourceStep {
                 ? EventSourceForm.table(optional, headers, fill)
                 : null;
         if (askOptional && asksAgent) {
-            final Optional<Map<String, Object>> showing = showing(call, context, build, table, startedMs);
+            final Optional<Map<String, Object>> showing = answers.showing(call, context, build, table, startedMs,
+                    DraftTranslationMappingTool.NAME);
             if (showing.isPresent()) {
                 answers.keep(build, chosen);
                 return showing;
@@ -411,7 +382,8 @@ final class EventSourceStep {
             }
             if (asked.optional() != null) {
                 optionalLeft = false;
-                optionalAnswered(build, asked.optional(), optional, settled, chosen, mapping, notes);
+                EventSourceForm.remove(mapping, leftOutOf(answers.optionalAnswered(build, asked.optional(), optional,
+                        settled, chosen, "Draft again", notes)));
             } else if (asked.shown()) {
                 optionalLeft = false;
             }
@@ -524,8 +496,9 @@ final class EventSourceStep {
         return rows;
     }
 
-    // The elements left out.
-    private static List<String> leftOutOf(final Map<String, String> decided) {
+    /// @param decided What was decided of each optional value, by element.
+    /// @return The elements left out.
+    static List<String> leftOutOf(final Map<String, String> decided) {
         return decided.entrySet().stream()
                 .filter(entry -> EventSourceAnswers.LEFT_OUT.equals(entry.getValue()))
                 .map(Map.Entry::getKey)
@@ -558,105 +531,6 @@ final class EventSourceStep {
                 : "") + (group && wanting.contains(EventSourceForm.SYSTEM_NAME)
                 ? " For System/Name, also each source type's as one source: \"<type>=<name>, ...\"."
                 : "");
-    }
-
-    // An optional value accepted: a header or value written and kept; a record field alone kept as drafted.
-    private static void accept(final EventSourceForm.Extra extra,
-                               final Map<String, EventSourceForm.Answer> settled,
-                               final Map<String, EventSourceForm.Answer> chosen) {
-        if (!extra.fromRecords()) {
-            settled.put(extra.element(), extra.proposed());
-            chosen.put(extra.element(), extra.proposed());
-        }
-    }
-
-    // What the user said of the optional values, taken.
-    @SuppressWarnings("checkstyle:ParameterNumber")
-    private void optionalAnswered(final String build,
-                                  final EventSourceAnswers.OptionalAnswer said,
-                                  final List<EventSourceForm.Extra> optional,
-                                  final Map<String, EventSourceForm.Answer> settled,
-                                  final Map<String, EventSourceForm.Answer> chosen,
-                                  final Map<String, Object> mapping,
-                                  final List<Object> notes) {
-        final Map<String, String> decided = new LinkedHashMap<>();
-        switch (said.choice()) {
-            case ACCEPT -> optional.forEach(extra -> {
-                accept(extra, settled, chosen);
-                decided.put(extra.element(), EventSourceAnswers.ACCEPTED);
-            });
-            case LEAVE -> {
-                optional.forEach(extra -> decided.put(extra.element(), EventSourceAnswers.LEFT_OUT));
-                EventSourceForm.remove(mapping, decided.keySet());
-            }
-            case CHANGE -> {
-                answers.optionalPending(build, optional.stream().map(EventSourceForm.Extra::element).toList());
-                notes.add("The user chose to change some of the optional EventSource values in the table, saying: \""
-                          + said.words() + "\". Draft again with " + EventSourceForm.CHOICES_ARG + " for those they "
-                          + "changed (null or \"\" to leave one out; ask them first if unclear); the others are taken "
-                          + "as proposed.");
-            }
-            default -> {
-                // No other choice.
-            }
-        }
-        answers.decideOptional(build, decided);
-    }
-
-    // The optional values' table for the chat, where the form can't be asked yet: shown, or shown longer ago than it
-    // stays in view (decided by the user 2026-12-14, as the Data names' table is shown, [WrapperChoice#showing]).
-    private Optional<Map<String, Object>> showing(final ToolCall call,
-                                                  final ToolCallContext context,
-                                                  final String build,
-                                                  final String table,
-                                                  final long startedMs) {
-        final String digest = Consent.reviewId(build + "\n" + table);
-        final Map<String, Object> mark = keptChoice(build, SHOWN);
-        final boolean same = digest.equals(mark.get(DIGEST)) && mark.get(AT) instanceof Number;
-        if (same) {
-            final boolean inView = Objects.equals(call.id(), mark.get(ASKED_BY))
-                                   || ShownAgain.quietInChat(context, mark.get(ShownAgain.CHAT),
-                    mark.get(ShownAgain.PLACE), call.id()).orElseGet(() ->
-                    ShownAgain.fresh(((Number) mark.get(AT)).longValue(), startedMs));
-            if (inView) {
-                // The call asking the form, kept with the mark: made again with the answer, the table is in view.
-                final Map<String, Object> asking = new LinkedHashMap<>(mark);
-                if (call.id() != null) {
-                    asking.put(ASKED_BY, call.id());
-                }
-                remember(build, SHOWN, asking);
-                return Optional.empty();
-            }
-        }
-        final boolean shownByChat = context.session() != null && context.session().isChat();
-        final String again = DraftTranslationMappingTool.NAME + " again with the same arguments";
-        final String why = same
-                ? ShownAgain.late(((Number) mark.get(AT)).longValue(), startedMs)
-                .map(elapsed -> ShownAgain.why(elapsed, ShownAgain.SHOWN_FRESH_MS, again, shownByChat))
-                .orElse(ShownAgain.movedOn())
-                : "";
-        final String form = again + ": a short form asks the user the required EventSource values and whether to "
-                            + "accept these.";
-        final Map<String, Object> showing = new LinkedHashMap<>();
-        showing.put("status", "needs_showing");
-        showing.put("table", table);
-        showing.put("hint", why + (shownByChat
-                ? "The chat shows the user this table itself, as it is: don't repeat, restyle or describe it. "
-                  + ShownAgain.callNow(form)
-                : "Show the table to the user in your reply, as it is, whole (Markdown: don't shorten, restyle or "
-                  + "summarise it), then, in the same turn and without waiting for a reply (the form is what asks "
-                  + "the user), call " + form));
-        final Map<String, Object> next = new LinkedHashMap<>();
-        next.put("tool", DraftTranslationMappingTool.NAME);
-        next.put("arguments", JsonValues.mapOrEmpty(AbstractBuiltInTool.argsMap(call)));
-        next.put("then", "asks the user in a short form");
-        showing.put("next", next);
-        final Map<String, Object> marked = new LinkedHashMap<>(ShownAgain.placeOf(context));
-        marked.put(DIGEST, digest);
-        // Marked as late as can be, right before the result goes back.
-        marked.put(AT, System.currentTimeMillis());
-        remember(build, SHOWN, marked);
-        return Optional.of(showing);
     }
 
     /// @param eachNamed The scope of a build of a group of several source types whose System/Name can be each one's,

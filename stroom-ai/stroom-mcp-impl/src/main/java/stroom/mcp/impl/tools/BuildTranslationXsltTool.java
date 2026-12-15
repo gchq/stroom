@@ -634,7 +634,10 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         planGroup(call, context, b);
         // The required EventSource values the user hasn't given: asked before the generator's problems, which would
         // have the agent map a value of its own, then the group planned again with the answers.
-        settleEventSource(call, context, b, asGiven);
+        final Optional<Map<String, Object>> showing = settleEventSource(call, context, b, asGiven);
+        if (showing.isPresent()) {
+            return showing.get();
+        }
         unsplitDomains(b);
         generate(context, b);
         if (!TranslationBuilds.problems(b.result).isEmpty()) {
@@ -1095,8 +1098,9 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
     // The required EventSource values the mapping leaves without one, or writes a placeholder at, asked in the draft's
     // EventSource form and written in, the group planned again with them (decided by the user 2026-12-12). A save
     // only: without a build there is nothing to keep the answers with (checkPlaceholders says them), and the user's
-    // answers given then are said not taken, never dropped silently.
-    private boolean settleEventSource(final ToolCall call,
+    // answers given then are said not taken, never dropped silently. The result showing the optional values' table
+    // where the draft's step, finished here, shows it first (the save stopping there); else empty.
+    private Optional<Map<String, Object>> settleEventSource(final ToolCall call,
                                       final ToolCallContext context,
                                       final Build b,
                                       final TranslationMapping asGiven) {
@@ -1106,7 +1110,7 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
                                   + "one, with them).");
         }
         if (!saves(b.request)) {
-            return false;
+            return Optional.empty();
         }
         final EventSchema schema;
         try {
@@ -1114,7 +1118,7 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         } catch (final RuntimeException e) {
             LOGGER.debug(() -> LogUtil.message("EventSource values not checked against the schema: {}",
                     e.getMessage()));
-            return false;
+            return Optional.empty();
         }
         final String build = buildOf(b.request);
         final SourceTypeScope scope = build == null
@@ -1143,11 +1147,14 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         // The draft's EventSource step, where no draft of the build finished it: its form asked here first.
         TranslationMapping given = asGiven;
         final TranslationMapping effective = checked(b);
-        final Optional<TranslationMapping> stepped = eventSource.finishDraftStep(call, context, build, schema,
+        final EventSourceCheck.Finished stepped = eventSource.finishDraftStep(call, context, build, schema,
                 asGiven, effective, groups.feedEventSource(build).orElse(null), eachNamed, proposals,
                 validator, sampleFill(b, effective), b.eventSourceSaid, builds.sourceTypeHeader(build).orElse(null));
-        if (stepped.isPresent()) {
-            given = stepped.get();
+        if (stepped.showing() != null) {
+            return Optional.of(stepped.showing());
+        }
+        if (stepped.mapping() != null) {
+            given = stepped.mapping();
             b.mapping = given;
             planGroup(call, context, b);
         }
@@ -1156,7 +1163,7 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
                         ? null
                         : b.group.common(), eachNamed, proposals, b.refusedAnswers, validator, b.eventSourceSaid);
         if (answered.isEmpty()) {
-            return stepped.isPresent();
+            return Optional.empty();
         }
         b.mapping = answered.get();
         b.refusedAnswers.clear();
@@ -1169,7 +1176,7 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
                                   + "user's answers, and the schema requires one. Give it in the mapping (changes=), "
                                   + "or the user's answer as " + EventSourceForm.CHOICES_ARG + ".");
         }
-        return true;
+        return Optional.empty();
     }
 
     // The user's answer about a module edited by hand: given in hand_edit_choices (by the module's name), kept from a

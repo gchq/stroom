@@ -9360,7 +9360,12 @@ rows' pipeline), `output_feed`, `registry` (`uuid`, `name`, `translated`) and `g
   a site's shared template writes, as at the draft), each header not matched to an element offered on every
   row after the row's own options (a row with none starts with `No header (type the value below)`, so a header is
   never taken unchosen; the save's own proposal, the feed's System Name for a group's Generator or System/Name,
-  goes first in its place); no proposal of the agent's is asked for. A required element's fallback is asked in its row
+  goes first in its place); no proposal of the agent's is asked for. The optional values are asked as the draft
+  asks them (2026-12-15): the same table (`needs_showing`, nothing saved, `next` naming build_translation_xslt
+  again with the same arguments), then a last form after the required ones ("EventSource optional values (n of
+  n)": accept all, leave them all out, or change some), accepted values written into the mapping saved; those
+  decided before (at the draft or a save) or declined are not asked again; "change some" waits for the next
+  save's `event_source_choices`, the step left unfinished; without forms the table goes in a warning. A required element's fallback is asked in its row
   as at the draft (2026-12-13): a header's always, a record field's where the save's own sample (as the sample
   check reads it) shows it empty in some records. A value the schema requires left blank refuses
   the save in one line ("the user gave no value for ... in the EventSource form, and the schema requires one"), never

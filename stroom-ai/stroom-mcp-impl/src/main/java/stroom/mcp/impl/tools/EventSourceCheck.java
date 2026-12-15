@@ -76,10 +76,13 @@ final class EventSourceCheck {
     /// seen in Haiku evals 01 and 56: the draft listed the stream meta headers for the agent to match, the agent
     /// never drafted again with its proposal, so no form was shown, and it asked the user Environment and the Device
     /// itself): the draft's own form, its rows worked out as the draft's ([EventSourceForm#plan]), any header not
-    /// matched to an element offered on each row (no proposal of the agent's is asked for here). Elements a site's
-    /// shared template writes are not asked, as the draft doesn't ask them. The answers are kept with the build as
-    /// the draft keeps them and written into the mapping; the save goes on (no redraft). The draft's loop guards
-    /// hold: a declined form is kept, and not asked again until the user says something new.
+    /// matched to an element offered on each row (no proposal of the agent's is asked for here). The optional values
+    /// are asked as the draft asks them (decided by the user 2026-12-15): their table shown in the chat first (the
+    /// save stopping there, `needs_showing`, to be called again), then a last form after the required ones; those
+    /// decided before, or declined, are not asked again; without forms the table goes in a warning for the chat.
+    /// Elements a site's shared template writes are not asked, as the draft doesn't ask them. The answers are kept
+    /// with the build as the draft keeps them and written into the mapping; the save goes on (no redraft). The
+    /// draft's loop guards hold: a declined form is kept, and not asked again until the user says something new.
     /// Where the parts carry headers and no draft of the build has the agent's answer to which element each fills,
     /// nothing is asked and nothing saved until a draft has it (decided by the user 2026-12-15,
     /// [#refuseUnmatchedHeaders]).
@@ -100,12 +103,12 @@ final class EventSourceCheck {
     /// @param said      What the result says of answers not used, or of rows left to ask in the chat; added to.
     /// @param typeField The stream meta header the build's source types are read from, or null: never offered, nor
     ///                  held for (decided by the user 2026-12-15).
-    /// @return The given mapping with the answers written in, to plan and generate again; empty where nothing
-    /// changed.
+    /// @return The given mapping with the answers written in, to plan and generate again (none where nothing
+    /// changed); or the result showing the optional values' table, the save stopping there.
     /// @throws ToolRefusal where the user left a value the schema requires blank, or an answer was refused twice; or
     /// where the parts carry headers no draft of the build has had the agent's answer to ([#refuseUnmatchedHeaders]).
     @SuppressWarnings("checkstyle:ParameterNumber")
-    Optional<TranslationMapping> finishDraftStep(final ToolCall call,
+    Finished finishDraftStep(final ToolCall call,
                                                  final ToolCallContext context,
                                                  final String build,
                                                  final EventSchema schema,
@@ -118,9 +121,10 @@ final class EventSourceCheck {
                                                  final EventSourceForm.SampleFill fill,
                                                  final List<String> said,
                                                  final String typeField) {
+        final long startedMs = System.currentTimeMillis();
         final Optional<EventSourceHeaders.Headers> unfinished = answers.unfinishedStep(build);
         if (unfinished.isEmpty()) {
-            return Optional.empty();
+            return Finished.NOTHING;
         }
         final EventSourceHeaders.Headers headers = unfinished.get().without(typeField);
         refuseUnmatchedHeaders(build, headers);
@@ -199,15 +203,40 @@ final class EventSourceCheck {
                 .flatMap(one -> Stream.of(one.row(), one.element()))
                 .toList();
         final Map<String, EventSourceForm.Answer> answered = new LinkedHashMap<>(chosen);
+        // The optional values, as the draft asks them (decided by the user 2026-12-15; Haiku eval 154: a header the
+        // agent matched to System/Classification/Text was lost where the save finished the step): those decided
+        // before not asked again, their table shown in the chat first, then the last form asks of them all.
+        final Map<String, String> decided = new LinkedHashMap<>(answers.optionalDecided(build));
+        final List<EventSourceForm.Extra> optional = new ArrayList<>(plan.optional());
+        final boolean awaiting = answers.takeOptionalChoices(build, JsonValues.mapOrEmpty(ToolArgs.raw(call,
+                EventSourceForm.CHOICES_ARG)), optional, decided, answered, answered);
+        final boolean askOptional = !optional.isEmpty() && !awaiting
+                                    && !declined.contains(EventSourceAnswers.OPTIONAL);
+        final boolean asksAgent = NullSafe.isNonBlankString(build) && context.userQuestions().canAsk();
+        final String table = askOptional
+                ? EventSourceForm.table(optional, headers, fill)
+                : null;
+        if (askOptional && asksAgent) {
+            final Optional<Map<String, Object>> showing = answers.showing(call, context, build, table, startedMs,
+                    BuildTranslationXsltTool.NAME);
+            if (showing.isPresent()) {
+                answers.keep(build, answered);
+                return new Finished(null, showing.get());
+            }
+        }
         Map<String, String> namesEach = Map.of();
         boolean finished = true;
+        boolean optionalLeft = askOptional;
         String refusal = null;
-        final Set<String> leftOut = new LinkedHashSet<>();
+        final Set<String> leftOut = new LinkedHashSet<>(EventSourceStep.leftOutOf(decided));
         final List<EventSourceForm.Row> blank = new ArrayList<>();
         List<EventSourceForm.Row> toAskInChat = List.of();
-        if (!rows.isEmpty()) {
+        if (!rows.isEmpty() || askOptional && asksAgent) {
             final EventSourceAnswers.Asked asked = answers.ask(call, context, BuildTranslationXsltTool.NAME, build,
-                    rows, Map.of(), both(both(EventSourceStep.validator(eachNamed), validator), sourcesAsFallbacks));
+                    rows, Map.of(), both(both(EventSourceStep.validator(eachNamed), validator), sourcesAsFallbacks),
+                    askOptional && asksAgent
+                            ? optional.size()
+                            : 0);
             asked.declined().forEach(row -> notAsked.add(row.element()));
             if (!asked.unanswered().isEmpty()) {
                 // A form put aside by a message in the chat: nothing saved, the next save shows the forms left.
@@ -240,6 +269,27 @@ final class EventSourceCheck {
                 answered.remove(EventSourceForm.SYSTEM_NAME);
             }
             leftOut.addAll(asked.leftOut());
+            if (asked.optional() != null) {
+                optionalLeft = false;
+                final List<String> changing = new ArrayList<>();
+                leftOut.addAll(EventSourceStep.leftOutOf(answers.optionalAnswered(build, asked.optional(), optional,
+                        answered, answered, "Save again", changing)));
+                if (!changing.isEmpty()) {
+                    // The agent's choices taken by the next save, which finishes the step.
+                    finished = false;
+                    said.addAll(changing);
+                }
+            } else if (asked.shown()) {
+                optionalLeft = false;
+            }
+        }
+        if (optionalLeft && table != null) {
+            // No form: the agent shows the table and asks in the chat; the next save takes its choices.
+            finished = false;
+            answers.optionalPending(build, optional.stream().map(EventSourceForm.Extra::element).toList());
+            said.add("Optional EventSource values: show this table to the user and ask whether to accept all, leave "
+                     + "them all out, or change some; then save again with " + EventSourceForm.CHOICES_ARG + " for "
+                     + "those changed (null or \"\" to leave one out), the others taken as proposed.\n\n" + table);
         }
         if (!leftOut.isEmpty()) {
             answers.decideOptional(build, leftOut.stream().collect(LinkedHashMap::new, (map, element) ->
@@ -288,7 +338,7 @@ final class EventSourceCheck {
             }
         });
         if (writable.isEmpty() && namesEach.isEmpty() && leftOut.isEmpty()) {
-            return Optional.empty();
+            return Finished.NOTHING;
         }
         final Map<String, Object> json = JsonValues.deepCopy(given.toJson(DumpMode.COMPACT));
         EventSourceForm.remove(json, leftOut);
@@ -296,7 +346,7 @@ final class EventSourceCheck {
         if (!namesEach.isEmpty()) {
             SourceTypeSystemNames.apply(json, eachNamed, namesEach);
         }
-        return Optional.of(TranslationMapping.parse(json));
+        return new Finished(TranslationMapping.parse(json), null);
     }
 
     // The agent's suggestions kept with the build, read as the draft reads them (a field's or header's checks only
@@ -748,5 +798,21 @@ final class EventSourceCheck {
         return (element, answer) -> first.refusal(element, answer)
                 .or(() -> Objects.requireNonNullElse(second, EventSourceAnswers.Validator.NONE)
                         .refusal(element, answer));
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// What the save's finishing of the draft's EventSource step gave.
+    ///
+    /// @param mapping The given mapping with the answers written in, to plan and generate again; null where nothing
+    ///                changed.
+    /// @param showing The result showing the optional values' table in the chat, the save stopping there for the form
+    ///                to follow on the next call; null where none is shown.
+    record Finished(TranslationMapping mapping, Map<String, Object> showing) {
+
+        /// Nothing changed, nothing shown.
+        static final Finished NOTHING = new Finished(null, null);
     }
 }

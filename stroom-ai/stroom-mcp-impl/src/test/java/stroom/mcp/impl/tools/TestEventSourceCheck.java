@@ -182,6 +182,74 @@ class TestEventSourceCheck {
     }
 
     @Test
+    void theSaveFinishingTheDraftsStepAsksTheOptionalValuesAsTheDraftDoes() {
+        // Decided by the user 2026-12-15 (Haiku eval 154): the agent matched a header to an optional element, skipped
+        // the draft's ask for suggestions and saved; the save asked only the required groups, and the header was lost.
+        final Map<String, Object> mapping = optionalMatched();
+        final Map<String, Object> args = Map.of("mapping", mapping, "build", BUILD, "name", "W", "sample", RECORDS);
+
+        // The optional values' table shown in the chat first, the save stopping there with nothing asked or saved.
+        final Map<String, Object> showing = world.call(save, args);
+        assertThat(showing).as(String.valueOf(showing)).containsEntry("status", "needs_showing")
+                .doesNotContainKey("saved");
+        assertThat(String.valueOf(showing.get("table"))).contains(
+                "| System/Classification/Text | header 'MySecurityClassification' | OFFICIAL |");
+        assertThat(JsonValues.mapOrEmpty(showing.get("next"))).containsEntry("tool", BuildTranslationXsltTool.NAME);
+        assertThat(world.asked).noneMatch(EventSourceForms.ANY);
+
+        // The same call again: the required groups' forms, then the optional values' last, numbered as the draft's.
+        final Map<String, Object> saved = world.call(save, args);
+
+        assertThat(saved).as(String.valueOf(saved)).containsKey("saved");
+        final List<String> intros = EventSourceForms.intros(world);
+        assertThat(intros.getLast()).startsWith("EventSource optional values (" + intros.size() + " of "
+                                                + intros.size() + ")");
+        final String uuid = String.valueOf(JsonValues.mapOrEmpty(saved.get("saved")).get("uuid"));
+        assertThat(world.xslt(uuid).getData()).contains("stroom:meta('MySecurityClassification')");
+        assertThat(world.world.records().draftChoice(BUILD, EventSourceAnswers.OPTIONAL_DECIDED).orElseThrow())
+                .isEqualTo(Map.of("System/Classification/Text", EventSourceAnswers.ACCEPTED));
+    }
+
+    @Test
+    void optionalValuesLeftOutAtTheSaveAreNotAskedAgain() {
+        final Map<String, Object> mapping = optionalMatched();
+        final Object step = world.world.records().draftChoice(BUILD, EventSourceAnswers.STEP).orElseThrow();
+        world.answers.put("Optional values", EventSourceForm.LEAVE_ALL);
+        final Map<String, Object> args = Map.of("mapping", mapping, "build", BUILD, "name", "W", "sample", RECORDS);
+        world.call(save, args);
+        final Map<String, Object> saved = world.call(save, args);
+        assertThat(saved).as(String.valueOf(saved)).containsKey("saved");
+        final String uuid = String.valueOf(JsonValues.mapOrEmpty(saved.get("saved")).get("uuid"));
+        assertThat(world.xslt(uuid).getData()).doesNotContain("MySecurityClassification");
+        assertThat(world.world.records().draftChoice(BUILD, EventSourceAnswers.OPTIONAL_DECIDED).orElseThrow())
+                .isEqualTo(Map.of("System/Classification/Text", EventSourceAnswers.LEFT_OUT));
+        // The step left unfinished again (a later draft that listed the headers): the left-out value isn't asked.
+        world.world.records().rememberDraftChoice(BUILD, EventSourceAnswers.STEP, step);
+        world.asked.clear();
+
+        final Map<String, Object> again = world.call(save, Map.of("mapping", mapping, "uuid", uuid, "sample",
+                RECORDS));
+
+        assertThat(again).as(String.valueOf(again)).doesNotContainKey("status");
+        assertThat(EventSourceForms.intros(world)).noneMatch(intro -> intro.startsWith(
+                "EventSource optional values"));
+    }
+
+    @Test
+    void optionalValuesDecidedAtTheDraftAreNotAskedAgainAtTheSave() {
+        final Map<String, Object> mapping = optionalMatched();
+        world.world.records().rememberDraftChoice(BUILD, EventSourceAnswers.OPTIONAL_DECIDED,
+                Map.of("System/Classification/Text", EventSourceAnswers.LEFT_OUT));
+
+        final Map<String, Object> saved = world.call(save, Map.of("mapping", mapping, "build", BUILD, "name", "W",
+                "sample", RECORDS));
+
+        assertThat(saved).as(String.valueOf(saved)).containsKey("saved").doesNotContainKey("status");
+        assertThat(EventSourceForms.intros(world)).isNotEmpty().noneMatch(intro -> intro.startsWith(
+                "EventSource optional values"));
+    }
+
+    @Test
     void aSaveAfterTheAgentMatchedTheHeadersGoesOn() {
         headersListed();
         final Map<String, Object> drafted = world.call(draft, Map.of("stream_ids", List.of(7), "build", BUILD,
@@ -636,6 +704,30 @@ class TestEventSourceCheck {
         assertThat(world.world.records().draftChoice(BUILD, EventSourceAnswers.STEP).orElseThrow()).asString()
                 .contains("done=false");
         world.forms = forms;
+        return JsonValues.mapOrEmpty(drafted.get("mapping"));
+    }
+
+    // The parts carrying a classification header too: listed, then matched (the classification to an optional
+    // element) on a draft that asks the agent for its suggestions, which it never gives: the step left unfinished,
+    // as in Haiku eval 154. The second draft's mapping; forms shown from here.
+    private Map<String, Object> optionalMatched() {
+        final Map<String, String> first = new LinkedHashMap<>();
+        first.put("Environment", "Production");
+        first.put("Generator", "logstash");
+        first.put("MySecurityClassification", "OFFICIAL");
+        final Map<String, String> second = new LinkedHashMap<>(first);
+        second.put("Environment", "Test");
+        Mockito.when(world.sampleStreamTexts.partHeaders(List.of(7L))).thenReturn(List.of(first, second));
+        headersListed();
+        world.forms = true;
+        final Map<String, Object> drafted = world.call(draft, Map.of("stream_ids", List.of(7), "build", BUILD,
+                "system_name", "Web shop", "source_name", "Web shop app", EventSourceForm.HEADERS_ARG,
+                Map.of("Environment", "System/Environment", "Generator", "Generator", "MySecurityClassification",
+                        "System/Classification/Text")));
+        assertThat(drafted).as(String.valueOf(drafted)).containsKey(EventSourceStep.WANTED_KEY);
+        assertThat(world.world.records().draftChoice(BUILD, EventSourceAnswers.STEP).orElseThrow()).asString()
+                .contains("done=false");
+        assertThat(world.asked).noneMatch(EventSourceForms.ANY);
         return JsonValues.mapOrEmpty(drafted.get("mapping"));
     }
 

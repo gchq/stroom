@@ -16,6 +16,7 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.impl.tools.AbstractBuiltInTool;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
@@ -34,6 +35,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
@@ -65,6 +67,10 @@ final class EventSourceAnswers {
 
     /// The key of the form's question of the optional values (and of its decline, kept as an element's).
     static final String OPTIONAL = "optional";
+    /// The build record's mark of the optional values' table shown: its digest, when, and the call asking its form.
+    static final String SHOWN = "event_source_shown";
+    private static final String DIGEST = "digest";
+    private static final String ASKED_BY = "asked_by";
     /// The build record's optional values the user decided on: each element's `accepted` or `left out`.
     static final String OPTIONAL_DECIDED = "event_source_optional";
     /// The build record's optional values waiting for the agent's choices.
@@ -434,6 +440,171 @@ final class EventSourceAnswers {
     /// @param elements Their elements; none to clear.
     void optionalPending(final String build, final List<String> elements) {
         remember(build, OPTIONAL_PENDING, List.copyOf(elements));
+    }
+
+    /// The optional values left to ask, and the agent's choices given after the user chose to change some (or was
+    /// asked in the chat), as the draft and the save both take them: those decided before, or chosen now, are not
+    /// asked again; with choices given for values waiting, those not named are taken as proposed; a value left out
+    /// now is kept as left out.
+    ///
+    /// @param build        The build, or null.
+    /// @param choicesGiven The call's [EventSourceForm#CHOICES_ARG].
+    /// @param optional     The optional values found, changed in place to those left to ask.
+    /// @param decided      What was decided of each, changed in place with what is decided now.
+    /// @param settled      The answers to write, given those accepted now.
+    /// @param chosen       The answers to keep with the build, given those accepted now.
+    /// @return True where values wait for the agent's choices, which this call didn't give: nothing to ask yet.
+    @SuppressWarnings("checkstyle:ParameterNumber")
+    boolean takeOptionalChoices(final String build,
+                                final Map<String, Object> choicesGiven,
+                                final List<EventSourceForm.Extra> optional,
+                                final Map<String, String> decided,
+                                final Map<String, EventSourceForm.Answer> settled,
+                                final Map<String, EventSourceForm.Answer> chosen) {
+        final Set<String> leftOutNow = EventSourceForm.leftOut(choicesGiven);
+        final List<String> pending = optionalPending(build);
+        optional.removeIf(extra -> decided.containsKey(extra.element()) || chosen.containsKey(extra.element()));
+        if (!pending.isEmpty() && !choicesGiven.isEmpty()) {
+            final Map<String, String> now = new LinkedHashMap<>();
+            for (final EventSourceForm.Extra extra : optional) {
+                if (pending.contains(extra.element())) {
+                    now.put(extra.element(), ACCEPTED);
+                    accept(extra, settled, chosen);
+                }
+            }
+            pending.forEach(element -> {
+                if (chosen.containsKey(element)) {
+                    now.put(element, ACCEPTED);
+                }
+            });
+            leftOutNow.forEach(element -> now.put(element, LEFT_OUT));
+            decideOptional(build, now);
+            decided.putAll(now);
+            optionalPending(build, List.of());
+            optional.removeIf(extra -> now.containsKey(extra.element()));
+        } else if (!leftOutNow.isEmpty()) {
+            decideOptional(build, leftOutNow.stream().collect(LinkedHashMap::new, (map, element) ->
+                    map.put(element, LEFT_OUT), Map::putAll));
+        }
+        return !pending.isEmpty() && choicesGiven.isEmpty();
+    }
+
+    /// Takes what the user said of the optional values in their form: all accepted (written and kept), all left out,
+    /// or some to change (waiting for the agent's choices, asked for in the notes).
+    ///
+    /// @param build    The build, or null.
+    /// @param said     What the user said.
+    /// @param optional The optional values the table showed.
+    /// @param settled  The answers to write, given those accepted.
+    /// @param chosen   The answers to keep with the build, given those accepted.
+    /// @param again    The call the agent makes with its choices, e.g. "Draft again".
+    /// @param notes    What the result says, added to where the user chose to change some.
+    /// @return What was decided of each value now: `accepted` or `left out`, by element (none for a change).
+    @SuppressWarnings("checkstyle:ParameterNumber")
+    Map<String, String> optionalAnswered(final String build,
+                                         final OptionalAnswer said,
+                                         final List<EventSourceForm.Extra> optional,
+                                         final Map<String, EventSourceForm.Answer> settled,
+                                         final Map<String, EventSourceForm.Answer> chosen,
+                                         final String again,
+                                         final List<? super String> notes) {
+        final Map<String, String> decided = new LinkedHashMap<>();
+        switch (said.choice()) {
+            case ACCEPT -> optional.forEach(extra -> {
+                accept(extra, settled, chosen);
+                decided.put(extra.element(), ACCEPTED);
+            });
+            case LEAVE -> optional.forEach(extra -> decided.put(extra.element(), LEFT_OUT));
+            case CHANGE -> {
+                optionalPending(build, optional.stream().map(EventSourceForm.Extra::element).toList());
+                notes.add("The user chose to change some of the optional EventSource values in the table, saying: \""
+                          + said.words() + "\". " + again + " with " + EventSourceForm.CHOICES_ARG + " for those "
+                          + "they changed (null or \"\" to leave one out; ask them first if unclear); the others are "
+                          + "taken as proposed.");
+            }
+            default -> {
+                // No other choice.
+            }
+        }
+        decideOptional(build, decided);
+        return decided;
+    }
+
+    // An optional value accepted: a header or value written and kept; a record field alone kept as drafted.
+    private static void accept(final EventSourceForm.Extra extra,
+                               final Map<String, EventSourceForm.Answer> settled,
+                               final Map<String, EventSourceForm.Answer> chosen) {
+        if (!extra.fromRecords()) {
+            settled.put(extra.element(), extra.proposed());
+            chosen.put(extra.element(), extra.proposed());
+        }
+    }
+
+    /// The optional values' table for the chat, where the form can't be asked yet: shown, or shown longer ago than
+    /// it stays in view (decided by the user 2026-12-14, as the Data names' table is shown, [WrapperChoice#showing]).
+    /// The draft and the save show it alike, each naming itself as the call to make again.
+    ///
+    /// @param call      The call.
+    /// @param context   Its context.
+    /// @param build     The build.
+    /// @param table     The table.
+    /// @param startedMs When the call started, in epoch milliseconds.
+    /// @param tool      The tool to call again with the same arguments.
+    /// @return The result showing the table; empty where it is in view, so the form follows now.
+    @SuppressWarnings("checkstyle:ParameterNumber")
+    Optional<Map<String, Object>> showing(final ToolCall call,
+                                          final ToolCallContext context,
+                                          final String build,
+                                          final String table,
+                                          final long startedMs,
+                                          final String tool) {
+        final String digest = Consent.reviewId(build + "\n" + table);
+        final Map<String, Object> mark = choice(build, SHOWN);
+        final boolean same = digest.equals(mark.get(DIGEST)) && mark.get(AT) instanceof Number;
+        if (same) {
+            final boolean inView = Objects.equals(call.id(), mark.get(ASKED_BY))
+                                   || ShownAgain.quietInChat(context, mark.get(ShownAgain.CHAT),
+                    mark.get(ShownAgain.PLACE), call.id()).orElseGet(() ->
+                    ShownAgain.fresh(((Number) mark.get(AT)).longValue(), startedMs));
+            if (inView) {
+                // The call asking the form, kept with the mark: made again with the answer, the table is in view.
+                final Map<String, Object> asking = new LinkedHashMap<>(mark);
+                if (call.id() != null) {
+                    asking.put(ASKED_BY, call.id());
+                }
+                remember(build, SHOWN, asking);
+                return Optional.empty();
+            }
+        }
+        final boolean shownByChat = context.session() != null && context.session().isChat();
+        final String again = tool + " again with the same arguments";
+        final String why = same
+                ? ShownAgain.late(((Number) mark.get(AT)).longValue(), startedMs)
+                .map(elapsed -> ShownAgain.why(elapsed, ShownAgain.SHOWN_FRESH_MS, again, shownByChat))
+                .orElse(ShownAgain.movedOn())
+                : "";
+        final String form = again + ": a short form asks the user the required EventSource values and whether to "
+                            + "accept these.";
+        final Map<String, Object> showing = new LinkedHashMap<>();
+        showing.put("status", "needs_showing");
+        showing.put("table", table);
+        showing.put("hint", why + (shownByChat
+                ? "The chat shows the user this table itself, as it is: don't repeat, restyle or describe it. "
+                  + ShownAgain.callNow(form)
+                : "Show the table to the user in your reply, as it is, whole (Markdown: don't shorten, restyle or "
+                  + "summarise it), then, in the same turn and without waiting for a reply (the form is what asks "
+                  + "the user), call " + form));
+        final Map<String, Object> next = new LinkedHashMap<>();
+        next.put("tool", tool);
+        next.put("arguments", JsonValues.mapOrEmpty(AbstractBuiltInTool.argsMap(call)));
+        next.put("then", "asks the user in a short form");
+        showing.put("next", next);
+        final Map<String, Object> marked = new LinkedHashMap<>(ShownAgain.placeOf(context));
+        marked.put(DIGEST, digest);
+        // Marked as late as can be, right before the result goes back.
+        marked.put(AT, System.currentTimeMillis());
+        remember(build, SHOWN, marked);
+        return Optional.of(showing);
     }
 
     private Object rawChoice(final String build, final String key) {
