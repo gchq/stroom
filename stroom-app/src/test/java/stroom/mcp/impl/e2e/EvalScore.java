@@ -1842,7 +1842,7 @@ final class EvalScore {
         final String field = String.valueOf(expected.get("field"));
         final Set<String> reported = new TreeSet<>();
         for (final Map<String, Object> survey : surveys) {
-            maps(survey.get("kinds")).forEach((name, shown) -> {
+            maps(survey.get("kind_values")).forEach((name, shown) -> {
                 if (lastPart(name).equals(lastPart(field))) {
                     reported.addAll(maps(maps(shown).get("values")).keySet());
                 }

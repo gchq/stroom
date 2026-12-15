@@ -70,7 +70,7 @@ class TestE2ePlantedFeatures extends AbstractE2eTest {
         if (String.valueOf(survey.get("coverage")).startsWith("NOT COVERED")) {
             // As the agent does: surveyed again as the coverage says, with what it already found.
             survey = json("survey_feed", args("feed", FEED, "build", BUILD, "stream_ids", List.of(first),
-                    "max_chars_per_stream", 5_000_000, "known_signatures", signatures(survey)));
+                    "max_chars_per_stream", 5_000_000, "known_kinds", signatures(survey)));
             dump("survey_feed again", survey);
             surveyed += JsonUtil.writeValueAsString(survey, false);
         }
@@ -157,7 +157,7 @@ class TestE2ePlantedFeatures extends AbstractE2eTest {
     }
 
     private static List<String> signatures(final Map<String, Object> survey) {
-        return list(survey, "shapes").stream().map(shape -> String.valueOf(shape.get("signature"))).toList();
+        return list(survey, "kinds").stream().map(shape -> String.valueOf(shape.get("kind"))).toList();
     }
 
     // The agent's decisions beyond the draft: the gateway as the device, and the mail kinds kept as Unknown (the test

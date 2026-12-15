@@ -475,7 +475,7 @@ class TestE2eAggregatedFeedWalks extends AbstractE2eTest {
                 .containsEntry("field", family.field());
         // The source type census first (decided by the user, 2026-12-04): the whole sample's values, no shapes yet.
         assertThat(map(surveyed, "census")).containsEntry("complete", true);
-        assertThat(surveyed).doesNotContainKey("shapes");
+        assertThat(surveyed).doesNotContainKey("kinds");
         final Map<String, Object> shown = json("record_source_types", args("build", first, "feed", feed));
         assertThat(shown).containsEntry("status", "needs_review");
         final String firstType = rowName(shown, family.firstGroup());
@@ -487,7 +487,7 @@ class TestE2eAggregatedFeedWalks extends AbstractE2eTest {
         // Then the survey of the group: each shape says the source types its records are of (seen in chat 177: a
         // group's translation checked with another source type's value).
         final Map<String, Object> groupSurveyed = json("survey_feed", args("feed", feed, "build", first));
-        assertThat(list(groupSurveyed, "shapes")).isNotEmpty()
+        assertThat(list(groupSurveyed, "kinds")).isNotEmpty()
                 .allSatisfy(shape -> assertThat(shape).containsKey("source_types"));
 
         cataloguedAsSeeded(first, List.of(stream), userField(family.firstRules()));

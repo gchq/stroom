@@ -128,7 +128,7 @@ class TestE2eExistingFeed extends AbstractE2eTest {
         assertThat(stepped).containsEntry("verdict", "clean");
         assertThat(number(stepped.get("records_stepped"))).isEqualTo(firstLocations.size());
         for (final Map<String, Object> location : firstLocations) {
-            final String action = String.valueOf(location.get("shape")).replaceAll(".*action=", "");
+            final String action = String.valueOf(location.get("kind")).replaceAll(".*action=", "");
             assertThat(translationOutput(pipelineUuid, number(location.get("stream")),
                     (int) number(location.get("record")), (int) number(location.get("part"))))
                     .as("location %s is a %s record", location, action)
@@ -141,9 +141,9 @@ class TestE2eExistingFeed extends AbstractE2eTest {
                 "max_streams", 4));
         assertThat((String) second.get("sample_replaced")).contains("was 2 streams spread over the feed's life");
         assertThat(ids(second, "streams_read")).containsExactlyInAnyOrder(ids.get(1), ids.get(2));
-        assertThat(((List<Map<String, Object>>) second.get("shapes")).stream()
+        assertThat(((List<Map<String, Object>>) second.get("kinds")).stream()
                 .filter(shape -> Boolean.TRUE.equals(shape.get("new")))
-                .map(shape -> String.valueOf(shape.get("signature")).replaceAll(".*action=", ""))
+                .map(shape -> String.valueOf(shape.get("kind")).replaceAll(".*action=", ""))
                 .toList()).containsExactly("passwd_change");
         final List<Map<String, Object>> secondLocations = list(second, "locations");
         final Map<String, Object> gaps = json("step_records", args("pipeline_uuid", pipelineUuid,
@@ -153,7 +153,7 @@ class TestE2eExistingFeed extends AbstractE2eTest {
                 .toList();
         assertThat(unmatched).as("the current translation flags it: %s", gaps.get("groups")).isNotEmpty();
         assertThat(number(unmatched.getFirst().get("count"))).isOne();
-        assertThat(list(gaps, "shapes_not_clean")).hasSize(1);
+        assertThat(list(gaps, "kinds_not_clean")).hasSize(1);
 
         // 4. The mapping extended, and every location stepped.
         json("save_xslt", args("uuid", xsltUuid, "code", xsltFor(V2)));
@@ -162,13 +162,13 @@ class TestE2eExistingFeed extends AbstractE2eTest {
         final Map<String, Object> both = json("step_records", args("pipeline_uuid", pipelineUuid,
                 "locations", every));
         assertThat(both).containsEntry("verdict", "clean");
-        assertThat(list(both, "shapes_not_clean")).isEmpty();
+        assertThat(list(both, "kinds_not_clean")).isEmpty();
         assertThat(number(both.get("records_stepped"))).isEqualTo(every.size());
 
         // 5. Surveyed again: every stream read.
         final Map<String, Object> third = json("survey_feed", args("feed", SOURCE, "build", BUILD));
         assertThat(third).containsEntry("saturated", true);
-        assertThat(number(third.get("new_shapes"))).isZero();
+        assertThat(number(third.get("new_kinds"))).isZero();
         assertThat(list(third, "streams_read")).isEmpty();
         final String surveyUuid = (String) map(third, "survey_doc").get("uuid");
         String record = documentation(surveyUuid);
@@ -201,32 +201,32 @@ class TestE2eExistingFeed extends AbstractE2eTest {
         // 6b. The user leaves one kind of event untranslated.
         // The kinds first as a table for the chat, then the short form.
         final Map<String, Object> table = json("set_shape_handling", args("build", BUILD, "feed", SOURCE,
-                "shapes", List.of("action=file_read"), "handling", "drop",
+                "kinds", List.of("action=file_read"), "handling", "drop",
                 "reason", "file reads are audited elsewhere"));
         assertThat(String.valueOf(table.get("table"))).contains("| # | Kind of event | Records | Share |",
                 "action=file_read");
         final Map<String, Object> marked = json("set_shape_handling", args("build", BUILD, "feed", SOURCE,
-                "shapes", List.of("action=file_read"), "handling", "drop",
+                "kinds", List.of("action=file_read"), "handling", "drop",
                 "reason", "file reads are audited elsewhere", "confirm", true));
         final List<Map<String, Object>> dropLocations = list(marked, "locations");
         // Stepped clean and covered: processing is next.
         assertThat(nextTool(marked)).isEqualTo("create_processor_filter");
-        assertThat(list(marked, "shapes")).hasSize(1);
+        assertThat(list(marked, "kinds")).hasSize(1);
         assertThat(dropLocations).isNotEmpty().allSatisfy(location ->
                 assertThat(location).containsEntry("expect", "none"));
         final Map<String, Object> still = json("step_records", args("pipeline_uuid", pipelineUuid,
                 "locations", dropLocations));
-        assertThat(list(still, "shapes_not_clean")).isEqualTo(list(marked, "shapes"));
+        assertThat(list(still, "kinds_not_clean")).isEqualTo(list(marked, "kinds"));
         assertThat(JsonUtil.writeValueAsString(still.get("groups"), false)).contains("left untranslated");
         json("save_xslt", args("uuid", xsltUuid, "code", xsltFor(V3)));
         final List<Map<String, Object>> rest = new ArrayList<>(every.stream()
-                .filter(location -> !list(marked, "shapes").contains(location.get("shape")))
+                .filter(location -> !list(marked, "kinds").contains(location.get("kind")))
                 .toList());
         rest.addAll(dropLocations);
         final Map<String, Object> after = json("step_records", args("pipeline_uuid", pipelineUuid,
                 "locations", rest));
         assertThat(after).containsEntry("verdict", "clean");
-        assertThat(list(after, "shapes_not_clean")).isEmpty();
+        assertThat(list(after, "kinds_not_clean")).isEmpty();
         assertThat(number(after.get("left_untranslated_as_intended"))).isEqualTo(dropLocations.size());
         record = documentation(surveyUuid);
         assertThat(record).contains("left untranslated: file reads are audited elsewhere");
@@ -568,12 +568,12 @@ class TestE2eExistingFeed extends AbstractE2eTest {
         assertThat(saved).isEqualTo("/outputs/survey_feed/" + BUILD + ".json");
         final Map<String, Object> locations = map(given, "locations");
         assertThat((String) locations.get("step_them")).contains("locations_from='" + saved + "'");
-        final List<Map<String, Object>> shapes = list(given, "shapes");
-        assertThat(shapes).isNotEmpty().allSatisfy(shape -> assertThat(shape).containsKeys("signature", "count")
+        final List<Map<String, Object>> shapes = list(given, "kinds");
+        assertThat(shapes).isNotEmpty().allSatisfy(shape -> assertThat(shape).containsKeys("kind", "count")
                 .doesNotContainKeys("locations", "more_examples"));
 
         // Read as the agent reads it: a shape's examples and locations, then every location stepped from the file.
-        final List<?> savedShapes = (List<?>) WholeResults.read(client, saved, ".shapes");
+        final List<?> savedShapes = (List<?>) WholeResults.read(client, saved, ".kinds");
         assertThat(savedShapes).hasSameSizeAs(shapes);
         assertThat((Map<String, Object>) savedShapes.getFirst()).containsKeys("example", "locations");
         final String pipelineUuid = jsonPipeline(V1);
@@ -594,7 +594,7 @@ class TestE2eExistingFeed extends AbstractE2eTest {
             final String feed = "LOC-" + caseName.substring(0, 2);
             createFeed(build, feed);
             upload(feed, sample);
-            final Map<String, Object> survey = json("survey_feed", args("feed", feed, "examples_per_shape", 5));
+            final Map<String, Object> survey = json("survey_feed", args("feed", feed, "examples_per_kind", 5));
             final Map<String, Object> generated = json("build_translation_xslt", args("mapping",
                     reference.get("mapping"), "schema_version", "4.1.0", "include_xslt", true));
             final String converterCode = "csv_header".equals(reference.get("converter"))
@@ -611,7 +611,7 @@ class TestE2eExistingFeed extends AbstractE2eTest {
                             docProperty("translationFilter", "xslt", (String) xslt.get("uuid"), "XSLT"))));
             final List<String> lines = sample.strip().lines().toList();
             int checked = 0;
-            for (final Map<String, Object> shape : (List<Map<String, Object>>) survey.get("shapes")) {
+            for (final Map<String, Object> shape : (List<Map<String, Object>>) survey.get("kinds")) {
                 for (final Map<String, Object> location : (List<Map<String, Object>>) shape.get("locations")) {
                     final int recordNo = (int) number(location.get("record"));
                     final String output = translationOutput((String) pipeline.get("uuid"),
@@ -679,8 +679,8 @@ class TestE2eExistingFeed extends AbstractE2eTest {
     }
 
     private static List<String> kinds(final Map<String, Object> survey) {
-        return ((List<Map<String, Object>>) survey.get("shapes")).stream()
-                .map(shape -> String.valueOf(shape.get("signature")).replaceAll(".*action=", ""))
+        return ((List<Map<String, Object>>) survey.get("kinds")).stream()
+                .map(shape -> String.valueOf(shape.get("kind")).replaceAll(".*action=", ""))
                 .sorted()
                 .toList();
     }

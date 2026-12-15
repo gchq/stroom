@@ -1495,9 +1495,10 @@ class TestEvalScore {
         final Map<String, Object> evalCase = expecting(Map.of("survey_kinds", Map.of("field", "logger_name",
                 "values", List.of("Rule.Login", "Rule.Role_Grant", "Rule.Case_Reassign"))));
         final List<Map<String, Object>> surveys = List.of(
-                Map.of("kinds", Map.of("line.logger_name", Map.of("distinct", 2, "values", Map.of("Rule.Login", 120,
-                        "Rule.Heartbeat", 300)))),
-                Map.of("kinds", Map.of("logger_name", Map.of("distinct", 1, "values", Map.of("Rule.Role_Grant", 3)),
+                Map.of("kind_values", Map.of("line.logger_name", Map.of("distinct", 2, "values", Map.of(
+                        "Rule.Login", 120, "Rule.Heartbeat", 300)))),
+                Map.of("kind_values", Map.of("logger_name", Map.of("distinct", 1, "values", Map.of(
+                        "Rule.Role_Grant", 3)),
                         "level", Map.of("values", Map.of("Rule.Case_Reassign", 1)))),
                 Map.of("status", "refused"));
 

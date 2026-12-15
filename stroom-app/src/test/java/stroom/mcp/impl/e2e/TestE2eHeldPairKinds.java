@@ -81,8 +81,8 @@ class TestE2eHeldPairKinds extends AbstractE2eTest {
 
         assertThat(strings(map(survey, "kind_fields"), "fields")).as(variant).contains(key);
         final Set<String> kinds = new TreeSet<>();
-        list(survey, "shapes").forEach(shape -> {
-            final String signature = (String) shape.get("signature");
+        list(survey, "kinds").forEach(shape -> {
+            final String signature = (String) shape.get("kind");
             final int at = signature.indexOf(key + "=");
             if (at >= 0) {
                 kinds.add(signature.substring(at + key.length() + 1).split("[,> ]", 2)[0]);

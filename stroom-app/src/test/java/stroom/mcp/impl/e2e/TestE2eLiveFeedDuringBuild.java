@@ -73,7 +73,7 @@ class TestE2eLiveFeedDuringBuild extends AbstractE2eTest {
             upload(FEED, lines(stream));
         }
         final Map<String, Object> readOn = json("survey_feed", args("feed", FEED, "build", "live"));
-        assertThat(readOn).as("read on: %s", readOn).containsEntry("new_shapes", 0);
+        assertThat(readOn).as("read on: %s", readOn).containsEntry("new_kinds", 0);
         final Map<String, Object> after = json("build_status", args("build", "live"));
         assertThat(map(after, "steps")).as("catalogue after a read-on of known kinds")
                 .containsEntry("catalogue", "done");

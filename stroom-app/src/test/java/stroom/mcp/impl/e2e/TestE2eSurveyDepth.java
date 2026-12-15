@@ -52,7 +52,7 @@ class TestE2eSurveyDepth extends AbstractE2eTest {
 
         assertThat(client.forms().getLast().message()).startsWith("Survey of feed 'E2E-DEPTH-END': 1 part(s) read "
                                                                  + "only in part.");
-        assertThat(String.valueOf(survey.get("shapes"))).contains("csrf_block");
+        assertThat(String.valueOf(survey.get("kinds"))).contains("csrf_block");
         assertThat((List<Map<String, Object>>) survey.get("depth")).singleElement().satisfies(part ->
                 assertThat(part).containsEntry("whole", true).containsEntry("records_read", (long) RECORDS));
         assertThat(survey.get("coverage")).isEqualTo("covered: every part read to its end");

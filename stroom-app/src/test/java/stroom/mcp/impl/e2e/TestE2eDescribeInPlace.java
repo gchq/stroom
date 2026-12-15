@@ -317,7 +317,7 @@ class TestE2eDescribeInPlace extends AbstractE2eTest {
         // the build's combined survey left out where it read, and the plan asked for the survey again).
         assertThat(nextTool(json("build_status", args("build", build)))).isEqualTo(CATALOGUE);
         dump("survey at the translation's input", surveyed);
-        assertThat(String.valueOf(surveyed.get("shapes"))).contains("action");
+        assertThat(String.valueOf(surveyed.get("kinds"))).contains("action");
         final Map<String, Object> listed = json(CATALOGUE, args("build", build, "stream_ids", List.of(vpn.raw())));
         dump("catalogue at the translation's input", listed);
         assertThat(String.valueOf(listed.get("read_with"))).contains("the translation's input");

@@ -52,7 +52,8 @@ class TestE2eRareLoggerKinds extends AbstractE2eTest {
         // The survey: the logger chosen as the kind field, every logger a shape, the long one whole.
         final Map<String, Object> survey = json("survey_feed", args("feed", FEED, "build", BUILD));
         assertThat(strings(map(survey, "kind_fields"), "fields")).containsExactly(LOGGER);
-        final Map<String, Object> surveyed = (Map<String, Object>) map(map(survey, "kinds"), LOGGER).get("values");
+        final Map<String, Object> surveyed = (Map<String, Object>) map(map(survey, "kind_values"), LOGGER)
+                .get("values");
         assertThat(surveyed).hasSize(100).containsKey(LONG);
         final long surveyCount = ((Number) surveyed.get(CaseAuditFeed.VIEW)).longValue();
         assertThat(surveyCount).as("the survey's count, over what it read").isBetween(20L, 116L);

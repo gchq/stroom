@@ -133,7 +133,7 @@ class TestE2eMixedEnvelopes extends AbstractE2eTest {
         dump("survey_feed group " + BUILD, group);
         assertThat(String.valueOf(group.get("per_stream"))).doesNotContain("skipped");
         assertThat(number(group.get("records_read"))).isEqualTo(130);
-        assertThat(String.valueOf(group.get("shapes"))).contains("Event=AU").doesNotContain("action=");
+        assertThat(String.valueOf(group.get("kinds"))).contains("Event=AU").doesNotContain("action=");
 
         // Surveyed within the group's scope: its parts read in its format, the JSON source type's passed over.
         final long third = storeParts(FEED, List.of(Map.entry(Map.of("Feed", FEED), jsonArray(110, 20)),
@@ -146,7 +146,7 @@ class TestE2eMixedEnvelopes extends AbstractE2eTest {
         assertThat(String.valueOf(scoped.get("per_stream"))).doesNotContain("skipped");
         assertThat(scoped).containsEntry("format", "delimited");
         assertThat(number(scoped.get("records_read"))).isEqualTo(20);
-        assertThat(String.valueOf(scoped.get("shapes"))).contains("Event=AU").doesNotContain("action=");
+        assertThat(String.valueOf(scoped.get("kinds"))).contains("Event=AU").doesNotContain("action=");
         assertThat(number(map(scoped, "scope").get("records_passed_over"))).isEqualTo(20);
 
         // The group's catalogue reads its own records, in their format.

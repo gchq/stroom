@@ -95,17 +95,19 @@ class TestE2eGroupInLaterParts extends AbstractE2eTest {
         assertThat(stepped.get("records_stepped")).isEqualTo(2 * (OTHERS + OWN));
 
         // Documented from the records the build's survey chooses (decided by the user, 2026-12-03 and 2026-12-07): its
-        // scope's examples, up to three a shape, then those streams' first records up to 300, those passed over
-        // said. The three operations are one shape to the survey (told by OperationName's values), so the fill
-        // steps the third.
+        // scope's examples, up to three a kind, then those streams' first records up to 300, those passed over
+        // said. The three operations are one kind to the survey (OperationName isn't named like a kind field, and
+        // no kind field is chosen within source types); its examples (three since 2026-12-15) and the fill step
+        // each.
         final Map<String, Object> documented = agreed("write_documentation", args("build", BUILD, "pipeline_uuid",
                 pipeline, "stream_ids", streams, "markdown", "# " + FEED + " Identity\n\n## Purpose and data\n\n"
                                                              + "Directory audit records.\n\n## Field mapping\n\n"
                                                              + "Generated.\n", "change", "Created"));
         dump("write_documentation", documented);
         final String docText = documentation(uuidOf(documented));
-        assertThat(docText).contains("Stepped records chosen from the build's survey: 2 records, up to three of "
-                                     + "each of the 1 kinds of record (sets of fields)")
+        assertThat(docText).contains("Stepped records chosen from the build's survey: 3 records, up to three of "
+                                     + "each of the 1 kinds of record (by the values naming them, else by their "
+                                     + "fields)")
                 .contains("then those streams' first records, up to " + 300 + " in all")
                 .contains("records of other source types, which it passes over, were stepped past and left out");
         for (final String operation : OPERATIONS) {

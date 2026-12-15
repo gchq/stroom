@@ -231,7 +231,7 @@ class TestE2eSourceTypes extends AbstractE2eTest {
         final Map<String, Object> said = map(surveyed, "scope");
         assertThat(number(said.get("records_passed_over"))).isEqualTo(1500 - inScope);
         assertThat((double) said.get("share_percent")).isBetween(4.0, 15.0);
-        assertThat(jsonOf(surveyed.get("shapes"))).contains("PegaSecurityEvent")
+        assertThat(jsonOf(surveyed.get("kinds"))).contains("PegaSecurityEvent")
                 .doesNotContain(OUT_OF_SCOPE.toArray(String[]::new));
         assertThat((String) surveyed.get("coverage")).contains("within the scope: build '" + build + "' covers "
                                                                + "PegaALERT, PegaSecurityEvent (about ");
