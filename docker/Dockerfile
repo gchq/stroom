@@ -62,7 +62,7 @@ FROM eclipse-temurin:25.0.5.1_2-jdk-ubi10-minimal@sha256:708b7456b13e7d4880e230c
 # ~~~ common base stage ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 # Intermediate build stage that is common to stroom and proxy to speed up
 # the build. Only add binaries common to both.
-FROM redhat/ubi10-minimal:1796635363@sha256:d878ee3be25356c51a51cbd88de279a541de4ca75e4549d1e8cb22a63f7db23c AS common_base_stage
+FROM redhat/ubi10-minimal:1796911441@sha256:029db6a61c7389158b92b24fd06664a8e3915bdf347bfcaf5603da12aad503e0 AS common_base_stage
 
 # bash, jq, openssl and curl are required for Kubernetes lifecycle scripts, which interact with the API.
 # curl is also required for the docker compose healthcheck
