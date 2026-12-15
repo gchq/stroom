@@ -67,6 +67,8 @@ public class AiAdvancedReranker implements ContentAggregator {
     private static final Pattern SCORE_THEN_ID = Pattern.compile(
             "\"score\"\\s*:\\s*\"?" + NUMBER + "\"?\\s*,\\s*\"id\"\\s*:\\s*\"?(\\d+)\"?");
 
+    private static final String OUT_OF_RANGE_PROBLEM = "the reply had scores outside 0 to 1";
+
     private final ChatModel scoringModel;
     private final double minScore;
 
@@ -212,8 +214,12 @@ public class AiAdvancedReranker implements ContentAggregator {
     /// an object holding one, either of which may be in a markdown fence. If it is not valid JSON, it
     /// is scanned for the pairs it holds.
     ///
-    /// A pair is left out if its score is not a number. A score outside 0 to 1 is clamped, and the
-    /// first pair for an id wins. A reply that is not valid JSON is scanned from its first `[`.
+    /// A pair is left out if its score is not a number, or is outside 0 to 1, as the model has then
+    /// used some other scale and its scores cannot be compared with the minimum. The first pair for an
+    /// id wins. A reply that is not valid JSON is scanned from its first `[`.
+    ///
+    /// @param response The model's reply.
+    /// @return The scores read, by the id given in the prompt, and what went wrong reading them.
     static ParsedReply readReply(final String response) {
         final Map<Integer, Double> scores = new LinkedHashMap<>();
         if (response == null || response.isBlank()) {
@@ -223,14 +229,18 @@ public class AiAdvancedReranker implements ContentAggregator {
         try {
             final JsonNode root = MAPPER.readTree(text);
             final JsonNode items = findArray(root);
+            boolean outOfRange = false;
             if (items != null) {
                 for (final JsonNode item : items) {
-                    if (item.isObject()) {
-                        addScore(scores, toNumber(item.get("id")), toNumber(item.get("score")));
+                    if (item.isObject()
+                        && !addScore(scores, toNumber(item.get("id")), toNumber(item.get("score")))) {
+                        outOfRange = true;
                     }
                 }
             }
-            return new ParsedReply(scores, null);
+            return new ParsedReply(scores, outOfRange
+                    ? OUT_OF_RANGE_PROBLEM
+                    : null);
         } catch (final JacksonException e) {
             LOGGER.debug(() -> LogUtil.message("Rerank reply is not valid JSON, so scanning it: {}",
                     e.getOriginalMessage()));
@@ -240,9 +250,12 @@ public class AiAdvancedReranker implements ContentAggregator {
             final String scanned = arrayStart == -1
                     ? text
                     : text.substring(arrayStart);
-            scan(ID_THEN_SCORE, scanned, 1, 2, scores);
-            scan(SCORE_THEN_ID, scanned, 2, 1, scores);
-            return new ParsedReply(scores, "the reply could not be read: " + e.getOriginalMessage());
+            final boolean idThenScoreInRange = scan(ID_THEN_SCORE, scanned, 1, 2, scores);
+            final boolean scoreThenIdInRange = scan(SCORE_THEN_ID, scanned, 2, 1, scores);
+            final String problem = idThenScoreInRange && scoreThenIdInRange
+                    ? "the reply could not be read: " + e.getOriginalMessage()
+                    : "the reply could not be read and " + OUT_OF_RANGE_PROBLEM + ": " + e.getOriginalMessage();
+            return new ParsedReply(scores, problem);
         }
     }
 
@@ -257,9 +270,9 @@ public class AiAdvancedReranker implements ContentAggregator {
         return text;
     }
 
-    /// @return The node if it is an array, else the first array that an object holds, else the
-    /// object itself as the one item if it has an id and a score, as a model may reply that way when
-    /// asked about one document, else `null`.
+    /// @return The node if it is an array, else the object itself as the one item if it has an id and
+    /// a score, as a model may reply that way when asked about one document, else the first array the
+    /// object holds, else `null`.
     private static JsonNode findArray(final JsonNode root) {
         if (root == null) {
             return null;
@@ -268,13 +281,13 @@ public class AiAdvancedReranker implements ContentAggregator {
             return root;
         }
         if (root.isObject()) {
+            if (root.has("id") && root.has("score")) {
+                return MAPPER.createArrayNode().add(root);
+            }
             for (final JsonNode value : root) {
                 if (value.isArray()) {
                     return value;
                 }
-            }
-            if (root.has("id") && root.has("score")) {
-                return MAPPER.createArrayNode().add(root);
             }
         }
         return null;
@@ -301,25 +314,36 @@ public class AiAdvancedReranker implements ContentAggregator {
         }
     }
 
-    private static void scan(final Pattern pattern,
-                             final String text,
-                             final int idGroup,
-                             final int scoreGroup,
-                             final Map<Integer, Double> scores) {
+    /// @return `false` if any score found was outside 0 to 1.
+    private static boolean scan(final Pattern pattern,
+                                final String text,
+                                final int idGroup,
+                                final int scoreGroup,
+                                final Map<Integer, Double> scores) {
+        boolean allInRange = true;
         final Matcher matcher = pattern.matcher(text);
         while (matcher.find()) {
-            addScore(scores, parseNumber(matcher.group(idGroup)), parseNumber(matcher.group(scoreGroup)));
+            if (!addScore(scores, parseNumber(matcher.group(idGroup)), parseNumber(matcher.group(scoreGroup)))) {
+                allInRange = false;
+            }
         }
+        return allInRange;
     }
 
-    private static void addScore(final Map<Integer, Double> scores,
-                                 final Double id,
-                                 final Double score) {
+    /// Adds the score for an id, unless the pair is not usable.
+    ///
+    /// @return `false` if the score was left out for being outside 0 to 1, else `true`.
+    private static boolean addScore(final Map<Integer, Double> scores,
+                                    final Double id,
+                                    final Double score) {
         if (id == null || score == null || score.isNaN() || id != Math.rint(id)) {
-            return;
+            return true;
         }
-        final double clamped = Math.max(0.0, Math.min(1.0, score));
-        scores.putIfAbsent(id.intValue(), clamped);
+        if (score < 0.0 || score > 1.0) {
+            return false;
+        }
+        scores.putIfAbsent(id.intValue(), score);
+        return true;
     }
 
     private static List<Integer> allPositions(final int size) {

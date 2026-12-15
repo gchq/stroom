@@ -304,11 +304,32 @@ public class ExtractionDecorator {
 
         // If we are doing rerank scoring then ensure a final scoring is done after completion.
         return CompletableFuture.runAsync(() -> {
-            // Wait for all extractions to complete before stopping rerank.
-            CompletableFuture.allOf(futures).join();
-            // Stop rerank.
-            closeRerankScoringFilters(rerankScoringFilterList, errorConsumer);
+            awaitThenCloseRerankScoringFilters(CompletableFuture.allOf(futures),
+                    parentContext,
+                    rerankScoringFilterList,
+                    errorConsumer);
         }, executor);
+    }
+
+    /// Waits for extraction to finish, then closes the filters, which score and pass on their last
+    /// rows. The filters are closed even if extraction failed, or those rows would be lost, but not
+    /// if the search was stopped, as it needs no more scoring.
+    ///
+    /// @param extractions          Completes when every extraction thread has finished.
+    /// @param parentContext        The search's task context, to tell whether it was stopped.
+    /// @param rerankScoringFilters The filters to close.
+    /// @param errorConsumer        Receives any failure closing them.
+    static void awaitThenCloseRerankScoringFilters(final CompletableFuture<Void> extractions,
+                                                   final TaskContext parentContext,
+                                                   final List<RerankScoringFilter> rerankScoringFilters,
+                                                   final ErrorConsumer errorConsumer) {
+        try {
+            extractions.join();
+        } finally {
+            if (!parentContext.isTerminated() && !Thread.currentThread().isInterrupted()) {
+                closeRerankScoringFilters(rerankScoringFilters, errorConsumer);
+            }
+        }
     }
 
     /// Closes each filter, which scores its last batch of rows. Nothing waits on the outcome of the

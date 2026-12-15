@@ -17,9 +17,12 @@
 package stroom.search.elastic.search;
 
 import stroom.query.api.datasource.DenseVectorFieldConfig;
+import stroom.query.common.v2.ErrorConsumerImpl;
 import stroom.search.elastic.search.ElasticSearchTaskHandler.FieldScores;
+import stroom.search.elastic.search.ElasticSearchTaskHandler.RerankPlan;
 import stroom.search.elastic.search.ElasticSearchTaskHandler.ScoringOutcome;
 import stroom.task.api.TaskTerminatedException;
+import stroom.util.shared.ErrorMessage;
 
 import dev.langchain4j.data.document.Metadata;
 import dev.langchain4j.data.segment.TextSegment;
@@ -34,10 +37,12 @@ import org.mockito.Mockito;
 import org.mockito.invocation.InvocationOnMock;
 
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -184,6 +189,54 @@ class TestElasticSearchTaskHandler {
                 .isEqualTo(0.8);
         assertThat(ElasticSearchTaskHandler.toMinScore(0F))
                 .isEqualTo(0.0);
+    }
+
+    @Test
+    void testSecondVectorFieldForTheSameScoreFieldIsLeftOut() {
+        final ErrorConsumerImpl errorConsumer = new ErrorConsumerImpl();
+        final Map<String, Set<String>> knnFieldQueries = new LinkedHashMap<>();
+        knnFieldQueries.put("doc.vecA", Set.of("x"));
+        knnFieldQueries.put("doc.vecB", Set.of("y"));
+        knnFieldQueries.put("other.vec", Set.of("z"));
+
+        final RerankPlan plan = ElasticSearchTaskHandler.planRerank(knnFieldQueries, ".text", ".score",
+                errorConsumer);
+
+        assertThat(plan.rerankTargets())
+                .containsExactly(entry("doc.score", "doc.vecA"), entry("other.score", "other.vec"));
+        assertThat(plan.leftOutVectorFields())
+                .containsOnly("doc.vecB");
+        assertThat(errorConsumer.getErrorMessages())
+                .singleElement()
+                .extracting(ErrorMessage::getMessage)
+                .asString()
+                .contains("'doc.vecB' will not be reranked")
+                .contains("'doc.vecA'");
+    }
+
+    @Test
+    void testVectorFieldWithTooManyTextsIsLeftOut() {
+        final ErrorConsumerImpl errorConsumer = new ErrorConsumerImpl();
+        final Set<String> texts = IntStream.rangeClosed(1, ElasticSearchTaskHandler.MAX_RERANK_TEXTS + 1)
+                .mapToObj(String::valueOf)
+                .collect(Collectors.toSet());
+        final Map<String, Set<String>> knnFieldQueries = new LinkedHashMap<>();
+        knnFieldQueries.put("doc.vecA", texts);
+        knnFieldQueries.put("doc.vecB", Set.of("y"));
+
+        final RerankPlan plan = ElasticSearchTaskHandler.planRerank(knnFieldQueries, ".text", ".score",
+                errorConsumer);
+
+        // The left out field does not take the score field, so the other field is reranked.
+        assertThat(plan.rerankTargets())
+                .containsExactly(entry("doc.score", "doc.vecB"));
+        assertThat(plan.leftOutVectorFields())
+                .containsOnly("doc.vecA");
+        assertThat(errorConsumer.getErrorMessages())
+                .singleElement()
+                .extracting(ErrorMessage::getMessage)
+                .asString()
+                .contains("At most " + ElasticSearchTaskHandler.MAX_RERANK_TEXTS);
     }
 
     @Test

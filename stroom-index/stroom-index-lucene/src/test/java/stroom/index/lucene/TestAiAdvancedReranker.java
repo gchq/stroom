@@ -227,10 +227,10 @@ class TestAiAdvancedReranker {
     }
 
     @Test
-    void testBadPairsAreDroppedAndScoresClamped() {
+    void testBadPairsAreDropped() {
         final ParsedReply reply = AiAdvancedReranker.readReply("""
-                [{"id": 1, "score": 1.5},
-                 {"id": 2, "score": -0.5},
+                [{"id": 1, "score": 1.0},
+                 {"id": 2, "score": 0.0},
                  {"id": 3, "score": "high"},
                  {"id": 4},
                  {"id": 1.5, "score": 0.5},
@@ -240,6 +240,52 @@ class TestAiAdvancedReranker {
         // The first pair for an id wins.
         assertThat(reply.scores())
                 .containsExactly(entry(1, 1.0), entry(2, 0.0), entry(5, 0.1));
+        assertThat(reply.problem())
+                .isNull();
+    }
+
+    @Test
+    void testScoresOutsideTheRangeAreDroppedAndReported() {
+        // The model has used a 0 to 10 scale, so its scores cannot be compared with the minimum.
+        final ParsedReply reply = AiAdvancedReranker.readReply("""
+                [{"id": 1, "score": 8}, {"id": 2, "score": -0.5}, {"id": 3, "score": 0.5}]""");
+
+        assertThat(reply.scores())
+                .containsExactly(entry(3, 0.5));
+        assertThat(reply.problem())
+                .isEqualTo("the reply had scores outside 0 to 1");
+    }
+
+    @Test
+    void testScoresOutsideTheRangeInABrokenReplyAreDroppedAndReported() {
+        final ParsedReply reply = AiAdvancedReranker.readReply("""
+                [{"id": 1, "score": 8}, {"id": 2, "score": 0.5}, {m: 3}""");
+
+        assertThat(reply.scores())
+                .containsExactly(entry(2, 0.5));
+        assertThat(reply.problem())
+                .startsWith("the reply could not be read and the reply had scores outside 0 to 1");
+    }
+
+    @Test
+    void testTextsScoredOutsideTheRangeAreRetriedAndReported() {
+        when(chatModel.chat(anyString())).thenReturn("""
+                [{"id": 1, "score": 8}]""");
+
+        assertThatThrownBy(() -> reranker.aggregate(request("a")))
+                .isInstanceOf(PartialRerankException.class)
+                .hasMessageContaining("did not score 1 of 1 texts")
+                .hasMessageContaining("outside 0 to 1");
+        verify(chatModel, times(2)).chat(anyString());
+    }
+
+    @Test
+    void testOneObjectReplyHoldingAnArrayIsReadAsTheItem() {
+        final ParsedReply reply = AiAdvancedReranker.readReply("""
+                {"id": 1, "score": 0.9, "tags": ["x"]}""");
+
+        assertThat(reply.scores())
+                .containsExactly(entry(1, 0.9));
     }
 
     @Test

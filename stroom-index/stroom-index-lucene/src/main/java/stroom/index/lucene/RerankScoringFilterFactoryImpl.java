@@ -386,6 +386,9 @@ public class RerankScoringFilterFactoryImpl implements RerankScoringFilterFactor
 
     /// Widens the saved rerank score minimum by its decimal value, so a minimum of 0.8 is 0.8 and not
     /// 0.800000011920929, which would leave out a score of exactly 0.8.
+    ///
+    /// @param rerankScoreMinimum The minimum saved on the field.
+    /// @return The minimum as a double with the same decimal value.
     static double toMinScore(final Float rerankScoreMinimum) {
         return Double.parseDouble(Float.toString(rerankScoreMinimum));
     }
@@ -412,9 +415,16 @@ public class RerankScoringFilterFactoryImpl implements RerankScoringFilterFactor
         private final LongAdder failedCallCount = new LongAdder();
         private final AtomicReference<String> firstProblem = new AtomicReference<>();
 
-        /// @param maxBatchSize The batch size set on the field. Batches larger than
-        ///                     [DenseVectorFieldConfig#MAX_RERANK_BATCH_SIZE] are sent in calls of that
-        ///                     size.
+        /// @param fieldRef         The field whose value is ranked, and the field that gets the score.
+        /// @param rerankQueries    The texts the vector field was searched for, each scored against
+        ///                         every row.
+        /// @param rerankAggregator Scores the rows against one text.
+        /// @param valuesConsumer   Receives every row, scored or not.
+        /// @param errorConsumer    Receives the warning about rows a failure left unscored.
+        /// @param rerankModelName  The name of the rerank model, for the warning.
+        /// @param maxBatchSize     The batch size set on the field. Batches larger than
+        ///                         [DenseVectorFieldConfig#MAX_RERANK_BATCH_SIZE] are sent in calls of
+        ///                         that size.
         RerankScoringFilterImpl(final FieldRef fieldRef,
                                 final List<Query> rerankQueries,
                                 final ContentAggregator rerankAggregator,
