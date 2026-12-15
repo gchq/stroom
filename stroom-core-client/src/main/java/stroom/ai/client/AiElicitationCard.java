@@ -96,6 +96,12 @@ final class AiElicitationCard {
     static final String ANSWERED_CLASS = "ai-form-page--answered";
     /// The class of an option's box.
     static final String OPTION_CLASS = "ai-form-option";
+    /// On a form of a single question asking a choice of one, whose options are buttons sending the answer.
+    static final String BUTTONS_CLASS = "ai-form--buttons";
+    /// The class of an option's button, on a form of [#BUTTONS_CLASS].
+    static final String OPTION_BUTTON_CLASS = "ai-form-option-button";
+    /// On the Send button of the box to type a value in, on a form of [#BUTTONS_CLASS].
+    static final String TYPED_SEND_ATTRIBUTE = "data-form-typed-send";
     /// The class of an option's radio button or tick box.
     static final String MARK_CLASS = "ai-form-mark";
     /// On an option chosen.
@@ -133,6 +139,8 @@ final class AiElicitationCard {
     static final String CHOICE = "choice";
     static final String FLAG = "flag";
     static final String SEVERAL = "several";
+    /// The kind of the hidden input holding the option chosen with a button, on a form of [#BUTTONS_CLASS].
+    static final String CHOSEN = "chosen";
 
     private AiElicitationCard() {
         // Static only.
@@ -291,8 +299,11 @@ final class AiElicitationCard {
     /// type a value in shown under them while a chosen option calls for it), tick boxes in the same boxes for a
     /// choice of several, a drop-down list for a long choice of one, and a box for text. With two questions or
     /// more, a row of tabs above, one to each question and a last for Review, Back and Next on each page, and the
-    /// form's Submit on the Review page, which lists each answer. Stroom AI's agent's questions (its ask_user tool)
-    /// also have a box for the user's own answer, sent with Enter or the Send button beside it.
+    /// form's Submit on the Review page, which lists each answer. A single question asking a choice of one has its
+    /// options as buttons instead, a click sending the answer, or, for an option that calls for a typed value,
+    /// showing its box to type in with a Send button (decided by the user, 2026-12-15, from chat 222). Stroom AI's
+    /// agent's questions (its ask_user tool) also have a box for the user's own answer, sent with Enter or the Send
+    /// button beside it.
     ///
     /// @param hb           Where to add them.
     /// @param fields       The form's fields.
@@ -312,6 +323,7 @@ final class AiElicitationCard {
                             final Consumer<HtmlBuilder> submitButton) {
         final List<AiFormPages.Question> questions = AiFormPages.questions(fields);
         final boolean paged = questions.size() > 1;
+        final boolean buttons = AiFormPages.asOptionButtons(questions);
         final Map<String, List<String>> answers = AiFormPages.initialAnswers(questions);
         hb.div(form -> {
             if (paged) {
@@ -320,7 +332,7 @@ final class AiElicitationCard {
             for (int i = 0; i < questions.size(); i++) {
                 appendPage(form, questions.get(i), i, questions.size(), formId, asQuestions, paged
                         ? null
-                        : message);
+                        : message, buttons);
             }
             if (paged) {
                 form.div(review -> {
@@ -338,6 +350,8 @@ final class AiElicitationCard {
             }
         }, Attribute.className(FORM_CLASS + (paged
                         ? " " + PAGED_CLASS
+                        : "") + (buttons
+                        ? " " + BUTTONS_CLASS
                         : "")),
                 new Attribute(QUESTIONS_ATTRIBUTE, String.valueOf(asQuestions)));
     }
@@ -409,11 +423,14 @@ final class AiElicitationCard {
                                    final int count,
                                    final String formId,
                                    final boolean asQuestions,
-                                   final String message) {
+                                   final String message,
+                                   final boolean buttons) {
         final AiElicitationForm.Field field = question.field();
         form.div(page -> {
             appendPageHeading(page, field, asQuestions, message);
-            if (AiFormPages.asOptionBoxes(field)) {
+            if (buttons) {
+                appendOptionButtons(page, question);
+            } else if (AiFormPages.asOptionBoxes(field)) {
                 appendOptionBoxes(page, question, formId);
             } else if (field.isFlag()) {
                 page.div(options -> optionBox(options, field, "checkbox", FLAG, "true", "Yes", null,
@@ -426,7 +443,7 @@ final class AiElicitationCard {
                 appendTarget(page, question);
             }
             if (question.typed() != null) {
-                appendTypedBox(page, question);
+                appendTypedBox(page, question, buttons);
             }
             if (field.isCustom() || (asQuestions && field.getValues().isEmpty())) {
                 appendOwnAnswer(page, field);
@@ -592,23 +609,7 @@ final class AiElicitationCard {
                 attributes.add(new Attribute(REVEALS_ATTRIBUTE, "true"));
             }
             box.elem(INPUT, attributes.toArray(new Attribute[0]));
-            box.span(text -> {
-                text.span(line -> {
-                    line.span(label, Attribute.className("ai-question-option-label"));
-                    if (choice != null && choice.shownValue() != null) {
-                        line.span(choice.shownValue(), Attribute.className("ai-form-chip"));
-                    }
-                    if (choice != null && choice.source() != null) {
-                        line.span(choice.source(), Attribute.className("ai-form-source"));
-                    }
-                }, Attribute.className("ai-form-option-line"));
-                if (choice != null && choice.description() != null) {
-                    text.span(choice.description(), Attribute.className("ai-question-option-description"));
-                }
-            }, Attribute.className("ai-question-option-text"));
-            if (recommended) {
-                box.span("Recommended", Attribute.className("ai-question-recommended"));
-            }
+            appendOptionText(box, label, choice, recommended);
         }, LABEL, Attribute.className("ai-question-option " + OPTION_CLASS
                                       + (recommended
                 ? " ai-question-option--recommended"
@@ -618,9 +619,73 @@ final class AiElicitationCard {
                 : "")));
     }
 
+    // What an option says: its label, the bare value it stands for, where that came from, what it means, and
+    // Recommended if it is the server's proposal.
+    private static void appendOptionText(final HtmlBuilder box,
+                                         final String label,
+                                         final AiElicitationForm.Choice choice,
+                                         final boolean recommended) {
+        box.span(text -> {
+            text.span(line -> {
+                line.span(label, Attribute.className("ai-question-option-label"));
+                if (choice != null && choice.shownValue() != null) {
+                    line.span(choice.shownValue(), Attribute.className("ai-form-chip"));
+                }
+                if (choice != null && choice.source() != null) {
+                    line.span(choice.source(), Attribute.className("ai-form-source"));
+                }
+            }, Attribute.className("ai-form-option-line"));
+            if (choice != null && choice.description() != null) {
+                text.span(choice.description(), Attribute.className("ai-question-option-description"));
+            }
+        }, Attribute.className("ai-question-option-text"));
+        if (recommended) {
+            box.span("Recommended", Attribute.className("ai-question-recommended"));
+        }
+    }
+
+    // A single question's choice of one as buttons, one to an option, a click sending it (or, for an option that
+    // calls for a typed value, showing its box to type in), and the hidden input holding the option chosen. The
+    // option chosen to start with is the server's proposal where its box to type in starts shown, else none.
+    private static void appendOptionButtons(final HtmlBuilder page, final AiFormPages.Question question) {
+        final AiElicitationForm.Field field = question.field();
+        final String chosen = AiFormPages.revealsTyped(question, field.getDefault())
+                              && field.getValues().contains(field.getDefault())
+                ? field.getDefault()
+                : "";
+        page.div(options -> {
+            for (final int i : recommendedFirst(field.getValues(), field.getDefaults())) {
+                final AiElicitationForm.Choice choice = field.getChoices().get(i);
+                final boolean recommended = field.getDefaults().contains(choice.value());
+                final List<Attribute> attributes = new ArrayList<>(List.of(
+                        Attribute.className("allow-focus ai-question-option " + OPTION_BUTTON_CLASS
+                                            + (recommended
+                                ? " ai-question-option--recommended"
+                                : "")
+                                            + (chosen.equals(choice.value())
+                                ? " " + CHOSEN_CLASS
+                                : "")),
+                        new Attribute("type", "button"),
+                        new Attribute(OPTION_ATTRIBUTE, choice.value())));
+                if (AiFormPages.revealsTyped(question, choice.value())) {
+                    attributes.add(new Attribute(REVEALS_ATTRIBUTE, "true"));
+                }
+                options.elem(button -> appendOptionText(button, choice.label(), choice, recommended), BUTTON,
+                        attributes.toArray(new Attribute[0]));
+            }
+        }, Attribute.className("ai-question-options"), new Attribute("role", "group"),
+                new Attribute("aria-label", field.getTitle()));
+        page.elem(INPUT, new Attribute("type", "hidden"),
+                new Attribute("value", chosen),
+                new Attribute(FIELD_ATTRIBUTE, field.getName()),
+                new Attribute(KIND_ATTRIBUTE, CHOSEN));
+    }
+
     // The box to type a value in that belongs to a choice: under its options, hidden unless the chosen option
-    // calls for it.
-    private static void appendTypedBox(final HtmlBuilder page, final AiFormPages.Question question) {
+    // calls for it. A single question's options as buttons send the value typed with a Send button under it.
+    private static void appendTypedBox(final HtmlBuilder page,
+                                       final AiFormPages.Question question,
+                                       final boolean sendButton) {
         final AiElicitationForm.Field typed = question.typed();
         final boolean shown = AiFormPages.revealsTyped(question, question.field().getDefault())
                               && question.field().getValues().contains(question.field().getDefault());
@@ -635,6 +700,13 @@ final class AiElicitationCard {
                     new Attribute("aria-label", typed.getTitle()),
                     new Attribute(FIELD_ATTRIBUTE, typed.getName()),
                     new Attribute(KIND_ATTRIBUTE, TEXT));
+            if (sendButton) {
+                box.div(actions -> actions.elem("Send", BUTTON,
+                                Attribute.className("allow-focus ai-question-send"),
+                                new Attribute("title", "Send this answer (Enter)"),
+                                new Attribute(TYPED_SEND_ATTRIBUTE, "true")),
+                        Attribute.className("ai-form-typed-actions"));
+            }
         }, Attribute.className(TYPED_CLASS + (shown
                 ? ""
                 : " " + TYPED_HIDDEN_CLASS)));
@@ -961,8 +1033,8 @@ final class AiElicitationCard {
     /// @param card    The card's element.
     /// @param several Where to add the name of each choice of several.
     /// @return Each field's values, by name: one for anything but a choice of several. A choice of one with
-    /// nothing chosen is blank, the user's own answer to a question is taken over the option chosen, and a box to
-    /// type a value in that no chosen option shows is blank.
+    /// nothing chosen (with a radio button or a button) is blank, the user's own answer to a question is taken over
+    /// the option chosen, and a box to type a value in that no chosen option shows is blank.
     static Map<String, List<String>> answers(final Element card, final List<String> several) {
         final Map<String, List<String>> answers = new HashMap<>();
         final Map<String, String> own = new HashMap<>();
@@ -984,6 +1056,8 @@ final class AiElicitationCard {
                 } else {
                     answers.putIfAbsent(name, List.of(""));
                 }
+            } else if (CHOSEN.equals(kind)) {
+                answers.put(name, List.of(input.getValue()));
             } else if (OWN.equals(kind)) {
                 own.put(name, input.getValue());
             } else if (SEVERAL.equals(kind)) {

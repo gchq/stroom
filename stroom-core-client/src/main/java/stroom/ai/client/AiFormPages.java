@@ -16,6 +16,8 @@
 
 package stroom.ai.client;
 
+import stroom.util.shared.NullSafe;
+
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -89,6 +91,28 @@ final class AiFormPages {
             return false;
         }
         return field.isMulti() || field.isCustom() || field.getValues().size() <= MAX_OPTION_BOXES;
+    }
+
+    /// @param questions A form's questions.
+    /// @return True if the form is a single question asking a choice of one shown as boxes to click (not a long
+    /// list, a choice of several, nor a tick box): its options are then buttons, a click sending the answer, and the
+    /// form has no Submit (decided by the user, 2026-12-15, from chat 222).
+    static boolean asOptionButtons(final List<Question> questions) {
+        if (questions.size() != 1) {
+            return false;
+        }
+        final AiElicitationForm.Field field = questions.get(0).field();
+        return !field.isMulti() && !field.isFlag() && asOptionBoxes(field);
+    }
+
+    /// @param question A single question whose options are buttons ([#asOptionButtons(List)]).
+    /// @param chosen   The option chosen, or blank.
+    /// @param typed    What its box to type in holds, or blank.
+    /// @return True if the answer may be sent: an option is chosen, and its box to type in holds text if the option
+    /// needs it.
+    static boolean canSendChosen(final Question question, final String chosen, final String typed) {
+        return !NullSafe.isBlankString(chosen)
+               && (!typedTextRequired(question, chosen) || !NullSafe.isBlankString(typed));
     }
 
     /// @param fields A form's fields.

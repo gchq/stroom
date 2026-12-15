@@ -730,6 +730,15 @@ public class AskStroomAiPresenter
                         onCustomAnswerSent(button);
                         return;
                     }
+                    // A single question's option as a button: sent at once, or its box to type in shown.
+                    if (button.hasAttribute(AiElicitationCard.OPTION_ATTRIBUTE) && AiFormPager.page(button) != null) {
+                        onFormStep(button, AiFormPager.chooseButton(button));
+                        return;
+                    }
+                    if (button.hasAttribute(AiElicitationCard.TYPED_SEND_ATTRIBUTE)) {
+                        onTypedAnswerSent(button);
+                        return;
+                    }
 
                     // Answering a form from an MCP tool.
                     final String elicitationStr = button.getAttribute(ELICITATION_ATTRIBUTE);
@@ -864,6 +873,12 @@ public class AskStroomAiPresenter
                 if (InputElement.as(target).isChecked()) {
                     onFormStep(target, AiFormPager.Step.SUBMIT);
                 }
+                return;
+            }
+            if (AiFormPager.hasOptionButtons(form)) {
+                // A single question's options as buttons: Enter in its box to type in sends it, as Send does.
+                e.preventDefault();
+                onTypedAnswerSent(target);
                 return;
             }
             if (e.getNativeKeyCode() == KeyCodes.KEY_ENTER && target.hasAttribute(AiElicitationCard.FIELD_ATTRIBUTE)) {
@@ -2364,7 +2379,8 @@ public class AskStroomAiPresenter
 
     /**
      * Renders a form an MCP tool asked the user to fill in. While it waits: what the server said, as sanitised
-     * Markdown, and its fields with Submit and Decline. Once answered, just the question (its first line, the
+     * Markdown, and its fields with Submit and Decline (a single choice of one: a button to each option, which
+     * sends it, and Decline). Once answered, just the question (its first line, the
      * whole of it on hover) and the answer, or what else became of it.
      */
     private void appendElicitationCard(final HtmlBuilder hb,
@@ -2391,6 +2407,9 @@ public class AskStroomAiPresenter
         // boxes for text only (e.g. an approval's details) stays one page, as does a single question.
         final boolean paged = AiFormPages.asPages(fields) || (questions && AiFormPages.questions(fields).size() > 1);
         final boolean onePage = !paged && AiFormPages.questions(fields).size() == 1;
+        // A single question asking a choice of one: its options are buttons sending the answer, with no Submit
+        // (decided by the user, 2026-12-15, from chat 222).
+        final boolean optionButtons = onePage && AiFormPages.asOptionButtons(AiFormPages.questions(fields));
         final String formId = String.valueOf(msg.getId());
         final Consumer<HtmlBuilder> submitButton = nav -> {
             final boolean canSubmit = AiFormPages.canSubmit(AiFormPages.questions(fields),
@@ -2452,8 +2471,8 @@ public class AskStroomAiPresenter
                             new Attribute(ELICITATION_ACTION_ATTRIBUTE, "ACCEPT"),
                             new Attribute(ELICITATION_FIELD_ATTRIBUTE, yesNo.getName()),
                             new Attribute(ELICITATION_VALUE_ATTRIBUTE, "false"));
-                } else if (pending && paged) {
-                    // Submit is on the Review page.
+                } else if (pending && (paged || optionButtons)) {
+                    // Submit is on the Review page, or the options' buttons send the answer.
                     footer.elem("Decline", BUTTON,
                             Attribute.className("allow-focus ai-approval-button ai-approval-button--deny"),
                             new Attribute(ELICITATION_ATTRIBUTE, String.valueOf(msg.getId())),
@@ -2560,6 +2579,14 @@ public class AskStroomAiPresenter
             if (card != null) {
                 onAnswerForm(within, Integer.parseInt(card.getAttribute(MESSAGE_ID_ATTRIBUTE)), "ACCEPT");
             }
+        }
+    }
+
+    // The Send button under the box to type in of a single question whose options are buttons, or Enter in it: the
+    // answer sent once an option is chosen and the box holds text if the option needs it.
+    private void onTypedAnswerSent(final Element within) {
+        if (AiFormPager.canSendChosen(within, formQuestions(within))) {
+            onFormStep(within, AiFormPager.Step.SUBMIT);
         }
     }
 

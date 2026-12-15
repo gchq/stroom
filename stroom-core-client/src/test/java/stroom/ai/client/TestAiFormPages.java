@@ -105,6 +105,42 @@ class TestAiFormPages {
     }
 
     @Test
+    void aSingleChoiceOfOneIsAskedWithButtons() {
+        // Decided by the user (2026-12-15, chat 222): a single question's choice of one is buttons, sent on a click.
+        assertThat(AiFormPages.asOptionButtons(AiFormPages.questions(List.of(ENVIRONMENT)))).isTrue();
+        assertThat(AiFormPages.asOptionButtons(AiFormPages.questions(List.of(NAME, NAME_TYPED)))).isTrue();
+        // The agent's question with suggested answers too.
+        final Field suggested = new Field("q1", "Which zone?", null, "string", null, true, false,
+                List.of(AiElicitationForm.choice("UTC", null, null, null, null)), List.of(), true, null);
+        assertThat(AiFormPages.asOptionButtons(AiFormPages.questions(List.of(suggested)))).isTrue();
+        // Two questions or more are paged with radio buttons; a long list, a choice of several, a tick box and a
+        // box for text are as before.
+        assertThat(AiFormPages.asOptionButtons(AiFormPages.questions(List.of(NAME, ENVIRONMENT)))).isFalse();
+        assertThat(AiFormPages.asOptionButtons(AiFormPages.questions(List.of(choiceOf(9))))).isFalse();
+        final Field several = new Field("c", "Several", null, "array", null, false, true,
+                List.of(AiElicitationForm.choice("x", null, null, null, null)), List.of(), false, null);
+        assertThat(AiFormPages.asOptionButtons(AiFormPages.questions(List.of(several)))).isFalse();
+        final Field flag = new Field("f", "Flag", null, "boolean", null, false, false, List.of(), List.of(), false,
+                null);
+        assertThat(AiFormPages.asOptionButtons(AiFormPages.questions(List.of(flag)))).isFalse();
+        assertThat(AiFormPages.asOptionButtons(AiFormPages.questions(List.of(
+                AiElicitationForm.Field.text("t", "Notes", null, false))))).isFalse();
+        assertThat(AiFormPages.asOptionButtons(List.of())).isFalse();
+    }
+
+    @Test
+    void aChosenOptionIsSentOnceItsTypedTextIsGiven() {
+        final Question question = new Question(NAME, NAME_TYPED);
+
+        assertThat(AiFormPages.canSendChosen(question, "acme", "")).isTrue();
+        assertThat(AiFormPages.canSendChosen(question, "other", "My name")).isTrue();
+        // The option needs its typed text, and an option must be chosen.
+        assertThat(AiFormPages.canSendChosen(question, "other", " ")).isFalse();
+        assertThat(AiFormPages.canSendChosen(question, "", "My name")).isFalse();
+        assertThat(AiFormPages.canSendChosen(question, null, null)).isFalse();
+    }
+
+    @Test
     void upToEightOptionsAreBoxesAndMoreADropDownList() {
         assertThat(AiFormPages.asOptionBoxes(choiceOf(8))).isTrue();
         assertThat(AiFormPages.asOptionBoxes(choiceOf(9))).isFalse();

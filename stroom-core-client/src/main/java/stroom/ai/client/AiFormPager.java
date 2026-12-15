@@ -68,6 +68,65 @@ final class AiFormPager {
         return form != null && "true".equals(form.getAttribute(AiElicitationCard.QUESTIONS_ATTRIBUTE));
     }
 
+    /// @param form A form.
+    /// @return True if it is a single question whose options are buttons sending the answer.
+    static boolean hasOptionButtons(final Element form) {
+        return form != null && hasClass(form, AiElicitationCard.BUTTONS_CLASS);
+    }
+
+    /// An option's button clicked, of a single question whose options are buttons: held as the answer and shown as
+    /// chosen, with its box to type a value in shown if it calls for one, else hidden.
+    ///
+    /// @param button The option's button.
+    /// @return What to do next: send the answer, or, for an option that calls for a typed value, stay with the box
+    /// to type in focused.
+    static Step chooseButton(final Element button) {
+        final Element page = page(button);
+        if (page == null) {
+            return Step.STAY;
+        }
+        final String value = button.getAttribute(AiElicitationCard.OPTION_ATTRIBUTE);
+        setChosen(page, value);
+        // A choice replaces the user's own answer, if they gave one.
+        setOwnAnswer(page, "");
+        final NodeList<Element> buttons = page.getElementsByTagName("button");
+        for (int i = 0; i < buttons.getLength(); i++) {
+            final Element each = buttons.getItem(i);
+            if (hasClass(each, AiElicitationCard.OPTION_BUTTON_CLASS)) {
+                setClass(each, AiElicitationCard.CHOSEN_CLASS, each.equals(button));
+            }
+        }
+        final boolean reveals = button.hasAttribute(AiElicitationCard.REVEALS_ATTRIBUTE);
+        showTyped(page, reveals, value);
+        if (reveals) {
+            focusTyped(page);
+            return Step.STAY;
+        }
+        return Step.SUBMIT;
+    }
+
+    /// Whether a single question whose options are buttons may be sent with its box to type in's Send button (or
+    /// Enter): an option chosen, and the box holding text if the option needs it. If not, the box is focused.
+    ///
+    /// @param within    An element of the question's page.
+    /// @param questions The form's questions.
+    /// @return True to send it.
+    static boolean canSendChosen(final Element within, final List<AiFormPages.Question> questions) {
+        final Element page = page(within);
+        if (page == null || questions.size() != 1) {
+            return false;
+        }
+        final Element typed = typedBox(page);
+        final String text = typed != null
+                ? TextAreaElement.as(typed).getValue()
+                : "";
+        if (AiFormPages.canSendChosen(questions.get(0), chosen(page), text)) {
+            return true;
+        }
+        focusTyped(page);
+        return false;
+    }
+
     /// An option chosen: shown as chosen, with its choice's box to type a value in shown or hidden, and the page
     /// counted as answered.
     ///
@@ -190,7 +249,9 @@ final class AiFormPager {
     /// @param questions The form's questions.
     static void changed(final Element within, final List<AiFormPages.Question> questions) {
         final Element page = page(within);
-        if (page != null) {
+        // A single question's option buttons hold their choice themselves: its box to type in isn't a radio
+        // button's to show or hide.
+        if (page != null && !hasOptionButtons(form(page))) {
             syncPage(page);
             refreshTabs(form(page), questions);
         }
@@ -241,27 +302,25 @@ final class AiFormPager {
                 box.removeClassName(AiElicitationCard.CHOSEN_CLASS);
             }
         }
+        showTyped(page, reveals, chosen);
+        return reveals;
+    }
+
+    // The page's box to type in shown if the chosen option calls for it, and its choice of what the typed value is
+    // for shown if the option is one it lists.
+    private static void showTyped(final Element page, final boolean reveals, final String chosen) {
         final Element typed = ElementUtil.findChild(page, element ->
                 hasClass(element, AiElicitationCard.TYPED_CLASS));
         if (typed != null) {
-            if (reveals) {
-                typed.removeClassName(AiElicitationCard.TYPED_HIDDEN_CLASS);
-            } else {
-                typed.addClassName(AiElicitationCard.TYPED_HIDDEN_CLASS);
-            }
+            setClass(typed, AiElicitationCard.TYPED_HIDDEN_CLASS, !reveals);
         }
         final Element target = ElementUtil.findChild(page, element ->
                 hasClass(element, AiElicitationCard.TARGET_CLASS));
         if (target != null) {
             final List<String> revealedBy = Arrays.asList(target.getAttribute(
                     AiElicitationCard.REVEALED_BY_ATTRIBUTE).split("\n"));
-            if (chosen != null && revealedBy.contains(chosen)) {
-                target.removeClassName(AiElicitationCard.TYPED_HIDDEN_CLASS);
-            } else {
-                target.addClassName(AiElicitationCard.TYPED_HIDDEN_CLASS);
-            }
+            setClass(target, AiElicitationCard.TYPED_HIDDEN_CLASS, chosen == null || !revealedBy.contains(chosen));
         }
-        return reveals;
     }
 
     private static void refreshTabs(final Element form, final List<AiFormPages.Question> questions) {
@@ -374,13 +433,40 @@ final class AiFormPager {
     }
 
     private static void focusTyped(final Element page) {
-        final Element typed = ElementUtil.findChild(page, element ->
-                hasClass(element, AiElicitationCard.TYPED_CLASS));
-        final Element box = typed != null
-                ? ElementUtil.findChild(typed, element -> "textarea".equalsIgnoreCase(element.getTagName()))
-                : null;
+        final Element box = typedBox(page);
         if (box != null) {
             box.focus();
+        }
+    }
+
+    // The page's box to type a value in, or null if it has none.
+    private static Element typedBox(final Element page) {
+        final Element typed = ElementUtil.findChild(page, element ->
+                hasClass(element, AiElicitationCard.TYPED_CLASS));
+        return typed != null
+                ? ElementUtil.findChild(typed, element -> "textarea".equalsIgnoreCase(element.getTagName()))
+                : null;
+    }
+
+    // The option chosen with a button, or blank.
+    private static String chosen(final Element page) {
+        final NodeList<Element> inputs = page.getElementsByTagName("input");
+        for (int i = 0; i < inputs.getLength(); i++) {
+            final Element input = inputs.getItem(i);
+            if (AiElicitationCard.CHOSEN.equals(input.getAttribute(AiElicitationCard.KIND_ATTRIBUTE))) {
+                return InputElement.as(input).getValue();
+            }
+        }
+        return "";
+    }
+
+    private static void setChosen(final Element page, final String value) {
+        final NodeList<Element> inputs = page.getElementsByTagName("input");
+        for (int i = 0; i < inputs.getLength(); i++) {
+            final Element input = inputs.getItem(i);
+            if (AiElicitationCard.CHOSEN.equals(input.getAttribute(AiElicitationCard.KIND_ATTRIBUTE))) {
+                InputElement.as(input).setValue(value);
+            }
         }
     }
 

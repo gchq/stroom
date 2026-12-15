@@ -289,8 +289,117 @@ class TestAiElicitationCard {
                 .doesNotContain("ai-form-review")
                 .doesNotContain("data-form-next")
                 .doesNotContain("SUBMIT")
-                .contains("class=\"ai-form\" data-form-questions=\"false\"")
-                .contains("type=\"radio\"");
+                .contains("class=\"ai-form ai-form--buttons\" data-form-questions=\"false\"");
+    }
+
+    @Test
+    void aSingleChoiceOfOneIsButtonsWithNoRadioNorSubmit() {
+        // Seen in chat 222: the server's "Does the field 'event' only wrap the source's own fields?" (one required
+        // choice of two) showed radio buttons, Submit and Decline; decided by the user (2026-12-15): two buttons.
+        final AiElicitationForm.Field wraps = TestAiFormPages.choice("choice",
+                "Does the field 'event' only wrap the source's own fields?", true, null,
+                AiElicitationForm.choice("Yes, it only wraps them", null, null, null, null),
+                AiElicitationForm.choice("No, it has fields of its own", null, null, null, null));
+        final String html = pages(List.of(wraps));
+
+        assertThat(html).contains("class=\"ai-form ai-form--buttons\"")
+                .contains("<button class=\"allow-focus ai-question-option ai-form-option-button\" type=\"button\" "
+                          + "data-question-option=\"Yes, it only wraps them\"><span class=\"ai-question-option-text"
+                          + "\"><span class=\"ai-form-option-line\"><span class=\"ai-question-option-label\">Yes, "
+                          + "it only wraps them</span></span></span></button>")
+                .contains("data-question-option=\"No, it has fields of its own\"")
+                .contains("<input type=\"hidden\" value=\"\" data-form-field=\"choice\" "
+                          + "data-form-kind=\"chosen\">")
+                .doesNotContain("type=\"radio\"")
+                .doesNotContain("ai-form-mark")
+                .doesNotContain("SUBMIT")
+                .doesNotContain("data-form-typed-send");
+    }
+
+    @Test
+    void anOptionButtonKeepsItsChipSourceDescriptionAndRecommended() {
+        final String html = pages(List.of(NAME, NAME_TYPED));
+
+        assertThat(html).contains("<button class=\"allow-focus ai-question-option ai-form-option-button "
+                                  + "ai-question-option--recommended\" type=\"button\" "
+                                  + "data-question-option=\"acme-fw\">")
+                .contains("<span class=\"ai-form-chip\">AcmeFW</span><span class=\"ai-form-source\">Records"
+                          + "</span>")
+                .contains("<span class=\"ai-question-option-description\">Seen in 412 records</span>")
+                .contains(">Recommended</span></button>")
+                .doesNotContain("type=\"radio\"");
+    }
+
+    @Test
+    void anOptionButtonThatCallsForATypedValueShowsItsBoxWithSend() {
+        final String html = pages(List.of(NAME, NAME_TYPED));
+
+        // The option shows the box rather than sending at once; the box has its own Send.
+        assertThat(html).contains("data-question-option=\"other\" data-reveals-typed=\"true\">")
+                .doesNotContain("data-question-option=\"acme\" data-reveals-typed")
+                .contains("<div class=\"ai-form-typed ai-form-typed--hidden\">")
+                .contains("data-form-field=\"a1_typed\" data-form-kind=\"text\"></textarea>"
+                          + "<div class=\"ai-form-typed-actions\"><button class=\"allow-focus ai-question-send\" "
+                          + "title=\"Send this answer (Enter)\" data-form-typed-send=\"true\">Send</button></div>");
+
+        // Proposed by the server: chosen, with its box shown, ready to send.
+        final AiElicitationForm.Field proposingOwn = TestAiFormPages.choice("a1", "System/Name", true, "other",
+                AiElicitationForm.choice("acme", null, null, null, null),
+                AiElicitationForm.choice("other", "Type my own", null, null, null));
+        assertThat(pages(List.of(proposingOwn, NAME_TYPED)))
+                .contains("ai-question-option--recommended ai-question-option--chosen\" type=\"button\" "
+                          + "data-question-option=\"other\"")
+                .contains("<input type=\"hidden\" value=\"other\" data-form-field=\"a1\" "
+                          + "data-form-kind=\"chosen\">")
+                .contains("<div class=\"ai-form-typed\">");
+    }
+
+    @Test
+    void theAgentsSingleQuestionIsButtonsWithItsOwnAnswerBox() {
+        final AiElicitationForm.Field zone = new AiElicitationForm.Field("q1", "Which zone?", null, "string",
+                null, true, false, List.of(AiElicitationForm.choice("UTC", null, "Logs say Z", null, null),
+                AiElicitationForm.choice("Local", null, null, null, null)), List.of("UTC"), true, null);
+        final HtmlBuilder hb = new HtmlBuilder();
+        AiElicitationCard.appendPages(hb, List.of(zone), "9", true, null, null);
+
+        assertThat(hb.toSafeHtml().asString()).contains("class=\"ai-form ai-form--buttons\" "
+                                                        + "data-form-questions=\"true\"")
+                .contains("data-question-option=\"UTC\"")
+                .contains("placeholder=\"Or type your own answer\"")
+                .contains("data-form-kind=\"own\"")
+                .doesNotContain("type=\"radio\"");
+    }
+
+    @Test
+    void otherSingleQuestionsAreAsBefore() {
+        // A choice of several keeps its tick boxes, a long list its drop-down list, a box for text its box.
+        final AiElicitationForm.Field several = new AiElicitationForm.Field("s", "Fields", null, "array", null,
+                false, true, List.of(AiElicitationForm.choice("x", "Ex", null, null, null)), List.of("x"), false,
+                null);
+        assertThat(pages(List.of(several))).contains("type=\"checkbox\"")
+                .doesNotContain("ai-form--buttons")
+                .doesNotContain("ai-form-option-button");
+        final AiElicitationForm.Choice[] choices = new AiElicitationForm.Choice[9];
+        for (int i = 0; i < choices.length; i++) {
+            choices[i] = AiElicitationForm.choice("v" + i, null, null, null, null);
+        }
+        assertThat(pages(List.of(TestAiFormPages.choice("long", "Long", true, null, choices))))
+                .contains("<select")
+                .doesNotContain("ai-form--buttons");
+        assertThat(pages(List.of(AiElicitationForm.Field.text("t", "Notes", null, false))))
+                .contains("<textarea")
+                .doesNotContain("ai-form--buttons");
+    }
+
+    @Test
+    void aPagedFormKeepsItsRadioButtons() {
+        final String html = pages(List.of(NAME, NAME_TYPED, ENVIRONMENT));
+
+        assertThat(html).contains("type=\"radio\"")
+                .doesNotContain("ai-form--buttons")
+                .doesNotContain("ai-form-option-button")
+                .doesNotContain("data-form-typed-send")
+                .doesNotContain("data-form-kind=\"chosen\"");
     }
 
     @Test
@@ -333,7 +442,7 @@ class TestAiElicitationCard {
 
         assertThat(onePage(List.of(zone), question)).doesNotContain(">" + question)
                 .doesNotContain("ai-question-text")
-                .contains("value=\"UTC\"");
+                .contains("data-question-option=\"UTC\"");
         // Markdown marks, spaces, a trailing '?' and a title cut short don't make it different.
         assertThat(AiElicitationCard.saysTheSame(question, "**" + question + "**\n\nMore detail.")).isTrue();
         assertThat(AiElicitationCard.saysTheSame("Which  zone *", "Which zone?")).isTrue();

@@ -1890,6 +1890,13 @@
     display: none;
 }
 
+/* The Send button under the box to type in of a single question whose options are buttons. */
+.ai-form-typed-actions {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 4px;
+}
+
 /* The choice of what a page's typed value is for (e.g. which of a device's values), shown with its box. */
 .ai-form-target {
     margin: 0 0 6px;
