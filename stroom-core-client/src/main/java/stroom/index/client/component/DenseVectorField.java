@@ -61,6 +61,7 @@ public class DenseVectorField extends Component {
         initWidget(BINDER.createAndBindUi(this));
         vectorSimilarityFunctionType.addItems(VectorSimilarityFunctionType.values());
         rerankModelType.addItems(RerankModelType.values());
+        rerankBatchSize.setMax(DenseVectorFieldConfig.MAX_RERANK_BATCH_SIZE);
         // The field's dialog refuses OK while it isn't a score. Before, other text became the
         // default, 0.8
         rerankScoreMinimum.setInvalidReason(InputChecks.numberFrom(0, 1));

@@ -29624,6 +29624,9 @@
           },
           "output" : {
             "type" : "string"
+          },
+          "produced" : {
+            "type" : "boolean"
           }
         }
       },

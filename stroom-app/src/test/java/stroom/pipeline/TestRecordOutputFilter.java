@@ -229,7 +229,7 @@ class TestRecordOutputFilter extends AbstractProcessIntegrationTest {
 
                 final Path refSAXFile = refFile.getParent().resolve(outputSAXStem + ".sax");
                 final Path tmpSAXFile = refFile.getParent().resolve(outputSAXStem + ".sax_tmp");
-                Files.delete(tmpSAXFile);
+                Files.deleteIfExists(tmpSAXFile);
                 final String actualSax = testSAXEventFilter.getOutput().trim();
                 StreamUtil.stringToFile(actualSax, tmpSAXFile);
                 ComparisonHelper.compareFiles(refSAXFile, tmpSAXFile);
