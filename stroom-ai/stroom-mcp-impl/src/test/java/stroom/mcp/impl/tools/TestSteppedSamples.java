@@ -181,8 +181,8 @@ class TestSteppedSamples {
         assertThat(located.getValue()).extracting(StepLocation::getRecordIndex).containsExactly(1L, 4500L);
         Mockito.verify(stepping, Mockito.never()).outputs(any(), any(), any(), anyString(), any(), anyInt());
         assertThat(stepped.outputs().outputs()).containsOnlyKeys("7:1", "7:4500");
-        assertThat(stepped.said()).contains("2 records, up to three of each of the 2 kinds of record (sets of "
-                                            + "fields)")
+        assertThat(stepped.said()).contains("2 records, up to three of each of the 2 kinds of record (by the "
+                                            + "values naming them, else by their fields)")
                 .contains("(1 streams surveyed)");
     }
 
