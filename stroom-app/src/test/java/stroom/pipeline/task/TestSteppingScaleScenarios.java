@@ -715,6 +715,64 @@ class TestSteppingScaleScenarios extends TranslationTest {
         }
     }
 
+    /// An edit below another below-boundary element, on a skeleton-swept stream whose backbone has
+    /// completed (#6213). The element above the edit holds its output for the records already visited, under
+    /// a fingerprint the edit does not change. A step to one of those records must re-run only the edited
+    /// element, fed from the held output above it, and not re-run the element above as well just because it
+    /// does not hold the whole stream.
+    @Test
+    void anEditBelowAnotherElementReusesItsOutputForRecordsAlreadyVisited() {
+        final long metaId = GeneratedEventStream.load(store, FEED, RECORD_COUNT);
+        final PipelineDoc pipelineDoc = withXsltBelowTheTranslation(feedPipelineDoc());
+        final PipelineStepRequest base = requestFor(metaId).copy().pipelineDoc(pipelineDoc).build();
+
+        setConfigValueMapper(stroom.pipeline.stepping.store.SteppingConfig.class,
+                config -> config.withSkeletonSweep(true)
+                        .withEagerMaterialisationRecords(100)
+                        .withPrefetchWindow(3));
+        String sessionUuid = null;
+        try {
+            // LAST waits for the backbone to complete, after which every step used to be planned against the
+            // whole stream.
+            final SteppingResult last = steppingService.step(base.copy().stepType(StepType.LAST).build());
+            sessionUuid = last.getSessionUuid();
+            assertThat(last.isFoundRecord()).as("LAST resolved once the backbone completed").isTrue();
+
+            // Visit records 0..5, so the translation holds its output for them.
+            SteppingResult stepped = steppingService.step(base.copy()
+                    .stepType(StepType.FIRST)
+                    .sessionUuid(sessionUuid)
+                    .build());
+            sessionUuid = stepped.getSessionUuid();
+            for (int i = 0; i < 5; i++) {
+                stepped = step(base, StepType.FORWARD, stepped, sessionUuid, Map.of());
+                sessionUuid = stepped.getSessionUuid();
+            }
+            assertThat(stepped.getFoundLocation().getRecordIndex()).isEqualTo(5);
+            final long fromTranslation = steppingService.getReprocessLaunchCount(EDITED_ELEMENT_ID);
+            final long fromLower = steppingService.getReprocessLaunchCount(LOWER_ELEMENT_ID);
+
+            // Edit the lower element and step back to record 4, which the translation already holds.
+            final Map<String, String> code = Map.of(LOWER_ELEMENT_ID, IDENTITY_XSLT + "<!-- edit -->");
+            stepped = step(base, StepType.BACKWARD, stepped, sessionUuid, code);
+            sessionUuid = stepped.getSessionUuid();
+
+            assertThat(stepped.getFoundLocation().getRecordIndex()).isEqualTo(4);
+            assertThat(stepped.getStepData().getElementData(LOWER_ELEMENT_ID))
+                    .as("the step carries the edited element's IO")
+                    .isNotNull();
+            assertThat(steppingService.getReprocessLaunchCount(LOWER_ELEMENT_ID))
+                    .as("the edited element was re-run")
+                    .isEqualTo(fromLower + 1);
+            assertThat(steppingService.getReprocessLaunchCount(EDITED_ELEMENT_ID))
+                    .as("the translation above it, which already held record 4, was not")
+                    .isEqualTo(fromTranslation);
+        } finally {
+            clearConfigValueMapper();
+            terminate(base, sessionUuid);
+        }
+    }
+
     private SteppingResult step(final PipelineStepRequest base,
                                 final StepType stepType,
                                 final SteppingResult from,

@@ -72,6 +72,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
@@ -125,6 +126,8 @@ public class SteppingService {
     private final AtomicLong reprocessLaunches = new AtomicLong();
     private final AtomicLong fullSweepLaunches = new AtomicLong();
     private final AtomicLong backboneLaunches = new AtomicLong();
+    // Reprocess launches by the element they started from: how far up the pipeline each re-ran.
+    private final Map<String, AtomicLong> reprocessLaunchesByStart = new ConcurrentHashMap<>();
 
     @Inject
     public SteppingService(final TaskContextFactory taskContextFactory,
@@ -424,12 +427,15 @@ public class SteppingService {
             // not need the whole stream - it needs the feed to HOLD that record, which a partial capture
             // legitimately can. That is what lets an edit land while the stream's first capture is still
             // running (scenario C) instead of costing a full re-sweep.
-            final StepLocation demanded = priorCompleteCapture
-                    ? null
-                    : demandPlanner.demandedRecordFor(request, metaId, store, false);
+            // The same holds once the capture has completed (#6213): an unedited element below the record
+            // boundary holds only the records already visited, and judged against the whole stream it would
+            // be re-run for a record it already holds. Only a step that names no record (a filtered scan) is
+            // planned against the whole stream.
+            final StepLocation demanded = demandPlanner.demandedRecordFor(request, metaId, store,
+                    priorCompleteCapture);
             final RecordRange span = demanded == null ? null : RecordRange.of(demanded);
             if (priorCompleteCapture || span != null) {
-                final Decision decision =
+                Decision decision =
                         reprocessPlanner.plan(graph.elements(), graph.parentsOf(), store, fingerprints, span);
                 if (decision.satisfied()) {
                     // Everything the step demands is already in the store - materialised by an earlier step
@@ -454,15 +460,24 @@ public class SteppingService {
                     // The small-stream policy: a demand on a skeleton-swept stream whose extent is small is
                     // promoted to the whole extent - one reprocess, roughly what the whole-pipeline sweep it
                     // replaced would have cost, and every later step is a store read. Only once the backbone
-                    // has COMPLETED (span == null; a whole-stream reprocess from a partial feed would serve a
-                    // truncated stream), and only while the code is still exactly what that backbone ran
-                    // under - an edit changes the signature and is never promoted, whatever the stream size,
-                    // because the per-record post-edit refresh is the inner loop this design exists to keep
-                    // fast.
-                    if (range != null && span == null
+                    // has COMPLETED (a whole-stream reprocess from a partial feed would serve a truncated
+                    // stream), and only while the code is still exactly what that backbone ran under - an
+                    // edit changes the signature and is never promoted, whatever the stream size, because the
+                    // per-record post-edit refresh is the inner loop this design exists to keep fast.
+                    if (range != null && priorCompleteCapture
                         && shouldMaterialiseEagerly(store, fingerprints, priorSweeps)) {
-                        LOGGER.debug(() -> "producerFor() - small stream, materialising the whole extent");
-                        range = null;
+                        // The whole extent needs a plan made against the whole stream: one made for the step's
+                        // own record may start below an element that holds only that record, and a
+                        // whole-stream reprocess fed from it would serve a truncated stream.
+                        final Decision wholeStream = span == null
+                                ? decision
+                                : reprocessPlanner.plan(graph.elements(), graph.parentsOf(), store,
+                                        fingerprints, null);
+                        if (!wholeStream.fullSweep()) {
+                            LOGGER.debug(() -> "producerFor() - small stream, materialising the whole extent");
+                            decision = wholeStream;
+                            range = null;
+                        }
                     }
                     if (range != null) {
                         // The store is the cache. A demand whose records the edited element already holds is
@@ -868,6 +883,16 @@ public class SteppingService {
         return reprocessLaunches.get();
     }
 
+    /// How many reprocesses were launched starting from one element, which says how far up the pipeline
+    /// each re-ran: a reprocess re-runs its start element and everything below it. For metrics and tests.
+    ///
+    /// @param startElementId the element the reprocesses started from.
+    /// @return the number of reprocesses launched from that element.
+    public long getReprocessLaunchCount(final String startElementId) {
+        final AtomicLong count = reprocessLaunchesByStart.get(startElementId);
+        return count == null ? 0 : count.get();
+    }
+
     /**
      * @return the number of stream fills served by a full sweep from source.
      */
@@ -898,6 +923,7 @@ public class SteppingService {
         // The reprocess reads the feed's output from, and writes the reprocessed chunks to, the same store.
         LOGGER.debug(() -> "launchReprocess() - stream " + metaId + ", start " + startElementId
                            + ", range " + onDemandRange);
+        reprocessLaunchesByStart.computeIfAbsent(startElementId, id -> new AtomicLong()).incrementAndGet();
         final StreamSweep sweep = new StreamSweep(metaId, store, fingerprints);
         if (onDemandRange != null) {
             // Materialising a bounded range rather than capturing the stream: what this sweep can answer
