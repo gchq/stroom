@@ -23,6 +23,7 @@ import org.w3c.dom.Element;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -38,11 +39,23 @@ import java.util.Set;
 /// Every field a rule keeps as Data is offered: its Data entries and its compact `data` list (decided by the user,
 /// 2026-12-14: the compact list was never read, so a flat source's fields were next to never offered). The
 /// catch-all and other rules writing Unknown are left out (nothing to place there), and rules with the same Data
-/// and action element are one entry, each action element's elements listed once.
+/// and action element are one entry, each action element's elements listed once. The leaves every one of an action
+/// element's object types holds by the same relative path are listed once, under a `*` step, and each object type then
+/// lists only its own (decided by the user, 2026-12-15: View's 18 object types each listed the same base leaves, so
+/// User, Object and Move's Destination fell past the most listed).
 final class DataPlacements {
 
     /// The key of the elements of each action element, by the element.
     static final String ACTION_ELEMENTS = "action_elements";
+    /// The key of the object types each `*` step stands for: by the root (an action element, or EventSource), then
+    /// by the step's path.
+    static final String OBJECT_TYPES = "object_types";
+    /// The key of the note saying what a `*` step stands for.
+    static final String EACH_OBJECT_KEY = "each_object";
+    /// What a `*` step stands for.
+    static final String EACH_OBJECT_NOTE = "A * step stands for each object type object_types lists for it: every "
+                                           + "one holds the leaves listed below the * (write the type's name for the "
+                                           + "*); the paths naming an object type are its own leaves.";
     /// The key of the rules of an entry, and of the entries.
     static final String RULES = "rules";
 
@@ -54,6 +67,9 @@ final class DataPlacements {
     private static final String EVENT_DETAIL = "EventDetail/";
     private static final String ACTION = "action";
     private static final String UNKNOWN = "Unknown";
+    private static final String EVENT_SOURCE = "EventSource";
+    // The step standing for each of the object types a declaration holds, under which their shared leaves are listed.
+    private static final String EACH_OBJECT = "*";
 
     private DataPlacements() {
         // Static only.
@@ -64,7 +80,9 @@ final class DataPlacements {
     /// @param schema  The event-logging schema the mapping is for.
     /// @return `event_source` (EventSource's elements, below it), `action_elements` (each rule's action element's
     /// elements, by the element) and `rules` (an entry per Data and action element: `rules`, the rules' names,
-    /// `action` and `data`, the fields kept as Data); empty when nothing is carried as Data.
+    /// `action` and `data`, the fields kept as Data), with `object_types` (the object types each `*` step stands
+    /// for, by the root and the step) and `each_object` (what a `*` step means) where a path has one; empty when
+    /// nothing is carried as Data.
     static Map<String, Object> of(final Map<String, Object> mapping, final EventSchema schema) {
         final Map<List<Object>, Map<String, Object>> entries = new LinkedHashMap<>();
         final List<String> commonData = dataNames(JsonValues.maps(mapping.get("common")));
@@ -72,6 +90,7 @@ final class DataPlacements {
             entry(entries, "common", commonData, null);
         }
         final Map<String, Object> elements = new LinkedHashMap<>();
+        final Map<String, Object> objectTypes = new LinkedHashMap<>();
         for (final Map<String, Object> rule : JsonValues.maps(mapping.get("events"))) {
             final List<Map<String, Object>> fields = JsonValues.maps(rule.get("fields"));
             final String action = action(fields, schema);
@@ -82,8 +101,12 @@ final class DataPlacements {
             data.addAll(JsonValues.strings(rule.get("data")));
             if (!data.isEmpty()) {
                 entry(entries, String.valueOf(rule.get("name")), List.copyOf(data), action);
-                if (action != null) {
-                    elements.computeIfAbsent(action, ignored -> elements(schema, EVENT_DETAIL + action));
+                if (action != null && !elements.containsKey(action)) {
+                    final Listed listed = elements(schema, EVENT_DETAIL + action);
+                    elements.put(action, listed.paths());
+                    if (!listed.objectTypes().isEmpty()) {
+                        objectTypes.put(action, listed.objectTypes());
+                    }
                 }
             }
         }
@@ -91,8 +114,16 @@ final class DataPlacements {
             return Map.of();
         }
         final Map<String, Object> out = new LinkedHashMap<>();
-        out.put("event_source", elements(schema, "EventSource"));
+        final Listed eventSource = elements(schema, EVENT_SOURCE);
+        out.put("event_source", eventSource.paths());
         out.put(ACTION_ELEMENTS, elements);
+        if (!eventSource.objectTypes().isEmpty()) {
+            objectTypes.put(EVENT_SOURCE, eventSource.objectTypes());
+        }
+        if (!objectTypes.isEmpty()) {
+            out.put(OBJECT_TYPES, objectTypes);
+            out.put(EACH_OBJECT_KEY, EACH_OBJECT_NOTE);
+        }
         out.put(RULES, List.copyOf(entries.values()));
         return out;
     }
@@ -159,7 +190,7 @@ final class DataPlacements {
     // schema has no such path. The objects' own leaves come first, then what decorates them (decided
     // 2026-12-15; seen in Haiku eval case 141: View's first 80 were Association's classification, groups,
     // permissions, tags and the objects it holds, so Folder, File and Email never showed).
-    private static List<String> elements(final EventSchema schema, final String path) {
+    private static Listed elements(final EventSchema schema, final String path) {
         final Leaves leaves = new Leaves();
         try {
             final List<EventSchema.Child> chain = schema.resolve(path);
@@ -169,13 +200,24 @@ final class DataPlacements {
         }
         final List<String> out = new ArrayList<>(leaves.own);
         out.addAll(leaves.decoration);
-        return out.subList(0, Math.min(MAX_ELEMENTS, out.size()));
+        final List<String> paths = List.copyOf(out.subList(0, Math.min(MAX_ELEMENTS, out.size())));
+        // The object types of each * step listed, those cut by the most listed aside.
+        final Map<String, List<String>> objectTypes = new LinkedHashMap<>();
+        leaves.objectTypes.forEach((step, names) -> {
+            if (paths.stream().anyMatch(listed -> listed.startsWith(step + "/"))) {
+                objectTypes.put(step, names);
+            }
+        });
+        return new Listed(paths, objectTypes);
     }
 
     // Puts the leaves below a declaration in the leaves' own or decoration list. From the schema alone: an
     // object's own are its leaves (Id, Name, Path, Subject...); what its elements holding elements hold
     // (Classification, Groups, Permissions, Tags, an Email's From, the objects an Association holds) decorates it.
-    // Elements above the objects (Move's Source and Destination, Outcome) are the action's own.
+    // Elements above the objects (Move's Source and Destination, Outcome) are the action's own. Where a declaration
+    // holds several object types, the leaves every one of them holds by the same relative path (those of the base
+    // type they share) are listed once, under a `*` step, where the first object type is; each object type then
+    // lists only its own (decided by the user, 2026-12-15).
     private static void walk(final EventSchema schema,
                              final Element decl,
                              final String prefix,
@@ -183,7 +225,15 @@ final class DataPlacements {
                              final boolean inObject,
                              final boolean decoration,
                              final Leaves leaves) {
-        for (final EventSchema.Child child : schema.children(decl)) {
+        final List<EventSchema.Child> children = schema.children(decl);
+        final Map<String, Leaves> objects = depth < DEPTH
+                ? objectLeaves(schema, children, depth, decoration || inObject)
+                : Map.of();
+        final Leaves shared = objects.size() > 1
+                ? shared(objects.values())
+                : new Leaves();
+        boolean sharedListed = false;
+        for (final EventSchema.Child child : children) {
             if (leaves.full()) {
                 return;
             }
@@ -193,6 +243,13 @@ final class DataPlacements {
             final String path = prefix + child.name();
             if (schema.isLeaf(child.decl())) {
                 leaves.add(path, decoration);
+            } else if (objects.containsKey(child.name()) && objects.size() > 1) {
+                if (!sharedListed && !shared.all().isEmpty()) {
+                    leaves.addAll(prefix + EACH_OBJECT + "/", shared, Set.of());
+                    leaves.objectTypes.put(prefix + EACH_OBJECT, List.copyOf(objects.keySet()));
+                    sharedListed = true;
+                }
+                leaves.addAll(path + "/", objects.get(child.name()), shared.all());
             } else if (depth < DEPTH) {
                 walk(schema, child.decl(), path + "/", depth + 1, inObject || schema.isObject(child.decl()),
                         decoration || inObject, leaves);
@@ -200,11 +257,56 @@ final class DataPlacements {
         }
     }
 
+    // The leaves below each object type among a declaration's children, relative to it, by its name.
+    private static Map<String, Leaves> objectLeaves(final EventSchema schema,
+                                                    final List<EventSchema.Child> children,
+                                                    final int depth,
+                                                    final boolean decoration) {
+        final Map<String, Leaves> objects = new LinkedHashMap<>();
+        for (final EventSchema.Child child : children) {
+            if (!schema.isLeaf(child.decl()) && schema.isObject(child.decl())) {
+                final Leaves own = new Leaves();
+                walk(schema, child.decl(), "", depth + 1, true, decoration, own);
+                objects.put(child.name(), own);
+            }
+        }
+        return objects;
+    }
+
+    // The leaves every object type holds by the same relative path, in the first one's order.
+    private static Leaves shared(final Collection<Leaves> objects) {
+        final Leaves shared = new Leaves();
+        final Leaves first = objects.iterator().next();
+        for (final String path : first.own) {
+            if (objects.stream().allMatch(object -> object.own.contains(path))) {
+                shared.add(path, false);
+            }
+        }
+        for (final String path : first.decoration) {
+            if (objects.stream().allMatch(object -> object.decoration.contains(path))) {
+                shared.add(path, true);
+            }
+        }
+        first.objectTypes.forEach((step, names) -> {
+            if (objects.stream().allMatch(object -> names.equals(object.objectTypes.get(step)))) {
+                shared.objectTypes.put(step, names);
+            }
+        });
+        return shared;
+    }
+
+    // The leaf paths listed below a root, and the object types each * step among them stands for.
+    private record Listed(List<String> paths, Map<String, List<String>> objectTypes) {
+
+    }
+
     // The leaves found: the objects' own, and what decorates them, each up to the most listed.
     private static final class Leaves {
 
         private final List<String> own = new ArrayList<>();
         private final List<String> decoration = new ArrayList<>();
+        // The object types each * step stands for, by the step's path.
+        private final Map<String, List<String>> objectTypes = new LinkedHashMap<>();
 
         private void add(final String path, final boolean decorating) {
             final List<String> list = decorating
@@ -213,6 +315,23 @@ final class DataPlacements {
             if (list.size() < MAX_ELEMENTS) {
                 list.add(path);
             }
+        }
+
+        // Adds the leaves found below one step, below a prefix, but those left out.
+        private void addAll(final String prefix, final Leaves below, final Set<String> leftOut) {
+            below.own.stream()
+                    .filter(path -> !leftOut.contains(path))
+                    .forEach(path -> add(prefix + path, false));
+            below.decoration.stream()
+                    .filter(path -> !leftOut.contains(path))
+                    .forEach(path -> add(prefix + path, true));
+            below.objectTypes.forEach((step, names) -> objectTypes.putIfAbsent(prefix + step, names));
+        }
+
+        private Set<String> all() {
+            final Set<String> all = new LinkedHashSet<>(own);
+            all.addAll(decoration);
+            return all;
         }
 
         private boolean full() {

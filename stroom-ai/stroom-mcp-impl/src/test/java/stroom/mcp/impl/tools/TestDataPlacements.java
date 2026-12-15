@@ -130,6 +130,48 @@ class TestDataPlacements {
                 : firstShared);
     }
 
+    // Decided by the user 2026-12-15: View's 18 object types each listed the same base leaves (Type, Id, Name...), so
+    // User and Object, and Move's Destination, fell past the 80. The leaves every object type holds by the same
+    // relative path are listed once, under a * step, and each object type lists only its own.
+    @ParameterizedTest
+    @CsvSource({"View,,true", "Move,Source/,true", "Move,Destination/,false"})
+    void theLeavesEveryObjectTypeHoldsAreListedOnceSoTheLaterObjectTypesFit(final String action,
+                                                                             final String side,
+                                                                             final boolean ownLeavesFit) {
+        final String at = side == null
+                ? ""
+                : side;
+        final Map<String, Object> placement = DataPlacements.of(dataOf(action), SCHEMA);
+        final List<String> elements = JsonValues.strings(JsonValues.map(placement.get("action_elements"))
+                .get(action));
+
+        assertThat(elements).hasSizeLessThanOrEqualTo(80)
+                .contains(at + "*/Id", at + "*/Name", at + "*/Description")
+                .doesNotContain(at + "Folder/Id", at + "User/Id", at + "Object/Id")
+                .doesNotHaveDuplicates();
+        // Each object type the * stands for is named, Object (with no leaves of its own) and User among them.
+        final Map<String, Object> types = JsonValues.map(JsonValues.map(placement.get("object_types")).get(action));
+        assertThat(JsonValues.strings(types.get(at + "*"))).contains("Folder", "File", "Email", "User", "Object");
+        assertThat(placement).containsEntry("each_object", DataPlacements.EACH_OBJECT_NOTE);
+        if (ownLeavesFit) {
+            // Listed where the first object type is, the shared ones before each object type's own.
+            assertThat(elements).contains(at + "Folder/Path", at + "Email/Subject", at + "User/EmailAddress");
+            assertThat(elements.indexOf(at + "*/Id")).isLessThan(elements.indexOf(at + "Folder/Path"));
+        }
+    }
+
+    @Test
+    void aRootWithoutObjectTypesListsNoStarStep() {
+        final Map<String, Object> placement = DataPlacements.of(dataOf("Authenticate"), SCHEMA);
+
+        assertThat(JsonValues.strings(placement.get("event_source"))).isNotEmpty()
+                .noneSatisfy(path -> assertThat(path).contains("*"));
+        assertThat(JsonValues.strings(JsonValues.map(placement.get("action_elements")).get("Authenticate")))
+                .isNotEmpty()
+                .noneSatisfy(path -> assertThat(path).contains("*"));
+        assertThat(placement).doesNotContainKeys("object_types", "each_object");
+    }
+
     @Test
     void aDraftCarryingNoDataNeedsNoPlacing() {
         final Map<String, Object> mapping = Map.of("common", List.of(), "events", List.of(Map.of("name", "logon",
@@ -153,6 +195,13 @@ class TestDataPlacements {
         } catch (final IOException e) {
             throw new UncheckedIOException(e);
         }
+    }
+
+    // A rule keeping a field as Data of an action element.
+    private static Map<String, Object> dataOf(final String action) {
+        return Map.of("events", List.of(Map.of("name", "it",
+                "fields", List.of(Map.of("path", "EventDetail/TypeId", "value", "it"),
+                        Map.of("path", "EventDetail/" + action + "/Data", "data_name", "user", "field", "user")))));
     }
 
     // A rule writing Process, its fields kept as Data in its compact data list.
