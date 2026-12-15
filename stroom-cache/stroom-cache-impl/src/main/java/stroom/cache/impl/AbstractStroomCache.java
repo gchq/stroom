@@ -341,6 +341,16 @@ abstract class AbstractStroomCache<K, V> implements StroomCache<K, V> {
     }
 
     @Override
+    public boolean remove(final K key, final V value) {
+        LOGGER.trace(() -> buildMessage("remove", key));
+        // Get local copy in case rebuild is called
+        final Cache<K, V> cache = getCache();
+        final boolean removed = cache.asMap().remove(key, value);
+        cache.cleanUp();
+        return removed;
+    }
+
+    @Override
     public void evictExpiredElements() {
         LOGGER.trace(() -> buildMessage("evictExpiredElements"));
         getCache().cleanUp();

@@ -26,6 +26,7 @@ import stroom.index.shared.IndexVolume.VolumeUseState;
 import stroom.index.shared.LuceneVersion;
 import stroom.index.shared.LuceneVersionUtil;
 import stroom.node.api.NodeInfo;
+import stroom.util.concurrent.ThreadUtil;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
@@ -150,7 +151,6 @@ public class ActiveShards {
                     busyShardWaitSupplier.get(),
                     StroomDuration::toNanos,
                     0L);
-            boolean waitForBusyShards = true;
             int attempt = 0;
             while (!success && attempt < MAX_ATTEMPTS) {
                 final List<IndexShard> busyShards = new ArrayList<>();
@@ -158,19 +158,13 @@ public class ActiveShards {
                 success = result == AddResult.ADDED;
                 if (!success) {
                     if (result == AddResult.BUSY
-                        && waitForBusyShards
                         && System.nanoTime() - busyStartNanos < busyShardWaitNanos) {
                         // A busy shard frees up once its earlier writer has closed, so wait for it rather
-                        // than start a new, part filled, shard. If the task is being stopped, stop waiting.
-                        waitForBusyShards = sleepUnlessInterrupted(BUSY_SHARD_RETRY_MS);
+                        // than start a new, part filled, shard. If the task is stopped this throws, which
+                        // ends the task.
+                        ThreadUtil.sleep(BUSY_SHARD_RETRY_MS);
                     } else if (result == AddResult.STALE) {
                         // The writer had already been replaced, and the shard is still fine, so try it again.
-                        attempt++;
-                    } else if (result == AddResult.BUSY && !waitForBusyShards) {
-                        // Interrupted, so the task is being stopped. Don't wait, and don't give up on shards that
-                        // are only briefly busy: add a shard for this document.
-                        LOGGER.debug("Interrupted waiting for busy index shards, adding a shard instead");
-                        addActiveShard(indexShardKey);
                         attempt++;
                     } else if (result == AddResult.BUSY) {
                         // Busy for too long. Stop using these shards, so later documents don't wait for them
@@ -212,19 +206,6 @@ public class ActiveShards {
         }
     }
 
-    /// Sleep, unless the thread is interrupted, in which case the interrupt is kept for the caller.
-    ///
-    /// @return False if the thread was interrupted.
-    private static boolean sleepUnlessInterrupted(final long millis) {
-        try {
-            Thread.sleep(millis);
-            return true;
-        } catch (final InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return false;
-        }
-    }
-
     private AddResult addDocument(final IndexDocument document,
                                   final boolean throwException,
                                   final List<IndexShard> busyShards) {
@@ -232,6 +213,7 @@ public class ActiveShards {
         final int offset = sequence.getAndIncrement();
         final int rem = Math.abs(offset % indexShards.size());
 
+        boolean anyFailed = false;
         boolean anyStale = false;
         for (int i = 0; i < indexShards.size(); i++) {
             final IndexShard indexShard = indexShards.get((rem + i) % indexShards.size());
@@ -242,7 +224,13 @@ public class ActiveShards {
             if (result == AddResult.BUSY) {
                 busyShards.add(indexShard);
             }
+            anyFailed |= result == AddResult.FAILED;
             anyStale |= result == AddResult.STALE;
+        }
+        // A failure counts first, so each pass with one uses up an attempt, and replacing failed shards is
+        // limited, even while waiting for a busy shard.
+        if (anyFailed) {
+            return AddResult.FAILED;
         }
         if (!busyShards.isEmpty()) {
             return AddResult.BUSY;

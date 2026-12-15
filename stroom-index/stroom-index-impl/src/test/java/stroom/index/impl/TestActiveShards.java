@@ -28,6 +28,7 @@ import stroom.index.shared.IndexVolume;
 import stroom.index.shared.IndexVolume.VolumeUseState;
 import stroom.index.shared.LuceneVersionUtil;
 import stroom.node.mock.MockNodeInfo;
+import stroom.util.concurrent.UncheckedInterruptedException;
 import stroom.util.time.StroomDuration;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -44,6 +45,9 @@ import org.mockito.verification.VerificationMode;
 
 import java.nio.file.Path;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -231,7 +235,8 @@ class TestActiveShards {
 
     @Test
     void testInterruptStopsWaitingForBusyShard() {
-        // Before #6226 an interrupt while waiting for a busy shard threw, and the task reported a fatal error.
+        // A stopped task ends at once. It must not go on to open new shards with the interrupt set, as the
+        // opens would fail and leave junk shards.
         final IndexShard myIndexShard = createShard();
         Mockito.lenient().when(indexShardWriterCache.getOrOpenWriter(anyLong())).thenReturn(anotherIndexShardWriter);
         Mockito.lenient().when(indexShardWriterCache.getOrOpenWriter(myIndexShard.getId()))
@@ -241,17 +246,38 @@ class TestActiveShards {
 
         Thread.currentThread().interrupt();
         try {
-            activeShards.addDocument(new IndexDocument());
-
-            // The interrupt is kept for the task.
-            assertThat(Thread.currentThread().isInterrupted())
-                    .isTrue();
+            assertThatThrownBy(() -> activeShards.addDocument(new IndexDocument()))
+                    .isInstanceOf(UncheckedInterruptedException.class);
         } finally {
             Thread.interrupted();
         }
-        // It didn't wait, and a new shard took the document.
-        Mockito.verify(anotherIndexShardWriter, times(1)).addDocument(any());
-        Mockito.verify(myIndexShardWriter, never()).addDocument(any());
+        // No new shard was started.
+        assertThat(indexShardDao.find(FindIndexShardCriteria.matchAll()).size())
+                .isEqualTo(1);
+        Mockito.verify(anotherIndexShardWriter, never()).addDocument(any());
+    }
+
+    @Test
+    void testFailingShardWhileWaitingForBusyShardIsLimited() throws InterruptedException {
+        // Before #6226 a shard that kept failing to open, while another was busy, was replaced every 100ms
+        // for the whole busy wait, making hundreds of junk shards.
+        final IndexShard myIndexShard = createShard();
+        Mockito.lenient().doThrow(new RuntimeException("Unable to open"))
+                .when(indexShardWriterCache).getOrOpenWriter(anyLong());
+        Mockito.lenient().doThrow(new IndexShardBusyException("busy"))
+                .when(indexShardWriterCache).getOrOpenWriter(myIndexShard.getId());
+        final ActiveShards activeShards = new ActiveShards(nodeInfo, indexShardWriterCache, indexShardDao,
+                indexShardCreator, 2, 10, indexShardKey, () -> StroomDuration.ofSeconds(5));
+
+        final CompletableFuture<Void> add = CompletableFuture.runAsync(() ->
+                activeShards.addDocument(new IndexDocument()));
+
+        // It gives up after its attempts, well before the busy wait is over.
+        assertThatThrownBy(() -> add.get(3, TimeUnit.SECONDS))
+                .isInstanceOf(ExecutionException.class)
+                .hasCauseInstanceOf(IndexException.class);
+        assertThat(indexShardDao.find(FindIndexShardCriteria.matchAll()).size())
+                .isLessThanOrEqualTo(15);
     }
 
     @Test

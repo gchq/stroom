@@ -24,10 +24,9 @@ public interface IndexShardWriterCache {
 
     /// Get the open writer for an index shard, opening one if there isn't one.
     ///
-    /// This never waits for an earlier writer of the shard to close. If the shard is busy, for example
-    /// while its earlier writer is still closing, it throws {@link IndexShardBusyException} straight away.
-    /// Callers should try again later or use another shard. It may wait while another thread opens the
-    /// same shard.
+    /// This never waits for the shard. If the shard is busy, while another writer for it opens or closes,
+    /// it throws {@link IndexShardBusyException} straight away. Callers should try again later or use
+    /// another shard.
     ///
     /// @param indexShardId The id of the index shard.
     /// @return The open writer for the shard.
@@ -56,7 +55,7 @@ public interface IndexShardWriterCache {
     ///
     /// @param indexShardWriter The writer to close.
     /// @return True if this was the shard's open writer, even if the cache no longer held it. False if it was
-    /// stale, as it had already been closed or replaced.
+    /// stale, as it had already been closed or replaced, or its close had already started.
     boolean close(IndexShardWriter indexShardWriter);
 
     void shutdown();

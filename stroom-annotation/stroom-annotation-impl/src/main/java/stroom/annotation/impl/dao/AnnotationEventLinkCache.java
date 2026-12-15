@@ -494,6 +494,11 @@ public class AnnotationEventLinkCache implements EntityEvent.Handler {
         }
 
         @Override
+        public boolean remove(final EventId key, final Set<CacheValue> value) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
         public void evictExpiredElements() {
             // Called by CacheManager
             // no-op as we are in charge of keeping it up to date

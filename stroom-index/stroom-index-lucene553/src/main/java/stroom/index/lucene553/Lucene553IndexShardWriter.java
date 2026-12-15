@@ -109,6 +109,8 @@ class Lucene553IndexShardWriter implements IndexShardWriter {
 
     private final AtomicBoolean open = new AtomicBoolean();
     private final AtomicInteger adding = new AtomicInteger();
+    // Set once a close starts, so no document is added that the close might not include.
+    private final AtomicBoolean closing = new AtomicBoolean();
 
     /**
      * Convenience constructor used in tests.
@@ -267,6 +269,12 @@ class Lucene553IndexShardWriter implements IndexShardWriter {
     private void addDocument(final Document document) throws IndexException {
         adding.incrementAndGet();
         try {
+            // Checked after counting this add, and the close sets the flag before it waits for adds, so either
+            // the close waits for this document or this document is refused.
+            if (closing.get()) {
+                // Refuse it, so the caller adds it to another writer instead of it being lost.
+                throw new IndexException("Index shard writer is closing " + this);
+            }
             // An Exception might be thrown here if the index
             // has been deleted. If this happens log the error
             // and return false so that the pool can return a
@@ -351,6 +359,7 @@ class Lucene553IndexShardWriter implements IndexShardWriter {
             LOGGER.debug(() -> "Starting close " + this);
 
             boolean interrupted = false;
+            closing.set(true);
             try {
                 // Perform close.
                 // Wait for us to stop adding docs, as Lucene must not close while docs are being added.

@@ -147,6 +147,19 @@ class TestIndexShardWriterCacheImpl {
             evict(invocation.<Long>getArgument(0));
             return null;
         }).when(cache).invalidate(anyLong());
+        doAnswer(invocation -> {
+            writers.put(invocation.<Long>getArgument(0), invocation.getArgument(1));
+            return null;
+        }).when(cache).put(anyLong(), any());
+        when(cache.remove(anyLong(), any())).thenAnswer(invocation -> {
+            final long indexShardId = invocation.<Long>getArgument(0);
+            final IndexShardWriter writer = invocation.getArgument(1);
+            if (writers.remove(indexShardId, writer)) {
+                removalListener.accept(indexShardId, writer);
+                return true;
+            }
+            return false;
+        });
         when(cache.compute(anyLong(), any())).thenAnswer(invocation -> {
             final long indexShardId = invocation.<Long>getArgument(0);
             final BiFunction<Long, IndexShardWriter, IndexShardWriter> remapping = invocation.getArgument(1);
@@ -572,6 +585,79 @@ class TestIndexShardWriterCacheImpl {
                 .isZero();
         assertThat(indexShardWriterCache.getIfPresent(1))
                 .containsSame(second);
+    }
+
+    @Test
+    void testOpenRunsOutsideCacheLoad() {
+        // Before #6226 the writer was opened inside the cache's load, which holds a lock that other shards
+        // share, so a slow open blocked them.
+        final IndexShardWriter writer = indexShardWriterCache.getOrOpenWriter(1);
+
+        Mockito.verify(cache, Mockito.never()).get(anyLong(), any());
+        assertThat(indexShardWriterCache.getIfPresent(1))
+                .containsSame(writer);
+        assertThat(indexShardWriterCache.getOrOpenWriter(1))
+                .isSameAs(writer);
+    }
+
+    @Test
+    void testShardOpeningElsewhereIsBusy() throws InterruptedException {
+        // A second open of a shard that another thread is opening doesn't wait for it.
+        final CountDownLatch opening = new CountDownLatch(1);
+        final CountDownLatch release = new CountDownLatch(1);
+        writerFactory = indexShardId -> {
+            opening.countDown();
+            try {
+                release.await();
+            } catch (final InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return new CountingWriter(indexShardId);
+        };
+        final CompletableFuture<IndexShardWriter> firstOpen = CompletableFuture.supplyAsync(() ->
+                indexShardWriterCache.getOrOpenWriter(1));
+        try {
+            assertThat(opening.await(HANG_LIMIT.toMillis(), TimeUnit.MILLISECONDS))
+                    .isTrue();
+            assertThatThrownBy(() -> indexShardWriterCache.getOrOpenWriter(1))
+                    .isInstanceOf(IndexShardBusyException.class);
+        } finally {
+            release.countDown();
+        }
+        assertThat(firstOpen).succeedsWithin(HANG_LIMIT);
+    }
+
+    @Test
+    void testCloseOfWriterWhoseCloseHasStartedIsStale() {
+        // A writer whose close has already started is on its way out, so a failure on it must not drop its
+        // healthy shard.
+        writerFactory = BlockingWriter::new;
+        final BlockingWriter stuckWriter = (BlockingWriter) indexShardWriterCache.getOrOpenWriter(1);
+        final CompletableFuture<Void> directFlush = CompletableFuture.runAsync(() ->
+                indexShardWriterCache.flush(1));
+        try {
+            waitFor(() -> stuckWriter.flushCount.get() == 1);
+            // The first close is for the shard's open writer, and its close then waits behind the flush.
+            assertThat(indexShardWriterCache.close(stuckWriter))
+                    .isTrue();
+            assertThat(indexShardWriterCache.close(stuckWriter))
+                    .isFalse();
+        } finally {
+            stuckWriter.release.countDown();
+        }
+        assertThat(directFlush).succeedsWithin(HANG_LIMIT);
+        waitFor(() -> stuckWriter.closeCount.get() == 1);
+    }
+
+    @Test
+    void testCloseRemovesOnlyItsOwnWriterWithoutComputing() {
+        // compute() counts as a write to the entry it leaves, which would reset a newer writer's expiry.
+        final IndexShardWriter writer = indexShardWriterCache.getOrOpenWriter(1);
+
+        indexShardWriterCache.close(writer);
+
+        Mockito.verify(cache, Mockito.never()).compute(anyLong(), any());
+        Mockito.verify(cache).remove(1L, writer);
     }
 
     @Test

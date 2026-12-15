@@ -94,6 +94,29 @@ class TestStroomCacheImpl {
                 }, MockMetrics::new);
     }
 
+    @Test
+    void testRemoveKeyAndValue() {
+        final List<Integer> removedKeys = new CopyOnWriteArrayList<>();
+        removalConsumerRef.set((k, v) -> removedKeys.add(k));
+
+        // Mapped to a different value, so left alone.
+        assertThat(cache.remove(1, "not " + numberToMonth(1)))
+                .isFalse();
+        assertThat(cache.getIfPresent(1))
+                .contains(numberToMonth(1));
+
+        assertThat(cache.remove(1, numberToMonth(1)))
+                .isTrue();
+        assertThat(cache.getIfPresent(1))
+                .isEmpty();
+        assertThat(cache.remove(1, numberToMonth(1)))
+                .isFalse();
+        TestUtil.waitForIt(
+                () -> removedKeys.contains(1),
+                true,
+                "Removal listener called for key 1");
+    }
+
     private void populateCache() {
         populateCache(ALL_MONTHS_COUNT);
     }

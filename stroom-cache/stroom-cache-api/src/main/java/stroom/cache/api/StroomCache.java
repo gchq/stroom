@@ -161,6 +161,15 @@ public interface StroomCache<K, V> {
      */
     void remove(K key);
 
+    /// Removes the entry for the key only if it is currently mapped to the value (compared with `equals`).
+    /// Unlike {@link #compute(Object, BiFunction)}, a non-matching entry is left untouched, so its expiry
+    /// times are not reset.
+    ///
+    /// @param key   The key to remove.
+    /// @param value The value the key must be mapped to for it to be removed.
+    /// @return True if the entry was removed.
+    boolean remove(K key, V value);
+
     /**
      * Triggers the removal of entries that are deemed expired by the expiry settings.
      */

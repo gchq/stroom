@@ -132,22 +132,31 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
 
     @Override
     public IndexShardWriter getOrOpenWriter(final long indexShardId) {
-        return cache.get(indexShardId, this::open);
+        return cache.getIfPresent(indexShardId)
+                .orElseGet(() -> open(indexShardId));
     }
 
-    /**
-     * @param indexShardId The id of the index shard.
-     * @return A writer for the index shard.
-     */
+    /// Open a writer for the shard and put it in the cache.
+    ///
+    /// This runs outside the cache's own locks, as opening reads the database and the shard's files, which
+    /// can be slow, and the cache's locks are shared with other shards. It never waits on this shard either:
+    /// if another thread holds the shard's lock, to open or close it, the shard is reported busy, and the
+    /// caller can come back later or use another shard.
+    ///
+    /// @param indexShardId The id of the index shard.
+    /// @return A writer for the index shard.
     private IndexShardWriter open(final long indexShardId) {
-        // This runs inside the cache's own map lock, which other shards share, so it must never wait on this
-        // shard. If the shard is busy, say so, and the caller can come back later or use another shard.
         final ShardLock shardLock = acquireShardLock(indexShardId);
         try {
             if (!shardLock.lock.tryLock()) {
                 throw busy(indexShardId);
             }
             try {
+                // Another thread may have opened it since we looked.
+                final Optional<IndexShardWriter> cached = cache.getIfPresent(indexShardId);
+                if (cached.isPresent()) {
+                    return cached.get();
+                }
                 final IndexShardWriter previous = openShards.get(indexShardId);
                 if (previous != null) {
                     // The earlier writer has left the cache, so its close is queued or running. Make sure of
@@ -157,6 +166,7 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
                 }
                 final IndexShardWriter writer = openWriter(indexShardId);
                 openShards.put(indexShardId, writer);
+                cache.put(indexShardId, writer);
                 return writer;
             } finally {
                 shardLock.lock.unlock();
@@ -168,7 +178,7 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
 
     private static IndexShardBusyException busy(final long indexShardId) {
         return new IndexShardBusyException(LogUtil.message(
-                "Unable to open index shard {} yet as it is locked, normally while its earlier writer closes",
+                "Unable to open index shard {} yet as it is locked while another writer for it opens or closes",
                 indexShardId));
     }
 
@@ -418,12 +428,12 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
     public boolean close(final IndexShardWriter indexShardWriter) {
         final long indexShardId = indexShardWriter.getIndexShardId();
         // Whether this is the shard's open writer, whether or not the cache still holds it, for example after a
-        // cache rebuild. If not, it was stale: it has already been closed or replaced.
-        final boolean current = openShards.get(indexShardId) == indexShardWriter;
-        // Only remove this writer. The caller may hold an old writer while the cache has a newer one.
-        cache.compute(indexShardId, (k, cached) -> cached == indexShardWriter
-                ? null
-                : cached);
+        // cache rebuild. If not, it was stale: it has already been closed or replaced, or its close has started.
+        final boolean current = openShards.get(indexShardId) == indexShardWriter
+                                && !closingWriters.contains(indexShardWriter);
+        // Only remove this writer. The caller may hold an old writer while the cache has a newer one, and a
+        // conditional remove leaves that one's expiry times alone.
+        cache.remove(indexShardId, indexShardWriter);
         // The removal listener may run later, so queue the close now. That stops flushAll() flushing this
         // writer in the meantime. Only this writer: a newer one for the shard may already be in the cache.
         close(indexShardId, indexShardWriter, executor);
