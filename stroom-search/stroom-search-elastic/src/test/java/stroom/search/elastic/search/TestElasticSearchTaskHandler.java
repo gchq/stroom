@@ -215,6 +215,28 @@ class TestElasticSearchTaskHandler {
     }
 
     @Test
+    void testVectorFieldNotInAnObjectIsLeftOut() {
+        final ErrorConsumerImpl errorConsumer = new ErrorConsumerImpl();
+        final Map<String, Set<String>> knnFieldQueries = new LinkedHashMap<>();
+        knnFieldQueries.put("vec1", Set.of("x"));
+        knnFieldQueries.put("vec2", Set.of("y"));
+
+        final RerankPlan plan = ElasticSearchTaskHandler.planRerank(knnFieldQueries, ".text", ".score",
+                errorConsumer);
+
+        assertThat(plan.rerankTargets())
+                .isEmpty();
+        assertThat(plan.leftOutVectorFields())
+                .containsOnly("vec1", "vec2");
+        assertThat(errorConsumer.getErrorMessages())
+                .extracting(ErrorMessage::getMessage)
+                .hasSize(2)
+                .allSatisfy(message -> assertThat(message)
+                        .contains("is not inside an object")
+                        .doesNotContain("null"));
+    }
+
+    @Test
     void testVectorFieldWithTooManyTextsIsLeftOut() {
         final ErrorConsumerImpl errorConsumer = new ErrorConsumerImpl();
         final Set<String> texts = IntStream.rangeClosed(1, ElasticSearchTaskHandler.MAX_RERANK_TEXTS + 1)

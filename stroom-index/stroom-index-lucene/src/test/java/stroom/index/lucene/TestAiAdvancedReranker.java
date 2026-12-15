@@ -268,15 +268,27 @@ class TestAiAdvancedReranker {
     }
 
     @Test
-    void testTextsScoredOutsideTheRangeAreRetriedAndReported() {
+    void testTextsScoredOutsideTheRangeAreReportedNotRetried() {
+        // The model uses another scale, which a retry would use too.
         when(chatModel.chat(anyString())).thenReturn("""
-                [{"id": 1, "score": 8}]""");
+                [{"id": 1, "score": 8}, {"id": 2, "score": 0.5}]""");
 
-        assertThatThrownBy(() -> reranker.aggregate(request("a")))
+        assertThatThrownBy(() -> reranker.aggregate(request("a", "b")))
                 .isInstanceOf(PartialRerankException.class)
-                .hasMessageContaining("did not score 1 of 1 texts")
-                .hasMessageContaining("outside 0 to 1");
-        verify(chatModel, times(2)).chat(anyString());
+                .hasMessageContaining("did not score 1 of 2 texts")
+                .hasMessageContaining("outside 0 to 1")
+                .satisfies(e -> assertThat(scores(((PartialRerankException) e).getScoredContents()))
+                        .containsExactly(entry("b", 0.5)));
+        verify(chatModel, times(1)).chat(anyString());
+    }
+
+    @Test
+    void testWrapperWithItsOwnIdAndScoreIsReadForItsArray() {
+        final ParsedReply reply = AiAdvancedReranker.readReply("""
+                {"id": "resp-1", "score": null, "results": [{"id": 1, "score": 0.9}, {"id": 2, "score": 0.4}]}""");
+
+        assertThat(reply.scores())
+                .containsExactly(entry(1, 0.9), entry(2, 0.4));
     }
 
     @Test

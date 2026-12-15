@@ -310,34 +310,37 @@ public class ElasticSearchTaskHandler {
                     searchRequestBuilder.build(),
                     ObjectNode.class);
             final String scrollId = searchResponse.scrollId();
+            try {
+                // Retrieve the initial result batch
+                List<Hit<ObjectNode>> searchHits = searchResponse.hits().hits();
+                long totalHitCount = 0L;
 
-            // Retrieve the initial result batch
-            List<Hit<ObjectNode>> searchHits = searchResponse.hits().hits();
-            long totalHitCount = 0L;
+                // Continue requesting results until we have all results
+                while (!taskContext.isTerminated() && !searchHits.isEmpty()) {
+                    totalHitCount += searchHits.size();
+                    processResultBatch(fieldIndex, rerankTargets, leftOutVectorFields, elasticIndex, queryParams,
+                            rerankModel, resultStore, valuesConsumer, errorConsumer, hitCount, searchHits,
+                            rerankFailureReported);
 
-            // Continue requesting results until we have all results
-            while (!taskContext.isTerminated() && !searchHits.isEmpty()) {
-                totalHitCount += searchHits.size();
-                processResultBatch(fieldIndex, rerankTargets, leftOutVectorFields, elasticIndex, queryParams,
-                        rerankModel, resultStore, valuesConsumer, errorConsumer, hitCount, searchHits,
-                        rerankFailureReported);
+                    final long totalHits = totalHitCount;
+                    taskContext.info(() -> LogUtil.message("Processed {} hits", totalHits));
 
-                final long totalHits = totalHitCount;
-                taskContext.info(() -> LogUtil.message("Processed {} hits", totalHits));
+                    final ScrollResponse<ObjectNode> scrollResponse = elasticClient.scroll(s -> s
+                                    .scrollId(scrollId)
+                                    .scroll(scrollTime),
+                            ObjectNode.class
+                    );
 
-                final ScrollResponse<ObjectNode> scrollResponse = elasticClient.scroll(s -> s
-                                .scrollId(scrollId)
-                                .scroll(scrollTime),
-                        ObjectNode.class
-                );
+                    searchHits = scrollResponse.hits().hits();
+                }
 
-                searchHits = scrollResponse.hits().hits();
+                LOGGER.info("Search completed for index doc {}, {} hits returned", elasticIndex.getName(),
+                        totalHitCount);
+            } finally {
+                // Close the scroll context however the slice ends, including when the search is stopped,
+                // or it holds resources on the cluster until the scroll time runs out.
+                clearScrollQuietly(elasticClient, scrollId);
             }
-
-            LOGGER.info("Search completed for index doc {}, {} hits returned", elasticIndex.getName(), totalHitCount);
-
-            // Close the scroll context as we're done streaming results
-            elasticClient.clearScroll(s -> s.scrollId(scrollId));
         } catch (final UncheckedInterruptedException e) {
             throw e;
         } catch (final TaskTerminatedException e) {
@@ -355,6 +358,19 @@ public class ElasticSearchTaskHandler {
             for (final Throwable ex : e.getSuppressed()) {
                 error(errorConsumer, ex);
             }
+        }
+    }
+
+    private static void clearScrollQuietly(final ElasticsearchClient elasticClient,
+                                           final String scrollId) {
+        if (scrollId == null) {
+            return;
+        }
+        try {
+            elasticClient.clearScroll(s -> s.scrollId(scrollId));
+        } catch (final IOException | RuntimeException e) {
+            // The scroll context expires on its own, so this is not worth telling the user about.
+            LOGGER.debug(() -> LogUtil.message("Unable to clear scroll: {}", e.getMessage()), e);
         }
     }
 
@@ -463,15 +479,12 @@ public class ElasticSearchTaskHandler {
         }
     }
 
-    /**
-     * Build a map containing dense vector fields to their corresponding original text fields, using a period (.)
-     * to determine the base name. Then ensure each of these text fields exist in the field mapping.
-     */
     /// Decides which vector fields are reranked, and which score field each fills. A vector field is
     /// left out if the query has more than [#MAX_RERANK_TEXTS] texts for it, as each costs a model call
     /// for every batch of hits, or if an earlier vector field in the same object already fills its
-    /// score field. The user is warned about each field left out. The hits a left out field's vector
-    /// search found are not cut off by the rerank score minimum.
+    /// score field, or if it is not inside an object, so it has no score field beside it. The user is
+    /// warned about each field left out. The hits a left out field's vector search found are not cut
+    /// off by the rerank score minimum.
     ///
     /// @param knnFieldQueries  The texts the query searches each vector field for, in query order.
     /// @param textFieldSuffix  The suffix that names the text field beside a vector field.
@@ -488,7 +501,12 @@ public class ElasticSearchTaskHandler {
             final String vectorFieldName = entry.getKey();
             final String scoreFieldName = getSuffixedFieldName(vectorFieldName, scoreFieldSuffix);
             final int textCount = entry.getValue().size();
-            if (textCount > MAX_RERANK_TEXTS) {
+            if (scoreFieldName == null) {
+                leftOutVectorFields.add(vectorFieldName);
+                errorConsumer.add(Severity.WARNING, () ->
+                        "Vector field '" + vectorFieldName + "' will not be reranked because it is not inside "
+                        + "an object, so it has no rerank text and score fields beside it.");
+            } else if (textCount > MAX_RERANK_TEXTS) {
                 leftOutVectorFields.add(vectorFieldName);
                 errorConsumer.add(Severity.WARNING, () ->
                         "Field '" + scoreFieldName + "' will not be scored because the query has "
@@ -501,7 +519,8 @@ public class ElasticSearchTaskHandler {
                 errorConsumer.add(Severity.WARNING, () ->
                         "Vector field '" + vectorFieldName + "' will not be reranked because its "
                         + "score field '" + scoreFieldName + "' is already used by vector field '"
-                        + rerankedVectorFieldName + "'.");
+                        + rerankedVectorFieldName + "'. Every hit's '" + scoreFieldName + "' is its "
+                        + "relevance to the texts searched for in '" + rerankedVectorFieldName + "'.");
             } else {
                 rerankTargets.put(scoreFieldName, vectorFieldName);
             }
