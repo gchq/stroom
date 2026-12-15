@@ -2001,17 +2001,26 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         } else {
             // A drop rule is no event type: counted apart (seen in testing: "How is Drop-PEGAOperational an event
             // type, sounds like a rule").
-            final String accept = "Accept all " + CatalogueSummary.counted(set);
+            // One read as one (seen in chat 222: "Accept all 1 event type", "the 1 event type in the chat, as they
+            // are").
+            final boolean one = set.size() == 1;
+            final String accept = (one
+                    ? "Accept the "
+                    : "Accept all ") + CatalogueSummary.counted(set);
             final Map<String, Object> details = new LinkedHashMap<>();
             // Plainly the set in the chat, its confidence aside (decided by the user 2026-12-07: "the 5 medium-
             // confidence ones summarised in the chat" was unclear).
-            details.put("event types", "the " + CatalogueSummary.counted(set) + " in the chat, as they are");
+            details.put("event types", one
+                    ? "the " + (set.getFirst().drop()
+                    ? "drop rule"
+                    : "event type") + " in the chat, as it is"
+                    : "the " + CatalogueSummary.counted(set) + " in the chat, as they are");
             final DocRef notesDoc = notes.notesDoc(calling.build());
             details.put("every row", notesDoc.getName());
             // The acceptance alone (decided by the user 2026-12-08: a question beside it made Stroom AI's chat show
             // a plain form, the acceptance a bare text box); proposed timeline roles are asked in their own form once
             // the set is accepted.
-            final Consent.Request request = Consent.Request.confirmation(NAME, formText(accept), details)
+            final Consent.Request request = Consent.Request.confirmation(NAME, formText(accept, one), details)
                     // The acceptance a button, the user's amendments or question typed under it (asked for by the
                     // user 2026-11-21: a prefilled box, as chat 182 showed, isn't a way to accept). The field's title
                     // short, as the form's message, shown above it, asks the question.
@@ -2023,7 +2032,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                         ? request
                         : request.withDocuments(notesDoc));
             } catch (final Consent.SentInstead e) {
-                throw new ToolRefusal(sentInstead(calling.build(), formText(accept), e.sent()));
+                throw new ToolRefusal(sentInstead(calling.build(), formText(accept, one), e.sent()));
             }
             final Consent.Change amended = consent.changes(calling.context()).get(AMENDMENTS);
             // Their own words accepting the set as it is (with nothing asked of the agent) accept it, as the button
@@ -2910,8 +2919,10 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     }
 
     // The catalogue form's words: short and plain (the set is summarised in the chat).
-    private static String formText(final String accept) {
-        return accept + ", or type your amendments, or ask about any of them";
+    private static String formText(final String accept, final boolean one) {
+        return accept + ", or type your amendments, or ask about " + (one
+                ? "it"
+                : "any of them");
     }
 
     // The user sent a message in the chat instead of answering the catalogue's form: the agent's to read (decided by

@@ -1722,8 +1722,12 @@ class TestCatalogueEventTypesTool {
 
         assertThat(user.shown()).hasSize(3);
         // The form says the set plainly, its confidence aside (decided by the user 2026-12-07).
-        assertThat(user.shown().get(0)).startsWith("Accept all 1 event type,").contains("the 1 event type in the chat");
-        assertThat(user.shown().get(1)).startsWith("Accept all 1 event type,").contains("the 1 event type in the chat");
+        // One read as one (seen in chat 222: "Accept all 1 event type", "the 1 event type in the chat, as they are").
+        assertThat(user.shown().get(0)).startsWith("Accept the 1 event type, or type your amendments, or ask about "
+                                                    + "it").contains("the event type in the chat, as it is")
+                .doesNotContain("Accept all", "as they are", "any of them");
+        assertThat(user.shown().get(1)).startsWith("Accept the 1 event type,")
+                .contains("the event type in the chat, as it is");
         assertThat(user.shown().get(2)).contains("uncatalogued records");
     }
 
