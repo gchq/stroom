@@ -301,6 +301,16 @@ Not `<split delimiter="=">` with `$2`: a split has only `$1`, and Stroom fails w
 value made of two groups (`$2$3`) or two alternative regexes: a group that took no part in the match can't be
 named, and a group's regexes aren't tried in turn at each place. `build_data_splitter` writes this for you.
 
+A line starting with a priority in angle brackets (`<134>`) is a syslog header even when its time and host aren't
+RFC 3164's or 5424's: a 'delimited' reading of such lines (columns split at ` - ` or spaces) is usually that header
+taken for columns, and the profiler's 'unknown text' only means the header isn't a standard one. Read such a header
+with a regex, a name per group, as for `<134> 12/15/2026:10:00:00 GMT fw-01 app-7 : user=alice action=login`:
+
+```json
+{"kind": "regex", "pattern": "^<(\\d+)> ?(\\d{2}/\\d{2}/\\d{4}:\\d{2}:\\d{2}:\\d{2}(?: [A-Z]{3,4})?) (\\S+) ([^\\n]*)$",
+ "names": ["pri", "time", "host", "message"]}
+```
+
 Many syslog and key=value sources write `-` for none (RFC 5424's NILVALUE): the mapping's `nil_values: ["-"]` leaves
 those elements out instead of writing `-` (the draft sets it when the sample has them).
 

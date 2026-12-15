@@ -700,6 +700,34 @@ class TestBuildDataSplitterTool {
 
     @Test
     @SuppressWarnings("unchecked")
+    void theGuidesNonStandardSyslogHeaderExampleReadsThePriorityTimeHostAndMessage() throws IOException {
+        // Decided by the user 2026-12-15: no inference for a syslog header that is neither RFC 3164's nor 5424's
+        // (it fell to a ' - ' delimited reading or 'unknown text'); the guide's example reads it instead.
+        final String guide;
+        try (InputStream in = TestBuildDataSplitterTool.class.getResourceAsStream(
+                "/stroom/mcp/impl/knowledge/guides/data-splitter.md")) {
+            guide = new String(Objects.requireNonNull(in).readAllBytes(), StandardCharsets.UTF_8);
+        }
+        final int start = guide.indexOf("{\"kind\": \"regex\", \"pattern\": \"^<(");
+        assertThat(start).as("the guide's example").isNotNegative();
+        final String json = guide.substring(start, guide.indexOf("\n```", start));
+        final SplitterSpec spec = SplitterSpec.fromMap(JsonUtil.readValue(json, Map.class));
+        final String sample = "<134> 12/15/2026:10:00:00 GMT fw-01 app-7 : user=alice action=login\n"
+                              + "<134>12/15/2026:10:00:01 fw-02 app-7 : default LOGIN 123 0 - done\n";
+
+        final StroomSplitterRun.Result run = StroomSplitterRun.run(SplitterXml.converter(spec), sample);
+
+        assertThat(run.errors()).as("Stroom's parser").isEmpty();
+        assertThat(run.records()).hasSize(2);
+        assertThat(run.records().getFirst()).containsEntry("pri", "134")
+                .containsEntry("time", "12/15/2026:10:00:00 GMT").containsEntry("host", "fw-01")
+                .containsEntry("message", "app-7 : user=alice action=login");
+        assertThat(run.records().getLast()).containsEntry("time", "12/15/2026:10:00:01")
+                .containsEntry("host", "fw-02").containsEntry("message", "app-7 : default LOGIN 123 0 - done");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
     void aShortFirstStreamIsReadAsTheOthersAreItsSeparatorsTheirs() {
         // 2026-12-04: the first stream's first part held one record; alone, its NULs were taken out, a ',' header
         // spec was inferred from its message, and an explicit ␀ spec found its line matched nothing.
