@@ -312,8 +312,11 @@ class TestExpressionUtil {
     void replacingParametersKeepsConditionsAndLiterals() {
         final ExpressionOperator operator = withConditionAndLiteral();
 
-        assertThat(ExpressionUtil.replaceExpressionParameters(operator, List.of(new Param("x", "y"))))
-                .isEqualTo(operator);
+        // The parameter in text is joined to it; the condition is given its parameters by param().
+        final ExpressionOperator replaced = ExpressionUtil.replaceExpressionParameters(operator,
+                List.of(new Param("x", "y")));
+        assertThat(((ExpressionTerm) replaced.getChildren().getFirst()).getLiteral()).isEqualTo("('a, b', 'y')");
+        assertThat(replaced.getChildren().get(1)).isEqualTo(operator.getChildren().get(1));
     }
 
     @Test
@@ -362,8 +365,9 @@ class TestExpressionUtil {
     }
 
     @Test
-    void aParameterInQuotesIsText() {
-        assertThat(literalAfterParams(Condition.EQUALS, "'${a}'", Map.of("a", "A"))).isEqualTo("'${a}'");
+    void aParameterInTextIsJoinedToIt() {
+        assertThat(literalAfterParams(Condition.EQUALS, "'${a}'", Map.of("a", "A"))).isEqualTo("'A'");
+        assertThat(literalAfterParams(Condition.EQUALS, "'host-${a}'", Map.of("a", "A"))).isEqualTo("'host-A'");
     }
 
     private static String literalAfterParams(final Condition condition,

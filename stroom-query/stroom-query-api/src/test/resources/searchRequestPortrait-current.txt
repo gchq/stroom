@@ -568,6 +568,7 @@ class stroom.query.api.ExpressionTerm - public boolean stroom.query.api.Expressi
 class stroom.query.api.ExpressionTerm - public boolean stroom.query.api.ExpressionTerm.equals(java.lang.Object)
 class stroom.query.api.ExpressionTerm - public boolean stroom.query.api.ExpressionTerm.hasCondition(stroom.query.api.ExpressionTerm$Condition...)
 class stroom.query.api.ExpressionTerm - public boolean stroom.query.api.ExpressionTerm.hasLiteral()
+class stroom.query.api.ExpressionTerm - public boolean stroom.query.api.ExpressionTerm.takesParams()
 class stroom.query.api.ExpressionTerm - public final native java.lang.Class<?> java.lang.Object.getClass()
 class stroom.query.api.ExpressionTerm - public final native void java.lang.Object.notify()
 class stroom.query.api.ExpressionTerm - public final native void java.lang.Object.notifyAll()
@@ -576,6 +577,7 @@ class stroom.query.api.ExpressionTerm - public final void java.lang.Object.wait(
 class stroom.query.api.ExpressionTerm - public final void java.lang.Object.wait(long,int) throws java.lang.InterruptedException
 class stroom.query.api.ExpressionTerm - public int stroom.query.api.ExpressionTerm.hashCode()
 class stroom.query.api.ExpressionTerm - public java.lang.Boolean stroom.query.api.ExpressionItem.getEnabled()
+class stroom.query.api.ExpressionTerm - public java.lang.Boolean stroom.query.api.ExpressionTerm.getTakesParams()
 class stroom.query.api.ExpressionTerm - public java.lang.String stroom.query.api.ExpressionItem.toMultiLineString()
 class stroom.query.api.ExpressionTerm - public java.lang.String stroom.query.api.ExpressionItem.toString()
 class stroom.query.api.ExpressionTerm - public java.lang.String stroom.query.api.ExpressionTerm.getField()
@@ -610,6 +612,7 @@ class stroom.query.api.ExpressionTerm$Builder - public stroom.query.api.Expressi
 class stroom.query.api.ExpressionTerm$Builder - public stroom.query.api.ExpressionTerm$Builder stroom.query.api.ExpressionTerm$Builder.field(stroom.query.api.datasource.QueryField)
 class stroom.query.api.ExpressionTerm$Builder - public stroom.query.api.ExpressionTerm$Builder stroom.query.api.ExpressionTerm$Builder.literal(java.lang.String)
 class stroom.query.api.ExpressionTerm$Builder - public stroom.query.api.ExpressionTerm$Builder stroom.query.api.ExpressionTerm$Builder.options(java.util.Map<java.lang.String, java.lang.String>)
+class stroom.query.api.ExpressionTerm$Builder - public stroom.query.api.ExpressionTerm$Builder stroom.query.api.ExpressionTerm$Builder.takesParams(boolean)
 class stroom.query.api.ExpressionTerm$Builder - public stroom.query.api.ExpressionTerm$Builder stroom.query.api.ExpressionTerm$Builder.value(java.lang.String)
 class stroom.query.api.ExpressionTerm$Condition - public final boolean java.lang.Enum.equals(java.lang.Object)
 class stroom.query.api.ExpressionTerm$Condition - public final int java.lang.Enum.compareTo(E)

@@ -22,6 +22,7 @@ import stroom.query.api.ExpressionCondition;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionTerm;
 import stroom.query.api.ExpressionTerm.Condition;
+import stroom.query.api.ExpressionUtil;
 import stroom.query.api.Param;
 import stroom.query.api.Query;
 import stroom.query.api.QueryKey;
@@ -191,6 +192,20 @@ class TestConditionReader {
         // Its parameters are given to it when the query runs.
         assertThat(item.getExpression()).isEqualTo(condition);
         assertThat(item.getFields()).containsExactly(fields.split(", "));
+    }
+
+    // Text with ${ in it is a term that takes no parameters, so that the index searches it and a dashboard's
+    // parameters are never written into it.
+    @Test
+    void textWithAParameterInItIsATermThatTakesNoParameters() {
+        final ExpressionOperator expression = whereWithParamsExpression("UserId = '${env}' and UserId = 'a'");
+
+        final ExpressionTerm marked = (ExpressionTerm) expression.getChildren().getFirst();
+        assertThat(marked.getLiteral()).isEqualTo("'${env}'");
+        assertThat(marked.takesParams()).isFalse();
+        assertThat(((ExpressionTerm) expression.getChildren().get(1)).takesParams()).isTrue();
+        assertThat(ExpressionUtil.replaceExpressionParameters(expression, List.of(new Param("env", "PROD"))))
+                .isEqualTo(expression);
     }
 
     @Test

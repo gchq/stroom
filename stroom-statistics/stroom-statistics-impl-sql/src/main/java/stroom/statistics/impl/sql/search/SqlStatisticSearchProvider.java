@@ -19,7 +19,6 @@ package stroom.statistics.impl.sql.search;
 import stroom.docref.DocRef;
 import stroom.docstore.api.DocFinder;
 import stroom.query.api.ExpressionOperator;
-import stroom.query.api.ExpressionUtil;
 import stroom.query.api.SearchRequest;
 import stroom.query.api.SearchTaskProgress;
 import stroom.query.api.datasource.ConditionSet;
@@ -227,8 +226,9 @@ public class SqlStatisticSearchProvider implements SearchProvider {
 
         final String searchKey = searchRequest.getKey().toString();
 
-        // convert the search into something stats understands
-        final SearchRequest modifiedSearchRequest = ExpressionUtil.replaceExpressionParameters(searchRequest);
+        // ResultStoreManager has written the parameters into the expression, once, as a value with ${ in it
+        // would change if they were written in again.
+        final SearchRequest modifiedSearchRequest = searchRequest;
         // The database searches the parts of the `where` that it can, and Stroom checks each row it finds for the
         // rest.
         final ExpressionOperator where = modifiedSearchRequest.getQuery().getExpression();

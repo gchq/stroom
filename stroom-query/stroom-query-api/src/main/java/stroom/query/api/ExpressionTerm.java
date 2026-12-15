@@ -44,7 +44,8 @@ import java.util.function.Predicate;
         "value",
         "literal",
         "docRef",
-        "options"
+        "options",
+        "takesParams"
 })
 @JsonInclude(JsonInclude.Include.NON_NULL)
 @Schema(name = "ExpressionTerm",
@@ -81,6 +82,12 @@ public final class ExpressionTerm extends ExpressionItem {
                           "from the default are stored. The options a field supports depend on its data source.")
     @JsonProperty
     private final Map<String, String> options;
+
+    @Schema(description = "False if the text of the literal is as it is written, so that a ${x} in it isn't a "
+                          + "parameter, as StroomQL writes text with ${ in it. Left out, or true, if the parameters "
+                          + "of a dashboard are written into it")
+    @JsonProperty
+    private final Boolean takesParams;
 
     /**
      * Convenience method for creating an enabled {@code field = value} {@link ExpressionTerm}
@@ -169,6 +176,26 @@ public final class ExpressionTerm extends ExpressionItem {
     /// @param literal   The value the field value is evaluated against, as a literal of StroomQL.
     /// @param docRef    The document the field value is evaluated against, for conditions such as IN_DICTIONARY.
     /// @param options   Field-level query options keyed by option id, or null for none.
+    public ExpressionTerm(final Boolean enabled,
+                          final String field,
+                          final Condition condition,
+                          final String value,
+                          final String literal,
+                          final DocRef docRef,
+                          final Map<String, String> options) {
+        this(enabled, field, condition, value, literal, docRef, options, null);
+    }
+
+    /// Creates a term.
+    ///
+    /// @param enabled     Whether the term is enabled, or null for enabled.
+    /// @param field       The name of the field.
+    /// @param condition   The condition the field value is evaluated with.
+    /// @param value       The value the field value is evaluated against, as plain text, if it has no literal.
+    /// @param literal     The value the field value is evaluated against, as a literal of StroomQL.
+    /// @param docRef      The document the field value is evaluated against, for conditions such as IN_DICTIONARY.
+    /// @param options     Field-level query options keyed by option id, or null for none.
+    /// @param takesParams False if a `${x}` in the literal is text and not a parameter, or null if it is one.
     @JsonCreator
     public ExpressionTerm(@JsonProperty("enabled") final Boolean enabled,
                           @JsonProperty("field") final String field,
@@ -176,7 +203,8 @@ public final class ExpressionTerm extends ExpressionItem {
                           @JsonProperty("value") final String value,
                           @JsonProperty("literal") final String literal,
                           @JsonProperty("docRef") final DocRef docRef,
-                          @JsonProperty("options") final Map<String, String> options) {
+                          @JsonProperty("options") final Map<String, String> options,
+                          @JsonProperty("takesParams") final Boolean takesParams) {
         super(enabled);
         this.field = field;
         this.condition = condition;
@@ -191,6 +219,10 @@ public final class ExpressionTerm extends ExpressionItem {
         this.options = options == null || options.isEmpty()
                 ? null
                 : Collections.unmodifiableMap(new LinkedHashMap<>(options));
+        // Only false is kept, so that every other term is written as it was.
+        this.takesParams = Boolean.FALSE.equals(takesParams)
+                ? Boolean.FALSE
+                : null;
     }
 
     public String getField() {
@@ -258,6 +290,19 @@ public final class ExpressionTerm extends ExpressionItem {
         return options;
     }
 
+    /// Tells whether the parameters of a dashboard are written into the term's value. StroomQL marks a term whose
+    /// text has `${` in it as one that takes none, as the text is as it is written.
+    ///
+    /// @return False if a `${x}` in it is text.
+    public boolean takesParams() {
+        return !Boolean.FALSE.equals(takesParams);
+    }
+
+    /// @return False if a `${x}` in it is text, or null if it is a parameter, as it is held.
+    public Boolean getTakesParams() {
+        return takesParams;
+    }
+
     @Override
     public boolean equals(final Object o) {
         if (this == o) {
@@ -275,12 +320,13 @@ public final class ExpressionTerm extends ExpressionItem {
                Objects.equals(value, that.value) &&
                Objects.equals(literal, that.literal) &&
                Objects.equals(docRef, that.docRef) &&
-               Objects.equals(options, that.options);
+               Objects.equals(options, that.options) &&
+               Objects.equals(takesParams, that.takesParams);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(super.hashCode(), field, condition, value, literal, docRef, options);
+        return Objects.hash(super.hashCode(), field, condition, value, literal, docRef, options, takesParams);
     }
 
     @Override
@@ -465,6 +511,7 @@ public final class ExpressionTerm extends ExpressionItem {
         private String literal;
         private DocRef docRef;
         private Map<String, String> options;
+        private Boolean takesParams;
 
         private Builder() {
         }
@@ -477,6 +524,7 @@ public final class ExpressionTerm extends ExpressionItem {
             this.literal = expressionTerm.literal;
             this.docRef = expressionTerm.docRef;
             this.options = expressionTerm.options;
+            this.takesParams = expressionTerm.takesParams;
         }
 
         /**
@@ -567,6 +615,15 @@ public final class ExpressionTerm extends ExpressionItem {
             return this;
         }
 
+        /// @param takesParams False if a `${x}` in the literal is text and not a parameter.
+        /// @return This builder.
+        public Builder takesParams(final boolean takesParams) {
+            this.takesParams = takesParams
+                    ? null
+                    : Boolean.FALSE;
+            return this;
+        }
+
         @Override
         public ExpressionTerm build() {
             Boolean enabled = this.enabled;
@@ -574,7 +631,7 @@ public final class ExpressionTerm extends ExpressionItem {
                 enabled = null;
             }
 
-            return new ExpressionTerm(enabled, field, condition, value, literal, docRef, options);
+            return new ExpressionTerm(enabled, field, condition, value, literal, docRef, options, takesParams);
         }
 
         @Override

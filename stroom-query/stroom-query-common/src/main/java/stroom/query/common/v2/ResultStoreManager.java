@@ -22,6 +22,7 @@ import stroom.query.api.DestroyReason;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionOperator.Op;
 import stroom.query.api.ExpressionTerm.Condition;
+import stroom.query.api.ExpressionUtil;
 import stroom.query.api.FindResultStoreCriteria;
 import stroom.query.api.FlatResult;
 import stroom.query.api.LifespanInfo;
@@ -94,6 +95,7 @@ public final class ResultStoreManager implements Clearable, HasResultStoreInfo {
     private final ExecutorProvider executorProvider;
     private final Map<QueryKey, ResultStore> resultStoreMap;
     private final SearchProviderRegistry searchProviderRegistry;
+    private final DataSourceFieldTypes dataSourceFieldTypes;
     private final UserRefLookup userRefLookup;
     private final Provider<JoinSearchRunner> joinSearchRunnerProvider;
     // The searches with joins, by key, until destroyed: each one's placeholder store and the store that
@@ -106,7 +108,8 @@ public final class ResultStoreManager implements Clearable, HasResultStoreInfo {
                        final ExecutorProvider executorProvider,
                        final SearchProviderRegistry searchProviderRegistry,
                        final UserRefLookup userRefLookup,
-                       final Provider<JoinSearchRunner> joinSearchRunnerProvider) {
+                       final Provider<JoinSearchRunner> joinSearchRunnerProvider,
+                       final DataSourceFieldTypes dataSourceFieldTypes) {
         this.taskContextFactory = taskContextFactory;
         this.securityContext = securityContext;
         this.executorProvider = executorProvider;
@@ -114,6 +117,7 @@ public final class ResultStoreManager implements Clearable, HasResultStoreInfo {
         this.resultStoreMap = new ConcurrentHashMap<>();
         this.searchProviderRegistry = searchProviderRegistry;
         this.joinSearchRunnerProvider = joinSearchRunnerProvider;
+        this.dataSourceFieldTypes = dataSourceFieldTypes;
     }
 
     public void update(final QueryKey queryKey,
@@ -292,6 +296,9 @@ public final class ResultStoreManager implements Clearable, HasResultStoreInfo {
             // Ensure we have a reference time so relative time expression work
             modifiedRequest = addReferenceTime(modifiedRequest);
 
+            // Write the parameters into the typed terms, read as the types of their fields.
+            modifiedRequest = replaceParameters(modifiedRequest);
+
             final SearchRequest finalModifiedRequest = modifiedRequest;
             final QueryKey queryKey = finalModifiedRequest.getKey();
             LOGGER.trace(() -> "get() " + queryKey);
@@ -434,6 +441,7 @@ public final class ResultStoreManager implements Clearable, HasResultStoreInfo {
         }
         modifiedRequest = addTimeRangeExpression(searchProvider.getTimeField(dataSourceRef), modifiedRequest);
         modifiedRequest = addReferenceTime(modifiedRequest);
+        modifiedRequest = replaceParameters(modifiedRequest);
         return searchProvider.createResultStore(modifiedRequest);
     }
 
@@ -548,6 +556,16 @@ public final class ResultStoreManager implements Clearable, HasResultStoreInfo {
         }
 
         return result;
+    }
+
+    // The parameters of a search written into the values of its terms, each value of a typed term that is a
+    // parameter alone read as the type of its field, as the data source declares it, in the time zone of the search.
+    // This is the only place that they are written in, as a value with ${ in it, written in again, would change.
+    private SearchRequest replaceParameters(final SearchRequest searchRequest) {
+        final List<QueryField> fields = dataSourceFieldTypes.fieldsOf(searchRequest.getQuery().getDataSource());
+        return ExpressionUtil.replaceExpressionParameters(
+                searchRequest,
+                new FieldParamLiterals(fields, searchRequest.getDateTimeSettings()));
     }
 
     private SearchRequest addReferenceTime(final SearchRequest searchRequest) {

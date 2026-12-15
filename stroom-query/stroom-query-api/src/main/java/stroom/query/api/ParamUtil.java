@@ -284,6 +284,17 @@ public final class ParamUtil {
      * @param keepUnmatched If we don't find a parameter should we still keep the parameter placeholder?
      * @return The supplied value with parameters replaced.
      */
+    /// Gives the name of a parameter without its default, as `x` of `x:-5`.
+    ///
+    /// @param key The key of a parameter, as it is written between `${` and `}`.
+    /// @return The name.
+    public static String withoutDefault(final String key) {
+        final int defaultValueIndex = key.indexOf(DEFAULT_VALUE_SEPARATOR);
+        return defaultValueIndex == -1
+                ? key
+                : key.substring(0, defaultValueIndex);
+    }
+
     public static String replaceTermValueParameters(final String value,
                                                     final ParamValues paramValues,
                                                     final boolean keepUnmatched) {

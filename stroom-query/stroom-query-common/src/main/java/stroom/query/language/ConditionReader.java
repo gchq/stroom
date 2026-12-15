@@ -1007,11 +1007,14 @@ final class ConditionReader {
                     : null);
         }
 
-        // Gives a term the value, as its literal if it has one.
+        // Gives a term the value, as its literal if it has one. Text with ${ in it is as it is written, so the term
+        // takes no parameters, as a dashboard writes its parameters into the text of terms but never into
+        // StroomQL's.
         ExpressionTerm.Builder addTo(final ExpressionTerm.Builder builder) {
-            return literal != null
-                    ? builder.literal(literal)
-                    : builder.value(text);
+            if (literal == null) {
+                return builder.value(text);
+            }
+            return builder.literal(literal).takesParams(!literal.contains("${"));
         }
     }
 

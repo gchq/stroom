@@ -247,8 +247,10 @@ public class QueryPaneController
         super.setDashboardContext(dashboardContext);
         own(dashboardContext.addContextChangeListener(() -> {
             if (initialised) {
+                // The selection query is part of the search, so a parameter alone in a typed term is read by the
+                // server as the type of its field.
                 final ExpressionOperator selectionQuery = dashboardContext
-                        .createSelectionHandlerExpression(getQuerySettings().getSelectionQuery())
+                        .createSelectionHandlerExpressionForSearch(getQuerySettings().getSelectionQuery())
                         .orElse(null);
                 if (!Objects.equals(currentSelectionQuery, selectionQuery)) {
                     currentSelectionQuery = selectionQuery;
@@ -352,9 +354,12 @@ public class QueryPaneController
         if (dashboardContext == null) {
             return null;
         }
+        // As a search's, the parameters alone in a typed term are read by the server as the types of their fields.
+        final ExpressionOperator expression = dashboardContext.replaceExpressionForSearch(expressionTree.write());
         return new FieldValuesScope(
                 dashboardContext.getResolvedTimeRange(),
-                dashboardContext.replaceExpression(expressionTree.write(), true));
+                expression,
+                dashboardContext.getSearchParams(expression));
     }
 
     private void addOperator() {
@@ -559,12 +564,12 @@ public class QueryPaneController
             ExpressionOperator decorated = ExpressionUtil.combine(root, expressionDecorator);
 
             final DashboardContext dashboardContext = getDashboardContext();
-            decorated = dashboardContext.replaceExpression(decorated, true);
+            decorated = dashboardContext.replaceExpressionForSearch(decorated);
 
             // Start search.
             searchModel.startNewSearch(
                     decorated,
-                    dashboardContext.getParams(),
+                    dashboardContext.getSearchParams(decorated),
                     dashboardContext.getResolvedTimeRange(),
                     incremental,
                     storeHistory,
@@ -589,12 +594,12 @@ public class QueryPaneController
             // Write expression.
             ExpressionOperator root = expressionTree.write();
             final DashboardContext dashboardContext = getDashboardContext();
-            root = dashboardContext.replaceExpression(root, true);
+            root = dashboardContext.replaceExpressionForSearch(root);
 
             // Start search.
             searchModel.startNewSearch(
                     root,
-                    dashboardContext.getParams(),
+                    dashboardContext.getSearchParams(root),
                     dashboardContext.getResolvedTimeRange(),
                     true,
                     false,

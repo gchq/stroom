@@ -1,0 +1,621 @@
+/*
+ * Copyright 2026 Crown Copyright
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package stroom.query.common.v2;
+
+import stroom.query.api.Column;
+import stroom.query.api.DateTimeSettings;
+import stroom.query.api.ExpressionItem;
+import stroom.query.api.ExpressionOperator;
+import stroom.query.api.ExpressionOperator.Op;
+import stroom.query.api.ExpressionTerm;
+import stroom.query.api.ExpressionTerm.Condition;
+import stroom.query.api.Format;
+import stroom.query.common.v2.ExpressionPredicateFactory.ValueFunctionFactories;
+import stroom.query.common.v2.format.DateTimeFormatter;
+import stroom.query.common.v2.format.Formatter;
+import stroom.query.common.v2.format.FormatterFactory;
+import stroom.query.language.functions.Type;
+import stroom.query.language.functions.UserTimeZoneUtil;
+import stroom.query.language.functions.Val;
+import stroom.query.language.functions.ValDate;
+import stroom.query.language.functions.ValDateTime;
+import stroom.query.language.functions.ValDecimal;
+import stroom.query.language.functions.ValDouble;
+import stroom.query.language.functions.ValDuration;
+import stroom.query.language.functions.ValErr;
+import stroom.query.language.functions.ValFloat;
+import stroom.query.language.functions.ValNumber;
+import stroom.query.language.functions.ValPeriod;
+import stroom.query.language.functions.ValString;
+import stroom.query.language.functions.ValXml;
+import stroom.query.language.functions.Values;
+import stroom.query.language.types.TextReader;
+import stroom.util.shared.NullSafe;
+
+import java.math.BigDecimal;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.function.Predicate;
+import java.util.regex.Pattern;
+import java.util.regex.PatternSyntaxException;
+
+/// Works out the condition of a conditional formatting rule for the rows of a table, as a column filter matches,
+/// as `types-and-comparisons.md` gives it: a term compares a column's values as the column's format reads them,
+/// what is typed is read by the format too, case is ignored unless the term says, `*` and `?` are wildcards of `=`,
+/// `!=` finds a row with no value, and a value that can't be read as the format is compared, by `=`, with the text
+/// that the column shows. A typed term and an untyped one match alike, as their values are what a person typed. A
+/// term of a condition that a column filter hasn't, such as `in dictionary` or `has`, and a condition item, are
+/// worked out as an expression is.
+public final class ColumnConditions {
+
+    private final Map<String, ColumnReader> columns = new HashMap<>();
+    private final ValueFunctionFactories<Values> fieldIndex;
+    private final DateTimeSettings dateTimeSettings;
+    private final ExpressionPredicateFactory expressionPredicateFactory;
+
+    private ColumnConditions(final List<Column> columns,
+                             final DateTimeSettings dateTimeSettings,
+                             final ExpressionPredicateFactory expressionPredicateFactory) {
+        final FormatterFactory formatterFactory = new FormatterFactory(dateTimeSettings);
+        final ZoneId zone = UserTimeZoneUtil.getZoneId(dateTimeSettings);
+        for (int i = 0; i < columns.size(); i++) {
+            final Column column = columns.get(i);
+            this.columns.put(column.getName(), new ColumnReader(i, column, formatterFactory.create(column), zone));
+        }
+        this.fieldIndex = RowUtil.createColumnNameValExtractor(columns);
+        this.dateTimeSettings = dateTimeSettings;
+        this.expressionPredicateFactory = expressionPredicateFactory;
+    }
+
+    /// Builds the test of a rule's condition.
+    ///
+    /// @param expression                 The condition, which may be null.
+    /// @param columns                    The columns of the table, as the rows have their values.
+    /// @param dateTimeSettings           The time zone of the table and the time that `now()` is.
+    /// @param expressionPredicateFactory Works out what a column filter has no match type for.
+    /// @return The test, which is true of every row if the condition has nothing enabled.
+    /// @throws IllegalArgumentException If a term can't be worked out, as one of a column that the table hasn't, or
+    ///                                  whose value can't be read where it must be, as for `>`.
+    public static Predicate<Values> create(final ExpressionOperator expression,
+                                           final List<Column> columns,
+                                           final DateTimeSettings dateTimeSettings,
+                                           final ExpressionPredicateFactory expressionPredicateFactory) {
+        final ColumnConditions conditions = new ColumnConditions(columns, dateTimeSettings,
+                expressionPredicateFactory);
+        return expression == null
+                ? values -> true
+                : conditions.item(expression).orElse(values -> true);
+    }
+
+    // The test of an item, or empty if it is disabled or has nothing enabled.
+    private Optional<Predicate<Values>> item(final ExpressionItem item) {
+        if (!item.enabled()) {
+            return Optional.empty();
+        }
+        return switch (item) {
+            case final ExpressionOperator operator -> operator(operator);
+            case final ExpressionTerm term -> Optional.of(term(term));
+            default -> delegate(item);
+        };
+    }
+
+    private Optional<Predicate<Values>> operator(final ExpressionOperator operator) {
+        final List<Predicate<Values>> children = new ArrayList<>();
+        for (final ExpressionItem child : NullSafe.list(operator.getChildren())) {
+            item(child).ifPresent(children::add);
+        }
+        if (children.isEmpty()) {
+            return Optional.empty();
+        }
+        final Op op = Objects.requireNonNullElse(operator.op(), Op.AND);
+        return Optional.of(switch (op) {
+            case AND -> values -> children.stream().allMatch(child -> child.test(values));
+            case OR -> values -> children.stream().anyMatch(child -> child.test(values));
+            // A not of several children is that none of them is true.
+            case NOT -> values -> children.stream().noneMatch(child -> child.test(values));
+        });
+    }
+
+    // An item that a column filter has no match type for, worked out as an expression is.
+    private Optional<Predicate<Values>> delegate(final ExpressionItem item) {
+        return expressionPredicateFactory.createOptional(
+                ExpressionOperator.builder().addItem(item).build(),
+                fieldIndex,
+                dateTimeSettings);
+    }
+
+    private Predicate<Values> term(final ExpressionTerm term) {
+        final Condition condition = term.getCondition();
+        if (!isColumnFilterCondition(condition)) {
+            return delegate(term).orElse(values -> true);
+        }
+        final ColumnReader column = columns.get(term.getField());
+        if (column == null) {
+            throw new IllegalArgumentException("The term '" + term + "' names no column of the table");
+        }
+        if (condition == Condition.IS_NULL) {
+            return values -> column.hasNoValue(values);
+        } else if (condition == Condition.IS_NOT_NULL) {
+            return values -> !column.hasNoValue(values);
+        }
+        // Plain text is one value, commas and all, other than the values of in and between.
+        final List<String> texts = term.hasLiteral() || condition == Condition.IN || condition == Condition.BETWEEN
+                ? term.getValues()
+                : Collections.singletonList(term.getValue());
+        if (texts.isEmpty() || texts.stream().allMatch(text -> text == null || text.isEmpty())) {
+            throw new IllegalArgumentException("The term '" + term + "' has no value");
+        }
+        final boolean caseSensitive = isCaseSensitive(condition);
+        return switch (condition) {
+            case EQUALS, EQUALS_CASE_SENSITIVE -> equal(column, texts.getFirst(), caseSensitive);
+            case NOT_EQUALS, NOT_EQUALS_CASE_SENSITIVE -> equal(column, texts.getFirst(), caseSensitive).negate();
+            case IN -> {
+                final List<Predicate<Values>> any = texts.stream()
+                        .filter(text -> !text.isEmpty())
+                        .map(text -> equal(column, text, false))
+                        .toList();
+                yield values -> any.stream().anyMatch(one -> one.test(values));
+            }
+            case GREATER_THAN -> order(column, term, texts.getFirst(), cmp -> cmp > 0);
+            case GREATER_THAN_OR_EQUAL_TO -> order(column, term, texts.getFirst(), cmp -> cmp >= 0);
+            case LESS_THAN -> order(column, term, texts.getFirst(), cmp -> cmp < 0);
+            case LESS_THAN_OR_EQUAL_TO -> order(column, term, texts.getFirst(), cmp -> cmp <= 0);
+            case BETWEEN -> {
+                if (texts.size() != 2) {
+                    throw new IllegalArgumentException("The term '" + term + "' needs two values for between");
+                }
+                final Predicate<Values> from = order(column, term, texts.get(0), cmp -> cmp >= 0);
+                final Predicate<Values> to = order(column, term, texts.get(1), cmp -> cmp <= 0);
+                yield from.and(to);
+            }
+            case CONTAINS, CONTAINS_CASE_SENSITIVE -> text(column, texts.getFirst(), caseSensitive, String::contains);
+            case STARTS_WITH, STARTS_WITH_CASE_SENSITIVE -> {
+                yield text(column, texts.getFirst(), caseSensitive, String::startsWith);
+            }
+            case ENDS_WITH, ENDS_WITH_CASE_SENSITIVE -> text(column, texts.getFirst(), caseSensitive, String::endsWith);
+            case MATCHES_REGEX, MATCHES_REGEX_CASE_SENSITIVE -> regex(column, term, texts.getFirst(), caseSensitive);
+            default -> delegate(term).orElse(values -> true);
+        };
+    }
+
+    // Equal, as a column filter's = is: by the column's format, or as text if what is typed can't be read as it, or
+    // has a wildcard.
+    private Predicate<Values> equal(final ColumnReader column, final String typed, final boolean caseSensitive) {
+        if (Wildcards.has(typed)) {
+            final Pattern pattern = Wildcards.pattern(typed, caseSensitive);
+            return values -> {
+                final String shown = column.shown(values);
+                return shown != null && pattern.matcher(shown).matches();
+            };
+        }
+        final String text = Wildcards.unescape(typed);
+        final Operand operand = column.operand(text, dateTimeSettings);
+        return values -> {
+            final Val value = column.value(values);
+            final Integer cmp = operand == null
+                    ? null
+                    : column.compare(value, operand);
+            if (cmp != null) {
+                return cmp == 0;
+            } else if (operand != null && !column.comparesAsText(value)) {
+                // A value that can be compared but can't be read as the format has none.
+                return false;
+            }
+            final String shown = column.shown(value);
+            return shown != null && (caseSensitive
+                    ? shown.equals(text)
+                    : lower(shown).equals(lower(text)));
+        };
+    }
+
+    // An order, which what is typed must be read for, as the column's format, or as text in a column of text.
+    private Predicate<Values> order(final ColumnReader column,
+                                    final ExpressionTerm term,
+                                    final String typed,
+                                    final Predicate<Integer> test) {
+        final String text = Wildcards.unescape(typed);
+        final Operand operand = column.operand(text, dateTimeSettings);
+        if (operand == null && column.kind != Kind.TEXT && column.kind != Kind.GENERAL) {
+            throw new IllegalArgumentException("The value '" + text + "' of the term '" + term + "' can't be read as "
+                                               + "the format of the column, " + column.kind.name);
+        }
+        return values -> {
+            final Val value = column.value(values);
+            final Integer cmp = operand == null
+                    ? null
+                    : column.compare(value, operand);
+            if (cmp != null) {
+                return test.test(cmp);
+            } else if (operand != null && !column.comparesAsText(value)) {
+                return false;
+            }
+            // Text is in the order of text, ignoring case.
+            final String shown = column.shown(value);
+            return shown != null && test.test(Integer.signum(lower(shown).compareTo(lower(text))));
+        };
+    }
+
+    private static Predicate<Values> text(final ColumnReader column,
+                                          final String typed,
+                                          final boolean caseSensitive,
+                                          final TextTest test) {
+        final String text = caseSensitive
+                ? typed
+                : lower(typed);
+        return values -> {
+            final String shown = column.shown(values);
+            return shown != null && test.test(caseSensitive
+                    ? shown
+                    : lower(shown), text);
+        };
+    }
+
+    private static Predicate<Values> regex(final ColumnReader column,
+                                           final ExpressionTerm term,
+                                           final String typed,
+                                           final boolean caseSensitive) {
+        final Pattern pattern;
+        try {
+            pattern = caseSensitive
+                    ? Pattern.compile(typed)
+                    : Pattern.compile(typed, Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+        } catch (final PatternSyntaxException e) {
+            throw new IllegalArgumentException("The term '" + term + "' has a regular expression that can't be read: "
+                                               + e.getDescription(), e);
+        }
+        return values -> {
+            final String shown = column.shown(values);
+            return shown != null && pattern.matcher(shown).find();
+        };
+    }
+
+    private static boolean isColumnFilterCondition(final Condition condition) {
+        return switch (condition) {
+            case EQUALS, NOT_EQUALS, EQUALS_CASE_SENSITIVE, NOT_EQUALS_CASE_SENSITIVE, IN, GREATER_THAN,
+                 GREATER_THAN_OR_EQUAL_TO, LESS_THAN, LESS_THAN_OR_EQUAL_TO, BETWEEN, CONTAINS,
+                 CONTAINS_CASE_SENSITIVE, STARTS_WITH, STARTS_WITH_CASE_SENSITIVE, ENDS_WITH,
+                 ENDS_WITH_CASE_SENSITIVE, MATCHES_REGEX, MATCHES_REGEX_CASE_SENSITIVE, IS_NULL, IS_NOT_NULL -> true;
+            case null, default -> false;
+        };
+    }
+
+    private static boolean isCaseSensitive(final Condition condition) {
+        return switch (condition) {
+            case EQUALS_CASE_SENSITIVE, NOT_EQUALS_CASE_SENSITIVE, CONTAINS_CASE_SENSITIVE, STARTS_WITH_CASE_SENSITIVE,
+                 ENDS_WITH_CASE_SENSITIVE, MATCHES_REGEX_CASE_SENSITIVE -> true;
+            default -> false;
+        };
+    }
+
+    private static String lower(final String text) {
+        return text.toLowerCase(Locale.ROOT);
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    // How a column's format reads its values.
+    private enum Kind {
+        GENERAL("General"),
+        TEXT("Text"),
+        NUMBER("Number"),
+        DATE_TIME("Date Time"),
+        DURATION("Duration");
+
+        private final String name;
+
+        Kind(final String name) {
+            this.name = name;
+        }
+
+        static Kind of(final Column column) {
+            final Format.Type type = NullSafe.get(column, Column::getFormat, Format::getType);
+            return switch (type) {
+                case TEXT -> TEXT;
+                case NUMBER -> NUMBER;
+                case DATE_TIME -> DATE_TIME;
+                case DURATION -> DURATION;
+                case null, default -> GENERAL;
+            };
+        }
+    }
+
+    // What is typed, read as a number, a datetime or a duration, any of which is null if it can't be.
+    private record Operand(BigDecimal number, Double doubleNumber, Instant dateTime, Duration duration) {
+
+        boolean isEmpty() {
+            return number == null && doubleNumber == null && dateTime == null && duration == null;
+        }
+    }
+
+    private interface TextTest {
+
+        boolean test(String shown, String typed);
+    }
+
+    // A column, with its format, which reads its values and what is typed, and the text that it shows.
+    private static final class ColumnReader {
+
+        private final int index;
+        private final Kind kind;
+        private final Formatter formatter;
+        private final ZoneId zone;
+
+        // The zone is the format's, for a column of datetimes, and else the table's.
+        ColumnReader(final int index, final Column column, final Formatter formatter, final ZoneId tableZone) {
+            this.index = index;
+            this.kind = Kind.of(column);
+            this.formatter = formatter;
+            this.zone = formatter instanceof final DateTimeFormatter dateTimeFormatter
+                    ? dateTimeFormatter.getZone()
+                    : tableZone;
+        }
+
+        Val value(final Values values) {
+            return values.getValue(index);
+        }
+
+        boolean hasNoValue(final Values values) {
+            final Val value = value(values);
+            if (isNull(value)) {
+                return true;
+            } else if (isAlwaysText(value)) {
+                return false;
+            }
+            return switch (kind) {
+                case NUMBER -> number(value) == null;
+                case DATE_TIME -> dateTime(value) == null;
+                case DURATION -> duration(value) == null;
+                default -> false;
+            };
+        }
+
+        String shown(final Values values) {
+            return shown(value(values));
+        }
+
+        // The text that the column shows of a value, or null if it has none. A value that the format can't show,
+        // as text in a column of numbers, is its own text.
+        String shown(final Val value) {
+            if (isNull(value)) {
+                return null;
+            }
+            final String shown = formatter.format(value);
+            return shown == null || shown.isEmpty()
+                    ? value.toString()
+                    : shown;
+        }
+
+        // What is typed, as the column's format reads it, or null if it can't be read, or the column is of text.
+        Operand operand(final String text, final DateTimeSettings dateTimeSettings) {
+            final Operand operand = switch (kind) {
+                case TEXT -> null;
+                case NUMBER -> new Operand(TextReader.readDecimal(text.trim()), TextReader.readDouble(text.trim()),
+                        null, null);
+                case DATE_TIME -> new Operand(null, null, typedDateTime(text, dateTimeSettings), null);
+                case DURATION -> new Operand(null, null, null, TextReader.readDuration(text.trim()));
+                // A value of a column with no format is read as the type of each value.
+                case GENERAL -> new Operand(TextReader.readDecimal(text.trim()), TextReader.readDouble(text.trim()),
+                        typedDateTime(text, dateTimeSettings), TextReader.readDuration(text.trim()));
+            };
+            return operand == null || operand.isEmpty()
+                    ? null
+                    : operand;
+        }
+
+        // Whether a value is compared as text: in a column of text, text in a column with no format, and an error or
+        // XML whatever the format.
+        boolean comparesAsText(final Val value) {
+            if (kind == Kind.TEXT || isAlwaysText(value)) {
+                return true;
+            } else if (kind != Kind.GENERAL || isNull(value)) {
+                return false;
+            }
+            return !(value instanceof ValNumber
+                     || value instanceof ValDateTime
+                     || value instanceof ValDate
+                     || value instanceof ValDuration);
+        }
+
+        // A value compared with what is typed: negative, zero or positive, or null if it can't be, as when it has
+        // no value, or none that the format can read, or the format reads it as another type.
+        Integer compare(final Val value, final Operand operand) {
+            if (isNull(value) || isAlwaysText(value)) {
+                return null;
+            }
+            return switch (kind) {
+                case TEXT -> null;
+                case NUMBER -> compareNumbers(value, number(value), operand);
+                case DATE_TIME -> compare(dateTime(value), operand.dateTime());
+                case DURATION -> compare(duration(value), operand.duration());
+                case GENERAL -> switch (value) {
+                    case final ValNumber ignored -> compareNumbers(value, number(value), operand);
+                    case final ValDateTime ignored -> compare(dateTime(value), operand.dateTime());
+                    case final ValDate ignored -> compare(dateTime(value), operand.dateTime());
+                    case final ValDuration ignored -> compare(duration(value), operand.duration());
+                    default -> null;
+                };
+            };
+        }
+
+        // A number typed is read as a double when it is compared with a double, and otherwise as a decimal.
+        private static Integer compareNumbers(final Val value, final BigDecimal number, final Operand operand) {
+            if (number == null) {
+                return null;
+            } else if (value instanceof ValDouble || value instanceof ValFloat) {
+                return operand.doubleNumber() == null
+                        ? null
+                        : Integer.signum(Double.compare(value.toDouble(), operand.doubleNumber()));
+            }
+            return operand.number() == null
+                    ? null
+                    : Integer.signum(number.compareTo(operand.number()));
+        }
+
+        private static <T extends Comparable<T>> Integer compare(final T value, final T operand) {
+            return value == null || operand == null
+                    ? null
+                    : Integer.signum(value.compareTo(operand));
+        }
+
+        // A value as a number, or null if it can't be read as one: text as a decimal.
+        private static BigDecimal number(final Val value) {
+            return switch (value) {
+                case final ValDecimal decimal -> decimal.getValue();
+                case final ValDouble ignored -> Double.isFinite(value.toDouble())
+                        ? new BigDecimal(Double.toString(value.toDouble()))
+                        : null;
+                case final ValFloat ignored -> Double.isFinite(value.toDouble())
+                        ? new BigDecimal(Float.toString(value.toDouble().floatValue()))
+                        : null;
+                case final ValNumber ignored -> BigDecimal.valueOf(value.toLong());
+                case final ValString text -> TextReader.readDecimal(text.toString().trim());
+                default -> null;
+            };
+        }
+
+        // A value as a datetime, or null: a date at its midnight, a number as milliseconds, as a column of them has
+        // always been shown, and text by the format's pattern, or else as a datetime is written.
+        private Instant dateTime(final Val value) {
+            return switch (value) {
+                case final ValDateTime dateTime -> dateTime.toInstant();
+                case final ValDate date -> date.getDate().atStartOfDay(zone).toInstant();
+                case final ValNumber ignored -> kind == Kind.DATE_TIME
+                        ? Instant.ofEpochMilli(value.toLong())
+                        : null;
+                case final ValString text -> {
+                    final Instant byPattern = formatter instanceof final DateTimeFormatter dateTimeFormatter
+                            ? dateTimeFormatter.parseInstant(text.toString())
+                            : null;
+                    yield byPattern != null
+                            ? byPattern
+                            : TextReader.readDateTime(text.toString().trim(), zone);
+                }
+                default -> null;
+            };
+        }
+
+        // A value as a duration, or null: a period of days as 24 hours each, a number as milliseconds, as a column
+        // of them has always been shown, and text as a duration is written, or as a clock.
+        private Duration duration(final Val value) {
+            return switch (value) {
+                case final ValDuration duration -> duration.toDuration();
+                case final ValPeriod period -> period.hasOnlyDays()
+                        ? Duration.ofDays(period.getDays())
+                        : null;
+                case final ValNumber ignored -> kind == Kind.DURATION
+                        ? Duration.ofMillis(value.toLong())
+                        : null;
+                case final ValString text -> TextReader.readDuration(text.toString().trim());
+                default -> null;
+            };
+        }
+
+        // What is typed, as a datetime: by the format's pattern first, as a person types what they see, and then
+        // as a date term is read, in the time zone of the table, so that `day() - 1w` can be typed.
+        private Instant typedDateTime(final String text, final DateTimeSettings dateTimeSettings) {
+            if (formatter instanceof final DateTimeFormatter dateTimeFormatter) {
+                final Instant byPattern = dateTimeFormatter.parseInstant(text);
+                if (byPattern != null) {
+                    return byPattern;
+                }
+            }
+            try {
+                return DateExpressionParser.parse(text.trim(), dateTimeSettings)
+                        .map(ZonedDateTime::toInstant)
+                        .orElse(null);
+            } catch (final RuntimeException e) {
+                return null;
+            }
+        }
+
+        private static boolean isNull(final Val value) {
+            return value == null || value.type() == Type.NULL;
+        }
+
+        // A value that is compared as its text whatever the column's format: an error, and XML.
+        private static boolean isAlwaysText(final Val value) {
+            return value instanceof ValErr || value instanceof ValXml;
+        }
+    }
+
+    // The wildcards of a column filter's =: `*` for any characters and `?` for one, with `\*` and `\?` the
+    // characters.
+    private static final class Wildcards {
+
+        static boolean has(final String typed) {
+            for (int i = 0; i < typed.length(); i++) {
+                final char c = typed.charAt(i);
+                if (c == '\\' && i + 1 < typed.length() && isWildcard(typed.charAt(i + 1))) {
+                    i++;
+                } else if (isWildcard(c)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        static Pattern pattern(final String typed, final boolean caseSensitive) {
+            final StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < typed.length(); i++) {
+                final char c = typed.charAt(i);
+                if (c == '\\' && i + 1 < typed.length() && isWildcard(typed.charAt(i + 1))) {
+                    i++;
+                    sb.append(Pattern.quote(String.valueOf(typed.charAt(i))));
+                } else if (c == '*') {
+                    sb.append(".*");
+                } else if (c == '?') {
+                    sb.append('.');
+                } else {
+                    sb.append(Pattern.quote(String.valueOf(c)));
+                }
+            }
+            return caseSensitive
+                    ? Pattern.compile(sb.toString(), Pattern.DOTALL)
+                    : Pattern.compile(sb.toString(), Pattern.DOTALL | Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+        }
+
+        static String unescape(final String typed) {
+            final StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < typed.length(); i++) {
+                final char c = typed.charAt(i);
+                if (c == '\\' && i + 1 < typed.length() && isWildcard(typed.charAt(i + 1))) {
+                    i++;
+                    sb.append(typed.charAt(i));
+                } else {
+                    sb.append(c);
+                }
+            }
+            return sb.toString();
+        }
+
+        private static boolean isWildcard(final char c) {
+            return c == '*' || c == '?';
+        }
+    }
+}

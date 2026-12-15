@@ -631,8 +631,9 @@ public class UpdatableSqlTemporalStore implements UpdatableTemporalStore {
 
     @Override
     public ResultStore createResultStore(final SearchRequest searchRequest) {
-        // Replace expression parameters.
-        final SearchRequest modifiedSearchRequest = ExpressionUtil.replaceExpressionParameters(searchRequest);
+        // ResultStoreManager has written the parameters into the expression, once, as a value with ${ in it
+        // would change if they were written in again.
+        final SearchRequest modifiedSearchRequest = searchRequest;
 
         // Get the search.
         final Query query = modifiedSearchRequest.getQuery();

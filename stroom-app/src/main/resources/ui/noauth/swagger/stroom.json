@@ -20975,6 +20975,10 @@
               },
               "description" : "Field-level query options that tailor how the data source searches the field, keyed by option id. Only options whose value differs from the default are stored. The options a field supports depend on its data source."
             },
+            "takesParams" : {
+              "type" : "boolean",
+              "description" : "False if the text of the literal is as it is written, so that a ${x} in it isn't a parameter, as StroomQL writes text with ${ in it. Left out, or true, if the parameters of a dashboard are written into it"
+            },
             "value" : {
               "type" : "string",
               "description" : "The value that the field value is being evaluated against, as plain text that is read by the type of the field. Not required if a dictionary is supplied, or if the value is given as a literal"
@@ -21358,6 +21362,12 @@
           },
           "filter" : {
             "type" : "string"
+          },
+          "params" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/Param"
+            }
           },
           "timeRange" : {
             "$ref" : "#/components/schemas/TimeRange"

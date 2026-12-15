@@ -67,6 +67,9 @@ public class SelectionHandlerExpressionBuilder {
                 if (child instanceof final ExpressionOperator childOperator) {
                     builder.addOperator(replaceExpressionParameters(childOperator, componentId));
 
+                } else if (child instanceof final ExpressionTerm term && !term.takesParams()) {
+                    // Its text is as it is written.
+                    builder.addTerm(term);
                 } else if (child instanceof final ExpressionTerm term) {
                     final String value = term.getValue();
                     final List<String> keys = ParamUtil.getKeys(value);

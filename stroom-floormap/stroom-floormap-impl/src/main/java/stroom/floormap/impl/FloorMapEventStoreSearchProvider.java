@@ -28,7 +28,6 @@ import stroom.planb.impl.dao.temporalstate.TemporalStateDb;
 import stroom.planb.impl.data.shard.ShardManager;
 import stroom.planb.shared.PlanBDocument;
 import stroom.query.api.DateTimeSettings;
-import stroom.query.api.ExpressionUtil;
 import stroom.query.api.Param;
 import stroom.query.api.Query;
 import stroom.query.api.SearchRequest;
@@ -253,10 +252,9 @@ public class FloorMapEventStoreSearchProvider implements SearchProvider, IndexFi
 
     @Override
     public ResultStore createResultStore(final SearchRequest searchRequest) {
-        // Substitute any `${param}` references in the query expression with the values of the
-        // matching query parameters, so everything below works with literal values.
-        final SearchRequest modifiedSearchRequest =
-                ExpressionUtil.replaceExpressionParameters(searchRequest);
+        // ResultStoreManager has written the parameters into the expression, once, as a value with ${ in it
+        // would change if they were written in again.
+        final SearchRequest modifiedSearchRequest = searchRequest;
         final Query query = modifiedSearchRequest.getQuery();
         final DocRef docRef = query.getDataSource();
 

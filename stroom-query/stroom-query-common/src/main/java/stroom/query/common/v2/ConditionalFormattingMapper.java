@@ -19,7 +19,6 @@ package stroom.query.common.v2;
 import stroom.query.api.Column;
 import stroom.query.api.ConditionalFormattingRule;
 import stroom.query.api.DateTimeSettings;
-import stroom.query.common.v2.ExpressionPredicateFactory.ValueFunctionFactories;
 import stroom.query.language.functions.Values;
 import stroom.query.language.functions.ref.ErrorConsumer;
 import stroom.util.logging.LambdaLogger;
@@ -27,7 +26,6 @@ import stroom.util.logging.LambdaLoggerFactory;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
 
@@ -71,27 +69,34 @@ public class ConditionalFormattingMapper implements ItemMapper {
                     .toList();
             if (!activeRules.isEmpty()) {
                 final List<RuleAndMatcher> ruleAndMatchers = new ArrayList<>();
-                final ValueFunctionFactories<Values> queryFieldIndex = RowUtil.createColumnNameValExtractor(newColumns);
                 for (final ConditionalFormattingRule rule : activeRules) {
                     try {
                         if (rule.isHide()) {
                             hidesRows = true;
                         }
 
-                        final Optional<Predicate<Values>> optionalValuesPredicate =
-                                expressionPredicateFactory.createOptional(
-                                        rule.getExpression(),
-                                        queryFieldIndex,
-                                        dateTimeSettings);
-                        final Predicate<Values> predicate = optionalValuesPredicate.orElse(t -> true);
+                        // A rule matches as a column filter does.
+                        final Predicate<Values> predicate = ColumnConditions.create(
+                                rule.getExpression(),
+                                newColumns,
+                                dateTimeSettings,
+                                expressionPredicateFactory);
                         ruleAndMatchers.add(new RuleAndMatcher(rule, predicate));
                     } catch (final RuntimeException e) {
-                        throw new RuntimeException(
-                                "Error evaluating conditional formatting rule" +
-                                (componentName == null
-                                        ? ""
-                                        : " on \"" + componentName + "\" [" + componentId + "]") +
-                                ": " + rule.getExpression() + " (" + e.getMessage() + ")", e);
+                        // A rule that can't be worked out matches nothing, and is reported, so that the table's
+                        // other rules and rows are still shown. One that hides rows fails the table, as before, so
+                        // that a scheduled rule doesn't alert on the rows that it should hide.
+                        final String message = "Error evaluating conditional formatting rule" +
+                                               (componentName == null
+                                                       ? ""
+                                                       : " on \"" + componentName + "\" [" + componentId + "]") +
+                                               ": " + rule.getExpression() + " (" + e.getMessage() + ")";
+                        if (rule.isHide()) {
+                            throw new RuntimeException(message, e);
+                        }
+                        LOGGER.debug(message, e);
+                        errorConsumer.add(() -> message);
+                        ruleAndMatchers.add(new RuleAndMatcher(rule, values -> false));
                     }
                 }
 

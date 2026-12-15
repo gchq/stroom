@@ -19,7 +19,6 @@ package stroom.searchable.impl;
 import stroom.docref.DocRef;
 import stroom.entity.shared.ExpressionCriteria;
 import stroom.query.api.ExpressionOperator;
-import stroom.query.api.ExpressionUtil;
 import stroom.query.api.SearchRequest;
 import stroom.query.api.SearchTaskProgress;
 import stroom.query.api.datasource.FindFieldCriteria;
@@ -138,8 +137,9 @@ class SearchableSearchProvider implements SearchProvider {
 
             Preconditions.checkNotNull(searchable, "Searchable could not be found for " + docRef);
 
-            // Replace expression parameters.
-            final SearchRequest modifiedSearchRequest = ExpressionUtil.replaceExpressionParameters(searchRequest);
+            // ResultStoreManager has written the parameters into the expression, once, as a value with ${ in it
+            // would change if they were written in again.
+            final SearchRequest modifiedSearchRequest = searchRequest;
 
             // Create a handler for search results.
             final CoprocessorsImpl coprocessors =

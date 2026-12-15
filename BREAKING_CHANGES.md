@@ -107,8 +107,33 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
   * A term can have its value as a StroomQL literal, in `literal` in place of `value`, so that its type is part of
     it, as `'it\'s'`, `10`, `1h` or `('a, b', 'c')` for `in`. A term with `value` is read as it was.
   * A condition's `fields` must be those that it uses, or a search or processor filter that has it is refused.
-  * A receipt rule can't yet have either, as proxies, which can be older than Stroom, can't read them, and one that
-    has one is refused when it is saved.
+  * A receipt rule can have either. A proxy of this version asks for them, and is sent the rules as they are saved.
+    An older proxy, which can't read them, is sent each value as plain text and no condition item: a rule that drops
+    or rejects has each condition item read as whatever makes it match more, so that such a proxy refuses more
+    rather than less, and a rule that receives with one is left out, so that what it would receive falls to the
+    rules after it.
+  * A dashboard parameter that is a value of a typed term alone, as `${n}` in `Count = ${n}`, is read as the type of
+    the term's field, as the data source declares it, where it was text, and a value that can't be read as it, as
+    `five` for a number, is refused with the reason. A parameter in the text of a typed term, as
+    `Feed = 'host-${n}'`, is joined to the text, where it was kept as it was written, and is refused for a field
+    that isn't of text. A value of `in` that a parameter gives is split at its commas, a datetime's at the commas
+    that aren't in brackets, as a date term's are. This is so in the query of a pane, its selection query, the
+    values that the value picker counts, and the query that the audit log records. The parameters are written in
+    once, where each provider of data wrote them in again, so a value with `${` in it is kept as it is given.
+
+* A conditional formatting rule matches as a column filter does. A term compares a column's values as its format
+  reads them, Number, Date Time, Duration or Text, and what is typed is read by the format too, a datetime by the
+  format's pattern first, so that `> 01/07/2024` works on a column shown as `dd/MM/yyyy`. A column with no format
+  compares each value as its own type. Case is ignored unless the condition says, `*` and `?` are wildcards of `=`,
+  `!=` finds a row with no value, and `=` compares a value that can't be read as the format, as `N/A` in a column of
+  numbers, with the text that the column shows. A rule that can't be worked out, as one with `>` and a value that
+  can't be read as its column's format, matches nothing, and is reported, where it failed the whole table; one
+  that hides rows still fails the table, so that a scheduled rule doesn't alert on the rows that it would hide. An
+  error and XML are compared as the text that the column shows, as `ERR: …`, whatever the format. Plain text is one
+  value, commas and all, other than the values of `in` and `between`, and a `\` is an escape only before `*` or `?`.
+
+  **Review conditional formatting rules** that compare text with `=` and relied on its case, or that use `!=` to
+  leave out rows with no value.
 
 * StroomQL queries are read by the grammar of StroomQL, the whole of each clause:
   * In a condition of `where`, `filter` or `having`, a word or `${…}` on the right is a name, not text, so
@@ -153,7 +178,9 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
     search.
   * The value of a term that StroomQL makes is a literal, as `'a'`, `10`, `90m` or `('a', 'b')`, as the API says
     above, other than one that is a parameter, as `param('Feed')`, which is plain text, as it has no type of its
-    own. A duration that is worked out is written in one unit, as `90m` for `1h + 30m`.
+    own. A duration that is worked out is written in one unit, as `90m` for `1h + 30m`. Text with `${` in it, as
+    `UserId = '${env}'`, is as it is written: its term is marked as one that takes no parameters (`takesParams`
+    false in the API), so that a dashboard's parameters are never written into it.
 
   **Review StroomQL queries and rules** for words that are values and are not in quotes, names in quotes, and fields
   named with a keyword or a symbol.

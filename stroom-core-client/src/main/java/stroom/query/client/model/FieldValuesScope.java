@@ -17,7 +17,10 @@
 package stroom.query.client.model;
 
 import stroom.query.api.ExpressionOperator;
+import stroom.query.api.Param;
 import stroom.query.api.TimeRange;
+
+import java.util.List;
 
 /// What the value picker counts a field's values across: the dashboard's time range and the query's
 /// expression. The data source decides which parts of the expression narrow the count, if any.
@@ -25,12 +28,24 @@ public final class FieldValuesScope {
 
     private final TimeRange timeRange;
     private final ExpressionOperator expression;
+    private final List<Param> params;
 
     /// @param timeRange  The time range, or null for all time.
-    /// @param expression The query's expression, with parameters replaced, or null.
-    public FieldValuesScope(final TimeRange timeRange, final ExpressionOperator expression) {
+    /// @param expression The query's expression, with parameters replaced other than those alone in a typed term,
+    ///                   or null.
+    /// @param params     The values of the parameters left in the expression, which the server reads as the types
+    ///                   of their fields, or null.
+    public FieldValuesScope(final TimeRange timeRange,
+                            final ExpressionOperator expression,
+                            final List<Param> params) {
         this.timeRange = timeRange;
         this.expression = expression;
+        this.params = params;
+    }
+
+    /// @return The values of the parameters left in the expression, or null.
+    public List<Param> getParams() {
+        return params;
     }
 
     /// @return The time range, or null for all time.

@@ -1624,6 +1624,44 @@ content can change its meaning, so the branch isn't run against real content unt
      when a filter is created or imported, or updated with a new expression, so that one saved with a condition
      item before can still be disabled or re-prioritised. Tests show a typed processor filter making tasks only for the
      streams it chooses, and a streaming rule finding the same events by `has` and by a condition item.
+   - **Decided for 5d**, 2026-12-15: a dashboard's parameter alone in a typed term is read where the types of
+     fields are known, on the server, by the type of the term's field, and refused with the reason if it can't be
+     read; conditional formatting rules get one matcher of a term on a column, by the rules of column filters, now,
+     which stage 6 points the box of column filters at.
+   - **How 5d was built**, 2026-12-15: `ResultStoreManager` writes the parameters of every search into its typed
+     terms, for each source of a join too, after the current user and the reference time are added, by
+     `ExpressionUtil.replaceExpressionParameters` with `FieldParamLiterals`, from the fields that
+     `DataSourceFieldTypes` keeps of the data source. A value is written as StroomQL's `where` writes one of the
+     type: a number in full, a boolean, a datetime read as a date term is, in the time zone of the search, so
+     `day() - 1w` can be given, as an instant in UTC, a date, a duration in its units, and an IP address as text,
+     as it has no literal. A field the source doesn't declare is text, as for a Data Connection, whose fields depend
+     on its SQL. The pattern of `has` is text. The browser, which builds parameters from the selections of other
+     panes, leaves a parameter alone in a typed term of a query pane's search as it is, and sends its value with
+     the search's parameters (`replaceExpressionForSearch` and `getSearchParams`); elsewhere, as in the rules of a
+     table, it writes it as text, which the column's format reads. A parameter in the text of a typed term is
+     joined to it, and refused for a field that isn't of text; so that a dashboard's parameters never change a
+     query, a term of StroomQL whose text has `${` in it is marked as one that takes no parameters
+     (`ExpressionTerm.takesParams`, false only), which the server and the browser leave as it is.
+     `ColumnConditions` works out the condition of a
+     conditional formatting rule: a term compares the values of a column as its format reads them, and what is
+     typed by the format too, a datetime by its pattern first; a column with no format compares each value as its
+     own type; case is ignored unless the condition says; `*` and `?` are wildcards of `=`, with `\*` and `\?`
+     the characters; `!=` finds a row with no value; `=` compares a value that can't be read with the text the
+     column shows, or its own text where the format shows none, as text in a column of numbers; and an order with
+     a value that can't be read as a format of numbers, datetimes or durations is refused. A typed and an untyped
+     term match alike. A condition item, and a term of `in dictionary`, `has` or the starts of words, are worked out
+     by `ExpressionPredicateFactory`. A rule that can't be worked out matches nothing and is reported, where it
+     failed the table, other than one that hides rows, which still fails it.
+   - **5d review fixes**, 2026-12-15: plain text in a rule is one value, commas and all, other than for `in` and
+     `between`; an error and XML compare as the text the column shows whatever the format; `\` escapes only `*` and
+     `?`, in finding wildcards and in removing escapes alike. A parameter with a default, as `${x:-5}`, is sent
+     with its value under `x`. The value picker's scope and a query pane's selection query keep a parameter alone
+     in a typed term for the server, as a search does: `FetchFieldValuesRequest` carries the parameters, and
+     `SuggestionsServiceImpl` writes them in by `FieldParamLiterals.replaceParameters`, leaving the scope's
+     expression out if one can't be read. `ParamLiterals.split` splits a value of `in`, a datetime's by
+     `DateExpressionParser.splitValues`. The providers of data no longer write the parameters in again after
+     `ResultStoreManager` (event searches, which don't pass through it, still do). The audit log records the
+     expression as it was searched, by the types of the source's fields, or as text if one can't be read.
 6. The grammars of quick filters and column filters, `RowValueFilter`, `ValPredicateFactory`, include and exclude, and
    the quick filters that match in the browser, moved to the server. Those whose rows are only in the browser send
    them or are given them. The old tokeniser and `SimpleStringExpressionParser` go.

@@ -73,6 +73,28 @@ public class DateTimeFormatter implements Formatter {
                 val -> DateUtil.parseLocal(val, format, zone));
     }
 
+    /// Reads text as a datetime by the format's pattern, in its time zone, as a person types what a column shows.
+    ///
+    /// @param value The text.
+    /// @return The datetime, or null if there is no pattern or the text doesn't fit it.
+    public Instant parseInstant(final String value) {
+        if (format == null || value == null) {
+            return null;
+        }
+        try {
+            return parse(value).atZone(zone).toInstant();
+        } catch (final RuntimeException e) {
+            return null;
+        }
+    }
+
+    /// Gives the time zone that the format shows datetimes in.
+    ///
+    /// @return The time zone.
+    public ZoneId getZone() {
+        return zone;
+    }
+
     @Override
     public String format(final Val value) {
         if (value == null) {
