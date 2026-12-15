@@ -18,7 +18,6 @@ package stroom.index.mock;
 
 import stroom.index.impl.IndexDocument;
 import stroom.index.impl.IndexShardWriter;
-import stroom.index.impl.ShardFullException;
 import stroom.index.shared.IndexException;
 
 import java.util.ArrayList;
@@ -45,7 +44,7 @@ public class MockIndexShardWriter implements IndexShardWriter {
     public void addDocument(final IndexDocument document) throws IndexException {
         try {
             if (documentCount.getAndIncrement() >= maxDocumentCount) {
-                throw new ShardFullException("Shard is full");
+                throw new IndexException("Shard is full");
             }
 
             // Create a new document and copy the fields.

@@ -20,7 +20,6 @@ import stroom.index.impl.IndexConfig;
 import stroom.index.impl.IndexDocument;
 import stroom.index.impl.IndexShardUtil;
 import stroom.index.impl.IndexShardWriter;
-import stroom.index.shared.IndexException;
 import stroom.index.shared.IndexShard;
 import stroom.index.shared.IndexVolume;
 import stroom.index.shared.LuceneIndexDoc;
@@ -48,7 +47,6 @@ import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class TestIndexShardIO extends StroomUnitTest {
 
@@ -77,32 +75,6 @@ class TestIndexShardIO extends StroomUnitTest {
         pathCreator = new SimplePathCreator(
                 () -> tempDir.resolve("home"),
                 () -> tempDir);
-    }
-
-    @Test
-    void testAddAfterCloseThrowsIndexException() throws IOException {
-        // Before #6226 adding to a closed writer threw Lucene's AlreadyClosedException, which ActiveShards
-        // didn't treat as a broken writer, so it kept the shard and the closed writer.
-        final IndexVolume volume = IndexVolume
-                .builder()
-                .path(FileUtil.getCanonicalPath(Files.createTempDirectory("stroom")))
-                .build();
-        final LuceneIndexDoc index = LuceneIndexDoc.builder()
-                .uuid(UUID.randomUUID().toString())
-                .name("Test")
-                .build();
-        final IndexShard idx1 = createShard(index, volume);
-        FileUtil.deleteDir(IndexShardUtil.getIndexPath(idx1, pathCreator));
-
-        final IndexShardWriter writer = new LuceneIndexShardWriter(
-                null, new IndexConfig(), idx1, pathCreator, MAX_DOCS, fieldFactory);
-        writer.addDocument(buildDocument(1));
-        writer.close();
-
-        assertThatThrownBy(() -> writer.addDocument(buildDocument(2)))
-                .isInstanceOf(IndexException.class);
-        assertThat(writer.getDocumentCount())
-                .isEqualTo(1);
     }
 
     @Test

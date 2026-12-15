@@ -18,7 +18,6 @@ package stroom.index.impl;
 
 import stroom.cache.api.CacheManager;
 import stroom.cache.api.StroomCache;
-import stroom.index.shared.IndexException;
 import stroom.index.shared.IndexShard;
 import stroom.index.shared.IndexShard.IndexShardStatus;
 import stroom.index.shared.LuceneIndexDoc;
@@ -36,33 +35,25 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
-import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 
 import java.time.Duration;
-import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiConsumer;
-import java.util.function.BiFunction;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -94,89 +85,37 @@ class TestIndexShardWriterCacheImpl {
     @Mock
     private StroomCache<Long, IndexShardWriter> cache;
 
+    private final Map<Long, IndexShardWriter> writers = new ConcurrentHashMap<>();
+    private ExecutorService executorService;
+    private IndexWriterConfig indexWriterConfig;
     @Mock
     private LuceneProvider luceneProvider;
-
-    // Stands in for the cache's entries.
-    private final Map<Long, IndexShardWriter> writers = new ConcurrentHashMap<>();
-    // The writers the mock Lucene provider hands out, by shard id, in the order they were opened.
-    private final Map<Long, List<CountingWriter>> openedWriters = new ConcurrentHashMap<>();
-    private Function<Long, CountingWriter> writerFactory = CountingWriter::new;
     private BiConsumer<Long, IndexShardWriter> removalListener;
-    private ExecutorService executorService;
-    private final AtomicInteger pendingTasks = new AtomicInteger();
-    private IndexWriterConfig indexWriterConfig;
+    private Function<Long, CountingWriter> writerFactory = CountingWriter::new;
     private IndexShardWriterCacheImpl indexShardWriterCache;
 
     @BeforeEach
     void setUp() {
-        // Unbounded, like the executors ExecutorProvider gives out.
-        executorService = Executors.newCachedThreadPool();
-        // Count tasks still to finish, so tests can wait for the cache's background closes.
-        final Executor countingExecutor = command -> {
-            pendingTasks.incrementAndGet();
-            executorService.execute(() -> {
-                try {
-                    command.run();
-                } finally {
-                    pendingTasks.decrementAndGet();
-                }
-            });
-        };
-        when(executorProvider.get(any(ThreadPool.class))).thenReturn(countingExecutor);
+        executorService = Executors.newFixedThreadPool(3);
+        when(executorProvider.get(any(ThreadPool.class))).thenReturn(executorService);
         doAnswer(invocation -> {
             removalListener = invocation.getArgument(2);
             return cache;
         }).when(cacheManager).create(anyString(), any(), any());
-        when(cache.keySet()).thenAnswer(invocation -> writers.keySet());
-        when(cache.values()).thenAnswer(invocation -> writers.values());
-        when(cache.getIfPresent(anyLong())).thenAnswer(invocation ->
-                Optional.ofNullable(writers.get(invocation.<Long>getArgument(0))));
         when(cache.get(anyLong(), any())).thenAnswer(invocation -> {
             final long indexShardId = invocation.<Long>getArgument(0);
-            final IndexShardWriter existing = writers.get(indexShardId);
-            if (existing != null) {
-                return existing;
-            }
             final Function<Long, IndexShardWriter> loader = invocation.getArgument(1);
-            final IndexShardWriter loaded = loader.apply(indexShardId);
-            writers.put(indexShardId, loaded);
-            return loaded;
+            return writers.computeIfAbsent(indexShardId, loader);
         });
         doAnswer(invocation -> {
-            evict(invocation.<Long>getArgument(0));
-            return null;
-        }).when(cache).invalidate(anyLong());
-        doAnswer(invocation -> {
-            writers.put(invocation.<Long>getArgument(0), invocation.getArgument(1));
-            return null;
-        }).when(cache).put(anyLong(), any());
-        when(cache.remove(anyLong(), any())).thenAnswer(invocation -> {
-            final long indexShardId = invocation.<Long>getArgument(0);
-            final IndexShardWriter writer = invocation.getArgument(1);
-            if (writers.remove(indexShardId, writer)) {
-                removalListener.accept(indexShardId, writer);
-                return true;
-            }
-            return false;
-        });
-        when(cache.compute(anyLong(), any())).thenAnswer(invocation -> {
-            final long indexShardId = invocation.<Long>getArgument(0);
-            final BiFunction<Long, IndexShardWriter, IndexShardWriter> remapping = invocation.getArgument(1);
-            final IndexShardWriter existing = writers.get(indexShardId);
-            final IndexShardWriter result = remapping.apply(indexShardId, existing);
-            if (result != null) {
-                writers.put(indexShardId, result);
-            } else if (existing != null) {
-                evict(indexShardId);
-            }
-            return result;
-        });
-        doAnswer(invocation -> {
-            writers.keySet().forEach(this::evict);
+            writers.keySet().forEach(indexShardId -> {
+                final IndexShardWriter removed = writers.remove(indexShardId);
+                if (removed != null) {
+                    removalListener.accept(indexShardId, removed);
+                }
+            });
             return null;
         }).when(cache).clear();
-
         when(indexShardDao.fetch(anyLong())).thenAnswer(invocation -> Optional.of(IndexShard.builder()
                 .id(invocation.<Long>getArgument(0))
                 .indexUuid("index-uuid")
@@ -189,13 +128,11 @@ class TestIndexShardWriterCacheImpl {
                 .maxDocsPerShard(1000)
                 .build());
         when(luceneProviderFactory.get(any())).thenReturn(luceneProvider);
-        when(luceneProvider.createIndexShardWriter(any(), anyInt())).thenAnswer(invocation -> {
-            final long indexShardId = invocation.<IndexShard>getArgument(0).getId();
-            final CountingWriter writer = writerFactory.apply(indexShardId);
-            openedWriters.computeIfAbsent(indexShardId, k -> new CopyOnWriteArrayList<>()).add(writer);
-            return writer;
-        });
-
+        when(luceneProvider.createIndexShardWriter(any(), anyInt())).thenAnswer(invocation ->
+                writerFactory.apply(invocation.<IndexShard>getArgument(0).getId()));
+        when(cache.keySet()).thenAnswer(invocation -> writers.keySet());
+        when(cache.getIfPresent(anyLong())).thenAnswer(invocation ->
+                Optional.ofNullable(writers.get(invocation.<Long>getArgument(0))));
         indexWriterConfig = new IndexWriterConfig();
 
         indexShardWriterCache = new IndexShardWriterCacheImpl(
@@ -350,441 +287,6 @@ class TestIndexShardWriterCacheImpl {
         assertThat(future).succeedsWithin(HANG_LIMIT);
     }
 
-    @Test
-    void testEviction_closesWriter() {
-        final IndexShardWriter writer = indexShardWriterCache.getOrOpenWriter(1);
-
-        indexShardWriterCache.close(writer);
-
-        waitFor(() -> openedWriter(1, 0).closeCount.get() == 1);
-        // Shutdown has nothing left to wait for.
-        assertThat(shutdownAsync()).succeedsWithin(HANG_LIMIT);
-    }
-
-    @Test
-    void testEvictionStuckBehindFlushDoesNotBlockOtherShards() {
-        // Before #6226 the close of an evicted writer ran inside openShards.compute(), so while it waited on a
-        // stuck flush it held a map lock that other shards' opens and closes need too.
-        indexWriterConfig = config(StroomDuration.ofMillis(200), StroomDuration.ofMillis(200));
-        writerFactory = indexShardId -> indexShardId == 1
-                ? new BlockingWriter(indexShardId)
-                : new CountingWriter(indexShardId);
-        final BlockingWriter stuckWriter = (BlockingWriter) indexShardWriterCache.getOrOpenWriter(1);
-
-        try {
-            assertThat(flushAllAsync()).succeedsWithin(HANG_LIMIT);
-            waitFor(() -> stuckWriter.flushCount.get() == 1);
-            // The close task now waits for the stuck flush.
-            indexShardWriterCache.close(stuckWriter);
-
-            // Enough shards that some share a map bin with shard 1.
-            final CompletableFuture<Void> opens = CompletableFuture.runAsync(() -> {
-                for (long indexShardId = 2; indexShardId <= 100; indexShardId++) {
-                    indexShardWriterCache.getOrOpenWriter(indexShardId);
-                }
-            });
-            assertThat(opens).succeedsWithin(HANG_LIMIT);
-            assertThat(stuckWriter.closeCount.get())
-                    .isZero();
-        } finally {
-            stuckWriter.release.countDown();
-        }
-
-        waitFor(() -> stuckWriter.closeCount.get() == 1);
-    }
-
-    @Test
-    void testReopenWhileEarlierWriterStuckInFlushFailsFast() {
-        indexWriterConfig = config(StroomDuration.ofMillis(200), StroomDuration.ofMillis(200));
-        writerFactory = BlockingWriter::new;
-        final BlockingWriter stuckWriter = (BlockingWriter) indexShardWriterCache.getOrOpenWriter(1);
-
-        try {
-            assertThat(flushAllAsync()).succeedsWithin(HANG_LIMIT);
-            waitFor(() -> stuckWriter.flushCount.get() == 1);
-            indexShardWriterCache.close(stuckWriter);
-
-            // The caller is told at once, so it can move on to another shard, rather than hang.
-            final CompletableFuture<IndexShardWriter> reopen = CompletableFuture.supplyAsync(() ->
-                    indexShardWriterCache.getOrOpenWriter(1));
-            assertThat(reopen).failsWithin(HANG_LIMIT)
-                    .withThrowableOfType(ExecutionException.class)
-                    .withCauseInstanceOf(IndexException.class);
-        } finally {
-            stuckWriter.release.countDown();
-        }
-
-        // Once the flush ends the earlier writer closes, and the shard opens again.
-        waitFor(() -> stuckWriter.closeCount.get() == 1);
-        waitFor(() -> !isFlushing(stuckWriter));
-        writerFactory = CountingWriter::new;
-        assertThat(indexShardWriterCache.getOrOpenWriter(1))
-                .isNotSameAs(stuckWriter);
-    }
-
-    @Test
-    void testShutdownGivesUpOnStuckClose() {
-        // Before #6226 shutdown waited forever for every writer to close.
-        indexWriterConfig = config(StroomDuration.ofMillis(200), StroomDuration.ofMillis(200));
-        writerFactory = indexShardId -> indexShardId == 1
-                ? new BlockingWriter(indexShardId)
-                : new CountingWriter(indexShardId);
-        final BlockingWriter stuckWriter = (BlockingWriter) indexShardWriterCache.getOrOpenWriter(1);
-        indexShardWriterCache.getOrOpenWriter(2);
-
-        try {
-            assertThat(flushAllAsync()).succeedsWithin(HANG_LIMIT);
-            waitFor(() -> stuckWriter.flushCount.get() == 1);
-
-            assertThat(shutdownAsync()).succeedsWithin(HANG_LIMIT);
-
-            // The other shard still closed.
-            waitFor(() -> openedWriter(2, 0).closeCount.get() == 1);
-        } finally {
-            stuckWriter.release.countDown();
-        }
-    }
-
-    @Test
-    void testShutdownWaitsWithoutLimitWhenZero() {
-        indexWriterConfig = config(StroomDuration.ofMillis(200), StroomDuration.ZERO);
-        writerFactory = BlockingWriter::new;
-        final BlockingWriter slowWriter = (BlockingWriter) indexShardWriterCache.getOrOpenWriter(1);
-
-        final CompletableFuture<Void> shutdown;
-        try {
-            assertThat(flushAllAsync()).succeedsWithin(HANG_LIMIT);
-            waitFor(() -> slowWriter.flushCount.get() == 1);
-
-            shutdown = shutdownAsync();
-            assertThat(shutdown).failsWithin(Duration.ofMillis(300));
-        } finally {
-            slowWriter.release.countDown();
-        }
-
-        assertThat(shutdown).succeedsWithin(HANG_LIMIT);
-        assertThat(slowWriter.closeCount.get())
-                .isEqualTo(1);
-    }
-
-    @Test
-    void testReopenWhileEarlierWriterStuckInDirectFlushFailsFast() {
-        // A flush started by flush(id), as the UI's flush action does, is not one flushAll() knows about.
-        // Reopening must still not wait on it, as that would happen inside the cache's map lock.
-        writerFactory = BlockingWriter::new;
-        final BlockingWriter stuckWriter = (BlockingWriter) indexShardWriterCache.getOrOpenWriter(1);
-        final CompletableFuture<Void> directFlush = CompletableFuture.runAsync(() ->
-                indexShardWriterCache.flush(1));
-
-        try {
-            waitFor(() -> stuckWriter.flushCount.get() == 1);
-            // The close task now holds the shard's lock while it waits for the stuck flush.
-            indexShardWriterCache.close(stuckWriter);
-
-            final CompletableFuture<IndexShardWriter> reopen = CompletableFuture.supplyAsync(() ->
-                    indexShardWriterCache.getOrOpenWriter(1));
-            assertThat(reopen).failsWithin(HANG_LIMIT)
-                    .withThrowableOfType(ExecutionException.class)
-                    .withCauseInstanceOf(IndexShardBusyException.class);
-        } finally {
-            stuckWriter.release.countDown();
-        }
-
-        assertThat(directFlush).succeedsWithin(HANG_LIMIT);
-        waitFor(() -> stuckWriter.closeCount.get() == 1);
-    }
-
-    @Test
-    void testReopenBeforeEvictionCloseRunsReportsBusyThenOpens() {
-        final IndexShardWriter first = indexShardWriterCache.getOrOpenWriter(1);
-        // The cache drops the entry, but its close has not been called yet.
-        writers.remove(1L);
-
-        // Opening again can't wait for the earlier writer to close, so it reports the shard busy, and makes
-        // sure that writer is being closed.
-        assertThatThrownBy(() -> indexShardWriterCache.getOrOpenWriter(1))
-                .isInstanceOf(IndexShardBusyException.class);
-        waitFor(() -> openedWriter(1, 0).closeCount.get() == 1);
-        waitFor(() -> pendingTasks.get() == 0);
-
-        final IndexShardWriter second = indexShardWriterCache.getOrOpenWriter(1);
-        assertThat(second)
-                .isNotSameAs(first);
-
-        // The late close for the first writer must not close the second one, or the first one again.
-        removalListener.accept(1L, first);
-        waitFor(() -> pendingTasks.get() == 0);
-        assertThat(openedWriter(1, 0).closeCount.get())
-                .isEqualTo(1);
-        assertThat(openedWriter(1, 1).closeCount.get())
-                .isZero();
-
-        assertThat(shutdownAsync()).succeedsWithin(HANG_LIMIT);
-        assertThat(openedWriter(1, 1).closeCount.get())
-                .isEqualTo(1);
-    }
-
-    @Test
-    void testFlushAll_flushesWriterDroppedByCacheRebuild() {
-        // A cache rebuild, after its config changes, swaps in a new cache without closing the old one's
-        // writers. Before #6226 flushAll() only flushed the cache's keys, so those writers were never committed.
-        final IndexShardWriter writer = indexShardWriterCache.getOrOpenWriter(1);
-        dropCacheWithoutClosing();
-
-        assertThat(flushAllAsync()).succeedsWithin(HANG_LIMIT);
-
-        assertThat(openedWriter(1, 0).flushCount.get())
-                .isEqualTo(1);
-        assertThat(writer)
-                .isSameAs(openedWriter(1, 0));
-    }
-
-    @Test
-    void testFlushAll_doesNotFlushWriterBeingClosed() {
-        // A writer being closed is committed by its close, so flushAll() leaves it alone.
-        writerFactory = BlockingWriter::new;
-        final BlockingWriter stuckWriter = (BlockingWriter) indexShardWriterCache.getOrOpenWriter(1);
-        final CompletableFuture<Void> directFlush = CompletableFuture.runAsync(() ->
-                indexShardWriterCache.flush(1));
-        try {
-            waitFor(() -> stuckWriter.flushCount.get() == 1);
-            // The close is queued behind the stuck flush.
-            indexShardWriterCache.close(stuckWriter);
-            indexWriterConfig = configWithFlushTimeout(StroomDuration.ofMillis(200));
-
-            assertThat(flushAllAsync()).succeedsWithin(HANG_LIMIT);
-            // The flush job's flush of this shard ends without touching the writer. Had it called flush(),
-            // it would still be blocked behind the stuck direct flush.
-            waitFor(() -> !isFlushing(stuckWriter));
-            assertThat(stuckWriter.flushCount.get())
-                    .isEqualTo(1);
-        } finally {
-            stuckWriter.release.countDown();
-        }
-
-        assertThat(directFlush).succeedsWithin(HANG_LIMIT);
-        waitFor(() -> stuckWriter.closeCount.get() == 1);
-    }
-
-    @Test
-    void testCloseOfStaleWriterLeavesNewerWriterOpen() {
-        // Before #6226 closing a writer invalidated whatever the cache held for its shard, so a caller holding
-        // an old writer evicted and closed the newer one.
-        final IndexShardWriter first = indexShardWriterCache.getOrOpenWriter(1);
-        assertThat(indexShardWriterCache.close(first))
-                .isTrue();
-        waitFor(() -> openedWriter(1, 0).closeCount.get() == 1);
-        waitFor(() -> pendingTasks.get() == 0);
-        final IndexShardWriter second = indexShardWriterCache.getOrOpenWriter(1);
-
-        assertThat(indexShardWriterCache.close(first))
-                .isFalse();
-        waitFor(() -> pendingTasks.get() == 0);
-
-        assertThat(openedWriter(1, 1).closeCount.get())
-                .isZero();
-        assertThat(indexShardWriterCache.getIfPresent(1))
-                .containsSame(second);
-    }
-
-    @Test
-    void testOpenRunsOutsideCacheLoad() {
-        // Before #6226 the writer was opened inside the cache's load, which holds a lock that other shards
-        // share, so a slow open blocked them.
-        final IndexShardWriter writer = indexShardWriterCache.getOrOpenWriter(1);
-
-        Mockito.verify(cache, Mockito.never()).get(anyLong(), any());
-        assertThat(indexShardWriterCache.getIfPresent(1))
-                .containsSame(writer);
-        assertThat(indexShardWriterCache.getOrOpenWriter(1))
-                .isSameAs(writer);
-    }
-
-    @Test
-    void testShardOpeningElsewhereIsBusy() throws InterruptedException {
-        // A second open of a shard that another thread is opening doesn't wait for it.
-        final CountDownLatch opening = new CountDownLatch(1);
-        final CountDownLatch release = new CountDownLatch(1);
-        writerFactory = indexShardId -> {
-            opening.countDown();
-            try {
-                release.await();
-            } catch (final InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
-            return new CountingWriter(indexShardId);
-        };
-        final CompletableFuture<IndexShardWriter> firstOpen = CompletableFuture.supplyAsync(() ->
-                indexShardWriterCache.getOrOpenWriter(1));
-        try {
-            assertThat(opening.await(HANG_LIMIT.toMillis(), TimeUnit.MILLISECONDS))
-                    .isTrue();
-            assertThatThrownBy(() -> indexShardWriterCache.getOrOpenWriter(1))
-                    .isInstanceOf(IndexShardBusyException.class);
-        } finally {
-            release.countDown();
-        }
-        assertThat(firstOpen).succeedsWithin(HANG_LIMIT);
-    }
-
-    @Test
-    void testCloseOfWriterWhoseCloseHasStartedIsStale() {
-        // A writer whose close has already started is on its way out, so a failure on it must not drop its
-        // healthy shard.
-        writerFactory = BlockingWriter::new;
-        final BlockingWriter stuckWriter = (BlockingWriter) indexShardWriterCache.getOrOpenWriter(1);
-        final CompletableFuture<Void> directFlush = CompletableFuture.runAsync(() ->
-                indexShardWriterCache.flush(1));
-        try {
-            waitFor(() -> stuckWriter.flushCount.get() == 1);
-            // The first close is for the shard's open writer, and its close then waits behind the flush.
-            assertThat(indexShardWriterCache.close(stuckWriter))
-                    .isTrue();
-            assertThat(indexShardWriterCache.close(stuckWriter))
-                    .isFalse();
-        } finally {
-            stuckWriter.release.countDown();
-        }
-        assertThat(directFlush).succeedsWithin(HANG_LIMIT);
-        waitFor(() -> stuckWriter.closeCount.get() == 1);
-    }
-
-    @Test
-    void testCloseRemovesOnlyItsOwnWriterWithoutComputing() {
-        // compute() counts as a write to the entry it leaves, which would reset a newer writer's expiry.
-        final IndexShardWriter writer = indexShardWriterCache.getOrOpenWriter(1);
-
-        indexShardWriterCache.close(writer);
-
-        Mockito.verify(cache, Mockito.never()).compute(anyLong(), any());
-        Mockito.verify(cache).remove(1L, writer);
-    }
-
-    @Test
-    void testCloseOfWriterDroppedByCacheRebuildReportsCurrent() {
-        // A writer a cache rebuild left behind is still the shard's open writer, so a failure on it must drop
-        // the shard, rather than be taken as a stale writer.
-        final IndexShardWriter writer = indexShardWriterCache.getOrOpenWriter(1);
-        dropCacheWithoutClosing();
-
-        assertThat(indexShardWriterCache.close(writer))
-                .isTrue();
-        waitFor(() -> openedWriter(1, 0).closeCount.get() == 1);
-    }
-
-    @Test
-    void testSweepClosesWriterDroppedByCacheRebuild() {
-        // Before #6226 a writer dropped by a cache rebuild stayed open until shutdown.
-        indexShardWriterCache.getOrOpenWriter(1);
-        dropCacheWithoutClosing();
-
-        // A writer is briefly outside the cache while it opens, so the first sweep only notes it.
-        indexShardWriterCache.sweep();
-        waitFor(() -> pendingTasks.get() == 0);
-        assertThat(openedWriter(1, 0).closeCount.get())
-                .isZero();
-
-        indexShardWriterCache.sweep();
-        waitFor(() -> openedWriter(1, 0).closeCount.get() == 1);
-        waitFor(() -> !indexShardWriterCache.isOpen(1));
-    }
-
-    @Test
-    void testSweepLeavesWritersInCacheOpen() {
-        indexShardWriterCache.getOrOpenWriter(1);
-        Mockito.clearInvocations(cache);
-
-        indexShardWriterCache.sweep();
-        indexShardWriterCache.sweep();
-        waitFor(() -> pendingTasks.get() == 0);
-
-        // Looking a writer up counts as a use, which would stop idle writers ever expiring.
-        Mockito.verify(cache, Mockito.never()).getIfPresent(anyLong());
-        Mockito.verify(cache, Mockito.never()).get(anyLong());
-        Mockito.verify(cache, Mockito.never()).get(anyLong(), any());
-
-        assertThat(openedWriter(1, 0).closeCount.get())
-                .isZero();
-        assertThat(indexShardWriterCache.isOpen(1))
-                .isTrue();
-    }
-
-    @Test
-    void testDeleteClosesWriterDroppedByCacheRebuild() {
-        // Before #6226 delete() only reached writers in the cache, so a dropped writer stayed open on a
-        // deleted shard, and the flush job kept committing into it.
-        indexShardWriterCache.getOrOpenWriter(1);
-        dropCacheWithoutClosing();
-
-        indexShardWriterCache.delete(1);
-
-        waitFor(() -> openedWriter(1, 0).closeCount.get() == 1);
-        waitFor(() -> !indexShardWriterCache.isOpen(1));
-    }
-
-    @Test
-    void testIsOpenWhileWriterStillClosing() {
-        // Shard files must not be deleted from disk while a writer that has left the cache is closing.
-        writerFactory = BlockingWriter::new;
-        final BlockingWriter stuckWriter = (BlockingWriter) indexShardWriterCache.getOrOpenWriter(1);
-        final CompletableFuture<Void> directFlush = CompletableFuture.runAsync(() ->
-                indexShardWriterCache.flush(1));
-        try {
-            waitFor(() -> stuckWriter.flushCount.get() == 1);
-            indexShardWriterCache.close(stuckWriter);
-
-            assertThat(indexShardWriterCache.getIfPresent(1))
-                    .isEmpty();
-            assertThat(indexShardWriterCache.isOpen(1))
-                    .isTrue();
-        } finally {
-            stuckWriter.release.countDown();
-        }
-
-        assertThat(directFlush).succeedsWithin(HANG_LIMIT);
-        waitFor(() -> !indexShardWriterCache.isOpen(1));
-    }
-
-    @Test
-    void testShardResetRunsWithoutInterrupt() {
-        // The Lucene writers set the interrupt flag again once they have closed. Before #6226 the shard's
-        // status reset then ran with it set, and could fail, leaving the shard CLOSING.
-        final AtomicBoolean interruptedDuringReset = new AtomicBoolean(false);
-        final CountDownLatch reset = new CountDownLatch(1);
-        doAnswer(invocation -> {
-            interruptedDuringReset.set(Thread.currentThread().isInterrupted());
-            reset.countDown();
-            return null;
-        }).when(indexShardDao).reset(anyLong());
-        writerFactory = indexShardId -> new CountingWriter(indexShardId) {
-            @Override
-            public synchronized void close() {
-                super.close();
-                Thread.currentThread().interrupt();
-            }
-        };
-        final IndexShardWriter writer = indexShardWriterCache.getOrOpenWriter(1);
-
-        indexShardWriterCache.close(writer);
-
-        waitFor(() -> reset.getCount() == 0);
-        assertThat(interruptedDuringReset.get())
-                .isFalse();
-    }
-
-    @Test
-    void testShutdownClosesWriterDroppedByCacheRebuild() {
-        // Before #6226 clearing the cache at shutdown didn't reach writers dropped by a cache rebuild, so
-        // shutdown waited for them forever.
-        indexWriterConfig = config(StroomDuration.ofMillis(200), StroomDuration.ZERO);
-        indexShardWriterCache.getOrOpenWriter(1);
-        dropCacheWithoutClosing();
-
-        assertThat(shutdownAsync()).succeedsWithin(HANG_LIMIT);
-        assertThat(openedWriter(1, 0).closeCount.get())
-                .isEqualTo(1);
-    }
-
     private CompletableFuture<Void> flushAllAsync() {
         // Run on its own thread so a hang fails the assertion instead of the whole test run.
         return CompletableFuture.runAsync(indexShardWriterCache::flushAll);
@@ -809,37 +311,72 @@ class TestIndexShardWriterCacheImpl {
         }
     }
 
+    @Test
+    void testShutdownClosesWriters() {
+        final IndexShardWriter writer = indexShardWriterCache.getOrOpenWriter(1);
+
+        assertThat(shutdownAsync()).succeedsWithin(HANG_LIMIT);
+
+        assertThat(((CountingWriter) writer).closeCount.get())
+                .isEqualTo(1);
+    }
+
+    @Test
+    void testShutdownGivesUpOnStuckClose() {
+        // Before #6226 shutdown waited forever for every writer to close.
+        indexWriterConfig = config(StroomDuration.ofMillis(200), StroomDuration.ofMillis(200));
+        writerFactory = BlockingWriter::new;
+        final BlockingWriter stuckWriter = (BlockingWriter) indexShardWriterCache.getOrOpenWriter(1);
+        // A flush that never ends holds the writer, so its close can't run.
+        final CompletableFuture<Void> stuckFlush = CompletableFuture.runAsync(() ->
+                indexShardWriterCache.flush(1));
+        try {
+            waitFor(() -> stuckWriter.flushCount.get() == 1);
+
+            assertThat(shutdownAsync()).succeedsWithin(HANG_LIMIT);
+            assertThat(stuckWriter.closeCount.get())
+                    .isZero();
+        } finally {
+            stuckWriter.release.countDown();
+        }
+        assertThat(stuckFlush).succeedsWithin(HANG_LIMIT);
+        waitFor(() -> stuckWriter.closeCount.get() == 1);
+    }
+
+    @Test
+    void testShutdownWaitsWithoutLimitWhenZero() {
+        indexWriterConfig = config(StroomDuration.ofMillis(200), StroomDuration.ZERO);
+        writerFactory = BlockingWriter::new;
+        final BlockingWriter slowWriter = (BlockingWriter) indexShardWriterCache.getOrOpenWriter(1);
+        final CompletableFuture<Void> slowFlush = CompletableFuture.runAsync(() ->
+                indexShardWriterCache.flush(1));
+
+        final CompletableFuture<Void> shutdown;
+        try {
+            waitFor(() -> slowWriter.flushCount.get() == 1);
+
+            shutdown = shutdownAsync();
+            // Still waiting, as there is no limit.
+            assertThat(shutdown).failsWithin(Duration.ofMillis(300));
+        } finally {
+            slowWriter.release.countDown();
+        }
+
+        assertThat(slowFlush).succeedsWithin(HANG_LIMIT);
+        assertThat(shutdown).succeedsWithin(HANG_LIMIT);
+        assertThat(slowWriter.closeCount.get())
+                .isEqualTo(1);
+    }
+
     private CompletableFuture<Void> shutdownAsync() {
+        // Run on its own thread so a hang fails the assertion instead of the whole test run.
         return CompletableFuture.runAsync(indexShardWriterCache::shutdown);
     }
 
-    /// Stand in for a cache rebuild, which drops the old cache's entries without telling the removal listener.
-    private void dropCacheWithoutClosing() {
-        writers.clear();
-    }
-
-    private void evict(final long indexShardId) {
-        final IndexShardWriter removed = writers.remove(indexShardId);
-        if (removed != null) {
-            removalListener.accept(indexShardId, removed);
+    private void addWriters(final IndexShardWriter... indexShardWriters) {
+        for (final IndexShardWriter indexShardWriter : indexShardWriters) {
+            writers.put(indexShardWriter.getIndexShardId(), indexShardWriter);
         }
-    }
-
-    private CountingWriter openedWriter(final long indexShardId, final int index) {
-        return openedWriters.get(indexShardId).get(index);
-    }
-
-    private void addWriters(final CountingWriter... indexShardWriters) {
-        // Open them through the cache, as flushAll() works on the writers the cache has opened.
-        final Map<Long, CountingWriter> writersById = new ConcurrentHashMap<>();
-        for (final CountingWriter indexShardWriter : indexShardWriters) {
-            writersById.put(indexShardWriter.getIndexShardId(), indexShardWriter);
-        }
-        writerFactory = writersById::get;
-        for (final CountingWriter indexShardWriter : indexShardWriters) {
-            indexShardWriterCache.getOrOpenWriter(indexShardWriter.getIndexShardId());
-        }
-        writerFactory = CountingWriter::new;
     }
 
     private static IndexWriterConfig configWithFlushTimeout(final StroomDuration flushTimeout) {
@@ -854,13 +391,10 @@ class TestIndexShardWriterCacheImpl {
                 null,
                 StroomDuration.ZERO,
                 flushTimeout,
-                shutdownTimeout,
-                null);
+                shutdownTimeout);
     }
 
-
     // --------------------------------------------------------------------------------
-
 
     private static class CountingWriter implements IndexShardWriter {
 
@@ -908,9 +442,7 @@ class TestIndexShardWriterCacheImpl {
         }
     }
 
-
     // --------------------------------------------------------------------------------
-
 
     private static class BlockingWriter extends CountingWriter {
 

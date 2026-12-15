@@ -570,7 +570,6 @@ appConfig:
         maximumSize: 100
         refreshAfterWrite: null
         statisticsMode: "INTERNAL"
-      busyShardWait: "PT30S"
       cache:
         coreItems: 50
         maxItems: 100

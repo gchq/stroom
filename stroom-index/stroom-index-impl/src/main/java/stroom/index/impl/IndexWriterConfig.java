@@ -35,7 +35,6 @@ public class IndexWriterConfig extends AbstractConfig implements IsStroomConfig 
 
     static final StroomDuration DEFAULT_FLUSH_TIMEOUT = StroomDuration.ofMinutes(5);
     static final StroomDuration DEFAULT_SHUTDOWN_TIMEOUT = StroomDuration.ofMinutes(10);
-    static final StroomDuration DEFAULT_BUSY_SHARD_WAIT = StroomDuration.ofSeconds(30);
 
     private final CacheConfig activeShardCache;
     private final CacheConfig indexShardWriterCache;
@@ -44,7 +43,6 @@ public class IndexWriterConfig extends AbstractConfig implements IsStroomConfig 
     private final StroomDuration slowIndexWriteWarningThreshold;
     private final StroomDuration flushTimeout;
     private final StroomDuration shutdownTimeout;
-    private final StroomDuration busyShardWait;
 
     public IndexWriterConfig() {
         activeShardCache = CacheConfig.builder()
@@ -62,7 +60,6 @@ public class IndexWriterConfig extends AbstractConfig implements IsStroomConfig 
         slowIndexWriteWarningThreshold = StroomDuration.ofSeconds(1);
         flushTimeout = DEFAULT_FLUSH_TIMEOUT;
         shutdownTimeout = DEFAULT_SHUTDOWN_TIMEOUT;
-        busyShardWait = DEFAULT_BUSY_SHARD_WAIT;
     }
 
     @SuppressWarnings("unused")
@@ -73,15 +70,13 @@ public class IndexWriterConfig extends AbstractConfig implements IsStroomConfig 
             @JsonProperty("cache") final IndexShardWriterCacheConfig indexShardWriterCacheConfig,
             @JsonProperty("slowIndexWriteWarningThreshold") final StroomDuration slowIndexWriteWarningThreshold,
             @JsonProperty("flushTimeout") final StroomDuration flushTimeout,
-            @JsonProperty("shutdownTimeout") final StroomDuration shutdownTimeout,
-            @JsonProperty("busyShardWait") final StroomDuration busyShardWait) {
+            @JsonProperty("shutdownTimeout") final StroomDuration shutdownTimeout) {
         this.activeShardCache = activeShardCache;
         this.indexShardWriterCache = indexShardWriterCache;
         this.indexShardWriterCacheConfig = indexShardWriterCacheConfig;
         this.slowIndexWriteWarningThreshold = slowIndexWriteWarningThreshold;
         this.flushTimeout = Objects.requireNonNullElse(flushTimeout, DEFAULT_FLUSH_TIMEOUT);
         this.shutdownTimeout = Objects.requireNonNullElse(shutdownTimeout, DEFAULT_SHUTDOWN_TIMEOUT);
-        this.busyShardWait = Objects.requireNonNullElse(busyShardWait, DEFAULT_BUSY_SHARD_WAIT);
     }
 
     public CacheConfig getActiveShardCache() {
@@ -133,20 +128,6 @@ public class IndexWriterConfig extends AbstractConfig implements IsStroomConfig 
         return shutdownTimeout;
     }
 
-    /// How long indexing waits for a busy index shard before it starts a new shard instead.
-    ///
-    /// @return The busy shard wait. Zero or negative means start a new shard straight away.
-    @NotNull
-    @JsonProperty
-    @JsonPropertyDescription("How long indexing waits for an index shard to stop being busy before it starts " +
-            "a new shard instead. A shard is busy while its earlier writer is still closing, which normally " +
-            "takes seconds. A longer wait means fewer part filled shards when a close is slow, but indexing " +
-            "into that index partition waits that long. " +
-            "A value of '0', 'PT0' or less means start a new shard straight away.")
-    public StroomDuration getBusyShardWait() {
-        return busyShardWait;
-    }
-
     @Override
     public String toString() {
         return "IndexWriterConfig{" +
@@ -156,7 +137,6 @@ public class IndexWriterConfig extends AbstractConfig implements IsStroomConfig 
                 ", slowIndexWriteWarningThreshold=" + slowIndexWriteWarningThreshold +
                 ", flushTimeout=" + flushTimeout +
                 ", shutdownTimeout=" + shutdownTimeout +
-                ", busyShardWait=" + busyShardWait +
                 '}';
     }
 }

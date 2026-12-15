@@ -46,7 +46,6 @@ import org.apache.lucene553.document.Document;
 import org.apache.lucene553.index.IndexWriter;
 import org.apache.lucene553.index.IndexWriterConfig;
 import org.apache.lucene553.index.LiveIndexWriterConfig;
-import org.apache.lucene553.store.AlreadyClosedException;
 import org.apache.lucene553.store.Directory;
 import org.apache.lucene553.store.LockObtainFailedException;
 import org.apache.lucene553.store.NIOFSDirectory;
@@ -109,8 +108,6 @@ class Lucene553IndexShardWriter implements IndexShardWriter {
 
     private final AtomicBoolean open = new AtomicBoolean();
     private final AtomicInteger adding = new AtomicInteger();
-    // Set once a close starts, so no document is added that the close might not include.
-    private final AtomicBoolean closing = new AtomicBoolean();
 
     /**
      * Convenience constructor used in tests.
@@ -269,12 +266,6 @@ class Lucene553IndexShardWriter implements IndexShardWriter {
     private void addDocument(final Document document) throws IndexException {
         adding.incrementAndGet();
         try {
-            // Checked after counting this add, and the close sets the flag before it waits for adds, so either
-            // the close waits for this document or this document is refused.
-            if (closing.get()) {
-                // Refuse it, so the caller adds it to another writer instead of it being lost.
-                throw new IndexException("Index shard writer is closing " + this);
-            }
             // An Exception might be thrown here if the index
             // has been deleted. If this happens log the error
             // and return false so that the pool can return a
@@ -302,17 +293,11 @@ class Lucene553IndexShardWriter implements IndexShardWriter {
                                 + " stroom.index.writer.slowIndexWriteWarningThreshold)");
                     }
                 }
-            } catch (final AlreadyClosedException e) {
-                documentCount.decrementAndGet();
-                // Say so as an IndexException, so the caller stops using this writer and its shard.
-                throw new IndexException("Index shard writer is closed " + this, e);
             } catch (final RuntimeException e) {
                 documentCount.decrementAndGet();
                 throw e;
             }
         } catch (final IOException e) {
-            // The document wasn't added, so don't count it.
-            documentCount.decrementAndGet();
             throw new UncheckedIOException(e);
 
         } finally {
@@ -359,7 +344,6 @@ class Lucene553IndexShardWriter implements IndexShardWriter {
             LOGGER.debug(() -> "Starting close " + this);
 
             boolean interrupted = false;
-            closing.set(true);
             try {
                 // Perform close.
                 // Wait for us to stop adding docs, as Lucene must not close while docs are being added.

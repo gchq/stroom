@@ -26,22 +26,18 @@ import stroom.index.shared.IndexVolume.VolumeUseState;
 import stroom.index.shared.LuceneVersion;
 import stroom.index.shared.LuceneVersionUtil;
 import stroom.node.api.NodeInfo;
-import stroom.util.concurrent.ThreadUtil;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
 import stroom.util.shared.NullSafe;
 import stroom.util.shared.ResultPage;
-import stroom.util.time.StroomDuration;
 
 import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
-import java.util.Objects;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.ReentrantLock;
-import java.util.function.Supplier;
 
 public class ActiveShards {
 
@@ -57,7 +53,6 @@ public class ActiveShards {
             IndexShardStatus.CLOSING);
 
     private static final int MAX_ATTEMPTS = 10;
-    private static final long BUSY_SHARD_RETRY_MS = 100;
 
     private final NodeInfo nodeInfo;
     private final IndexShardWriterCache indexShardWriterCache;
@@ -68,18 +63,8 @@ public class ActiveShards {
     private final Integer shardsPerPartition;
     private final Integer maxDocsPerShard;
     private final AtomicInteger sequence = new AtomicInteger();
-    private final Supplier<StroomDuration> busyShardWaitSupplier;
     private volatile List<IndexShard> indexShards;
 
-    /// Creates the active shards for an index shard key, waiting the default time for a busy shard.
-    ///
-    /// @param nodeInfo              This node.
-    /// @param indexShardWriterCache The cache of open index shard writers.
-    /// @param indexShardDao         The index shard DAO.
-    /// @param indexShardCreator     Creates new index shards.
-    /// @param shardsPerPartition    The number of shards to keep active in each partition.
-    /// @param maxDocsPerShard       The most documents a shard may hold.
-    /// @param indexShardKey         The index and partition these shards are for.
     public ActiveShards(final NodeInfo nodeInfo,
                         final IndexShardWriterCache indexShardWriterCache,
                         final IndexShardDao indexShardDao,
@@ -87,36 +72,6 @@ public class ActiveShards {
                         final Integer shardsPerPartition,
                         final Integer maxDocsPerShard,
                         final IndexShardKey indexShardKey) {
-        this(nodeInfo,
-                indexShardWriterCache,
-                indexShardDao,
-                indexShardCreator,
-                shardsPerPartition,
-                maxDocsPerShard,
-                indexShardKey,
-                () -> IndexWriterConfig.DEFAULT_BUSY_SHARD_WAIT);
-    }
-
-    /// Creates the active shards for an index shard key.
-    ///
-    /// @param nodeInfo              This node.
-    /// @param indexShardWriterCache The cache of open index shard writers.
-    /// @param indexShardDao         The index shard DAO.
-    /// @param indexShardCreator     Creates new index shards.
-    /// @param shardsPerPartition    The number of shards to keep active in each partition.
-    /// @param maxDocsPerShard       The most documents a shard may hold.
-    /// @param indexShardKey         The index and partition these shards are for.
-    /// @param busyShardWaitSupplier Supplies how long to wait for a busy shard before starting a new
-    ///                              shard instead (see {@link IndexWriterConfig#getBusyShardWait()}).
-    public ActiveShards(final NodeInfo nodeInfo,
-                        final IndexShardWriterCache indexShardWriterCache,
-                        final IndexShardDao indexShardDao,
-                        final IndexShardCreator indexShardCreator,
-                        final Integer shardsPerPartition,
-                        final Integer maxDocsPerShard,
-                        final IndexShardKey indexShardKey,
-                        final Supplier<StroomDuration> busyShardWaitSupplier) {
-        this.busyShardWaitSupplier = Objects.requireNonNull(busyShardWaitSupplier);
         this.nodeInfo = nodeInfo;
         this.indexShardWriterCache = indexShardWriterCache;
         this.indexShardDao = indexShardDao;
@@ -132,7 +87,7 @@ public class ActiveShards {
 
     public void addDocument(final IndexDocument document) {
         // Try and add the document silently without locking.
-        final boolean success = addDocument(document, false, new ArrayList<>()) == AddResult.ADDED;
+        final boolean success = addDocument(document, false);
 
         // Attempt under lock if we failed to add.
         if (!success) {
@@ -146,59 +101,22 @@ public class ActiveShards {
         boolean success = false;
         lock.lock();
         try {
-            final long busyStartNanos = System.nanoTime();
-            final long busyShardWaitNanos = NullSafe.getOrElse(
-                    busyShardWaitSupplier.get(),
-                    StroomDuration::toNanos,
-                    0L);
-            int attempt = 0;
-            while (!success && attempt < MAX_ATTEMPTS) {
-                final List<IndexShard> busyShards = new ArrayList<>();
-                final AddResult result = addDocument(document, false, busyShards);
-                success = result == AddResult.ADDED;
+            for (int attempt = 0; !success && attempt < MAX_ATTEMPTS; attempt++) {
+                success = addDocument(document, false);
                 if (!success) {
-                    if (result == AddResult.BUSY
-                        && System.nanoTime() - busyStartNanos < busyShardWaitNanos) {
-                        // A busy shard frees up once its earlier writer has closed, so wait for it rather
-                        // than start a new, part filled, shard. If the task is stopped this throws, which
-                        // ends the task.
-                        ThreadUtil.sleep(BUSY_SHARD_RETRY_MS);
-                    } else if (result == AddResult.STALE) {
-                        // The writer had already been replaced, and the shard is still fine, so try it again.
-                        attempt++;
-                    } else if (result == AddResult.BUSY) {
-                        // Busy for too long. Stop using these shards, so later documents don't wait for them
-                        // too. getIndexShards() starts new shards in their place.
-                        LOGGER.warn(() -> LogUtil.message(
-                                "Index shard(s) {} still busy after {}, so no longer adding documents to them",
-                                busyShards.stream().map(IndexShard::getId).toList(),
-                                busyShardWaitSupplier.get()));
-                        busyShards.forEach(this::removeActiveShard);
-                        attempt++;
-                    } else {
-                        // If we weren't successful then try adding a shard.
-                        addActiveShard(indexShardKey);
-                        attempt++;
-                    }
+                    // If we weren't successful then try adding a shard.
+                    addActiveShard(indexShardKey);
                 }
             }
 
             // One final try that will throw an index exception if needed.
             if (!success) {
-                final AddResult result;
                 try {
-                    result = addDocument(document, true, new ArrayList<>());
+                    addDocument(document, true);
                 } catch (final IndexException e) {
                     throw e;
                 } catch (final RuntimeException e) {
                     throw new IndexException(e.getMessage(), e);
-                }
-                if (result != AddResult.ADDED) {
-                    // Don't lose the document without saying so.
-                    throw new IndexException(LogUtil.message(
-                            "Unable to add document to any index shard for {} after {} attempts",
-                            indexShardKey,
-                            MAX_ATTEMPTS + 1));
                 }
             }
         } finally {
@@ -206,60 +124,41 @@ public class ActiveShards {
         }
     }
 
-    private AddResult addDocument(final IndexDocument document,
-                                  final boolean throwException,
-                                  final List<IndexShard> busyShards) {
+    private boolean addDocument(final IndexDocument document,
+                                final boolean throwException) {
         final List<IndexShard> indexShards = getIndexShards();
         final int offset = sequence.getAndIncrement();
         final int rem = Math.abs(offset % indexShards.size());
 
-        boolean anyFailed = false;
-        boolean anyStale = false;
-        for (int i = 0; i < indexShards.size(); i++) {
-            final IndexShard indexShard = indexShards.get((rem + i) % indexShards.size());
-            final AddResult result = addDocument(document, indexShard, throwException);
-            if (result == AddResult.ADDED) {
-                return AddResult.ADDED;
+        for (int i = rem; i < indexShards.size(); i++) {
+            final IndexShard indexShard = indexShards.get(i);
+            if (addDocument(document, indexShard, throwException)) {
+                return true;
             }
-            if (result == AddResult.BUSY) {
-                busyShards.add(indexShard);
+        }
+        for (int i = 0; i < rem; i++) {
+            final IndexShard indexShard = indexShards.get(i);
+            if (addDocument(document, indexShard, throwException)) {
+                return true;
             }
-            anyFailed |= result == AddResult.FAILED;
-            anyStale |= result == AddResult.STALE;
         }
-        // A failure counts first, so each pass with one uses up an attempt, and replacing failed shards is
-        // limited, even while waiting for a busy shard.
-        if (anyFailed) {
-            return AddResult.FAILED;
-        }
-        if (!busyShards.isEmpty()) {
-            return AddResult.BUSY;
-        }
-        return anyStale
-                ? AddResult.STALE
-                : AddResult.FAILED;
+        return false;
     }
 
-    private AddResult addDocument(final IndexDocument document,
-                                  final IndexShard indexShard,
-                                  final boolean throwException) {
+    private boolean addDocument(final IndexDocument document,
+                                final IndexShard indexShard,
+                                final boolean throwException) {
         try {
             final IndexShardWriter indexShardWriter = indexShardWriterCache.getOrOpenWriter(indexShard.getId());
             try {
                 indexShardWriter.addDocument(document);
-                return AddResult.ADDED;
+                return true;
 
             } catch (final IndexException | UncheckedIOException e) {
                 LOGGER.trace(e::getMessage, e);
 
-                // A full shard is done with, whichever writer said so. Otherwise, if the cache had already
-                // moved on to a newer writer, this one was just stale, and the shard is still fine to use.
-                final boolean wasCurrentWriter = indexShardWriterCache.close(indexShardWriter);
-                if (wasCurrentWriter || e instanceof ShardFullException) {
-                    removeActiveShard(indexShard);
-                } else {
-                    return AddResult.STALE;
-                }
+                removeActiveShard(indexShard);
+                indexShardWriterCache.close(indexShardWriter);
 
             } catch (final RuntimeException e) {
                 if (throwException) {
@@ -269,11 +168,6 @@ public class ActiveShards {
                     LOGGER.debug(e::getMessage, e);
                 }
             }
-        } catch (final IndexShardBusyException e) {
-            // The shard is fine, so keep it, and use another one for now. Even on the last try, as another
-            // shard may take the document. The caller throws if none does.
-            LOGGER.debug(e::getMessage, e);
-            return AddResult.BUSY;
         } catch (final RuntimeException e) {
             if (throwException) {
                 LOGGER.error(e::getMessage, e);
@@ -283,7 +177,7 @@ public class ActiveShards {
             }
             removeActiveShard(indexShard);
         }
-        return AddResult.FAILED;
+        return false;
     }
 
     private List<IndexShard> getIndexShards() {
@@ -382,17 +276,5 @@ public class ActiveShards {
         LOGGER.debug("Creating shard for key {} on {}", indexShardKey, thisNodeName);
         return indexShardCreator.createIndexShard(indexShardKey, thisNodeName);
     }
-
-
-    // --------------------------------------------------------------------------------
-
-
-    private enum AddResult {
-        ADDED,
-        // The shard's earlier writer is still closing.
-        BUSY,
-        // The writer had already been replaced, so the shard is still fine to use.
-        STALE,
-        FAILED
-    }
 }
+

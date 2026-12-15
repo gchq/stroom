@@ -50,6 +50,7 @@ import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
@@ -142,10 +143,10 @@ public class IndexShardManager {
                             final Iterator<IndexShard> iter = shards.getValues().iterator();
                             while (!Thread.currentThread().isInterrupted() && iter.hasNext()) {
                                 final IndexShard shard = iter.next();
+                                final Optional<IndexShardWriter> optional =
+                                        indexShardWriterCache.getIfPresent(shard.getId());
                                 try {
-                                    // Ask about any writer, not just those in the cache, as a writer
-                                    // that has left the cache may still be closing into these files.
-                                    if (indexShardWriterCache.isOpen(shard.getId())) {
+                                    if (optional.isPresent()) {
                                         LOGGER.debug(() ->
                                                 "deleteShardsFromDisk() - Unable to delete index " +
                                                 "shard " + shard.getId() + " as it is currently " +
