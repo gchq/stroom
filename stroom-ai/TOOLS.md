@@ -8659,8 +8659,20 @@ records hold no object of is left out.
 * **A large draft, outside Stroom** (`DraftOutline`, 2026-11-20): for a client outside Stroom (not Stroom AI's chat)
   a result over 40,000 characters is saved to `/outputs/drafts/<build>.json` and gives `mapping_outline` in place of
   `mapping`: each rule's TypeId, recognised by (in words), Description, vendor-code Data and what else it writes, and
-  the common entries; `writes` dropped, then rules cut with a count, if it is still too large. The hint says how to read one rule's entries from the file (a workspace read cuts lines at 2,000
-  characters) and to build with `changes=` only, `changes={}` building the draft as it stands.
+  the common entries, and `event_types` (each event type, by its fixed TypeId else its rule's name, to `N rules, D
+  Data`); `writes` dropped, then rules cut with a count, then `event_types` cut with a count
+  (`event_types_not_listed`), if it is still too large. The hint says to read event types' rules with `event_types=`
+  (not jq or read_file on the file) and to build with `changes=` only, `changes={}` building the draft as it stands.
+* **A draft a page at a time** (`DraftPages`, decided by the user 2026-12-15; seen: a 4,845,008-character draft in
+  the chat, dug into with jq, grep and read_file): `event_types=` (TypeIds as `mapping_outline`'s `event_types`
+  lists them, or rule names; any case where none matches as given) gives only those event types' rules in full
+  (`rules`, in the mapping's order), the whole `common` (every event type's), `rules_given` (`N of the draft's M
+  rules`), `data_placement` for them where the schema version is given or chosen for the build, `not_used` (other
+  arguments given), and a hint, from the draft `SentMappings` holds (`draft:<build>`; no build given: the session's
+  build, else the draft made with no build). Nothing is drafted, read or saved again. Refused, one line, where no
+  draft is held ("draft first") or a name is no event type's nor rule's (the closest up to 5, else the first 5).
+  Never outlined; in Stroom AI's chat a page past the inline limit is its own stub outline (given whole up to
+  10,000 characters).
   Still too large once outlined (eval case 68, 300 event types: 58,000 characters): the source notes' lists counted,
   each note cut to its start, the schema check's warnings in brief, `data_placement`'s entries cut to their first 10
   rules and 50 Data fields (`more_rules`, `more_data`), then `writes` dropped and rules cut, the rest saved to `/outputs/draft_translation_mapping/<build>.json`

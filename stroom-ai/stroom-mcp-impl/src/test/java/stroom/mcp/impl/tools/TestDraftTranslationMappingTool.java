@@ -1670,6 +1670,75 @@ class TestDraftTranslationMappingTool {
                 "draft_translation_mapping with build= asks");
     }
 
+    @Test
+    void eventTypesGivesOnlyThoseEventTypesRulesFromTheDraftHeldWithoutDraftingAgain() {
+        // Seen in a colleague's onboarding (2026-12-15): a draft of 4,845,008 characters, saved and outlined, and
+        // most of the agent's helper calls spent digging single event types' rules out of the saved file.
+        twoEventTypesNoted();
+        final Map<String, Object> draft = world.call(tool, Map.of("samples", Map.of("acme.csv", CSV),
+                "build", "acme-v1"));
+        assertThat(draft).doesNotContainKey("error");
+        final Map<String, String> sessionFiles = new LinkedHashMap<>(world.files());
+        final Map<String, String> userFiles = new LinkedHashMap<>(world.userFiles());
+
+        // Their TypeId read from a field, each event type is named by its rule's name.
+        assertThat(DraftPages.listing(JsonValues.map(draft.get("mapping")))).containsKeys("login", "logout");
+
+        final Map<String, Object> page = world.call(tool, Map.of("build", "acme-v1", "event_types",
+                List.of("login"), "stream_ids", List.of(7)));
+
+        assertThat(page).doesNotContainKey("error").doesNotContainKey("mapping");
+        final List<Map<String, Object>> rules = JsonValues.maps(page.get("rules"));
+        assertThat(rules).isNotEmpty().allSatisfy(rule -> assertThat(DraftPages.typeName(rule)).isEqualTo("login"));
+        final int all = JsonValues.maps(((Map<?, ?>) draft.get("mapping")).get("events")).size();
+        assertThat(rules.size()).isLessThan(all);
+        assertThat(page).containsEntry("event_types", List.of("login"))
+                .containsEntry("rules_given", rules.size() + " of the draft's " + all + " rules")
+                .containsEntry("common", ((Map<?, ?>) draft.get("mapping")).get("common"))
+                .containsEntry("not_used", List.of("stream_ids"));
+        assertThat((String) page.get("hint")).contains("nothing drafted or saved again", "changes=");
+        // Nothing drafted or saved again: no sample read, no file written.
+        Mockito.verifyNoInteractions(world.sampleStreamTexts);
+        assertThat(world.files()).isEqualTo(sessionFiles);
+        assertThat(world.userFiles()).isEqualTo(userFiles);
+    }
+
+    @Test
+    void eventTypesRefusesANameNoEventTypeHasNamingTheClosest() {
+        twoEventTypesNoted();
+        world.call(tool, Map.of("samples", Map.of("acme.csv", CSV), "build", "acme-v1"));
+
+        final Map<String, Object> refused = world.call(tool, Map.of("build", "acme-v1", "event_types",
+                List.of("logn")));
+
+        assertThat(String.valueOf(refused.get("error"))).contains("No event type 'logn' in the draft of build "
+                                                                  + "'acme-v1'; closest: login");
+    }
+
+    @Test
+    void eventTypesRefusesWhereNoDraftIsHeld() {
+        final Map<String, Object> refused = world.call(tool, Map.of("build", "acme-v2", "event_types",
+                List.of("Logon")));
+
+        assertThat(String.valueOf(refused.get("error"))).contains("No draft is held for build 'acme-v2': draft "
+                                                                  + "first (draft_translation_mapping without "
+                                                                  + "event_types).");
+    }
+
+    // Source notes of build acme-v1 cataloguing CSV's two actions, each its own event type.
+    private void twoEventTypesNoted() {
+        final String notes = world.inBuild("acme-v1", DocumentationDoc.TYPE, "Acme - Source notes").getUuid();
+        world.world.docs.put(notes, DocumentationDoc.builder().uuid(notes).name("Acme - Source notes").version("v0")
+                .data("# Acme source notes\n\n<!-- stroom-mcp source notes\n{\"source\": \"Acme\", \"fields\": [], "
+                      + "\"events\": [{\"event\": \"login\", \"description\": \"A user logged in\", "
+                      + "\"event_detail\": \"Authenticate\", \"type_id\": \"Logon\", \"field\": \"action\", "
+                      + "\"value\": \"login\", \"action\": \"Logon\"}, {\"event\": \"logout\", "
+                      + "\"description\": \"A user logged out\", \"event_detail\": \"Authenticate\", "
+                      + "\"type_id\": \"Logoff\", \"field\": \"action\", \"value\": \"logout\", "
+                      + "\"action\": \"Logoff\"}]}\n-->\n")
+                .build());
+    }
+
     // JSON lines in the stream, the second record's body that long.
     private void longValues(final long streamId, final int length) {
         final String lines = "{\"time\": \"2026-10-01T10:00:00.000Z\", \"user\": \"bob\", \"body\": \"short\"}\n"

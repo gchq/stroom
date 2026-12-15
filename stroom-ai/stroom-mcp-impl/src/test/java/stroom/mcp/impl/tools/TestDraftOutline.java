@@ -121,6 +121,7 @@ class TestDraftOutline {
                 "input", "json",
                 "common", List.of("EventTime/TimeCreated choose from time, ts (yours to decide)",
                         "EventDetail/Description <- msg"),
+                "event_types", Map.of("Authenticate-Logon", "1 rule, 3 Data", "Unknown", "1 rule, 0 Data"),
                 "events", List.of(
                         Map.of("name", "Authenticate-Logon", "type_id", "= 'Authenticate-Logon'",
                                 "recognised_by", List.of("action = login"),
@@ -133,8 +134,50 @@ class TestDraftOutline {
                                 "description", "(common's) <- msg",
                                 "writes", List.of(), "other_data", 0, "catch_all", true))));
         assertThat((String) result.get("hint")).startsWith("The draft is too large to show whole here")
-                .contains("saved whole, for this session, at /outputs/drafts/acme_v1.json", "changes=", "jq")
+                .contains("call draft_translation_mapping build= event_types=[names as mapping_outline's "
+                          + "event_types lists them] (nothing drafted again), not jq or read_file on "
+                          + "/outputs/drafts/acme_v1.json, where it is saved whole for this session.", "changes=")
                 .endsWith("Build it as drafted.");
+    }
+
+    @Test
+    void theOutlineListsEachEventTypeByTheNameEventTypesTakesBeforeItsRules() {
+        // Decided by the user 2026-12-15: the outline names each event type as event_types= takes it, with its
+        // rules and Data counted, so a type's rules are asked for by name, not dug out of the saved file.
+        final ChatWorkspace chats = Mockito.mock(ChatWorkspace.class);
+        Mockito.when(chats.write(anyInt(), any(WorkspacePath.class), anyString(), any())).thenReturn(7);
+        final Map<String, Object> result = largeDraft();
+
+        DraftOutline.outlineIfLarge(CLIENT, result, Optional.of(new SessionWorkspace(chats, 1)), "acme-v1",
+                40_000);
+
+        final Map<String, Object> outline = JsonValues.map(result.get("mapping_outline"));
+        final Map<String, Object> types = JsonValues.map(outline.get("event_types"));
+        assertThat(types).hasSize(60).containsEntry("Process-Code0", "1 rule, 1 Data")
+                .containsEntry("Process-Code59", "1 rule, 1 Data");
+        assertThat(List.copyOf(outline.keySet())).containsSubsequence("event_types", "events");
+    }
+
+    @Test
+    void anOutlineStillPastTheLimitOnceItsRulesAreCutListsTheEventTypesThatFit() {
+        final ChatWorkspace chats = Mockito.mock(ChatWorkspace.class);
+        Mockito.when(chats.write(anyInt(), any(WorkspacePath.class), anyString(), any())).thenReturn(7);
+        final List<Map<String, Object>> rules = new ArrayList<>();
+        for (int i = 0; i < 400; i++) {
+            rules.add(Map.of("name", "process_code" + i,
+                    "fields", List.of(Map.of("path", "EventDetail/TypeId", "value", "Process-Code" + i))));
+        }
+        final Map<String, Object> result = new LinkedHashMap<>();
+        result.put("mapping", Map.of("input", "json", "events", rules));
+
+        DraftOutline.outlineIfLarge(CLIENT, result, Optional.of(new SessionWorkspace(chats, 1)), "big", 6_000);
+
+        assertThat(JsonUtil.writeValueAsString(result, false).length()).isLessThanOrEqualTo(6_000);
+        final Map<String, Object> outline = JsonValues.map(result.get("mapping_outline"));
+        final Map<String, Object> types = JsonValues.map(outline.get("event_types"));
+        assertThat(types).isNotEmpty().hasSizeLessThan(400).containsKey("Process-Code0");
+        assertThat((String) outline.get("event_types_not_listed"))
+                .isEqualTo((400 - types.size()) + " more event types, in the saved draft");
     }
 
     @Test
@@ -150,10 +193,10 @@ class TestDraftOutline {
         DraftOutline.outlineIfLarge(CLIENT, noBuild, Optional.of(new SessionWorkspace(chats, 1)), null, LIMIT);
 
         assertThat((String) withBuild.get("hint"))
-                .contains("saved whole, for this session, at /outputs/drafts/acme-v1.json",
+                .contains("/outputs/drafts/acme-v1.json, where it is saved whole for this session",
                         "The server keeps the draft with the build, for your later sessions too");
         assertThat((String) noBuild.get("hint"))
-                .contains("saved whole, for this session, at /outputs/drafts/",
+                .contains("/outputs/drafts/draft.json, where it is saved whole for this session",
                         "The server keeps the draft for this session only (draft with build= to keep it for your "
                         + "later sessions)")
                 .doesNotContain("later sessions too");
@@ -218,7 +261,8 @@ class TestDraftOutline {
                 .allSatisfy(rule -> assertThat(rule).doesNotContainKey("writes")
                         .containsKeys("type_id", "recognised_by", "vendor_code_data"));
         assertThat((String) outline.get("rules_not_listed")).startsWith((200 - listed.size()) + " more rules")
-                .endsWith("/outputs/drafts/big.json");
+                .contains("event_types= gives them")
+                .endsWith("/outputs/drafts/big.json)");
     }
 
     @Test
@@ -278,9 +322,13 @@ class TestDraftOutline {
                                                                              + "EventSource/System/Name and "
                                                                              + "Environment.");
         assertThat((String) ((Map<?, ?>) result.get("source_notes")).get("events")).startsWith("300: ");
+        // Cut further since the outline lists each event type (2026-12-15): event_types= gives a type's whole.
         assertThat(JsonValues.maps(((Map<?, ?>) result.get("data_placement")).get("rules"))).containsExactly(
-                Map.of("rules", placed.subList(0, 10), "more_rules", 290, "action", "Process", "data",
-                        List.of("code")));
+                Map.of("rules", List.of("process_code0", "process_code1", "process_code2",
+                                "(7 more in the saved file: whole_result says where)"), "more_rules", 290,
+                        "action", "Process", "data", List.of("code")));
+        assertThat(JsonValues.map(JsonValues.map(result.get("mapping_outline")).get("event_types")))
+                .containsEntry("Process-Code0", "1 rule, 0 Data");
         final Map<?, ?> saved = JsonUtil.readValue(TestLargeResults.written(chats,
                 "/outputs/draft_translation_mapping/eval-68.json"), Map.class);
         assertThat(saved.get("source_notes")).isEqualTo(before.get("source_notes"));

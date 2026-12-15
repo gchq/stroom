@@ -79,8 +79,9 @@ final class DraftOutline {
     }
 
     /// Replaces a draft result's mapping by its outline when the result is past the limit. The mapping is saved
-    /// whole to the workspace (`mapping_saved`, an entry a line where lists are long, so it reads a part at a
-    /// time), and `mapping_outline` gives its input, its common entries and, per rule, its event type's TypeId, how
+    /// whole to the workspace (`mapping_saved`, an entry a line where lists are long), and `mapping_outline` gives
+    /// its input, its common entries, each event type by the name `event_types=` takes ([DraftPages]) with its rules
+    /// and Data counted, and, per rule, its event type's TypeId, how
     /// its records are recognised, its Description, its vendor-code Data, the other paths it writes and how many
     /// other Data it carries. An outline itself past the limit says less of each rule (no other paths), then lists
     /// only the rules that fit, and `data_placement`'s long lists are cut (its whole in the saved result).
@@ -135,10 +136,11 @@ final class DraftOutline {
         result.put(SAVED, path);
         result.put("hint", "The draft is too large to show whole here, so mapping_outline outlines it: each event "
                            + "type's rule with its TypeId, how its records are recognised, its Description, the "
-                           + "vendor's code it writes as Data and the other paths it writes. It is saved whole, for "
-                           + "this session, at " + path + ": read a rule's entries with jq (path=" + path
-                           + ", query='.events[] | select(.name == \"<rule>\") | .fields[]', one a line), or find "
-                           + "its lines with grep and read them with read_file. " + keptFor(build) + ", so "
+                           + "vendor's code it writes as Data and the other paths it writes. For event types' "
+                           + "rules in full, call " + DraftTranslationMappingTool.NAME + " build= "
+                           + DraftPages.ARG + "=[names as mapping_outline's " + DraftPages.ARG + " lists them] "
+                           + "(nothing drafted again), not jq or read_file on " + path + ", where it is saved "
+                           + "whole for this session. " + keptFor(build) + ", so "
                            + "build_translation_xslt build= (name=, or group= for a source type group) changes= "
                            + "sends only the rules and entries you change (changes={} builds it as drafted). Never "
                            + "write the mapping out yourself: its Descriptions and vendor-code Data would be lost. "
@@ -209,11 +211,31 @@ final class DraftOutline {
         while (length(result) > limit && rules.size() > 1) {
             rules.subList(Math.max(1, rules.size() - Math.max(1, rules.size() / 10)), rules.size()).clear();
             outline.put(EVENTS, new ArrayList<>(rules));
-            outline.put("rules_not_listed", (all - rules.size()) + " more rules after these: read them from "
-                                            + result.get(SAVED));
+            outline.put("rules_not_listed", (all - rules.size()) + " more rules after these: "
+                                            + DraftPages.ARG + "= gives them (saved whole in "
+                                            + result.get(SAVED) + ")");
             result.put(OUTLINE, outline);
         }
+        fitTypes(result, outline, limit);
         return rules.size() < all;
+    }
+
+    // The outline's event types cut to those that fit the limit, the rest counted, once its rules are cut to one.
+    private static void fitTypes(final Map<String, Object> result,
+                                 final Map<String, Object> outline,
+                                 final int limit) {
+        final Map<String, Object> types = new LinkedHashMap<>(JsonValues.mapOrEmpty(outline.get(DraftPages.ARG)));
+        final int all = types.size();
+        final List<String> names = new ArrayList<>(types.keySet());
+        while (length(result) > limit && types.size() > 1) {
+            names.subList(Math.max(1, names.size() - Math.max(1, names.size() / 10)), names.size())
+                    .forEach(types::remove);
+            names.retainAll(types.keySet());
+            outline.put(DraftPages.ARG, new LinkedHashMap<>(types));
+            outline.put("event_types_not_listed", (all - types.size()) + " more event types, in the saved "
+                                                  + "draft");
+            result.put(OUTLINE, outline);
+        }
     }
 
     // The source notes, their event types and those not in the sample counted, so far as they fit listed.
@@ -273,8 +295,8 @@ final class DraftOutline {
         final Map<String, Object> outlined = new LinkedHashMap<>(placement);
         outlined.put(DataPlacements.RULES, entries);
         if (cut) {
-            outlined.put("rules_note", "Long lists cut (more_rules, more_data: how many more); every rule and Data "
-                                       + "field in the saved result.");
+            outlined.put("rules_note", "Long lists cut (more_rules, more_data: how many more); " + DraftPages.ARG
+                                       + "= gives an event type's whole.");
         }
         return outlined;
     }
@@ -319,6 +341,9 @@ final class DraftOutline {
                 .findFirst()
                 .map(DraftOutline::sourceWords)
                 .orElse(null);
+        // Each event type by the name event_types= takes, its rules and Data counted (decided by the user
+        // 2026-12-15).
+        outline.put(DraftPages.ARG, DraftPages.listing(mapping));
         final List<Map<String, Object>> rules = new ArrayList<>();
         for (final Map<String, Object> rule : JsonValues.maps(mapping.get(EVENTS))) {
             rules.add(ruleOutline(rule, commonDescription, withPaths, catalogue));

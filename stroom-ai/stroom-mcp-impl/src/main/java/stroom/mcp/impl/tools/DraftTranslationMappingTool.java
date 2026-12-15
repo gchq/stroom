@@ -16,6 +16,7 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.impl.ToolOutputs;
 import stroom.ai.impl.tools.AbstractBuiltInTool;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.LargeResults;
@@ -261,6 +262,11 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
                         .addStringProperty(BUILD_ARG, "The build holding the source notes: the draft then "
                                                       + "follows the user's documentation and the catalogue of "
                                                       + "event types.")
+                        .addProperty(DraftPages.ARG, stringArraySchema("Only these event types' rules, in full, "
+                                                                       + "from the draft the server holds (names "
+                                                                       + "as mapping_outline's event_types lists "
+                                                                       + "them): nothing drafted again; only "
+                                                                       + "build and schema_version are read."))
                         .addStringProperty(SCHEMA_VERSION_ARG, "Event-logging version the translation writes, "
                                                                + "if the user has chosen one of those this Stroom "
                                                                + "holds. Left out, the user "
@@ -315,6 +321,9 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
     @Override
     public ToolResult execute(final ToolCall call, final ToolCallContext context) {
         try {
+            if (ToolArgs.raw(call, DraftPages.ARG) != null) {
+                return page(call, context);
+            }
             // Field separators read as the sentinels the build recorded (one per build, 2026-12-02).
             return SeparatorSentinels.reading(buildRecords, SeparatorSentinels.buildOf(stringArg(call, BUILD_ARG),
                     plan.currentBuild(context)), () -> draft(call, context));
@@ -323,6 +332,81 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
         } catch (final PatternTimeoutException e) {
             // A pattern of the agent's took too long on the sample: saying so is the answer, not a fault.
             return JsonResults.refused(e.getMessage());
+        }
+    }
+
+    // Only the named event types' rules, in full, from the draft the server holds: nothing drafted or saved again
+    // ([DraftPages], decided by the user 2026-12-15). The common entries are given whole, as every event type's.
+    private ToolResult page(final ToolCall call, final ToolCallContext context) {
+        final List<String> asked = DraftPages.names(ToolArgs.strings(call, DraftPages.ARG));
+        if (asked.isEmpty()) {
+            throw new ToolRefusal(DraftPages.ARG + " names no event type: give them as mapping_outline's "
+                                  + DraftPages.ARG + " lists them.");
+        }
+        // The build named, else the session's, else the draft made with no build.
+        final String given = stringArg(call, BUILD_ARG);
+        final String current = given == null
+                ? plan.currentBuild(context).orElse(null)
+                : given;
+        final String build = given == null && current != null
+                             && SentMappings.sent(context, SentMappings.DRAFT + current).isEmpty()
+                             && SentMappings.sent(context, SentMappings.DRAFT).isPresent()
+                ? null
+                : current;
+        final Map<String, Object> mapping = SentMappings.sent(context, SentMappings.DRAFT + NullSafe.string(build))
+                .orElseThrow(() -> new ToolRefusal(DraftPages.noDraft(build)));
+        final List<Map<String, Object>> rules = DraftPages.rulesOf(mapping, asked, build);
+        final List<Map<String, Object>> common = JsonValues.maps(mapping.get("common"));
+        final Map<String, Object> result = new LinkedHashMap<>();
+        result.put(DraftPages.ARG, asked);
+        result.put("rules_given", rules.size() + " of the draft's " + JsonValues.maps(mapping.get("events")).size()
+                                  + " rules");
+        result.put("common", common);
+        result.put("rules", rules);
+        final Map<String, Object> pageMapping = new LinkedHashMap<>();
+        pageMapping.put("common", common);
+        pageMapping.put("events", rules);
+        pagePlacement(call, context, build, pageMapping, result);
+        final List<String> notUsed = argsMap(call).entrySet().stream()
+                .filter(arg -> arg.getValue() != null)
+                .map(arg -> String.valueOf(arg.getKey()))
+                .filter(arg -> !Set.of(DraftPages.ARG, BUILD_ARG, SCHEMA_VERSION_ARG).contains(arg))
+                .toList();
+        if (!notUsed.isEmpty()) {
+            result.put("not_used", notUsed);
+        }
+        result.put("hint", "Only these event types' rules, in full, from the draft the server holds (nothing "
+                           + "drafted or saved again); common is every event type's. Change them with "
+                           + "build_translation_xslt changes= (rules by name); never send them as the whole "
+                           + "mapping.");
+        // Given whole to Stroom AI's chat, as its stub's outline, where it is past the chat's inline limit: a page is
+        // what the agent asked to read.
+        final Map<String, Object> chatOutline = context.caller().isStroomAiChat()
+                                                && LargeResults.length(result) > ToolOutputs.MAX_INLINE_CHARS
+                ? JsonValues.deepCopy(new LinkedHashMap<>(result))
+                : null;
+        return JsonResults.of(result).withChatOutline(chatOutline);
+    }
+
+    // The Data placement of a page's rules, where the schema the draft writes can be read.
+    private void pagePlacement(final ToolCall call,
+                               final ToolCallContext context,
+                               final String build,
+                               final Map<String, Object> pageMapping,
+                               final Map<String, Object> result) {
+        final String version = NullSafe.nonBlankStringElse(stringArg(call, SCHEMA_VERSION_ARG),
+                eventVersions.chosen(context, build).orElse(null));
+        if (version == null) {
+            return;
+        }
+        try {
+            final Map<String, Object> placement = DataPlacements.of(pageMapping,
+                    eventVersions.eventSchema(context, build, version));
+            if (!placement.isEmpty()) {
+                result.put("data_placement", placement);
+            }
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("A page's data placement not given: {}", e.getMessage()));
         }
     }
 
