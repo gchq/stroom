@@ -290,7 +290,9 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
     @Override
     public void flushAll() {
         LOGGER.logDurationIfDebugEnabled(() -> {
-            final Set<Long> openWritersIdSet = new HashSet<>(cache.keySet());
+            // Use the open writers rather than the cache's keys, as a cache rebuild drops the old cache
+            // without closing its writers, and they must still be committed.
+            final Set<Long> openWritersIdSet = new HashSet<>(openShards.keySet());
             if (!openWritersIdSet.isEmpty()) {
                 // The shards this run is waiting on, removed as each flush ends, however it ends.
                 final Set<Long> pendingShardIds = ConcurrentHashMap.newKeySet();
@@ -351,7 +353,7 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
         }
     }
 
-    /// Whether a flush of the shard started by {@link #flushAll()} has not ended yet.
+    /// Whether a flush of the shard started by {@link #flushAll()} has not ended yet. Used by tests.
     ///
     /// @param indexShardId The id of the index shard.
     /// @return True if the shard has a flush that is still running.
@@ -390,17 +392,21 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
             final Runnable runnable = taskContextFactory.context(
                     "Flushing writer",
                     TerminateHandlerFactory.NOOP_FACTORY,
-                    taskContext -> cache.getIfPresent(indexShardId).ifPresent(indexShardWriter -> {
-                        try {
-                            taskContext.info(() ->
-                                    "Flushing writer for index shard " + indexShardWriter);
+                    taskContext -> {
+                        final IndexShardWriter indexShardWriter = openShards.get(indexShardId);
+                        // A writer that is closing is committed by its close.
+                        if (indexShardWriter != null && !closingWriters.contains(indexShardWriter)) {
+                            try {
+                                taskContext.info(() ->
+                                        "Flushing writer for index shard " + indexShardWriter);
 
-                            // Flush the shard.
-                            indexShardWriter.flush();
-                        } catch (final RuntimeException e) {
-                            LOGGER.error(e::getMessage, e);
+                                // Flush the shard.
+                                indexShardWriter.flush();
+                            } catch (final RuntimeException e) {
+                                LOGGER.error(e::getMessage, e);
+                            }
                         }
-                    }));
+                    });
             return CompletableFuture
                     .runAsync(runnable, executor);
         });
@@ -469,6 +475,11 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
                 try {
                     // Close any remaining writers.
                     cache.clear();
+                    // A cache rebuild drops the old cache without closing its writers, so clearing the cache
+                    // doesn't reach them. Close every writer still open. A writer already closing isn't
+                    // closed twice.
+                    openShards.forEach((indexShardId, indexShardWriter) ->
+                            close(indexShardId, indexShardWriter, this.executor));
 
                     // Report on closing progress.
                     if (!openShards.isEmpty()) {

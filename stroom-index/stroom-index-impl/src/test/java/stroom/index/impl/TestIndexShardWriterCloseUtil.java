@@ -34,16 +34,39 @@ class TestIndexShardWriterCloseUtil {
     void testNothingBeingAdded() {
         final AtomicInteger adding = new AtomicInteger(0);
 
-        assertThat(CompletableFuture.runAsync(() ->
+        assertThat(CompletableFuture.supplyAsync(() ->
                 IndexShardWriterCloseUtil.waitForAddsToFinish(adding, "writer")))
-                .succeedsWithin(HANG_LIMIT);
+                .succeedsWithin(HANG_LIMIT)
+                .isEqualTo(false);
+    }
+
+    @Test
+    void testInterruptBeforeWaitIsClearedAndReported() throws InterruptedException {
+        // Lucene's close fails if the interrupt flag is set, so the flag is cleared for the close and
+        // returned, for the writer to set again once it has closed.
+        final AtomicInteger adding = new AtomicInteger(0);
+        final AtomicBoolean result = new AtomicBoolean(false);
+        final AtomicBoolean flagSetAfterWait = new AtomicBoolean(true);
+
+        final Thread thread = new Thread(() -> {
+            Thread.currentThread().interrupt();
+            result.set(IndexShardWriterCloseUtil.waitForAddsToFinish(adding, "writer"));
+            flagSetAfterWait.set(Thread.currentThread().isInterrupted());
+        });
+        thread.start();
+        thread.join(HANG_LIMIT.toMillis());
+
+        assertThat(result.get())
+                .isTrue();
+        assertThat(flagSetAfterWait.get())
+                .isFalse();
     }
 
     @Test
     void testAddFinishingEndsWait() {
         final AtomicInteger adding = new AtomicInteger(1);
 
-        final CompletableFuture<Void> future = CompletableFuture.runAsync(() ->
+        final CompletableFuture<Boolean> future = CompletableFuture.supplyAsync(() ->
                 IndexShardWriterCloseUtil.waitForAddsToFinish(adding, "writer"));
         adding.decrementAndGet();
 
@@ -55,7 +78,7 @@ class TestIndexShardWriterCloseUtil {
         // Lucene must not close while docs are being added, so warnings never end the wait.
         final AtomicInteger adding = new AtomicInteger(1);
 
-        final CompletableFuture<Void> future = CompletableFuture.runAsync(() ->
+        final CompletableFuture<Boolean> future = CompletableFuture.supplyAsync(() ->
                 IndexShardWriterCloseUtil.waitForAddsToFinish(adding, "writer", Duration.ofMillis(20)));
 
         assertThat(future).failsWithin(Duration.ofMillis(300));
@@ -68,11 +91,12 @@ class TestIndexShardWriterCloseUtil {
         // An interrupt must not let the writer close while a doc is still being added.
         final AtomicInteger adding = new AtomicInteger(1);
         final AtomicBoolean finished = new AtomicBoolean(false);
-        final AtomicBoolean interruptKept = new AtomicBoolean(false);
+        final AtomicBoolean interruptReported = new AtomicBoolean(false);
+        final AtomicBoolean flagSetAfterWait = new AtomicBoolean(true);
 
         final Thread thread = new Thread(() -> {
-            IndexShardWriterCloseUtil.waitForAddsToFinish(adding, "writer");
-            interruptKept.set(Thread.currentThread().isInterrupted());
+            interruptReported.set(IndexShardWriterCloseUtil.waitForAddsToFinish(adding, "writer"));
+            flagSetAfterWait.set(Thread.currentThread().isInterrupted());
             finished.set(true);
         });
         thread.start();
@@ -87,8 +111,11 @@ class TestIndexShardWriterCloseUtil {
         thread.join(HANG_LIMIT.toMillis());
         assertThat(finished.get())
                 .isTrue();
-        assertThat(interruptKept.get())
+        // The interrupt is returned for the writer to set again after its close, not left set.
+        assertThat(interruptReported.get())
                 .isTrue();
+        assertThat(flagSetAfterWait.get())
+                .isFalse();
     }
 
     @Test

@@ -495,6 +495,58 @@ class TestIndexShardWriterCacheImpl {
                 .isEqualTo(1);
     }
 
+    @Test
+    void testFlushAll_flushesWriterDroppedByCacheRebuild() {
+        // A cache rebuild, after its config changes, swaps in a new cache without closing the old one's
+        // writers. Before #6226 flushAll() only flushed the cache's keys, so those writers were never committed.
+        final IndexShardWriter writer = indexShardWriterCache.getOrOpenWriter(1);
+        dropCacheWithoutClosing();
+
+        assertThat(flushAllAsync()).succeedsWithin(HANG_LIMIT);
+
+        assertThat(openedWriter(1, 0).flushCount.get())
+                .isEqualTo(1);
+        assertThat(writer)
+                .isSameAs(openedWriter(1, 0));
+    }
+
+    @Test
+    void testFlushAll_doesNotFlushWriterBeingClosed() {
+        // A writer being closed is committed by its close, so flushAll() leaves it alone.
+        writerFactory = BlockingWriter::new;
+        final BlockingWriter stuckWriter = (BlockingWriter) indexShardWriterCache.getOrOpenWriter(1);
+        final CompletableFuture<Void> directFlush = CompletableFuture.runAsync(() ->
+                indexShardWriterCache.flush(1));
+        try {
+            waitFor(() -> stuckWriter.flushCount.get() == 1);
+            // The close is queued behind the stuck flush.
+            indexShardWriterCache.close(stuckWriter);
+            indexWriterConfig = configWithFlushTimeout(StroomDuration.ofMillis(200));
+
+            assertThat(flushAllAsync()).succeedsWithin(HANG_LIMIT);
+            assertThat(stuckWriter.flushCount.get())
+                    .isEqualTo(1);
+        } finally {
+            stuckWriter.release.countDown();
+        }
+
+        assertThat(directFlush).succeedsWithin(HANG_LIMIT);
+        waitFor(() -> stuckWriter.closeCount.get() == 1);
+    }
+
+    @Test
+    void testShutdownClosesWriterDroppedByCacheRebuild() {
+        // Before #6226 clearing the cache at shutdown didn't reach writers dropped by a cache rebuild, so
+        // shutdown waited for them forever.
+        indexWriterConfig = config(StroomDuration.ofMillis(200), StroomDuration.ZERO);
+        indexShardWriterCache.getOrOpenWriter(1);
+        dropCacheWithoutClosing();
+
+        assertThat(shutdownAsync()).succeedsWithin(HANG_LIMIT);
+        assertThat(openedWriter(1, 0).closeCount.get())
+                .isEqualTo(1);
+    }
+
     private CompletableFuture<Void> flushAllAsync() {
         // Run on its own thread so a hang fails the assertion instead of the whole test run.
         return CompletableFuture.runAsync(indexShardWriterCache::flushAll);
@@ -523,6 +575,11 @@ class TestIndexShardWriterCacheImpl {
         return CompletableFuture.runAsync(indexShardWriterCache::shutdown);
     }
 
+    /// Stand in for a cache rebuild, which drops the old cache's entries without telling the removal listener.
+    private void dropCacheWithoutClosing() {
+        writers.clear();
+    }
+
     private void evict(final long indexShardId) {
         final IndexShardWriter removed = writers.remove(indexShardId);
         if (removed != null) {
@@ -534,10 +591,17 @@ class TestIndexShardWriterCacheImpl {
         return openedWriters.get(indexShardId).get(index);
     }
 
-    private void addWriters(final IndexShardWriter... indexShardWriters) {
-        for (final IndexShardWriter indexShardWriter : indexShardWriters) {
-            writers.put(indexShardWriter.getIndexShardId(), indexShardWriter);
+    private void addWriters(final CountingWriter... indexShardWriters) {
+        // Open them through the cache, as flushAll() works on the writers the cache has opened.
+        final Map<Long, CountingWriter> writersById = new ConcurrentHashMap<>();
+        for (final CountingWriter indexShardWriter : indexShardWriters) {
+            writersById.put(indexShardWriter.getIndexShardId(), indexShardWriter);
         }
+        writerFactory = writersById::get;
+        for (final CountingWriter indexShardWriter : indexShardWriters) {
+            indexShardWriterCache.getOrOpenWriter(indexShardWriter.getIndexShardId());
+        }
+        writerFactory = CountingWriter::new;
     }
 
     private static IndexWriterConfig configWithFlushTimeout(final StroomDuration flushTimeout) {
@@ -552,7 +616,8 @@ class TestIndexShardWriterCacheImpl {
                 null,
                 StroomDuration.ZERO,
                 flushTimeout,
-                shutdownTimeout);
+                shutdownTimeout,
+                null);
     }
 
 

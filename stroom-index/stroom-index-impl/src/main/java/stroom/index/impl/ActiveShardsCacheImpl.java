@@ -44,6 +44,7 @@ public class ActiveShardsCacheImpl implements ActiveShardsCache {
     private final IndexShardCreator indexShardCreator;
     private final LuceneIndexDocCache luceneIndexDocCache;
     private final SecurityContext securityContext;
+    private final Provider<IndexWriterConfig> indexWriterConfigProvider;
 
 
     private final LoadingStroomCache<IndexShardKey, ActiveShards> cache;
@@ -63,6 +64,7 @@ public class ActiveShardsCacheImpl implements ActiveShardsCache {
         this.indexShardCreator = indexShardCreator;
         this.luceneIndexDocCache = luceneIndexDocCache;
         this.securityContext = securityContext;
+        this.indexWriterConfigProvider = indexWriterConfigProvider;
 
         cache = cacheManager.createLoadingCache(
                 CACHE_NAME,
@@ -92,7 +94,8 @@ public class ActiveShardsCacheImpl implements ActiveShardsCache {
                     indexShardCreator,
                     luceneIndexDoc.getShardsPerPartition(),
                     luceneIndexDoc.getMaxDocsPerShard(),
-                    indexShardKey);
+                    indexShardKey,
+                    () -> indexWriterConfigProvider.get().getBusyShardWait());
         });
     }
 }

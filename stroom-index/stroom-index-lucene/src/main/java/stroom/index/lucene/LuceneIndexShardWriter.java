@@ -347,10 +347,12 @@ class LuceneIndexShardWriter implements IndexShardWriter {
             final long startTime = System.currentTimeMillis();
             LOGGER.debug(() -> "Starting close " + this);
 
+            boolean interrupted = false;
             try {
                 // Perform close.
                 // Wait for us to stop adding docs, as Lucene must not close while docs are being added.
-                IndexShardWriterCloseUtil.waitForAddsToFinish(adding, this);
+                // This clears any interrupt, which would make the close fail and lose documents.
+                interrupted = IndexShardWriterCloseUtil.waitForAddsToFinish(adding, this);
 
                 try {
                     indexWriter.close();
@@ -373,6 +375,10 @@ class LuceneIndexShardWriter implements IndexShardWriter {
             } finally {
                 // Update the shard info
                 updateShardInfo(startTime);
+                if (interrupted) {
+                    // The close is done, so give the caller back its interrupt.
+                    Thread.currentThread().interrupt();
+                }
             }
 
             LOGGER.debug(() -> "Finished close in " +

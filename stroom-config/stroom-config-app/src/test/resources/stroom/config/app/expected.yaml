@@ -570,13 +570,14 @@ appConfig:
         maximumSize: 100
         refreshAfterWrite: null
         statisticsMode: "INTERNAL"
+      busyShardWait: "PT30S"
       cache:
         coreItems: 50
         maxItems: 100
         minItems: 0
         timeToIdle: "PT0S"
         timeToLive: "PT0S"
-      flushTimeout: "PT30M"
+      flushTimeout: "PT5M"
       indexShardWriterCache:
         expireAfterAccess: "PT1H"
         expireAfterWrite: null

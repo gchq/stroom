@@ -26,6 +26,7 @@ import stroom.index.shared.IndexVolume;
 import stroom.index.shared.IndexVolume.VolumeUseState;
 import stroom.index.shared.LuceneVersionUtil;
 import stroom.node.mock.MockNodeInfo;
+import stroom.util.time.StroomDuration;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -40,7 +41,6 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.verification.VerificationMode;
 
 import java.nio.file.Path;
-import java.time.Duration;
 import java.util.UUID;
 import java.util.stream.Stream;
 
@@ -157,7 +157,7 @@ class TestActiveShards {
                 .thenReturn(myIndexShardWriter);
 
         final ActiveShards activeShards = new ActiveShards(nodeInfo, indexShardWriterCache, indexShardDao,
-                indexShardCreator, 1, 10, indexShardKey, Duration.ofSeconds(10));
+                indexShardCreator, 1, 10, indexShardKey, () -> StroomDuration.ofSeconds(10));
         activeShards.addDocument(new IndexDocument());
 
         Mockito.verify(myIndexShardWriter, times(1)).addDocument(any());
@@ -172,7 +172,7 @@ class TestActiveShards {
                 .thenThrow(new IndexShardBusyException("busy"));
 
         final ActiveShards activeShards = new ActiveShards(nodeInfo, indexShardWriterCache, indexShardDao,
-                indexShardCreator, 1, 10, indexShardKey, Duration.ofMillis(200));
+                indexShardCreator, 1, 10, indexShardKey, () -> StroomDuration.ofMillis(200));
         activeShards.addDocument(new IndexDocument());
 
         // Once the wait is over a new shard takes the document.

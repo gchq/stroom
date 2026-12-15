@@ -32,14 +32,15 @@ import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
 import stroom.util.shared.NullSafe;
 import stroom.util.shared.ResultPage;
+import stroom.util.time.StroomDuration;
 
 import java.io.UncheckedIOException;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Supplier;
 
 public class ActiveShards {
 
@@ -55,9 +56,6 @@ public class ActiveShards {
             IndexShardStatus.CLOSING);
 
     private static final int MAX_ATTEMPTS = 10;
-    // How long to wait for a busy shard to free up before starting a new shard instead.
-    // A shard is busy while its earlier writer closes, which normally takes seconds.
-    static final Duration DEFAULT_BUSY_SHARD_WAIT = Duration.ofSeconds(30);
     private static final long BUSY_SHARD_RETRY_MS = 100;
 
     private final NodeInfo nodeInfo;
@@ -69,9 +67,18 @@ public class ActiveShards {
     private final Integer shardsPerPartition;
     private final Integer maxDocsPerShard;
     private final AtomicInteger sequence = new AtomicInteger();
-    private final Duration busyShardWait;
+    private final Supplier<StroomDuration> busyShardWaitSupplier;
     private volatile List<IndexShard> indexShards;
 
+    /// Creates the active shards for an index shard key, waiting the default time for a busy shard.
+    ///
+    /// @param nodeInfo              This node.
+    /// @param indexShardWriterCache The cache of open index shard writers.
+    /// @param indexShardDao         The index shard DAO.
+    /// @param indexShardCreator     Creates new index shards.
+    /// @param shardsPerPartition    The number of shards to keep active in each partition.
+    /// @param maxDocsPerShard       The most documents a shard may hold.
+    /// @param indexShardKey         The index and partition these shards are for.
     public ActiveShards(final NodeInfo nodeInfo,
                         final IndexShardWriterCache indexShardWriterCache,
                         final IndexShardDao indexShardDao,
@@ -86,18 +93,29 @@ public class ActiveShards {
                 shardsPerPartition,
                 maxDocsPerShard,
                 indexShardKey,
-                DEFAULT_BUSY_SHARD_WAIT);
+                () -> IndexWriterConfig.DEFAULT_BUSY_SHARD_WAIT);
     }
 
-    ActiveShards(final NodeInfo nodeInfo,
-                 final IndexShardWriterCache indexShardWriterCache,
-                 final IndexShardDao indexShardDao,
-                 final IndexShardCreator indexShardCreator,
-                 final Integer shardsPerPartition,
-                 final Integer maxDocsPerShard,
-                 final IndexShardKey indexShardKey,
-                 final Duration busyShardWait) {
-        this.busyShardWait = busyShardWait;
+    /// Creates the active shards for an index shard key.
+    ///
+    /// @param nodeInfo              This node.
+    /// @param indexShardWriterCache The cache of open index shard writers.
+    /// @param indexShardDao         The index shard DAO.
+    /// @param indexShardCreator     Creates new index shards.
+    /// @param shardsPerPartition    The number of shards to keep active in each partition.
+    /// @param maxDocsPerShard       The most documents a shard may hold.
+    /// @param indexShardKey         The index and partition these shards are for.
+    /// @param busyShardWaitSupplier Supplies how long to wait for a busy shard before starting a new
+    ///                              shard instead (see {@link IndexWriterConfig#getBusyShardWait()}).
+    public ActiveShards(final NodeInfo nodeInfo,
+                        final IndexShardWriterCache indexShardWriterCache,
+                        final IndexShardDao indexShardDao,
+                        final IndexShardCreator indexShardCreator,
+                        final Integer shardsPerPartition,
+                        final Integer maxDocsPerShard,
+                        final IndexShardKey indexShardKey,
+                        final Supplier<StroomDuration> busyShardWaitSupplier) {
+        this.busyShardWaitSupplier = busyShardWaitSupplier;
         this.nodeInfo = nodeInfo;
         this.indexShardWriterCache = indexShardWriterCache;
         this.indexShardDao = indexShardDao;
@@ -128,13 +146,17 @@ public class ActiveShards {
         lock.lock();
         try {
             final long busyStartNanos = System.nanoTime();
+            final long busyShardWaitNanos = NullSafe.getOrElse(
+                    busyShardWaitSupplier.get(),
+                    StroomDuration::toNanos,
+                    0L);
             int attempt = 0;
             while (!success && attempt < MAX_ATTEMPTS) {
                 final AddResult result = addDocument(document, false);
                 success = result == AddResult.ADDED;
                 if (!success) {
                     if (result == AddResult.BUSY
-                        && System.nanoTime() - busyStartNanos < busyShardWait.toNanos()) {
+                        && System.nanoTime() - busyStartNanos < busyShardWaitNanos) {
                         // A busy shard frees up once its earlier writer has closed, so wait for it rather
                         // than start a new, part filled, shard.
                         ThreadUtil.sleep(BUSY_SHARD_RETRY_MS);

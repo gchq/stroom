@@ -22,6 +22,15 @@ public interface IndexShardWriterCache {
 
     Optional<IndexShardWriter> getIfPresent(long indexShardId);
 
+    /// Get the open writer for an index shard, opening one if there isn't one.
+    ///
+    /// This never waits for the shard. If the shard is busy, for example while its earlier writer is
+    /// still closing, it throws {@link IndexShardBusyException} straight away. Callers should try again
+    /// later or use another shard.
+    ///
+    /// @param indexShardId The id of the index shard.
+    /// @return The open writer for the shard.
+    /// @throws IndexShardBusyException If the shard can't be opened yet because it is busy.
     IndexShardWriter getOrOpenWriter(long indexShardId);
 
     void flush(long indexShardId);
