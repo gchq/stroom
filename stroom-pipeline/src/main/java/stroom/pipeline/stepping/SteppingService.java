@@ -693,20 +693,25 @@ public class SteppingService {
         return StreamSweep.waitingOn(liveProducer);
     }
 
-    /**
-     * A sweep that is already answered: every record of the demand is held by every element the plan would
-     * have re-run, so there is nothing to launch. The records were committed atomically with all their
-     * sibling elements' IO ({@code putRecord} is all-or-nothing per record), but only within one
-     * materialisation. The start alone is not enough, as a whole-stream plan can start above an edit, at an
-     * element that still holds the records it was materialised for before the edit. The returned sweep just
-     * signals the demanded records into its watermark so the resolver navigates them exactly as it would a
-     * fresh materialisation's.
-     */
-    private StreamSweep satisfiedFromStore(final long metaId,
-                                           final StepDataStore store,
-                                           final List<String> reprocessedElementIds,
-                                           final ElementFingerprints fingerprints,
-                                           final RecordRange range) {
+    /// A sweep that is already answered: every record of the demand is held by every element the plan would
+    /// have re-run, so there is nothing to launch. The records were committed atomically with all their
+    /// sibling elements' IO (`putRecord` is all-or-nothing per record), but only within one materialisation.
+    /// The start alone is not enough, as a whole-stream plan can start above an edit, at an element that still
+    /// holds the records it was materialised for before the edit. The returned sweep just signals the
+    /// demanded records into its watermark so the resolver navigates them exactly as it would a fresh
+    /// materialisation's. Package-private for a test.
+    ///
+    /// @param metaId                The stream.
+    /// @param store                 The stream's store.
+    /// @param reprocessedElementIds The elements the plan would re-run, the start first (see [#startAndBelow]).
+    /// @param fingerprints          The configuration the step is served under.
+    /// @param range                 The records the step needs.
+    /// @return A sweep signalling `range`, or null if any of those elements does not hold all of it.
+    StreamSweep satisfiedFromStore(final long metaId,
+                                   final StepDataStore store,
+                                   final List<String> reprocessedElementIds,
+                                   final ElementFingerprints fingerprints,
+                                   final RecordRange range) {
         for (final String elementId : reprocessedElementIds) {
             final String fingerprint = fingerprints.getCumulativeFingerprint(elementId);
             if (fingerprint == null) {

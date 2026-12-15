@@ -52,7 +52,7 @@ import java.util.Set;
 public class StagePlanner {
 
     /**
-     * @param elements  the steppable elements in processing (topological) order.
+     * @param elements  the steppable elements, in any order: each is judged on its own.
      * @param store     the current stream's store.
      * @param current   the fingerprints for the current pipeline configuration.
      * @return the reuse/reprocess plan.

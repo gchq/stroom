@@ -37,6 +37,8 @@ import stroom.pipeline.stepping.read.SteppableElements;
 import stroom.pipeline.stepping.read.SteppingGraphBuilder.Graph;
 import stroom.pipeline.stepping.session.SteppingSession;
 import stroom.pipeline.stepping.session.SteppingSessionRegistry;
+import stroom.pipeline.stepping.store.CapturedData;
+import stroom.pipeline.stepping.store.CapturedElementData;
 import stroom.pipeline.stepping.store.RecordRange;
 import stroom.pipeline.stepping.store.StepDataStore;
 import stroom.pipeline.stepping.store.StepDataStoreManager;
@@ -48,14 +50,19 @@ import stroom.task.api.TaskContext;
 import stroom.task.api.TaskContextFactory;
 import stroom.task.api.TaskManager;
 import stroom.task.shared.TaskId;
+import stroom.util.shared.ElementId;
 import stroom.util.shared.PermissionException;
 import stroom.util.shared.ResultPage;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.mockito.Mockito;
 
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
@@ -258,6 +265,40 @@ class TestSteppingService {
     }
 
     @Test
+    void testAnElementWithNoFingerprintBelowTheStartDoesNotBlockAStoreAnswer(@TempDir final Path dir) {
+        // "unconfigured" sits below the start but has no fingerprint, so a reprocess never writes it: it
+        // has nothing to hold, and must not stop the store answering records the start and "writer" hold.
+        final StepDataStore store = storeHolding(dir, 0, 4, "start", "writer");
+        final ElementFingerprints fingerprints = fingerprints("start", "writer");
+
+        final StreamSweep answered = steppingService.satisfiedFromStore(META_ID, store,
+                List.of("start", "unconfigured", "writer"), fingerprints, new RecordRange(0L, 2L, 4L));
+
+        assertThat(answered).isNotNull();
+        assertThat(answered.getDemand()).isEqualTo(new RecordRange(0L, 2L, 4L));
+    }
+
+    @Test
+    void testAStartWithNoFingerprintIsNeverAnsweredFromTheStore(@TempDir final Path dir) {
+        final StepDataStore store = storeHolding(dir, 0, 4, "writer");
+
+        assertThat(steppingService.satisfiedFromStore(META_ID, store, List.of("start", "writer"),
+                fingerprints("writer"), new RecordRange(0L, 2L, 4L)))
+                .isNull();
+    }
+
+    @Test
+    void testAnElementBelowTheStartMissingARecordBlocksAStoreAnswer(@TempDir final Path dir) {
+        // "writer" holds records 0..3 only, so the window 2..4 is not answered.
+        final StepDataStore store = storeHolding(dir, 0, 4, "start");
+        putRecords(store, 0, 3, "writer");
+
+        assertThat(steppingService.satisfiedFromStore(META_ID, store, List.of("start", "writer"),
+                fingerprints("start", "writer"), new RecordRange(0L, 2L, 4L)))
+                .isNull();
+    }
+
+    @Test
     void testStartAndBelowFindsElementsListedBeforeTheirParent() {
         // The graph lists the edited element before the element above it, as it can for a real pipeline.
         final Graph graph = new Graph(
@@ -387,6 +428,40 @@ class TestSteppingService {
         assertThat(SteppingService.answers(producing, null, new RecordRange(0L, 15L, 20L))).isFalse();
         assertThat(SteppingService.answers(producing, null, new RecordRange(1L, 5L, 14L))).isFalse();
         assertThat(SteppingService.answers(null, null, new RecordRange(0L, 0L, 9L))).isFalse();
+    }
+
+    // A store holding records first..last for each of the elements, each under its own fingerprint.
+    private static StepDataStore storeHolding(final Path dir,
+                                              final long first,
+                                              final long last,
+                                              final String... elementIds) {
+        final StepDataStore store = new StepDataStore(dir.resolve("store"), new SteppingConfig());
+        putRecords(store, first, last, elementIds);
+        return store;
+    }
+
+    private static void putRecords(final StepDataStore store,
+                                   final long first,
+                                   final long last,
+                                   final String... elementIds) {
+        for (long record = first; record <= last; record++) {
+            final List<StepDataStore.ElementRecord> elements = new ArrayList<>();
+            for (final String elementId : elementIds) {
+                elements.add(new StepDataStore.ElementRecord(new ElementId(elementId), "fp-" + elementId,
+                        new CapturedElementData(null, CapturedData.text(elementId + record), false, false,
+                                true, null)));
+            }
+            store.putRecord(new StepLocation(META_ID, 0L, record), elements);
+        }
+    }
+
+    // Fingerprints for the elements, matching what storeHolding writes them under.
+    private static ElementFingerprints fingerprints(final String... elementIds) {
+        final Map<String, String> fingerprints = new HashMap<>();
+        for (final String elementId : elementIds) {
+            fingerprints.put(elementId, "fp-" + elementId);
+        }
+        return new ElementFingerprints(fingerprints, fingerprints);
     }
 
     private static StreamSweep onDemandProducer(final RecordRange demand) {
