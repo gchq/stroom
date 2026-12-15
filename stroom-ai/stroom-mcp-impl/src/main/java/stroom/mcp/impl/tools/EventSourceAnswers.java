@@ -77,6 +77,13 @@ final class EventSourceAnswers {
     static final String OPTIONAL_PENDING = "event_source_optional_pending";
     /// The build record's mark that a draft asked the agent for suggestions.
     static final String PROPOSALS_ASKED = "event_source_proposals_asked";
+    /// The build record's groups (`System`, `Generator`, `Device`) whose form of required values the user was shown
+    /// (answered, declined or put aside): an agent's [EventSourceForm#CHOICES_ARG] for their elements settles them
+    /// (decided by the user 2026-12-16).
+    static final String ASKED = "event_source_asked";
+    /// The build record's agent's [EventSourceForm#CHOICES_ARG] pre-selected in a form shown and not answered there:
+    /// each element's answer, as the argument gives it.
+    static final String PRESELECTED = "event_source_preselected";
     /// An optional value accepted.
     static final String ACCEPTED = "accepted";
     /// An optional value left out.
@@ -167,6 +174,9 @@ final class EventSourceAnswers {
             final Set<String> before = new LinkedHashSet<>(asking.answers.keySet());
             askGroup(call, context, action, build, group.getKey() + " (" + at + " of " + forms + ")",
                     group.getValue(), reasons, validator, asking);
+            if (asking.shown) {
+                markAsked(build, group.getKey());
+            }
             if (asking.cancelled) {
                 asking.unanswered.add(group.getKey());
                 continue;
@@ -404,6 +414,60 @@ final class EventSourceAnswers {
     /// @param build The build, or null.
     void proposalsAsked(final String build, final boolean asked) {
         remember(build, PROPOSALS_ASKED, asked);
+    }
+
+    /// The agent's choices ([EventSourceForm#CHOICES_ARG]) not settled, where forms can be shown (decided by the user
+    /// 2026-12-16; seen in Haiku eval 154, where the agent's own choices, given before any form, settled System,
+    /// Generator and Device unasked): those for a required element whose group's form the user hasn't been shown for
+    /// the build ([#ASKED]), or the same answer as was pre-selected in a form shown and not answered there
+    /// ([#PRESELECTED], the agent calling again with the same arguments). They are pre-selected in the forms instead,
+    /// for the user to confirm or change. An optional value waiting for the agent's choices is never among them.
+    ///
+    /// @param build    The build, or null.
+    /// @param chosen   The agent's choices, by element.
+    /// @param required The required elements the agent may suggest values for ([EventSourceForm#proposable]).
+    /// @return The choices not settled, by element.
+    Map<String, EventSourceForm.Answer> unasked(final String build,
+                                                final Map<String, EventSourceForm.Answer> chosen,
+                                                final List<String> required) {
+        final Set<String> asked = choice(build, ASKED).keySet();
+        final Map<String, Object> preselected = choice(build, PRESELECTED);
+        final List<String> pending = optionalPending(build);
+        final Map<String, EventSourceForm.Answer> out = new LinkedHashMap<>();
+        chosen.forEach((element, answer) -> {
+            if (required.contains(element) && !pending.contains(element)
+                && (!asked.contains(EventSourceForm.group(element))
+                    || answer.text().equals(JsonValues.text(preselected.get(element))))) {
+                out.put(element, answer);
+            }
+        });
+        return out;
+    }
+
+    /// Keeps the agent's choices pre-selected in the forms shown and not answered there ([#PRESELECTED]); those
+    /// answered now are forgotten.
+    ///
+    /// @param build    The build, or null.
+    /// @param shown    The choices pre-selected, by element.
+    /// @param answered The elements the user answered now.
+    void preselected(final String build,
+                     final Map<String, EventSourceForm.Answer> shown,
+                     final Set<String> answered) {
+        final Map<String, Object> before = choice(build, PRESELECTED);
+        final Map<String, Object> all = new LinkedHashMap<>(before);
+        shown.forEach((element, answer) -> all.put(element, answer.text()));
+        all.keySet().removeAll(answered);
+        if (!all.equals(before)) {
+            remember(build, PRESELECTED, all);
+        }
+    }
+
+    // Marks a group's form of required values shown to the user ([#ASKED]).
+    private void markAsked(final String build, final String group) {
+        final Map<String, Object> asked = new LinkedHashMap<>(choice(build, ASKED));
+        if (asked.put(group, true) == null) {
+            remember(build, ASKED, asked);
+        }
     }
 
     /// @param build The build, or null.

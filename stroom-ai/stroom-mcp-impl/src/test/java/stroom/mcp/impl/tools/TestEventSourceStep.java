@@ -713,6 +713,136 @@ class TestEventSourceStep {
                 .noneMatch(entry -> "EventSource/Device/HostName".equals(entry.get("path")));
     }
 
+    @Test
+    void choicesGivenBeforeAnyFormArePreselectedInTheRequiredFormsNotSettledUnasked() {
+        // Seen in Haiku eval 154: the agent's own choices, given with its suggestions before any form, were taken as
+        // settled, so the System, Generator and Device forms were never shown and the records' env field never
+        // offered. Decided by the user 2026-12-16: they are pre-selected (first) in the forms, which are still shown.
+        listHeaders(9L);
+        world.forms = true;
+        world.answers.put("Environment", "Record field 'env'");
+
+        final Map<String, Object> draft = shownThenCalled(Map.of("stream_ids", List.of(9), "build", BUILD,
+                EventSourceForm.HEADERS_ARG, matching(), EventSourceForm.PROPOSALS_ARG,
+                Map.of("System/Environment", List.of(Map.of("source", "field:env", "why", "the records name it"))),
+                EventSourceForm.CHOICES_ARG, agentsChoices()));
+
+        assertThat(EventSourceForms.intros(world)).extracting(intro -> intro.substring(0, intro.indexOf(' ', 12)))
+                .contains("EventSource System", "EventSource Generator", "EventSource Device");
+        final String shown = EventSourceForms.shown(world);
+        // Each choice first (the form's default), as the agent's other suggestions read; one the same as an option of
+        // the row's own moved first, not repeated.
+        assertThat(shown).contains("default='Web shop' (suggested)",
+                "default=Header 'Environment', else 'Production'", "default='Acme agent' (suggested)",
+                "default=Record field 'host'", "title=Record field 'env'");
+        assertThat(shown.split("title=Record field 'host', x-stroom-source", -1)).hasSize(2);
+        // The user's answers are the build's: the Environment they changed, the rest they confirmed.
+        assertThat(common(draft)).contains(Map.of("path", "EventSource/System/Environment", "field", "env"),
+                Map.of("path", "EventSource/System/Name", "value", "Web shop"),
+                Map.of("path", "EventSource/Generator", "value", "Acme agent"));
+        assertThat(world.world.records().draftChoice(BUILD, EventSourceForm.KEPT_KEY).orElseThrow()).asString()
+                .contains("System/Environment=field:env").doesNotContain("Production");
+    }
+
+    @Test
+    void choicesGivenWhereNoFormCanBeShownAreSettled() {
+        listHeaders(9L);
+
+        final Map<String, Object> draft = world.call(tool, Map.of("stream_ids", List.of(9), "build", BUILD,
+                EventSourceForm.HEADERS_ARG, matching(), EventSourceForm.PROPOSALS_ARG, Map.of(),
+                EventSourceForm.CHOICES_ARG, agentsChoices()));
+
+        assertThat(world.asked).noneMatch(EventSourceForms.ANY);
+        assertThat(common(draft)).contains(Map.of("path", "EventSource/System/Environment", "meta", "Environment",
+                "default", "Production"), Map.of("path", "EventSource/Generator", "value", "Acme agent"));
+        assertThat(world.world.records().draftChoice(BUILD, EventSourceForm.KEPT_KEY).orElseThrow()).asString()
+                .contains("Generator=Acme agent", "System/Environment=meta:Environment|Production");
+    }
+
+    @Test
+    void aChoiceGivenAfterItsFormWasDeclinedIsSettled() {
+        listHeaders(9L);
+        world.forms = true;
+        final ChatTalk talk = new ChatTalk();
+        world.chatPlace = talk;
+        world.declined.add("EventSource Generator");
+        final Map<String, Object> args = Map.of("stream_ids", List.of(9), "build", BUILD,
+                EventSourceForm.HEADERS_ARG, matching(), EventSourceForm.PROPOSALS_ARG, Map.of());
+        shownThenCalled(args);
+        assertThat(world.asked).anyMatch(intro -> intro.startsWith("EventSource Generator"));
+
+        // The user says in the chat what it is: the agent's choice now is their answer.
+        talk.userAsks();
+        world.declined.clear();
+        world.asked.clear();
+        final Map<String, Object> answered = new LinkedHashMap<>(args);
+        answered.put(EventSourceForm.CHOICES_ARG, Map.of("Generator", "Acme agent"));
+        final Map<String, Object> draft = shownThenCalled(answered);
+
+        assertThat(world.asked).noneMatch(intro -> intro.startsWith("EventSource Generator"));
+        assertThat(common(draft)).contains(Map.of("path", "EventSource/Generator", "value", "Acme agent"));
+    }
+
+    @Test
+    void aChoiceGivenAfterItsFormWasPutAsideIsSettledTheSameChoiceRepeatedStillPreselected() {
+        listHeaders(9L);
+        world.forms = true;
+        world.sentInstead.put("EventSource Generator", "What is a generator?");
+        final Map<String, Object> args = new LinkedHashMap<>(Map.of("stream_ids", List.of(9), "build", BUILD,
+                EventSourceForm.HEADERS_ARG, matching(), EventSourceForm.PROPOSALS_ARG, Map.of(),
+                EventSourceForm.CHOICES_ARG, Map.of("Generator", "Acme agent")));
+        shownThenCalled(args);
+        assertThat(EventSourceForms.shown(world)).contains("default='Acme agent' (suggested)");
+
+        // Called again with the same arguments, as the note says: the agent's choice is still only pre-selected.
+        world.sentInstead.clear();
+        world.asked.clear();
+        world.formsShown.clear();
+        world.answers.put("Generator", "Header 'Generator': logstash (2 parts)");
+        final Map<String, Object> again = shownThenCalled(args);
+        assertThat(EventSourceForms.shown(world)).contains("default='Acme agent' (suggested)");
+        assertThat(common(again)).anySatisfy(entry -> assertThat(entry)
+                .containsEntry("path", "EventSource/Generator").containsEntry("meta", "Generator"));
+
+        // A choice other than the one pre-selected, after the form was put aside: the user's word in the chat.
+        world.asked.clear();
+        args.put(EventSourceForm.CHOICES_ARG, Map.of("Generator", "Acme gateway"));
+        final Map<String, Object> changed = shownThenCalled(args);
+        assertThat(world.asked).noneMatch(intro -> intro.startsWith("EventSource Generator"));
+        assertThat(common(changed)).contains(Map.of("path", "EventSource/Generator", "value", "Acme gateway"));
+    }
+
+    @Test
+    void aChoiceForAValueOneRecordFieldFillsIsAskedTheSameAsTheDraftNot() {
+        // The host field fills every record, so Device is not asked; the agent's other value for it is still put to
+        // the user (decided by the user 2026-12-16), the record field beside it.
+        world.forms = true;
+
+        final Map<String, Object> draft = draft(RECORDS, Map.of(EventSourceForm.CHOICES_ARG,
+                Map.of("Device/HostName", "web-gateway")));
+
+        final String shown = EventSourceForms.shown(world);
+        assertThat(shown).contains("title=Device", "default='web-gateway' (suggested)", "Record field 'host'");
+        assertThat(common(draft)).contains(Map.of("path", "EventSource/Device/HostName", "value", "web-gateway"));
+
+        // The same as the draft writes: nothing to ask of it.
+        world.asked.clear();
+        world.formsShown.clear();
+        draft(RECORDS, Map.of("build", "web-v2", EventSourceForm.CHOICES_ARG,
+                Map.of("Device/HostName", "field:host")));
+        assertThat(world.asked).noneMatch(intro -> intro.startsWith("EventSource Device"));
+    }
+
+    // The agent's own choices for the required elements, as Haiku gave them in eval 154.
+    private static Map<String, Object> agentsChoices() {
+        final Map<String, Object> choices = new LinkedHashMap<>();
+        choices.put("System/Name", "Web shop");
+        choices.put("System/Environment", "meta:Environment|Production");
+        choices.put("Generator", "Acme agent");
+        choices.put("Device/HostName", "field:host");
+        return choices;
+    }
+
     // The draft called as an agent following its hint does: again with the same arguments where it shows a table
     // first.
     private Map<String, Object> shownThenCalled(final Map<String, Object> args) {

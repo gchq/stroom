@@ -8580,7 +8580,13 @@ shallowest path the schema has for it outside EventDetail where no other is as s
   (`event_source_fallbacks`); a fallback that is a record field the mapping reads or a header the parts carry is
   refused, saying how to fall back to it (`field:host|field:node`: a field doesn't fill the records where it is
   empty, so it is no plain-value fallback); from
-  2026-12-12 also where the user answered in the chat, e.g. after putting the form aside with a message). An
+  2026-12-12 also where the user answered in the chat, e.g. after putting the form aside with a message; from
+  2026-12-16, where forms can be shown, a choice for a required element whose group's form (System, Generator,
+  Device) the user hasn't been shown for the build settles nothing: it is pre-selected, first in its row (the
+  form's default, labelled as a suggestion is, or the row's option with the same answer moved first; an element
+  the data alone would settle is asked for it unless the draft writes just that already), for the user to confirm
+  or change; a choice for an element whose group's form was shown (answered, declined or put aside) settles it,
+  unless it is the same answer that was pre-selected there and not answered, which is pre-selected again). An
   element a site's shared template writes (a `shared` call at it or above it) is never a row (2026-12-12: the
   generator can't override the template); an answer given for one is said not used in the notes, and not written;
   `splitter` (a build_data_splitter spec, else inferred);

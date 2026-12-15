@@ -812,6 +812,38 @@ final class EventSourceForm {
                      final List<EventSourceHeaders.Header> offered,
                      final List<Required> required,
                      final SampleFill fill) {
+        return plan(mapping, candidates, headers, matched, given, kept, skipped, offered, required, fill, Set.of());
+    }
+
+    /// As [#plan(Map, List, EventSourceHeaders.Headers, Map, Map, Map, Set, List, List, SampleFill)], the elements
+    /// given asked too where nothing else would ask them (one record field filling them, say): the agent's choices
+    /// given before their form was shown, which are pre-selected in it rather than settled (decided by the user
+    /// 2026-12-16).
+    ///
+    /// @param mapping    The mapping (its `common` entries read).
+    /// @param candidates The candidate elements ([#candidates]).
+    /// @param headers    The sample parts' headers.
+    /// @param matched    Each header matched to its element ([#matched]).
+    /// @param given      Each element's value as the user gave it.
+    /// @param kept       Each element's answer kept from before, or given now: settled.
+    /// @param skipped    Elements never asked here.
+    /// @param offered    The headers offered on every row asked; they make no row of their own.
+    /// @param required   The required elements ([#required]): those whose rows ask a fallback.
+    /// @param fill       What the sample's records hold in each record field.
+    /// @param forced     The elements asked whatever else is found for them (unless kept or skipped).
+    /// @return The plan.
+    @SuppressWarnings("checkstyle:ParameterNumber")
+    static Plan plan(final Map<String, Object> mapping,
+                     final List<String> candidates,
+                     final EventSourceHeaders.Headers headers,
+                     final Map<String, String> matched,
+                     final Map<String, String> given,
+                     final Map<String, Answer> kept,
+                     final Set<String> skipped,
+                     final List<EventSourceHeaders.Header> offered,
+                     final List<Required> required,
+                     final SampleFill fill,
+                     final Set<String> forced) {
         final List<Map<String, Object>> common = JsonValues.maps(mapping.get("common"));
         final boolean deviceMatched = matched.values().stream().anyMatch(element -> element.startsWith(DEVICE));
         final boolean deviceMapped = common.stream()
@@ -865,6 +897,7 @@ final class EventSourceForm {
                                   || USERS_TO_GIVE.contains(element) && sources.isEmpty()
                                      && NullSafe.isBlankString(givenValue)
                                   || SYSTEM_NAME.equals(element) && NullSafe.isNonBlankString(givenValue)
+                                  || forced.contains(element)
                                   || HOST_NAME.equals(element) && !deviceMapped && !deviceMatched;
             final boolean child = required.stream().anyMatch(one -> isChild(one, element));
             if (child && (!sources.isEmpty() || !theirs.isEmpty())) {
@@ -2057,6 +2090,32 @@ final class EventSourceForm {
                     typedElements);
         }
 
+        /// @param chosen The agent's choice ([#CHOICES_ARG]) given before the row's form was shown, as a suggestion
+        ///               of the element it fills.
+        /// @return The row with it first, its default (decided by the user 2026-12-16): labelled as the agent's
+        /// suggestions are ([#withProposals]), or the row's option giving the same answer moved first.
+        Row withFirst(final Proposal chosen) {
+            final boolean child = !chosen.element().equals(element);
+            final List<Option> out = new ArrayList<>(options);
+            final Optional<Option> same = out.stream()
+                    .filter(option -> option.answer() != null && option.answer().equals(chosen.answer())
+                                      && Objects.equals(option.element(), child
+                            ? chosen.element()
+                            : option.element()))
+                    .findFirst();
+            if (same.isPresent()) {
+                out.remove(same.get());
+                out.addFirst(same.get());
+            } else {
+                out.addFirst(new Option((child
+                        ? chosen.element() + ": "
+                        : "") + chosen.label(), chosen.answer(), child
+                        ? chosen.element()
+                        : null, chosen.why(), chosen.suggested()));
+            }
+            return withOptions(distinct(out));
+        }
+
         /// @param proposals The agent's suggestions for the row ([#PROPOSALS_ARG]), each with the element it fills.
         /// @return The row with them after its own options and before leaving it out or typing a value (one the same
         /// as an option of its own left out).
@@ -2186,6 +2245,14 @@ final class EventSourceForm {
         /// @return Its suggestions.
         List<Proposal> of(final String row) {
             return byRow.getOrDefault(row, List.of());
+        }
+
+        /// @param names A group's System/Name for each of its source types, by source type.
+        /// @return The suggestions with those names suggested, over any suggested before.
+        Proposals withNamesEach(final Map<String, String> names) {
+            final Map<String, String> all = new LinkedHashMap<>(namesEach);
+            all.putAll(names);
+            return new Proposals(byRow, all);
         }
     }
 

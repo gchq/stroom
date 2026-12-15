@@ -223,7 +223,11 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
                                                                           + "value, joined with | in the order "
                                                                           + "tried, a last plain value the "
                                                                           + "fallback; null or \"\" leaves "
-                                                                          + "out an optional value."))
+                                                                          + "out an optional value. Given for a "
+                                                                          + "required value before its form was "
+                                                                          + "shown, it is only pre-selected in "
+                                                                          + "the form, for the user to confirm "
+                                                                          + "or change."))
                         .addProperty(EventSourceForm.PROPOSALS_ARG, TranslationArgs.object("When the result "
                                                                           + "asks: your suggested values for the "
                                                                           + "required EventSource elements nothing "

@@ -227,22 +227,48 @@ final class EventSourceStep {
                 throw new ToolRefusal(why);
             });
         }
+        final boolean asksAgent = NullSafe.isNonBlankString(build) && context.userQuestions().canAsk();
+        // The agent's choices for required elements whose form the user hasn't been shown settle nothing where forms
+        // can be shown: pre-selected in the forms instead (decided by the user 2026-12-16; seen in Haiku eval 154).
+        final Map<String, EventSourceForm.Answer> preselected = new LinkedHashMap<>(asksAgent
+                ? answers.unasked(build, chosen, mustHave)
+                : Map.of());
+        chosen.keySet().removeAll(preselected.keySet());
         // The agent's suggestions: given now (checked, and kept for the build), else kept from an earlier draft.
         final Object proposalsGiven = ToolArgs.raw(call, EventSourceForm.PROPOSALS_ARG);
-        final EventSourceForm.Proposals proposals;
+        final EventSourceForm.Proposals suggested;
         if (proposalsGiven != null) {
             if (!(proposalsGiven instanceof Map<?, ?>)) {
                 throw new ToolRefusal(EventSourceForm.PROPOSALS_ARG + " is an object of each element to your "
                                       + "suggestions, e.g. {\"Generator\": [{\"source\": \"Acme agent\", \"why\": "
                                       + "\"...\"}]} ({} for none)");
             }
-            proposals = EventSourceForm.proposals(proposalsGiven, required, candidates, headers, fill, eachNamed,
+            suggested = EventSourceForm.proposals(proposalsGiven, required, candidates, headers, fill, eachNamed,
                     true);
             answers.keepProposals(build, proposalsGiven);
         } else {
-            proposals = EventSourceForm.proposals(answers.proposalsKept(build), required, candidates, headers, fill,
+            suggested = EventSourceForm.proposals(answers.proposalsKept(build), required, candidates, headers, fill,
                     eachNamed, false);
         }
+        // A group's System/Name chosen as each source type's, pre-selected: suggested in each source type's tab.
+        EventSourceForm.Proposals withNames = suggested;
+        if (eachNamed != null && preselected.containsKey(EventSourceForm.SYSTEM_NAME)) {
+            final Optional<Map<String, String>> names = EventSourceAnswers.namesEach(preselected.get(
+                    EventSourceForm.SYSTEM_NAME), eachNamed);
+            if (names.isPresent()) {
+                preselected.remove(EventSourceForm.SYSTEM_NAME);
+                withNames = suggested.withNamesEach(names.get());
+            }
+        }
+        final EventSourceForm.Proposals proposals = withNames;
+        // Asked even where the data alone would settle them, unless the draft writes just that already; an answer
+        // kept (the user's, the feed's) still settles its element.
+        final Set<String> forced = new HashSet<>();
+        preselected.forEach((element, answer) -> {
+            if (!kept.containsKey(element) && !EventSourceForm.writes(mapping, element, answer)) {
+                forced.add(element);
+            }
+        });
         final boolean proposalsSettled = proposalsGiven != null || answers.proposalsKept(build) != null;
         // A group's System/Name given in the chat as each source type's.
         Map<String, String> namesEach = Map.of();
@@ -259,7 +285,6 @@ final class EventSourceStep {
         // that gives it, and never written (an entry below a shared call would be written twice).
         notes.addAll(EventSourceCheck.byTemplate(mapping, chosen.keySet()));
         kept.keySet().removeIf(element -> EventSourceForm.writtenByTemplate(mapping, element).isPresent());
-        final boolean asksAgent = NullSafe.isNonBlankString(build) && context.userQuestions().canAsk();
         final Set<String> skip = new HashSet<>(skipped);
         if (!namesEach.isEmpty()) {
             skip.add(EventSourceForm.SYSTEM_NAME);
@@ -278,8 +303,8 @@ final class EventSourceStep {
             String proposalAsk = "";
             if (asksAgent && !proposalsSettled && !answers.proposalsAsked(build)) {
                 final List<String> wanting = wanting(rows(EventSourceForm.plan(mapping, candidates, headers,
-                        Map.of(), givenValues, kept, skip, List.of(), required, EventSourceForm.SampleFill.NONE),
-                        eachNamed, feed, proposals, required, candidates));
+                        Map.of(), givenValues, kept, skip, List.of(), required, EventSourceForm.SampleFill.NONE,
+                        forced), eachNamed, feed, proposals, required, candidates));
                 if (!wanting.isEmpty()) {
                     answers.proposalsAsked(build, true);
                     result.put(WANTED_KEY, wanting);
@@ -297,9 +322,11 @@ final class EventSourceStep {
         leftOutNow.forEach(element -> decided.put(element, EventSourceAnswers.LEFT_OUT));
         EventSourceForm.remove(mapping, leftOutOf(decided));
         final EventSourceForm.Plan plan = EventSourceForm.plan(mapping, candidates, headers,
-                NullSafe.map(matched), givenValues, kept, skip, List.of(), required, fill);
+                NullSafe.map(matched), givenValues, kept, skip, List.of(), required, fill, forced);
         final Map<String, EventSourceForm.Answer> settled = new LinkedHashMap<>(plan.settled());
         final List<EventSourceForm.Row> rows = rows(plan, eachNamed, feed, proposals, required, candidates);
+        final Map<String, EventSourceForm.Answer> placed = preselect(rows, preselected, forced, required,
+                candidates);
         rows.removeIf(row -> EventSourceAnswers.LEFT_OUT.equals(decided.get(row.element())));
         // Declined before, and the user has said nothing since: not asked again.
         final Set<String> declined = answers.stillDeclined(build, context);
@@ -312,6 +339,8 @@ final class EventSourceStep {
 
         final List<String> pending = answers.optionalPending(build);
         final List<EventSourceForm.Extra> optional = new ArrayList<>(plan.optional());
+        // A value pre-selected in a form is not in the optional values' table too.
+        optional.removeIf(extra -> placed.containsKey(extra.element()));
         final boolean awaiting = answers.takeOptionalChoices(build, choicesGiven, optional, decided, settled, chosen);
         EventSourceForm.remove(mapping, leftOutOf(decided));
         final boolean askOptional = !optional.isEmpty() && !awaiting
@@ -362,6 +391,7 @@ final class EventSourceStep {
             }
             unanswered.addAll(asked.unanswered());
             refusal = asked.refusal();
+            answers.preselected(build, placed, asked.answers().keySet());
             final Optional<Map<String, String>> each = asked.namesEach(asked.answers().getOrDefault(
                     EventSourceForm.SYSTEM_NAME, kept.get(EventSourceForm.SYSTEM_NAME)));
             for (final Map.Entry<String, EventSourceForm.Answer> answer : asked.answers().entrySet()) {
@@ -470,6 +500,67 @@ final class EventSourceStep {
             rows.addAll(EventSourceForm.typeRows(types, proposals.namesEach()));
         }
         return withSetQuestions(rows, proposals, required, candidates);
+    }
+
+    /// Puts the agent's choices given before their forms were shown first in their rows, each the row's default for
+    /// the user to confirm or change (decided by the user 2026-12-16): in the element's own row, else in its set's
+    /// question (Device), else, where it was asked for it ([EventSourceForm#plan] `forced`) and its set's other
+    /// values have questions of their own, in a set question added after theirs.
+    ///
+    /// @param rows       The rows asked, changed in place.
+    /// @param chosen     The agent's choices pre-selected, by element.
+    /// @param forced     The elements asked for their choice.
+    /// @param required   The required elements.
+    /// @param candidates The candidate elements.
+    /// @return The choices put in a row, by element.
+    static Map<String, EventSourceForm.Answer> preselect(final List<EventSourceForm.Row> rows,
+                                                         final Map<String, EventSourceForm.Answer> chosen,
+                                                         final Set<String> forced,
+                                                         final List<EventSourceForm.Required> required,
+                                                         final List<String> candidates) {
+        final Map<String, EventSourceForm.Answer> placed = new LinkedHashMap<>();
+        // The last first, so a row given several keeps them in the candidates' order.
+        final List<String> elements = chosen.keySet().stream()
+                .sorted((one, two) -> Integer.compare(candidates.indexOf(two), candidates.indexOf(one)))
+                .toList();
+        for (final String element : elements) {
+            final EventSourceForm.Answer answer = chosen.get(element);
+            final EventSourceForm.Proposal first = new EventSourceForm.Proposal(element, answer, null,
+                    answer.field() == null && answer.header() == null);
+            final EventSourceForm.Required set = required.stream()
+                    .filter(one -> !one.isLeaf() && element.startsWith(one.element() + "/"))
+                    .findFirst()
+                    .orElse(null);
+            int at = indexOf(rows, element);
+            if (at < 0 && set != null) {
+                at = indexOf(rows, set.element());
+            }
+            if (at < 0 && set != null && forced.contains(element)) {
+                int last = -1;
+                for (int i = 0; i < rows.size(); i++) {
+                    if (set.element().equals(rows.get(i).set())) {
+                        last = i;
+                    }
+                }
+                at = last + 1;
+                rows.add(at, EventSourceForm.setRow(set, candidates, List.of(), last >= 0));
+            }
+            if (at >= 0) {
+                rows.set(at, rows.get(at).withFirst(first));
+                placed.put(element, answer);
+            }
+        }
+        return placed;
+    }
+
+    // The index of the row asking the element (not a source type's tab), or -1.
+    private static int indexOf(final List<EventSourceForm.Row> rows, final String element) {
+        for (int i = 0; i < rows.size(); i++) {
+            if (!EventSourceForm.isPerType(rows.get(i)) && rows.get(i).element().equals(element)) {
+                return i;
+            }
+        }
+        return -1;
     }
 
     /// @param rows       The rows asked, changed in place.
