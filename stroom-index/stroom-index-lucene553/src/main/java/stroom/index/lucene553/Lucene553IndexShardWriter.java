@@ -46,6 +46,7 @@ import org.apache.lucene553.document.Document;
 import org.apache.lucene553.index.IndexWriter;
 import org.apache.lucene553.index.IndexWriterConfig;
 import org.apache.lucene553.index.LiveIndexWriterConfig;
+import org.apache.lucene553.store.AlreadyClosedException;
 import org.apache.lucene553.store.Directory;
 import org.apache.lucene553.store.LockObtainFailedException;
 import org.apache.lucene553.store.NIOFSDirectory;
@@ -293,6 +294,10 @@ class Lucene553IndexShardWriter implements IndexShardWriter {
                                 + " stroom.index.writer.slowIndexWriteWarningThreshold)");
                     }
                 }
+            } catch (final AlreadyClosedException e) {
+                documentCount.decrementAndGet();
+                // Say so as an IndexException, so the caller stops using this writer and its shard.
+                throw new IndexException("Index shard writer is closed " + this, e);
             } catch (final RuntimeException e) {
                 documentCount.decrementAndGet();
                 throw e;

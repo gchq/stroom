@@ -19,6 +19,7 @@ package stroom.index;
 import stroom.docref.DocRef;
 import stroom.entity.shared.ExpressionCriteria;
 import stroom.index.impl.IndexDocument;
+import stroom.index.impl.IndexShardBusyException;
 import stroom.index.impl.IndexShardCreator;
 import stroom.index.impl.IndexShardDao;
 import stroom.index.impl.IndexShardManager;
@@ -46,6 +47,7 @@ import stroom.test.AbstractCoreIntegrationTest;
 import stroom.test.CommonTestControl;
 import stroom.test.CommonTestScenarioCreator;
 import stroom.test.common.PerformanceTest;
+import stroom.util.concurrent.ThreadUtil;
 import stroom.util.io.FileUtil;
 import stroom.util.shared.ResultPage;
 import stroom.util.shared.Selection;
@@ -60,6 +62,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.attribute.PosixFilePermission;
+import java.time.Duration;
 import java.util.List;
 import java.util.Set;
 
@@ -244,8 +247,8 @@ class TestIndexShardWriterImpl extends AbstractCoreIntegrationTest {
         // Now push the writer over the edge so we get a new writer.
         indexer.addDocument(indexShardKey1, document);
 
-        // Get the new writer.
-        final IndexShardWriter writer2 = indexShardWriterCache.getOrOpenWriter(indexShard1.getId());
+        // Get the new writer. The shard reports busy until the full writer has finished closing.
+        final IndexShardWriter writer2 = getOrOpenWriterWhenNotBusy(indexShard1.getId());
 
         // Make sure the writers are not the same.
         assertThat(writer2).isNotEqualTo(writer1);
@@ -451,6 +454,20 @@ class TestIndexShardWriterImpl extends AbstractCoreIntegrationTest {
                 indexer.addDocument(indexShardKey1, document1);
             }
             assertThat(indexShardDao.find(FindIndexShardCriteria.matchAll()).size()).isEqualTo(j + 1);
+        }
+    }
+
+    private IndexShardWriter getOrOpenWriterWhenNotBusy(final long indexShardId) {
+        final long deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+        while (true) {
+            try {
+                return indexShardWriterCache.getOrOpenWriter(indexShardId);
+            } catch (final IndexShardBusyException e) {
+                assertThat(System.nanoTime())
+                        .as("Index shard %s still busy after 10s", indexShardId)
+                        .isLessThan(deadline);
+                ThreadUtil.sleep(50);
+            }
         }
     }
 

@@ -25,6 +25,7 @@ import jakarta.inject.Singleton;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 @Singleton
 public class MockIndexShardWriterCache implements IndexShardWriterCache {
@@ -32,6 +33,8 @@ public class MockIndexShardWriterCache implements IndexShardWriterCache {
     private final int maxDocumentCount;
 
     private final Map<Long, IndexShardWriter> openWritersByShardId = new ConcurrentHashMap<>();
+    // Documents already in each shard, so a shard opened again carries on from them, as a real shard does.
+    private final Map<Long, Integer> documentCountByShardId = new ConcurrentHashMap<>();
 
     @Inject
     MockIndexShardWriterCache() {
@@ -50,7 +53,9 @@ public class MockIndexShardWriterCache implements IndexShardWriterCache {
     @Override
     public IndexShardWriter getOrOpenWriter(final long indexShardId) {
         return openWritersByShardId.computeIfAbsent(indexShardId, k ->
-                new MockIndexShardWriter(indexShardId, maxDocumentCount));
+                new MockIndexShardWriter(
+                        indexShardId,
+                        maxDocumentCount - documentCountByShardId.getOrDefault(indexShardId, 0)));
     }
 
     @Override
@@ -75,9 +80,22 @@ public class MockIndexShardWriterCache implements IndexShardWriterCache {
     public void sweep() {
     }
 
-    public void close(final IndexShardWriter indexShardWriter) {
+    @Override
+    public boolean close(final IndexShardWriter indexShardWriter) {
         indexShardWriter.close();
-        openWritersByShardId.remove(indexShardWriter.getIndexShardId());
+        final long indexShardId = indexShardWriter.getIndexShardId();
+        final AtomicBoolean removed = new AtomicBoolean(false);
+        // Record the documents as the writer is removed, in one step, so a reopened writer can't miss them,
+        // and a writer closed twice isn't counted twice.
+        openWritersByShardId.computeIfPresent(indexShardId, (k, current) -> {
+            if (current != indexShardWriter) {
+                return current;
+            }
+            documentCountByShardId.merge(indexShardId, indexShardWriter.getDocumentCount(), Integer::sum);
+            removed.set(true);
+            return null;
+        });
+        return removed.get();
     }
 
     @Override

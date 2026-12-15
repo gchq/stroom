@@ -19,6 +19,7 @@ package stroom.index.impl;
 import stroom.index.mock.MockIndexShardCreator;
 import stroom.index.mock.MockIndexShardDao;
 import stroom.index.shared.AllPartition;
+import stroom.index.shared.IndexException;
 import stroom.index.shared.IndexShard;
 import stroom.index.shared.IndexShard.IndexShardStatus;
 import stroom.index.shared.IndexShardKey;
@@ -164,6 +165,46 @@ class TestActiveShards {
 
         Mockito.verify(myIndexShardWriter, times(1)).addDocument(any());
         Mockito.verify(anotherIndexShardWriter, never()).addDocument(any());
+    }
+
+    @Test
+    void testStaleWriterFailureKeepsShard() {
+        // Before #6226 a failure on a writer the cache had already replaced dropped the shard, although
+        // the shard was fine, and a new part filled shard was started.
+        final IndexShard myIndexShard = createShard();
+        final IndexShardWriter staleWriter = Mockito.mock(IndexShardWriter.class);
+        Mockito.doThrow(new IndexException("closed")).when(staleWriter).addDocument(any());
+        Mockito.lenient().when(indexShardWriterCache.getOrOpenWriter(anyLong())).thenReturn(anotherIndexShardWriter);
+        Mockito.lenient().when(indexShardWriterCache.getOrOpenWriter(myIndexShard.getId()))
+                .thenReturn(staleWriter)
+                .thenReturn(myIndexShardWriter);
+        // The cache no longer held the stale writer.
+        Mockito.when(indexShardWriterCache.close(staleWriter)).thenReturn(false);
+
+        final ActiveShards activeShards = new ActiveShards(nodeInfo, indexShardWriterCache, indexShardDao,
+                indexShardCreator, 1, 10, indexShardKey);
+        activeShards.addDocument(new IndexDocument());
+
+        Mockito.verify(myIndexShardWriter, times(1)).addDocument(any());
+        Mockito.verify(anotherIndexShardWriter, never()).addDocument(any());
+    }
+
+    @Test
+    void testFailedCurrentWriterDropsShard() {
+        final IndexShard myIndexShard = createShard();
+        Mockito.doThrow(new IndexException("closed")).when(myIndexShardWriter).addDocument(any());
+        Mockito.lenient().when(indexShardWriterCache.getOrOpenWriter(anyLong())).thenReturn(anotherIndexShardWriter);
+        Mockito.lenient().when(indexShardWriterCache.getOrOpenWriter(myIndexShard.getId()))
+                .thenReturn(myIndexShardWriter);
+        Mockito.when(indexShardWriterCache.close(myIndexShardWriter)).thenReturn(true);
+
+        final ActiveShards activeShards = new ActiveShards(nodeInfo, indexShardWriterCache, indexShardDao,
+                indexShardCreator, 1, 10, indexShardKey);
+        activeShards.addDocument(new IndexDocument());
+
+        // The broken shard is dropped and a new shard takes the document.
+        Mockito.verify(indexShardWriterCache).close(myIndexShardWriter);
+        Mockito.verify(anotherIndexShardWriter, times(1)).addDocument(any());
     }
 
     @Test

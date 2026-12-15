@@ -47,6 +47,7 @@ import org.apache.lucene.document.Field;
 import org.apache.lucene.index.IndexWriter;
 import org.apache.lucene.index.IndexWriterConfig;
 import org.apache.lucene.index.LiveIndexWriterConfig;
+import org.apache.lucene.store.AlreadyClosedException;
 import org.apache.lucene.store.Directory;
 import org.apache.lucene.store.LockObtainFailedException;
 import org.apache.lucene.store.NIOFSDirectory;
@@ -297,6 +298,10 @@ class LuceneIndexShardWriter implements IndexShardWriter {
                                 + " stroom.index.writer.slowIndexWriteWarningThreshold)");
                     }
                 }
+            } catch (final AlreadyClosedException e) {
+                documentCount.decrementAndGet();
+                // Say so as an IndexException, so the caller stops using this writer and its shard.
+                throw new IndexException("Index shard writer is closed " + this, e);
             } catch (final RuntimeException e) {
                 documentCount.decrementAndGet();
                 throw e;

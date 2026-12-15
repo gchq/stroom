@@ -415,13 +415,22 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
     }
 
     @Override
-    public void close(final IndexShardWriter indexShardWriter) {
+    public boolean close(final IndexShardWriter indexShardWriter) {
         final long indexShardId = indexShardWriter.getIndexShardId();
-        cache.invalidate(indexShardId);
+        // Only remove this writer. The caller may hold an old writer while the cache has a newer one.
+        final AtomicBoolean removed = new AtomicBoolean(false);
+        cache.compute(indexShardId, (k, cached) -> {
+            if (cached == indexShardWriter) {
+                removed.set(true);
+                return null;
+            }
+            return cached;
+        });
         // The removal listener may run later, so queue the close now. That stops flushAll() flushing this
         // writer in the meantime. Only this writer: a newer one for the shard may already be in the cache.
         close(indexShardId, indexShardWriter, executor);
         cache.evictExpiredElements();
+        return removed.get();
     }
 
     @Override

@@ -50,7 +50,13 @@ public interface IndexShardWriterCache {
 
     void sweep();
 
-    void close(IndexShardWriter indexShardWriter);
+    /// Close a writer and remove it from the cache, if the cache still holds that writer.
+    ///
+    /// A newer writer the cache holds for the same shard is left alone.
+    ///
+    /// @param indexShardWriter The writer to close.
+    /// @return True if the cache held this writer for its shard, false if it held a different writer or none.
+    boolean close(IndexShardWriter indexShardWriter);
 
     void shutdown();
 }

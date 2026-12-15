@@ -57,6 +57,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiConsumer;
+import java.util.function.BiFunction;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 
@@ -146,6 +147,18 @@ class TestIndexShardWriterCacheImpl {
             evict(invocation.<Long>getArgument(0));
             return null;
         }).when(cache).invalidate(anyLong());
+        when(cache.compute(anyLong(), any())).thenAnswer(invocation -> {
+            final long indexShardId = invocation.<Long>getArgument(0);
+            final BiFunction<Long, IndexShardWriter, IndexShardWriter> remapping = invocation.getArgument(1);
+            final IndexShardWriter existing = writers.get(indexShardId);
+            final IndexShardWriter result = remapping.apply(indexShardId, existing);
+            if (result != null) {
+                writers.put(indexShardId, result);
+            } else if (existing != null) {
+                evict(indexShardId);
+            }
+            return result;
+        });
         doAnswer(invocation -> {
             writers.keySet().forEach(this::evict);
             return null;
@@ -538,6 +551,27 @@ class TestIndexShardWriterCacheImpl {
 
         assertThat(directFlush).succeedsWithin(HANG_LIMIT);
         waitFor(() -> stuckWriter.closeCount.get() == 1);
+    }
+
+    @Test
+    void testCloseOfStaleWriterLeavesNewerWriterOpen() {
+        // Before #6226 closing a writer invalidated whatever the cache held for its shard, so a caller holding
+        // an old writer evicted and closed the newer one.
+        final IndexShardWriter first = indexShardWriterCache.getOrOpenWriter(1);
+        assertThat(indexShardWriterCache.close(first))
+                .isTrue();
+        waitFor(() -> openedWriter(1, 0).closeCount.get() == 1);
+        waitFor(() -> pendingTasks.get() == 0);
+        final IndexShardWriter second = indexShardWriterCache.getOrOpenWriter(1);
+
+        assertThat(indexShardWriterCache.close(first))
+                .isFalse();
+        waitFor(() -> pendingTasks.get() == 0);
+
+        assertThat(openedWriter(1, 1).closeCount.get())
+                .isZero();
+        assertThat(indexShardWriterCache.getIfPresent(1))
+                .containsSame(second);
     }
 
     @Test

@@ -228,8 +228,12 @@ public class ActiveShards {
             } catch (final IndexException | UncheckedIOException e) {
                 LOGGER.trace(e::getMessage, e);
 
-                removeActiveShard(indexShard);
-                indexShardWriterCache.close(indexShardWriter);
+                // A full shard is done with, whichever writer said so. Otherwise, if the cache had already
+                // moved on to a newer writer, this one was just stale, and the shard is still fine to use.
+                final boolean wasCurrentWriter = indexShardWriterCache.close(indexShardWriter);
+                if (wasCurrentWriter || e instanceof ShardFullException) {
+                    removeActiveShard(indexShard);
+                }
 
             } catch (final RuntimeException e) {
                 if (throwException) {
