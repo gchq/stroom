@@ -241,7 +241,7 @@ class TestE2eSourceDocs extends AbstractE2eTest {
         for (int n = 1; n <= parts.size(); n++) {
             final Map<String, Object> noted = agreed("record_source_notes", args("build", build, "source",
                     "Acme directory", "summary", "The directory event reference.", "fields", List.of(),
-                    "events", List.of(), "documents", List.of(Map.of("title", "event reference part " + n, "text",
+                    "documents", List.of(Map.of("title", "event reference part " + n, "text",
                             parts.get(n - 1), "source", "event-reference.md"))));
             replies.put("record_source_notes part " + n, jsonOf(noted).length());
             kept.addAll(list(noted, "documents_kept"));
@@ -251,8 +251,8 @@ class TestE2eSourceDocs extends AbstractE2eTest {
         // A table the user had already made in Stroom (in the UI, say): registered by uuid, left where it is.
         final String table = documentationDoc("System/MCP Workspace/" + build, "status codes", CODES);
         final Map<String, Object> noted = agreed("record_source_notes", args("build", build, "source",
-                "Acme directory", "summary", "The directory event reference.", "fields", List.of(), "events",
-                List.of(), "documents", List.of(Map.of("title", "status codes", "uuid", table))));
+                "Acme directory", "summary", "The directory event reference.", "fields", List.of(),
+                "documents", List.of(Map.of("title", "status codes", "uuid", table))));
         replies.put("record_source_notes by uuid", jsonOf(noted).length());
         assertThat(list(noted, "documents_kept")).as("a document already in Stroom registered by uuid")
                 .isNotEmpty();
