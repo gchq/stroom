@@ -6432,7 +6432,8 @@ tell the agent to make the call now, before replying); over /mcp, a call startin
 however long its own sample read takes (another client's agent is told to make it in the same turn); or the same
 call made again with the answer. The form is bound to that summary: "Accept all N event types, or type your amendments, or ask about any of them" (drop rules
 counted apart: "Accept all 2 event types and 1 drop rule", and listed in the summary's own "Drop rules (not
-translated)" section). A summary not right above its form is shown again first, its hint saying why (`ShownAgain`).
+translated)" section; a set of one reads as one, "Accept the 1 event type, or type your amendments, or ask about it",
+its detail "the event type in the chat, as it is", since 2026-12-15). A summary not right above its form is shown again first, its hint saying why (`ShownAgain`).
 The form is bound to everything it accepts: each event type whole (typed placements and their defaults), the
 catch-all's translation and the removals since shown. Event types confirmed already are said in one line ("Already
 confirmed, not asked again: N (...)"). An event type named for another action element than it is written as has
@@ -8315,7 +8316,12 @@ reads, its messages split into key=value and text parts, queue ids not tied (int
 records over several lines, sessions not tied (the key isn't key=value); ModSecurity reads as keyed sections. Time zones (`TimeSources`, `TimeZones`): a time read with no zone or
 offset gets no `timezone` from the draft; the user is asked (UTC, a zone a field names, or the offset the gap between
 the latest time and the stream's `ReceivedTime` suggests, rounded to a quarter hour, within 15 hours), or `time_zone=`
-gives it; `build_translation_xslt` warns of any still unset. With a build, the zone chosen (in the form, or given) is
+gives it; `build_translation_xslt` warns of any still unset. The form (`Consent.chooseOrTypeEach`, as compare_feeds'
+zones; decided by the user 2026-12-15, seen in chat 222) ends with "Another zone (type it)", which shows a box for an
+IANA name or offset (or `field:`/`meta:` as `time_zone=` takes them): the typed zone is checked as `time_zone=` is and
+kept as the form's answer; one Stroom doesn't read (or none typed) is asked again, saying why, each round a form of its
+own, and after 3 the call is refused naming it. Declined, or with no form to show, the note asks the agent to ask the
+user and draft again with `time_zone=`. With a build, the zone chosen (in the form, or given) is
 kept in the build's record (`time_zone`: `zone`, `how`, `recorded`; `BuildRecords.rememberTimeZone`), as the schema
 version and the long values choice are, so a redraft of the build reads its times in it without asking, its note
 saying it is the zone the user chose earlier for this build and that `time_zone=` changes it (seen in chats 185 and
@@ -8744,7 +8750,15 @@ records hold no object of is left out.
     `event_source_proposals_wanted` lists them (a set's questions by their set, `Device`) and a note says how (`Suggest
     values for System/Name, System/Environment, Generator, Device: draft again with event_source_proposals=... ({} for
     none); a record field the draft doesn't map may be one. They are offered in the form after the values from the
-    data; the user chooses.`); merged into the `meta_headers` round where that happens. A suggested record field is
+    data; the user chooses.`; since 2026-12-15 the note says, straight after the elements, that the server's forms then
+    ask the user them, so never to ask the user these itself, by ask_user or in the chat: seen in chat 222, the agent
+    asked them with ask_user and the forms never ran); merged into the `meta_headers` round where that happens. While
+    they are wanted, the result's `next` is the redraft (`EventSourceStep.withRedraftNext`): `draft_translation_mapping`
+    with the same arguments (one past 200 characters as `<as in this call>`), `event_source_headers` first where
+    `meta_headers` are listed and it wasn't given, then `event_source_proposals`; its `then` says the EventSource forms
+    follow, then the plan's next tool; the plan's `step` and `progress` kept; `done: false`; the hint says "First draft
+    again with event_source_proposals (next.call)" before what to decide and save. A large draft's outline keeps `next` and
+    `event_source_proposals_wanted`. A suggested record field is
     checked against the sample's records, not the mapping, so one the draft doesn't map is taken, offered as
     `Record field 'env'` (`x-stroom-source: records`). Checked against the sample and refused with the
     reason: an element not required (nor a child of a required set), a record field no sampled record fills, a
