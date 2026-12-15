@@ -53,6 +53,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
@@ -524,6 +525,9 @@ class TestIndexShardWriterCacheImpl {
             indexWriterConfig = configWithFlushTimeout(StroomDuration.ofMillis(200));
 
             assertThat(flushAllAsync()).succeedsWithin(HANG_LIMIT);
+            // The flush job's flush of this shard ends without touching the writer. Had it called flush(),
+            // it would still be blocked behind the stuck direct flush.
+            waitFor(() -> !isFlushing(stuckWriter));
             assertThat(stuckWriter.flushCount.get())
                     .isEqualTo(1);
         } finally {
@@ -532,6 +536,100 @@ class TestIndexShardWriterCacheImpl {
 
         assertThat(directFlush).succeedsWithin(HANG_LIMIT);
         waitFor(() -> stuckWriter.closeCount.get() == 1);
+    }
+
+    @Test
+    void testSweepClosesWriterDroppedByCacheRebuild() {
+        // Before #6226 a writer dropped by a cache rebuild stayed open until shutdown.
+        indexShardWriterCache.getOrOpenWriter(1);
+        dropCacheWithoutClosing();
+
+        // A writer is briefly outside the cache while it opens, so the first sweep only notes it.
+        indexShardWriterCache.sweep();
+        waitFor(() -> pendingTasks.get() == 0);
+        assertThat(openedWriter(1, 0).closeCount.get())
+                .isZero();
+
+        indexShardWriterCache.sweep();
+        waitFor(() -> openedWriter(1, 0).closeCount.get() == 1);
+        waitFor(() -> !indexShardWriterCache.isOpen(1));
+    }
+
+    @Test
+    void testSweepLeavesWritersInCacheOpen() {
+        indexShardWriterCache.getOrOpenWriter(1);
+
+        indexShardWriterCache.sweep();
+        indexShardWriterCache.sweep();
+        waitFor(() -> pendingTasks.get() == 0);
+
+        assertThat(openedWriter(1, 0).closeCount.get())
+                .isZero();
+        assertThat(indexShardWriterCache.isOpen(1))
+                .isTrue();
+    }
+
+    @Test
+    void testDeleteClosesWriterDroppedByCacheRebuild() {
+        // Before #6226 delete() only reached writers in the cache, so a dropped writer stayed open on a
+        // deleted shard, and the flush job kept committing into it.
+        indexShardWriterCache.getOrOpenWriter(1);
+        dropCacheWithoutClosing();
+
+        indexShardWriterCache.delete(1);
+
+        waitFor(() -> openedWriter(1, 0).closeCount.get() == 1);
+        waitFor(() -> !indexShardWriterCache.isOpen(1));
+    }
+
+    @Test
+    void testIsOpenWhileWriterStillClosing() {
+        // Shard files must not be deleted from disk while a writer that has left the cache is closing.
+        writerFactory = BlockingWriter::new;
+        final BlockingWriter stuckWriter = (BlockingWriter) indexShardWriterCache.getOrOpenWriter(1);
+        final CompletableFuture<Void> directFlush = CompletableFuture.runAsync(() ->
+                indexShardWriterCache.flush(1));
+        try {
+            waitFor(() -> stuckWriter.flushCount.get() == 1);
+            indexShardWriterCache.close(stuckWriter);
+
+            assertThat(indexShardWriterCache.getIfPresent(1))
+                    .isEmpty();
+            assertThat(indexShardWriterCache.isOpen(1))
+                    .isTrue();
+        } finally {
+            stuckWriter.release.countDown();
+        }
+
+        assertThat(directFlush).succeedsWithin(HANG_LIMIT);
+        waitFor(() -> !indexShardWriterCache.isOpen(1));
+    }
+
+    @Test
+    void testShardResetRunsWithoutInterrupt() {
+        // The Lucene writers set the interrupt flag again once they have closed. Before #6226 the shard's
+        // status reset then ran with it set, and could fail, leaving the shard CLOSING.
+        final AtomicBoolean interruptedDuringReset = new AtomicBoolean(false);
+        final CountDownLatch reset = new CountDownLatch(1);
+        doAnswer(invocation -> {
+            interruptedDuringReset.set(Thread.currentThread().isInterrupted());
+            reset.countDown();
+            return null;
+        }).when(indexShardDao).reset(anyLong());
+        writerFactory = indexShardId -> new CountingWriter(indexShardId) {
+            @Override
+            public synchronized void close() {
+                super.close();
+                Thread.currentThread().interrupt();
+            }
+        };
+        final IndexShardWriter writer = indexShardWriterCache.getOrOpenWriter(1);
+
+        indexShardWriterCache.close(writer);
+
+        waitFor(() -> reset.getCount() == 0);
+        assertThat(interruptedDuringReset.get())
+                .isFalse();
     }
 
     @Test

@@ -38,6 +38,7 @@ import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
@@ -115,7 +116,7 @@ public class ActiveShards {
                         final Integer maxDocsPerShard,
                         final IndexShardKey indexShardKey,
                         final Supplier<StroomDuration> busyShardWaitSupplier) {
-        this.busyShardWaitSupplier = busyShardWaitSupplier;
+        this.busyShardWaitSupplier = Objects.requireNonNull(busyShardWaitSupplier);
         this.nodeInfo = nodeInfo;
         this.indexShardWriterCache = indexShardWriterCache;
         this.indexShardDao = indexShardDao;

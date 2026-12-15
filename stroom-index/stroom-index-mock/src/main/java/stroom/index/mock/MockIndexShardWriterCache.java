@@ -54,6 +54,11 @@ public class MockIndexShardWriterCache implements IndexShardWriterCache {
     }
 
     @Override
+    public boolean isOpen(final long indexShardId) {
+        return openWritersByShardId.containsKey(indexShardId);
+    }
+
+    @Override
     public void flushAll() {
         openWritersByShardId.values().parallelStream().forEach(IndexShardWriter::flush);
     }

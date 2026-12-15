@@ -51,7 +51,9 @@ import java.io.IOException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Collections;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -62,6 +64,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.ReentrantLock;
 
 @Singleton
@@ -84,6 +87,9 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
     private final Set<IndexShardWriter> closingWriters = ConcurrentHashMap.newKeySet();
     // The shards with a flush that flushAll() started and that has not ended yet.
     private final Set<Long> flushingShardIds = ConcurrentHashMap.newKeySet();
+    // Open writers the cache didn't hold at the last sweep. Compared by identity, as writers don't
+    // override equals. Only touched by sweep(), which is synchronized.
+    private Set<IndexShardWriter> notInCacheAtLastSweep = Set.of();
     private final Provider<IndexWriterConfig> indexWriterConfigProvider;
     private final Executor executor;
     private final TaskContextFactory taskContextFactory;
@@ -249,6 +255,9 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
 
     private void closeWriter(final IndexShardWriter indexShardWriter) {
         final long indexShardId = indexShardWriter.getIndexShardId();
+        // An interrupt would make the database calls here fail and leave the shard CLOSING, so hold it back
+        // until they are done.
+        final AtomicBoolean interrupted = new AtomicBoolean(Thread.interrupted());
         securityContext.asProcessingUser(() -> {
             try {
                 try {
@@ -265,11 +274,19 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
                     indexShardWriter.close();
 
                 } finally {
+                    // The writer sets the interrupt again once it has closed, so clear it for the reset.
+                    if (Thread.interrupted()) {
+                        interrupted.set(true);
+                    }
                     // Update the shard status.
                     indexShardDao.reset(indexShardId);
                 }
             } catch (final RuntimeException e) {
                 LOGGER.error(e::getMessage, e);
+            } finally {
+                if (interrupted.get()) {
+                    Thread.currentThread().interrupt();
+                }
             }
         });
     }
@@ -339,7 +356,8 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
             if (flushTimeout.isZero() || flushTimeout.getDuration().isNegative()) {
                 countDownLatch.await();
             } else if (!countDownLatch.await(flushTimeout.toMillis(), TimeUnit.MILLISECONDS)) {
-                LOGGER.error(() -> LogUtil.message(
+                // The flushes carry on, so nothing is lost, and a commit of a large shard can be slow.
+                LOGGER.warn(() -> LogUtil.message(
                         "Gave up waiting for index shard(s) {} to flush after {}. These flushes are still " +
                         "running, and later flushes of these shards are skipped until they finish. " +
                         "Configure this with property stroom.index.writer.flushTimeout",
@@ -363,18 +381,49 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
 
     /**
      * This is called by the lifecycle service and remove writers that are past their TTL, TTI or LRU
-     * items that exceed the capacity.
+     * items that exceed the capacity. It also closes open writers the cache no longer holds.
      */
     @Override
-    public void sweep() {
-        LOGGER.logDurationIfDebugEnabled(
-                cache::evictExpiredElements,
-                "sweep()");
+    public synchronized void sweep() {
+        LOGGER.logDurationIfDebugEnabled(() -> {
+            cache.evictExpiredElements();
+            closeWritersLeftByCache();
+        }, "sweep()");
+    }
+
+    /// Close open writers that the cache no longer holds and that aren't already closing.
+    ///
+    /// A cache rebuild, after its config changes, drops the old cache without telling its removal listener,
+    /// so its writers would otherwise stay open, ignoring the cache's limits, until shutdown. A writer is
+    /// briefly open but not yet in the cache while it is being opened, so one is only closed once two
+    /// sweeps in a row have found it outside the cache.
+    private void closeWritersLeftByCache() {
+        final Set<IndexShardWriter> notInCache = Collections.newSetFromMap(new IdentityHashMap<>());
+        openShards.forEach((indexShardId, indexShardWriter) -> {
+            final boolean inCache = cache.getIfPresent(indexShardId)
+                    .filter(cached -> cached == indexShardWriter)
+                    .isPresent();
+            if (!inCache && !closingWriters.contains(indexShardWriter)) {
+                if (notInCacheAtLastSweep.contains(indexShardWriter)) {
+                    LOGGER.info("Closing index shard {} writer as the writer cache no longer holds it",
+                            indexShardId);
+                    close(indexShardId, indexShardWriter, executor);
+                } else {
+                    notInCache.add(indexShardWriter);
+                }
+            }
+        });
+        notInCacheAtLastSweep = notInCache;
     }
 
     @Override
     public void close(final IndexShardWriter indexShardWriter) {
-        cache.invalidate(indexShardWriter.getIndexShardId());
+        final long indexShardId = indexShardWriter.getIndexShardId();
+        cache.invalidate(indexShardId);
+        // The removal listener may run later, so queue the close now. That stops flushAll() flushing this
+        // writer in the meantime. A writer for this shard that the cache no longer holds is closed too.
+        close(indexShardId, indexShardWriter, executor);
+        close(indexShardId, null, executor);
         cache.evictExpiredElements();
     }
 
@@ -383,7 +432,14 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
         indexShardDao.logicalDelete(indexShardId);
         LOGGER.debug(() -> "Deleted " + indexShardId);
         cache.invalidate(indexShardId);
+        // Close the shard's writer now, whether or not the cache still held it.
+        close(indexShardId, null, executor);
         cache.evictExpiredElements();
+    }
+
+    @Override
+    public boolean isOpen(final long indexShardId) {
+        return openShards.containsKey(indexShardId);
     }
 
     private CompletableFuture<Void> flush(final long indexShardId,
