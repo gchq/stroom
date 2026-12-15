@@ -21,12 +21,8 @@ import stroom.docref.DocRef;
 import stroom.docstore.api.AbstractDocumentStore;
 import stroom.docstore.api.DependencyRemapFunction;
 import stroom.docstore.api.DependencyRemapper;
-import stroom.docstore.api.Serialiser2;
 import stroom.docstore.api.Serialiser2Factory;
 import stroom.docstore.api.StoreFactory;
-import stroom.importexport.api.ImportExportDocument;
-import stroom.importexport.shared.ImportSettings;
-import stroom.importexport.shared.ImportState;
 import stroom.query.api.datasource.ConditionSet;
 import stroom.query.api.datasource.FieldType;
 import stroom.query.api.datasource.QueryField;
@@ -38,15 +34,12 @@ import stroom.security.shared.AppPermission;
 import stroom.util.concurrent.LazyValue;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
-import stroom.util.logging.LogUtil;
 import stroom.util.shared.NullSafe;
 
 import jakarta.inject.Inject;
 import jakarta.inject.Provider;
 import jakarta.inject.Singleton;
 
-import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.util.List;
 import java.util.Map.Entry;
 import java.util.Objects;
@@ -65,7 +58,6 @@ public class ReceiveDataRuleSetStoreImpl
 
     private static final String DOC_NAME = "Receive Data Rules";
 
-    private final Serialiser2<ReceiveDataRules> serialiser;
     private final SecurityContext securityContext;
     private final Provider<StroomReceiptPolicyConfig> stroomReceiptPolicyConfigProvider;
     private final ClusterLockService clusterLockService;
@@ -83,7 +75,6 @@ public class ReceiveDataRuleSetStoreImpl
                 ReceiveDataRules.TYPE,
                 ReceiveDataRules::builder,
                 ReceiveDataRules::copy);
-        this.serialiser = serialiser2Factory.createSerialiser(ReceiveDataRules.class);
         this.securityContext = securityContext;
         this.stroomReceiptPolicyConfigProvider = stroomReceiptPolicyConfigProvider;
         this.clusterLockService = clusterLockService;
@@ -207,21 +198,6 @@ public class ReceiveDataRuleSetStoreImpl
         return rule.copy()
                 .withExpression(dependencyRemapper.remapExpression(rule.getExpression()))
                 .build();
-    }
-
-    /// Imports the rules, refusing those that proxies can't read, as saving them refuses them.
-    @Override
-    public DocRef importDocument(final DocRef docRef,
-                                 final ImportExportDocument importExportDocument,
-                                 final ImportState importState,
-                                 final ImportSettings importSettings) {
-        try {
-            ReceiveDataRuleSetServiceImpl.refuseNewForms(serialiser.read(importExportDocument));
-        } catch (final IOException e) {
-            throw new UncheckedIOException(LogUtil.message("Error de-serialising receipt rules {}: {}",
-                    docRef, e.getMessage()), e);
-        }
-        return super.importDocument(docRef, importExportDocument, importState, importSettings);
     }
 
     @Override

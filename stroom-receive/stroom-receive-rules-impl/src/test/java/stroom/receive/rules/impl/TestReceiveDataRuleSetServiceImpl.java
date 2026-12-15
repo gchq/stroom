@@ -111,7 +111,7 @@ class TestReceiveDataRuleSetServiceImpl {
                         .updateTimeMs(Instant.now().toEpochMilli())
                         .build());
 
-        final HashedReceiveDataRules hashedReceiveDataRules = service.getHashedReceiveDataRules();
+        final HashedReceiveDataRules hashedReceiveDataRules = service.getHashedReceiveDataRules(false);
 
         assertThat(hashedReceiveDataRules.getRules())
                 .isEmpty();
@@ -174,7 +174,7 @@ class TestReceiveDataRuleSetServiceImpl {
                         .addField(FIELD_ENVIRONMENT)
                         .build());
 
-        final HashedReceiveDataRules hashedReceiveDataRules = service.getHashedReceiveDataRules();
+        final HashedReceiveDataRules hashedReceiveDataRules = service.getHashedReceiveDataRules(false);
 
         LOGGER.debug("hashedReceiveDataRules: {}", hashedReceiveDataRules);
 
@@ -312,7 +312,7 @@ class TestReceiveDataRuleSetServiceImpl {
                         .addField(FIELD_ENVIRONMENT)
                         .build());
 
-        final HashedReceiveDataRules hashedReceiveDataRules = service.getHashedReceiveDataRules();
+        final HashedReceiveDataRules hashedReceiveDataRules = service.getHashedReceiveDataRules(false);
 
         LOGGER.debug("hashedReceiveDataRules: {}", hashedReceiveDataRules);
         final Map<String, DictionaryDoc> uuidToDictMap = hashedReceiveDataRules.getUuidToFlattenedDictMap();
@@ -376,31 +376,119 @@ class TestReceiveDataRuleSetServiceImpl {
                 .isEqualTo(hashedFeed2);
     }
 
+    // A proxy of this version reads literals and condition items, so a rule with them is saved.
     @Test
-    void ruleWithAConditionOrALiteralIsRefusedWhenSaved() {
+    void ruleWithAConditionOrALiteralIsSaved() {
         final ReceiveDataRuleSetServiceImpl service = createService();
-
-        assertThatThrownBy(() -> service.updateReceiveDataRules(rules(rule(1, ExpressionOperator.builder()
+        final ReceiveDataRules rules = rules(rule(1, ExpressionOperator.builder()
                 .addItem(ExpressionCondition.builder()
                         .expression("lowerCase(Feed) = 'a'")
                         .fields(List.of("Feed"))
                         .build())
-                .build()))))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("can't yet have the condition 'lowerCase(Feed) = 'a''");
-        assertThatThrownBy(() -> service.updateReceiveDataRules(rules(rule(1, ExpressionOperator.builder()
                 .addTerm(ExpressionTerm.builder()
                         .field(StandardHeaderArguments.FEED)
                         .condition(Condition.IN)
                         .literal("('a', 'b')")
                         .build())
-                .build()))))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("written as a literal");
+                .build()));
+        Mockito.when(mockReceiveDataRuleSetStore.writeDocument(rules)).thenReturn(rules);
+
+        assertThat(service.updateReceiveDataRules(rules)).isSameAs(rules);
+    }
+
+    // A proxy that asks for the typed form gets literals and condition items as they are saved.
+    @Test
+    void proxiesThatAskForTheTypedFormGetLiteralsAndConditions() {
+        final ReceiveDataRuleSetServiceImpl service = createService();
+        Mockito.when(receiptPolicyConfig.getObfuscatedFields()).thenReturn(Set.of());
+        Mockito.when(receiptPolicyConfig.getObfuscationHashAlgorithm()).thenReturn(HASH_ALGORITHM);
+        Mockito.when(mockHashFunctionFactory.getHashFunction(Mockito.any())).thenReturn(new Md5Hasher());
+        Mockito.when(mockReceiveDataRuleSetStore.getOrCreate()).thenReturn(rules(
+                rule(1, ExpressionOperator.builder()
+                        .addTerm(ExpressionTerm.builder()
+                                .field(StandardHeaderArguments.FEED)
+                                .condition(Condition.IN)
+                                .literal("('A', 'B')")
+                                .build())
+                        .build()),
+                rule(2, ExpressionOperator.builder()
+                        .addItem(ExpressionCondition.builder()
+                                .expression("lowerCase(Feed) = 'a'")
+                                .fields(List.of("Feed"))
+                                .build())
+                        .addItem(ExpressionCondition.builder()
+                                .expression("lowerCase(System) = 'a'")
+                                .fields(List.of("System"))
+                                .enabled(false)
+                                .build())
+                        .build())));
+
+        final HashedReceiveDataRules hashed = service.getHashedReceiveDataRules(true);
+
+        assertThat(hashed.getRules()).extracting(ReceiveDataRule::getRuleNumber).containsExactly(1, 2);
+        assertThat(getChildAsTerm(hashed.getRules().getFirst().getExpression(), 0).getLiteral())
+                .isEqualTo("('A', 'B')");
+        // A disabled condition item changes nothing, so isn't sent.
+        assertThat(hashed.getRules().get(1).getExpression().getChildren())
+                .singleElement()
+                .isEqualTo(ExpressionCondition.builder()
+                        .expression("lowerCase(Feed) = 'a'")
+                        .fields(List.of("Feed"))
+                        .build());
+    }
+
+    // A typed =, != or in of an obfuscated field compares whole text with its case, so its values are hashed, and
+    // any other typed term or condition item is sent in clear, as a condition that can't be hashed always was.
+    @Test
+    void typedTermsOfAnObfuscatedFieldAreHashedWhereTheyCanBe() {
+        final ReceiveDataRuleSetServiceImpl service = createService();
+        final Md5Hasher md5Hasher = new Md5Hasher();
+        Mockito.when(receiptPolicyConfig.getObfuscatedFields()).thenReturn(Set.of(StandardHeaderArguments.FEED));
+        Mockito.when(receiptPolicyConfig.getObfuscationHashAlgorithm()).thenReturn(HASH_ALGORITHM);
+        Mockito.when(mockHashFunctionFactory.getHashFunction(Mockito.any())).thenReturn(md5Hasher);
+        final ExpressionCondition condition = ExpressionCondition.builder()
+                .expression("lowerCase(Feed) = 'a'")
+                .fields(List.of("Feed"))
+                .build();
+        Mockito.when(mockReceiveDataRuleSetStore.getOrCreate()).thenReturn(rules(
+                rule(1, ExpressionOperator.builder()
+                        .addTerm(typed(Condition.EQUALS, "'FEED_A'"))
+                        .addTerm(typed(Condition.IN, "('FEED_A', 'FEED_B')"))
+                        .addTerm(typed(Condition.GREATER_THAN, "'FEED_A'"))
+                        .addItem(condition)
+                        .addTerm(typed(Condition.EQUALS_CASE_SENSITIVE, "'FEED_A'"))
+                        .build())));
+
+        final HashedReceiveDataRules hashed = service.getHashedReceiveDataRules(true);
+
+        final String salt = hashed.getFieldNameToSaltMap().get(StandardHeaderArguments.FEED.toLowerCase());
+        final String hashedField = HashedReceiveDataRules.markFieldAsHashed(StandardHeaderArguments.FEED);
+        final ExpressionOperator expression = hashed.getRules().getFirst().getExpression();
+        assertThat(getChildAsTerm(expression, 0).getField()).isEqualTo(hashedField);
+        assertThat(getChildAsTerm(expression, 0).getLiteral())
+                .isEqualTo("'" + md5Hasher.hash("FEED_A", salt) + "'");
+        assertThat(getChildAsTerm(expression, 1).getLiteral()).isEqualTo("('" + md5Hasher.hash("FEED_A", salt)
+                                                                          + "', '" + md5Hasher.hash("FEED_B", salt)
+                                                                          + "')");
+        assertThat(getChildAsTerm(expression, 2).getField()).isEqualTo(StandardHeaderArguments.FEED);
+        assertThat(getChildAsTerm(expression, 2).getLiteral()).isEqualTo("'FEED_A'");
+        assertThat(expression.getChildren().get(3)).isEqualTo(condition);
+        assertThat(getChildAsTerm(expression, 4).getField()).isEqualTo(hashedField);
+        assertThat(getChildAsTerm(expression, 4).getLiteral())
+                .isEqualTo("'" + md5Hasher.hash("FEED_A", salt) + "'");
+
+        // An older proxy gets the hashed values as plain text, and the rule, which rejects, without its condition
+        // item, read as true, so that it matches more.
+        final HashedReceiveDataRules old = service.getHashedReceiveDataRules(false);
+        final String oldSalt = old.getFieldNameToSaltMap().get(StandardHeaderArguments.FEED.toLowerCase());
+        final ExpressionOperator oldForm = old.getRules().getFirst().getExpression();
+        assertThat(oldForm.getChildren()).hasSize(4);
+        assertThat(getChildAsTerm(oldForm, 0).getLiteral()).isNull();
+        assertThat(getChildAsTerm(oldForm, 0).getValue()).isEqualTo(md5Hasher.hash("FEED_A", oldSalt));
     }
 
     @Test
-    void proxiesGetLiteralsAsPlainTextAndNoRuleWithACondition() {
+    void proxiesGetLiteralsAsPlainTextAndRulesWithAConditionMatchingMore() {
         final ReceiveDataRuleSetServiceImpl service = createService();
         Mockito.when(receiptPolicyConfig.getObfuscatedFields()).thenReturn(Set.of());
         Mockito.when(receiptPolicyConfig.getObfuscationHashAlgorithm()).thenReturn(HASH_ALGORITHM);
@@ -420,12 +508,15 @@ class TestReceiveDataRuleSetServiceImpl {
                                 .build())
                         .build())));
 
-        final HashedReceiveDataRules hashed = service.getHashedReceiveDataRules();
+        final HashedReceiveDataRules hashed = service.getHashedReceiveDataRules(false);
 
-        assertThat(hashed.getRules()).extracting(ReceiveDataRule::getRuleNumber).containsExactly(1);
+        // A rule that rejects has its condition item read so that it matches more, here everything, as an older
+        // proxy can't work it out and should refuse more rather than less.
+        assertThat(hashed.getRules()).extracting(ReceiveDataRule::getRuleNumber).containsExactly(1, 2);
         final ExpressionTerm term = getChildAsTerm(hashed.getRules().getFirst().getExpression(), 0);
         assertThat(term.getLiteral()).isNull();
         assertThat(term.getValue()).isEqualTo("A,B");
+        assertThat(hashed.getRules().get(1).getExpression().getChildren()).isNullOrEmpty();
         // Stroom's own receipt works out condition items, so it keeps the rule, which would otherwise let what it
         // rejects fall through to the rule after it.
         assertThat(service.getBundledRules().receiveDataRules().getRules())
@@ -449,7 +540,7 @@ class TestReceiveDataRuleSetServiceImpl {
                                 .build())
                         .build())));
 
-        final HashedReceiveDataRules hashed = service.getHashedReceiveDataRules();
+        final HashedReceiveDataRules hashed = service.getHashedReceiveDataRules(false);
 
         assertThat(hashed.getRules()).extracting(ReceiveDataRule::getRuleNumber).containsExactly(1);
         assertThat(hashed.getRules().getFirst().getExpression().toString()).isEqualTo("AND {Feed = A}");
@@ -486,9 +577,17 @@ class TestReceiveDataRuleSetServiceImpl {
                                 .build())
                         .build())));
 
-        assertThat(service.getHashedReceiveDataRules().getRules())
+        assertThat(service.getHashedReceiveDataRules(false).getRules())
                 .extracting(ReceiveDataRule::getRuleNumber)
                 .containsExactly(1);
+    }
+
+    private static ExpressionTerm typed(final Condition condition, final String literal) {
+        return ExpressionTerm.builder()
+                .field(StandardHeaderArguments.FEED)
+                .condition(condition)
+                .literal(literal)
+                .build();
     }
 
     private ReceiveDataRuleSetServiceImpl createService() {

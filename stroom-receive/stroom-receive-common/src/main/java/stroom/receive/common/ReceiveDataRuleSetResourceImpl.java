@@ -51,8 +51,9 @@ public class ReceiveDataRuleSetResourceImpl implements ReceiveDataRuleSetResourc
     }
 
     @Override
-    public HashedReceiveDataRules fetchHashedRules() {
-        return ruleSetServiceProvider.get().getHashedReceiveDataRules();
+    public HashedReceiveDataRules fetchHashedRules(final String form) {
+        return ruleSetServiceProvider.get().getHashedReceiveDataRules(
+                ReceiveDataRuleSetResource.TYPED_FORM.equals(form));
     }
 
     @Override

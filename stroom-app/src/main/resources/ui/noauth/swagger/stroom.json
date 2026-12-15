@@ -11710,6 +11710,14 @@
     "/ruleset/v2/fetchHashedRules" : {
       "get" : {
         "operationId" : "fetchHashedReceiveDataRules",
+        "parameters" : [ {
+          "description" : "The form of the rules: 'typed' for the form with literals and condition items, or none for the old form",
+          "in" : "query",
+          "name" : "form",
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
         "responses" : {
           "default" : {
             "content" : {

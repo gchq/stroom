@@ -1601,6 +1601,29 @@ content can change its meaning, so the branch isn't run against real content unt
        none. An index can't tell a value of no words, as `''`, from none, so a `not` of `has` leaves out a row
        whose value its analyser makes no word of. The condition sets of fields don't offer `has` yet, which 5e's
        editor of terms does.
+   - **Decided for 5c**, 2026-12-15: a typed `=`, `!=`, `in`, `==` or `!==` of an obfuscated field of receipt rules
+     compares whole text with its case, so its values are hashed for proxies, and any other typed term or condition item of one is
+     sent in clear, as a condition that can't be hashed always was. A proxy gives a proxy after it the form that it
+     asks for, as Stroom does. Processor filters and analytic rules already work out typed terms, so 5c proves them
+     end to end, and a processor filter with a condition item, which the database that chooses its streams can't work
+     out, is refused when it is saved, rather than failing each time its tasks are made.
+   - **How 5c was built**, 2026-12-15: the hashed rules that proxies fetch take the parameter `form`; a proxy of this
+     version asks for `typed` and gets the rules as they are saved, literals and condition items included, with the
+     values of obfuscated fields hashed, and any other request gets the old form, made from the typed one by
+     `ReceiveDataRuleForms` in `stroom-receive-common`, which a proxy uses too for a proxy after it: the values of
+     terms as plain text, so a hashed typed `=` becomes the untyped `=` of the hash, which matches as it did, and no
+     condition item. So that an older proxy refuses more rather than less, a rule that drops or rejects has each
+     enabled condition item read as whichever of true or false makes it match more, true unless under a `not`, with
+     the logic worked out over them, so it may match everything, or nothing and be left out; a rule that receives
+     with one is left out, and what it would receive falls to the rules after it. Each is logged once for each
+     version of the rules, and a proxy's health check asks for the typed form too, so that polling doesn't log them.
+     A disabled condition item is never sent, and a rule with no expression is sent as one that matches everything.
+     A proxy works out a typed term of a hashed field, as `Feed = 'hash'`, as a condition of the hashed attribute
+     that it adds, and a condition item in clear from the attributes. Receipt rules with literals or condition items
+     are no longer refused when saved or imported. `ProcessorFilterServiceImpl` refuses an enabled condition item
+     when a filter is created or imported, or updated with a new expression, so that one saved with a condition
+     item before can still be disabled or re-prioritised. Tests show a typed processor filter making tasks only for the
+     streams it chooses, and a streaming rule finding the same events by `has` and by a condition item.
 6. The grammars of quick filters and column filters, `RowValueFilter`, `ValPredicateFactory`, include and exclude, and
    the quick filters that match in the browser, moved to the server. Those whose rows are only in the browser send
    them or are given them. The old tokeniser and `SimpleStringExpressionParser` go.

@@ -70,6 +70,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
@@ -78,6 +79,9 @@ import java.util.regex.Pattern;
  * Convert our query objects to a LUCENE query.
  */
 class SearchExpressionQueryBuilder {
+
+    // The analysers of the tests of has, one of each type and case.
+    private static final Map<String, Analyzer> HAS_ANALYSERS = new ConcurrentHashMap<>();
 
     private static final String DELIMITER = ",";
     private static final Pattern NON_WORD_OR_WILDCARD = Pattern.compile("[^a-zA-Z0-9+*?]");
@@ -1034,7 +1038,6 @@ class SearchExpressionQueryBuilder {
         return builder.build();
     }
 
-    // The words that an analyser makes of text, with their positions, which a word that it drops leaves a gap in.
     /// Gives the test of a value's text that a term of `has` of an analysed field is, by the words that the field's
     /// analyser makes of the value, as the index finds them: each word of the pattern, and each phrase at the
     /// positions of its words, with `has_cs` matching case as has's own words do too, so that Stroom's check of it
@@ -1052,7 +1055,11 @@ class SearchExpressionQueryBuilder {
         } catch (final IllegalArgumentException e) {
             throw new SearchException("Field \"" + fieldName + "\": " + e.getMessage(), e);
         }
-        final Analyzer analyzer = AnalyzerFactory.create(field.getAnalyzerType(), field.isCaseSensitive());
+        // An analyser is shared by every test of its kind, for the life of the node, as each holds what it makes for
+        // each thread that uses it until it is closed.
+        final Analyzer analyzer = HAS_ANALYSERS.computeIfAbsent(
+                field.getAnalyzerType() + ":" + field.isCaseSensitive(),
+                key -> AnalyzerFactory.create(field.getAnalyzerType(), field.isCaseSensitive()));
         // Each phrase is its words, and each word between phrases a phrase of one.
         final List<List<AnalysedWord>> phrases = new ArrayList<>();
         for (final Part part : pattern.getParts()) {
@@ -1092,6 +1099,7 @@ class SearchExpressionQueryBuilder {
         return false;
     }
 
+    // The words that an analyser makes of text, with their positions, which a word that it drops leaves a gap in.
     private static List<AnalysedWord> analyse(final Analyzer analyzer, final String fieldName, final String text) {
         final List<AnalysedWord> words = new ArrayList<>();
         try (final TokenStream tokenStream = analyzer.tokenStream(fieldName, text)) {

@@ -19,6 +19,7 @@ package stroom.proxy.app;
 import stroom.receive.common.ReceiveDataConfig;
 import stroom.receive.rules.shared.HashedReceiveDataRules;
 import stroom.receive.rules.shared.ReceiptCheckMode;
+import stroom.receive.rules.shared.ReceiveDataRuleSetResource;
 import stroom.security.api.UserIdentityFactory;
 import stroom.util.HasHealthCheck;
 import stroom.util.HealthCheckUtils;
@@ -84,7 +85,7 @@ public class ReceiveDataRuleSetClient extends AbstractDownstreamClient implement
         final String url = getFullUrl();
         if (NullSafe.isNonBlankString(url)) {
             try {
-                try (final Response response = getResponse(Builder::get)) {
+                try (final Response response = getResponse(typedUrl(url), Builder::get)) {
                     final StatusType statusInfo = response.getStatusInfo();
                     if (statusInfo.getStatusCode() != Status.OK.getStatusCode()) {
                         LOGGER.error("Error fetching receive data rules using url '{}', " +
@@ -130,7 +131,7 @@ public class ReceiveDataRuleSetClient extends AbstractDownstreamClient implement
                     .withMessage("Receipt policy checking disabled by receiptCheckMode");
         } else {
             try {
-                try (final Response response = getResponse(SyncInvoker::get)) {
+                try (final Response response = getResponse(typedUrl(getFullUrl()), SyncInvoker::get)) {
                     HealthCheckUtils.fromResponse(builder, response, Status.OK, getFullUrl());
                 }
             } catch (final Throwable e) {
@@ -139,5 +140,10 @@ public class ReceiveDataRuleSetClient extends AbstractDownstreamClient implement
             }
         }
         return builder.build();
+    }
+
+    // The url of the typed form of the rules, with literals and condition items, which this proxy reads.
+    private static String typedUrl(final String url) {
+        return url + "?" + ReceiveDataRuleSetResource.FORM_PARAM + "=" + ReceiveDataRuleSetResource.TYPED_FORM;
     }
 }
