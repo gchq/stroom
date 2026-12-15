@@ -16,6 +16,8 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.impl.tools.sample.KindKeys;
+
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -85,11 +87,12 @@ class TestSurveyKindCounts {
     void aBuildOfSeveralSourceTypesSignsByTheHeldObjectsField() {
         // Seen in external testing (2026-12-09): the appender the source type field, no kind field kept by name, the
         // records signed by their held event's logger.
-        final String held = "fields:@timestamp,event,host > event: json:appender_ref,logger_name,message | "
-                            + "logger_name=" + AUDIT;
-        final Map<String, Object> state = state(Map.of(held, 40, "fields:@timestamp,event,host > event: "
-                                                                 + "json:logger_name,message | logger_name=" + MAIN,
-                9_960));
+        // The survey keys such records by kind (2026-12-15): the held object's pairs named by the field and the key.
+        final String held = KindKeys.kindKey("fields:@timestamp,event,host > event: json:appender_ref,logger_name,"
+                                             + "message | logger_name=" + AUDIT);
+        final Map<String, Object> state = state(Map.of(held, 40, KindKeys.kindKey("fields:@timestamp,event,host > "
+                                                                                 + "event: json:logger_name,message | "
+                                                                                 + "logger_name=" + MAIN), 9_960));
         state.put("kind_fields", Map.of("fields", List.of(), "by", "source_types"));
 
         final SurveyKindCounts counts = SurveyKindCounts.of(List.of(state));

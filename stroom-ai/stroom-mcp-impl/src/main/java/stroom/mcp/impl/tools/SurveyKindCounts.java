@@ -30,8 +30,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /// What a build's surveys counted of the fields that name the kind of event, over the records of the build's scope,
 /// beside the catalogue's own sample (decided by the user, 2026-12-09): the survey reads further into a stream than
@@ -50,10 +48,6 @@ final class SurveyKindCounts {
     /// How many times its records in the sample a value's survey records, scaled to the sample's, are at least.
     static final int TIMES = 4;
 
-    // A structured record's signature's first message field holding a JSON object: the field, and its object's
-    // signature (`fields:event,host > event: json:level,logger_name | logger_name=x`).
-    private static final Pattern HELD_JSON = Pattern.compile("^(?:fields|json):[^>|]* > ([^:\\s]+): json:(.*)$");
-    private static final String JSON = "json:";
     private static final SurveyKindCounts NONE = new SurveyKindCounts(Set.of(), Map.of(), 0, Map.of());
 
     private final Set<String> chosen;
@@ -106,23 +100,15 @@ final class SurveyKindCounts {
         return new SurveyKindCounts(Set.copyOf(chosen), counts, records, Map.copyOf(signatures));
     }
 
-    /// The naming pairs a shape's signature signs its records by, each field as the records spell it: the record's
-    /// own ([KindValues#namingPart]), else those of the JSON object a string field holds, the field's name before
-    /// each key (`fields:event,host > event: json:level,logger_name | logger_name=x` names `event.logger_name`, as a
-    /// build of several source types signs its records: seen in external testing, 2026-12-09).
+    /// The naming pairs a survey kind's key signs its records by, each field as the records spell it
+    /// ([KindValues#namingPart]): a kind key's pairs, a field inside the structured data a message field holds
+    /// already named by the field and the key (`event.logger_name=x`, as a build of several source types signs its
+    /// records: seen in external testing, 2026-12-09).
     ///
-    /// @param signature A shape's signature.
-    /// @return Its naming pairs, field to value, in order; none for a signature without them.
+    /// @param signature A survey kind's key, or a shape's signature.
+    /// @return Its naming pairs, field to value, in order; none for one without them.
     static List<Map.Entry<String, String>> namingPairs(final String signature) {
-        String naming = KindValues.namingPart(signature);
-        String prefix = "";
-        if (naming == null) {
-            final Matcher held = HELD_JSON.matcher(signature);
-            if (held.find()) {
-                naming = KindValues.namingPart(JSON + held.group(2));
-                prefix = held.group(1) + ".";
-            }
-        }
+        final String naming = KindValues.namingPart(signature);
         if (naming == null) {
             return List.of();
         }
@@ -130,7 +116,7 @@ final class SurveyKindCounts {
         for (final String pair : naming.split(", ")) {
             final int eq = pair.indexOf('=');
             if (eq > 0) {
-                out.add(Map.entry(prefix + pair.substring(0, eq), pair.substring(eq + 1)));
+                out.add(Map.entry(pair.substring(0, eq), pair.substring(eq + 1)));
             }
         }
         return out;
