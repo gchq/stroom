@@ -82,6 +82,17 @@ class TestSteppingService {
 
     private static final long META_ID = 123L;
     private static final String SESSION_ID = "session-1";
+    // parser -> A, then A feeds both B and C.
+    private static final Graph FORK = new Graph(
+            List.of(new PlannerElement("parser", true),
+                    new PlannerElement("A", false),
+                    new PlannerElement("B", false),
+                    new PlannerElement("C", false)),
+            Map.of("parser", List.of(),
+                    "A", List.of("parser"),
+                    "B", List.of("A"),
+                    "C", List.of("A")));
+
 
     private final TaskContextFactory taskContextFactory = Mockito.mock(TaskContextFactory.class);
     private final ReprocessDriver reprocessDriver = Mockito.mock(ReprocessDriver.class);
@@ -299,6 +310,49 @@ class TestSteppingService {
     }
 
     @Test
+    void testAnEditBelowAnElementThatHoldsTheRecordReprocessesFromIt(@TempDir final Path dir) {
+        // Only B is edited, and A holds record 4: re-run B alone, fed from A.
+        final StepDataStore store = forkStore(dir);
+
+        final SteppingService.Plan plan = steppingService.planFor(FORK, store,
+                forkFingerprints("fp-B-edited", "fp-C"), new RecordRange(0L, 4L, 4L), true);
+
+        assertThat(plan.decision().startElementId()).isEqualTo("B");
+        assertThat(plan.decision().upstreamElementId()).isEqualTo("A");
+        assertThat(plan.forSpanOnly()).isTrue();
+    }
+
+    @Test
+    void testEditsEitherSideOfAForkReprocessFromAboveItOnceTheCaptureHasCompleted(@TempDir final Path dir) {
+        // B and C are both edited. Against record 4, A is reused and there are two entries (B and C), which
+        // cannot be reprocessed. Against the whole stream A, which holds only records 0..5, is re-run too:
+        // one entry, fed from the parser - a reprocess, not a full sweep from source.
+        final StepDataStore store = forkStore(dir);
+        final ElementFingerprints bothEdited = forkFingerprints("fp-B-edited", "fp-C-edited");
+
+        final SteppingService.Plan plan = steppingService.planFor(FORK, store, bothEdited,
+                new RecordRange(0L, 4L, 4L), true);
+
+        assertThat(plan.decision().fullSweep()).isFalse();
+        assertThat(plan.decision().startElementId()).isEqualTo("A");
+        assertThat(plan.decision().upstreamElementId()).isEqualTo("parser");
+        assertThat(plan.forSpanOnly())
+                .as("the plan was made against the whole stream")
+                .isFalse();
+    }
+
+    @Test
+    void testEditsEitherSideOfAForkNeedAFullSweepWhileTheCaptureIsRunning(@TempDir final Path dir) {
+        // Without a completed capture, a plan against the whole stream is not safe to reprocess from.
+        final StepDataStore store = forkStore(dir);
+
+        final SteppingService.Plan plan = steppingService.planFor(FORK, store,
+                forkFingerprints("fp-B-edited", "fp-C-edited"), new RecordRange(0L, 4L, 4L), false);
+
+        assertThat(plan.decision().fullSweep()).isTrue();
+    }
+
+    @Test
     void testStartAndBelowFindsElementsListedBeforeTheirParent() {
         // The graph lists the edited element before the element above it, as it can for a real pipeline.
         final Graph graph = new Graph(
@@ -428,6 +482,23 @@ class TestSteppingService {
         assertThat(SteppingService.answers(producing, null, new RecordRange(0L, 15L, 20L))).isFalse();
         assertThat(SteppingService.answers(producing, null, new RecordRange(1L, 5L, 14L))).isFalse();
         assertThat(SteppingService.answers(null, null, new RecordRange(0L, 0L, 9L))).isFalse();
+    }
+
+    // The parser holds the whole stream, records 0..9. A, B and C hold records 0..5, which were visited
+    // before the edit.
+    private static StepDataStore forkStore(final Path dir) {
+        final StepDataStore store = storeHolding(dir, 0, 5, "parser", "A", "B", "C");
+        putRecords(store, 6, 9, "parser");
+        return store;
+    }
+
+    private static ElementFingerprints forkFingerprints(final String bFingerprint, final String cFingerprint) {
+        final Map<String, String> fingerprints = Map.of(
+                "parser", "fp-parser",
+                "A", "fp-A",
+                "B", bFingerprint,
+                "C", cFingerprint);
+        return new ElementFingerprints(fingerprints, fingerprints);
     }
 
     // A store holding records first..last for each of the elements, each under its own fingerprint.

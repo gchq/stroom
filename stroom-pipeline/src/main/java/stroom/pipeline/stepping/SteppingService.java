@@ -429,14 +429,14 @@ public class SteppingService {
             // running (scenario C) instead of costing a full re-sweep.
             // The same holds once the capture has completed (#6213): an unedited element below the record
             // boundary holds only the records already visited, and judged against the whole stream it would
-            // be re-run for a record it already holds. Only a step that names no record (a filtered scan) is
-            // planned against the whole stream.
+            // be re-run for a record it already holds. A step whose record cannot be named - a filtered scan,
+            // or one stepping off either end of the stream - is planned against the whole stream.
             final StepLocation demanded = demandPlanner.demandedRecordFor(request, metaId, store,
                     priorCompleteCapture);
             final RecordRange span = demanded == null ? null : RecordRange.of(demanded);
             if (priorCompleteCapture || span != null) {
-                Decision decision =
-                        reprocessPlanner.plan(graph.elements(), graph.parentsOf(), store, fingerprints, span);
+                final Plan plan = planFor(graph, store, fingerprints, span, priorCompleteCapture);
+                Decision decision = plan.decision();
                 if (decision.satisfied()) {
                     // Everything the step demands is already in the store - materialised by an earlier step
                     // or a previous loop iteration of this one. Launching anything would be waste; the
@@ -452,10 +452,18 @@ public class SteppingService {
                     // A plan made against a span is only good for materialising that span. If the range
                     // computation declined (e.g. the step turned out to need whole-stream work), a
                     // whole-stream reprocess from a feed only checked for a few records would truncate the
-                    // stream - fall back to the sweep instead of risking it.
-                    if (span != null && range == null) {
-                        fullSweepLaunches.incrementAndGet();
-                        return launchSweep(sessionId, request, metaId, fingerprints);
+                    // stream. Once the capture has completed, a plan against the whole stream says whether
+                    // a whole-stream reprocess is safe; otherwise fall back to the sweep.
+                    if (plan.forSpanOnly() && range == null) {
+                        final Decision wholeStream = priorCompleteCapture
+                                ? reprocessPlanner.plan(graph.elements(), graph.parentsOf(), store, fingerprints,
+                                        null)
+                                : Decision.full();
+                        if (wholeStream.fullSweep()) {
+                            fullSweepLaunches.incrementAndGet();
+                            return launchSweep(sessionId, request, metaId, fingerprints);
+                        }
+                        decision = wholeStream;
                     }
                     // The small-stream policy: a demand on a skeleton-swept stream whose extent is small is
                     // promoted to the whole extent - one reprocess, roughly what the whole-pipeline sweep it
@@ -469,10 +477,10 @@ public class SteppingService {
                         // The whole extent needs a plan made against the whole stream: one made for the step's
                         // own record may start below an element that holds only that record, and a
                         // whole-stream reprocess fed from it would serve a truncated stream.
-                        final Decision wholeStream = span == null
-                                ? decision
-                                : reprocessPlanner.plan(graph.elements(), graph.parentsOf(), store,
-                                        fingerprints, null);
+                        final Decision wholeStream = plan.forSpanOnly()
+                                ? reprocessPlanner.plan(graph.elements(), graph.parentsOf(), store,
+                                        fingerprints, null)
+                                : decision;
                         if (!wholeStream.fullSweep()) {
                             LOGGER.debug(() -> "producerFor() - small stream, materialising the whole extent");
                             decision = wholeStream;
@@ -729,6 +737,39 @@ public class SteppingService {
             }
         }
         return signalledSweep(metaId, store, range, fingerprints);
+    }
+
+    /// Plan a step against the records it needs, falling back to a plan against the whole stream once the
+    /// capture has completed. Package-private for a test.
+    ///
+    /// A plan against the step's own record reuses every element that holds that record, which can leave
+    /// more than one entry into the elements to re-run - an edit on each side of a fork below an unedited
+    /// element - and the planner cannot reprocess that. Against the whole stream, an unedited element that
+    /// holds only some records is re-run too, giving one entry above the fork: more work than the record
+    /// needs, but a reprocess rather than a full sweep from source.
+    ///
+    /// @param graph                The steppable elements of the pipeline.
+    /// @param store                The stream's store.
+    /// @param fingerprints         The configuration the step is served under.
+    /// @param span                 The records the step needs, or null to plan against the whole stream.
+    /// @param priorCompleteCapture Whether a capture of the whole stream has completed without error, which
+    ///                             a plan against the whole stream needs.
+    /// @return The plan, and whether it holds only for `span`.
+    Plan planFor(final Graph graph,
+                 final StepDataStore store,
+                 final ElementFingerprints fingerprints,
+                 final RecordRange span,
+                 final boolean priorCompleteCapture) {
+        final Decision forSpan = reprocessPlanner.plan(graph.elements(), graph.parentsOf(), store, fingerprints,
+                span);
+        if (span != null && priorCompleteCapture && forSpan.fullSweep()) {
+            final Decision wholeStream = reprocessPlanner.plan(graph.elements(), graph.parentsOf(), store,
+                    fingerprints, null);
+            if (!wholeStream.fullSweep()) {
+                return new Plan(wholeStream, false);
+            }
+        }
+        return new Plan(forSpan, span != null);
     }
 
     /// The element a reprocess starts from and every steppable element below it: the elements a reprocess from
@@ -1084,6 +1125,14 @@ public class SteppingService {
      * fingerprints needed to read element chunks back (e.g. via {@code StoreStepResolver}).
      */
     public record SteppingCaptureResult(String sessionId, StepDataStore store, ElementFingerprints fingerprints) {
+
+    }
+
+    /// A reprocess plan for a step.
+    ///
+    /// @param decision    What to launch.
+    /// @param forSpanOnly Whether the plan was made against the step's own records, so holds only for them.
+    record Plan(Decision decision, boolean forSpanOnly) {
 
     }
 
