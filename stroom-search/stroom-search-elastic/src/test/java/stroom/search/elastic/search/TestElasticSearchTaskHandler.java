@@ -178,6 +178,73 @@ class TestElasticSearchTaskHandler {
     }
 
     @Test
+    void testScoreMinimumKeepsItsDecimalValue() {
+        // 0.8F widened directly is 0.800000011920929, which would leave out a score of 0.8.
+        assertThat(ElasticSearchTaskHandler.toMinScore(0.8F))
+                .isEqualTo(0.8);
+        assertThat(ElasticSearchTaskHandler.toMinScore(0F))
+                .isEqualTo(0.0);
+    }
+
+    @Test
+    void testOnlyHitsInAFailedCallAreLeftUnscored() {
+        final int limit = DenseVectorFieldConfig.MAX_RERANK_BATCH_SIZE;
+        final ScoringModel scoringModel = Mockito.mock(ScoringModel.class);
+        // The first call of 200 works, and every hit in it is below the minimum. The second fails.
+        when(scoringModel.scoreAll(anyList(), anyString()))
+                .thenAnswer((final InvocationOnMock invocation) -> {
+                    final List<TextSegment> segments = invocation.getArgument(0);
+                    return Response.from(segments.stream().map(segment -> 0.1).toList());
+                })
+                .thenThrow(new RuntimeException("model unavailable"));
+        final ReRankingContentAggregator aggregator = ReRankingContentAggregator.builder()
+                .scoringModel(scoringModel)
+                .minScore(0.5)
+                .build();
+        final List<Content> hits = IntStream.range(0, limit + 5)
+                .mapToObj(i -> hit(String.valueOf(i), "pic " + i))
+                .toList();
+
+        final ScoringOutcome outcome = ElasticSearchTaskHandler.scoreAgainstEveryText(aggregator,
+                Set.of("cats"),
+                hits,
+                new HashMap<>());
+
+        // The hits in the first call were scored, below the minimum, so the minimum still cuts them.
+        assertThat(outcome.notScoredDocIds())
+                .containsExactlyInAnyOrderElementsOf(IntStream.range(limit, limit + 5)
+                        .mapToObj(String::valueOf)
+                        .toList());
+        assertThat(outcome.firstProblem())
+                .isEqualTo("model unavailable");
+    }
+
+    @Test
+    void testHitInAFailedCallForOneTextButScoredForAnotherIsNotUnscored() {
+        final ScoringModel scoringModel = Mockito.mock(ScoringModel.class);
+        when(scoringModel.scoreAll(anyList(), eq("cats"))).thenThrow(new RuntimeException("model unavailable"));
+        when(scoringModel.scoreAll(anyList(), eq("dogs"))).thenAnswer((final InvocationOnMock invocation) -> {
+            final List<TextSegment> segments = invocation.getArgument(0);
+            return Response.from(segments.stream().map(segment -> 0.9).toList());
+        });
+        final ReRankingContentAggregator aggregator = ReRankingContentAggregator.builder()
+                .scoringModel(scoringModel)
+                .minScore(0.5)
+                .build();
+
+        final Map<String, Double> docIdToScoreMap = new HashMap<>();
+        final ScoringOutcome outcome = ElasticSearchTaskHandler.scoreAgainstEveryText(aggregator,
+                new LinkedHashSet<>(List.of("cats", "dogs")),
+                List.of(hit("1", "dog pic")),
+                docIdToScoreMap);
+
+        assertThat(docIdToScoreMap)
+                .containsOnly(entry("1", 0.9));
+        assertThat(outcome.notScoredDocIds())
+                .isEmpty();
+    }
+
+    @Test
     void testStoppedSearchIsPassedOnNotTreatedAsAFailedCall() {
         final ContentAggregator aggregator = Mockito.mock(ContentAggregator.class);
         when(aggregator.aggregate(Mockito.any())).thenThrow(new TaskTerminatedException());

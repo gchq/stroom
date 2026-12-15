@@ -68,14 +68,21 @@ public class AiAdvancedReranker implements ContentAggregator {
             "\"score\"\\s*:\\s*\"?" + NUMBER + "\"?\\s*,\\s*\"id\"\\s*:\\s*\"?(\\d+)\"?");
 
     private final ChatModel scoringModel;
+    private final double minScore;
 
-    public AiAdvancedReranker(final ChatModel scoringModel) {
+    /// @param scoringModel The model that scores the texts.
+    /// @param minScore     The lowest score a text can have and still be returned, as the other
+    ///                     rerankers do with the field's rerank score minimum.
+    public AiAdvancedReranker(final ChatModel scoringModel,
+                              final double minScore) {
         this.scoringModel = scoringModel;
+        this.minScore = minScore;
     }
 
     /// Scores every distinct text against the first query.
     ///
-    /// @return The texts the model scored, in the order given, each with its score in its metadata.
+    /// @return The texts the model scored at or above the minimum score, in the order given, each
+    /// with its score in its metadata.
     /// @throws PartialRerankException If some texts are still not scored after the retry.
     @Override
     public List<Content> aggregate(final Map<Query, Collection<List<Content>>> queryToContents) {
@@ -116,7 +123,7 @@ public class AiAdvancedReranker implements ContentAggregator {
         final List<Content> result = new ArrayList<>(scores.size());
         for (int position = 0; position < candidates.size(); position++) {
             final Double score = scores.get(position);
-            if (score != null) {
+            if (score != null && score >= minScore) {
                 final Content candidate = candidates.get(position);
                 result.add(Content.from(candidate.textSegment(), Map.of(ContentMetadata.RERANKED_SCORE, score)));
             }
@@ -129,7 +136,8 @@ public class AiAdvancedReranker implements ContentAggregator {
             throw new PartialRerankException(
                     "The rerank model did not score " + missing.size() + " of " + candidates.size()
                     + " texts: " + reason,
-                    result);
+                    result,
+                    missing.stream().map(candidates::get).toList());
         }
         return result;
     }
@@ -249,7 +257,9 @@ public class AiAdvancedReranker implements ContentAggregator {
         return text;
     }
 
-    /// @return The node if it is an array, else the first array that an object holds, else `null`.
+    /// @return The node if it is an array, else the first array that an object holds, else the
+    /// object itself as the one item if it has an id and a score, as a model may reply that way when
+    /// asked about one document, else `null`.
     private static JsonNode findArray(final JsonNode root) {
         if (root == null) {
             return null;
@@ -262,6 +272,9 @@ public class AiAdvancedReranker implements ContentAggregator {
                 if (value.isArray()) {
                     return value;
                 }
+            }
+            if (root.has("id") && root.has("score")) {
+                return MAPPER.createArrayNode().add(root);
             }
         }
         return null;

@@ -536,7 +536,7 @@ public class ElasticSearchTaskHandler {
         final int maxContextWindowTokens = rerankModel.getMaxContextWindowTokens();
         final ReRankingContentAggregator rerankAggregator = ReRankingContentAggregator.builder()
                 .scoringModel(scoringModel)
-                .minScore(elasticIndex.getRerankScoreMinimum().doubleValue())
+                .minScore(toMinScore(elasticIndex.getRerankScoreMinimum()))
                 .build();
 
         final Set<String> knnQueryTerms = queryParams.getKnnFieldQueries().get(vectorFieldName);
@@ -587,8 +587,9 @@ public class ElasticSearchTaskHandler {
     /// hits. A hit below the minimum score for every text gets no entry.
     ///
     /// A call that fails does not stop the others, and the scores from the texts that worked are
-    /// kept. A hit with no score after every call, when a call failed, is in the outcome's
-    /// `notScoredDocIds`, as the failed call might have scored it.
+    /// kept. A hit that was in a failed call and has no score after every call is in the outcome's
+    /// `notScoredDocIds`, as the failed call might have scored it. A hit whose calls all worked is
+    /// not, even if another call failed.
     ///
     /// @param rerankAggregator Scores the hits against one text.
     /// @param texts            The texts the vector field was searched for.
@@ -601,6 +602,7 @@ public class ElasticSearchTaskHandler {
                                                 final List<Content> hits,
                                                 final Map<String, Double> docIdToScoreMap) {
         String firstProblem = null;
+        final Set<String> inFailedCall = new HashSet<>();
         final int chunkSize = DenseVectorFieldConfig.MAX_RERANK_BATCH_SIZE;
         for (final String text : texts) {
             for (int start = 0; start < hits.size(); start += chunkSize) {
@@ -621,6 +623,9 @@ public class ElasticSearchTaskHandler {
                     if (firstProblem == null) {
                         firstProblem = Objects.requireNonNullElse(e.getMessage(), e.getClass().getSimpleName());
                     }
+                    for (final Content hit : chunk) {
+                        NullSafe.consume(hit.textSegment().metadata().getString("id"), inFailedCall::add);
+                    }
                     continue;
                 }
                 for (final Content content : rankedContent) {
@@ -635,15 +640,18 @@ public class ElasticSearchTaskHandler {
         }
 
         final Set<String> notScoredDocIds = new HashSet<>();
-        if (firstProblem != null) {
-            for (final Content hit : hits) {
-                final String docId = hit.textSegment().metadata().getString("id");
-                if (docId != null && !docIdToScoreMap.containsKey(docId)) {
-                    notScoredDocIds.add(docId);
-                }
+        for (final String docId : inFailedCall) {
+            if (!docIdToScoreMap.containsKey(docId)) {
+                notScoredDocIds.add(docId);
             }
         }
         return new ScoringOutcome(notScoredDocIds, firstProblem);
+    }
+
+    /// Widens the saved rerank score minimum by its decimal value, so a minimum of 0.8 is 0.8 and not
+    /// 0.800000011920929, which would leave out a score of exactly 0.8.
+    static double toMinScore(final Float rerankScoreMinimum) {
+        return Double.parseDouble(Float.toString(rerankScoreMinimum));
     }
 
     /// Decides whether the rerank score minimum removes a hit. Only a hit that a reranked field's

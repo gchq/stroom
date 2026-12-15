@@ -48,7 +48,7 @@ import static org.mockito.Mockito.when;
 class TestAiAdvancedReranker {
 
     private final ChatModel chatModel = Mockito.mock(ChatModel.class);
-    private final AiAdvancedReranker reranker = new AiAdvancedReranker(chatModel);
+    private final AiAdvancedReranker reranker = new AiAdvancedReranker(chatModel, 0.0);
 
     @Test
     void testScoresAreMatchedByIdNotByPlaceInTheReply() {
@@ -261,6 +261,60 @@ class TestAiAdvancedReranker {
 
         assertThat(reply.scores())
                 .containsEntry(1, 0.1);
+    }
+
+    @Test
+    void testReplyThatIsOneObjectIsRead() {
+        // A model asked about one document may reply with an object rather than an array.
+        final ParsedReply reply = AiAdvancedReranker.readReply("""
+                {"id": 1, "score": 0.7}""");
+
+        assertThat(reply.scores())
+                .containsExactly(entry(1, 0.7));
+        assertThat(reply.problem())
+                .isNull();
+    }
+
+    @Test
+    void testOneTextScoredWithAnObjectReplyIsNotRetried() {
+        when(chatModel.chat(anyString())).thenReturn("""
+                {"id": 1, "score": 0.7}""");
+
+        assertThat(scores(reranker.aggregate(request("a"))))
+                .containsExactly(entry("a", 0.7));
+        verify(chatModel, times(1)).chat(anyString());
+    }
+
+    @Test
+    void testTextsBelowTheMinimumScoreAreLeftOut() {
+        final AiAdvancedReranker withMinimum = new AiAdvancedReranker(chatModel, 0.5);
+        when(chatModel.chat(anyString())).thenReturn("""
+                [{"id": 1, "score": 0.3}, {"id": 2, "score": 0.5}, {"id": 3, "score": 0.9}]""");
+
+        assertThat(scores(withMinimum.aggregate(request("a", "b", "c"))))
+                .containsExactly(entry("b", 0.5), entry("c", 0.9));
+        // They were scored, so they are not retried.
+        verify(chatModel, times(1)).chat(anyString());
+    }
+
+    @Test
+    void testTextBelowTheMinimumIsNotReportedAsUnscored() {
+        final AiAdvancedReranker withMinimum = new AiAdvancedReranker(chatModel, 0.5);
+        when(chatModel.chat(anyString()))
+                .thenReturn("""
+                        [{"id": 1, "score": 0.3}, {"id": 2, "score": 0.9}]""")
+                .thenReturn("[]");
+
+        assertThatThrownBy(() -> withMinimum.aggregate(request("a", "b", "c")))
+                .isInstanceOf(PartialRerankException.class)
+                .satisfies(e -> {
+                    final PartialRerankException partial = (PartialRerankException) e;
+                    assertThat(scores(partial.getScoredContents()))
+                            .containsExactly(entry("b", 0.9));
+                    assertThat(partial.getUnscoredContents())
+                            .extracting(content -> content.textSegment().text())
+                            .containsExactly("c");
+                });
     }
 
     @Test

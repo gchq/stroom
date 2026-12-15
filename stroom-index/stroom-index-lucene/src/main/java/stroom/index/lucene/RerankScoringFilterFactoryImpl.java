@@ -364,7 +364,7 @@ public class RerankScoringFilterFactoryImpl implements RerankScoringFilterFactor
                 yield ReRankingContentAggregator
                         .builder()
                         .scoringModel(scoringModel)
-                        .minScore(denseVectorFieldConfig.getRerankScoreMinimum().doubleValue())
+                        .minScore(toMinScore(denseVectorFieldConfig.getRerankScoreMinimum()))
                         .build();
             }
             case COHERE -> {
@@ -373,14 +373,21 @@ public class RerankScoringFilterFactoryImpl implements RerankScoringFilterFactor
                 yield ReRankingContentAggregator
                         .builder()
                         .scoringModel(scoringModel)
-                        .minScore(denseVectorFieldConfig.getRerankScoreMinimum().doubleValue())
+                        .minScore(toMinScore(denseVectorFieldConfig.getRerankScoreMinimum()))
                         .build();
             }
             case OPEN_AI -> {
                 final ChatModel chatModel = aiService.getChatModel(rerankModel);
-                yield new AiAdvancedReranker(chatModel);
+                yield new AiAdvancedReranker(chatModel,
+                        toMinScore(denseVectorFieldConfig.getRerankScoreMinimum()));
             }
         };
+    }
+
+    /// Widens the saved rerank score minimum by its decimal value, so a minimum of 0.8 is 0.8 and not
+    /// 0.800000011920929, which would leave out a score of exactly 0.8.
+    static double toMinScore(final Float rerankScoreMinimum) {
+        return Double.parseDouble(Float.toString(rerankScoreMinimum));
     }
 
     /// Scores each row against every rerank query and keeps the row's highest score.
@@ -453,9 +460,10 @@ public class RerankScoringFilterFactoryImpl implements RerankScoringFilterFactor
                 if (Thread.currentThread().isInterrupted()) {
                     throw e;
                 }
-                // Not expected, as each call is caught in score(), but the rows must still go on.
-                LOGGER.debug(e::getMessage, e);
-                recordProblem(e.getMessage());
+                // Not expected, as each call is caught in score(), but the rows must still go on. The
+                // batch counts as one failed call, so the count the user is given is never 0 failed.
+                callCount.increment();
+                recordFailedCall(e);
                 for (final Val[] vals : values) {
                     if (vals[fieldRef.scoreField.index] == null) {
                         unscoredRowCount.increment();
@@ -508,7 +516,9 @@ public class RerankScoringFilterFactoryImpl implements RerankScoringFilterFactor
                 } catch (final PartialRerankException e) {
                     rankedContent = e.getScoredContents();
                     recordFailedCall(e);
-                    failedTexts.addAll(unscoredTexts(textToRows.keySet(), rankedContent));
+                    for (final Content content : e.getUnscoredContents()) {
+                        failedTexts.add(content.textSegment().text());
+                    }
                 } catch (final RuntimeException e) {
                     // A stopped search can show up as any exception from the model client.
                     if (Thread.currentThread().isInterrupted()) {
@@ -539,15 +549,6 @@ public class RerankScoringFilterFactoryImpl implements RerankScoringFilterFactor
                     unscoredRowCount.add(entry.getValue().size());
                 }
             }
-        }
-
-        private static Set<String> unscoredTexts(final Set<String> texts,
-                                                 final List<Content> scoredContents) {
-            final Set<String> unscored = new HashSet<>(texts);
-            for (final Content content : scoredContents) {
-                unscored.remove(content.textSegment().text());
-            }
-            return unscored;
         }
 
         private void recordFailedCall(final RuntimeException e) {
