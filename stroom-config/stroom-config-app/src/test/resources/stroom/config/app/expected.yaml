@@ -716,6 +716,7 @@ appConfig:
         minItems: 0
         timeToIdle: "PT0S"
         timeToLive: "PT0S"
+      flushTimeout: "PT5M"
       indexShardWriterCache:
         expireAfterAccess: "PT1H"
         expireAfterWrite: null
@@ -723,6 +724,7 @@ appConfig:
         refreshAfterWrite: null
         statisticsMode: "INTERNAL"
       replacedCommitRetention: "PT30M"
+      shutdownTimeout: "PT10M"
       slowIndexWriteWarningThreshold: "PT1S"
   job:
     db:

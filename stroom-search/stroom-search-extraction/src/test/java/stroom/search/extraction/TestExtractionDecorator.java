@@ -18,6 +18,7 @@ package stroom.search.extraction;
 
 import stroom.query.common.v2.ErrorConsumerImpl;
 import stroom.query.common.v2.RerankScoringFilter;
+import stroom.task.api.TaskContext;
 import stroom.task.api.TaskTerminatedException;
 import stroom.util.shared.ErrorMessage;
 
@@ -25,12 +26,14 @@ import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 class TestExtractionDecorator {
 
@@ -65,6 +68,49 @@ class TestExtractionDecorator {
         assertThat(errorConsumer.getErrorMessages())
                 .isEmpty();
         verify(other, never()).close();
+    }
+
+    @Test
+    void testFiltersAreClosedWhenExtractionFailed() {
+        final RerankScoringFilter filter = Mockito.mock(RerankScoringFilter.class);
+        final TaskContext taskContext = Mockito.mock(TaskContext.class);
+        final CompletableFuture<Void> extractions = CompletableFuture.failedFuture(
+                new RuntimeException("extraction failed"));
+
+        assertThatThrownBy(() -> ExtractionDecorator.awaitThenCloseRerankScoringFilters(extractions,
+                taskContext,
+                List.of(filter),
+                new ErrorConsumerImpl()))
+                .hasRootCauseMessage("extraction failed");
+
+        // The rows the filter holds are scored and passed on.
+        verify(filter).close();
+    }
+
+    @Test
+    void testFiltersAreNotClosedWhenTheSearchWasStopped() {
+        final RerankScoringFilter filter = Mockito.mock(RerankScoringFilter.class);
+        final TaskContext taskContext = Mockito.mock(TaskContext.class);
+        when(taskContext.isTerminated()).thenReturn(true);
+
+        ExtractionDecorator.awaitThenCloseRerankScoringFilters(CompletableFuture.completedFuture(null),
+                taskContext,
+                List.of(filter),
+                new ErrorConsumerImpl());
+
+        verify(filter, never()).close();
+    }
+
+    @Test
+    void testFiltersAreClosedWhenExtractionFinished() {
+        final RerankScoringFilter filter = Mockito.mock(RerankScoringFilter.class);
+
+        ExtractionDecorator.awaitThenCloseRerankScoringFilters(CompletableFuture.completedFuture(null),
+                Mockito.mock(TaskContext.class),
+                List.of(filter),
+                new ErrorConsumerImpl());
+
+        verify(filter).close();
     }
 
     @Test

@@ -59,9 +59,9 @@ import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -416,7 +416,7 @@ class TestElasticSearchTaskHandlerWireMock {
                 "content.vector", "content.text", "content.score", rerankModel, 0.8F, 1000));
 
         handler().searchSlice(index(1, 10), rerankTargets, Set.of(), queryParams, null, coprocessors, resultStore,
-                valuesConsumer, errorConsumer, new AtomicLong(), client, 0, taskContext, new AtomicBoolean());
+                valuesConsumer, errorConsumer, new AtomicLong(), client, 0, taskContext, new HashSet<>());
 
         assertThat(captureError())
                 .isInstanceOf(UnsupportedOperationException.class)
@@ -431,7 +431,7 @@ class TestElasticSearchTaskHandlerWireMock {
         final Highlight highlightBuilder = Highlight.of(h -> h
                 .fields(NamedValue.of("host", HighlightField.of(f -> f))));
         handler().searchSlice(index, List.of(), Set.of(), queryParams(), highlightBuilder, coprocessors, resultStore,
-                valuesConsumer, errorConsumer, hitCount, client, slice, taskContext, new AtomicBoolean());
+                valuesConsumer, errorConsumer, hitCount, client, slice, taskContext, new HashSet<>());
         return hitCount;
     }
 

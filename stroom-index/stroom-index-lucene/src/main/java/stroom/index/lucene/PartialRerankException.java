@@ -22,21 +22,33 @@ import java.util.List;
 
 /// Thrown by a reranker that could score only some of the texts it was given, because the model
 /// failed or gave a reply that could not be read in full. It carries the texts that were scored, so
-/// their scores are not lost.
+/// their scores are not lost, and the texts the failure left unscored.
 public class PartialRerankException extends RuntimeException {
 
     private final List<Content> scoredContents;
+    private final List<Content> unscoredContents;
 
-    /// @param message        What went wrong, for the user.
-    /// @param scoredContents The texts that were scored, each with its score in its metadata.
+    /// @param message          What went wrong, for the user.
+    /// @param scoredContents   The texts that were scored at or above the minimum score, each with
+    ///                         its score in its metadata.
+    /// @param unscoredContents The texts the failure left unscored. A text scored below the minimum
+    ///                         is in neither list.
     public PartialRerankException(final String message,
-                                  final List<Content> scoredContents) {
+                                  final List<Content> scoredContents,
+                                  final List<Content> unscoredContents) {
         super(message);
         this.scoredContents = List.copyOf(scoredContents);
+        this.unscoredContents = List.copyOf(unscoredContents);
     }
 
-    /// @return The texts that were scored, each with its score in its metadata. Empty if none were.
+    /// @return The texts that were scored at or above the minimum score, each with its score in its
+    /// metadata. Empty if none were.
     public List<Content> getScoredContents() {
         return scoredContents;
+    }
+
+    /// @return The texts the failure left unscored.
+    public List<Content> getUnscoredContents() {
+        return unscoredContents;
     }
 }

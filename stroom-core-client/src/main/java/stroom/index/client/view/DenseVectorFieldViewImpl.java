@@ -132,7 +132,8 @@ public class DenseVectorFieldViewImpl extends ViewImpl implements DenseVectorFie
 
     @Override
     public void setRerankBatchSize(final int rerankBatchSize) {
-        this.rerankBatchSize.setValue(rerankBatchSize);
+        // A field saved before the limit may have a larger batch size. Show the size that is used.
+        this.rerankBatchSize.setValue(Math.min(rerankBatchSize, DenseVectorFieldConfig.MAX_RERANK_BATCH_SIZE));
     }
 
     @Override

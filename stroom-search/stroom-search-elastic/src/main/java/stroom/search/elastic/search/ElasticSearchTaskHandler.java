@@ -89,9 +89,9 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Collectors;
 
@@ -149,9 +149,11 @@ public class ElasticSearchTaskHandler {
             final Set<String> leftOutVectorFields = new HashSet<>();
             try {
                 final List<RerankTarget> allRerankTargets = createRerankTargets(elasticIndex, queryBuilder);
-                rerankTargets = leaveOutTargetsWithTooManyTexts(
-                        allRerankTargets,
-                        queryBuilder,
+                rerankTargets = leaveOutTargetsSharingScoreField(
+                        leaveOutTargetsWithTooManyTexts(
+                                allRerankTargets,
+                                queryBuilder,
+                                errorConsumer),
                         errorConsumer);
                 allRerankTargets.forEach(target -> leftOutVectorFields.add(target.vectorField()));
                 rerankTargets.forEach(target -> leftOutVectorFields.remove(target.vectorField()));
@@ -161,7 +163,7 @@ public class ElasticSearchTaskHandler {
             }
             final ElasticConnectionConfig connectionConfig = elasticCluster.getConnection();
             // A failed rerank call is reported once for the whole search, not once for each batch.
-            final AtomicBoolean rerankFailureReported = new AtomicBoolean();
+            final Set<String> rerankFailureReported = ConcurrentHashMap.newKeySet();
 
             final CompletableFuture<Void> searchFuture = executeSearch(
                     taskContext,
@@ -269,6 +271,34 @@ public class ElasticSearchTaskHandler {
         return targets;
     }
 
+    /// Leaves out the rerank targets whose score field an earlier target in the list already fills,
+    /// warning the user about each. Two fields filling one score field would mix their scores, so only
+    /// the first is reranked, and the hits the vector search of a field left out found are not cut off
+    /// by the rerank score minimum. Package-private for testing.
+    ///
+    /// @param rerankTargets the rerank targets, in query order
+    /// @param errorConsumer receives a warning for each target left out
+    /// @return the rerank targets that each fill a score field of their own
+    static List<RerankTarget> leaveOutTargetsSharingScoreField(final List<RerankTarget> rerankTargets,
+                                                               final ErrorConsumer errorConsumer) {
+        final Map<String, String> scoreFieldToVectorField = new HashMap<>();
+        final List<RerankTarget> targets = new ArrayList<>();
+        for (final RerankTarget target : rerankTargets) {
+            final String rerankedVectorField = scoreFieldToVectorField.putIfAbsent(
+                    target.scoreField(),
+                    target.vectorField());
+            if (rerankedVectorField != null) {
+                errorConsumer.add(Severity.WARNING, () ->
+                        "Vector field '" + target.vectorField() + "' will not be reranked because its "
+                        + "score field '" + target.scoreField() + "' is already used by vector field '"
+                        + rerankedVectorField + "'.");
+            } else {
+                targets.add(target);
+            }
+        }
+        return targets;
+    }
+
     private CompletableFuture<Void> executeSearch(final TaskContext parentContext,
                                                   final ElasticIndexDoc elasticIndex,
                                                   final List<RerankTarget> rerankTargets,
@@ -281,7 +311,7 @@ public class ElasticSearchTaskHandler {
                                                   final ErrorConsumer errorConsumer,
                                                   final AtomicLong hitCount,
                                                   final ElasticConnectionConfig connectionConfig,
-                                                  final AtomicBoolean rerankFailureReported) {
+                                                  final Set<String> rerankFailureReported) {
 
         @SuppressWarnings("unchecked")
         final CompletableFuture<Void>[] futures = new CompletableFuture[elasticIndex.getSearchSlices()];
@@ -341,7 +371,7 @@ public class ElasticSearchTaskHandler {
                      final ElasticsearchClient elasticClient,
                      final int slice,
                      final TaskContext taskContext,
-                     final AtomicBoolean rerankFailureReported) {
+                     final Set<String> rerankFailureReported) {
         try {
             final long scrollSeconds = elasticSearchConfigProvider.get().getScrollDuration().getDuration().getSeconds();
             final Time scrollTime = Time.of(t -> t.time(String.format("%ds", scrollSeconds)));
@@ -440,7 +470,15 @@ public class ElasticSearchTaskHandler {
             }
         } catch (final UncheckedInterruptedException e) {
             throw e;
+        } catch (final TaskTerminatedException e) {
+            // The search was stopped, which is not an error.
+            LOGGER.debug("Search slice stopped");
         } catch (final IOException | RuntimeException e) {
+            if (Thread.currentThread().isInterrupted()) {
+                // The search was stopped, and the exception is how the client noticed.
+                LOGGER.debug(() -> LogUtil.message("Search slice stopped: {}", e.getMessage()));
+                return;
+            }
             error(errorConsumer, e);
 
             // Record any inner exceptions from Elasticsearch
@@ -506,7 +544,7 @@ public class ElasticSearchTaskHandler {
                             final ErrorConsumer errorConsumer,
                             final AtomicLong hitCount,
                             final List<Hit<ObjectNode>> searchHits,
-                            final AtomicBoolean rerankFailureReported) {
+                            final Set<String> rerankFailureReported) {
         try {
             // Map rerank fields to document IDs to relevance scores, to determine whether each reranked hit
             // meets the relevance score threshold.
@@ -521,7 +559,7 @@ public class ElasticSearchTaskHandler {
                     final ScoringOutcome outcome = rerankForField(target, queryParams, searchHits, docIdToScoreMap);
                     vectorFieldScores.put(target.vectorField(),
                             new FieldScores(docIdToScoreMap, outcome.notScoredDocIds()));
-                    if (outcome.firstProblem() != null && rerankFailureReported.compareAndSet(false, true)) {
+                    if (outcome.firstProblem() != null && rerankFailureReported.add(target.scoreField())) {
                         // Later failures are logged at debug, or a model that is down would fill the log.
                         LOGGER.warn(() -> LogUtil.message("Rerank call to model '{}' for field '{}' failed: {}",
                                 target.model().getName(), target.scoreField(), outcome.firstProblem()));
@@ -585,9 +623,12 @@ public class ElasticSearchTaskHandler {
                     valuesConsumer.accept(Val.of(values));
                 }
             }
-        } catch (final UncheckedInterruptedException e) {
+        } catch (final TaskTerminatedException | UncheckedInterruptedException e) {
             throw e;
         } catch (final RuntimeException e) {
+            if (Thread.currentThread().isInterrupted()) {
+                throw e;
+            }
             error(errorConsumer, e);
         }
     }
@@ -631,7 +672,7 @@ public class ElasticSearchTaskHandler {
         final int maxContextWindowTokens = rerankModel.getMaxContextWindowTokens();
         final ReRankingContentAggregator rerankAggregator = ReRankingContentAggregator.builder()
                 .scoringModel(scoringModel)
-                .minScore((double) target.scoreMinimum())
+                .minScore(toMinScore(target.scoreMinimum()))
                 .build();
 
         final List<Content> fieldValues = new ArrayList<>();
@@ -678,8 +719,9 @@ public class ElasticSearchTaskHandler {
     /// hits. A hit below the minimum score for every text gets no entry.
     ///
     /// A call that fails does not stop the others, and the scores from the texts that worked are
-    /// kept. A hit with no score after every call, when a call failed, is in the outcome's
-    /// `notScoredDocIds`, as the failed call might have scored it.
+    /// kept. A hit that was in a failed call and has no score after every call is in the outcome's
+    /// `notScoredDocIds`, as the failed call might have scored it. A hit whose calls all worked is
+    /// not, even if another call failed.
     ///
     /// @param rerankAggregator Scores the hits against one text.
     /// @param texts            The texts the vector field was searched for.
@@ -692,6 +734,7 @@ public class ElasticSearchTaskHandler {
                                                 final List<Content> hits,
                                                 final Map<String, Double> docIdToScoreMap) {
         String firstProblem = null;
+        final Set<String> inFailedCall = new HashSet<>();
         final int chunkSize = DenseVectorFieldConfig.MAX_RERANK_BATCH_SIZE;
         for (final String text : texts) {
             for (int start = 0; start < hits.size(); start += chunkSize) {
@@ -712,6 +755,9 @@ public class ElasticSearchTaskHandler {
                     if (firstProblem == null) {
                         firstProblem = Objects.requireNonNullElse(e.getMessage(), e.getClass().getSimpleName());
                     }
+                    for (final Content hit : chunk) {
+                        NullSafe.consume(hit.textSegment().metadata().getString("id"), inFailedCall::add);
+                    }
                     continue;
                 }
                 for (final Content content : rankedContent) {
@@ -726,15 +772,21 @@ public class ElasticSearchTaskHandler {
         }
 
         final Set<String> notScoredDocIds = new HashSet<>();
-        if (firstProblem != null) {
-            for (final Content hit : hits) {
-                final String docId = hit.textSegment().metadata().getString("id");
-                if (docId != null && !docIdToScoreMap.containsKey(docId)) {
-                    notScoredDocIds.add(docId);
-                }
+        for (final String docId : inFailedCall) {
+            if (!docIdToScoreMap.containsKey(docId)) {
+                notScoredDocIds.add(docId);
             }
         }
         return new ScoringOutcome(notScoredDocIds, firstProblem);
+    }
+
+    /// Widens a rerank score minimum by its decimal value, so a minimum of 0.8 is 0.8 and not
+    /// 0.800000011920929, which would leave out a score of exactly 0.8.
+    ///
+    /// @param rerankScoreMinimum The minimum saved in the field settings.
+    /// @return The minimum as a double with the same decimal value.
+    static double toMinScore(final float rerankScoreMinimum) {
+        return Double.parseDouble(Float.toString(rerankScoreMinimum));
     }
 
     /// Decides whether the rerank score minimum removes a hit. Only a hit that a reranked field's

@@ -27,6 +27,12 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ## [v7.13]
 
+* A dense vector field on a Lucene index whose rerank model type is OpenAI now applies the field's rerank score
+  minimum, as the Jina and Cohere rerank model types already did. The minimum defaults to 0.8. A row scored below
+  the minimum is still returned, but its rerank score is empty. Before, OpenAI rerank scores were all kept, so
+  queries that sort or filter on the rerank score of such a field may return different results. Lower the
+  field's rerank score minimum to keep more scores.
+
 * Account email addresses must now be unique, so that the internal identity provider's 'Forgot password'
   flow can identify an account from the email address the user gives it. An account may still have no
   email address at all, in which case it cannot reset its password by email, and any number of accounts
@@ -274,6 +280,28 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
   The script is in the Stroom source at
   `stroom-processor/stroom-processor-impl-db/src/main/resources/stroom/processor/impl/db/migration/`.
   The `checksum` must be exactly as shown or Flyway will report a checksum mismatch.
+
+* **Some dense vector search terms are now refused** (gh-6176), on Lucene and Elasticsearch indexes. The search
+  stops with a message explaining why when a vector term is:
+
+  * inside a NOT,
+  * used with `!=` or `in` (neither is offered for vector fields any more; use `=` or `in dictionary`),
+  * ANDed with another vector term, including one inside a nested OR, e.g. `vec1 AND (vec2 OR x)`.
+
+  These forms used to run, but their results meant little: a negated vector term matched every row except its
+  nearest matches, and two vector terms in one AND each found their nearest matches across the whole index
+  before the rows common to both were kept. **Saved dashboards, queries and analytic rules that use these
+  forms will fail after the upgrade until they are changed.**
+
+* **NOT on Lucene indexes now returns different rows** (gh-6176), for every field type. Three forms used to
+  return the wrong rows and have been fixed:
+
+  * NOT over an AND behaved as an AND of NOTs, so `NOT (a AND b)` returned the rows of `NOT a AND NOT b`,
+  * NOT inside NOT matched every row,
+  * an OR of NOTs matched no rows.
+
+  **Dashboards, queries and analytic rules on Lucene indexes that use NOT in these ways will return different
+  rows after the upgrade.** Elasticsearch already handled these correctly and is unchanged.
 
 ## [v7.3]
 * StroomQL `vis as` keyword combination replaced with `show`.

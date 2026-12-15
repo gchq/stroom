@@ -270,7 +270,8 @@ public class LuceneSearcher {
                 Thread.currentThread().interrupt();
                 throw new UncheckedInterruptedException(e);
             } catch (final ExecutionException e) {
-                // A build only fails like this when it was stopped; other failures give empty.
+                // A build fails like this when it was stopped, or on an Error such as a
+                // StackOverflowError from a very deep expression; other failures give empty.
                 if (e.getCause() instanceof final RuntimeException runtimeException) {
                     throw runtimeException;
                 }
