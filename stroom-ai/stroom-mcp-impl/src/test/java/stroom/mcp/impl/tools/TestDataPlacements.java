@@ -27,6 +27,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -170,6 +171,53 @@ class TestDataPlacements {
                 .isNotEmpty()
                 .noneSatisfy(path -> assertThat(path).contains("*"));
         assertThat(placement).doesNotContainKeys("object_types", "each_object");
+    }
+
+    // A draft's page (draft_translation_mapping event_types=, 2026-12-15) leaves out EventSource's elements, the same
+    // for every event type; the object types its * steps stand for go with them (found merging it with the shared
+    // leaves, which name EventSource as a root of object_types).
+    @Test
+    void withoutEventSourceLeavesOutItsElementsAndTheirObjectTypes() {
+        final Map<String, Object> placement = new LinkedHashMap<>();
+        placement.put("event_source", List.of("Device/HostName", "*/Id"));
+        placement.put("action_elements", Map.of("View", List.of("*/Id")));
+        placement.put("object_types", Map.of("EventSource", Map.of("*", List.of("Device")),
+                "View", Map.of("*", List.of("Folder", "File"))));
+        placement.put("each_object", DataPlacements.EACH_OBJECT_NOTE);
+        placement.put("rules", List.of(Map.of("rules", List.of("view"))));
+
+        final Map<String, Object> page = DataPlacements.withoutEventSource(placement);
+
+        assertThat(page).doesNotContainKey("event_source")
+                .containsEntry("each_object", DataPlacements.EACH_OBJECT_NOTE)
+                .containsEntry("action_elements", placement.get("action_elements"))
+                .containsEntry("rules", placement.get("rules"));
+        assertThat(JsonValues.map(page.get("object_types"))).containsOnlyKeys("View");
+        // The placement given is left as it was.
+        assertThat(placement).containsKey("event_source");
+    }
+
+    @Test
+    void withoutEventSourceDropsTheObjectTypesNoteWhereOnlyEventSourceHadObjectTypes() {
+        final Map<String, Object> placement = new LinkedHashMap<>();
+        placement.put("event_source", List.of("*/Id"));
+        placement.put("action_elements", Map.of("Authenticate", List.of("User/Id")));
+        placement.put("object_types", Map.of("EventSource", Map.of("*", List.of("Device"))));
+        placement.put("each_object", DataPlacements.EACH_OBJECT_NOTE);
+        placement.put("rules", List.of(Map.of("rules", List.of("logon"))));
+
+        assertThat(DataPlacements.withoutEventSource(placement))
+                .doesNotContainKeys("event_source", "object_types", "each_object")
+                .containsKeys("action_elements", "rules");
+    }
+
+    @Test
+    void withoutEventSourceOfAPlacementWithoutObjectTypesAddsNone() {
+        final Map<String, Object> placement = new LinkedHashMap<>();
+        placement.put("event_source", List.of("Device/HostName"));
+        placement.put("rules", List.of(Map.of("rules", List.of("logon"))));
+
+        assertThat(DataPlacements.withoutEventSource(placement)).containsOnlyKeys("rules");
     }
 
     @Test

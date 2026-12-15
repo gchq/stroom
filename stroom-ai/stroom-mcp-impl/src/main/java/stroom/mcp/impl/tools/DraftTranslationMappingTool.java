@@ -388,7 +388,9 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
         return JsonResults.of(result).withChatOutline(chatOutline);
     }
 
-    // The Data placement of a page's rules, where the schema the draft writes can be read.
+    // The Data placement of a page's rules, where the schema the draft writes can be read: without EventSource's
+    // elements, the same for every event type and listed in the draft's own (seen in the e2e tests: two thirds of a
+    // page).
     private void pagePlacement(final ToolCall call,
                                final ToolCallContext context,
                                final String build,
@@ -400,9 +402,9 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
             return;
         }
         try {
-            final Map<String, Object> placement = DataPlacements.of(pageMapping,
-                    eventVersions.eventSchema(context, build, version));
-            if (!placement.isEmpty()) {
+            final Map<String, Object> placement = DataPlacements.withoutEventSource(DataPlacements.of(pageMapping,
+                    eventVersions.eventSchema(context, build, version)));
+            if (placement.get(DataPlacements.RULES) instanceof final List<?> entries && !entries.isEmpty()) {
                 result.put("data_placement", placement);
             }
         } catch (final RuntimeException e) {

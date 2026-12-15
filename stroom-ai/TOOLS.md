@@ -8667,7 +8667,8 @@ records hold no object of is left out.
   the chat, dug into with jq, grep and read_file): `event_types=` (TypeIds as `mapping_outline`'s `event_types`
   lists them, or rule names; any case where none matches as given) gives only those event types' rules in full
   (`rules`, in the mapping's order), the whole `common` (every event type's), `rules_given` (`N of the draft's M
-  rules`), `data_placement` for them where the schema version is given or chosen for the build, `not_used` (other
+  rules`), `data_placement` for them (without `event_source`, the same for every event type) where the schema version is given or
+  chosen for the build, `not_used` (other
   arguments given), and a hint, from the draft `SentMappings` holds (`draft:<build>`; no build given: the session's
   build, else the draft made with no build). Nothing is drafted, read or saved again. Refused, one line, where no
   draft is held ("draft first") or a name is no event type's nor rule's (the closest up to 5, else the first 5).

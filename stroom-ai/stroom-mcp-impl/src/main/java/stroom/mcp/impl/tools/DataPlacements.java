@@ -56,6 +56,8 @@ final class DataPlacements {
     static final String EACH_OBJECT_NOTE = "A * step stands for each object type object_types lists for it: every "
                                            + "one holds the leaves listed below the * (write the type's name for the "
                                            + "*); the paths naming an object type are its own leaves.";
+    // The key of EventSource's elements.
+    private static final String EVENT_SOURCE_KEY = "event_source";
     /// The key of the rules of an entry, and of the entries.
     static final String RULES = "rules";
 
@@ -115,7 +117,7 @@ final class DataPlacements {
         }
         final Map<String, Object> out = new LinkedHashMap<>();
         final Listed eventSource = elements(schema, EVENT_SOURCE);
-        out.put("event_source", eventSource.paths());
+        out.put(EVENT_SOURCE_KEY, eventSource.paths());
         out.put(ACTION_ELEMENTS, elements);
         if (!eventSource.objectTypes().isEmpty()) {
             objectTypes.put(EVENT_SOURCE, eventSource.objectTypes());
@@ -125,6 +127,23 @@ final class DataPlacements {
             out.put(EACH_OBJECT_KEY, EACH_OBJECT_NOTE);
         }
         out.put(RULES, List.copyOf(entries.values()));
+        return out;
+    }
+
+    /// @param placement A data placement, as [#of] gives it.
+    /// @return It without EventSource's elements and their object types, the same for every event type: for a
+    /// draft's page, which leaves them to the whole draft's placement.
+    static Map<String, Object> withoutEventSource(final Map<String, Object> placement) {
+        final Map<String, Object> out = new LinkedHashMap<>(placement);
+        out.remove(EVENT_SOURCE_KEY);
+        final Map<String, Object> objectTypes = new LinkedHashMap<>(JsonValues.mapOrEmpty(out.get(OBJECT_TYPES)));
+        objectTypes.remove(EVENT_SOURCE);
+        if (objectTypes.isEmpty()) {
+            out.remove(OBJECT_TYPES);
+            out.remove(EACH_OBJECT_KEY);
+        } else if (out.containsKey(OBJECT_TYPES)) {
+            out.put(OBJECT_TYPES, objectTypes);
+        }
         return out;
     }
 

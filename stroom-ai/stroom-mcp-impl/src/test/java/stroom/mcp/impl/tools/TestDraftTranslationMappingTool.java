@@ -1697,6 +1697,8 @@ class TestDraftTranslationMappingTool {
                 .containsEntry("common", ((Map<?, ?>) draft.get("mapping")).get("common"))
                 .containsEntry("not_used", List.of("stream_ids"));
         assertThat((String) page.get("hint")).contains("nothing drafted or saved again", "changes=");
+        // EventSource's elements are the same for every event type, and listed in the draft's own.
+        assertThat(JsonValues.mapOrEmpty(page.get("data_placement"))).doesNotContainKey("event_source");
         // Nothing drafted or saved again: no sample read, no file written.
         Mockito.verifyNoInteractions(world.sampleStreamTexts);
         assertThat(world.files()).isEqualTo(sessionFiles);
