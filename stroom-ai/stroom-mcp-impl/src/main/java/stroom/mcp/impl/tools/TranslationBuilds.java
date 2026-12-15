@@ -29,6 +29,8 @@ import stroom.ai.impl.tools.generation.Extraction;
 import stroom.ai.impl.tools.generation.FieldMapping;
 import stroom.ai.impl.tools.generation.TranslationMapping;
 import stroom.ai.impl.tools.generation.XsltGenerator;
+import stroom.ai.impl.tools.sample.SourceTypeMeta;
+import stroom.ai.impl.tools.sample.SourceTypeProfiles;
 import stroom.ai.impl.tools.sample.SourceTypeScope;
 import stroom.ai.impl.tools.sample.SurveyDoc;
 import stroom.ai.impl.tools.sample.TimePatterns;
@@ -57,6 +59,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
@@ -767,6 +770,20 @@ class TranslationBuilds {
         return surveyStatesInBuild(build).stream()
                 .map(state -> SourceTypeScope.ofSurvey(state, build, List.of()))
                 .flatMap(Optional::stream)
+                .findFirst();
+    }
+
+    /// @param build A build, or null.
+    /// @return The stream meta header the build's survey reads its source types from (its source type field,
+    /// `meta:<Header>`); empty for a record field, no source type field, no build, or a survey that can't be read.
+    Optional<String> sourceTypeHeader(final String build) {
+        return surveyStatesInBuild(build).stream()
+                .map(state -> JsonValues.mapOrEmpty(state.get(SourceTypeProfiles.STATE_KEY))
+                        .get(SourceTypeProfiles.FIELD))
+                .map(field -> SourceTypeMeta.attribute(field instanceof final String text
+                        ? text
+                        : null))
+                .filter(Objects::nonNull)
                 .findFirst();
     }
 

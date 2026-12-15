@@ -160,6 +160,28 @@ class TestEventSourceCheck {
     }
 
     @Test
+    void theSaveNeverHoldsForTheBuildsSourceTypeField() {
+        // Decided by the user 2026-12-15: the source type field, chosen after the draft listed the headers, is
+        // neither held for nor offered.
+        final Map<String, Object> mapping = headersListed();
+        world.sourceTypeField(BUILD, "WEB", "meta:generator");
+        world.forms = true;
+
+        final String refused = String.valueOf(world.call(save, Map.of("mapping", mapping, "build", BUILD, "name",
+                "W", "sample", RECORDS)).get("error"));
+
+        assertThat(refused).startsWith("Nothing was saved: the sample's parts carry stream meta headers "
+                                       + "(Environment) and");
+
+        // The only other header answered: the save asks its form, the source type field not offered in it.
+        world.world.records().rememberDraftChoice(BUILD, EventSourceForm.HEADERS_ARG, Map.of());
+        world.call(save, Map.of("mapping", mapping, "build", BUILD, "name", "W", "sample", RECORDS));
+
+        assertThat(world.asked).filteredOn(EventSourceForms.FIRST).hasSize(1);
+        assertThat(EventSourceForms.shown(world)).contains("Header 'Environment'").doesNotContain("Header 'Generator'");
+    }
+
+    @Test
     void aSaveAfterTheAgentMatchedTheHeadersGoesOn() {
         headersListed();
         final Map<String, Object> drafted = world.call(draft, Map.of("stream_ids", List.of(7), "build", BUILD,

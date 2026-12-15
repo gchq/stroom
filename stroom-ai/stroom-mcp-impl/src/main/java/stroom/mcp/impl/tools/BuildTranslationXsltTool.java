@@ -1145,7 +1145,7 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         final TranslationMapping effective = checked(b);
         final Optional<TranslationMapping> stepped = eventSource.finishDraftStep(call, context, build, schema,
                 asGiven, effective, groups.feedEventSource(build).orElse(null), eachNamed, proposals,
-                validator, sampleFill(b, effective), b.eventSourceSaid);
+                validator, sampleFill(b, effective), b.eventSourceSaid, builds.sourceTypeHeader(build).orElse(null));
         if (stepped.isPresent()) {
             given = stepped.get();
             b.mapping = given;

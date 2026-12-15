@@ -207,6 +207,29 @@ class TestEventSourceStep {
     }
 
     @Test
+    void theBuildsSourceTypeFieldIsNeverAHeaderToMatch() {
+        // Decided by the user 2026-12-15: the header naming the source types is no EventSource value; named in any
+        // case.
+        world.sourceTypeField(BUILD, "WEB", "meta:mysecurityclassification");
+
+        final Map<String, Object> draft = world.call(tool, Map.of("stream_ids", List.of(7), "build", BUILD));
+
+        assertThat(JsonValues.maps(draft.get("meta_headers"))).extracting(header -> header.get("name"))
+                .containsExactly("Environment", "Generator", "Hostname");
+    }
+
+    @Test
+    void aSampleWhoseOnlyHeaderIsTheSourceTypeFieldListsNone() {
+        Mockito.when(world.sampleStreamTexts.partHeaders(List.of(7L))).thenReturn(List.of(Map.of("Feed", "WEB",
+                "Roles", "File Server"), Map.of("Roles", "DNS Server")));
+        world.sourceTypeField(BUILD, "WEB", "meta:Roles");
+
+        final Map<String, Object> draft = world.call(tool, Map.of("stream_ids", List.of(7), "build", BUILD));
+
+        assertThat(draft).as(String.valueOf(draft)).doesNotContainKey("meta_headers");
+    }
+
+    @Test
     void aRedraftWithOnlyChoicesStillHoldsTheFormsForTheHeaders() {
         // Decided by the user 2026-12-15 (Haiku eval 154): event_source_choices never stands for the headers' answer.
         world.forms = true;

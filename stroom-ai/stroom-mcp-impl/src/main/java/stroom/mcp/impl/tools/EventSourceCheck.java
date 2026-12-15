@@ -98,6 +98,8 @@ final class EventSourceCheck {
     /// @param fill      What the save's sample records hold in each record field, read only where a row needs it,
     ///                  as the draft reads its own ([EventSourceForm.SampleFill#NONE] where they can't be read).
     /// @param said      What the result says of answers not used, or of rows left to ask in the chat; added to.
+    /// @param typeField The stream meta header the build's source types are read from, or null: never offered, nor
+    ///                  held for (decided by the user 2026-12-15).
     /// @return The given mapping with the answers written in, to plan and generate again; empty where nothing
     /// changed.
     /// @throws ToolRefusal where the user left a value the schema requires blank, or an answer was refused twice; or
@@ -114,12 +116,13 @@ final class EventSourceCheck {
                                                  final Map<String, String> proposals,
                                                  final EventSourceAnswers.Validator validator,
                                                  final EventSourceForm.SampleFill fill,
-                                                 final List<String> said) {
+                                                 final List<String> said,
+                                                 final String typeField) {
         final Optional<EventSourceHeaders.Headers> unfinished = answers.unfinishedStep(build);
         if (unfinished.isEmpty()) {
             return Optional.empty();
         }
-        final EventSourceHeaders.Headers headers = unfinished.get();
+        final EventSourceHeaders.Headers headers = unfinished.get().without(typeField);
         refuseUnmatchedHeaders(build, headers);
         final List<String> candidates = EventSourceForm.candidates(schema);
         final Map<String, String> matched = answers.matched(build, headers);

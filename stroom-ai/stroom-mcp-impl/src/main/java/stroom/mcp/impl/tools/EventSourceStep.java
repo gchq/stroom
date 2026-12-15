@@ -77,19 +77,23 @@ final class EventSourceStep {
     private final EventSourceAnswers answers;
     private final SampleStreamTexts sampleStreamTexts;
     private final SourceTypeGroups groups;
+    private final TranslationBuilds builds;
 
     /// @param consent           Asks the form.
     /// @param buildRecords      Keeps the answers with the build.
     /// @param sampleStreamTexts Reads the sample parts' headers.
     /// @param groups            An aggregated feed's answers, kept in its registry.
+    /// @param builds            The build's source type field, a header never offered.
     EventSourceStep(final Consent consent,
                     final Provider<BuildRecords> buildRecords,
                     final SampleStreamTexts sampleStreamTexts,
-                    final SourceTypeGroups groups) {
+                    final SourceTypeGroups groups,
+                    final TranslationBuilds builds) {
         this.buildRecords = buildRecords;
         this.answers = new EventSourceAnswers(consent, buildRecords);
         this.sampleStreamTexts = sampleStreamTexts;
         this.groups = groups;
+        this.builds = builds;
     }
 
     /// Refuses, once a build, the agent's header proposal ([EventSourceForm#HEADERS_ARG]) given before a draft of the
@@ -112,7 +116,7 @@ final class EventSourceStep {
             || keptChoiceOf(build, EventSourceForm.HEADERS_ARG).isPresent()) {
             return;
         }
-        final EventSourceHeaders.Headers headers = EventSourceHeaders.of(sampleStreamTexts.partHeaders(streamIds));
+        final EventSourceHeaders.Headers headers = headersOf(build, streamIds);
         if (headers.headers().isEmpty()) {
             return;
         }
@@ -121,6 +125,13 @@ final class EventSourceStep {
                               + "parts' stream meta headers, so it wasn't taken. The headers (meta_headers): "
                               + ToolJson.dumps(headers.toJson()) + ". " + proposalAsk(EventSourceForm.candidates(
                 schema)));
+    }
+
+    // The sample parts' headers the agent matches: the build's source type field left out, which names the source
+    // type, never an EventSource value (decided by the user 2026-12-15); kept where the build's survey can't be read.
+    private EventSourceHeaders.Headers headersOf(final String build, final List<Long> streamIds) {
+        return EventSourceHeaders.of(sampleStreamTexts.partHeaders(streamIds))
+                .without(builds.sourceTypeHeader(build).orElse(null));
     }
 
     // What the agent is asked for the headers: its proposal, the candidates and how to match.
@@ -176,7 +187,7 @@ final class EventSourceStep {
         final List<EventSourceForm.Required> required = EventSourceForm.required(schema);
         final EventSourceHeaders.Headers headers = streamIds.isEmpty()
                 ? EventSourceHeaders.of(List.of())
-                : EventSourceHeaders.of(sampleStreamTexts.partHeaders(streamIds));
+                : headersOf(build, streamIds);
         final Map<String, String> matched = matched(call, build, headers, candidates);
         final Optional<SourceTypeGroups.FeedEventSource> feed = groups.feedEventSource(build);
         final Map<String, String> givenValues = new LinkedHashMap<>(given);

@@ -156,7 +156,7 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
         this.buildRecords = buildRecords;
         this.plan = plan;
         this.groups = groups;
-        this.eventSource = new EventSourceStep(consent, buildRecords, sampleStreamTexts, groups);
+        this.eventSource = new EventSourceStep(consent, buildRecords, sampleStreamTexts, groups, builds);
     }
 
     @Override

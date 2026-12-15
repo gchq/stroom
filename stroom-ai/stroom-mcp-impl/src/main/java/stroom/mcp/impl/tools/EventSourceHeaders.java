@@ -141,6 +141,18 @@ final class EventSourceHeaders {
                     .findFirst();
         }
 
+        /// @param name A header's name, in any case, or null.
+        /// @return These headers without it (e.g. the build's source type field, never an EventSource value:
+        /// decided by the user 2026-12-15); these where it is null or no part carries it.
+        Headers without(final String name) {
+            if (NullSafe.isBlankString(name) || named(name).isEmpty()) {
+                return this;
+            }
+            return new Headers(headers.stream()
+                    .filter(header -> !header.name().equalsIgnoreCase(name.strip()))
+                    .toList(), parts);
+        }
+
         /// Reads the headers back as [#toJson] gives them, e.g. as kept with the build.
         ///
         /// @param json  The headers, as [#toJson] gives them.

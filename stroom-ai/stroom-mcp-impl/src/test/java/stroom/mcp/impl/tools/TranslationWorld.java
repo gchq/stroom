@@ -35,6 +35,8 @@ import stroom.ai.impl.tools.indexing.FieldPlan;
 import stroom.ai.impl.tools.instructions.AgentInstructions;
 import stroom.ai.impl.tools.instructions.AgentKnowledge;
 import stroom.ai.impl.tools.sample.DataSplitterSchema;
+import stroom.ai.impl.tools.sample.SourceTypeProfiles;
+import stroom.ai.impl.tools.sample.SurveyDoc;
 import stroom.ai.impl.tools.streams.StreamReader;
 import stroom.ai.impl.tools.validation.EventSchema;
 import stroom.ai.impl.tools.validation.HeldSchemas;
@@ -44,6 +46,7 @@ import stroom.ai.impl.workspace.SessionWorkspace;
 import stroom.ai.impl.workspace.WorkspacePath;
 import stroom.docref.DocRef;
 import stroom.docstore.api.DocFinder;
+import stroom.documentation.shared.DocumentationDoc;
 import stroom.pipeline.shared.XsltDoc;
 import stroom.security.api.SecurityContext;
 import stroom.util.json.JsonUtil;
@@ -313,6 +316,20 @@ final class TranslationWorld {
     /// @return A document made in a build by the tools.
     DocRef inBuild(final String build, final String type, final String name) {
         return world.inBuild(build, type, name, null);
+    }
+
+    /// Gives the build a survey whose source types are read from the field given, as survey_feed keeps it.
+    ///
+    /// @param build The build.
+    /// @param feed  The feed surveyed.
+    /// @param field The source type field, e.g. `meta:Roles`.
+    void sourceTypeField(final String build, final String feed, final String field) {
+        final String uuid = inBuild(build, DocumentationDoc.TYPE, SurveyDoc.docName(feed)).getUuid();
+        final Map<String, Object> state = Map.of("feed", feed, "format", "json lines", "streams_read", List.of(7),
+                "surveys", List.of(), "shapes", Map.of(), SourceTypeProfiles.STATE_KEY,
+                Map.of(SourceTypeProfiles.FIELD, field));
+        world.docs.put(uuid, ((DocumentationDoc) world.docs.get(uuid)).copy().data(SurveyDoc.render(state))
+                .build());
     }
 
     /// @return The XSLT as it is now.

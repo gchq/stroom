@@ -133,15 +133,12 @@ class TestE2eMetaSourceTypes extends AbstractE2eTest {
 
         cataloguedAsSeeded(build, streams);
         // The System Name and Environment the user gave, to the draft (asked once there, decided by the user
-        // 2026-12-13). The draft lists the roles header, the source type field, which fills no EventSource element:
-        // answered so on the next draft (the save holds its forms until the headers are answered, decided by the user
-        // 2026-12-15).
-        final Map<String, Object> listed = agreed("draft_translation_mapping", args("stream_ids", streams,
-                "build", build, "system_name", "Windows", "environment", "Prod"));
-        assertThat(listed).containsKey("meta_headers");
+        // 2026-12-13).
         final Map<String, Object> draft = agreed("draft_translation_mapping", args("stream_ids", streams,
-                "build", build, "system_name", "Windows", "environment", "Prod", "event_source_headers", Map.of()));
+                "build", build, "system_name", "Windows", "environment", "Prod"));
         dump("draft_translation_mapping", draft);
+        // The roles header, the source type field, is no header to match (decided by the user 2026-12-15).
+        assertThat(draft).doesNotContainKey("meta_headers");
         // Drafted from the controllers' parts alone.
         assertThat(map(draft, "scope")).containsEntry("records_read_in_scope", (int) directoryRecords);
         final Map<String, Object> saved = agreed("build_translation_xslt", args("build", build, "feeds",
