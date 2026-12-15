@@ -62,9 +62,15 @@ final class EventSourceStep {
 
     /// The draft result's key listing the required elements the agent is asked to suggest values for.
     static final String WANTED_KEY = "event_source_proposals_wanted";
+    /// What `next`'s redraft gives an argument too long to repeat ([#withRedraftNext]).
+    static final String AS_IN_THIS_CALL = "<as in this call>";
     /// The draft result's key holding the optional values' table where no form can be shown.
     static final String OPTIONAL_TABLE_KEY = "event_source_optional";
 
+    // Where the draft's hint starts saying what to decide and save.
+    private static final String DECIDE = "Decide what the notes ask";
+    // The most characters of an argument's JSON that `next`'s redraft repeats.
+    private static final int LONG_ARGUMENT = 200;
     // The start of DraftMapping's note asking for System/Name and Environment.
     private static final String SYSTEM_NOTE = DraftMapping.systemNote(null).substring(0, 40);
 
@@ -521,7 +527,10 @@ final class EventSourceStep {
 
     // What the agent is asked for its suggestions: the elements, the argument, and how.
     private static String proposalAsk(final List<String> wanting, final boolean group) {
-        return "Suggest values for " + String.join(", ", wanting) + ": draft again with "
+        // Seen in chat 222: asked for its suggestions, the agent asked the user these values itself (ask_user), so
+        // the server's forms, with each source type's System/Name, never ran (decided by the user 2026-12-15).
+        return "Suggest values for " + String.join(", ", wanting) + " (the server's forms then ask the user them: "
+               + "never ask the user these yourself, by ask_user or in the chat): draft again with "
                + EventSourceForm.PROPOSALS_ARG + "={\"<element>\": [{\"source\": \"<a value, field:<name> or "
                + "meta:<Header>>\", \"why\": \"<short reason>\"}]} ({} for none); a record field the draft doesn't "
                + "map may be one. They are offered in the form after the values from the data; the user chooses."
@@ -531,6 +540,63 @@ final class EventSourceStep {
                 : "") + (group && wanting.contains(EventSourceForm.SYSTEM_NAME)
                 ? " For System/Name, also each source type's as one source: \"<type>=<name>, ...\"."
                 : "");
+    }
+
+    /// The draft's result with its `next` pointing at the redraft its EventSource step waits for, while the agent's
+    /// suggestions are wanted ([#WANTED_KEY]): `draft_translation_mapping` called again with the same arguments and
+    /// [EventSourceForm#PROPOSALS_ARG] (after [EventSourceForm#HEADERS_ARG] where the headers to match are listed too,
+    /// the headers first), the EventSource forms following, where the plan's next step would have sent the agent on to
+    /// build_translation_xslt (decided by the user 2026-12-15; seen in chat 222). Unchanged otherwise.
+    ///
+    /// @param call   The draft's call.
+    /// @param result The draft's result, with the plan's `next` where it has one.
+    /// @return The result, with `next` the redraft while suggestions are wanted.
+    static Map<String, Object> withRedraftNext(final ToolCall call, final Map<String, Object> result) {
+        final List<String> wanted = JsonValues.strings(result.get(WANTED_KEY));
+        if (wanted.isEmpty()) {
+            return result;
+        }
+        final Map<String, Object> planNext = JsonValues.mapOrEmpty(result.get("next"));
+        final Map<String, Object> arguments = new LinkedHashMap<>();
+        AbstractBuiltInTool.argsMap(call).forEach((name, value) -> arguments.put(String.valueOf(name),
+                ToolJson.dumps(value).length() > LONG_ARGUMENT
+                        ? AS_IN_THIS_CALL
+                        : value));
+        if (result.containsKey("meta_headers") && !arguments.containsKey(EventSourceForm.HEADERS_ARG)) {
+            arguments.put(EventSourceForm.HEADERS_ARG, "<each meta_headers header to the element it fills>");
+        }
+        arguments.remove(EventSourceForm.PROPOSALS_ARG);
+        arguments.put(EventSourceForm.PROPOSALS_ARG, "<your suggestions for " + String.join(", ", wanted) + ">");
+        final Map<String, Object> redraft = new LinkedHashMap<>();
+        redraft.put("tool", DraftTranslationMappingTool.NAME);
+        redraft.put("arguments", arguments);
+        final Map<String, Object> next = new LinkedHashMap<>();
+        if (planNext.get("step") != null) {
+            next.put("step", planNext.get("step"));
+        }
+        next.put("do", "Suggest values for " + String.join(", ", wanted) + " and draft again with them; never ask "
+                       + "the user these yourself");
+        next.put("call", redraft);
+        final Object planTool = JsonValues.mapOrEmpty(planNext.get("call")).get("tool");
+        next.put("then", "The server's EventSource forms ask the user these values"
+                         + (planTool == null
+                ? ""
+                : "; then " + planTool + ", as the plan's next step says") + ".");
+        if (planNext.get("progress") != null) {
+            next.put("progress", planNext.get("progress"));
+        }
+        final Map<String, Object> out = new LinkedHashMap<>(result);
+        out.put("next", next);
+        out.put("done", false);
+        // Before what to decide and save, after what the user settled (the schema version chosen in its form).
+        final String hint = ToolText.str(result.getOrDefault("hint", ""));
+        final String first = "First draft again with " + EventSourceForm.PROPOSALS_ARG + " (next.call); the "
+                             + "EventSource forms follow. ";
+        final int decide = hint.indexOf(DECIDE);
+        out.put("hint", (decide < 0
+                ? first + hint
+                : hint.substring(0, decide) + first + hint.substring(decide)).strip());
+        return out;
     }
 
     /// @param eachNamed The scope of a build of a group of several source types whose System/Name can be each one's,

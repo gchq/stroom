@@ -660,7 +660,9 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
                            + "the time formats, and how changes= merges.");
         // The plan's next step, as every write tool's result has it: seen in testing, a chat stopped after the long
         // values form, the draft's result giving no cue to go on to build_translation_xslt.
-        final Map<String, Object> withNext = plan.withNext(context, build, result);
+        // While the agent's EventSource suggestions are wanted, the redraft that takes them (seen in chat 222).
+        final Map<String, Object> withNext = EventSourceStep.withRedraftNext(call, plan.withNext(context, build,
+                result));
         // A client outside Stroom takes only so much of a result; Stroom AI's chat keeps a large result itself, and
         // gives its model the outline in the result's stub.
         final Catalogue catalogue = SourceNotes.catalogue(sourceNotes);

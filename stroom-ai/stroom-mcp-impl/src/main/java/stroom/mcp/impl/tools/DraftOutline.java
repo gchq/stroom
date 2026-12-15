@@ -151,7 +151,8 @@ final class DraftOutline {
             // notes, the notes and data_placement each some 15,000 listing every event type): the rest outlined.
             final boolean outlined = LargeResults.of(DraftTranslationMappingTool.NAME, build)
                     .keep(SAVED, OUTLINE, "schema_version", "schema_version_settled", "splitter", "read_with",
-                            "format", "records", "source_notes.fields", "source_notes.unread_fields")
+                            "format", "records", "source_notes.fields", "source_notes.unread_fields",
+                            EventSourceStep.WANTED_KEY)
                     .outline("source_notes", (value, room) -> sourceNotes(value))
                     .outline("notes", (value, room) -> notes(value))
                     .outline("schema_check", (value, room) -> schemaCheck(value))

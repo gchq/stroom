@@ -181,6 +181,35 @@ class TestDraftOutline {
     }
 
     @Test
+    void anOutlinedDraftWaitingForEventSourceSuggestionsKeepsTheAskAndTheRedraftNext() {
+        // Decided by the user 2026-12-15 (seen in chat 222): while the agent's suggestions are wanted, next is the
+        // redraft and the note says never to ask the user the values; outlined, both are kept.
+        final ChatWorkspace chats = Mockito.mock(ChatWorkspace.class);
+        Mockito.when(chats.write(anyInt(), any(WorkspacePath.class), anyString(), any())).thenReturn(7);
+        final List<Map<String, Object>> rules = new ArrayList<>();
+        for (int i = 0; i < 400; i++) {
+            rules.add(Map.of("name", "process_code" + i,
+                    "fields", List.of(Map.of("path", "EventDetail/TypeId", "value", "Process-Code" + i))));
+        }
+        final Map<String, Object> next = Map.of("call", Map.of("tool", DraftTranslationMappingTool.NAME,
+                "arguments", Map.of("build", "big", EventSourceForm.PROPOSALS_ARG, "<your suggestions>")));
+        final Map<String, Object> result = new LinkedHashMap<>();
+        result.put("mapping", Map.of("input", "json", "events", rules));
+        result.put("notes", List.of("Suggest values for System/Name, Device (the server's forms then ask the user "
+                                    + "them: never ask the user these yourself, by ask_user or in the chat): draft "
+                                    + "again with " + EventSourceForm.PROPOSALS_ARG + "=... " + "x".repeat(800)));
+        result.put(EventSourceStep.WANTED_KEY, List.of("System/Name", "Device"));
+        result.put("next", next);
+
+        DraftOutline.outlineIfLarge(CLIENT, result, Optional.of(new SessionWorkspace(chats, 1)), "big", 6_000);
+
+        assertThat(result).containsKey("mapping_outline").containsEntry("next", next)
+                .containsEntry(EventSourceStep.WANTED_KEY, List.of("System/Name", "Device"));
+        assertThat(JsonValues.strings(result.get("notes"))).singleElement().asString()
+                .contains("never ask the user these yourself");
+    }
+
+    @Test
     void theHintSaysTheDraftIsKeptForLaterSessionsOnlyWithABuild() {
         // From a review: it always said "kept with the build, for your later sessions too", and promised the saved
         // file, in the session's own workspace, to later sessions.

@@ -17,6 +17,7 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.JsonValues;
+import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.draft.DraftMapping;
 import stroom.ai.impl.tools.generation.TranslationMapping;
 import stroom.ai.impl.tools.generation.XsltGenerator;
@@ -547,6 +548,84 @@ class TestEventSourceStep {
         // Asked once a build: a redraft with nothing new asks the agent no more.
         final Map<String, Object> again = world.call(tool, Map.of("stream_ids", List.of(9), "build", BUILD));
         assertThat(again).doesNotContainKey(EventSourceStep.WANTED_KEY);
+    }
+
+    @Test
+    void whileSuggestionsAreWantedTheNoteAndNextPointAtTheRedraftNotTheUser() {
+        // Seen in chat 222: asked for its suggestions, the agent asked the user System/Name, Environment, Generator
+        // and Device itself (ask_user), so the server's forms never ran. Decided by the user 2026-12-15: the note
+        // says never to, and next is the redraft with the suggestions, not build_translation_xslt.
+        listHeaders(9L);
+        world.forms = true;
+
+        final Map<String, Object> wanting = world.call(tool, Map.of("stream_ids", List.of(9), "build", BUILD,
+                EventSourceForm.HEADERS_ARG, matching()));
+
+        assertThat(JsonValues.strings(wanting.get(EventSourceStep.WANTED_KEY))).isNotEmpty();
+        assertThat(JsonValues.strings(wanting.get("notes"))).anySatisfy(note -> assertThat(note)
+                .startsWith("Suggest values for System/Name")
+                .contains("the server's forms then ask the user them: never ask the user these yourself, by "
+                          + "ask_user or in the chat"));
+        final Map<String, Object> next = JsonValues.mapOrEmpty(wanting.get("next"));
+        final Map<String, Object> call = JsonValues.mapOrEmpty(next.get("call"));
+        assertThat(call).containsEntry("tool", DraftTranslationMappingTool.NAME);
+        assertThat(JsonValues.mapOrEmpty(call.get("arguments"))).containsEntry("build", BUILD)
+                .containsEntry("stream_ids", List.of(9))
+                .containsEntry(EventSourceForm.HEADERS_ARG, matching())
+                .containsKey(EventSourceForm.PROPOSALS_ARG);
+        assertThat(String.valueOf(next.get("then"))).contains("EventSource forms ask the user these values");
+        assertThat(wanting).containsEntry("done", false);
+        assertThat(String.valueOf(wanting.get("hint"))).contains("First draft again with "
+                                                                 + EventSourceForm.PROPOSALS_ARG);
+
+        // Answered: next is the plan's again.
+        world.answers.put("Environment", "Header 'Environment'");
+        final Map<String, Object> answered = shownThenCalled(Map.of("stream_ids", List.of(9), "build", BUILD,
+                EventSourceForm.HEADERS_ARG, matching(), EventSourceForm.PROPOSALS_ARG, Map.of()));
+        assertThat(answered).doesNotContainKey(EventSourceStep.WANTED_KEY);
+        assertThat(JsonValues.mapOrEmpty(JsonValues.mapOrEmpty(answered.get("next")).get("call")).get("tool"))
+                .isNotEqualTo(DraftTranslationMappingTool.NAME);
+        assertThat(String.valueOf(answered.get("hint"))).doesNotContain("First draft again");
+    }
+
+    @Test
+    void theRedraftNextKeepsThePlansStepAndTheHeadersFirst() {
+        final Map<String, Object> planCall = new LinkedHashMap<>();
+        planCall.put("tool", "build_translation_xslt");
+        planCall.put("arguments", Map.of("build", BUILD));
+        final Map<String, Object> planNext = new LinkedHashMap<>();
+        planNext.put("step", "translated");
+        planNext.put("do", "Build the translation");
+        planNext.put("call", planCall);
+        planNext.put("progress", "3 of 9");
+        final Map<String, Object> result = new LinkedHashMap<>();
+        result.put("meta_headers", List.of(Map.of("name", "Environment")));
+        result.put(EventSourceStep.WANTED_KEY, List.of("System/Name", "Device"));
+        result.put("hint", "The user chose event-logging 4.1.0. Decide what the notes ask, then "
+                           + "build_translation_xslt.");
+        result.put("next", planNext);
+        final String sample = "x".repeat(500);
+        final ToolCall call = new ToolCall("1",
+                DraftTranslationMappingTool.NAME, "{\"build\": \"" + BUILD + "\", \"sample\": \"" + sample + "\"}");
+
+        final Map<String, Object> out = EventSourceStep.withRedraftNext(call, result);
+
+        final Map<String, Object> next = JsonValues.mapOrEmpty(out.get("next"));
+        assertThat(next).containsEntry("step", "translated").containsEntry("progress", "3 of 9");
+        assertThat(String.valueOf(next.get("then"))).contains("then build_translation_xslt");
+        final Map<String, Object> arguments = JsonValues.mapOrEmpty(JsonValues.mapOrEmpty(next.get("call"))
+                .get("arguments"));
+        // The long sample not repeated; the headers to match asked before the suggestions.
+        assertThat(arguments).containsEntry("build", BUILD).containsEntry("sample", EventSourceStep.AS_IN_THIS_CALL);
+        assertThat(List.copyOf(arguments.keySet())).containsSubsequence(EventSourceForm.HEADERS_ARG,
+                EventSourceForm.PROPOSALS_ARG);
+        // After what the user settled, before what to decide and save.
+        assertThat(String.valueOf(out.get("hint"))).startsWith("The user chose event-logging 4.1.0. First draft again")
+                .endsWith("build_translation_xslt.");
+
+        // Nothing wanted: unchanged.
+        result.remove(EventSourceStep.WANTED_KEY);
+        assertThat(EventSourceStep.withRedraftNext(call, result)).isSameAs(result);
     }
 
     @Test
