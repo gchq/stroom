@@ -67,7 +67,13 @@ final class TimeSources {
     /// The argument giving the answer to [#ZONE_QUESTION]: an IANA name or an offset, or `field:NAME` or
     /// `meta:NAME` (`|ZONE` the default, UTC when none) for each record's own zone.
     static final String TIME_ZONE_ARG = "time_zone";
+    /// The zone form's last option, which shows the box to type another zone in.
+    static final String OTHER_ZONE = "Another zone (type it)";
+    /// The title of the zone form's box for another zone.
+    static final String TYPED_ZONE = "The zone (an IANA name, e.g. Australia/Sydney, or an offset, e.g. +10:00)";
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(TimeSources.class);
+    // How many times a zone typed that Stroom doesn't read is asked in one call.
+    private static final int MAX_ZONE_ASKS = 3;
 
     // The stream meta attribute holding a stream's feed name.
     private static final String FEED_META = "Feed";
@@ -163,7 +169,6 @@ final class TimeSources {
         }
         TimeZones.guess(zoneless, (Map<String, List<String>>) found.getOrDefault("examples", Map.of()), received)
                 .ifPresent(guess -> answers.putIfAbsent(guess.label(), guess.offset()));
-        answers.put("Another zone: I'll name it", NONE);
         final String where = String.join(", ", zoneless.stream().map(entry -> "'" + TimeZones.readFrom(entry) + "'")
                 .distinct()
                 .toList());
@@ -172,7 +177,7 @@ final class TimeSources {
         }
         final ChosenZone choice = chosenZone(call, context, consent, action, kept, answers);
         final String chosen = choice.zone();
-        if (chosen == null || NONE.equals(chosen)) {
+        if (chosen == null) {
             notes.add("The times read from " + where + " have no time zone or offset: ask the user which zone the "
                       + "source writes them in (never assume UTC), and draft again with time_zone= its IANA name "
                       + "(e.g. Australia/Sydney) or offset (+10:00). Until then Stroom reads them as UTC.");
@@ -277,14 +282,70 @@ final class TimeSources {
         if (earlier.isPresent()) {
             return new ChosenZone(earlier.get(), true);
         }
-        final String answer = consent.choose(call, context, action, ZONE_QUESTION, List.copyOf(answers.keySet()),
-                        null)
-                .map(answers::get)
-                .orElse(null);
-        if (answer != null && !NONE.equals(answer)) {
-            kept.remember(answer, "form");
+        return new ChosenZone(askedZone(call, context, consent, action, kept, answers), false);
+    }
+
+    // The zone asked in a form: one of the options, or another typed in the box the other-zone option shows (decided
+    // by the user 2026-12-15; seen in chat 222: "Another zone: I'll name it" chose nothing, and the agent asked the
+    // user again in a form of its own). A typed zone Stroom doesn't read is asked again, saying why, and after
+    // MAX_ZONE_ASKS the call is refused naming it; null when no form can be shown, or the user declined it.
+    private static String askedZone(final ToolCall call,
+                                    final ToolCallContext context,
+                                    final Consent consent,
+                                    final String action,
+                                    final ZoneRecord kept,
+                                    final Map<String, String> answers) {
+        final Map<String, Consent.OpenQuestion> questions = Map.of(TIME_ZONE_ARG, new Consent.OpenQuestion(
+                ZONE_QUESTION, List.copyOf(answers.keySet()), OTHER_ZONE, TYPED_ZONE));
+        String intro = ZONE_QUESTION;
+        for (int round = 1; round <= MAX_ZONE_ASKS; round++) {
+            final Optional<Map<String, String>> answered;
+            try {
+                // Each round a form of its own: the same question, only the intro changed, would be the same form,
+                // given the answer just refused again.
+                answered = consent.chooseOrTypeEach(call, context, action, intro, questions, round);
+            } catch (final Consent.Declined e) {
+                // Declined: no zone, the draft's note saying the user is to be asked, as when no form is shown.
+                return null;
+            }
+            if (answered.isEmpty()) {
+                return null;
+            }
+            final String answer = answered.get().get(TIME_ZONE_ARG);
+            final String offered = answers.get(answer);
+            if (offered != null) {
+                kept.remember(offered, "form");
+                return offered;
+            }
+            final String problem = typedZoneProblem(answer);
+            if (problem == null) {
+                final String typed = answer.strip();
+                kept.remember(typed, "form");
+                return typed;
+            }
+            LOGGER.debug("Time zone typed in the form not read: {}", problem);
+            if (round == MAX_ZONE_ASKS) {
+                throw new ToolRefusal(problem + ", so the times with no zone weren't read in it: draft again to ask "
+                                      + "the user again, or with time_zone= the zone they give.");
+            }
+            intro = problem + ". " + ZONE_QUESTION + " (Asked again: " + (round + 1) + " of " + MAX_ZONE_ASKS + ".)";
         }
-        return new ChosenZone(answer, false);
+        return null;
+    }
+
+    // Why a zone typed in the form can't be used, or null if it can: an IANA name or an offset Stroom reads, or a
+    // field's or meta's as time_zone= takes them.
+    private static String typedZoneProblem(final String typed) {
+        if (NullSafe.isBlankString(typed) || OTHER_ZONE.equals(typed)) {
+            return "'" + OTHER_ZONE + "' was chosen, but no zone was typed";
+        }
+        try {
+            givenZone(typed.strip());
+            return null;
+        } catch (final ToolRefusal e) {
+            return "'" + typed.strip() + "' is not a time zone Stroom reads (an IANA name such as Australia/Sydney, "
+                   + "or an offset such as +10:00)";
+        }
     }
 
     // A zone given as time_zone=, checked: a fixed zone Stroom reads, or a field's or meta's.

@@ -759,7 +759,7 @@ class TestDraftTranslationMappingTool {
         final Map<String, Object> chosen = world.call(tool, Map.of("stream_ids", List.of(11)));
         assertThat(String.valueOf(chosen.get("mapping"))).contains("timezone=+10:00");
         assertThat(String.valueOf(lastFormBeforeEventSource())).contains("UTC", "+10:00 (a guess",
-                "Another zone: I'll name it");
+                TimeSources.OTHER_ZONE);
         // Answered in the form: nothing says the zone is still the user's to say (seen in chat 182: the note did,
         // and the agent asked the user again in the chat).
         assertThat(String.valueOf(chosen.get("notes"))).contains("as the user chose")
@@ -772,6 +772,64 @@ class TestDraftTranslationMappingTool {
         assertThat(world.asked).doesNotContain(TimeSources.ZONE_QUESTION);
         assertThat(world.call(tool, Map.of("stream_ids", List.of(11), TimeSources.TIME_ZONE_ARG, "Sydney")))
                 .extractingByKey("error").asString().contains("is not a time zone");
+    }
+
+    @Test
+    void aZoneTypedInTheFormIsUsedAndKeptForTheBuild() {
+        // Decided by the user 2026-12-15 (seen in chat 222): "Another zone" chose nothing and the agent asked the
+        // user again in a form of its own; now it shows a box, and the zone typed there is the build's.
+        localTimes(15L);
+        world.forms = true;
+        world.answers.put(TimeSources.ZONE_QUESTION, TimeSources.OTHER_ZONE);
+        world.answers.put(TimeSources.TYPED_ZONE, "Europe/Paris");
+
+        final Map<String, Object> typed = world.call(tool, Map.of("stream_ids", List.of(15), "build", "acme-v1"));
+
+        assertThat(typed).doesNotContainKey("error");
+        assertThat(String.valueOf(typed.get("mapping"))).contains("timezone=Europe/Paris");
+        assertThat(String.valueOf(typed.get("notes"))).contains("read in Europe/Paris, as the user chose")
+                .doesNotContain("ask the user which zone");
+        assertThat(String.valueOf(lastFormBeforeEventSource())).contains(TimeSources.OTHER_ZONE,
+                TimeSources.TYPED_ZONE);
+        // Kept as the form's answer: a redraft of the build isn't asked again.
+        world.asked.clear();
+        final Map<String, Object> again = world.call(tool, Map.of("stream_ids", List.of(15), "build", "acme-v1"));
+        assertThat(world.asked).doesNotContain(TimeSources.ZONE_QUESTION);
+        assertThat(String.valueOf(again.get("mapping"))).contains("timezone=Europe/Paris");
+        assertThat(world.world.records().timeZone("acme-v1")).hasValueSatisfying(kept -> assertThat(kept)
+                .containsEntry("zone", "Europe/Paris").containsEntry("how", "form"));
+    }
+
+    @Test
+    void aZoneTypedInTheFormThatStroomDoesNotReadIsAskedAgainAndNeverUsed() {
+        localTimes(15L);
+        world.forms = true;
+        world.answers.put(TimeSources.ZONE_QUESTION, TimeSources.OTHER_ZONE);
+        world.answers.put(TimeSources.TYPED_ZONE, "Sydney");
+
+        final Map<String, Object> refused = world.call(tool, Map.of("stream_ids", List.of(15), "build", "acme-v1"));
+
+        assertThat(refused).extractingByKey("error").asString().contains("'Sydney' is not a time zone Stroom reads",
+                "time_zone=");
+        // Asked again, saying why, each round a form of its own; then refused.
+        assertThat(world.asked).filteredOn(asked -> asked.contains(TimeSources.ZONE_QUESTION)).hasSize(3);
+        assertThat(world.asked).anySatisfy(asked -> assertThat(asked).startsWith("'Sydney' is not a time zone")
+                .contains("Asked again: 2 of 3"));
+        assertThat(world.world.records().timeZone("acme-v1")).isEmpty();
+    }
+
+    @Test
+    void aDeclinedZoneFormLeavesTheZoneForTheAgentToAsk() {
+        localTimes(15L);
+        world.forms = true;
+        world.declined.add(TimeSources.ZONE_QUESTION);
+
+        final Map<String, Object> declined = world.call(tool, Map.of("stream_ids", List.of(15), "build", "acme-v1"));
+
+        assertThat(declined).doesNotContainKey("error");
+        assertThat(String.valueOf(declined.get("notes"))).contains("ask the user which zone", "time_zone=");
+        assertThat(String.valueOf(declined.get("mapping"))).doesNotContain("timezone");
+        assertThat(world.world.records().timeZone("acme-v1")).isEmpty();
     }
 
     @Test
@@ -1758,6 +1816,13 @@ class TestDraftTranslationMappingTool {
         current.put("reference_data", List.of("GEO-IP via Reference Loader on translationFilter"));
         current.put("lookup_maps", List.of("GEOIP"));
         return current;
+    }
+
+    // A sample stream of times with no zone or offset.
+    private void localTimes(final long streamId) {
+        final String local = "time,user,action\n2026-10-01 10:00:00,bob,login\n2026-10-01 10:04:00,carol,logout\n";
+        Mockito.when(world.sampleStreamTexts.read(List.of(streamId))).thenReturn(new SampleStreamTexts.Texts(
+                Map.of("stream " + streamId, local), List.of()));
     }
 
     // The last form shown but the EventSource form, which the draft asks after its other forms.
