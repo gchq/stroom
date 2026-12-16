@@ -925,6 +925,52 @@ class TestEventSourceStep {
         assertThat(deviceForm()).contains("title=Device,", "'Office 365' (suggested)");
     }
 
+    @Test
+    void theAgentsOtherSuggestionForAHostNameWithItsOwnQuestionIsAnOptionThereNotADeviceQuestion() {
+        // Seen in chat 231: two questions both writing Device/HostName, the Device question's "Device/HostName:
+        // 'Microsoft 365' (suggested)" beside the Device/HostName tab of the header, so both were answered. Decided by
+        // the user 2026-12-16: a suggestion for an element with a question of its own is one more option there.
+        hostnameInEveryPart();
+        world.forms = true;
+
+        draftOfHostnameParts(Map.of("Device/HostName", List.of(Map.of("source", "web-gateway", "why",
+                "the gateway's name"))));
+
+        final String device = deviceForm();
+        assertThat(device).contains("title=Device/HostName,", "Header 'Hostname'", "'web-gateway' (suggested)")
+                .doesNotContain("title=Device,", "Device/HostName: 'web-gateway'");
+        // After the data's own option.
+        assertThat(device.indexOf("'web-gateway' (suggested)")).isGreaterThan(device.indexOf("Header 'Hostname'"));
+    }
+
+    @Test
+    void anUnnamedRecordFieldDeviceSuggestionIsAnOptionOfTheHostNamesOwnQuestion() {
+        // A field: or meta: Device suggestion naming no element stays at Device/HostName (decided by the user
+        // 2026-12-16), so it joins that element's own question.
+        hostnameInEveryPart();
+        world.forms = true;
+
+        draftOfHostnameParts(Map.of("Device", List.of(Map.of("source", "field:user", "why", "the user's host"))));
+
+        assertThat(deviceForm()).contains("title=Device/HostName,", "Record field 'user'")
+                .doesNotContain("title=Device,", "Device/HostName: Record field 'user'");
+    }
+
+    @Test
+    void anUnnamedPlainValueDeviceSuggestionIsADeviceName() {
+        // Seen in chat 231: "Microsoft 365", given for Device naming no element, was placed at Device/HostName though
+        // the agent's reason said Device/Name. Decided by the user 2026-12-16: a plain value naming no element is a
+        // Device/Name.
+        hostnameInEveryPart();
+        world.forms = true;
+
+        draftOfHostnameParts(Map.of("Device", List.of(Map.of("source", "Microsoft 365", "why",
+                "a cloud service with no host"))));
+
+        assertThat(deviceForm()).contains("title=Device/HostName,", "title=Device,",
+                "Device/Name: 'Microsoft 365' (suggested)").doesNotContain("Device/HostName: 'Microsoft 365'");
+    }
+
     // Records naming no host, in parts that each carry a Hostname header (stream 11).
     private void hostnameInEveryPart() {
         Mockito.when(world.sampleStreamTexts.read(List.of(11L))).thenReturn(new SampleStreamTexts.Texts(

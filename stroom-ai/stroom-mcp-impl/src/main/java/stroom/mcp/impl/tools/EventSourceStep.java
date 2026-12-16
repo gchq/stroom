@@ -606,10 +606,10 @@ final class EventSourceStep {
     /// @param proposals  The agent's suggestions.
     /// @param required   The required elements.
     /// @param candidates The candidate elements.
-    /// @return The rows, with a set's own question after its children's where the agent suggested values for it
-    /// and its children have questions of their own (suggestions get no question of their own, decided by the user
-    /// 2026-12-14), a suggestion its child's own question offers already left out (decided by the user 2026-12-16),
-    /// and no such question where none is left.
+    /// @return The rows, each suggestion for a set's value with a question of its own one more option of that
+    /// question (one the same as an option of its own left out), and a set's own question after its children's for
+    /// the suggestions left (suggestions get no question of their own, decided by the user 2026-12-14): never one
+    /// element asked in two questions (decided by the user 2026-12-16), no set question where none is left.
     static List<EventSourceForm.Row> withSetQuestions(final List<EventSourceForm.Row> rows,
                                                       final EventSourceForm.Proposals proposals,
                                                       final List<EventSourceForm.Required> required,
@@ -628,12 +628,19 @@ final class EventSourceStep {
             if (last < 0) {
                 continue;
             }
-            // A suggestion giving the same answer as an element's own question of the set is dropped (seen in chat
-            // 230: Device's question offered only "Device/HostName: Header 'LoggingHostname'", the Device/HostName
-            // tab's own option; decided by the user 2026-12-16); none left, no question of the set's own.
-            final List<EventSourceForm.Proposal> own = proposals.of(one.element()).stream()
-                    .filter(proposal -> !offeredInSet(rows, one.element(), proposal))
-                    .toList();
+            // A suggestion for a value with a question of the set of its own goes there, after the data's options
+            // (seen in chat 231: the Device question's "Device/HostName: 'Microsoft 365' (suggested)" beside the
+            // Device/HostName tab of the header, both answered; seen in chat 230 with the same answer as the tab's
+            // own option; decided by the user 2026-12-16); none left, no question of the set's own.
+            final List<EventSourceForm.Proposal> own = new ArrayList<>();
+            for (final EventSourceForm.Proposal proposal : proposals.of(one.element())) {
+                final int at = questionOf(rows, one.element(), proposal.element());
+                if (at >= 0) {
+                    rows.set(at, rows.get(at).withProposals(List.of(proposal)));
+                } else {
+                    own.add(proposal);
+                }
+            }
             if (!own.isEmpty()) {
                 rows.add(last + 1, EventSourceForm.setRow(one, candidates, List.of(), true).withProposals(own));
             }
@@ -641,14 +648,14 @@ final class EventSourceStep {
         return rows;
     }
 
-    // Whether a question of the set for the suggestion's element offers its answer as an option of its own.
-    private static boolean offeredInSet(final List<EventSourceForm.Row> rows,
-                                        final String set,
-                                        final EventSourceForm.Proposal proposal) {
-        return rows.stream()
-                .filter(row -> set.equals(row.set()) && row.element().equals(proposal.element()))
-                .flatMap(row -> row.options().stream())
-                .anyMatch(option -> option.answer() != null && option.answer().equals(proposal.answer()));
+    // The index of the set's question of the element, or -1.
+    private static int questionOf(final List<EventSourceForm.Row> rows, final String set, final String element) {
+        for (int i = 0; i < rows.size(); i++) {
+            if (set.equals(rows.get(i).set()) && rows.get(i).element().equals(element)) {
+                return i;
+            }
+        }
+        return -1;
     }
 
     /// @param decided What was decided of each optional value, by element.

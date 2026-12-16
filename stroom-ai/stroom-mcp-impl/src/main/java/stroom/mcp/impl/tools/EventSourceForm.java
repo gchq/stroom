@@ -772,9 +772,6 @@ final class EventSourceForm {
             final String row = owner == null
                     ? element
                     : owner.element();
-            final String at = owner != null && !owner.isLeaf() && owner.element().equals(element)
-                    ? owner.row()
-                    : element;
             for (final Object one : entry.getValue() instanceof final List<?> list
                     ? list
                     : List.of(Objects.requireNonNullElse(entry.getValue(), ""))) {
@@ -808,6 +805,9 @@ final class EventSourceForm {
                     final String seen = checked
                             ? seen(answer, headers, fill)
                             : "";
+                    final String at = owner != null && !owner.isLeaf() && owner.element().equals(element)
+                            ? unnamedAt(owner, answer)
+                            : element;
                     byRow.computeIfAbsent(row, ignored -> new ArrayList<>()).add(new Proposal(at, answer,
                             joined(why, seen), answer.field() == null && answer.header() == null));
                 } catch (final ToolRefusal e) {
@@ -818,6 +818,16 @@ final class EventSourceForm {
             }
         }
         return new Proposals(byRow, namesEach);
+    }
+
+    // The element a suggestion for a set naming none of its values (Device) fills: a plain value its Name (seen in
+    // chat 231: "Microsoft 365" was placed at Device/HostName though the agent's reason said Device/Name; decided by
+    // the user 2026-12-16), a record field or header its first value (Device/HostName), as before.
+    private static String unnamedAt(final Required owner, final Answer answer) {
+        final String name = owner.element() + "/Name";
+        return answer.field() == null && answer.header() == null && isChild(owner, name)
+                ? name
+                : owner.row();
     }
 
     /// Refuses an EventSource value given as JSON (decided by the user 2026-12-16; seen in Haiku eval 156: each source

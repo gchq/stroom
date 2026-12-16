@@ -8809,7 +8809,8 @@ records hold no object of is left out.
     an element are each an option, in the agent's order, each `why` its option's `description` (none capped; one
     giving the same answer as an option of the data, or the same label, is shown once). Kept with
     the build (`event_source_proposals`), so the save's forms offer them too. A Device suggestion names its element
-    (`Device/Name`); a group's System/Name may be each source type's (`"db=Acme DB, web=Acme Web"`): `A name for
+    (`Device/Name`); one given for `Device` naming none goes to `Device/Name` where it is a plain value, to
+    `Device/HostName` where it is `field:` or `meta:` (decided by the user 2026-12-16); a group's System/Name may be each source type's (`"db=Acme DB, web=Acme Web"`): `A name for
     each source type` is then System/Name's default, each name the default of its question in the next form.
   * **Sets at least one of whose values is needed** (a required element none of whose children is required, found
     from the schema; 4.1's Device): a question per child the data fill well (a record field or header filling more
@@ -8822,7 +8823,10 @@ records hold no object of is left out.
     "Which Device value it is", "default": "Device/HostName", "oneOf": [{"const": "Device/HostName", "title":
     "HostName"}, ..., {"const": "Device/Name", "title": "Name"}, ...], "x-stroom-typed-for": {"field": <key>,
     "options": ["Another value"], "required_for": ["Another value"]}}`, not in `required` (none sent: the first); the
-    set question is also added after the children's where the agent suggested values. Every question of a set
+    set question is also added after the children's where the agent suggested values for children with no question
+    of their own: a suggestion (or pre-selected choice) for a child with its own question is one more option of that
+    question, after the data's, so no element is asked in two questions (decided by the user 2026-12-16), and with
+    none left the set question isn't shown. Every question of a set
     carries `x-stroom-at-least-one: Device`, and `x-stroom-leave-out: Leave this out` where it offers it. Every
     question of a set left out is refused ("Device: at least one of its values is required, so not every Device
     question can be left out."), asked again once, then the call is refused and the set kept as declined. A child
