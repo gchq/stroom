@@ -2058,6 +2058,28 @@ class TestCatalogueEventTypesTool {
     }
 
     @Test
+    void inTheChatEverySetConfirmedInTheOneCallIsSaidInItsResult() {
+        // Found in review (2026-12-16): the chat makes the call again with each set's answer, so the sets confirmed
+        // before the last one, and the named-otherwise event types their acceptance settled, were lost from the
+        // result the agent is given.
+        propose(List.of(type("Move-Records", "Update", "high", "export"),
+                type("Authenticate-Logon", "Authenticate", "medium", "login")));
+        final ChatTableUser user = ChatTableUser.suggesting();
+
+        final Map<String, Object> result = inChatOnce(Map.of("build", BUILD, "confirm", true, "catch_all",
+                Map.of("allow_unknown", "Test: kept as Unknown")), user);
+
+        assertThat(user.forms()).hasSizeGreaterThanOrEqualTo(2);
+        assertThat(result).containsEntry("status", "confirmed")
+                .containsEntry("confirmed_now", List.of("Move-Records", "Authenticate-Logon"));
+        assertThat(result.get("hint").toString()).startsWith("The user accepted Move-Records as they are, named "
+                                                             + "for one action element but written as another: "
+                                                             + "that is their decision; don't raise it again.");
+        // Kept only while the call is made again: the next call starts afresh.
+        assertThat(JsonUtil.writeValueAsString(notes(), false)).doesNotContain("confirmed_in_call");
+    }
+
+    @Test
     void inTheChatTheFormFollowsItsTableHoweverLongTheUserTakes() {
         // No time window in Stroom AI's chat: the table and its form come together.
         propose(List.of(type("Authenticate-Logon", "Authenticate", "high", "login")));

@@ -227,6 +227,10 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     // other change puts the set to them again (decided by the user 2026-12-08). Nothing of the set is confirmed until
     // the roles are answered.
     private static final String SET_ACCEPTED = "set_accepted";
+    // What a call confirmed in Stroom AI's chat, kept while the chat makes it again with each set's answer (its id,
+    // the TypeIds confirmed and those of them their acceptance settled as named otherwise): said whole in the call's
+    // result (found in review 2026-12-16).
+    private static final String CONFIRMED_IN_CALL = "confirmed_in_call";
     private static final String AT = "at";
     private static final String ASKED_BY = "asked_by";
     private static final String DIGEST = "digest";
@@ -573,13 +577,13 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                 NullSafe.nonBlankStringElse(ToolText.str(notesNow.getOrDefault("source", "")),
                         NullSafe.nonBlankStringElse(BuildDocFeed.of(plan, build), build)));
         final Calling asCalled = new Calling(call, context, build, source, notesNow, current(build, notesNow),
-                startedMs);
+                startedMs, ConfirmedInCall.of(notesNow, call.id()));
         // Documented event types another group's search found under this build's source types, carried in from
         // their registry rows (decided by the user, 2026-12-05).
         final Optional<DocumentedTypes.Carried> carriedIn = documented.carryFromRegistry(asCalled);
         final Calling calling = carriedIn
                 .map(carriedNow -> new Calling(call, context, build, source, carriedNow.notes(), current(build,
-                        carriedNow.notes()), startedMs))
+                        carriedNow.notes()), startedMs, ConfirmedInCall.of(carriedNow.notes(), call.id())))
                 .orElse(asCalled);
         final List<Map<?, ?>> proposals = RecordSourceNotesTool.objects(call, PROPOSALS_ARG);
         final List<String> explain = CatalogueExplanations.explainArg(call);
@@ -613,7 +617,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                 : !proposals.isEmpty()
                         ? proposed(calling, proposals)
                         : isTrue(argsMap(call).get(CONFIRM_ARG))
-                                ? confirmed(calling)
+                                ? confirmedInCall(calling)
                                 : listed(calling);
         unsurveyed.ifPresent(why -> result.put("survey", why));
         carried.ifPresent(said -> result.put("carried", said));
@@ -2212,18 +2216,42 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                                                 final CatalogueCheckResult check,
                                                 final List<String> confirmedNow,
                                                 final Map<String, Object> confirming) {
-        final Map<String, Object> result = new LinkedHashMap<>(confirmedAndNext(calling, now, check, confirmedNow,
-                confirming));
-        final List<String> settled = confirmedNow.stream()
+        // Accepting the form settles one named otherwise (decided by the user 2026-12-11): said, with every set
+        // confirmed in the call, in its result (confirmedInCall).
+        calling.confirmedInCall().add(confirmedNow, confirmedNow.stream()
                 .filter(typeId -> check.worthALookOf(typeId).stream().anyMatch(CatalogueCheck::isNamedOtherwise))
-                .toList();
-        if (!settled.isEmpty()) {
-            // Accepting the form settles it (decided by the user 2026-12-11).
-            result.put(HINT, "The user accepted " + String.join(", ", settled) + " as they are, named for one action "
-                             + "element but written as another: that is their decision; don't raise it again. "
-                             + NullSafe.string(ToolText.str(result.get(HINT))));
+                .toList());
+        return confirmedAndNext(calling, now, check, confirmedNow, confirming);
+    }
+
+    // confirm=true's result with every set confirmed in the call (confirmed_now, in order) and the named-otherwise
+    // event types their acceptance settled said; a refusal with them too. In Stroom AI's chat a call puts set after
+    // set to the user and is made again with each answer, so this is what it confirmed in all of them (found in
+    // review 2026-12-16: the agent was told only of the last set, and would raise a settled event type again).
+    private Map<String, Object> confirmedInCall(final Calling calling) {
+        final Map<String, Object> result;
+        try {
+            result = new LinkedHashMap<>(confirmed(calling));
+        } catch (final ToolRefusal e) {
+            if (calling.confirmedInCall().isEmpty()) {
+                throw e;
+            }
+            throw new ToolRefusal(e.getMessage() + " " + calling.confirmedInCall().said());
+        }
+        final ConfirmedInCall confirmed = calling.confirmedInCall();
+        if (!confirmed.typeIds().isEmpty()) {
+            result.put("confirmed_now", confirmed.typeIds());
+        }
+        if (!confirmed.settled().isEmpty()) {
+            result.put(HINT, settledHint(confirmed.settled()) + NullSafe.string(ToolText.str(result.get(HINT))));
         }
         return result;
+    }
+
+    // What the agent is told of event types named otherwise that the user accepted as they are.
+    private static String settledHint(final List<String> settled) {
+        return "The user accepted " + String.join(", ", settled) + " as they are, named for one action element but "
+               + "written as another: that is their decision; don't raise it again. ";
     }
 
     // The set confirmed recorded, and the next one presented; or, every one confirmed, the catalogue done.
@@ -2263,9 +2291,13 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                 : shownSet(calling, now, next, check, confirming);
         if (calling.context().userQuestions().canShow()) {
             // Stroom AI's chat: the next set (or the catch-all) put to the user in this same call, its table then its
-            // form (decided by the user 2026-12-16), what is confirmed so far recorded first.
-            notes.recordCatalogue(calling.context(), calling.build(), calling.source(), now, confirming);
-            return putToUser(calling, now, check, next, confirming);
+            // form (decided by the user 2026-12-16), what is confirmed so far recorded first, with what this call
+            // confirmed, for its result once the chat has made it again with the next answers.
+            final Map<String, Object> marks = new LinkedHashMap<>(confirming);
+            calling.confirmedInCall().toJson(calling.call().id()).ifPresent(json -> marks.put(CONFIRMED_IN_CALL,
+                    json));
+            notes.recordCatalogue(calling.context(), calling.build(), calling.source(), now, marks);
+            return putToUser(calling, now, check, next, marks);
         }
         final Map<String, Object> result;
         if (calling.context().userQuestions().canAsk()) {
@@ -3177,6 +3209,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         out.remove(ROLES_SHOWN);
         out.remove(SET_ACCEPTED);
         out.remove(CHANGES);
+        out.remove(CONFIRMED_IN_CALL);
         return out;
     }
 
@@ -3275,14 +3308,91 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     /// @param notesNow  The build's source notes as they are.
     /// @param catalogue The catalogue so far, its scope the build's.
     /// @param startedMs When the call started, before its own work, in milliseconds.
+    /// @param confirmedInCall What the call has confirmed, in this run of it and, in Stroom AI's chat, in the runs
+    ///                        before it made with earlier sets' answers.
     record Calling(ToolCall call,
                            ToolCallContext context,
                            String build,
                            String source,
                            Map<String, Object> notesNow,
                            Catalogue catalogue,
-                           long startedMs) {
+                           long startedMs,
+                           ConfirmedInCall confirmedInCall) {
 
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// The event types a confirming call confirmed, in order, and those of them the user's acceptance settled as
+    /// named for another action element than they are written as. In Stroom AI's chat the call is made again with
+    /// each set's answer, so what it confirmed before is kept in the confirmation's marks ([#CONFIRMED_IN_CALL],
+    /// with the call's id) and read back when it is made again.
+    static final class ConfirmedInCall {
+
+        private static final String CALL = "call";
+        private static final String TYPE_IDS = "type_ids";
+        private static final String SETTLED = "settled";
+
+        private final List<String> typeIds = new ArrayList<>();
+        private final List<String> settled = new ArrayList<>();
+
+        /// @param notesNow The build's source notes as the call found them.
+        /// @param callId   The call's id, or null.
+        /// @return What the call confirmed in its earlier runs: none for another call, or a call with no id.
+        static ConfirmedInCall of(final Map<String, Object> notesNow, final String callId) {
+            final ConfirmedInCall out = new ConfirmedInCall();
+            final Map<String, Object> kept = JsonValues.map(confirming(NullSafe.map(notesNow))
+                    .get(CONFIRMED_IN_CALL));
+            if (callId != null && kept != null && callId.equals(kept.get(CALL))) {
+                out.add(JsonValues.strings(kept.get(TYPE_IDS)), JsonValues.strings(kept.get(SETTLED)));
+            }
+            return out;
+        }
+
+        /// @param confirmedNow The TypeIds a set's confirmation confirmed.
+        /// @param settledNow   Those of them settled as named otherwise.
+        void add(final List<String> confirmedNow, final List<String> settledNow) {
+            confirmedNow.stream().filter(typeId -> !typeIds.contains(typeId)).forEach(typeIds::add);
+            settledNow.stream().filter(typeId -> !settled.contains(typeId)).forEach(settled::add);
+        }
+
+        /// @return The TypeIds confirmed, in order.
+        List<String> typeIds() {
+            return List.copyOf(typeIds);
+        }
+
+        /// @return The TypeIds settled as named otherwise, in order.
+        List<String> settled() {
+            return List.copyOf(settled);
+        }
+
+        /// @return True if nothing was confirmed.
+        boolean isEmpty() {
+            return typeIds.isEmpty() && settled.isEmpty();
+        }
+
+        /// @param callId The call's id, or null.
+        /// @return The mark to keep in the confirmation's marks; empty for a call with no id (never made again) or
+        /// nothing confirmed.
+        Optional<Map<String, Object>> toJson(final String callId) {
+            if (callId == null || isEmpty()) {
+                return Optional.empty();
+            }
+            final Map<String, Object> out = new LinkedHashMap<>();
+            out.put(CALL, callId);
+            out.put(TYPE_IDS, typeIds());
+            out.put(SETTLED, settled());
+            return Optional.of(out);
+        }
+
+        /// @return What a refusal adds: what was confirmed in the call before it.
+        String said() {
+            return "Confirmed in this call before that: " + String.join(", ", typeIds) + "." + (settled.isEmpty()
+                    ? ""
+                    : " " + settledHint(settled).strip());
+        }
     }
 
 

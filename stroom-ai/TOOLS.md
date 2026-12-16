@@ -6441,7 +6441,9 @@ can ask about any of them in the chat, and the form links the notes too (`every 
 plainly, "the N event types in the chat, as they are", its confidence aside (2026-12-07).
 In Stroom AI's chat (since 2026-12-16) each is shown in the chat (`SHOWN_TABLE`) right above its form in the same
 call, and the next set, its roles and the catch-all follow in that call too: one `confirm=true` puts the whole
-catalogue to the user, its result given once they have answered. Elsewhere each comes first with `status:
+catalogue to the user, its result given once they have answered: `confirmed_now` lists every event type confirmed
+in the call, in order, and the hint names those of them accepted as named otherwise (kept between the chat's runs of
+the call as `confirmed_in_call` in the confirmation's marks). Elsewhere each comes first with `status:
 needs_showing`, the agent told to show it whole, and the next call asks one short plain form, if the summary is still
 right above it: a call starting within 90 seconds of the summary, however long its own sample read takes (the agent
 is told to make it in the same turn), or the same call made again with the answer. The form is bound to that summary: "Accept all N event types, or type your amendments, or ask about any of them" (drop rules
