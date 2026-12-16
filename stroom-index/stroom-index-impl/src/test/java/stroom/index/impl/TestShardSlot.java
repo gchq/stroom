@@ -144,6 +144,41 @@ class TestShardSlot {
     }
 
     @Test
+    void testOpenerStoppedMidOpen_waiterOpensItself() throws Exception {
+        lifecycle.holdOpen();
+        lifecycle.terminateOpen.set(true);
+        final CompletableFuture<Object> opener = CompletableFuture.supplyAsync(() -> slot.use(writer -> null));
+        assertThat(lifecycle.opening.await(10, TimeUnit.SECONDS)).isTrue();
+        final CompletableFuture<Object> waiter = CompletableFuture.supplyAsync(() -> slot.use(writer -> "used"));
+        Thread.sleep(100);
+
+        lifecycle.releaseOpen();
+
+        // The opener's task was stopped, not the waiter's, so the waiter must not fail as stopped too.
+        assertThat(opener).failsWithin(HANG_LIMIT)
+                .withThrowableOfType(ExecutionException.class)
+                .havingCause()
+                .isInstanceOf(TaskTerminatedException.class);
+        assertThat(waiter).succeedsWithin(HANG_LIMIT).isEqualTo("used");
+        assertThat(lifecycle.opens.get()).isEqualTo(2);
+    }
+
+    @Test
+    void testOpenIfClosed_opensOnlyAClosedShard() {
+        final long lastUsedMs = slot.getLastUsedMs();
+        nowMs.addAndGet(1_000);
+
+        final IndexShardWriter opened = slot.openIfClosed().orElseThrow();
+        assertThat(slot.getState()).isEqualTo(State.OPEN);
+        // Not a use, so it is not counted as activity.
+        assertThat(slot.getLastUsedMs()).isEqualTo(lastUsedMs);
+
+        // Open already, so this call did not open it, and must not close it.
+        assertThat(slot.openIfClosed()).isEmpty();
+        assertThat(slot.<IndexShardWriter>use(writer -> writer)).isSameAs(opened);
+    }
+
+    @Test
     void testInterruptedWhileWaitingForAnOpen_taskTerminated() throws Exception {
         lifecycle.holdOpen();
         final CompletableFuture<Object> opener = CompletableFuture.supplyAsync(() -> slot.use(writer -> null));
@@ -528,6 +563,7 @@ class TestShardSlot {
         private final AtomicBoolean throwOnRecord = new AtomicBoolean();
         private final AtomicBoolean throwOnClose = new AtomicBoolean();
         private final AtomicBoolean errorOnOpen = new AtomicBoolean();
+        private final AtomicBoolean terminateOpen = new AtomicBoolean();
         private final AtomicBoolean leasedWriters = new AtomicBoolean();
         private volatile boolean closedLeased;
         private volatile boolean recordedLeased;
@@ -574,6 +610,9 @@ class TestShardSlot {
             }
             if (errorOnOpen.get()) {
                 throw new AssertionError("open error");
+            }
+            if (terminateOpen.getAndSet(false)) {
+                throw new TaskTerminatedException();
             }
             return new ShardSlot.OpenedWriter(Mockito.mock(IndexShardWriter.class), leasedWriters.get());
         }

@@ -242,33 +242,12 @@ class TestIndexShardStreamRecovery {
         Mockito.when(indexShardDao.fetch(anyLong())).thenAnswer(invocation -> Optional.of(
                 IndexShard.builder().id(invocation.getArgument(0)).build()));
 
-        final IndexShardWriter writer = Mockito.mock(IndexShardWriter.class);
-        Mockito.when(indexShardWriterCache.withWriter(eq(1L), any())).thenReturn(writer);
-
         recovery.sweepPurges();
 
-        final InOrder inOrder = Mockito.inOrder(indexShardWriterCache);
-        inOrder.verify(indexShardWriterCache).withWriter(eq(1L), any());
-        inOrder.verify(indexShardWriterCache).flush(1L);
-        // Opened only to be purged, so closed again, which gives up its lease for other nodes to write to it.
-        inOrder.verify(indexShardWriterCache).closeIfCurrent(writer);
-        Mockito.verify(indexShardWriterCache, Mockito.never()).withWriter(eq(2L), any());
-    }
-
-    @Test
-    void testSweepPurges_shardAlreadyOpenHere_isLeftOpen() {
-        Mockito.when(purgeDao.findShardsToSweep(anyInt())).thenReturn(List.of(1L));
-        Mockito.when(indexShardDao.fetch(anyLong())).thenAnswer(invocation -> Optional.of(
-                IndexShard.builder().id(invocation.getArgument(0)).build()));
-        final IndexShardWriter writer = Mockito.mock(IndexShardWriter.class);
-        // A run opened it after it was found.
-        Mockito.when(indexShardWriterCache.getIfPresent(1L)).thenReturn(Optional.of(writer));
-        Mockito.when(indexShardWriterCache.withWriter(eq(1L), any())).thenReturn(writer);
-
-        recovery.sweepPurges();
-
-        Mockito.verify(indexShardWriterCache).flush(1L);
-        Mockito.verify(indexShardWriterCache, Mockito.never()).closeIfCurrent(any());
+        // Committed once, without counting as a use, which closes again only a writer it opened itself.
+        Mockito.verify(indexShardWriterCache).commit(1L);
+        Mockito.verify(indexShardWriterCache, Mockito.never()).commit(2L);
+        Mockito.verify(indexShardWriterCache, Mockito.never()).withWriter(anyLong(), any());
     }
 
     @Test

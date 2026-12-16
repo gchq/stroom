@@ -438,11 +438,6 @@ public class AnnotationEventLinkCache implements EntityEvent.Handler {
         }
 
         @Override
-        public Optional<Set<CacheValue>> getIfPresentQuietly(final EventId key) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
         public Set<CacheValue> get(final EventId key, final Function<EventId, Set<CacheValue>> valueProvider) {
             throw new UnsupportedOperationException();
         }

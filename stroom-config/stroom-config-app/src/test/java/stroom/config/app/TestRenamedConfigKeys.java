@@ -64,7 +64,7 @@ class TestRenamedConfigKeys {
                 .hasMessageContaining("appConfig.documentAssetDb");
     }
 
-    /** A removed key fails the boot, saying what replaces it, rather than with a bare unknown field. */
+    /// A removed key fails the boot, saying what replaces it, rather than with a bare unknown field.
     @Test
     void testRemovedWriterCacheKeyIsRejectedAndNamesItsReplacement() throws IOException {
         final Path file = write("""

@@ -48,9 +48,14 @@ import org.mockito.verification.VerificationMode;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 import java.util.stream.Stream;
 
@@ -373,6 +378,39 @@ class TestActiveShards {
 
         Mockito.verify(anotherIndexShardWriter).addDocument(any());
         assertThat(indexShardDao.find(FindIndexShardCriteria.matchAll()).size()).isOne();
+    }
+
+    @Test
+    void testWaitForTheLockLongerThanTheBusyWait_busyShardStillWaitedFor() throws Exception {
+        final ActiveShards activeShards = new ActiveShards(nodeInfo, indexShardWriterCache, indexShardDao,
+                indexShardCreator, 1, 100, indexShardKey, Duration.ofMillis(300));
+        final CountDownLatch firstHoldsLock = new CountDownLatch(1);
+        final Map<String, AtomicInteger> calls = new ConcurrentHashMap<>();
+        Mockito.when(writers.getOrOpenWriter(anyLong())).thenAnswer(invocation -> {
+            final String thread = Thread.currentThread().getName();
+            final int call = calls.computeIfAbsent(thread, k -> new AtomicInteger()).incrementAndGet();
+            if (thread.equals("first") && call == 2) {
+                // Under the lock, e.g. a slow open of a shard, for longer than the busy wait.
+                firstHoldsLock.countDown();
+                Thread.sleep(600);
+                return myIndexShardWriter;
+            } else if (call <= 2) {
+                throw new ShardBusyException("closing");
+            }
+            return myIndexShardWriter;
+        });
+        final Thread first = new Thread(() -> activeShards.addDocument(new IndexDocument()), "first");
+        final Thread second = new Thread(() -> activeShards.addDocument(new IndexDocument()), "second");
+
+        first.start();
+        assertThat(firstHoldsLock.await(10, TimeUnit.SECONDS)).isTrue();
+        second.start();
+        first.join(10_000);
+        second.join(10_000);
+
+        // The second waited 600ms for the lock, which is not time spent waiting for the busy shard.
+        assertThat(indexShardDao.find(FindIndexShardCriteria.matchAll()).size()).isOne();
+        Mockito.verify(myIndexShardWriter, Mockito.times(2)).addDocument(any());
     }
 
     @Test

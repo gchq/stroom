@@ -159,9 +159,11 @@ public class ActiveShards {
         Long newShardId = null;
         // The shards that refused the document while their writers stayed usable, in the latest attempt.
         final Map<Long, RuntimeException> refusals = new HashMap<>();
-        final long busyDeadlineMs = System.currentTimeMillis() + busyShardWait.toMillis();
         lock.lock();
         try {
+            // Taken once the lock is held, so that time spent waiting for it, e.g. behind another thread
+            // opening a shard, is not taken from the wait for busy shards.
+            final long busyDeadlineMs = System.currentTimeMillis() + busyShardWait.toMillis();
             int attempt = 0;
             while (!success && attempt < MAX_ATTEMPTS) {
                 refusals.clear();

@@ -652,6 +652,65 @@ class TestIndexShardWriterCacheImpl {
         }
 
         @Test
+        void testOpen_overTheLimit_leastUsedClosedWithoutWaitingForTheSweep() throws InterruptedException {
+            config.set(config(null, null, null, null, null, 2));
+            open(queuedWriterCache, 1);
+            nowMs.addAndGet(1_000);
+            open(queuedWriterCache, 2);
+            nowMs.addAndGet(1_000);
+            open(queuedWriterCache, 3);
+
+            // No sweep: the open itself queued the close of the least used writer.
+            runQueuedTask();
+            runQueuedTask();
+            assertThat(queuedWriterCache.getState(1)).isEqualTo(State.CLOSED);
+            assertThat(queuedWriterCache.getState(2)).isEqualTo(State.OPEN);
+            assertThat(queuedWriterCache.getState(3)).isEqualTo(State.OPEN);
+        }
+
+        @Test
+        void testCommit_closedShard_openedCommittedAndClosedAgain() throws InterruptedException {
+            queuedWriterCache.commit(SHARD);
+
+            Mockito.verify(writers.getFirst()).flush();
+            waitFor(() -> queuedWriterCache.getState(SHARD) == State.CLOSED);
+        }
+
+        @Test
+        void testCommit_openShard_committedAndLeftOpen() {
+            final IndexShardWriter writer = open(queuedWriterCache, SHARD);
+
+            queuedWriterCache.commit(SHARD);
+
+            Mockito.verify(writer).flush();
+            // Opened by an indexing task, so left open for it.
+            assertThat(queuedWriterCache.getState(SHARD)).isEqualTo(State.OPEN);
+        }
+
+        @Test
+        void testHasWriter_trueWhileAWriterIsClosing() throws Exception {
+            final IndexShardWriter writer = open(queuedWriterCache, SHARD);
+            final CountDownLatch closing = new CountDownLatch(1);
+            final CountDownLatch release = new CountDownLatch(1);
+            Mockito.doAnswer(invocation -> {
+                closing.countDown();
+                release.await();
+                return null;
+            }).when(writer).close();
+            queuedWriterCache.closeIfCurrent(writer);
+            final CompletableFuture<Void> close = CompletableFuture.runAsync(takeQueuedTask());
+            assertThat(closing.await(10, TimeUnit.SECONDS)).isTrue();
+
+            // Its files may still be being committed to, so they must not be deleted.
+            assertThat(queuedWriterCache.getIfPresent(SHARD)).isEmpty();
+            assertThat(queuedWriterCache.hasWriter(SHARD)).isTrue();
+
+            release.countDown();
+            assertThat(close).succeedsWithin(HANG_LIMIT);
+            waitFor(() -> !queuedWriterCache.hasWriter(SHARD));
+        }
+
+        @Test
         void testSweep_manyWritersInUse_closesThoseOverTheLimit() throws InterruptedException {
             config.set(config(null, null, null, null, null, 1));
             for (long id = 1; id <= 40; id++) {
@@ -787,7 +846,6 @@ class TestIndexShardWriterCacheImpl {
 
         @Test
         void testSweep_moreWritersOpenThanAllowed_leastUsedAreClosed() throws InterruptedException {
-            config.set(config(null, null, null, null, null, 2));
             final IndexShardWriter first = open(queuedWriterCache, 1);
             nowMs.addAndGet(1_000);
             final IndexShardWriter second = open(queuedWriterCache, 2);
@@ -796,6 +854,8 @@ class TestIndexShardWriterCacheImpl {
             nowMs.addAndGet(1_000);
             // Used again, so now the most lately used.
             queuedWriterCache.withWriter(1, Function.identity());
+            // Lowered after the opens, which would otherwise keep to it themselves.
+            config.set(config(null, null, null, null, null, 2));
 
             queuedWriterCache.sweep();
             runQueuedTask();
@@ -1001,6 +1061,34 @@ class TestIndexShardWriterCacheImpl {
                     .withThrowableOfType(ExecutionException.class)
                     .withCauseInstanceOf(NodeStoppingException.class);
             assertThat(shutdown).succeedsWithin(HANG_LIMIT);
+            assertThat(writers.get(1L).closeCount.get()).isOne();
+        }
+
+        @Test
+        void testCloseAllWhileOpening_writerIsClosedOnceOpen() throws InterruptedException {
+            final CountDownLatch opening = new CountDownLatch(1);
+            final CountDownLatch carryOn = new CountDownLatch(1);
+            writerFactory = indexShardId -> {
+                opening.countDown();
+                try {
+                    carryOn.await();
+                } catch (final InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                return new CountingWriter(indexShardId);
+            };
+            final CompletableFuture<IndexShardWriter> open = CompletableFuture.supplyAsync(() ->
+                    open(indexShardWriterCache, 1));
+            assertThat(opening.await(10, TimeUnit.SECONDS)).isTrue();
+
+            // The close asked for as it begins finds the writer still opening, and does nothing.
+            final CompletableFuture<Void> closeAll = CompletableFuture.runAsync(indexShardWriterCache::closeAll);
+            Thread.sleep(200);
+            carryOn.countDown();
+
+            // Without asking again, it would wait the whole shutdownTimeout for a writer nothing closes.
+            assertThat(open).succeedsWithin(HANG_LIMIT);
+            assertThat(closeAll).succeedsWithin(HANG_LIMIT);
             assertThat(writers.get(1L).closeCount.get()).isOne();
         }
 

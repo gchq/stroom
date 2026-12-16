@@ -22,6 +22,7 @@ import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
 
+import java.nio.channels.ClosedByInterruptException;
 import java.util.Optional;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
@@ -136,6 +137,28 @@ class ShardSlot {
             return Optional.ofNullable(action.apply(inUse));
         } finally {
             endUse(false);
+        }
+    }
+
+    /// Opens the writer if the shard has none, for a caller that wants it only briefly, e.g. to commit the
+    /// shard once. Not a use: opening it does not count as activity, and it may be closed at any time.
+    ///
+    /// @return The writer this call opened, or empty if the shard has a writer already, or is closing or
+    /// broken, or is being opened by another thread.
+    /// @throws SlotRetiredException If the slot has been retired, so the caller must get a new one.
+    Optional<IndexShardWriter> openIfClosed() {
+        lock.lock();
+        try {
+            if (retired) {
+                throw new SlotRetiredException();
+            }
+            if (state != State.CLOSED) {
+                return Optional.empty();
+            }
+            open();
+            return Optional.of(writer);
+        } finally {
+            lock.unlock();
         }
     }
 
@@ -425,9 +448,25 @@ class ShardSlot {
             Thread.currentThread().interrupt();
             throw new TaskTerminatedException();
         }
-        if (failedOpen == awaited) {
+        if (failedOpen == awaited && !isStopOfOpener(openFailure)) {
             throw asUnchecked(openFailure);
         }
+        // Otherwise the caller looks again, and opens the writer itself if it is still closed.
+    }
+
+    // A stop of the opener's own task says nothing about the shard, so the threads waiting for its open try
+    // the open themselves rather than fail as stopped too.
+    private static boolean isStopOfOpener(final Throwable failure) {
+        Throwable cause = failure;
+        while (cause != null) {
+            if (cause instanceof TaskTerminatedException
+                || cause instanceof InterruptedException
+                || cause instanceof ClosedByInterruptException) {
+                return true;
+            }
+            cause = cause.getCause();
+        }
+        return false;
     }
 
     private RuntimeException asUnchecked(final Throwable failure) {

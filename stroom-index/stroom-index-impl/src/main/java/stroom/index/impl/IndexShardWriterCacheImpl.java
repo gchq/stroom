@@ -66,6 +66,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.function.LongSupplier;
@@ -123,6 +124,8 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
                 thread.setDaemon(true);
                 return thread;
             });
+    // Set while a close of the least used writers, queued as a writer opened, has still to run.
+    private final AtomicBoolean limitingOpenWriters = new AtomicBoolean();
     // What the slots call on to open and close writers. Not exposed, as only a slot may do so.
     private final ShardSlot.WriterLifecycle lifecycle = new ShardSlot.WriterLifecycle() {
         @Override
@@ -249,6 +252,34 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
         }
     }
 
+    @Override
+    public boolean hasWriter(final long indexShardId) {
+        final ShardSlot slot = slots.get(indexShardId);
+        return slot != null && slot.hasWriter();
+    }
+
+    @Override
+    public void commit(final long indexShardId) {
+        while (true) {
+            final ShardSlot slot = slots.computeIfAbsent(indexShardId, this::createSlot);
+            final Optional<IndexShardWriter> opened;
+            try {
+                opened = slot.openIfClosed();
+            } catch (final SlotRetiredException e) {
+                // The sweep dropped it from the map just now. A new one takes its place.
+                slots.remove(indexShardId, slot);
+                continue;
+            }
+            // A writer being opened by another thread is not waited for. Its own flushes commit the shard.
+            try {
+                flush(slot);
+            } finally {
+                opened.ifPresent(slot::closeIfCurrent);
+            }
+            return;
+        }
+    }
+
     private ShardSlot createSlot(final long indexShardId) {
         return new ShardSlot(indexShardId, lifecycle, clock);
     }
@@ -285,7 +316,36 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
             }
             throw stoppingException(indexShardId);
         }
+        limitOpenWriters();
         return opened;
+    }
+
+    // Called as each writer opens, so that the most open writers is kept to between sweeps too, as the cache
+    // this replaced did. Otherwise a burst of opens, e.g. reprocessing across many partitions, could hold far
+    // more writers, each with its own buffer, than the limit allows until the next sweep.
+    private void limitOpenWriters() {
+        final int maxOpenWriters = indexWriterConfigProvider.get().getMaxOpenWriters();
+        // The writer being opened is not OPEN yet, so the limit is reached if as many others are.
+        if (countSlots(slot -> slot.getState() == State.OPEN) >= maxOpenWriters
+            && limitingOpenWriters.compareAndSet(false, true)) {
+            final boolean queued = runInBackground("Closing least used writers", () -> {
+                try {
+                    closeLeastUsed(findOpenSlots(), indexWriterConfigProvider.get().getMaxOpenWriters());
+                } finally {
+                    limitingOpenWriters.set(false);
+                }
+            });
+            if (!queued) {
+                limitingOpenWriters.set(false);
+            }
+        }
+    }
+
+    private List<ShardSlot> findOpenSlots() {
+        return slots.values()
+                .stream()
+                .filter(slot -> slot.getState() == State.OPEN)
+                .toList();
     }
 
     private static NodeStoppingException stoppingException(final long indexShardId) {
@@ -977,6 +1037,13 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
                 return;
             }
             if (System.currentTimeMillis() >= nextRetryMs) {
+                // A writer whose open was ending as the closes were asked for is open now, and its open may
+                // not have seen that the node is stopping, so it is asked to close again.
+                slots.values().forEach(slot -> {
+                    if (slot.getState() == State.OPEN) {
+                        runInBackground("Closing writer", () -> slot.close(false));
+                    }
+                });
                 // The sweep no longer runs, so the closes that could not be recorded are tried again here.
                 slots.values().forEach(ShardSlot::retryRecordClose);
                 nextRetryMs = System.currentTimeMillis() + 1_000;

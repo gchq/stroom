@@ -259,12 +259,6 @@ abstract class AbstractStroomCache<K, V> implements StroomCache<K, V> {
     }
 
     @Override
-    public Optional<V> getIfPresentQuietly(final K key) {
-        LOGGER.trace(() -> buildMessage("getIfPresentQuietly", key));
-        return Optional.ofNullable(getCache().policy().getIfPresentQuietly(key));
-    }
-
-    @Override
     public V compute(final K key, final BiFunction<K, V, V> remappingFunction) {
         return getCache().asMap().compute(key, remappingFunction);
     }

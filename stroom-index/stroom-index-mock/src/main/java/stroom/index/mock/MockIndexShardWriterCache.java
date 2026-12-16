@@ -68,6 +68,16 @@ public class MockIndexShardWriterCache implements IndexShardWriterCache {
     }
 
     @Override
+    public boolean hasWriter(final long indexShardId) {
+        return openWritersByShardId.containsKey(indexShardId);
+    }
+
+    @Override
+    public void commit(final long indexShardId) {
+        flush(indexShardId);
+    }
+
+    @Override
     public void flushInBackground(final long indexShardId) {
         // Tests want to see the commit at once.
         flush(indexShardId);

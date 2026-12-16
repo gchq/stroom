@@ -826,26 +826,6 @@ class TestStroomCacheImpl {
     }
 
     @Test
-    void testGetIfPresentQuietly_doesNotKeepEntryFromExpiring() {
-        cacheConfig = cacheConfig.copy()
-                .expireAfterAccess(StroomDuration.ofMillis(500))
-                .build();
-        cache.rebuild();
-        populateCache();
-
-        assertThat(cache.getIfPresentQuietly(1)).contains("January");
-        // Read both for twice the expiry time, one quietly and one as a use.
-        for (int i = 0; i < 20; i++) {
-            cache.getIfPresentQuietly(1);
-            assertThat(cache.getIfPresent(2)).isPresent();
-            ThreadUtil.sleepIgnoringInterrupts(50);
-        }
-
-        assertThat(cache.getIfPresentQuietly(1)).isEmpty();
-        assertThat(cache.getIfPresentQuietly(2)).contains("February");
-    }
-
-    @Test
     void testGetCacheInfo() {
         CacheInfo cacheInfo = cache.getCacheInfo();
         assertThat(cacheInfo.getMap().keySet())

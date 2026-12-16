@@ -64,7 +64,8 @@ class UntrackedIndexRunTracker implements IndexRunTracker {
     }
 
     /// Starts a commit of every shard the run wrote to. A shard whose writer has closed since was committed by
-    /// the close, and one with a flush already under way is left to it. A failure is logged.
+    /// the close, and one with a flush already under way gets another after it, as that one may have begun
+    /// before the run's last documents were added. A failure is logged.
     @Override
     public void end() {
         final List<Long> shardIds = new ArrayList<>(writtenShardIds);

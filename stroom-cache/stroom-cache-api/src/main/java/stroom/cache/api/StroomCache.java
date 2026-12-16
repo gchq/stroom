@@ -61,14 +61,6 @@ public interface StroomCache<K, V> {
      */
     Optional<V> getIfPresent(K key);
 
-    /// Gets a value from the cache, if it is present, without counting it as a use. The entry's
-    /// expire-after-access time is not reset, and the read is not counted in the cache's statistics, so
-    /// housekeeping that looks at an entry doesn't keep it from expiring.
-    ///
-    /// @param key The key.
-    /// @return The cached value, or empty if it isn't in the cache or has expired.
-    Optional<V> getIfPresentQuietly(K key);
-
     /**
      * If key is present in the map, then the cached value for that key will
      * be passed to the valueConsumer.

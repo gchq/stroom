@@ -76,11 +76,8 @@ public class StroomConfigurationSourceProvider implements ConfigurationSourcePro
             "visualisationAsset", AppConfig.PROP_NAME_DOCUMENT_ASSET,
             "visualisationAssetDb", AppConfig.PROP_NAME_DOCUMENT_ASSET_DB);
 
-    /**
-     * Config keys that have been removed, as JSON pointers under {@code appConfig}, with what to do
-     * instead. Boot fails when one is present, saying so, rather than with Jackson's bare
-     * unrecognised field.
-     */
+    /// Config keys that have been removed, as JSON pointers under `appConfig`, with what to do instead. Boot
+    /// fails when one is present, saying so, rather than with Jackson's bare unrecognised field.
     private static final Map<String, String> REMOVED_APP_CONFIG_KEYS = Map.of(
             "/index/writer/indexShardWriterCache",
             "remove it; use 'appConfig.index.writer.maxOpenWriters' in place of its maximumSize and "

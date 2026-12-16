@@ -54,7 +54,6 @@ import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
@@ -186,10 +185,10 @@ public class IndexShardManager {
                             final Iterator<IndexShard> iter = shards.getValues().iterator();
                             while (!Thread.currentThread().isInterrupted() && iter.hasNext()) {
                                 final IndexShard shard = iter.next();
-                                final Optional<IndexShardWriter> optional =
-                                        indexShardWriterCache.getIfPresent(shard.getId());
                                 try {
-                                    if (optional.isPresent()) {
+                                    // Not only an open writer: one closing may still be committing to the
+                                    // files.
+                                    if (indexShardWriterCache.hasWriter(shard.getId())) {
                                         LOGGER.debug(() ->
                                                 "deleteShardsFromDisk() - Unable to delete index " +
                                                 "shard " + shard.getId() + " as it is currently " +
