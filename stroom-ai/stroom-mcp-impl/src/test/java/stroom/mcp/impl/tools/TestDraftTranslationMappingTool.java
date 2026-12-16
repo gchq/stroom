@@ -1108,9 +1108,12 @@ class TestDraftTranslationMappingTool {
         Mockito.verify(world.registries, Mockito.never()).writeRegistry(Mockito.any(), Mockito.any(),
                 Mockito.any(), Mockito.any(), Mockito.any());
 
-        // Given again as JSON text, in another order: the same names, not another the user gave; left out, kept.
+        // Given again in another order: the same names, not another the user gave; left out, kept.
+        final Map<String, Object> reordered = new LinkedHashMap<>();
+        reordered.put("web", "Acme Web");
+        reordered.put("db", "Acme DB");
         final Map<String, Object> again = world.call(tool, Map.of("stream_ids", List.of(7), "build", "acme-v1",
-                "system_name", "{\"web\": \"Acme Web\", \"db\": \"Acme DB\"}"));
+                "system_name", reordered));
         assertThat(again).doesNotContainKey("error");
         final Map<String, Object> leftOut = world.call(tool, Map.of("stream_ids", List.of(7), "build",
                 "acme-v1"));
@@ -1496,6 +1499,54 @@ class TestDraftTranslationMappingTool {
 
         assertThat(ToolJson.dumps(draft.get("notes"))).contains("System/Name may be each source type's own",
                 "db=<name>, web=<name>", EventSourceForm.CHOICES_ARG);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void aGroupsSystemNameArgumentGivenAsJsonTextIsRefusedWithTheTypeNameFormAndAnObjectIsNot() {
+        // Decided by the user 2026-12-16, as an EventSource suggestion or choice given as JSON: the draft's own
+        // system_name given as JSON text is refused with the same hint; an object still names each source type.
+        scopedOverDbAndWeb(List.of(new SourceTypeRows.Row("db", SourceTypeRows.VALUE, "db"),
+                new SourceTypeRows.Row("web", SourceTypeRows.VALUE, "web")));
+        final String hint = "System/Name for each source type is one source \"db=<name>, web=<name>\", not JSON; one "
+                            + "name for them all is a plain value.";
+
+        for (final String json : List.of("{\"db\": \"Acme DB\", \"web\": \"Acme Web\"}",
+                " [\"Acme DB\", \"Acme Web\"] ")) {
+            final Map<String, Object> refused = world.call(tool, Map.of("stream_ids", List.of(7), "build",
+                    "acme-v1", "system_name", json, "environment", "Test"));
+
+            assertThat(String.valueOf(refused.get("error"))).as("%s", json).contains("system_name: " + hint);
+        }
+        // Nothing kept of a refused call.
+        assertThat(world.world.records().system("acme-v1")).isEmpty();
+
+        // An object: each source type's name, as before.
+        final Map<String, Object> named = world.call(tool, Map.of("stream_ids", List.of(7), "build", "acme-v1",
+                "system_name", Map.of("db", "Acme DB", "web", "Acme Web"), "environment", "Test"));
+        assertThat(named).doesNotContainKey("error");
+        assertThat(systemNameEntry((Map<String, Object>) named.get("mapping"))).containsEntry("field", "source")
+                .containsEntry("map", Map.of("db", "Acme DB", "web", "Acme Web"));
+    }
+
+    @Test
+    void aSystemNameArgumentGivenAsJsonTextIsRefusedAsOnePlainValueWhereThereIsNoGroup() {
+        world.inBuild("acme-v1", DocumentationDoc.TYPE, "Acme - Source notes");
+
+        final Map<String, Object> refused = world.call(tool, Map.of("samples", Map.of("acme.csv", CSV),
+                "build", "acme-v1", "system_name", "[\"Acme Gateway\"]", "environment", "Test"));
+
+        assertThat(String.valueOf(refused.get("error")))
+                .contains("system_name: System/Name is one plain value, not JSON.");
+        assertThat(world.world.records().system("acme-v1")).isEmpty();
+
+        // A plain value starting with a bracket that isn't JSON: taken as it is.
+        final Map<String, Object> plain = world.call(tool, Map.of("samples", Map.of("acme.csv", CSV),
+                "build", "acme-v1", "system_name", "[Acme] Gateway", "environment", "Test"));
+        assertThat(plain).doesNotContainKey("error");
+        assertThat(ToolJson.dumps(plain.get("mapping"))).contains("[Acme] Gateway");
+        assertThat(world.world.records().system("acme-v1")).hasValueSatisfying(system -> assertThat(system)
+                .containsEntry("system_name", "[Acme] Gateway"));
     }
 
     @Test

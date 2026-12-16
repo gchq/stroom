@@ -8563,8 +8563,13 @@ shallowest path the schema has for it outside EventDetail where no other is as s
 * **Arguments**: `samples` (pasted text, by name or a list) or `stream_ids` (uploaded sample streams, read by the
   tool); `source_name`, `system_name`, `environment` (with `build`, kept in the build's record as the user's
   answers: left out later, the kept ones are used; given otherwise, refused unless `user_changed=true`);
-  `system_name` is one name, a JSON object of each variant's, or, for a build whose scope is a group of several
-  source types, a JSON object of each source type's (`SourceTypeSystemNames`: keys that are the scope's source types;
+  `system_name` is one name (a string), an object of each variant's, or, for a build whose scope is a group of
+  several source types, an object of each source type's; given as JSON text (a string starting `{` or `[` that
+  parses as an object or array) it is refused, nothing kept (`DraftTranslationMappingTool.jsonTextRefusal`, since
+  2026-12-16), with the hint `System/Name for each source type is one source "db=<name>, web=<name>", not JSON; one
+  name for them all is a plain value.` for a group whose source types can each be named, else `System/Name is one
+  plain value, not JSON.`; its schema is a string or an object. Each source type's (`SourceTypeSystemNames`: keys
+  that are the scope's source types;
   one left out or another named is refused, as is a group whose source types aren't each told by exact values of a
   record's own field). Then System/Name is written from the source type field (`field`, `transform: clean`:
   control characters out, then trimmed, as the group strips the value to tell its source type, and `map`, each

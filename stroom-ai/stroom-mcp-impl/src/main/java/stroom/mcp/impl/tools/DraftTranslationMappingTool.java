@@ -27,7 +27,9 @@ import stroom.ai.impl.tools.ToolDefinition;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
+import stroom.ai.impl.tools.ToolSchema.AnyOfSchema;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
+import stroom.ai.impl.tools.ToolSchema.StringSchema;
 import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.catalogue.Catalogue;
 import stroom.ai.impl.tools.draft.DetailCheck;
@@ -248,11 +250,13 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
                                                                           + "own spelling to the new name they "
                                                                           + "gave it, e.g. {\" user \": "
                                                                           + "\"user_2\"}. Kept for the build."))
-                        .addStringProperty(SYSTEM_NAME_ARG, "EventSource/System/Name, if the user has said: one "
-                                                            + "name, or for a stream of several products a JSON "
-                                                            + "object of each variant's, e.g. {\"cef\": "
-                                                            + "\"SecureGate\"}, or for a build's group of source "
-                                                            + "types each source type's.")
+                        .addProperty(SYSTEM_NAME_ARG, AnyOfSchema.of("EventSource/System/Name, if the user has "
+                                                                     + "said: one name, or for a stream of several "
+                                                                     + "products an object (not JSON text) of each "
+                                                                     + "variant's, e.g. {\"cef\": \"SecureGate\"}, "
+                                                                     + "or for a build's group of source types each "
+                                                                     + "source type's.",
+                                StringSchema.builder().build(), ObjectSchema.builder().build()))
                         .addStringProperty(ENVIRONMENT_ARG, "EventSource/System/Environment, if the user has said, "
                                                             + "e.g. Prod.")
                         .addBooleanProperty(USER_CHANGED_ARG, "True when the user has changed the system_name, "
@@ -1055,6 +1059,9 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
     // kept.
     private SystemGiven system(final ToolCall call, final String build, final SourceTypeScope scope) {
         final Object givenName = ToolArgs.raw(call, SYSTEM_NAME_ARG);
+        jsonTextRefusal(givenName, scope).ifPresent(why -> {
+            throw new ToolRefusal(SYSTEM_NAME_ARG + ": " + why);
+        });
         final String givenEnvironment = stringArg(call, ENVIRONMENT_ARG);
         if (NullSafe.isBlankString(build)) {
             return new SystemGiven(givenName, givenEnvironment);
@@ -1115,8 +1122,27 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
         return new SystemGiven(nameGiven, environment);
     }
 
-    // The System/Name as the build's record keeps it: a name, or a JSON object written with its keys sorted (given
-    // as an object or as its text alike), so the same names given again are the same.
+    /// Refuses a `system_name` given as JSON text (decided by the user 2026-12-16, as an EventSource suggestion or
+    /// choice given as JSON, [EventSourceForm#jsonRefusal]): a string starting with `{` or `[` that parses as a JSON
+    /// object or array. Each variant's or source type's name is given as an object, not its text; a plain value,
+    /// one only starting with a bracket included, is unaffected.
+    ///
+    /// @param given The `system_name` argument as given, or null.
+    /// @param scope The build's scope, or null: where it is a group of several source types that can each be
+    ///              named, the hint shows the `type=<name>, ...` form with its source types.
+    /// @return Why it is refused, with the form expected; empty where it isn't JSON text.
+    static Optional<String> jsonTextRefusal(final Object given, final SourceTypeScope scope) {
+        if (!EventSourceForm.isJsonText(given)) {
+            return Optional.empty();
+        }
+        if (SourceTypeSystemNames.canNameEach(scope)) {
+            return EventSourceForm.jsonRefusal(EventSourceForm.SYSTEM_NAME, given, scope);
+        }
+        return Optional.of(EventSourceForm.SYSTEM_NAME + " is one plain value, not JSON.");
+    }
+
+    // The System/Name as the build's record keeps it: a name, or a JSON object written with its keys sorted, so the
+    // same names given again are the same.
     private static String nameText(final Object given) {
         if (given == null) {
             return null;

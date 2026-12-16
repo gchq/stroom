@@ -866,9 +866,13 @@ final class EventSourceForm {
 
     // A JSON object or array, or text that is one.
     private static boolean isJson(final Object given) {
-        if (given instanceof Map<?, ?> || given instanceof Collection<?>) {
-            return true;
-        }
+        return given instanceof Map<?, ?> || given instanceof Collection<?> || isJsonText(given);
+    }
+
+    /// @param given A value as given: text, or a JSON value.
+    /// @return True for text holding a JSON object or array (it starts with `{` or `[` and parses as one); false for
+    /// any other text, including one that only starts with a bracket, and for a value that isn't text.
+    static boolean isJsonText(final Object given) {
         if (!(given instanceof final String text)) {
             return false;
         }
