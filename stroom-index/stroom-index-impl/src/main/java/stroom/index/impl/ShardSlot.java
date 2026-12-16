@@ -27,6 +27,7 @@ import java.time.Duration;
 import java.util.Optional;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.function.LongSupplier;
 
@@ -310,7 +311,16 @@ class ShardSlot {
     ///
     /// @return True if this call closed the writer.
     boolean close() {
-        return close(null, null);
+        return close(null, null, null);
+    }
+
+    /// Closes the writer as [#close()] does, unless the given test, made once any open under way has ended,
+    /// says to keep it. E.g. a close for a lost lease, which a writer opened meanwhile has claimed again.
+    ///
+    /// @param keep Says whether to keep the writer open, checked holding the slot's lock, so it must be quick.
+    /// @return True if this call closed the writer.
+    boolean closeUnless(final BooleanSupplier keep) {
+        return close(null, null, keep);
     }
 
     /// Closes the writer as [#close()] does, but only if it is the given one. A caller that found a
@@ -320,7 +330,7 @@ class ShardSlot {
     /// @param expected The writer to close.
     /// @return True if this call closed the writer.
     boolean closeIfCurrent(final IndexShardWriter expected) {
-        return close(expected, null);
+        return close(expected, null, null);
     }
 
     /// Closes the writer as [#close()] does, but only if it is idle: not in use, and not used since the given
@@ -330,7 +340,7 @@ class ShardSlot {
     /// @param lastUsedMs When the writer was last used, as the caller found it.
     /// @return True if this call closed the writer.
     boolean closeIfIdle(final long lastUsedMs) {
-        return close(null, lastUsedMs);
+        return close(null, lastUsedMs, null);
     }
 
     /// Closes the given writer as [#closeIfIdle(long)] does, if it is still the shard's writer, e.g. one opened
@@ -340,10 +350,10 @@ class ShardSlot {
     /// @param lastUsedMs When the writer was last used, as the caller found it.
     /// @return True if this call closed the writer.
     boolean closeIfIdle(final IndexShardWriter expected, final long lastUsedMs) {
-        return close(expected, lastUsedMs);
+        return close(expected, lastUsedMs, null);
     }
 
-    private boolean close(final IndexShardWriter expected, final Long idleSinceMs) {
+    private boolean close(final IndexShardWriter expected, final Long idleSinceMs, final BooleanSupplier keep) {
         final IndexShardWriter closing;
         final boolean closingLeased;
         lock.lock();
@@ -352,6 +362,9 @@ class ShardSlot {
                 awaitOpenToClose();
             }
             if (state != State.OPEN || (expected != null && writer != expected)) {
+                return false;
+            }
+            if (keep != null && keep.getAsBoolean()) {
                 return false;
             }
             if (idleSinceMs != null && (users > 0 || lastUsedMs != idleSinceMs)) {
@@ -615,6 +628,7 @@ class ShardSlot {
     /// Thrown by a use of a slot that has been retired. The slot map then gives the caller a new slot.
     static class SlotRetiredException extends RuntimeException {
 
+        /// Creates the exception, with no message or stack trace, as it is only ever caught.
         SlotRetiredException() {
             super(null, null, false, false);
         }

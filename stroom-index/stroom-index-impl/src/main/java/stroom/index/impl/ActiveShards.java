@@ -408,21 +408,21 @@ public class ActiveShards {
         } catch (final RunStoppedException | DocumentRefusedException e) {
             throw e;
         } catch (final IndexException e) {
+            if (indexShardWriter.isLeaseLost()) {
+                // The purge before writing found that the writer has lost its lease on the shard. The shard is
+                // fine, and is opened again once the lease can be claimed.
+                LOGGER.debug(e::getMessage, e);
+                toClose.set(indexShardWriter);
+                markBusy(indexShard);
+                return AddOutcome.BUSY;
+            }
             if (indexShardWriter.isUnusable()) {
                 toClose.set(indexShardWriter);
             }
-            if (isIoFailure(e) && !indexShardWriter.isLeaseLost()) {
-                // E.g. a disk that is failing, met by the purge, which is no fault of the shard's. The shard is
-                // kept and the task fails, to be run again.
-                LOGGER.error(e::getMessage, e);
-                throw e;
-            }
-            // The purge before writing found that the writer has lost its lease on the shard. The shard is
-            // fine, and is opened again once the lease can be claimed.
-            LOGGER.debug(e::getMessage, e);
-            toClose.set(indexShardWriter);
-            markBusy(indexShard);
-            return AddOutcome.BUSY;
+            // E.g. a disk that is failing, met by the purge, which is no fault of the shard's. The shard is kept
+            // and the task fails, to be run again.
+            LOGGER.error(e::getMessage, e);
+            throw e;
         }
         try {
             indexShardWriter.addDocument(document);

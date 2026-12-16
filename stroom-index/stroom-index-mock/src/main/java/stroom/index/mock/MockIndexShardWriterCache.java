@@ -77,8 +77,9 @@ public class MockIndexShardWriterCache implements IndexShardWriterCache {
     }
 
     @Override
-    public void commit(final long indexShardId) {
+    public boolean commit(final long indexShardId) {
         flush(indexShardId);
+        return true;
     }
 
     @Override

@@ -304,6 +304,12 @@ class UninterruptibleFSDirectory extends FSDirectory {
         private final long end;
         private boolean isClone;
 
+        /// Reads a whole file through the given channel.
+        ///
+        /// @param resourceDesc Describes the file, for messages.
+        /// @param channel      The file's channel, opened again if it is closed by an interrupt.
+        /// @param context      How the file is to be read.
+        /// @throws IOException If the size of the file cannot be read.
         ChannelIndexInput(final String resourceDesc,
                           final ReopeningChannel channel,
                           final IOContext context) throws IOException {

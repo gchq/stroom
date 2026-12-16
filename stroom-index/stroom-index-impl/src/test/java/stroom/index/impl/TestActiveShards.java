@@ -348,6 +348,7 @@ class TestActiveShards {
         final IndexRunTracker tracker = Mockito.mock(IndexRunTracker.class);
         Mockito.doThrow(new IndexException("no longer holds the lease"))
                 .when(tracker).beforeAdd(anyLong(), Mockito.eq(myIndexShardWriter));
+        Mockito.when(myIndexShardWriter.isLeaseLost()).thenReturn(true);
         final ActiveShards activeShards = createActiveShards();
 
         activeShards.addDocument(new IndexDocument(), tracker);
@@ -355,6 +356,23 @@ class TestActiveShards {
         Mockito.verify(indexShardWriterCache).closeIfCurrent(myIndexShardWriter);
         Mockito.verify(anotherIndexShardWriter).addDocument(any());
         // The shard is fine, and is written to again once its lease can be claimed, rather than replaced.
+        assertThat(indexShardDao.find(FindIndexShardCriteria.matchAll()).size()).isOne();
+    }
+
+    @Test
+    void testPurgeBeforeWritingFailsWithTheLeaseHeld_taskFailsAndWriterKept() {
+        Mockito.when(writers.getOrOpenWriter(anyLong())).thenReturn(myIndexShardWriter);
+        final IndexRunTracker tracker = Mockito.mock(IndexRunTracker.class);
+        final IndexException purgeFailed = new IndexException("Unable to delete the documents",
+                new IllegalStateException("merge failed"));
+        Mockito.doThrow(purgeFailed).when(tracker).beforeAdd(anyLong(), Mockito.eq(myIndexShardWriter));
+        final ActiveShards activeShards = createActiveShards();
+
+        // Not taken for a lost lease, which would close the writer for every document, then replace the shard.
+        assertThatThrownBy(() -> activeShards.addDocument(new IndexDocument(), tracker)).isSameAs(purgeFailed);
+
+        Mockito.verify(indexShardWriterCache, never()).closeIfCurrent(any());
+        Mockito.verify(writers, times(1)).getOrOpenWriter(anyLong());
         assertThat(indexShardDao.find(FindIndexShardCriteria.matchAll()).size()).isOne();
     }
 

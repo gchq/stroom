@@ -278,7 +278,11 @@ public class IndexShardStreamRecovery {
     // Commits the shard, which purges everything waiting in it first. A writer opened only for this is closed
     // again, which gives up its lease, so that other nodes can write to the shard.
     private void sweep(final long indexShardId) {
-        indexShardWriterCache.commit(indexShardId);
+        if (!indexShardWriterCache.commit(indexShardId)) {
+            // E.g. it is being opened, or its replaced commits are being pruned.
+            LOGGER.debug("Index shard {} was not committed for its purges, so they wait for the next sweep",
+                    indexShardId);
+        }
     }
 
     /// Warns, at most once an hour, of tasks that have been `Committing`, and purges that have been waiting,

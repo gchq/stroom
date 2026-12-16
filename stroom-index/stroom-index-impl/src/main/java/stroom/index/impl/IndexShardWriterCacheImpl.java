@@ -94,8 +94,6 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
     // The most closed shards to remove replaced commits from in one run.
     private static final int PRUNE_BATCH_SIZE = 100;
 
-    // The shards found corrupt whose closes were given up, with the reasons, until they are marked.
-    private final Map<Long, String> corruptShardsToMark = new ConcurrentHashMap<>();
     // Marks a flush that is queued but has not begun.
     private static final long FLUSH_QUEUED = Long.MIN_VALUE;
 
@@ -103,9 +101,10 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
     private final LuceneIndexDocCache luceneIndexDocCache;
     private final IndexShardDao indexShardDao;
     private final Map<Long, ShardSlot> slots = new ConcurrentHashMap<>();
-    // When each flush under way began, from the sweep or a background flush, by shard.
-    // When each flush under way began, or FLUSH_QUEUED for one that has not begun.
+    // When each flush under way began, or FLUSH_QUEUED for one that has not begun, by shard.
     private final Map<Long, Long> flushStartMs = new ConcurrentHashMap<>();
+    // The shards found corrupt whose closes were given up, with the reasons, until they are marked.
+    private final Map<Long, String> corruptShardsToMark = new ConcurrentHashMap<>();
     // Shards whose background flush found a flush already under way, which may have begun before the latest
     // documents, so another follows it.
     private final Set<Long> flushAgainShardIds = ConcurrentHashMap.newKeySet();
@@ -234,7 +233,8 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
     void dropWriterOfLostLease(final long indexShardId) {
         final ShardSlot slot = slots.get(indexShardId);
         if (slot != null && !indexShardLeases.isHeld(indexShardId)) {
-            slot.close();
+            // Checked again once any open under way has ended, as the writer it opens has a lease of its own.
+            slot.closeUnless(() -> indexShardLeases.isHeld(indexShardId));
         }
     }
 
@@ -266,7 +266,7 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
     }
 
     @Override
-    public void commit(final long indexShardId) {
+    public boolean commit(final long indexShardId) {
         while (true) {
             final ShardSlot slot = slots.computeIfAbsent(indexShardId, this::createSlot);
             final Optional<IndexShardWriter> opened;
@@ -281,12 +281,11 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
             }
             // A writer being opened by another thread is not waited for. Its own flushes commit the shard.
             try {
-                flush(slot);
+                return flush(slot);
             } finally {
                 // Left open if indexing has started to use it meanwhile.
                 opened.ifPresent(writer -> slot.closeIfIdle(writer, lastUsedMs));
             }
-            return;
         }
     }
 
@@ -349,15 +348,31 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
         // The writer being opened is not OPEN yet, so the limit is reached if as many others are.
         if (countSlots(slot -> slot.getState() == State.OPEN) >= maxOpenWriters
             && limitingOpenWriters.compareAndSet(false, true)) {
-            closeLeastUsedInBackground();
+            closeLeastUsedInBackground(null);
         }
     }
 
     // Called having set limitingOpenWriters, so that one thread at a time closes writers to keep to the limit.
-    private void closeLeastUsedInBackground() {
+    // Given the writers the sweep found open, leaving out the idle ones it is closing, it closes those over the
+    // limit once. Otherwise it counts the writers open or being opened, and goes on until within the limit, as
+    // writers that were being opened as it began, whose opens started no closer of their own, may since be
+    // open.
+    private void closeLeastUsedInBackground(final List<ShardSlot> sweptOpen) {
         final boolean queued = runInBackground("Closing least used writers", () -> {
             try {
-                closeLeastUsed(findOpenSlots(), indexWriterConfigProvider.get().getMaxOpenWriters());
+                final int maxOpenWriters = indexWriterConfigProvider.get().getMaxOpenWriters();
+                if (sweptOpen != null) {
+                    closeLeastUsed(sweptOpen, sweptOpen.size(), maxOpenWriters);
+                } else {
+                    boolean keptToLimit;
+                    do {
+                        final int openCount = (int) countSlots(slot -> slot.getState() == State.OPEN
+                                                                 || slot.getState() == State.OPENING);
+                        final int excess = openCount - maxOpenWriters;
+                        keptToLimit = closeLeastUsed(findOpenSlots(), openCount, maxOpenWriters) >= excess;
+                        // Again while it closed some, in case more have opened meanwhile.
+                    } while (keptToLimit && countSlots(slot -> slot.getState() == State.OPEN) > maxOpenWriters);
+                }
             } finally {
                 limitingOpenWriters.set(false);
             }
@@ -859,11 +874,12 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
 
     // Flushes the writer if it is open, without counting as a use. A writer that the flush finds unusable can
     // take no more documents, so it is closed.
-    private void flush(final ShardSlot slot) {
+    // Says whether the writer was open to flush.
+    private boolean flush(final ShardSlot slot) {
         final long startMs = clock.getAsLong();
         final AtomicReference<IndexShardWriter> unusable = new AtomicReference<>();
         try {
-            slot.useIfOpen(writer -> {
+            return slot.useIfOpen(writer -> {
                 try {
                     writer.flush();
                     if (!writer.isLastFlushFailed()) {
@@ -875,8 +891,8 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
                         unusable.set(writer);
                     }
                 }
-                return null;
-            });
+                return Boolean.TRUE;
+            }).isPresent();
         } finally {
             final IndexShardWriter writer = unusable.get();
             if (writer != null) {
@@ -940,7 +956,7 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
         });
 
         if (open.size() > config.getMaxOpenWriters() && limitingOpenWriters.compareAndSet(false, true)) {
-            closeLeastUsedInBackground();
+            closeLeastUsedInBackground(open);
         }
         markGivenUpCorruptShards();
         warnOfSlowFlushes(config.getFlushTimeout(), nowMs);
@@ -949,10 +965,12 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
                 "pruneReplacedCommits()");
     }
 
-    // Closes the writers used least lately, of those not in use, until no more than the most allowed are
-    // open. A writer in use is never closed to keep to the limit, which is exceeded instead, with a warning.
-    private void closeLeastUsed(final List<ShardSlot> open, final int maxOpenWriters) {
-        final int excess = open.size() - maxOpenWriters;
+    // Closes the writers used least lately, of the given open ones not in use, until no more than the most
+    // allowed are open. A writer in use is never closed to keep to the limit, which is exceeded instead, with a
+    // warning. Says how many it closed.
+    private int closeLeastUsed(final List<ShardSlot> open, final int openCount, final int maxOpenWriters) {
+        final int excess = openCount - maxOpenWriters;
+        int closed = 0;
         if (excess > 0) {
             LOGGER.debug("Closing {} writers as more than {} are open", excess, maxOpenWriters);
             // Sorted on a copy of when each was last used, as uses change it meanwhile, and a sort whose
@@ -961,7 +979,6 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
                     .map(slot -> new LastUse(slot, slot.getLastUsedMs()))
                     .sorted(Comparator.comparingLong(LastUse::lastUsedMs))
                     .toList();
-            int closed = 0;
             for (final LastUse lastUse : leastUsedFirst) {
                 if (closed >= excess) {
                     break;
@@ -971,12 +988,13 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
                 }
             }
             if (closed < excess) {
-                final int stillOpen = open.size() - closed;
+                final int stillOpen = openCount - closed;
                 LOGGER.warn("{} index shard writers are open, more than the most allowed of {}, as the others are "
                             + "in use. Configure this with property stroom.index.writer.maxOpenWriters",
                         stillOpen, maxOpenWriters);
             }
         }
+        return closed;
     }
 
     private void warnOfSlowFlushes(final StroomDuration flushTimeout, final long nowMs) {

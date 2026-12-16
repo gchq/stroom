@@ -160,8 +160,12 @@ class DynamicIndexingFilter extends AbstractFieldFilter {
     @Override
     public void endProcessing() {
         try {
-            flushFields();
-            endIndexRun();
+            try {
+                flushFields();
+            } finally {
+                // Even if the fields could not be saved, so that what the run wrote is committed.
+                endIndexRun();
+            }
         } finally {
             super.endProcessing();
         }

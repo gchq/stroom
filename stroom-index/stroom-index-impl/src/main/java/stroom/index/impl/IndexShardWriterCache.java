@@ -50,13 +50,14 @@ public interface IndexShardWriterCache {
 
     /// Commits a shard once, e.g. so that the purges waiting for it are made. A writer that is open already is
     /// flushed. Otherwise one is opened for the commit and closed again, which gives up any lease, so that
-    /// other nodes can write to the shard. Not a use, so it does not keep an idle writer open. A writer that
-    /// another thread is opening is left to commit the shard itself.
+    /// other nodes can write to the shard. Not a use, so it does not keep an idle writer open. A shard that
+    /// another thread is opening, or whose replaced commits are being pruned, or that is closing or broken, is
+    /// left as it is, and the caller may try again later.
     ///
     /// @param indexShardId The id of the shard.
-    /// @throws ShardBusyException   If the shard's lease is held elsewhere.
-    /// @throws ShardBrokenException If the shard is broken.
-    void commit(long indexShardId);
+    /// @return True if the shard was committed, false if it was left as it is.
+    /// @throws ShardBusyException If the shard's lease is held elsewhere.
+    boolean commit(long indexShardId);
 
     /// Commits a shard's writer now if it is open, and waits for the commit. Not a use, so it does not keep
     /// an idle writer open.

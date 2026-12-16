@@ -70,6 +70,7 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.function.LongConsumer;
 import java.util.function.LongSupplier;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -713,6 +714,83 @@ class TestIndexShardWriterCacheImpl {
         }
 
         @Test
+        void testLostLease_shardBeingOpenedWithANewLease_newWriterIsLeftAlone() throws Exception {
+            volumeType = VolumeType.SHARED;
+            final CountDownLatch opening = new CountDownLatch(1);
+            final CountDownLatch release = new CountDownLatch(1);
+            Mockito.doAnswer(invocation -> {
+                opening.countDown();
+                assertThat(release.await(10, TimeUnit.SECONDS)).isTrue();
+                return createWriter(invocation.<IndexShard>getArgument(0).getId());
+            }).when(luceneProvider).createIndexShardWriter(any(), anyInt());
+            final AtomicBoolean held = new AtomicBoolean();
+            Mockito.when(indexShardLeases.isHeld(SHARD)).thenAnswer(invocation -> held.get());
+            final CompletableFuture<IndexShardWriter> opener = CompletableFuture.supplyAsync(() ->
+                    open(queuedWriterCache, SHARD));
+            assertThat(opening.await(10, TimeUnit.SECONDS)).isTrue();
+
+            // The old writer's lease was lost, and the open under way has not yet claimed a new one.
+            final CompletableFuture<Void> drop = CompletableFuture.runAsync(() ->
+                    queuedWriterCache.dropWriterOfLostLease(SHARD));
+            Thread.sleep(100);
+            held.set(true);
+            release.countDown();
+
+            assertThat(opener).succeedsWithin(HANG_LIMIT);
+            assertThat(drop).succeedsWithin(HANG_LIMIT);
+            Mockito.verify(writers.getFirst(), Mockito.never()).close();
+            assertThat(queuedWriterCache.getState(SHARD)).isEqualTo(State.OPEN);
+        }
+
+        @Test
+        void testOpen_overTheLimitWhileOthersOpen_keptToTheLimitOnceTheyAreOpen() throws Exception {
+            config.set(config(null, null, null, null, null, 1));
+            open(queuedWriterCache, 1);
+            final Map<Long, CountDownLatch> releases = new ConcurrentHashMap<>();
+            final Map<Long, CountDownLatch> openings = new ConcurrentHashMap<>();
+            for (long id = 2; id <= 3; id++) {
+                releases.put(id, new CountDownLatch(1));
+                openings.put(id, new CountDownLatch(1));
+            }
+            Mockito.doAnswer(invocation -> {
+                final long id = invocation.<IndexShard>getArgument(0).getId();
+                openings.get(id).countDown();
+                assertThat(releases.get(id).await(10, TimeUnit.SECONDS)).isTrue();
+                return createWriter(id);
+            }).when(luceneProvider).createIndexShardWriter(any(), anyInt());
+            nowMs.addAndGet(1_000);
+            final CompletableFuture<IndexShardWriter> second = CompletableFuture.supplyAsync(() ->
+                    open(queuedWriterCache, 2));
+            final CompletableFuture<IndexShardWriter> third = CompletableFuture.supplyAsync(() ->
+                    open(queuedWriterCache, 3));
+            assertThat(openings.get(2L).await(10, TimeUnit.SECONDS)).isTrue();
+            assertThat(openings.get(3L).await(10, TimeUnit.SECONDS)).isTrue();
+
+            // The second opens, and starts a closer while the third is still being opened.
+            releases.get(2L).countDown();
+            assertThat(second).succeedsWithin(HANG_LIMIT);
+            runQueuedTask();
+            releases.get(3L).countDown();
+            assertThat(third).succeedsWithin(HANG_LIMIT);
+
+            // The third started no closer of its own, as one was running, so that one allowed for it.
+            final long open = Stream.of(1L, 2L, 3L)
+                    .filter(id -> queuedWriterCache.getState(id) == State.OPEN)
+                    .count();
+            assertThat(open).isOne();
+        }
+
+        @Test
+        void testCommit_brokenShard_saysItWasNotCommitted() {
+            Mockito.doThrow(new ShardBrokenException("unreadable index"))
+                    .when(luceneProvider).createIndexShardWriter(any(), anyInt());
+            assertThatThrownBy(() -> queuedWriterCache.commit(SHARD)).isInstanceOf(ShardBrokenException.class);
+
+            // So that the purges are known to be still waiting.
+            assertThat(queuedWriterCache.commit(SHARD)).isFalse();
+        }
+
+        @Test
         void testOpen_eachOpeningHasAWriterIdOfItsOwn() throws InterruptedException {
             final IndexShardWriter first = open(queuedWriterCache, SHARD);
             queuedWriterCache.closeIfCurrent(first);
@@ -827,7 +905,7 @@ class TestIndexShardWriterCacheImpl {
 
         @Test
         void testCommit_closedShard_openedCommittedAndClosedAgain() throws InterruptedException {
-            queuedWriterCache.commit(SHARD);
+            assertThat(queuedWriterCache.commit(SHARD)).isTrue();
 
             Mockito.verify(writers.getFirst()).flush();
             waitFor(() -> queuedWriterCache.getState(SHARD) == State.CLOSED);
