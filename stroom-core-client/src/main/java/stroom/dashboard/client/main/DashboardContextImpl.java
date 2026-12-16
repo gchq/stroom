@@ -483,11 +483,8 @@ public class DashboardContextImpl implements HasHandlers, DashboardContext {
         final Set<String> values = found.selection.getValues();
         final List<ExpressionItem> children = new ArrayList<>();
         for (final String value : values) {
-            if (ParamUtil.containsWhitespace(value)) {
-                children.add(term.copy().value("'" + value + "'").build());
-            } else {
-                children.add(term.copy().value(value).build());
-            }
+            // gh-6256 This is a term value so must not have quotes added around values with spaces
+            children.add(term.copy().value(value).build());
         }
 
         final ExpressionOperator child = ExpressionOperator.builder().op(Op.OR).children(children).build();
