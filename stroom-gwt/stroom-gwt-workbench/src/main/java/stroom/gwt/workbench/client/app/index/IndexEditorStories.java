@@ -71,13 +71,19 @@ public final class IndexEditorStories {
                   "denseVectorFieldConfig": {"vectorSimilarityFunction": "COSINE", "segmentSize": 1500}}],
               "pageResponse": {"offset": 0, "length": 3, "total": 3, "exact": true}}""";
 
-    // IndexResource.find() (shards): a shard, with 2024-02-01T09:33:20Z as its commit time
+    // IndexResource.find() (shards): a shard, with 2024-02-01T09:33:20Z as its commit time, and one found
+    // corrupt
     private static final String SHARDS = """
             {"values": [{"id": 1, "nodeName": "node1", "partition": "2024-01", "status": "OPEN",
                 "documentCount": 12345, "fileSize": 500000, "volume": {"id": 1, "path": "/data/index/1"},
                 "commitMs": 1706780000000, "commitDurationMs": 1500, "commitDocumentCount": 100,
+                "indexVersion": "9.11.1", "indexUuid": "index-events"},
+              {"id": 2, "nodeName": "node1", "partition": "2023-12", "status": "CORRUPT",
+                "corruptReason": "checksum failed (hardware problem?)",
+                "documentCount": 10, "fileSize": 1000, "volume": {"id": 1, "path": "/data/index/2"},
+                "commitMs": 1706780000000, "commitDurationMs": 10, "commitDocumentCount": 10,
                 "indexVersion": "9.11.1", "indexUuid": "index-events"}],
-              "pageResponse": {"offset": 0, "length": 1, "total": 1, "exact": true}}""";
+              "pageResponse": {"offset": 0, "length": 2, "total": 2, "exact": true}}""";
 
     // IndexVolumeGroupResource.find(): the volume groups
     private static final String VOLUME_GROUPS = """
@@ -181,6 +187,17 @@ public final class IndexEditorStories {
                     // File Size is an IEC byte size
                     play.expect(info.queryByText("500000")).toBeNull();
                     play.expect(info.getByText("488K")).toBeInTheDocument();
+                    // A shard that is not corrupt has no reason
+                    play.expect(info.queryByText("Corrupt Reason")).toBeNull();
+                    // A shard found corrupt says why, in its row and its info
+                    play.expect(play.getByText("checksum failed (hardware problem?)", StroomDom.GRID_CELL_TEXT))
+                            .toBeInTheDocument();
+                    play.click(play.within(play.getByText("2023-12").closest(StroomDom.GRID_ROW))
+                            .querySelector(".icon-cell"));
+                    final Play corruptInfo = play.within(screen.findByText("/data/index/2").closest("table"));
+                    play.expect(corruptInfo.getByText("Corrupt Reason")).toBeInTheDocument();
+                    play.expect(corruptInfo.getByText("checksum failed (hardware problem?)"))
+                            .toBeInTheDocument();
                     DocEditors.expectNoProblems(play);
                 })
                 // Editing a dense vector field shows the dense vector settings
