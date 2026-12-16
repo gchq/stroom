@@ -42,11 +42,11 @@ class TestAskUserTool {
     private static final String ARGUMENTS = """
             {"intro": "A few decisions before I save the translation",
              "questions": [
-               {"question": "Which action element for tweets?",
+               {"question": "Which action element for tweets?", "label": "Tweet action",
                 "options": ["Unknown, with the fields as Data", "Create"],
                 "recommended": "Unknown, with the fields as Data"},
-               {"question": "Which schema version?", "options": ["3.4.2", "3.2.3"], "recommended": "3.4.2",
-                "allow_custom": false}]}""";
+               {"question": "Which schema version?", "label": "Schema version", "options": ["3.4.2", "3.2.3"],
+                "recommended": "3.4.2", "allow_custom": false}]}""";
 
     private final McpElicitations elicitations = Mockito.mock(McpElicitations.class);
     private final AiChatRunManager runManager = Mockito.mock(AiChatRunManager.class);
@@ -70,7 +70,7 @@ class TestAskUserTool {
                 (Map<String, Map<String, Object>>) form.getValue().get("properties");
         // Options the user may add to are suggestions; ones they can't are the only answers allowed.
         assertThat(properties.get("q1"))
-                .containsEntry("title", "Which action element for tweets?")
+                .containsEntry("title", "Tweet action")
                 .containsEntry("examples", List.of("Unknown, with the fields as Data", "Create"))
                 .containsEntry("default", "Unknown, with the fields as Data")
                 .doesNotContainKey("enum");
@@ -182,7 +182,7 @@ class TestAskUserTool {
         final String options = String.join(", ", IntStream.range(0, AskUserTool.MAX_OPTIONS)
                 .mapToObj(i -> option.formatted(i)).toList());
         final String question = "{\"question\": \"" + "q".repeat(AskUserTool.MAX_QUESTION_CHARS) + "\", "
-                                + "\"options\": [" + options + "]}";
+                                + "\"label\": \"Q\", \"options\": [" + options + "]}";
         final String tooMany = "{\"questions\": [" + String.join(", ", Collections.nCopies(
                 AskUserTool.MAX_QUESTIONS, question)) + "]}";
         final String longIntro = "{\"intro\": \"" + "i".repeat(3_000) + "\", "
@@ -240,6 +240,63 @@ class TestAskUserTool {
         assertThat(questions).singleElement()
                 .satisfies(question -> assertThat(question.options()).containsExactly("a", "b"));
         assertThat(AskUserTool.form(questions).toString()).doesNotContain("optionDescriptions");
+    }
+
+    @Test
+    void eachQuestionsLabelIsItsTabAndTheQuestionIsAskedUnderIt() {
+        // Chat 232: the ECS index plan's questions, up to 200 characters, were their own tabs' labels, cut short.
+        final List<AskUserTool.Question> questions = AskUserTool.questions(ARGUMENTS);
+
+        @SuppressWarnings("unchecked") final Map<String, Map<String, Object>> properties =
+                (Map<String, Map<String, Object>>) AskUserTool.form(questions).get("properties");
+        assertThat(properties.get("q1"))
+                .containsEntry("title", "Tweet action")
+                .containsEntry("description", "Which action element for tweets?");
+        assertThat(properties.get("q2"))
+                .containsEntry("title", "Schema version")
+                .containsEntry("description", "Which schema version?");
+    }
+
+    @Test
+    void aSingleQuestionNeedsNoLabel() {
+        final List<AskUserTool.Question> questions = AskUserTool.questions(
+                "{\"questions\": [{\"question\": \"Which environment is it?\", \"options\": [\"Production\"]}]}");
+
+        @SuppressWarnings("unchecked") final Map<String, Map<String, Object>> properties =
+                (Map<String, Map<String, Object>>) AskUserTool.form(questions).get("properties");
+        assertThat(properties.get("q1"))
+                .containsEntry("title", "Which environment is it?")
+                .doesNotContainKey("description");
+    }
+
+    @Test
+    void questionsWithoutLabelsAreRefusedWhenThereAreTwoOrMore() {
+        final String unlabelled = """
+                {"questions": [{"question": "Should Send/Source/User also feed user.target?", "label": "Target user",
+                                "options": ["Yes", "No"]},
+                               {"question": "Is the field plan as drafted acceptable?", "options": ["Yes", "No"]}]}""";
+
+        assertThat(run(unlabelled))
+                .startsWith("Error: ")
+                .contains("'Is the field plan as drafted acceptable?' has no label")
+                .contains("under " + AskUserTool.MAX_QUESTION_LABEL_CHARS + " characters")
+                .contains("nothing was asked");
+        Mockito.verifyNoInteractions(elicitations);
+    }
+
+    @Test
+    void anOverLongQuestionLabelIsRefusedRatherThanCut() {
+        final String label = "L".repeat(AskUserTool.MAX_QUESTION_LABEL_CHARS + 1);
+        final String overLong = "{\"questions\": [{\"question\": \"Which?\", \"label\": \"" + label
+                                + "\", \"options\": [\"a\"]}]}";
+
+        assertThat(run(overLong))
+                .startsWith("Error: The label '" + label + "'")
+                .contains("may be at most " + AskUserTool.MAX_QUESTION_LABEL_CHARS)
+                .contains("nothing was asked");
+        assertThat(AskUserTool.questions(overLong.replace(label, label.substring(1))).getFirst().label())
+                .hasSize(AskUserTool.MAX_QUESTION_LABEL_CHARS);
+        Mockito.verifyNoInteractions(elicitations);
     }
 
     private String run(final String arguments) {

@@ -49,6 +49,7 @@ public class AskUserTool extends AbstractBuiltInTool {
     static final String INTRO_ARG = "intro";
     static final String QUESTIONS_ARG = "questions";
     static final String QUESTION = "question";
+    static final String QUESTION_LABEL = "label";
     static final String OPTIONS = "options";
     static final String RECOMMENDED = "recommended";
     static final String ALLOW_CUSTOM = "allow_custom";
@@ -61,6 +62,8 @@ public class AskUserTool extends AbstractBuiltInTool {
     static final int MAX_QUESTIONS = 8;
     static final int MAX_OPTIONS = 6;
     static final int MAX_QUESTION_CHARS = 500;
+    /// The longest a question's label, its tab's title, may be.
+    static final int MAX_QUESTION_LABEL_CHARS = 30;
     /// The longest an option's label may be. A longer one is refused rather than cut (a cut label reads wrongly,
     /// and no longer matches the answer recommended), and the model told to put the detail in its description.
     static final int MAX_OPTION_LABEL_CHARS = 120;
@@ -85,6 +88,9 @@ public class AskUserTool extends AbstractBuiltInTool {
     public ToolDefinition definition() {
         final ObjectSchema question = ObjectSchema.builder()
                 .addStringProperty(QUESTION, "The question, on its own, e.g. 'Which environment is it?'.")
+                .addStringProperty(QUESTION_LABEL, "The question's tab: a summary in 1 to 4 words, under "
+                                                   + MAX_QUESTION_LABEL_CHARS + " characters, e.g. 'Environment'. "
+                                                   + "Needed when you ask 2 or more questions.")
                 .addProperty(OPTIONS, ArraySchema.builder()
                         .items(StringSchema.builder().build())
                         .description("Sensible answers to choose from (2 to " + MAX_OPTIONS + "), the best "
@@ -216,9 +222,36 @@ public class AskUserTool extends AbstractBuiltInTool {
                                        && options.contains(value.strip())
                     ? value.strip()
                     : null;
-            questions.add(new Question(text.strip(), options, descriptions, recommended, allowCustom));
+            questions.add(new Question(text.strip(), checkedQuestionLabel(map.get(QUESTION_LABEL)), options,
+                    descriptions, recommended, allowCustom));
+        }
+        if (questions.size() > 1) {
+            // Each question's page has a tab, titled by its label.
+            questions.stream().filter(question -> question.label() == null).findFirst().ifPresent(question -> {
+                throw new IllegalArgumentException("The question '" + question.text() + "' has no label. With 2 or "
+                                                   + "more questions, give each a label, its tab: a summary in 1 to "
+                                                   + "4 words, under " + MAX_QUESTION_LABEL_CHARS + " characters, "
+                                                   + "e.g. 'Environment'. Then call again; nothing was asked.");
+            });
         }
         return questions;
+    }
+
+    /// @return The question's label, trimmed, or null if none was given.
+    /// @throws IllegalArgumentException if it is too long: refused rather than cut, as a cut label reads wrongly.
+    private static String checkedQuestionLabel(final Object given) {
+        final String value = given instanceof final String text
+                ? text.strip()
+                : "";
+        if (value.length() > MAX_QUESTION_LABEL_CHARS) {
+            throw new IllegalArgumentException("The label '" + value + "' is " + value.length() + " characters "
+                                               + "long, but a question's label may be at most "
+                                               + MAX_QUESTION_LABEL_CHARS + ". Give a summary in 1 to 4 words, "
+                                               + "then call again; nothing was asked.");
+        }
+        return value.isEmpty()
+                ? null
+                : value;
     }
 
     /// @return An option's text. Models are asked for text, but some give an object with a label and a
@@ -273,15 +306,21 @@ public class AskUserTool extends AbstractBuiltInTool {
         return value;
     }
 
-    /// @return The questions as a form: a text field per question, whose suggested answers are its examples (or
-    /// the only answers allowed, if the user can't give their own), with the recommended one as its default.
+    /// @return The questions as a form: a text field per question, titled by its label (its tab) with the question
+    /// as its description, or else by the question; whose suggested answers are its examples (or the only answers
+    /// allowed, if the user can't give their own), with the recommended one as its default.
     static Map<String, Object> form(final List<Question> questions) {
         final Map<String, Object> properties = new LinkedHashMap<>();
         for (int i = 0; i < questions.size(); i++) {
             final Question question = questions.get(i);
             final Map<String, Object> field = new LinkedHashMap<>();
             field.put("type", "string");
-            field.put("title", question.text());
+            if (question.label() != null) {
+                field.put("title", question.label());
+                field.put("description", question.text());
+            } else {
+                field.put("title", question.text());
+            }
             if (!question.options().isEmpty()) {
                 field.put(question.allowCustom()
                         ? "examples"
@@ -334,12 +373,14 @@ public class AskUserTool extends AbstractBuiltInTool {
 
     /// A question for the user.
     ///
-    /// @param text        The question.
+    /// @param text               The question.
+    /// @param label              Its tab's title, a summary of it, or null if none was given.
     /// @param options            Answers to choose from.
     /// @param optionDescriptions What each answer means, an empty string for one the agent didn't explain.
     /// @param recommended        The answer the agent recommends, or null.
     /// @param allowCustom        True if the user may give their own answer.
     record Question(String text,
+                    String label,
                     List<String> options,
                     List<String> optionDescriptions,
                     String recommended,

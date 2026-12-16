@@ -852,6 +852,10 @@ Asks the user the questions you need answered before you carry on, and waits for
             "description" : "True (the default) if the user may type their own answer; false if only the options make sense.",
             "type" : "boolean"
           },
+          "label" : {
+            "description" : "The question's tab: a summary in 1 to 4 words, under 30 characters, e.g. 'Environment'. Needed when you ask 2 or more questions.",
+            "type" : "string"
+          },
           "options" : {
             "description" : "Sensible answers to choose from (2 to 6), the best first. Each is a short label, under 80 characters, e.g. 'Production'. Put any detail in the option's description, by giving the option as {\"label\": \"...\", \"description\": \"...\"}, not in the label.",
             "items" : {

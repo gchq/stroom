@@ -17,7 +17,7 @@ Run 2: answered: Searching Production for the last 3 days.
     {
       "callId" : "call-1",
       "tool" : "ask_user",
-      "arguments" : "{\"intro\":\"Before I search\",\"questions\":[{\"question\":\"Which environment?\",\"options\":[\"Production\",\"Test\"],\"recommended\":\"Production\"},{\"question\":\"How far back?\",\"options\":[\"24 hours\",\"7 days\"]}]}",
+      "arguments" : "{\"intro\":\"Before I search\",\"questions\":[{\"question\":\"Which environment?\",\"label\":\"Environment\",\"options\":[\"Production\",\"Test\"],\"recommended\":\"Production\"},{\"question\":\"How far back?\",\"label\":\"Period\",\"options\":[\"24 hours\",\"7 days\"]}]}",
       "rationale" : "A couple of questions first.",
       "responseId" : "response-1"
     }
@@ -33,14 +33,16 @@ Run 2: answered: Searching Production for the last 3 days.
         "properties" : {
           "q1" : {
             "type" : "string",
-            "title" : "Which environment?",
+            "title" : "Environment",
+            "description" : "Which environment?",
             "examples" : [ "Production", "Test" ],
             "default" : "Production",
             "maxLength" : 2000
           },
           "q2" : {
             "type" : "string",
-            "title" : "How far back?",
+            "title" : "Period",
+            "description" : "How far back?",
             "examples" : [ "24 hours", "7 days" ],
             "maxLength" : 2000
           }
@@ -66,14 +68,16 @@ Run 2: answered: Searching Production for the last 3 days.
         "properties" : {
           "q1" : {
             "type" : "string",
-            "title" : "Which environment?",
+            "title" : "Environment",
+            "description" : "Which environment?",
             "examples" : [ "Production", "Test" ],
             "default" : "Production",
             "maxLength" : 2000
           },
           "q2" : {
             "type" : "string",
-            "title" : "How far back?",
+            "title" : "Period",
+            "description" : "How far back?",
             "examples" : [ "24 hours", "7 days" ],
             "maxLength" : 2000
           }
@@ -119,7 +123,7 @@ Tools offered: ask_user, memory, propose_query, read_turn
     Find the failed logons.
 [2] AI
     A couple of questions first.
-    Calls ask_user as call-1 with {"intro":"Before I search","questions":[{"question":"Which environment?","options":["Production","Test"],"recommended":"Production"},{"question":"How far back?","options":["24 hours","7 days"]}]}
+    Calls ask_user as call-1 with {"intro":"Before I search","questions":[{"question":"Which environment?","label":"Environment","options":["Production","Test"],"recommended":"Production"},{"question":"How far back?","label":"Period","options":["24 hours","7 days"]}]}
 [3] TOOL RESULT for call-1 (ask_user)
     The user answered:
     - Which environment?

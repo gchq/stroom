@@ -248,9 +248,11 @@ class TestScriptedChatRuns {
                         ScriptedChatModel.call("call-1", "ask_user", "{\"intro\":\"Before I search\","
                                                                      + "\"questions\":["
                                                                      + "{\"question\":\"Which environment?\","
+                                                                     + "\"label\":\"Environment\","
                                                                      + "\"options\":[\"Production\",\"Test\"],"
                                                                      + "\"recommended\":\"Production\"},"
                                                                      + "{\"question\":\"How far back?\","
+                                                                     + "\"label\":\"Period\","
                                                                      + "\"options\":[\"24 hours\",\"7 days\"]}"
                                                                      + "]}"),
                         // In the same step, so not reached before the run stops: it isn't stored, so the next
