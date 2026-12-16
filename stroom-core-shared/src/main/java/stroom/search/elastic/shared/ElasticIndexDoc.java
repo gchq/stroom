@@ -61,6 +61,7 @@ import java.util.Objects;
         "rerankTextFieldSuffix",
         "rerankScoreFieldSuffix",
         "rerankScoreMinimum",
+        "vectorSimilarityThreshold",
         "defaultExtractionPipeline",
         "retentionExpression"
 })
@@ -139,6 +140,11 @@ public class ElasticIndexDoc extends AbstractDoc {
     @JsonProperty
     private final Float rerankScoreMinimum;
 
+    // The lowest similarity score, from 0 to 1, at which a row counts as similar to a vector term's
+    // text, or null for none. Vector terms can only be negated when this is set.
+    @JsonProperty
+    private final Float vectorSimilarityThreshold;
+
     /**
      * Array of fields, populated at query time
      */
@@ -170,6 +176,7 @@ public class ElasticIndexDoc extends AbstractDoc {
             @JsonProperty("rerankTextFieldSuffix") final String rerankTextFieldSuffix,
             @JsonProperty("rerankScoreFieldSuffix") final String rerankScoreFieldSuffix,
             @JsonProperty("rerankScoreMinimum") final Float rerankScoreMinimum,
+            @JsonProperty("vectorSimilarityThreshold") final Float vectorSimilarityThreshold,
             @JsonProperty("defaultExtractionPipeline") final DocRef defaultExtractionPipeline) {
         super(TYPE, uuid, name, version, createTimeMs, updateTimeMs, createUser, updateUser);
         this.description = description;
@@ -200,6 +207,7 @@ public class ElasticIndexDoc extends AbstractDoc {
             this.rerankScoreFieldSuffix = rerankScoreFieldSuffix;
         }
         this.rerankScoreMinimum = Objects.requireNonNullElse(rerankScoreMinimum, DEFAULT_RERANK_SCORE_MINIMUM);
+        this.vectorSimilarityThreshold = vectorSimilarityThreshold;
         this.defaultExtractionPipeline = defaultExtractionPipeline;
     }
 
@@ -258,6 +266,12 @@ public class ElasticIndexDoc extends AbstractDoc {
         return rerankScoreMinimum;
     }
 
+    /// @return The lowest similarity score, from 0 to 1, at which a row counts as similar to a vector
+    /// term's text, or `null` if no threshold is set.
+    public Float getVectorSimilarityThreshold() {
+        return vectorSimilarityThreshold;
+    }
+
     public DocRef getDefaultExtractionPipeline() {
         return defaultExtractionPipeline;
     }
@@ -281,6 +295,7 @@ public class ElasticIndexDoc extends AbstractDoc {
                Objects.equals(rerankTextFieldSuffix, that.rerankTextFieldSuffix) &&
                Objects.equals(rerankScoreFieldSuffix, that.rerankScoreFieldSuffix) &&
                Objects.equals(rerankScoreMinimum, that.rerankScoreMinimum) &&
+               Objects.equals(vectorSimilarityThreshold, that.vectorSimilarityThreshold) &&
                Objects.equals(fields, that.fields) &&
                Objects.equals(timeField, that.timeField) &&
                Objects.equals(defaultExtractionPipeline, that.defaultExtractionPipeline);
@@ -299,6 +314,7 @@ public class ElasticIndexDoc extends AbstractDoc {
                 rerankTextFieldSuffix,
                 rerankScoreFieldSuffix,
                 rerankScoreMinimum,
+                vectorSimilarityThreshold,
                 fields,
                 timeField,
                 defaultExtractionPipeline);
@@ -317,6 +333,7 @@ public class ElasticIndexDoc extends AbstractDoc {
                ", rerankTextFieldSuffix='" + rerankTextFieldSuffix + '\'' +
                ", rerankScoreFieldSuffix='" + rerankScoreFieldSuffix + '\'' +
                ", rerankScoreMinimum=" + rerankScoreMinimum +
+               ", vectorSimilarityThreshold=" + vectorSimilarityThreshold +
                ", fields=" + fields +
                ", timeField='" + timeField + '\'' +
                ", defaultExtractionPipeline=" + defaultExtractionPipeline +
@@ -346,6 +363,7 @@ public class ElasticIndexDoc extends AbstractDoc {
         private String rerankTextFieldSuffix = DEFAULT_RERANK_TEXT_FIELD_SUFFIX;
         private String rerankScoreFieldSuffix = DEFAULT_RERANK_SCORE_FIELD_SUFFIX;
         private Float rerankScoreMinimum = DEFAULT_RERANK_SCORE_MINIMUM;
+        private Float vectorSimilarityThreshold;
 
         private Builder() {
         }
@@ -365,6 +383,7 @@ public class ElasticIndexDoc extends AbstractDoc {
             this.rerankTextFieldSuffix = elasticIndexDoc.rerankTextFieldSuffix;
             this.rerankScoreFieldSuffix = elasticIndexDoc.rerankScoreFieldSuffix;
             this.rerankScoreMinimum = elasticIndexDoc.rerankScoreMinimum;
+            this.vectorSimilarityThreshold = elasticIndexDoc.vectorSimilarityThreshold;
         }
 
         public Builder clusterRef(final DocRef clusterRef) {
@@ -436,6 +455,14 @@ public class ElasticIndexDoc extends AbstractDoc {
             return self();
         }
 
+        /// @param vectorSimilarityThreshold The lowest similarity score, from 0 to 1, at which a row
+        ///                                  counts as similar to a vector term's text, or `null` for none.
+        /// @return This builder.
+        public Builder vectorSimilarityThreshold(final Float vectorSimilarityThreshold) {
+            this.vectorSimilarityThreshold = vectorSimilarityThreshold;
+            return self();
+        }
+
         @Override
         protected Builder self() {
             return this;
@@ -462,6 +489,7 @@ public class ElasticIndexDoc extends AbstractDoc {
                     rerankTextFieldSuffix,
                     rerankScoreFieldSuffix,
                     rerankScoreMinimum,
+                    vectorSimilarityThreshold,
                     defaultExtractionPipeline);
         }
     }

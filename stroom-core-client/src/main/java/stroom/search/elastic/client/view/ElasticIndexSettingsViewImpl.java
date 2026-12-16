@@ -63,6 +63,8 @@ public class ElasticIndexSettingsViewImpl extends ViewWithUiHandlers<ElasticInde
     @UiField
     TextBox rerankScoreMinimum;
     @UiField
+    TextBox vectorSimilarityThreshold;
+    @UiField
     SimplePanel defaultExtractionPipeline;
 
     @Inject
@@ -169,6 +171,16 @@ public class ElasticIndexSettingsViewImpl extends ViewWithUiHandlers<ElasticInde
     }
 
     @Override
+    public String getVectorSimilarityThreshold() {
+        return vectorSimilarityThreshold.getValue();
+    }
+
+    @Override
+    public void setVectorSimilarityThreshold(final String vectorSimilarityThreshold) {
+        this.vectorSimilarityThreshold.setValue(vectorSimilarityThreshold);
+    }
+
+    @Override
     public void setRerankModelView(final View view) {
         rerankModel.setWidget(view.asWidget());
     }
@@ -187,6 +199,7 @@ public class ElasticIndexSettingsViewImpl extends ViewWithUiHandlers<ElasticInde
         rerankTextFieldSuffix.setEnabled(!readOnly);
         rerankScoreFieldSuffix.setEnabled(!readOnly);
         rerankScoreMinimum.setEnabled(!readOnly);
+        vectorSimilarityThreshold.setEnabled(!readOnly);
     }
 
     @UiHandler("indexName")
@@ -217,6 +230,13 @@ public class ElasticIndexSettingsViewImpl extends ViewWithUiHandlers<ElasticInde
     @UiHandler("rerankScoreMinimum")
     public void onRerankScoreMinimumValueChange(final ValueChangeEvent<String> e) {
         fireChange();
+    }
+
+    @UiHandler("vectorSimilarityThreshold")
+    public void onVectorSimilarityThresholdValueChange(final ValueChangeEvent<String> e) {
+        if (getUiHandlers() != null) {
+            getUiHandlers().onVectorSimilarityThresholdChange();
+        }
     }
 
     @UiHandler("testConnection")

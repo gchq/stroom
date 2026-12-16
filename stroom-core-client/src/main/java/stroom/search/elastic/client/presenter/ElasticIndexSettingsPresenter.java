@@ -24,6 +24,7 @@ import stroom.entity.client.presenter.ReadOnlyChangeHandler;
 import stroom.explorer.client.presenter.DocSelectionBoxPresenter;
 import stroom.openai.shared.OpenAIModelDoc;
 import stroom.pipeline.shared.PipelineDoc;
+import stroom.query.api.datasource.DenseVectorFieldConfig;
 import stroom.query.client.presenter.DynamicFieldSelectionListModel;
 import stroom.search.elastic.client.presenter.ElasticIndexSettingsPresenter.ElasticIndexSettingsView;
 import stroom.search.elastic.shared.ElasticClusterDoc;
@@ -31,6 +32,7 @@ import stroom.search.elastic.shared.ElasticIndexDoc;
 import stroom.search.elastic.shared.ElasticIndexResource;
 import stroom.security.shared.DocumentPermission;
 import stroom.task.client.TaskMonitorFactory;
+import stroom.util.shared.NullSafe;
 
 import com.google.gwt.core.client.GWT;
 import com.google.inject.Inject;
@@ -51,6 +53,8 @@ public class ElasticIndexSettingsPresenter extends DocPresenter<ElasticIndexSett
     private final DocSelectionBoxPresenter pipelinePresenter;
     private final RestFactory restFactory;
     private final DynamicFieldSelectionListModel fieldSelectionBoxModel;
+    // The threshold last read or typed that was valid, put back when what is typed is not.
+    private Float lastValidVectorSimilarityThreshold;
 
     @Inject
     public ElasticIndexSettingsPresenter(
@@ -129,12 +133,18 @@ public class ElasticIndexSettingsPresenter extends DocPresenter<ElasticIndexSett
         getView().setRerankTextFieldSuffix(index.getRerankTextFieldSuffix());
         getView().setRerankScoreFieldSuffix(index.getRerankScoreFieldSuffix());
         getView().setRerankScoreMinimum(index.getRerankScoreMinimum());
+        lastValidVectorSimilarityThreshold = index.getVectorSimilarityThreshold();
+        getView().setVectorSimilarityThreshold(toText(lastValidVectorSimilarityThreshold));
 
         pipelinePresenter.setSelectedEntityReference(index.getDefaultExtractionPipeline(), true);
     }
 
     @Override
     protected ElasticIndexDoc onWrite(final ElasticIndexDoc index) {
+        // A value that is not valid is normally put back when the box is left. If the document is
+        // saved with the box still being edited, the last valid value is saved instead, as throwing
+        // from here would stop Save All and leave an empty document behind after Save As.
+        final Float vectorSimilarityThreshold = readVectorSimilarityThreshold();
         return index
                 .copy()
                 .clusterRef(clusterPresenter.getSelectedEntityReference())
@@ -147,8 +157,32 @@ public class ElasticIndexSettingsPresenter extends DocPresenter<ElasticIndexSett
                 .rerankTextFieldSuffix(getView().getRerankTextFieldSuffix())
                 .rerankScoreFieldSuffix(getView().getRerankScoreFieldSuffix())
                 .rerankScoreMinimum(getView().getRerankScoreMinimum())
+                .vectorSimilarityThreshold(vectorSimilarityThreshold)
                 .defaultExtractionPipeline(pipelinePresenter.getSelectedEntityReference())
                 .build();
+    }
+
+    @Override
+    public void onVectorSimilarityThresholdChange() {
+        readVectorSimilarityThreshold();
+        onChange();
+    }
+
+    /// @return The threshold typed, or the last valid one, after saying why, if what was typed is not
+    /// valid.
+    private Float readVectorSimilarityThreshold() {
+        try {
+            lastValidVectorSimilarityThreshold = DenseVectorFieldConfig.parseSimilarityThreshold(
+                    getView().getVectorSimilarityThreshold());
+        } catch (final IllegalArgumentException e) {
+            AlertEvent.fireError(this, e.getMessage() + " The last valid value has been put back.", null);
+            getView().setVectorSimilarityThreshold(toText(lastValidVectorSimilarityThreshold));
+        }
+        return lastValidVectorSimilarityThreshold;
+    }
+
+    private static String toText(final Float threshold) {
+        return NullSafe.getOrElse(threshold, String::valueOf, "");
     }
 
     @Override
@@ -189,6 +223,13 @@ public class ElasticIndexSettingsPresenter extends DocPresenter<ElasticIndexSett
         Float getRerankScoreMinimum();
 
         void setRerankScoreMinimum(Float rerankScoreMinimum);
+
+        /// @return The vector similarity threshold as typed, which may be blank or not a number.
+        String getVectorSimilarityThreshold();
+
+        /// @param vectorSimilarityThreshold The vector similarity threshold to show, or an empty string
+        ///                                  for none.
+        void setVectorSimilarityThreshold(String vectorSimilarityThreshold);
 
         void setVectorGenerationModelView(final View view);
 

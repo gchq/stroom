@@ -22,4 +22,7 @@ public interface ElasticIndexSettingsUiHandlers extends UiHandlers {
     void onChange();
 
     void onTestIndex();
+
+    /// Called when the vector similarity threshold box has been changed and left.
+    void onVectorSimilarityThresholdChange();
 }

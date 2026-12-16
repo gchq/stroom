@@ -86,12 +86,13 @@ public class IndexFieldEditPresenter
                 .termPositions(getView().isTermPositions())
                 .analyzerType(getView().getAnalyzerType())
                 .caseSensitive(getView().isCaseSensitive())
-                .denseVectorFieldConfig(denseVectorFieldPresenter.write())
+                .denseVectorFieldConfig(denseVectorFieldPresenter.write(
+                        FieldType.DENSE_VECTOR.equals(getView().getType())))
                 .build();
     }
 
     public void show(final String caption, final HidePopupRequestEvent.Handler handler) {
-        final PopupSize popupSize = PopupSize.resizable(300, 770);
+        final PopupSize popupSize = PopupSize.resizable(300, 840);
         ShowPopupEvent.builder(this)
                 .popupType(PopupType.OK_CANCEL_DIALOG)
                 .popupSize(popupSize)

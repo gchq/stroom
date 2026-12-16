@@ -237,22 +237,33 @@ public class RerankScoringFilterFactoryImpl implements RerankScoringFilterFactor
     }
 
     /// Collects the text of each vector term on the field: the value of an `=` term and each line of
-    /// an `in dictionary` term. Terms that are disabled or inside a NOT are left out, as they find no
-    /// rows to rank.
+    /// an `in dictionary` term. Terms that are disabled or negated are left out, as they find no rows
+    /// to rank. A term is negated by `!=` and by each NOT around it, and two negations cancel, so
+    /// `!=` inside a NOT is collected.
     private void collectRerankTexts(final ExpressionItem item,
                                     final String denseVectorFieldName,
                                     final Set<String> rerankTexts) {
+        collectRerankTexts(item, denseVectorFieldName, rerankTexts, false);
+    }
+
+    private void collectRerankTexts(final ExpressionItem item,
+                                    final String denseVectorFieldName,
+                                    final Set<String> rerankTexts,
+                                    final boolean negated) {
         if (item == null || !item.enabled()) {
             return;
         }
         if (item instanceof final ExpressionOperator operator) {
-            if (!Op.NOT.equals(operator.op())) {
-                NullSafe.forEach(operator.getChildren(), child ->
-                        collectRerankTexts(child, denseVectorFieldName, rerankTexts));
-            }
+            final boolean childrenNegated = negated != Op.NOT.equals(operator.op());
+            NullSafe.forEach(operator.getChildren(), child ->
+                    collectRerankTexts(child, denseVectorFieldName, rerankTexts, childrenNegated));
         } else if (item instanceof final ExpressionTerm term
                    && denseVectorFieldName.equals(NullSafe.trim(term.getField()))) {
-            if (Condition.EQUALS.equals(term.getCondition())) {
+            final boolean notEquals = Condition.NOT_EQUALS.equals(term.getCondition());
+            if (negated != notEquals) {
+                return;
+            }
+            if (Condition.EQUALS.equals(term.getCondition()) || notEquals) {
                 // `= *` only asks whether a row has a vector, so it has no text to rank against.
                 if (!"*".equals(NullSafe.trim(term.getValue()))) {
                     addRerankText(term.getValue(), rerankTexts);

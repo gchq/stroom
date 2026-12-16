@@ -1019,6 +1019,7 @@ appConfig:
     shard:
       maxDocIdQueueSize: 1000000
       maxThreadsPerTask: 5
+      maxVectorSimilarityChecks: 10000000
       remoteSearchResultCache:
         expireAfterAccess: "PT10M"
         expireAfterWrite: null

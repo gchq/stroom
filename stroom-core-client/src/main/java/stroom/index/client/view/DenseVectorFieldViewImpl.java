@@ -47,6 +47,8 @@ public class DenseVectorFieldViewImpl extends ViewImpl implements DenseVectorFie
     @UiField
     ValueSpinner nearestNeighbourCount;
     @UiField
+    TextBox similarityThreshold;
+    @UiField
     SimplePanel rerankModel;
     @UiField
     SelectionBox<RerankModelType> rerankModelType;
@@ -113,6 +115,16 @@ public class DenseVectorFieldViewImpl extends ViewImpl implements DenseVectorFie
     @Override
     public void setNearestNeighbourCount(final int nearestNeighbourCount) {
         this.nearestNeighbourCount.setValue(nearestNeighbourCount);
+    }
+
+    @Override
+    public String getSimilarityThreshold() {
+        return similarityThreshold.getValue();
+    }
+
+    @Override
+    public void setSimilarityThreshold(final String similarityThreshold) {
+        this.similarityThreshold.setValue(similarityThreshold);
     }
 
     @Override

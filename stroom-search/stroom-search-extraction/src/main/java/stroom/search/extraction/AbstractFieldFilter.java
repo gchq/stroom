@@ -37,6 +37,7 @@ import org.xml.sax.SAXException;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 public abstract class AbstractFieldFilter extends AbstractXMLFilter {
 
@@ -118,24 +119,8 @@ public abstract class AbstractFieldFilter extends AbstractXMLFilter {
                 if (DENSE_VECTOR.equalsIgnoreCase(localName)) {
                     currentFieldBuilder.denseVectorFieldConfig(denseVectorFieldConfigBuilder.build());
                     denseVectorFieldConfigBuilder = null;
-                } else if ("vectorSimilarityFunction".equalsIgnoreCase(localName)) {
-                    denseVectorFieldConfigBuilder
-                            .vectorSimilarityFunction(VectorSimilarityFunctionType.valueOf(content.toString()));
-                } else if ("segmentSize".equalsIgnoreCase(localName)) {
-                    denseVectorFieldConfigBuilder
-                            .segmentSize(Integer.parseInt(content.toString()));
-                } else if ("overlapSize".equalsIgnoreCase(localName)) {
-                    denseVectorFieldConfigBuilder
-                            .overlapSize(Integer.parseInt(content.toString()));
-                } else if ("nearestNeighbourCount".equalsIgnoreCase(localName)) {
-                    denseVectorFieldConfigBuilder
-                            .nearestNeighbourCount(Integer.parseInt(content.toString()));
-                } else if ("rerankModelType".equalsIgnoreCase(localName)) {
-                    denseVectorFieldConfigBuilder
-                            .rerankModelType(RerankModelType.valueOf(content.toString()));
-                } else if ("rerankScoreMinimum".equalsIgnoreCase(localName)) {
-                    denseVectorFieldConfigBuilder
-                            .rerankScoreMinimum(Float.parseFloat(content.toString()));
+                } else {
+                    setDenseVectorSetting(localName, content.toString().trim());
                 }
             }
 
@@ -188,6 +173,36 @@ public abstract class AbstractFieldFilter extends AbstractXMLFilter {
     public final void characters(final char[] ch, final int start, final int length) throws SAXException {
         content.append(ch, start, length);
         super.characters(ch, start, length);
+    }
+
+    /// Sets a setting of the dense vector field being read. A blank value leaves the setting unset,
+    /// and a value that cannot be read is reported as an error and also leaves it unset.
+    private void setDenseVectorSetting(final String localName, final String value) {
+        if (value.isEmpty()) {
+            return;
+        }
+        try {
+            if ("vectorSimilarityFunction".equalsIgnoreCase(localName)) {
+                denseVectorFieldConfigBuilder.vectorSimilarityFunction(
+                        VectorSimilarityFunctionType.valueOf(value.toUpperCase(Locale.ROOT)));
+            } else if ("segmentSize".equalsIgnoreCase(localName)) {
+                denseVectorFieldConfigBuilder.segmentSize(Integer.parseInt(value));
+            } else if ("overlapSize".equalsIgnoreCase(localName)) {
+                denseVectorFieldConfigBuilder.overlapSize(Integer.parseInt(value));
+            } else if ("nearestNeighbourCount".equalsIgnoreCase(localName)) {
+                denseVectorFieldConfigBuilder.nearestNeighbourCount(Integer.parseInt(value));
+            } else if ("rerankModelType".equalsIgnoreCase(localName)) {
+                denseVectorFieldConfigBuilder.rerankModelType(
+                        RerankModelType.valueOf(value.toUpperCase(Locale.ROOT)));
+            } else if ("rerankScoreMinimum".equalsIgnoreCase(localName)) {
+                denseVectorFieldConfigBuilder.rerankScoreMinimum(Float.parseFloat(value));
+            } else if ("similarityThreshold".equalsIgnoreCase(localName)) {
+                // A value outside 0 to 1 is refused when a search uses it, as for a field from the editor.
+                denseVectorFieldConfigBuilder.similarityThreshold(Float.parseFloat(value));
+            }
+        } catch (final IllegalArgumentException e) {
+            log(Severity.ERROR, "Invalid dense vector setting " + localName + " '" + value + "'", e);
+        }
     }
 
     private Val convertValue(final IndexField indexField, final String value) {

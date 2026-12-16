@@ -250,18 +250,23 @@ public class IndexFieldListPresenter
         indexFieldEditPresenter.read(IndexFieldImpl.builder().build());
         indexFieldEditPresenter.show("New Field", e -> {
             if (e.isOk()) {
-                final IndexFieldImpl indexField = indexFieldEditPresenter.write();
-                restFactory
-                        .create(INDEX_RESOURCE)
-                        .method(res -> res.addField(new AddField(docRef, indexField)))
-                        .onSuccess(response -> {
-                            selectionModel.setSelected(indexField);
-                            refresh();
-                            e.hide();
-                        })
-                        .onFailure(new DefaultErrorHandler(this, e::reset))
-                        .taskMonitorFactory(pagerView)
-                        .exec();
+                try {
+                    final IndexFieldImpl indexField = indexFieldEditPresenter.write();
+                    restFactory
+                            .create(INDEX_RESOURCE)
+                            .method(res -> res.addField(new AddField(docRef, indexField)))
+                            .onSuccess(response -> {
+                                selectionModel.setSelected(indexField);
+                                refresh();
+                                e.hide();
+                            })
+                            .onFailure(new DefaultErrorHandler(this, e::reset))
+                            .taskMonitorFactory(pagerView)
+                            .exec();
+                } catch (final RuntimeException ex) {
+                    // Settings that are not valid keep the dialog open, with the reason.
+                    AlertEvent.fireError(IndexFieldListPresenter.this, ex.getMessage(), e::reset);
+                }
             } else {
                 e.hide();
             }

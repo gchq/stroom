@@ -30,6 +30,11 @@
                         helpText="The number of nearest neighbors to gather when querying.">
             <v:ValueSpinner ui:field="nearestNeighbourCount" width="200px"/>
         </form:FormGroup>
+        <form:FormGroup identity="similarityThreshold"
+                        label="Similarity Threshold"
+                        helpText="The lowest similarity score, from 0 to 1, at which a row counts as similar to a search text. Nearest matches scoring below it are dropped, and a vector term can only be negated with NOT or != when it is set. Leave blank for none. Not available with maximum inner product, whose scores go above 1. The score is (1 + similarity) / 2 for cosine and dot product, so 0.8 means a cosine of 0.6, and 1 / (1 + distance squared) for Euclidean.">
+            <g:TextBox ui:field="similarityThreshold" width="200px"/>
+        </form:FormGroup>
         <form:FormGroup identity="RerankModel"
                         label="Reranking Model"
                         helpText="Choose the AI model to rerank KNN search results.">
