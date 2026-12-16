@@ -1,0 +1,230 @@
+/*
+ * Copyright 2026 Crown Copyright
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package stroom.mcp.impl.tools;
+
+import stroom.ai.impl.tools.ToolRefusal;
+import stroom.ai.impl.tools.generation.FieldMapping;
+
+import org.junit.jupiter.api.Test;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+/// EventSource values standardised (decided by the user 2026-12-17): the agent's groups of variants checked against
+/// the sample's values and offered in the same forms, written as proposed or as read.
+class TestEventSourceStandard {
+
+    private static final String ORGANISATION = "System/Organisation";
+    private static final List<String> CANDIDATES = List.of(EventSourceForm.SYSTEM_NAME, ORGANISATION,
+            EventSourceForm.HOST_NAME);
+    private static final EventSourceHeaders.Headers HEADERS = new EventSourceHeaders.Headers(List.of(
+            new EventSourceHeaders.Header("Org", ordered("Contoso Ltd", 3, "Contoso Limited", 2), 5)), 5);
+    private static final EventSourceForm.SampleFill FILL = field -> Optional.ofNullable(Map.of(
+            "org", Arrays.asList("Contoso Ltd", "CONTOSO LTD", null, "Fabrikam"),
+            "host", hosts()).get(field));
+
+    @Test
+    void aProposalIsReadAsEachVariantToItsValueLeavingOutTheValueItself() {
+        final Map<String, Map<String, String>> read = EventSourceStandard.read(Map.of(ORGANISATION,
+                Map.of("Contoso Ltd", List.of("Contoso Ltd", "Contoso Limited", "CONTOSO LTD"))), CANDIDATES);
+
+        assertThat(read).containsOnlyKeys(ORGANISATION);
+        assertThat(read.get(ORGANISATION)).containsExactly(Map.entry("Contoso Limited", "Contoso Ltd"),
+                Map.entry("CONTOSO LTD", "Contoso Ltd"));
+        assertThat(EventSourceStandard.read(null, CANDIDATES)).isEmpty();
+    }
+
+    @Test
+    void anEmptyGroupAVariantInTwoGroupsAndAnElementNoHeaderFillsAreRefused() {
+        assertThatThrownBy(() -> EventSourceStandard.read(Map.of(ORGANISATION, Map.of("Contoso Ltd", List.of())),
+                CANDIDATES))
+                .isInstanceOf(ToolRefusal.class)
+                .hasMessageContaining("'Contoso Ltd' needs a list of the other values read");
+        assertThatThrownBy(() -> EventSourceStandard.read(Map.of(ORGANISATION, Map.of("Contoso Ltd",
+                List.of("Contoso Ltd"))), CANDIDATES))
+                .hasMessageContaining("needs a list");
+        assertThatThrownBy(() -> EventSourceStandard.read(Map.of(ORGANISATION, Map.of("Contoso Ltd",
+                List.of("Contoso Limited", ""))), CANDIDATES))
+                .hasMessageContaining("needs a list");
+        final Map<String, Object> twice = new LinkedHashMap<>();
+        twice.put("Contoso Ltd", List.of("Contoso Limited"));
+        twice.put("Contoso", List.of("Contoso Limited"));
+        assertThatThrownBy(() -> EventSourceStandard.read(Map.of(ORGANISATION, twice), CANDIDATES))
+                .hasMessageContaining("'Contoso Limited' is in two groups");
+        assertThatThrownBy(() -> EventSourceStandard.read(Map.of("Tags", Map.of("a", List.of("b"))), CANDIDATES))
+                .hasMessageContaining("names 'Tags', which is not an EventSource element");
+        assertThatThrownBy(() -> EventSourceStandard.read(List.of("Contoso"), CANDIDATES))
+                .hasMessageContaining(EventSourceStandard.ARG + " is an object");
+        assertThatThrownBy(() -> EventSourceStandard.read(Map.of(ORGANISATION, Map.of()), CANDIDATES))
+                .hasMessageContaining(EventSourceStandard.ARG + " is an object");
+    }
+
+    @Test
+    void aRowsOptionReadingAStandardisedSourceIsOfferedWrittenAsProposedThenAsRead() {
+        final EventSourceForm.Row row = new EventSourceForm.Row(ORGANISATION, List.of(
+                new EventSourceForm.Option("Header 'Org': Contoso Ltd (3 parts), Contoso Limited (2 parts)",
+                        new EventSourceForm.Answer(null, "Org", null)),
+                new EventSourceForm.Option("'Contoso' (suggested)", new EventSourceForm.Answer(null, null, "Contoso"),
+                        null, null, true)), "Type the organisation");
+
+        final EventSourceStandard.Offered offered = EventSourceStandard.offer(standard("Contoso Limited"),
+                List.of(row), List.of(), HEADERS, FILL, true);
+
+        final List<EventSourceForm.Option> options = offered.rows().getFirst().options();
+        assertThat(options).extracting(EventSourceForm.Option::label).containsExactly(
+                "Header 'Org': Contoso Ltd (3 parts), Contoso Limited (2 parts), 'Contoso Limited' written as "
+                + "'Contoso Ltd'",
+                "Header 'Org': Contoso Ltd (3 parts), Contoso Limited (2 parts)" + EventSourceStandard.AS_READ,
+                "'Contoso' (suggested)");
+        assertThat(options.getFirst().answer().written()).containsExactly(Map.entry("Contoso Limited", "Contoso Ltd"));
+        assertThat(options.get(1).answer().written()).isEmpty();
+    }
+
+    @Test
+    void aVariantTheSampleNeverHoldsIsRefusedSayingWhatItHolds() {
+        final EventSourceForm.Row row = new EventSourceForm.Row(ORGANISATION, List.of(new EventSourceForm.Option(
+                "Header 'Org'", new EventSourceForm.Answer(null, "Org", null))), "Type the organisation");
+
+        assertThatThrownBy(() -> EventSourceStandard.offer(standard("Contoso Limitd"), List.of(row), List.of(),
+                HEADERS, FILL, true))
+                .isInstanceOf(ToolRefusal.class)
+                .hasMessageContaining("'Contoso Limitd' is not a value the sample holds for it (it holds "
+                                      + "'Contoso Ltd', 'Contoso Limited')");
+        // Kept from an earlier call, checked then: offered where it holds, never refused.
+        assertThat(EventSourceStandard.offer(standard("Contoso Limitd"), List.of(row), List.of(), HEADERS, FILL,
+                false).rows().getFirst().options()).hasSize(1);
+    }
+
+    @Test
+    void aSourceHoldingManyValuesIsNotStandardisedAndAnElementNotAskedIsRefused() {
+        final EventSourceForm.Row hostRow = new EventSourceForm.Row(EventSourceForm.HOST_NAME, List.of(
+                new EventSourceForm.Option("Record field 'host'", new EventSourceForm.Answer("host", null, null))),
+                "Type the host name");
+        final Map<String, Map<String, String>> hosts = Map.of(EventSourceForm.HOST_NAME, Map.of("web01",
+                "web-01"));
+
+        assertThatThrownBy(() -> EventSourceStandard.offer(hosts, List.of(hostRow), List.of(), HEADERS, FILL,
+                true))
+                .hasMessageContaining("holding more than " + EventSourceStandard.MOST_VALUES + " values");
+        assertThat(EventSourceStandard.offer(hosts, List.of(hostRow), List.of(), HEADERS, FILL, false).rows()
+                .getFirst().options()).hasSize(1);
+        assertThatThrownBy(() -> EventSourceStandard.offer(standard("Contoso Limited"), List.of(hostRow),
+                List.of(), HEADERS, FILL, true))
+                .hasMessageContaining("no header or record field of it is asked");
+    }
+
+    @Test
+    void anOptionalRecordFieldIsStandardisedAndItsTableSaysWhatItIsWrittenAs() {
+        final EventSourceForm.Extra extra = new EventSourceForm.Extra(ORGANISATION, new EventSourceForm.Answer(
+                "org", null, null), true);
+        final Map<String, Map<String, String>> standard = Map.of(ORGANISATION, Map.of("CONTOSO LTD",
+                "Contoso Ltd"));
+
+        final EventSourceStandard.Offered offered = EventSourceStandard.offer(standard, List.of(), List.of(extra),
+                HEADERS, FILL, true);
+
+        final EventSourceForm.Extra written = offered.optional().getFirst();
+        assertThat(written.proposed().written()).containsExactly(Map.entry("CONTOSO LTD", "Contoso Ltd"));
+        final String table = EventSourceForm.table(offered.optional(), HEADERS, FILL);
+        assertThat(table).contains("| Element | From | Sample values | Filled in | Written as |")
+                .contains("| 'CONTOSO LTD' written as 'Contoso Ltd' |");
+        // No value standardised: no column.
+        assertThat(EventSourceForm.table(List.of(extra), HEADERS, FILL)).doesNotContain("Written as");
+    }
+
+    @Test
+    void aStandardisedAnswerIsKeptAsTextReadBackAndWrittenAsAMapKeepingTheValuesItDoesNotHold() {
+        final Map<String, String> written = new LinkedHashMap<>();
+        written.put("O'Brien & \"Sons\" | Co", "O'Brien and Sons");
+        written.put("Contoso Limited", "Contoso Ltd");
+        final EventSourceForm.Answer answer = new EventSourceForm.Answer(null, "Org", "Unknown", List.of(),
+                written);
+
+        final EventSourceForm.Answer read = EventSourceForm.Answer.parse(answer.text());
+
+        assertThat(read).isEqualTo(answer);
+        final Map<String, Object> entry = answer.entry("EventSource/" + ORGANISATION);
+        assertThat(entry).containsEntry("meta", "Org").containsEntry("default", "Unknown")
+                .containsEntry("map", written).containsEntry("keep_unmapped", true);
+        final FieldMapping mapped = FieldMapping.fromJson(entry);
+        assertThat(mapped.keepUnmapped()).isTrue();
+        final Map<String, Object> mapping = new LinkedHashMap<>();
+        mapping.put("common", new ArrayList<>(List.of(entry)));
+        assertThat(EventSourceForm.writes(mapping, ORGANISATION, answer)).isTrue();
+        assertThat(EventSourceForm.writes(mapping, ORGANISATION, answer.withoutFallback())).isFalse();
+        assertThat(EventSourceForm.writtenAs(mapping, ORGANISATION)).hasValue(
+                "header 'Org', else 'Unknown', 'O'Brien & \"Sons\" | Co' written as 'O'Brien and Sons'; "
+                + "'Contoso Limited' written as 'Contoso Ltd'");
+    }
+
+    @Test
+    void aStandardisedAnswerReadingAFieldElseAHeaderOrMalformedIsRefused() {
+        assertThatThrownBy(() -> EventSourceForm.Answer.parse(EventSourceForm.WRITTEN
+                                                               + "{\"a\": \"b\"}|field:org|meta:Org"))
+                .hasMessageContaining("goes with one record field or one header");
+        assertThatThrownBy(() -> EventSourceForm.Answer.parse(EventSourceForm.WRITTEN + "{\"a\": \"b\"}|Contoso"))
+                .hasMessageContaining("goes with one record field or one header");
+        assertThatThrownBy(() -> EventSourceForm.Answer.parse(EventSourceForm.WRITTEN + "{\"a\": \"b\"} meta:Org"))
+                .hasMessageContaining("then | and the field or header read");
+        assertThatThrownBy(() -> EventSourceForm.Answer.parse(EventSourceForm.WRITTEN + "{\"a\": |meta:Org"))
+                .hasMessageContaining("is a JSON object");
+        // A plain value is read as before.
+        assertThat(EventSourceForm.Answer.parse("Contoso").value()).isEqualTo("Contoso");
+    }
+
+    @Test
+    void aTypedFallbackBesideAStandardisedHeaderKeepsItsVariants() {
+        final EventSourceForm.Answer standardised = new EventSourceForm.Answer(null, "Org", null, List.of(),
+                Map.of("Contoso Limited", "Contoso Ltd"));
+        final EventSourceForm.Row row = new EventSourceForm.Row(ORGANISATION, List.of(new EventSourceForm.Option(
+                "Header 'Org', 'Contoso Limited' written as 'Contoso Ltd'", standardised)), "Type the organisation");
+
+        final EventSourceForm.Answer answered = EventSourceForm.answered(row,
+                "Header 'Org', 'Contoso Limited' written as 'Contoso Ltd'", "Unknown");
+
+        assertThat(answered).isEqualTo(new EventSourceForm.Answer(null, "Org", "Unknown", List.of(),
+                Map.of("Contoso Limited", "Contoso Ltd")));
+    }
+
+    private static Map<String, Map<String, String>> standard(final String variant) {
+        return Map.of(ORGANISATION, Map.of(variant, "Contoso Ltd"));
+    }
+
+    private static Map<String, Integer> ordered(final String first, final int firstParts, final String second,
+                                                final int secondParts) {
+        final Map<String, Integer> out = new LinkedHashMap<>();
+        out.put(first, firstParts);
+        out.put(second, secondParts);
+        return out;
+    }
+
+    private static List<String> hosts() {
+        final List<String> out = new ArrayList<>();
+        for (int i = 0; i <= EventSourceStandard.MOST_VALUES; i++) {
+            out.add("web" + i);
+        }
+        out.add("web01");
+        return out;
+    }
+}

@@ -77,6 +77,8 @@ final class EventSourceAnswers {
     static final String OPTIONAL_PENDING = "event_source_optional_pending";
     /// The build record's mark that a draft asked the agent for suggestions.
     static final String PROPOSALS_ASKED = "event_source_proposals_asked";
+    /// Whether the agent's standardised values kept were checked against the sample ([EventSourceStandard]).
+    static final String STANDARD_CHECKED = "event_source_standard_checked";
     /// The build record's groups (`System`, `Generator`, `Device`) whose form of required values the user was shown
     /// (answered, declined or put aside): an agent's [EventSourceForm#CHOICES_ARG] for their elements settles them
     /// (decided by the user 2026-12-16).
@@ -601,6 +603,33 @@ final class EventSourceAnswers {
     }
 
     /// @param build The build, or null.
+    /// @return The agent's standardised values ([EventSourceStandard#ARG]) kept with the build, or null.
+    Object standardKept(final String build) {
+        return rawChoice(build, EventSourceStandard.ARG);
+    }
+
+    /// Keeps the agent's standardised values with the build, unchecked against the sample until the forms' rows
+    /// are worked out ([#standardChecked]).
+    ///
+    /// @param build The build, or null.
+    /// @param given The argument as given; an empty object forgets them.
+    void keepStandard(final String build, final Object given) {
+        remember(build, EventSourceStandard.ARG, given);
+        remember(build, STANDARD_CHECKED, false);
+    }
+
+    /// @param build The build, or null.
+    /// @return True where the standardised values kept were checked against the sample's values.
+    boolean standardChecked(final String build) {
+        return Boolean.TRUE.equals(rawChoice(build, STANDARD_CHECKED));
+    }
+
+    /// @param build The build, or null.
+    void standardChecked(final String build, final boolean checked) {
+        remember(build, STANDARD_CHECKED, checked);
+    }
+
+    /// @param build The build, or null.
     /// @return True where a draft of the build asked the agent for suggestions already (asked once a build).
     boolean proposalsAsked(final String build) {
         return Boolean.TRUE.equals(rawChoice(build, PROPOSALS_ASKED));
@@ -811,7 +840,8 @@ final class EventSourceAnswers {
     private static void accept(final EventSourceForm.Extra extra,
                                final Map<String, EventSourceForm.Answer> settled,
                                final Map<String, EventSourceForm.Answer> chosen) {
-        if (!extra.fromRecords()) {
+        // A record field standardised is written with its variants' values, not kept as drafted.
+        if (!extra.fromRecords() || !extra.proposed().written().isEmpty()) {
             settled.put(extra.element(), extra.proposed());
             chosen.put(extra.element(), extra.proposed());
         }

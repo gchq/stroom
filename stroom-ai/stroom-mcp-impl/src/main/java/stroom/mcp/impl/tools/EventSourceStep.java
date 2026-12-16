@@ -299,6 +299,15 @@ final class EventSourceStep {
             }
         }
         final EventSourceForm.Proposals proposals = withNames;
+        // The agent's standardised values: given now (kept for the build, checked once the rows are worked out),
+        // else kept from an earlier draft (decided by the user 2026-12-17).
+        final Object standardGiven = ToolArgs.raw(call, EventSourceStandard.ARG);
+        final Map<String, Map<String, String>> standard = EventSourceStandard.read(standardGiven != null
+                ? standardGiven
+                : answers.standardKept(build), candidates);
+        if (standardGiven != null) {
+            answers.keepStandard(build, standardGiven);
+        }
         // Asked even where the data alone would settle them, unless the draft writes just that already; an answer
         // kept (the user's, the feed's) still settles its element.
         final Set<String> forced = new HashSet<>();
@@ -379,6 +388,25 @@ final class EventSourceStep {
         final List<EventSourceForm.Extra> optional = new ArrayList<>(plan.optional());
         // A value pre-selected in a form is not in the optional values' table too.
         optional.removeIf(extra -> placed.containsKey(extra.element()));
+        // Standardised values offered in the rows and the table: checked against the sample the first time.
+        final EventSourceStandard.Offered offered;
+        try {
+            offered = EventSourceStandard.offer(standard, rows, optional, headers, fill,
+                    standardGiven != null || !answers.standardChecked(build));
+        } catch (final ToolRefusal e) {
+            // Forgotten, so a draft without them is never refused for them again.
+            answers.keepStandard(build, Map.of());
+            throw e;
+        }
+        final List<EventSourceForm.Row> offeredRows = List.copyOf(offered.rows());
+        final List<EventSourceForm.Extra> offeredOptional = List.copyOf(offered.optional());
+        rows.clear();
+        rows.addAll(offeredRows);
+        optional.clear();
+        optional.addAll(offeredOptional);
+        if (!standard.isEmpty()) {
+            answers.standardChecked(build, true);
+        }
         final boolean awaiting = answers.takeOptionalChoices(build, choicesGiven, optional, decided, settled, chosen);
         EventSourceForm.remove(mapping, leftOutOf(decided));
         final boolean askOptional = !optional.isEmpty() && !awaiting
@@ -710,7 +738,9 @@ final class EventSourceStep {
                + "element, give 2-3 alternatives (e.g. Production and Test), each why saying what it rests on (the "
                + "sample, the feed's name, an existing translation, the records' fields); a record field or header "
                + "whose value varies per record, mapped or not, as field:<name> or meta:<Header>. They are offered "
-               + "in the form after the values from the data, in your order; the user chooses."
+               + "in the form after the values from the data, in your order; the user chooses. Where one value is "
+               + "written several ways in a header or record field (e.g. Contoso Ltd, Contoso Limited), also give "
+               + EventSourceStandard.ARG + "={\"<element>\": {\"<written as>\": [\"<value read>\"]}}."
                // Seen in chat 230: the Generator suggested was the translation itself (decided by the user
                // 2026-12-16).
                + (wanting.contains(EventSourceForm.GENERATOR)

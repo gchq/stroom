@@ -31,6 +31,7 @@ import org.w3c.dom.Element;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -102,6 +103,9 @@ final class EventSourceForm {
     static final String OR = "|";
     static final String FIELD = "field:";
     static final String META = "meta:";
+    /// How an answer's standardised values start, kept before its sources: `written:{"<variant>": "<value>"}|`
+    /// (decided by the user 2026-12-17, [EventSourceStandard]).
+    static final String WRITTEN = "written:";
 
     static final String SYSTEM_NAME = "System/Name";
     static final String ENVIRONMENT = "System/Environment";
@@ -357,6 +361,13 @@ final class EventSourceForm {
     private static Optional<Answer> asAnswer(final Map<String, Object> entry) {
         final Set<String> keys = new LinkedHashSet<>(entry.keySet());
         keys.removeAll(Set.of("path", "field", "any_of", "meta", "meta_fallback", "value", "default"));
+        // Variants written as one value, every other value as read (keep_unmapped).
+        final Map<String, String> written = new LinkedHashMap<>();
+        if (Boolean.TRUE.equals(entry.get("keep_unmapped"))) {
+            JsonValues.mapOrEmpty(entry.get("map")).forEach((variant, value) -> written.put(variant,
+                    JsonValues.text(value)));
+            keys.removeAll(Set.of("map", "keep_unmapped"));
+        }
         // A header read is kept as its xpath.
         final Matcher headerRead = HEADER_READ.matcher(JsonValues.text(entry.get("xpath")).strip());
         final boolean readsHeader = headerRead.matches();
@@ -385,7 +396,7 @@ final class EventSourceForm {
         }
         return Optional.of(new Answer(field, header, value, anyOf.isEmpty()
                 ? List.of()
-                : anyOf.subList(1, anyOf.size())));
+                : anyOf.subList(1, anyOf.size()), written));
     }
 
     private static String blankToNull(final String text) {
@@ -1812,7 +1823,7 @@ final class EventSourceForm {
         }
         final Answer source = option.answer();
         return source.header() != null || row.asksFallback() && source.field() != null
-                ? new Answer(source.field(), source.header(), text, source.orFields())
+                ? new Answer(source.field(), source.header(), text, source.orFields(), source.written())
                 : new Answer(null, null, text);
     }
 
@@ -1985,9 +1996,13 @@ final class EventSourceForm {
     static String table(final List<Extra> optional,
                         final EventSourceHeaders.Headers headers,
                         final SampleFill fill) {
+        // A Written as column where a value is standardised (decided by the user 2026-12-17).
+        final boolean standardised = optional.stream().anyMatch(extra -> !extra.proposed().written().isEmpty());
         final StringBuilder out = new StringBuilder("Optional EventSource values found (the schema doesn't require "
-                                                    + "them):\n\n| Element | From | Sample values | Filled in |\n"
-                                                    + "|---|---|---|---|\n");
+                                                    + "them):\n\n| Element | From | Sample values | Filled in |"
+                                                    + (standardised
+                ? " Written as |\n|---|---|---|---|---|\n"
+                : "\n|---|---|---|---|\n"));
         for (final Extra extra : optional) {
             final Answer answer = extra.proposed();
             final String samples;
@@ -2016,7 +2031,13 @@ final class EventSourceForm {
             out.append("| ").append(CatalogueTables.cell(extra.element()))
                     .append(" | ").append(CatalogueTables.cell(answer.said()))
                     .append(" | ").append(CatalogueTables.cell(samples))
-                    .append(" | ").append(CatalogueTables.cell(filled)).append(" |\n");
+                    .append(" | ").append(CatalogueTables.cell(filled)).append(" |");
+            if (standardised) {
+                out.append(" ").append(CatalogueTables.cell(answer.written().isEmpty()
+                        ? "as read"
+                        : writtenSaid(answer.written()))).append(" |");
+            }
+            out.append("\n");
         }
         return out.toString().stripTrailing();
     }
@@ -2060,6 +2081,18 @@ final class EventSourceForm {
                 : null;
     }
 
+    /// @param written Values read, each to the value it is written as.
+    /// @return Them in plain words, the variants of one value together, e.g.
+    /// `'Contoso Limited' and 'CONTOSO LTD' written as 'Contoso Ltd'`.
+    static String writtenSaid(final Map<String, String> written) {
+        final Map<String, List<String>> byValue = new LinkedHashMap<>();
+        written.forEach((variant, value) -> byValue.computeIfAbsent(value, ignored -> new ArrayList<>())
+                .add("'" + cut(variant) + "'"));
+        return byValue.entrySet().stream()
+                .map(group -> joinedWithAnd(group.getValue()) + " written as '" + cut(group.getKey()) + "'")
+                .collect(Collectors.joining("; "));
+    }
+
     /// @param answers Each element's answer.
     /// @return Them as kept: each element's answer text.
     static Map<String, String> toKept(final Map<String, Answer> answers) {
@@ -2080,16 +2113,31 @@ final class EventSourceForm {
     /// @param value    The fixed value or the fallback, or null.
     /// @param orFields The record fields tried in turn after the field where it is empty (written as `any_of`); none
     ///                 without a field.
-    record Answer(String field, String header, String value, List<String> orFields) {
+    /// @param written  Values read written as another (variant to the value written, [EventSourceStandard]), every
+    ///                 other value written as read; none for a value written as read. Only with one record field or
+    ///                 one header.
+    record Answer(String field, String header, String value, List<String> orFields, Map<String, String> written) {
 
         /// @param field    A record field, or null.
         /// @param header   A stream meta header, or null.
         /// @param value    The fixed value or the fallback, or null.
         /// @param orFields The record fields tried after the field, or null for none.
+        /// @param written  Values read written as another, or null for none.
         Answer {
             // Record fields named as the tools read them: white space normalised (FieldNames).
             field = FieldNames.normalise(field);
             orFields = NullSafe.list(orFields).stream().map(FieldNames::normalise).toList();
+            written = Collections.unmodifiableMap(new LinkedHashMap<>(NullSafe.map(written)));
+        }
+
+        /// Every value written as read.
+        ///
+        /// @param field    A record field, or null.
+        /// @param header   A stream meta header, or null.
+        /// @param value    The fixed value or the fallback, or null.
+        /// @param orFields The record fields tried after the field, or null for none.
+        Answer(final String field, final String header, final String value, final List<String> orFields) {
+            this(field, header, value, orFields, Map.of());
         }
 
         /// One record field at most.
@@ -2112,7 +2160,9 @@ final class EventSourceForm {
         /// @return It read.
         /// @throws ToolRefusal where it can't be read.
         static Answer parse(final String text) {
-            final String given = NullSafe.trim(text);
+            final String whole = NullSafe.trim(text);
+            final Map<String, String> written = new LinkedHashMap<>();
+            final String given = writtenRead(whole, written);
             if (given.isEmpty()) {
                 throw new ToolRefusal("An EventSource answer is empty: give " + FIELD + "<name>, " + META
                                       + "<Header> or a value");
@@ -2147,12 +2197,46 @@ final class EventSourceForm {
             if (header != null && header.contains("'")) {
                 throw new ToolRefusal("EventSource answer '" + given + "': a header's name holds no quote");
             }
-            return new Answer(field, header, value, orFields);
+            if (!written.isEmpty() && ((field == null) == (header == null) || !orFields.isEmpty())) {
+                throw new ToolRefusal("EventSource answer '" + whole + "': " + WRITTEN + " goes with one record field "
+                                      + "or one header");
+            }
+            return new Answer(field, header, value, orFields, written);
+        }
+
+        // The answer's text after its standardised values (WRITTEN, a JSON object of variant to value, then |), read
+        // into written; the text as it is where it starts otherwise.
+        private static String writtenRead(final String text, final Map<String, String> written) {
+            if (!text.startsWith(WRITTEN + "{")) {
+                return text;
+            }
+            final ToolJson.Decoded decoded;
+            try {
+                decoded = ToolJson.rawDecode(text, WRITTEN.length());
+            } catch (final RuntimeException e) {
+                throw new ToolRefusal("EventSource answer '" + text + "': " + WRITTEN + " is a JSON object of each "
+                                      + "value read to the value written");
+            }
+            JsonValues.mapOrEmpty(decoded.value()).forEach((variant, value) -> {
+                if (NullSafe.isBlankString(variant) || NullSafe.isBlankString(JsonValues.text(value))) {
+                    throw new ToolRefusal("EventSource answer '" + text + "': " + WRITTEN + " holds an empty value");
+                }
+                written.put(variant, JsonValues.text(value));
+            });
+            final String rest = text.substring(decoded.end()).stripLeading();
+            if (written.isEmpty() || !rest.startsWith(OR)) {
+                throw new ToolRefusal("EventSource answer '" + text + "': " + WRITTEN + " is a JSON object of each "
+                                      + "value read to the value written, then | and the field or header read");
+            }
+            return rest.substring(OR.length()).strip();
         }
 
         /// @return It as [#parse] reads it, a name that needs it quoted.
         String text() {
             final List<String> parts = new ArrayList<>();
+            if (!written.isEmpty()) {
+                parts.add(WRITTEN + ToolJson.dumps(written));
+            }
             if (field != null) {
                 parts.add(FIELD + Part.quoted(field));
             }
@@ -2179,7 +2263,10 @@ final class EventSourceForm {
             if (value != null) {
                 parts.add("'" + value + "'");
             }
-            return String.join(", else ", parts);
+            final String said = String.join(", else ", parts);
+            return written.isEmpty()
+                    ? said
+                    : said + ", " + writtenSaid(written);
         }
 
         /// @return True where it reads a stream meta header.
@@ -2199,7 +2286,7 @@ final class EventSourceForm {
         Answer withoutFallback() {
             return fallback() == null
                     ? this
-                    : new Answer(field, header, null, orFields);
+                    : new Answer(field, header, null, orFields, written);
         }
 
         /// @param path The element's path below Event.
@@ -2225,6 +2312,11 @@ final class EventSourceForm {
                 entry.put("value", value);
             } else if (value != null) {
                 entry.put("default", value);
+            }
+            if (!written.isEmpty()) {
+                // The variants written as their value, every other value as read (decided by the user 2026-12-17).
+                entry.put("map", new LinkedHashMap<>(written));
+                entry.put("keep_unmapped", true);
             }
             return entry;
         }

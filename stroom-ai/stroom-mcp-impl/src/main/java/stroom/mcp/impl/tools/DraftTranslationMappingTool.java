@@ -243,6 +243,14 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
                                                                           + "meta:<Header> for a value varying per "
                                                                           + "record. Offered in the form, the user "
                                                                           + "chooses."))
+                        .addProperty(EventSourceStandard.ARG, TranslationArgs.object("When one EventSource "
+                                                                          + "value is written several ways in the "
+                                                                          + "sample: each element's value written "
+                                                                          + "to the values read written as it, "
+                                                                          + "e.g. {\"System/Organisation\": "
+                                                                          + "{\"Contoso Ltd\": [\"Contoso "
+                                                                          + "Limited\"]}}. Offered in the forms; "
+                                                                          + "others are written as read."))
                         .addProperty(FieldNameClashes.ARG, TranslationArgs.object("Only where the draft was refused "
                                                                           + "for record fields that are one name "
                                                                           + "once spaces are tidied, and the user "

@@ -325,6 +325,64 @@ class TestEventSourceStep {
     }
 
     @Test
+    void standardisedValuesAreOfferedInTheSameFormsWrittenAsProposedOrAsReadAndWrittenAsAMap() {
+        // Decided by the user 2026-12-17 (chat 234): one value written several ways, standardised as the user
+        // confirms, every other value written as read.
+        standardSample();
+        world.forms = true;
+        world.answers.put("Type another name", "Web shop");
+        listHeaders(11L);
+        final Map<String, Object> args = Map.of("stream_ids", List.of(11), "build", BUILD,
+                EventSourceForm.HEADERS_ARG, Map.of("Environment", "System/Environment", "Org", "System/Organisation"),
+                EventSourceForm.PROPOSALS_ARG, Map.of(),
+                EventSourceStandard.ARG, Map.of("System/Environment", Map.of("Production", List.of("Prod")),
+                        "System/Organisation", Map.of("Contoso Ltd", List.of("Contoso Limited"))));
+
+        final Map<String, Object> showing = world.call(tool, args);
+        assertThat(String.valueOf(showing.get("table"))).contains(
+                "| Element | From | Sample values | Filled in | Written as |",
+                "| 'Contoso Limited' written as 'Contoso Ltd' |");
+        final Map<String, Object> draft = world.call(tool, args);
+
+        assertThat(EventSourceForms.shown(world)).contains(
+                "Header 'Environment': Production (1 part), Prod (1 part), 'Prod' written as 'Production'",
+                "Header 'Environment': Production (1 part), Prod (1 part)" + EventSourceStandard.AS_READ);
+        assertThat(JsonValues.maps(JsonValues.mapOrEmpty(draft.get("mapping")).get("common"))).contains(
+                Map.of("path", "EventSource/System/Environment", "meta", "Environment",
+                        "map", Map.of("Prod", "Production"), "keep_unmapped", true),
+                Map.of("path", "EventSource/System/Organisation", "meta", "Org",
+                        "map", Map.of("Contoso Limited", "Contoso Ltd"), "keep_unmapped", true));
+        assertThat(world.world.records().draftChoice(BUILD, EventSourceForm.KEPT_KEY).orElseThrow()).asString()
+                .contains("System/Environment=" + EventSourceForm.WRITTEN
+                          + "{\"Prod\": \"Production\"}|meta:Environment");
+    }
+
+    @Test
+    void aStandardisedVariantTheSampleNeverHoldsIsRefusedAndForgotten() {
+        standardSample();
+        listHeaders(11L);
+        final Map<String, Object> args = new LinkedHashMap<>(Map.of("stream_ids", List.of(11), "build", BUILD,
+                EventSourceForm.HEADERS_ARG, Map.of("Environment", "System/Environment"),
+                EventSourceForm.PROPOSALS_ARG, Map.of(),
+                EventSourceStandard.ARG, Map.of("System/Environment", Map.of("Production", List.of("Prd")))));
+
+        assertThat(String.valueOf(world.call(tool, args).get("error")))
+                .contains("'Prd' is not a value the sample holds for it (it holds 'Production', 'Prod')");
+
+        args.remove(EventSourceStandard.ARG);
+        assertThat(world.call(tool, args)).doesNotContainKey("error");
+    }
+
+    // Stream 11: two parts writing their environment and organisation each its own way.
+    private void standardSample() {
+        Mockito.when(world.sampleStreamTexts.read(List.of(11L))).thenReturn(new SampleStreamTexts.Texts(
+                Map.of("stream 11", RECORDS), List.of()));
+        Mockito.when(world.sampleStreamTexts.partHeaders(List.of(11L))).thenReturn(List.of(
+                Map.of("Environment", "Production", "Org", "Contoso Ltd"),
+                Map.of("Environment", "Prod", "Org", "Contoso Limited")));
+    }
+
+    @Test
     void aMatchingNamingAHeaderNoPartCarriesOrAnElementNoHeaderCanFillIsRefused() {
         listHeaders();
         assertThat(String.valueOf(world.call(tool, Map.of("stream_ids", List.of(7), "build", BUILD,
