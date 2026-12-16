@@ -16,7 +16,12 @@
 
 package stroom.dashboard.client.main;
 
+import stroom.dashboard.client.component.TableController;
+import stroom.dashboard.shared.ComponentSelectionHandler;
+import stroom.dashboard.shared.TableComponentSettings;
+import stroom.query.api.Column;
 import stroom.query.api.ColumnRef;
+import stroom.query.api.ColumnValueSelection;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionOperator.Op;
 import stroom.query.api.ExpressionTerm;
@@ -35,12 +40,19 @@ import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
 import java.util.Arrays;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 class TestDashboardContextImpl {
 
+    private static final String COMPONENT_ID = "table-abc";
+    private static final String COLUMN_ID = "column-xyz";
+    private static final String FIELD = "UserId";
+
+    private Panes components;
     private DashboardContextImpl dashboardContext;
 
     @BeforeEach
@@ -49,7 +61,7 @@ class TestDashboardContextImpl {
         GWTMockUtilities.disarm();
         final QueryToolbarController queryToolbar = Mockito.mock(QueryToolbarController.class);
         Mockito.when(queryToolbar.getTimeRange()).thenReturn(new TimeRange("All", null, null));
-        final Panes components = Mockito.mock(Panes.class);
+        components = Mockito.mock(Panes.class);
         Mockito.when(components.getComponents()).thenReturn(List.of());
         dashboardContext = new DashboardContextImpl(new SimpleEventBus(), components, queryToolbar);
     }
@@ -155,9 +167,9 @@ class TestDashboardContextImpl {
     private DashboardContextImpl contextWith(final DashboardPane pane) {
         final QueryToolbarController queryToolbar = Mockito.mock(QueryToolbarController.class);
         Mockito.when(queryToolbar.getTimeRange()).thenReturn(new TimeRange("All", null, null));
-        final Panes components = Mockito.mock(Panes.class);
-        Mockito.when(components.getComponents()).thenReturn(List.of(pane));
-        return new DashboardContextImpl(new SimpleEventBus(), components, queryToolbar);
+        final Panes panes = Mockito.mock(Panes.class);
+        Mockito.when(panes.getComponents()).thenReturn(List.of(pane));
+        return new DashboardContextImpl(new SimpleEventBus(), panes, queryToolbar);
     }
 
     // A pane whose selections have the given keys, with the given selection
@@ -173,5 +185,181 @@ class TestDashboardContextImpl {
         Mockito.when(hasComponentSelection.getColumnRefs()).thenReturn(keys);
         Mockito.when(hasComponentSelection.getSelection()).thenReturn(selection);
         return pane;
+    }
+
+    @Test
+    void selectedValueWithSpaceIsNotQuoted() {
+        // gh-6256
+        givenSelectedRows("jo bloggs");
+
+        final Optional<ExpressionOperator> expression = dashboardContext.createSelectionHandlerExpression(
+                List.of(selectionHandler(Condition.EQUALS)));
+
+        assertThat(expression).hasValue(operator(term(Condition.EQUALS, "jo bloggs")));
+    }
+
+    @Test
+    void selectedValueWithoutSpaceIsUnchanged() {
+        givenSelectedRows("jbloggs");
+
+        final Optional<ExpressionOperator> expression = dashboardContext.createSelectionHandlerExpression(
+                List.of(selectionHandler(Condition.EQUALS)));
+
+        assertThat(expression).hasValue(operator(term(Condition.EQUALS, "jbloggs")));
+    }
+
+    @Test
+    void eachSelectedRowWithSpaceIsNotQuoted() {
+        givenSelectedRows("jo bloggs", "fred  smith");
+
+        final Optional<ExpressionOperator> expression = dashboardContext.createSelectionHandlerExpression(
+                List.of(selectionHandler(Condition.EQUALS)));
+
+        assertThat(expression).hasValue(operator(ExpressionOperator.builder()
+                .op(Op.OR)
+                .addTerm(term(Condition.EQUALS, "jo bloggs"))
+                .addTerm(term(Condition.EQUALS, "fred  smith"))
+                .build()));
+    }
+
+    @Test
+    void selectedValueWithSpaceIsNotQuotedForNotEquals() {
+        givenSelectedRows("jo bloggs");
+
+        final Optional<ExpressionOperator> expression = dashboardContext.createSelectionHandlerExpression(
+                List.of(selectionHandler(Condition.NOT_EQUALS)));
+
+        assertThat(expression).hasValue(operator(term(Condition.NOT_EQUALS, "jo bloggs")));
+    }
+
+    @Test
+    void selectedValueWithLeadingAndTrailingSpaceIsKept() {
+        givenSelectedRows(" jo bloggs ");
+
+        final Optional<ExpressionOperator> expression = dashboardContext.createSelectionHandlerExpression(
+                List.of(selectionHandler(Condition.EQUALS)));
+
+        assertThat(expression).hasValue(operator(term(Condition.EQUALS, " jo bloggs ")));
+    }
+
+    @Test
+    void noSelectionGivesNoExpression() {
+        givenSelectedRows();
+
+        final Optional<ExpressionOperator> expression = dashboardContext.createSelectionHandlerExpression(
+                List.of(selectionHandler(Condition.EQUALS)));
+
+        assertThat(expression).isEmpty();
+    }
+
+    @Test
+    void columnFilterValueWithSpaceIsNotQuoted() {
+        // gh-6256
+        givenColumnFilter(false, "jo bloggs");
+
+        final ExpressionOperator expression = dashboardContext.replaceExpression(columnFilterExpression(), false);
+
+        assertThat(expression).isEqualTo(operator(ExpressionOperator.builder()
+                .op(Op.OR)
+                .addTerm(term(Condition.EQUALS, "jo bloggs"))
+                .build()));
+    }
+
+    @Test
+    void eachColumnFilterValueWithSpaceIsNotQuoted() {
+        givenColumnFilter(false, "jo bloggs", "jbloggs");
+
+        final ExpressionOperator expression = dashboardContext.replaceExpression(columnFilterExpression(), false);
+
+        assertThat(expression).isEqualTo(operator(ExpressionOperator.builder()
+                .op(Op.OR)
+                .addTerm(term(Condition.EQUALS, "jo bloggs"))
+                .addTerm(term(Condition.EQUALS, "jbloggs"))
+                .build()));
+    }
+
+    @Test
+    void invertedColumnFilterValueWithSpaceIsNotQuoted() {
+        givenColumnFilter(true, "jo bloggs");
+
+        final ExpressionOperator expression = dashboardContext.replaceExpression(columnFilterExpression(), false);
+
+        assertThat(expression).isEqualTo(operator(ExpressionOperator.builder()
+                .op(Op.NOT)
+                .addOperator(ExpressionOperator.builder()
+                        .op(Op.OR)
+                        .addTerm(term(Condition.EQUALS, "jo bloggs"))
+                        .build())
+                .build()));
+    }
+
+    private void givenSelectedRows(final String... userIds) {
+        final List<ComponentSelection> selections = Arrays.stream(userIds)
+                .map(this::selection)
+                .toList();
+
+        final DashboardPane component = Mockito.mock(DashboardPane.class,
+                Mockito.withSettings().extraInterfaces(HasComponentSelection.class));
+        Mockito.when(component.getId()).thenReturn(COMPONENT_ID);
+        Mockito.when(component.getDisplayValue()).thenReturn("Table");
+        Mockito.when(((HasComponentSelection) component).getSelection()).thenReturn(selections);
+
+        Mockito.when(components.getComponents()).thenReturn(List.of(component));
+    }
+
+    private void givenColumnFilter(final boolean invert, final String... userIds) {
+        final Column column = Column.builder()
+                .id(COLUMN_ID)
+                .name(FIELD)
+                .columnValueSelection(ColumnValueSelection.builder()
+                        .values(new LinkedHashSet<>(Arrays.asList(userIds)))
+                        .invert(invert)
+                        .build())
+                .build();
+
+        final TableController tableController = Mockito.mock(TableController.class);
+        Mockito.when(tableController.getId()).thenReturn(COMPONENT_ID);
+        Mockito.when(tableController.getDisplayValue()).thenReturn("Table");
+        Mockito.when(tableController.getSelection()).thenReturn(List.of());
+        Mockito.when(tableController.getTableComponentSettings()).thenReturn(TableComponentSettings.builder()
+                .columns(List.of(column))
+                .build());
+
+        Mockito.when(components.getComponents()).thenReturn(List.of(tableController));
+    }
+
+    private static ExpressionOperator columnFilterExpression() {
+        return operator(term(Condition.EQUALS, "${component." + COLUMN_ID + ".values}"));
+    }
+
+    private ComponentSelection selection(final String userId) {
+        final ComponentSelection selection = Mockito.mock(ComponentSelection.class);
+        Mockito.when(selection.getParams()).thenReturn(List.of(new Param(FIELD, userId)));
+        return selection;
+    }
+
+    private ComponentSelectionHandler selectionHandler(final Condition condition) {
+        return ComponentSelectionHandler.builder()
+                .id("handler")
+                .expression(operator(term(condition,
+                        "${component." + COMPONENT_ID + ".selection." + FIELD + "}")))
+                .enabled(true)
+                .build();
+    }
+
+    private static ExpressionOperator operator(final ExpressionTerm term) {
+        return ExpressionOperator.builder().addTerm(term).build();
+    }
+
+    private static ExpressionOperator operator(final ExpressionOperator child) {
+        return ExpressionOperator.builder().addOperator(child).build();
+    }
+
+    private static ExpressionTerm term(final Condition condition, final String value) {
+        return ExpressionTerm.builder()
+                .field(FIELD)
+                .condition(condition)
+                .value(value)
+                .build();
     }
 }

@@ -41,6 +41,7 @@ import stroom.task.api.TaskTerminatedException;
 import stroom.util.shared.Severity;
 import stroom.util.time.StroomDuration;
 
+import co.elastic.clients.elasticsearch.ElasticsearchClient;
 import co.elastic.clients.elasticsearch.core.search.Hit;
 import co.elastic.clients.json.JsonData;
 import dev.langchain4j.data.document.Metadata;
@@ -61,6 +62,7 @@ import org.mockito.invocation.InvocationOnMock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import tools.jackson.databind.node.ObjectNode;
 
+import java.io.IOException;
 import java.io.StringReader;
 import java.math.BigInteger;
 import java.util.ArrayList;
@@ -70,7 +72,9 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.IntStream;
 
@@ -1196,6 +1200,53 @@ class TestElasticSearchTaskHandler {
     void testHitWithNoIdIsKept() {
         assertThat(isCut(null, Set.of(knnName(VECTOR_FIELD)), Set.of(), Set.of()))
                 .isFalse();
+    }
+
+    @Test
+    void testScrollIsClearedWhenTheSearchIsStopped() throws IOException {
+        final ElasticsearchClient elasticClient = mock(ElasticsearchClient.class);
+        final AtomicBoolean interruptedDuringClear = new AtomicBoolean(true);
+        when(elasticClient.clearScroll(any(Function.class))).thenAnswer(invocation -> {
+            interruptedDuringClear.set(Thread.currentThread().isInterrupted());
+            return null;
+        });
+
+        Thread.currentThread().interrupt();
+        try {
+            ElasticSearchTaskHandler.clearScrollQuietly(elasticClient, "scroll-1");
+
+            // The stop is still seen by the code after the clear.
+            assertThat(Thread.currentThread().isInterrupted())
+                    .isTrue();
+        } finally {
+            // Clear the flag so it does not leak into other tests.
+            Thread.interrupted();
+        }
+        verify(elasticClient).clearScroll(any(Function.class));
+        // The request is sent without the interrupt, which would make the client give up at once.
+        assertThat(interruptedDuringClear.get())
+                .isFalse();
+    }
+
+    @Test
+    void testFailedScrollClearIsNotPassedOn() throws IOException {
+        final ElasticsearchClient elasticClient = mock(ElasticsearchClient.class);
+        when(elasticClient.clearScroll(any(Function.class))).thenThrow(new IOException("cluster gone"));
+
+        ElasticSearchTaskHandler.clearScrollQuietly(elasticClient, "scroll-1");
+
+        verify(elasticClient).clearScroll(any(Function.class));
+        assertThat(Thread.currentThread().isInterrupted())
+                .isFalse();
+    }
+
+    @Test
+    void testNoScrollIsNotCleared() {
+        final ElasticsearchClient elasticClient = mock(ElasticsearchClient.class);
+
+        ElasticSearchTaskHandler.clearScrollQuietly(elasticClient, null);
+
+        verifyNoInteractions(elasticClient);
     }
 
     private static boolean isCut(final String docId,

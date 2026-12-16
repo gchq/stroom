@@ -245,38 +245,101 @@ class TestAiAdvancedReranker {
     }
 
     @Test
-    void testScoresOutsideTheRangeAreDroppedAndReported() {
-        // The model has used a 0 to 10 scale, so its scores cannot be compared with the minimum.
+    void testReplyWithScoresOutsideTheRangeIsDroppedAndReported() {
+        // The model has used another scale, so none of its scores can be compared with the minimum,
+        // not even the one that happens to be inside 0 to 1.
         final ParsedReply reply = AiAdvancedReranker.readReply("""
                 [{"id": 1, "score": 8}, {"id": 2, "score": -0.5}, {"id": 3, "score": 0.5}]""");
 
         assertThat(reply.scores())
-                .containsExactly(entry(3, 0.5));
+                .isEmpty();
         assertThat(reply.problem())
                 .isEqualTo("the reply had scores outside 0 to 1");
+        assertThat(reply.wrongScale())
+                .isTrue();
     }
 
     @Test
-    void testScoresOutsideTheRangeInABrokenReplyAreDroppedAndReported() {
+    void testScoreJustOutsideTheRangeDropsTheReply() {
+        final ParsedReply reply = AiAdvancedReranker.readReply("""
+                [{"id": 1, "score": 1.02}, {"id": 2, "score": 0.5}]""");
+
+        assertThat(reply.scores())
+                .isEmpty();
+        assertThat(reply.wrongScale())
+                .isTrue();
+    }
+
+    @Test
+    void testScoresAtTheEndsOfTheRangeAreKept() {
+        final ParsedReply reply = AiAdvancedReranker.readReply("""
+                [{"id": 1, "score": 1.0}, {"id": 2, "score": 0.0}]""");
+
+        assertThat(reply.scores())
+                .containsExactly(entry(1, 1.0), entry(2, 0.0));
+        assertThat(reply.wrongScale())
+                .isFalse();
+    }
+
+    @Test
+    void testBrokenReplyWithScoresOutsideTheRangeIsDroppedAndReported() {
         final ParsedReply reply = AiAdvancedReranker.readReply("""
                 [{"id": 1, "score": 8}, {"id": 2, "score": 0.5}, {m: 3}""");
 
         assertThat(reply.scores())
-                .containsExactly(entry(2, 0.5));
+                .isEmpty();
         assertThat(reply.problem())
                 .startsWith("the reply could not be read and the reply had scores outside 0 to 1");
     }
 
     @Test
-    void testTextsScoredOutsideTheRangeAreRetriedAndReported() {
+    void testTextsScoredOutsideTheRangeAreReportedNotRetried() {
+        // The model uses another scale, which a retry would use too.
         when(chatModel.chat(anyString())).thenReturn("""
-                [{"id": 1, "score": 8}]""");
+                [{"id": 1, "score": 8}, {"id": 2, "score": 0.5}]""");
 
-        assertThatThrownBy(() -> reranker.aggregate(request("a")))
+        assertThatThrownBy(() -> reranker.aggregate(request("a", "b")))
                 .isInstanceOf(PartialRerankException.class)
-                .hasMessageContaining("did not score 1 of 1 texts")
-                .hasMessageContaining("outside 0 to 1");
+                .hasMessageContaining("did not score 2 of 2 texts")
+                .hasMessageContaining("outside 0 to 1")
+                .satisfies(e -> assertThat(((PartialRerankException) e).getScoredContents())
+                        .isEmpty());
+        verify(chatModel, times(1)).chat(anyString());
+    }
+
+    @Test
+    void testRetryWithScoresOutsideTheRangeStopsTheRetryAndIsReported() {
+        final int count = AiAdvancedReranker.RETRY_SPLIT_SIZE + 2;
+        when(chatModel.chat(anyString()))
+                .thenReturn("[{\"id\": 1, \"score\": 0.9}, {\"id\": 2, \"sc")
+                .thenReturn("[{\"id\": 1, \"score\": 7}]");
+
+        assertThatThrownBy(() -> reranker.aggregate(request(texts(count))))
+                .isInstanceOf(PartialRerankException.class)
+                .hasMessageContaining("did not score " + (count - 1) + " of " + count + " texts")
+                .hasMessageContaining("the reply could not be read")
+                .hasMessageContaining("and the retry: the reply had scores outside 0 to 1");
+
+        // The second half is not sent after the first half's reply shows the model uses another scale.
         verify(chatModel, times(2)).chat(anyString());
+    }
+
+    @Test
+    void testWrapperWithItsOwnIdAndScoreIsReadForItsArray() {
+        final ParsedReply reply = AiAdvancedReranker.readReply("""
+                {"id": "resp-1", "score": null, "results": [{"id": 1, "score": 0.9}, {"id": 2, "score": 0.4}]}""");
+
+        assertThat(reply.scores())
+                .containsExactly(entry(1, 0.9), entry(2, 0.4));
+    }
+
+    @Test
+    void testWrapperWithANumberIdAndScoreIsReadForItsArray() {
+        final ParsedReply reply = AiAdvancedReranker.readReply("""
+                {"id": 1, "score": 0.1, "results": [{"id": 1, "score": 0.9}, {"id": 2, "score": 0.8}]}""");
+
+        assertThat(reply.scores())
+                .containsExactly(entry(1, 0.9), entry(2, 0.8));
     }
 
     @Test

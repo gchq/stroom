@@ -87,7 +87,8 @@ public class DenseVectorField extends Component {
         nearestNeighbourCount.setValue(config.getNearestNeighbourCount());
         rerankModelType.setValue(config.getRerankModelType());
         // A field saved before the limit may have a larger batch size. Show the size that is used.
-        rerankBatchSize.setValue(Math.min(config.getRerankBatchSize(), DenseVectorFieldConfig.MAX_RERANK_BATCH_SIZE));
+        rerankBatchSize.setValue(Math.max(1,
+                Math.min(config.getRerankBatchSize(), DenseVectorFieldConfig.MAX_RERANK_BATCH_SIZE)));
         rerankScoreMinimum.setValue(String.valueOf(config.getRerankScoreMinimum()));
     }
 

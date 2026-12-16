@@ -107,15 +107,20 @@ public class AiAdvancedReranker implements ContentAggregator {
         List<Integer> missing = missingPositions(candidates.size(), scores);
         // Only a reply that could not be read in full is retried. A call that failed, such as one
         // that timed out or was refused, would most likely fail again, and costs as long each time.
-        if (!missing.isEmpty() && !firstCall.callFailed()) {
+        // A reply with scores outside 0 to 1 shows the model uses another scale, so none of its scores
+        // are used and it is not retried either, as the retry would use that scale too.
+        if (!missing.isEmpty() && !firstCall.callFailed() && !firstCall.wrongScale()) {
             final int missingCount = missing.size();
             LOGGER.debug("Retrying {} texts the rerank model did not score", missingCount);
             for (final List<Integer> part : split(missing)) {
                 final CallOutcome retry = score(query, candidates, part, scores);
                 if (firstProblem == null) {
                     firstProblem = retry.problem();
+                } else if (retry.wrongScale()) {
+                    // Say so even when the first call had another problem, as it is why the retry stopped.
+                    firstProblem = firstProblem + ", and the retry: " + retry.problem();
                 }
-                if (retry.callFailed()) {
+                if (retry.callFailed() || retry.wrongScale()) {
                     break;
                 }
             }
@@ -165,7 +170,7 @@ public class AiAdvancedReranker implements ContentAggregator {
                 throw e;
             }
             LOGGER.debug(() -> LogUtil.message("Rerank model call failed: {}", e.getMessage()), e);
-            return new CallOutcome(true, "the call to the model failed: " + e.getMessage());
+            return new CallOutcome(true, false, "the call to the model failed: " + e.getMessage());
         }
         LOGGER.debug("rerank response = {}", response);
 
@@ -176,7 +181,7 @@ public class AiAdvancedReranker implements ContentAggregator {
                 scores.putIfAbsent(positions.get(id - 1), score);
             }
         });
-        return new CallOutcome(false, reply.problem());
+        return new CallOutcome(false, reply.wrongScale(), reply.problem());
     }
 
     private String writeJsonPrompt(final Query query,
@@ -223,7 +228,7 @@ public class AiAdvancedReranker implements ContentAggregator {
     static ParsedReply readReply(final String response) {
         final Map<Integer, Double> scores = new LinkedHashMap<>();
         if (response == null || response.isBlank()) {
-            return new ParsedReply(scores, "the reply was empty");
+            return new ParsedReply(scores, "the reply was empty", false);
         }
         final String text = stripFence(response.trim());
         try {
@@ -238,9 +243,10 @@ public class AiAdvancedReranker implements ContentAggregator {
                     }
                 }
             }
-            return new ParsedReply(scores, outOfRange
-                    ? OUT_OF_RANGE_PROBLEM
-                    : null);
+            if (outOfRange) {
+                return wrongScale(OUT_OF_RANGE_PROBLEM);
+            }
+            return new ParsedReply(scores, null, false);
         } catch (final JacksonException e) {
             LOGGER.debug(() -> LogUtil.message("Rerank reply is not valid JSON, so scanning it: {}",
                     e.getOriginalMessage()));
@@ -252,11 +258,20 @@ public class AiAdvancedReranker implements ContentAggregator {
                     : text.substring(arrayStart);
             final boolean idThenScoreInRange = scan(ID_THEN_SCORE, scanned, 1, 2, scores);
             final boolean scoreThenIdInRange = scan(SCORE_THEN_ID, scanned, 2, 1, scores);
-            final String problem = idThenScoreInRange && scoreThenIdInRange
-                    ? "the reply could not be read: " + e.getOriginalMessage()
-                    : "the reply could not be read and " + OUT_OF_RANGE_PROBLEM + ": " + e.getOriginalMessage();
-            return new ParsedReply(scores, problem);
+            if (!idThenScoreInRange || !scoreThenIdInRange) {
+                return wrongScale("the reply could not be read and " + OUT_OF_RANGE_PROBLEM + ": "
+                                  + e.getOriginalMessage());
+            }
+            return new ParsedReply(scores, "the reply could not be read: " + e.getOriginalMessage(), false);
         }
+    }
+
+    /// A score outside 0 to 1 shows the model used another scale, so none of the reply's scores can be
+    /// compared with the minimum, not even those that happen to be inside 0 to 1.
+    ///
+    /// @return A reply with no scores.
+    private static ParsedReply wrongScale(final String problem) {
+        return new ParsedReply(new LinkedHashMap<>(), problem, true);
     }
 
     private static String stripFence(final String text) {
@@ -270,9 +285,10 @@ public class AiAdvancedReranker implements ContentAggregator {
         return text;
     }
 
-    /// @return The node if it is an array, else the object itself as the one item if it has an id and
-    /// a score, as a model may reply that way when asked about one document, else the first array the
-    /// object holds, else `null`.
+    /// @return The node if it is an array, else the first array the object holds with an id and score
+    /// item in it, else the object itself as the one item if its id and score are numbers, as a model
+    /// may reply that way when asked about one document, else the first array the object holds, else
+    /// `null`.
     private static JsonNode findArray(final JsonNode root) {
         if (root == null) {
             return null;
@@ -281,7 +297,12 @@ public class AiAdvancedReranker implements ContentAggregator {
             return root;
         }
         if (root.isObject()) {
-            if (root.has("id") && root.has("score")) {
+            for (final JsonNode value : root) {
+                if (value.isArray() && holdsScoreItem(value)) {
+                    return value;
+                }
+            }
+            if (isScoreItem(root)) {
                 return MAPPER.createArrayNode().add(root);
             }
             for (final JsonNode value : root) {
@@ -291,6 +312,21 @@ public class AiAdvancedReranker implements ContentAggregator {
             }
         }
         return null;
+    }
+
+    private static boolean holdsScoreItem(final JsonNode array) {
+        for (final JsonNode item : array) {
+            if (isScoreItem(item)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isScoreItem(final JsonNode node) {
+        return node.isObject()
+               && toNumber(node.get("id")) != null
+               && toNumber(node.get("score")) != null;
     }
 
     private static Double toNumber(final JsonNode node) {
@@ -375,18 +411,22 @@ public class AiAdvancedReranker implements ContentAggregator {
 
     /// The scores read from a reply, by the id given in the prompt, and what went wrong reading it.
     ///
-    /// @param scores  The score for each id.
-    /// @param problem What went wrong reading the reply, or `null` if it was read in full.
+    /// @param scores     The score for each id.
+    /// @param problem    What went wrong reading the reply, or `null` if it was read in full.
+    /// @param wrongScale `true` if the reply had scores outside 0 to 1, which were left out.
     record ParsedReply(Map<Integer, Double> scores,
-                       String problem) {
+                       String problem,
+                       boolean wrongScale) {
 
     }
 
     /// What came of one call to the model.
     ///
     /// @param callFailed `true` if the call itself failed, so there was no reply.
+    /// @param wrongScale `true` if the reply had scores outside 0 to 1, which were left out.
     /// @param problem    What went wrong, or `null` if the reply was read in full.
     private record CallOutcome(boolean callFailed,
+                               boolean wrongScale,
                                String problem) {
 
     }
