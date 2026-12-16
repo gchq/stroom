@@ -235,6 +235,19 @@ class TestShardSlot {
     }
 
     @Test
+    void testCloseIfCurrent_writerReplacedSince_newOneLeftOpen() {
+        final IndexShardWriter old = slot.use(writer -> writer);
+        slot.close(false);
+        final IndexShardWriter current = slot.use(writer -> writer);
+
+        assertThat(slot.closeIfCurrent(old)).isFalse();
+        assertThat(slot.writerForSearch()).contains(current);
+
+        assertThat(slot.closeIfCurrent(current)).isTrue();
+        assertThat(slot.getState()).isEqualTo(State.CLOSED);
+    }
+
+    @Test
     void testClose_whenNotOpen_doesNothing() {
         assertThat(slot.close(false)).isFalse();
         assertThat(lifecycle.closes.get()).isZero();
@@ -247,7 +260,7 @@ class TestShardSlot {
 
         assertThat(slot.close(false)).isTrue();
         assertThat(slot.getState()).isEqualTo(State.CLOSING);
-        assertThat(slot.isClosedAndUnused()).isFalse();
+        assertThat(slot.retire()).isFalse();
         // Not opened again until it is known what the last writer had.
         assertThatThrownBy(() -> slot.use(writer -> null))
                 .isInstanceOf(ShardBusyException.class);
@@ -258,7 +271,6 @@ class TestShardSlot {
         lifecycle.failRecord.set(false);
         assertThat(slot.retryRecordClose()).isTrue();
         assertThat(slot.getState()).isEqualTo(State.CLOSED);
-        assertThat(slot.isClosedAndUnused()).isTrue();
         assertThat(lifecycle.lastRecorded).isSameAs(opened);
 
         // Nothing left to record.
@@ -297,7 +309,8 @@ class TestShardSlot {
         assertThatThrownBy(() -> slot.use(writer -> null))
                 .isInstanceOf(ShardBrokenException.class);
         assertThat(lifecycle.opens.get()).isOne();
-        assertThat(slot.isClosedAndUnused()).isFalse();
+        // Kept, so that it is not opened again.
+        assertThat(slot.retire()).isFalse();
     }
 
     @Test
@@ -319,9 +332,82 @@ class TestShardSlot {
         slot.use(writer -> null);
         assertThat(slot.getLastFlushedMs()).isEqualTo(2_000);
 
+        assertThat(slot.hasUnflushedUse()).isTrue();
+
         nowMs.set(3_000);
-        slot.flushed();
-        assertThat(slot.getLastFlushedMs()).isEqualTo(3_000);
+        slot.flushed(2_500);
+        assertThat(slot.getLastFlushedMs()).isEqualTo(2_500);
+        assertThat(slot.hasUnflushedUse()).isFalse();
+
+        // A flush that began earlier does not move it back.
+        slot.flushed(2_200);
+        assertThat(slot.getLastFlushedMs()).isEqualTo(2_500);
+
+        // Used after the flush began, so not all of it may be in the commit.
+        slot.use(writer -> null);
+        assertThat(slot.hasUnflushedUse()).isTrue();
+    }
+
+    @Test
+    void testRetire_onlyWhenClosedAndUnused() {
+        slot.use(writer -> null);
+        assertThat(slot.retire()).isFalse();
+
+        slot.close(false);
+        assertThat(slot.retire()).isTrue();
+
+        assertThatThrownBy(() -> slot.use(writer -> null))
+                .isInstanceOf(ShardSlot.SlotRetiredException.class);
+        assertThat(lifecycle.opens.get()).isOne();
+    }
+
+    @Test
+    void testRunWhileClosed_usesWaitForIt() throws Exception {
+        final CountDownLatch running = new CountDownLatch(1);
+        final CountDownLatch carryOn = new CountDownLatch(1);
+        final CompletableFuture<Boolean> prune = CompletableFuture.supplyAsync(() -> slot.runWhileClosed(() -> {
+            running.countDown();
+            await(carryOn);
+        }));
+        assertThat(running.await(10, TimeUnit.SECONDS)).isTrue();
+
+        final CompletableFuture<Object> use = CompletableFuture.supplyAsync(() -> slot.use(writer -> null));
+        Thread.sleep(100);
+        // Not opened under the prune.
+        assertThat(lifecycle.opens.get()).isZero();
+        assertThat(slot.retire()).isFalse();
+
+        carryOn.countDown();
+        assertThat(prune).succeedsWithin(HANG_LIMIT);
+        assertThat(prune.get()).isTrue();
+        assertThat(use).succeedsWithin(HANG_LIMIT);
+        assertThat(lifecycle.opens.get()).isOne();
+    }
+
+    @Test
+    void testRunWhileClosed_notRunWhileOpen() {
+        slot.use(writer -> null);
+        final AtomicBoolean ran = new AtomicBoolean();
+
+        assertThat(slot.runWhileClosed(() -> ran.set(true))).isFalse();
+
+        assertThat(ran).isFalse();
+    }
+
+    @Test
+    void testHasWriterAndUnrecordedClose() {
+        assertThat(slot.hasWriter()).isFalse();
+        slot.use(writer -> null);
+        assertThat(slot.hasWriter()).isTrue();
+
+        lifecycle.failRecord.set(true);
+        slot.close(false);
+        assertThat(slot.hasWriter()).isFalse();
+        assertThat(slot.hasUnrecordedClose()).isTrue();
+
+        lifecycle.failRecord.set(false);
+        slot.retryRecordClose();
+        assertThat(slot.hasUnrecordedClose()).isFalse();
     }
 
     @Test

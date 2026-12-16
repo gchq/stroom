@@ -122,7 +122,7 @@ class TestIndexingTaskCompletion extends AbstractCoreIntegrationTest {
         assertThat(states(taskIds)).allMatch(state -> TaskStatus.COMMITTING.equals(state.status()));
 
         // As when the node shuts down, or the writer cache evicts the writers.
-        indexShardWriterCache.shutdown();
+        indexShardWriterCache.closeAll();
 
         awaitStatus(taskIds, TaskStatus.COMPLETE);
         assertThat(taskIds).allSatisfy(taskId -> assertThat(indexShardTaskDao.findByTask(taskId)).isEmpty());
@@ -153,7 +153,7 @@ class TestIndexingTaskCompletion extends AbstractCoreIntegrationTest {
         // As if the node died: its writers are gone without a clean close, and on restart the shards are reset.
         final List<IndexShardWriter> writers = openWriters();
         writers.forEach(writer -> indexShardDao.reset(writer.getIndexShardId()));
-        writers.forEach(writer -> indexShardWriterCache.close(writer));
+        writers.forEach(writer -> indexShardWriterCache.closeIfCurrent(writer));
         awaitNoOpenWriters();
 
         indexShardStreamRecovery.exec();
@@ -170,7 +170,7 @@ class TestIndexingTaskCompletion extends AbstractCoreIntegrationTest {
     @Test
     void testPurgeOfAShardNobodyHasOpen_isSweptByTheJob() {
         final List<Long> taskIds = indexTheStream();
-        indexShardWriterCache.shutdown();
+        indexShardWriterCache.closeAll();
         awaitStatus(taskIds, TaskStatus.COMPLETE);
         assertThat(countCommittedDocuments()).isPositive();
 
@@ -186,7 +186,7 @@ class TestIndexingTaskCompletion extends AbstractCoreIntegrationTest {
     @Test
     void testPurgeOfAnotherTaskOfTheSameStream_leavesTheseDocuments() {
         final List<Long> taskIds = indexTheStream();
-        indexShardWriterCache.shutdown();
+        indexShardWriterCache.closeAll();
         awaitStatus(taskIds, TaskStatus.COMPLETE);
         final long documentCount = countCommittedDocuments();
         assertThat(documentCount).isPositive();

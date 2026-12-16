@@ -52,6 +52,7 @@ import org.junit.jupiter.api.Test;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.function.Function;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -90,7 +91,7 @@ class TestIndexShardLeasing extends AbstractCoreIntegrationTest {
 
     @BeforeEach
     void onBefore() {
-        indexShardWriterCache.shutdown();
+        indexShardWriterCache.closeAll();
     }
 
     @Test
@@ -99,7 +100,7 @@ class TestIndexShardLeasing extends AbstractCoreIntegrationTest {
         final IndexShard indexShard = indexShardCreator.createIndexShard(indexShardKey, nodeInfo.getThisNodeName());
         final long shardId = indexShard.getId();
 
-        final IndexShardWriter writer = indexShardWriterCache.getOrOpenWriter(shardId);
+        final IndexShardWriter writer = indexShardWriterCache.withWriter(shardId, Function.identity());
 
         // While this node writes to the shard no other process can have it.
         assertThat(getStatus(shardId)).isEqualTo(IndexShardStatus.OPEN);
@@ -125,7 +126,7 @@ class TestIndexShardLeasing extends AbstractCoreIntegrationTest {
         final long shardId = indexShard.getId();
         assertThat(indexShardDao.claimLease(shardId, OTHER_NODE, OTHER_PROCESS, LEASE_MS)).isTrue();
 
-        assertThatThrownBy(() -> indexShardWriterCache.getOrOpenWriter(shardId))
+        assertThatThrownBy(() -> indexShardWriterCache.withWriter(shardId, Function.identity()))
                 .isInstanceOf(IndexException.class)
                 .hasMessageContaining("lease");
 
@@ -141,7 +142,7 @@ class TestIndexShardLeasing extends AbstractCoreIntegrationTest {
         final IndexShardKey indexShardKey = createIndexOnSharedVolumes("LEASE_LOST");
         final IndexShard indexShard = indexShardCreator.createIndexShard(indexShardKey, nodeInfo.getThisNodeName());
         final long shardId = indexShard.getId();
-        final IndexShardWriter writer = indexShardWriterCache.getOrOpenWriter(shardId);
+        final IndexShardWriter writer = indexShardWriterCache.withWriter(shardId, Function.identity());
         writer.addDocument(buildDocument());
         writer.flush();
         writer.addDocument(buildDocument());
@@ -160,7 +161,7 @@ class TestIndexShardLeasing extends AbstractCoreIntegrationTest {
                 .isInstanceOf(RuntimeException.class);
 
         // The shard is intact, and this node can claim it again and carry on.
-        final IndexShardWriter nextWriter = indexShardWriterCache.getOrOpenWriter(shardId);
+        final IndexShardWriter nextWriter = indexShardWriterCache.withWriter(shardId, Function.identity());
         assertThat(nextWriter.getDocumentCount()).isEqualTo(1);
         nextWriter.addDocument(buildDocument());
         closeAllWriters();
@@ -198,7 +199,7 @@ class TestIndexShardLeasing extends AbstractCoreIntegrationTest {
         final IndexShardKey indexShardKey = createIndexOnSharedVolumes("PRUNE");
         final IndexShard indexShard = indexShardCreator.createIndexShard(indexShardKey, nodeInfo.getThisNodeName());
         final long shardId = indexShard.getId();
-        final IndexShardWriter writer = indexShardWriterCache.getOrOpenWriter(shardId);
+        final IndexShardWriter writer = indexShardWriterCache.withWriter(shardId, Function.identity());
         writer.addDocument(buildDocument());
         writer.flush();
         writer.addDocument(buildDocument());
@@ -223,7 +224,7 @@ class TestIndexShardLeasing extends AbstractCoreIntegrationTest {
         assertThat(indexShardDao.findShardsWithCommitsToPrune(10)).isEmpty();
         assertThat(getStatus(shardId)).isEqualTo(IndexShardStatus.CLOSED);
         assertThat(indexShardDao.findLeasedShardIds(indexShardLeases.getInstanceId())).isEmpty();
-        assertThat(indexShardWriterCache.getOrOpenWriter(shardId).getDocumentCount()).isEqualTo(2);
+        assertThat(indexShardWriterCache.withWriter(shardId, Function.identity()).getDocumentCount()).isEqualTo(2);
         closeAllWriters();
     }
 
@@ -242,7 +243,7 @@ class TestIndexShardLeasing extends AbstractCoreIntegrationTest {
         final IndexShardKey indexShardKey = createIndexOnSharedVolumes("LEASE_DELETE");
         final IndexShard indexShard = indexShardCreator.createIndexShard(indexShardKey, nodeInfo.getThisNodeName());
         final long shardId = indexShard.getId();
-        indexShardWriterCache.getOrOpenWriter(shardId).addDocument(buildDocument());
+        indexShardWriterCache.withWriter(shardId, Function.identity()).addDocument(buildDocument());
         closeAllWriters();
         final Path dir = IndexShardUtil.getIndexPath(indexShard, pathCreator);
         assertThat(dir).isDirectory();
@@ -281,7 +282,7 @@ class TestIndexShardLeasing extends AbstractCoreIntegrationTest {
         final long shardId = indexShard.getId();
         assertThat(indexShard.getVolume().getVolumeType()).isEqualTo(VolumeType.LOCAL);
 
-        final IndexShardWriter writer = indexShardWriterCache.getOrOpenWriter(shardId);
+        final IndexShardWriter writer = indexShardWriterCache.withWriter(shardId, Function.identity());
         writer.addDocument(buildDocument());
 
         assertThat(getStatus(shardId)).isEqualTo(IndexShardStatus.OPEN);
@@ -316,7 +317,7 @@ class TestIndexShardLeasing extends AbstractCoreIntegrationTest {
 
     // Returns once every writer has closed and given up its lease.
     private void closeAllWriters() {
-        indexShardWriterCache.shutdown();
+        indexShardWriterCache.closeAll();
     }
 
     private IndexShardStatus getStatus(final long shardId) {

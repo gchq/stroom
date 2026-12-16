@@ -38,7 +38,7 @@ public class TestIndexShardSearcher extends AbstractCoreIntegrationTest {
 //
 //    @BeforeEach
 //    void onBefore() {
-//        indexShardWriterCache.shutdown();
+//        indexShardWriterCache.closeAll();
 //    }
 //
 //    @Disabled
@@ -114,7 +114,7 @@ public class TestIndexShardSearcher extends AbstractCoreIntegrationTest {
 //
 //            // Close writer by removing the writer from the cache.
 //            indexShardWriterCache.close(writer);
-////            indexShardWriterCache.shutdown();
+////            indexShardWriterCache.closeAll();
 //
 ////            // Make sure that writer was closed.
 ////            assertThat(compareStatus(IndexShardStatus.OPEN, writer.getIndexShardId())).isFalse();
@@ -125,7 +125,7 @@ public class TestIndexShardSearcher extends AbstractCoreIntegrationTest {
 //
 //            // Close indexes again.
 //            indexShardWriterCache.close(writer);
-////            indexShardWriterCache.shutdown();
+////            indexShardWriterCache.closeAll();
 //
 //            // Make sure that writer was closed.
 ////            assertThat(compareStatus(IndexShardStatus.OPEN, writer.getIndexShardId())).isFalse();

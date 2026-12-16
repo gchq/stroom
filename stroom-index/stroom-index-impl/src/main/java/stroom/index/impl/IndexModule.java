@@ -108,12 +108,10 @@ public class IndexModule extends AbstractModule {
                         .frequencySchedule("1m"))
                 .bindJobTo(IndexWriterCacheSweep.class, builder -> builder
                         .name("Index Writer Cache Sweep")
-                        .description("Job to remove old index shard writers from the cache")
-                        .frequencySchedule("10m"))
-                .bindJobTo(IndexWriterFlush.class, builder -> builder
-                        .name("Index Writer Flush")
-                        .description("Job to flush index shard data to disk")
-                        .frequencySchedule("10m"))
+                        .description("Job to commit index shard writers that have been idle or have not " +
+                                     "committed for a while, close idle writers, and record closes that " +
+                                     "could not be recorded")
+                        .frequencySchedule("1m"))
                 .bindJobTo(VolumeStatus.class, builder -> builder
                         .name("Index Volume Status")
                         .description("Update the usage status of volumes owned by the node")
@@ -173,18 +171,6 @@ public class IndexModule extends AbstractModule {
         @Inject
         IndexWriterCacheSweep(final IndexShardWriterCache indexShardWriterCache) {
             super(indexShardWriterCache::sweep);
-        }
-    }
-
-
-    // --------------------------------------------------------------------------------
-
-
-    private static class IndexWriterFlush extends RunnableWrapper {
-
-        @Inject
-        IndexWriterFlush(final IndexShardWriterCache indexShardWriterCache) {
-            super(indexShardWriterCache::flushAll);
         }
     }
 

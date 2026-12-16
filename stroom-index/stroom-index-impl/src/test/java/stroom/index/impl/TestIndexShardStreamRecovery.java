@@ -42,6 +42,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 
 class TestIndexShardStreamRecovery {
 
@@ -72,12 +73,14 @@ class TestIndexShardStreamRecovery {
         config = new IndexWriterConfig(
                 null,
                 null,
-                null,
-                null,
                 StroomDuration.ofMinutes(20),
                 null,
                 null,
                 StroomDuration.ofMinutes(7),
+                null,
+                null,
+                null,
+                null,
                 null,
                 null);
         recovery = new IndexShardStreamRecovery(
@@ -240,16 +243,16 @@ class TestIndexShardStreamRecovery {
                 IndexShard.builder().id(invocation.getArgument(0)).build()));
 
         final IndexShardWriter writer = Mockito.mock(IndexShardWriter.class);
-        Mockito.when(indexShardWriterCache.getOrOpenWriter(1L)).thenReturn(writer);
+        Mockito.when(indexShardWriterCache.withWriter(eq(1L), any())).thenReturn(writer);
 
         recovery.sweepPurges();
 
         final InOrder inOrder = Mockito.inOrder(indexShardWriterCache);
-        inOrder.verify(indexShardWriterCache).getOrOpenWriter(1L);
+        inOrder.verify(indexShardWriterCache).withWriter(eq(1L), any());
         inOrder.verify(indexShardWriterCache).flush(1L);
         // Opened only to be purged, so closed again, which gives up its lease for other nodes to write to it.
-        inOrder.verify(indexShardWriterCache).close(writer);
-        Mockito.verify(indexShardWriterCache, Mockito.never()).getOrOpenWriter(2L);
+        inOrder.verify(indexShardWriterCache).closeIfCurrent(writer);
+        Mockito.verify(indexShardWriterCache, Mockito.never()).withWriter(eq(2L), any());
     }
 
     @Test
@@ -260,12 +263,12 @@ class TestIndexShardStreamRecovery {
         final IndexShardWriter writer = Mockito.mock(IndexShardWriter.class);
         // A run opened it after it was found.
         Mockito.when(indexShardWriterCache.getIfPresent(1L)).thenReturn(Optional.of(writer));
-        Mockito.when(indexShardWriterCache.getOrOpenWriter(1L)).thenReturn(writer);
+        Mockito.when(indexShardWriterCache.withWriter(eq(1L), any())).thenReturn(writer);
 
         recovery.sweepPurges();
 
         Mockito.verify(indexShardWriterCache).flush(1L);
-        Mockito.verify(indexShardWriterCache, Mockito.never()).close(any());
+        Mockito.verify(indexShardWriterCache, Mockito.never()).closeIfCurrent(any());
     }
 
     @Test

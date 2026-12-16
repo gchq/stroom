@@ -73,11 +73,13 @@ class TestIndexWriterConfig {
                 null,
                 null,
                 null,
-                null,
-                null,
                 leaseDuration,
                 renewInterval,
                 takeoverGrace,
+                null,
+                null,
+                null,
+                null,
                 null,
                 null);
     }

@@ -44,6 +44,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
 
 public class ActiveShards {
@@ -265,72 +266,16 @@ public class ActiveShards {
             return AddOutcome.BUSY;
         }
         try {
-            final IndexShardWriter indexShardWriter = indexShardWriterCache.getOrOpenWriter(indexShard.getId());
-            // Recorded first, so that the shard never holds documents of the run that the record does not
-            // know about. The tracker puts back what it saved if this fails.
+            final AtomicReference<IndexShardWriter> toClose = new AtomicReference<>();
             try {
-                beforeAdd(tracker, indexShard, indexShardWriter);
-            } catch (final WriterClosingException e) {
-                // The purge before writing found the writer closing. The next attempt opens the shard again.
-                LOGGER.debug(e::getMessage, e);
-                markBusy(indexShard);
-                return AddOutcome.BUSY;
-            } catch (final RunStoppedException | DocumentRefusedException e) {
-                throw e;
-            } catch (final IndexException e) {
-                // The purge before writing found that the writer has lost its lease on the shard.
-                LOGGER.debug(e::getMessage, e);
-                removeActiveShard(indexShard);
-                indexShardWriterCache.close(indexShardWriter);
-                return AddOutcome.FAILED;
-            }
-            try {
-                indexShardWriter.addDocument(document);
-                tracker.added(indexShard.getId(), indexShardWriter.getWriterId());
-                return AddOutcome.ADDED;
-
-            } catch (final WriterClosingException e) {
-                // The shard is fine. Its writer is being closed, so a later attempt opens it again.
-                LOGGER.debug(e::getMessage, e);
-                tracker.addFailed(indexShard.getId(), indexShardWriter.getWriterId());
-                markBusy(indexShard);
-                return AddOutcome.BUSY;
-
-            } catch (final IndexException | UncheckedIOException e) {
-                LOGGER.trace(e::getMessage, e);
-                tracker.addFailed(indexShard.getId(), indexShardWriter.getWriterId());
-
-                removeActiveShard(indexShard);
-                indexShardWriterCache.close(indexShardWriter);
-
-            } catch (final RuntimeException e) {
-                tracker.addFailed(indexShard.getId(), indexShardWriter.getWriterId());
-                if (!indexShardWriter.isUnusable()) {
-                    // Lucene refused the document and its writer is fine.
-                    LOGGER.debug(e::getMessage, e);
-                    if (!indexShardWriter.isFieldTypeClash(e)) {
-                        // The fault is in the document, so no other shard would take it either, and none is
-                        // made for it.
-                        throw new DocumentRefusedException("Unable to index a document: " + e.getMessage(), e);
-                    }
-                    // The type of a field has changed since the shard was made, which another shard may take.
-                    refusals.put(indexShard.getId(), e);
-                    return AddOutcome.FAILED;
-                }
-                // Close it or it would be used again for every document. The shard itself may be fine, so it is
-                // not removed, and is opened again by the next attempt.
-                indexShardWriterCache.close(indexShardWriter);
-                if (indexShardWriter.isBrokenBy(e)) {
-                    // The document itself broke the writer. It would break every other writer it was tried in,
-                    // so it is not tried again.
-                    LOGGER.error(e::getMessage, e);
-                    throw new DocumentBrokeWriterException(indexShard.getId(), e);
-                }
-                if (throwException) {
-                    LOGGER.error(e::getMessage, e);
-                    throw e;
-                } else {
-                    LOGGER.debug(e::getMessage, e);
+                return indexShardWriterCache.withWriter(indexShard.getId(), indexShardWriter ->
+                        addToWriter(document, tracker, refusals, indexShard, throwException, indexShardWriter,
+                                toClose));
+            } finally {
+                // Closed once the use has ended, as the close waits for the uses under way.
+                final IndexShardWriter unusable = toClose.get();
+                if (unusable != null) {
+                    indexShardWriterCache.closeIfCurrent(unusable);
                 }
             }
         } catch (final DocumentRefusedException
@@ -352,6 +297,85 @@ public class ActiveShards {
                 LOGGER.debug(e::getMessage, e);
             }
             removeActiveShard(indexShard);
+        }
+        return AddOutcome.FAILED;
+    }
+
+    // Adds the document within a use of the shard's writer. A writer found to be unusable is put in toClose, to
+    // be closed once the use has ended.
+    private AddOutcome addToWriter(final IndexDocument document,
+                                   final IndexRunTracker tracker,
+                                   final Map<Long, RuntimeException> refusals,
+                                   final IndexShard indexShard,
+                                   final boolean throwException,
+                                   final IndexShardWriter indexShardWriter,
+                                   final AtomicReference<IndexShardWriter> toClose) {
+        // Recorded first, so that the shard never holds documents of the run that the record does not
+        // know about. The tracker puts back what it saved if this fails.
+        try {
+            beforeAdd(tracker, indexShard, indexShardWriter);
+        } catch (final WriterClosingException e) {
+            // The purge before writing found the writer closing. The next attempt opens the shard again.
+            LOGGER.debug(e::getMessage, e);
+            markBusy(indexShard);
+            return AddOutcome.BUSY;
+        } catch (final RunStoppedException | DocumentRefusedException e) {
+            throw e;
+        } catch (final IndexException e) {
+            // The purge before writing found that the writer has lost its lease on the shard.
+            LOGGER.debug(e::getMessage, e);
+            removeActiveShard(indexShard);
+            toClose.set(indexShardWriter);
+            return AddOutcome.FAILED;
+        }
+        try {
+            indexShardWriter.addDocument(document);
+            tracker.added(indexShard.getId(), indexShardWriter.getWriterId());
+            return AddOutcome.ADDED;
+
+        } catch (final WriterClosingException e) {
+            // The shard is fine. Its writer is being closed, so a later attempt opens it again.
+            LOGGER.debug(e::getMessage, e);
+            tracker.addFailed(indexShard.getId(), indexShardWriter.getWriterId());
+            markBusy(indexShard);
+            return AddOutcome.BUSY;
+
+        } catch (final IndexException | UncheckedIOException e) {
+            LOGGER.trace(e::getMessage, e);
+            tracker.addFailed(indexShard.getId(), indexShardWriter.getWriterId());
+
+            removeActiveShard(indexShard);
+            toClose.set(indexShardWriter);
+
+        } catch (final RuntimeException e) {
+            tracker.addFailed(indexShard.getId(), indexShardWriter.getWriterId());
+            if (!indexShardWriter.isUnusable()) {
+                // Lucene refused the document and its writer is fine.
+                LOGGER.debug(e::getMessage, e);
+                if (!indexShardWriter.isFieldTypeClash(e)) {
+                    // The fault is in the document, so no other shard would take it either, and none is
+                    // made for it.
+                    throw new DocumentRefusedException("Unable to index a document: " + e.getMessage(), e);
+                }
+                // The type of a field has changed since the shard was made, which another shard may take.
+                refusals.put(indexShard.getId(), e);
+                return AddOutcome.FAILED;
+            }
+            // Close it or it would be used again for every document. The shard itself may be fine, so it is
+            // not removed, and is opened again by the next attempt.
+            toClose.set(indexShardWriter);
+            if (indexShardWriter.isBrokenBy(e)) {
+                // The document itself broke the writer. It would break every other writer it was tried in,
+                // so it is not tried again.
+                LOGGER.error(e::getMessage, e);
+                throw new DocumentBrokeWriterException(indexShard.getId(), e);
+            }
+            if (throwException) {
+                LOGGER.error(e::getMessage, e);
+                throw e;
+            } else {
+                LOGGER.debug(e::getMessage, e);
+            }
         }
         return AddOutcome.FAILED;
     }

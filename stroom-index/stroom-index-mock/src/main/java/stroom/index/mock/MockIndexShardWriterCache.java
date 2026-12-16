@@ -25,6 +25,7 @@ import jakarta.inject.Singleton;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
 
 @Singleton
 public class MockIndexShardWriterCache implements IndexShardWriterCache {
@@ -48,12 +49,12 @@ public class MockIndexShardWriterCache implements IndexShardWriterCache {
     }
 
     @Override
-    public IndexShardWriter getOrOpenWriter(final long indexShardId) {
-        return openWritersByShardId.computeIfAbsent(indexShardId, k ->
-                new MockIndexShardWriter(indexShardId, maxDocumentCount));
+    public <T> T withWriter(final long indexShardId, final Function<IndexShardWriter, T> action) {
+        return action.apply(openWritersByShardId.computeIfAbsent(indexShardId, k ->
+                new MockIndexShardWriter(indexShardId, maxDocumentCount)));
     }
 
-    @Override
+    /// Flushes every open writer, as the sweep would once they had been idle long enough.
     public void flushAll() {
         openWritersByShardId.values().parallelStream().forEach(IndexShardWriter::flush);
     }
@@ -76,7 +77,8 @@ public class MockIndexShardWriterCache implements IndexShardWriterCache {
     public void sweep() {
     }
 
-    public void close(final IndexShardWriter indexShardWriter) {
+    @Override
+    public void closeIfCurrent(final IndexShardWriter indexShardWriter) {
         // Only the writer in use for its shard, as the real cache does.
         if (openWritersByShardId.remove(indexShardWriter.getIndexShardId(), indexShardWriter)) {
             indexShardWriter.close();
@@ -87,14 +89,20 @@ public class MockIndexShardWriterCache implements IndexShardWriterCache {
     public boolean delete(final long indexShardId) {
         openWritersByShardId.values().forEach(indexShardWriter -> {
             if (indexShardWriter.getIndexShardId() == indexShardId) {
-                close(indexShardWriter);
+                closeIfCurrent(indexShardWriter);
             }
         });
         return true;
     }
 
+    @Override
+    public void closeAll() {
+        openWritersByShardId.values().parallelStream().forEach(this::closeIfCurrent);
+    }
+
+    @Override
     public void shutdown() {
-        openWritersByShardId.values().parallelStream().forEach(this::close);
+        closeAll();
     }
 
     public Map<Long, IndexShardWriter> getWriters() {

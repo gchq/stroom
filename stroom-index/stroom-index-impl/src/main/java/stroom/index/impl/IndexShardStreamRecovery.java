@@ -36,6 +36,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Function;
 import java.util.function.LongPredicate;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
@@ -276,18 +277,17 @@ public class IndexShardStreamRecovery {
     }
 
     // Opens the shard and commits, which purges everything waiting in it first. A writer opened only for this
-    // is closed again, which gives up its lease. Left open, the flush job's use would keep it in the cache, and
-    // the lease with it, so no other node could write to the shard.
+    // is closed again, which gives up its lease, so that other nodes can write to the shard.
     private void sweep(final long indexShardId) {
         final boolean alreadyOpen = indexShardWriterCache.getIfPresent(indexShardId).isPresent();
-        final IndexShardWriter writer = indexShardWriterCache.getOrOpenWriter(indexShardId);
+        final IndexShardWriter writer = indexShardWriterCache.withWriter(indexShardId, Function.identity());
         if (alreadyOpen) {
             indexShardWriterCache.flush(indexShardId);
         } else {
             try {
                 indexShardWriterCache.flush(indexShardId);
             } finally {
-                indexShardWriterCache.close(writer);
+                indexShardWriterCache.closeIfCurrent(writer);
             }
         }
     }
@@ -307,8 +307,8 @@ public class IndexShardStreamRecovery {
                                   && dbNowMs - oldestPurgeMs.get() > WARN_AFTER.toMillis();
         if (!oldHeld.isEmpty()) {
             LOGGER.warn(() -> LogUtil.message("{}{} processor tasks have been Committing for over {}, waiting for "
-                                              + "index shards to commit. Check that the job Index Writer Flush is "
-                                              + "enabled and that commits are not failing.",
+                                              + "index shards to commit. Check that the job Index Writer Cache "
+                                              + "Sweep is enabled and that commits are not failing.",
                     oldHeld.size() == BATCH_SIZE
                             ? "At least "
                             : "",

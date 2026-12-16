@@ -28,6 +28,7 @@ import stroom.index.impl.IndexShardWriterCache;
 import stroom.index.impl.IndexStore;
 import stroom.index.impl.IndexVolumeDao;
 import stroom.index.impl.Indexer;
+import stroom.index.impl.ShardBusyException;
 import stroom.index.shared.FindIndexShardCriteria;
 import stroom.index.shared.IndexException;
 import stroom.index.shared.IndexShard;
@@ -62,6 +63,7 @@ import java.nio.file.Paths;
 import java.nio.file.attribute.PosixFilePermission;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Function;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -91,7 +93,7 @@ class TestIndexShardWriterImpl extends AbstractCoreIntegrationTest {
 
     @BeforeEach
     void onBefore() {
-        indexShardWriterCache.shutdown();
+        indexShardWriterCache.closeAll();
     }
 
     @Test
@@ -109,7 +111,7 @@ class TestIndexShardWriterImpl extends AbstractCoreIntegrationTest {
         final IndexShard indexShard = indexShardCreator.createIndexShard(indexShardKey1, nodeInfo.getThisNodeName());
 
         // Create a writer in the pool
-        final IndexShardWriter writer1 = indexShardWriterCache.getOrOpenWriter(indexShard.getId());
+        final IndexShardWriter writer1 = indexShardWriterCache.withWriter(indexShard.getId(), Function.identity());
 
         // Assert that there is 1 writer in the pool.
         assertThat(indexShardDao.find(FindIndexShardCriteria.matchAll()).size()).isEqualTo(1);
@@ -125,9 +127,9 @@ class TestIndexShardWriterImpl extends AbstractCoreIntegrationTest {
         checkDocCount(1, writer1.getIndexShardId());
 
         // Close writer1 by removing the writer from the cache.
-        indexShardWriterCache.close(writer1);
+        indexShardWriterCache.closeIfCurrent(writer1);
         // Close indexes again.
-        indexShardWriterCache.shutdown();
+        indexShardWriterCache.closeAll();
         // Make sure that writer1 was closed.
         assertThat(compareStatus(IndexShardStatus.OPEN, writer1.getIndexShardId())).isFalse();
 
@@ -136,7 +138,7 @@ class TestIndexShardWriterImpl extends AbstractCoreIntegrationTest {
         assertThat(compareStatus(IndexShardStatus.OPEN, writer1.getIndexShardId())).isTrue();
 
         // Close indexes again.
-        indexShardWriterCache.shutdown();
+        indexShardWriterCache.closeAll();
 
         // Make sure that writer1 was closed.
         assertThat(compareStatus(IndexShardStatus.OPEN, writer1.getIndexShardId())).isFalse();
@@ -161,8 +163,8 @@ class TestIndexShardWriterImpl extends AbstractCoreIntegrationTest {
         final IndexShard indexShard2 = indexShardCreator.createIndexShard(indexShardKey2, nodeInfo.getThisNodeName());
 
         // Create 2 writers in the pool.
-        final IndexShardWriter writer1 = indexShardWriterCache.getOrOpenWriter(indexShard1.getId());
-        final IndexShardWriter writer2 = indexShardWriterCache.getOrOpenWriter(indexShard2.getId());
+        final IndexShardWriter writer1 = indexShardWriterCache.withWriter(indexShard1.getId(), Function.identity());
+        final IndexShardWriter writer2 = indexShardWriterCache.withWriter(indexShard2.getId(), Function.identity());
 
         // Assert that there are 2 writers in the pool.
         assertThat(indexShardDao.find(FindIndexShardCriteria.matchAll()).size()).isEqualTo(2);
@@ -195,9 +197,9 @@ class TestIndexShardWriterImpl extends AbstractCoreIntegrationTest {
         checkDocCount(1, writer2.getIndexShardId());
 
         // Close writer1 by removing the writer from the cache.
-        indexShardWriterCache.close(writer1);
+        indexShardWriterCache.closeIfCurrent(writer1);
         // Close indexes again.
-        indexShardWriterCache.shutdown();
+        indexShardWriterCache.closeAll();
         // Make sure that writer1 was closed.
         assertThat(compareStatus(IndexShardStatus.OPEN, writer1.getIndexShardId())).isFalse();
 
@@ -206,7 +208,7 @@ class TestIndexShardWriterImpl extends AbstractCoreIntegrationTest {
         assertThat(compareStatus(IndexShardStatus.OPEN, writer1.getIndexShardId())).isTrue();
 
         // Close indexes again.
-        indexShardWriterCache.shutdown();
+        indexShardWriterCache.closeAll();
 
         // Make sure that writer1 was closed.
         assertThat(compareStatus(IndexShardStatus.OPEN, writer1.getIndexShardId())).isFalse();
@@ -215,7 +217,7 @@ class TestIndexShardWriterImpl extends AbstractCoreIntegrationTest {
     }
 
     @Test
-    void testSimpleRoll() {
+    void testSimpleRoll() throws InterruptedException {
         // Do some work.
         final IndexDocument document = new IndexDocument();
         document.add(new FieldValue(LuceneIndexField.createField("test"), ValString.create("test")));
@@ -233,7 +235,7 @@ class TestIndexShardWriterImpl extends AbstractCoreIntegrationTest {
         final ResultPage<IndexShard> indexShardResultPage = indexShardDao.find(FindIndexShardCriteria.matchAll());
         assertThat(indexShardResultPage.size()).isOne();
         final IndexShard indexShard1 = indexShardResultPage.getFirst();
-        final IndexShardWriter writer1 = indexShardWriterCache.getOrOpenWriter(indexShard1.getId());
+        final IndexShardWriter writer1 = indexShardWriterCache.withWriter(indexShard1.getId(), Function.identity());
 
         // Make sure the writer is full.
         assertThatThrownBy(() -> writer1.addDocument(document)).isInstanceOf(IndexException.class);
@@ -244,19 +246,34 @@ class TestIndexShardWriterImpl extends AbstractCoreIntegrationTest {
         // Now push the writer over the edge so we get a new writer.
         indexer.addDocument(indexShardKey1, document);
 
-        // Get the new writer.
-        final IndexShardWriter writer2 = indexShardWriterCache.getOrOpenWriter(indexShard1.getId());
+        // Get the new writer, once the full one has closed in the background.
+        final IndexShardWriter writer2 = openOnceClosed(indexShard1.getId());
 
         // Make sure the writers are not the same.
         assertThat(writer2).isNotEqualTo(writer1);
 
         for (int i = 1; i < 10; i++) {
-            assertThat(indexShardWriterCache.getOrOpenWriter(indexShard1.getId())).isEqualTo(writer2);
+            assertThat(indexShardWriterCache.withWriter(indexShard1.getId(), Function.identity())).isEqualTo(writer2);
             indexer.addDocument(indexShardKey1, document);
         }
 
         // Make sure the writer is full.
         assertThatThrownBy(() -> writer2.addDocument(document)).isInstanceOf(IndexException.class);
+    }
+
+    // A shard is busy until the close of its last writer has been recorded.
+    private IndexShardWriter openOnceClosed(final long indexShardId) throws InterruptedException {
+        final long giveUpAtMs = System.currentTimeMillis() + 10_000;
+        while (true) {
+            try {
+                return indexShardWriterCache.withWriter(indexShardId, Function.identity());
+            } catch (final ShardBusyException e) {
+                if (System.currentTimeMillis() > giveUpAtMs) {
+                    throw e;
+                }
+                Thread.sleep(50);
+            }
+        }
     }
 
     @Test

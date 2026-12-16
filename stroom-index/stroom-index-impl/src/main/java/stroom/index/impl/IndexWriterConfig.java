@@ -44,11 +44,12 @@ public class IndexWriterConfig extends AbstractConfig implements IsStroomConfig 
     private static final int MIN_SHARD_LEASE_RENEW_INTERVAL_SECONDS = 1;
     static final StroomDuration DEFAULT_FLUSH_TIMEOUT = StroomDuration.ofMinutes(5);
     static final StroomDuration DEFAULT_SHUTDOWN_TIMEOUT = StroomDuration.ofMinutes(10);
+    static final StroomDuration DEFAULT_IDLE_FLUSH = StroomDuration.ofMinutes(5);
+    static final StroomDuration DEFAULT_IDLE_CLOSE = StroomDuration.ofMinutes(30);
+    static final StroomDuration DEFAULT_MAX_COMMIT_AGE = StroomDuration.ofMinutes(10);
+    static final int DEFAULT_MAX_OPEN_WRITERS = 100;
 
     private final CacheConfig activeShardCache;
-    private final CacheConfig indexShardWriterCache;
-    @Deprecated
-    private final IndexShardWriterCacheConfig indexShardWriterCacheConfig;
     private final StroomDuration slowIndexWriteWarningThreshold;
     private final StroomDuration replacedCommitRetention;
     private final StroomDuration shardLeaseDuration;
@@ -56,19 +57,15 @@ public class IndexWriterConfig extends AbstractConfig implements IsStroomConfig 
     private final StroomDuration shardLeaseTakeoverGrace;
     private final StroomDuration flushTimeout;
     private final StroomDuration shutdownTimeout;
+    private final StroomDuration idleFlush;
+    private final StroomDuration idleClose;
+    private final StroomDuration maxCommitAge;
+    private final int maxOpenWriters;
 
     public IndexWriterConfig() {
         activeShardCache = CacheConfig.builder()
                 .maximumSize(100L)
                 .expireAfterWrite(StroomDuration.ofHours(1))
-                .build();
-        indexShardWriterCache = CacheConfig.builder()
-                .maximumSize(100L)
-                .expireAfterAccess(StroomDuration.ofHours(1))
-                .build();
-        indexShardWriterCacheConfig = IndexShardWriterCacheConfig.builder()
-                .withCoreItems(50)
-                .withMaxItems(100)
                 .build();
         slowIndexWriteWarningThreshold = StroomDuration.ofSeconds(1);
         replacedCommitRetention = DEFAULT_REPLACED_COMMIT_RETENTION;
@@ -77,24 +74,28 @@ public class IndexWriterConfig extends AbstractConfig implements IsStroomConfig 
         shardLeaseTakeoverGrace = DEFAULT_SHARD_LEASE_TAKEOVER_GRACE;
         flushTimeout = DEFAULT_FLUSH_TIMEOUT;
         shutdownTimeout = DEFAULT_SHUTDOWN_TIMEOUT;
+        idleFlush = DEFAULT_IDLE_FLUSH;
+        idleClose = DEFAULT_IDLE_CLOSE;
+        maxCommitAge = DEFAULT_MAX_COMMIT_AGE;
+        maxOpenWriters = DEFAULT_MAX_OPEN_WRITERS;
     }
 
     @SuppressWarnings("unused")
     @JsonCreator
     public IndexWriterConfig(
             @JsonProperty("activeShardCache") final CacheConfig activeShardCache,
-            @JsonProperty("indexShardWriterCache") final CacheConfig indexShardWriterCache,
-            @JsonProperty("cache") final IndexShardWriterCacheConfig indexShardWriterCacheConfig,
             @JsonProperty("slowIndexWriteWarningThreshold") final StroomDuration slowIndexWriteWarningThreshold,
             @JsonProperty("replacedCommitRetention") final StroomDuration replacedCommitRetention,
             @JsonProperty("shardLeaseDuration") final StroomDuration shardLeaseDuration,
             @JsonProperty("shardLeaseRenewInterval") final StroomDuration shardLeaseRenewInterval,
             @JsonProperty("shardLeaseTakeoverGrace") final StroomDuration shardLeaseTakeoverGrace,
             @JsonProperty("flushTimeout") final StroomDuration flushTimeout,
-            @JsonProperty("shutdownTimeout") final StroomDuration shutdownTimeout) {
+            @JsonProperty("shutdownTimeout") final StroomDuration shutdownTimeout,
+            @JsonProperty("idleFlush") final StroomDuration idleFlush,
+            @JsonProperty("idleClose") final StroomDuration idleClose,
+            @JsonProperty("maxCommitAge") final StroomDuration maxCommitAge,
+            @JsonProperty("maxOpenWriters") final Integer maxOpenWriters) {
         this.activeShardCache = activeShardCache;
-        this.indexShardWriterCache = indexShardWriterCache;
-        this.indexShardWriterCacheConfig = indexShardWriterCacheConfig;
         this.slowIndexWriteWarningThreshold = slowIndexWriteWarningThreshold;
         this.replacedCommitRetention = Objects.requireNonNullElse(
                 replacedCommitRetention,
@@ -110,20 +111,14 @@ public class IndexWriterConfig extends AbstractConfig implements IsStroomConfig 
                 DEFAULT_SHARD_LEASE_TAKEOVER_GRACE);
         this.flushTimeout = Objects.requireNonNullElse(flushTimeout, DEFAULT_FLUSH_TIMEOUT);
         this.shutdownTimeout = Objects.requireNonNullElse(shutdownTimeout, DEFAULT_SHUTDOWN_TIMEOUT);
+        this.idleFlush = Objects.requireNonNullElse(idleFlush, DEFAULT_IDLE_FLUSH);
+        this.idleClose = Objects.requireNonNullElse(idleClose, DEFAULT_IDLE_CLOSE);
+        this.maxCommitAge = Objects.requireNonNullElse(maxCommitAge, DEFAULT_MAX_COMMIT_AGE);
+        this.maxOpenWriters = Objects.requireNonNullElse(maxOpenWriters, DEFAULT_MAX_OPEN_WRITERS);
     }
 
     public CacheConfig getActiveShardCache() {
         return activeShardCache;
-    }
-
-    public CacheConfig getIndexShardWriterCache() {
-        return indexShardWriterCache;
-    }
-
-    @Deprecated
-    @JsonProperty("cache")
-    public IndexShardWriterCacheConfig getIndexShardWriterCacheConfig() {
-        return indexShardWriterCacheConfig;
     }
 
     @NotNull
@@ -211,15 +206,14 @@ public class IndexWriterConfig extends AbstractConfig implements IsStroomConfig 
                && shardLeaseTakeoverGrace.toMillis() >= 0;
     }
 
-    /// The longest the 'Index Writer Flush' job waits for the open index shard writers to flush.
+    /// How long a flush of an index shard writer may run before the 'Index Writer Cache Sweep' job warns of it.
     ///
-    /// @return The flush timeout. Zero or negative means wait without limit.
+    /// @return The flush timeout. Zero or negative means never warn.
     @NotNull
     @JsonProperty
-    @JsonPropertyDescription("The longest the 'Index Writer Flush' job waits for the open index shard writers " +
-            "to flush. When this time is reached the job logs the shards that have not finished and ends. " +
-            "Those flushes keep running, and later runs of the job skip those shards until they finish. " +
-            "A value of '0', 'PT0' or less means wait without limit.")
+    @JsonPropertyDescription("How long a flush of an index shard writer may run before the 'Index Writer Cache " +
+            "Sweep' job logs a warning naming the shard. The flush keeps running, and later flushes of that " +
+            "shard wait until it finishes. A value of '0', 'PT0' or less means never warn.")
     public StroomDuration getFlushTimeout() {
         return flushTimeout;
     }
@@ -238,12 +232,59 @@ public class IndexWriterConfig extends AbstractConfig implements IsStroomConfig 
         return shutdownTimeout;
     }
 
+    /// How long an index shard writer may go unused before the sweep flushes what has been added to it.
+    ///
+    /// @return The idle flush period.
+    @NotNull
+    @JsonProperty
+    @JsonPropertyDescription("How long an open index shard writer may go without documents being added " +
+            "before the 'Index Writer Cache Sweep' job commits what has been added to it, so that searches " +
+            "find it and it is safe on disk.")
+    public StroomDuration getIdleFlush() {
+        return idleFlush;
+    }
+
+    /// How long an index shard writer may go unused before the sweep closes it.
+    ///
+    /// @return The idle close period.
+    @NotNull
+    @JsonProperty
+    @JsonPropertyDescription("How long an open index shard writer may go without documents being added " +
+            "before the 'Index Writer Cache Sweep' job closes it, freeing its memory and, for a shard on a " +
+            "shared index volume, its lease, so that other nodes can write to the shard.")
+    public StroomDuration getIdleClose() {
+        return idleClose;
+    }
+
+    /// How old the last commit of a busy index shard writer may get before the sweep commits again.
+    ///
+    /// @return The longest time between commits of a writer that is being added to.
+    @NotNull
+    @JsonProperty
+    @JsonPropertyDescription("The longest time between commits of an index shard writer that documents are " +
+            "still being added to. The 'Index Writer Cache Sweep' job commits a writer whose last commit is " +
+            "older than this. Documents added since the last commit are not found by searches, and are " +
+            "indexed again if the node stops before they are committed.")
+    public StroomDuration getMaxCommitAge() {
+        return maxCommitAge;
+    }
+
+    /// The most index shard writers that may be open at once on a node.
+    ///
+    /// @return The most open writers.
+    @JsonProperty
+    @JsonPropertyDescription("The most index shard writers that may be open at once on this node. When more " +
+            "are open, the 'Index Writer Cache Sweep' job closes those that have gone longest without " +
+            "documents being added. Each open writer holds memory for the documents it has not committed. " +
+            "Replaces indexShardWriterCache.maximumSize.")
+    public int getMaxOpenWriters() {
+        return maxOpenWriters;
+    }
+
     @Override
     public String toString() {
         return "IndexWriterConfig{" +
                 "activeShardCache=" + activeShardCache +
-                ", indexShardWriterCache=" + indexShardWriterCache +
-                ", indexShardWriterCacheConfig=" + indexShardWriterCacheConfig +
                 ", slowIndexWriteWarningThreshold=" + slowIndexWriteWarningThreshold +
                 ", replacedCommitRetention=" + replacedCommitRetention +
                 ", shardLeaseDuration=" + shardLeaseDuration +
@@ -251,6 +292,10 @@ public class IndexWriterConfig extends AbstractConfig implements IsStroomConfig 
                 ", shardLeaseTakeoverGrace=" + shardLeaseTakeoverGrace +
                 ", flushTimeout=" + flushTimeout +
                 ", shutdownTimeout=" + shutdownTimeout +
+                ", idleFlush=" + idleFlush +
+                ", idleClose=" + idleClose +
+                ", maxCommitAge=" + maxCommitAge +
+                ", maxOpenWriters=" + maxOpenWriters +
                 '}';
     }
 }

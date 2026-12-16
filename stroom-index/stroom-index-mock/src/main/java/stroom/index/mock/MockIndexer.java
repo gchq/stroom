@@ -19,7 +19,6 @@ package stroom.index.mock;
 import stroom.index.impl.DocumentRefusedException;
 import stroom.index.impl.IndexDocument;
 import stroom.index.impl.IndexShardCreator;
-import stroom.index.impl.IndexShardWriter;
 import stroom.index.impl.IndexShardWriterCache;
 import stroom.index.impl.Indexer;
 import stroom.index.shared.IndexShard;
@@ -56,7 +55,9 @@ public class MockIndexer implements Indexer {
         }
         final IndexShard indexShard = indexShardMap.computeIfAbsent(key, k ->
                 indexShardCreator.createIndexShard(k, null));
-        final IndexShardWriter indexShardWriter = indexShardWriterCache.getOrOpenWriter(indexShard.getId());
-        indexShardWriter.addDocument(document);
+        indexShardWriterCache.withWriter(indexShard.getId(), indexShardWriter -> {
+            indexShardWriter.addDocument(document);
+            return null;
+        });
     }
 }

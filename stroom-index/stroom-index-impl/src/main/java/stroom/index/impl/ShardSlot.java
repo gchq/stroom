@@ -60,6 +60,8 @@ class ShardSlot {
     private boolean recording;
     private long lastUsedMs;
     private long lastFlushedMs;
+    // Set once the slot has been taken out of the map, after which it is never used again.
+    private boolean retired;
 
     /// Creates a slot for a shard, with no writer.
     ///
@@ -99,6 +101,7 @@ class ShardSlot {
     /// @throws ShardBusyException      If the writer is closing, or its close has still to be recorded.
     /// @throws ShardBrokenException    If the shard is broken.
     /// @throws TaskTerminatedException If the task is stopped while waiting for another thread's open.
+    /// @throws SlotRetiredException    If the slot has been retired, so the caller must get a new one.
     <T> T use(final Function<IndexShardWriter, T> action) {
         final IndexShardWriter inUse = startUse();
         try {
@@ -149,10 +152,92 @@ class ShardSlot {
     }
 
     /// Records that the writer has been flushed, for the sweep to know how old its last commit is.
-    void flushed() {
+    ///
+    /// @param flushStartMs When the flush began, in epoch milliseconds. Documents added after then may not be
+    ///                     in the commit.
+    void flushed(final long flushStartMs) {
         lock.lock();
         try {
-            lastFlushedMs = clock.getAsLong();
+            lastFlushedMs = Math.max(lastFlushedMs, flushStartMs);
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /// @return True if the writer is open and has been used since its last flush began.
+    boolean hasUnflushedUse() {
+        lock.lock();
+        try {
+            return state == State.OPEN && lastUsedMs >= lastFlushedMs;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /// Runs an action while the shard has no writer, keeping one from being opened meanwhile, e.g. to prune
+    /// the commits a closed shard has replaced. Uses that come meanwhile wait for it, as for an open.
+    ///
+    /// @param action What to do.
+    /// @return False if the action was not run, as the shard has a writer, or is closing or broken.
+    boolean runWhileClosed(final Runnable action) {
+        lock.lock();
+        try {
+            if (state != State.CLOSED || retired) {
+                return false;
+            }
+            openCount++;
+            state = State.OPENING;
+        } finally {
+            lock.unlock();
+        }
+        try {
+            action.run();
+        } finally {
+            lock.lock();
+            try {
+                state = State.CLOSED;
+                changed.signalAll();
+            } finally {
+                lock.unlock();
+            }
+        }
+        return true;
+    }
+
+    /// Takes the slot out of use for good if the shard has no writer, no close to record and nothing under
+    /// way, so that it can be dropped from the map. A use that finds the slot retired gets a new one.
+    ///
+    /// @return True if the slot is now retired.
+    boolean retire() {
+        lock.lock();
+        try {
+            if (state == State.CLOSED && users == 0) {
+                retired = true;
+            }
+            return retired;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /// @return True if the shard has a writer, open, opening or closing, as opposed to a close that is only
+    /// waiting to be recorded.
+    boolean hasWriter() {
+        lock.lock();
+        try {
+            return state == State.OPEN
+                   || state == State.OPENING
+                   || (state == State.CLOSING && unrecordedClose == null);
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /// @return True if the writer has closed but its close has still to be recorded.
+    boolean hasUnrecordedClose() {
+        lock.lock();
+        try {
+            return unrecordedClose != null;
         } finally {
             lock.unlock();
         }
@@ -185,10 +270,24 @@ class ShardSlot {
     /// @param broken True if the shard is to be [State#BROKEN] once closed, e.g. as it is corrupt.
     /// @return True if this call closed the writer.
     boolean close(final boolean broken) {
+        return close(null, broken);
+    }
+
+    /// Closes the writer as [#close(boolean)] does, but only if it is the given one. A caller that found a
+    /// writer unusable may have had it for some time, and the shard may since have been opened again, in which
+    /// case the new writer is left alone.
+    ///
+    /// @param expected The writer to close.
+    /// @return True if this call closed the writer.
+    boolean closeIfCurrent(final IndexShardWriter expected) {
+        return close(expected, false);
+    }
+
+    private boolean close(final IndexShardWriter expected, final boolean broken) {
         final IndexShardWriter closing;
         lock.lock();
         try {
-            if (state != State.OPEN) {
+            if (state != State.OPEN || (expected != null && writer != expected)) {
                 return false;
             }
             state = State.CLOSING;
@@ -236,17 +335,6 @@ class ShardSlot {
         return record(closed, broken);
     }
 
-    /// @return True if the writer is closed with nothing left to record and no use under way, so the slot
-    /// can be forgotten.
-    boolean isClosedAndUnused() {
-        lock.lock();
-        try {
-            return state == State.CLOSED && users == 0;
-        } finally {
-            lock.unlock();
-        }
-    }
-
     @Override
     public String toString() {
         return "ShardSlot{" + indexShardId + ", " + getState() + "}";
@@ -256,6 +344,9 @@ class ShardSlot {
         lock.lock();
         try {
             while (true) {
+                if (retired) {
+                    throw new SlotRetiredException();
+                }
                 switch (state) {
                     case OPEN -> {
                         users++;
@@ -369,6 +460,18 @@ class ShardSlot {
             LOGGER.debug("The close of index shard {} is still to be recorded", indexShardId);
         }
         return recorded;
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// Thrown by a use of a slot that has been retired. The slot map then gives the caller a new slot.
+    static class SlotRetiredException extends RuntimeException {
+
+        SlotRetiredException() {
+            super(null, null, false, false);
+        }
     }
 
 

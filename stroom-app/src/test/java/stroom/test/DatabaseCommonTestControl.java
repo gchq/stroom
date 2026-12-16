@@ -178,7 +178,7 @@ public class DatabaseCommonTestControl implements CommonTestControl {
         processorTaskQueueManager.shutdown();
 
         // Make sure we don't delete database entries without clearing the pool.
-        indexShardWriterCache.shutdown();
+        indexShardWriterCache.closeAll();
         LOGGER.info("Deleting shards from disk");
         indexShardManager.deleteFromDisk();
 

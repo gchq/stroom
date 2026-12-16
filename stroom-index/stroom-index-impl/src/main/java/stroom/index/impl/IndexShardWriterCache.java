@@ -1,5 +1,5 @@
 /*
- * Copyright 2016 Crown Copyright
+ * Copyright 2026 Crown Copyright
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -17,22 +17,41 @@
 package stroom.index.impl;
 
 import java.util.Optional;
+import java.util.function.Function;
 
+/// The writers of the shards this node writes to. Each shard's writer is owned by its slot, and is only ever
+/// written to within a use of it, so that it is never closed under an add.
 public interface IndexShardWriterCache {
 
+    /// Gives a shard's writer if it is open, for reading or to change its settings. This is not a use: it
+    /// does not open the writer, keep it open or hold up its close, so it must not be written to.
+    ///
+    /// @param indexShardId The id of the shard.
+    /// @return The writer, or empty if it is not open.
     Optional<IndexShardWriter> getIfPresent(long indexShardId);
 
-    IndexShardWriter getOrOpenWriter(long indexShardId);
+    /// Runs an action with a shard's writer, opening it first if need be. The writer is not closed while the
+    /// action runs. The action must not ask for the writer to be closed and wait, as the close waits for it.
+    ///
+    /// @param indexShardId The id of the shard.
+    /// @param action       What to do with the writer.
+    /// @param <T>          What the action gives.
+    /// @return What the action gave.
+    /// @throws ShardBusyException   If the writer is closing, or its close has still to be recorded.
+    /// @throws ShardBrokenException If the shard is broken.
+    <T> T withWriter(long indexShardId, Function<IndexShardWriter, T> action);
 
+    /// Commits a shard's writer now if it is open, and waits for the commit. Not a use, so it does not keep
+    /// an idle writer open.
+    ///
+    /// @param indexShardId The id of the shard.
     void flush(long indexShardId);
 
-    /// Commits a shard's writer, if this node has one open, in the background without waiting. Does nothing
-    /// if a flush of the shard is already running or queued.
+    /// Commits a shard's writer, if this node has one open, in the background without waiting. If a flush of
+    /// the shard is under way already, one more follows it.
     ///
     /// @param indexShardId The id of the shard.
     void flushInBackground(long indexShardId);
-
-    void flushAll();
 
     /// Marks a shard as deleted and closes any writer this node has for it. A shard another node is writing
     /// to is not deleted, as that node would not know.
@@ -41,13 +60,22 @@ public interface IndexShardWriterCache {
     /// @return True if the shard has been marked as deleted.
     boolean delete(long indexShardId);
 
+    /// Flushes and closes idle writers, keeps to the most open writers, and tries again to record closes that
+    /// could not be recorded. Run every minute.
     void sweep();
 
-    /// Takes a writer out of use and closes it. Does nothing if the writer is not the one in use for its
-    /// shard, as it has then been closed already, and the one that replaced it must be left alone.
+    /// Closes a writer in the background, once the uses under way have ended. Does nothing if the writer is not
+    /// the one open for its shard, as it has then been closed already, and the one that replaced it must be
+    /// left alone.
     ///
     /// @param indexShardWriter The writer.
-    void close(IndexShardWriter indexShardWriter);
+    void closeIfCurrent(IndexShardWriter indexShardWriter);
 
+    /// Closes every writer and waits for them, as [#shutdown()] does, but leaves this node able to open writers
+    /// again, e.g. between tests.
+    void closeAll();
+
+    /// Closes every writer, waiting for them for no longer than the shutdown timeout. No writer is opened
+    /// afterwards.
     void shutdown();
 }
