@@ -51,6 +51,8 @@ class ShardSlot {
     // All guarded by lock.
     private State state = State.CLOSED;
     private IndexShardWriter writer;
+    // Whether the writer, or the one whose close is to be recorded, holds the shard's lease.
+    private boolean leased;
     private int users;
     // Counts the opens, so that those waiting for one can tell whether the one they waited for failed.
     private long openCount;
@@ -286,6 +288,7 @@ class ShardSlot {
 
     private boolean close(final IndexShardWriter expected, final boolean broken) {
         final IndexShardWriter closing;
+        final boolean closingLeased;
         lock.lock();
         try {
             if (state != State.OPEN || (expected != null && writer != expected)) {
@@ -298,6 +301,7 @@ class ShardSlot {
                 changed.awaitUninterruptibly();
             }
             closing = writer;
+            closingLeased = leased;
             writer = null;
         } finally {
             lock.unlock();
@@ -305,7 +309,7 @@ class ShardSlot {
 
         LOGGER.debug("Closing the writer of index shard {}", indexShardId);
         try {
-            lifecycle.close(closing);
+            lifecycle.close(closing, closingLeased);
         } catch (final RuntimeException e) {
             LOGGER.error(() -> LogUtil.message("Error closing the writer of index shard {}", indexShardId), e);
         } finally {
@@ -317,7 +321,7 @@ class ShardSlot {
             } finally {
                 lock.unlock();
             }
-            record(closing, broken);
+            record(closing, closingLeased, broken);
         }
         return true;
     }
@@ -328,6 +332,7 @@ class ShardSlot {
     /// @return True if the slot has no close left to record.
     boolean retryRecordClose() {
         final IndexShardWriter closed;
+        final boolean closedLeased;
         final boolean broken;
         lock.lock();
         try {
@@ -338,6 +343,7 @@ class ShardSlot {
                 return false;
             }
             closed = unrecordedClose;
+            closedLeased = leased;
             broken = state == State.BROKEN;
             // Under the same lock as the check, so that no two threads record the same close. A second record
             // would find the writer gone and give up a lease that a new writer may by then hold.
@@ -345,7 +351,7 @@ class ShardSlot {
         } finally {
             lock.unlock();
         }
-        return record(closed, broken);
+        return record(closed, closedLeased, broken);
     }
 
     @Override
@@ -383,7 +389,7 @@ class ShardSlot {
     private void open() {
         final long thisOpen = ++openCount;
         state = State.OPENING;
-        IndexShardWriter opened = null;
+        OpenedWriter opened = null;
         Throwable failure = null;
         lock.unlock();
         try {
@@ -401,7 +407,8 @@ class ShardSlot {
             changed.signalAll();
             throw asUnchecked(failure);
         }
-        writer = opened;
+        writer = opened.writer();
+        leased = opened.leased();
         state = State.OPEN;
         lastFlushedMs = clock.getAsLong();
         changed.signalAll();
@@ -448,10 +455,10 @@ class ShardSlot {
     }
 
     // The caller has set recording, holding the lock, so that only one thread records a close at a time.
-    private boolean record(final IndexShardWriter closed, final boolean broken) {
+    private boolean record(final IndexShardWriter closed, final boolean closedLeased, final boolean broken) {
         boolean recorded = false;
         try {
-            recorded = lifecycle.recordClose(closed);
+            recorded = lifecycle.recordClose(closed, closedLeased);
         } catch (final RuntimeException e) {
             LOGGER.error(() -> LogUtil.message("Unable to record the close of index shard {}", indexShardId), e);
         } finally {
@@ -518,18 +525,33 @@ class ShardSlot {
         /// Opens a writer for the shard, recording it as open.
         ///
         /// @param indexShardId The id of the shard.
-        /// @return The writer.
-        IndexShardWriter open(long indexShardId);
+        /// @return The writer, and whether it holds the shard's lease.
+        OpenedWriter open(long indexShardId);
 
-        /// Closes the writer itself. The close is recorded afterwards by [#recordClose(IndexShardWriter)].
+        /// Closes the writer itself. The close is recorded afterwards by
+        /// [#recordClose(IndexShardWriter, boolean)].
         ///
         /// @param writer The writer to close.
-        void close(IndexShardWriter writer);
+        /// @param leased True if the writer held the shard's lease.
+        void close(IndexShardWriter writer, boolean leased);
 
-        /// Records that the writer has closed, and what it had made safe.
+        /// Records that the writer has closed, and what it had made safe, giving up its lease if it held one.
         ///
         /// @param writer The closed writer.
+        /// @param leased True if the writer held the shard's lease.
         /// @return False if it could not be recorded for now, e.g. as the database could not be reached.
-        boolean recordClose(IndexShardWriter writer);
+        boolean recordClose(IndexShardWriter writer, boolean leased);
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// A writer just opened for a shard.
+    ///
+    /// @param writer The writer.
+    /// @param leased True if it holds the shard's lease, as the shard is on a shared volume.
+    record OpenedWriter(IndexShardWriter writer, boolean leased) {
+
     }
 }

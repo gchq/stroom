@@ -17,6 +17,7 @@
 package stroom.index.impl;
 
 import stroom.docref.DocRef;
+import stroom.index.impl.ShardSlot.OpenedWriter;
 import stroom.index.impl.ShardSlot.SlotRetiredException;
 import stroom.index.impl.ShardSlot.State;
 import stroom.index.shared.FindIndexShardCriteria;
@@ -114,8 +115,6 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
     private final IndexShardLeases indexShardLeases;
     private final IndexShardCommitRecorder commitRecorder;
     private final LongSupplier clock;
-    // The open shards that are on shared volumes, which this node holds a lease on while it writes to them.
-    private final Set<Long> leasedShards = ConcurrentHashMap.newKeySet();
     // Tries again soon to record closes the database could not take, as a shard is busy until its close is
     // recorded, and indexing replaces a shard that stays busy for long. The sweep tries them too.
     private final ScheduledExecutorService closeRetryExecutor = Executors.newSingleThreadScheduledExecutor(
@@ -127,18 +126,18 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
     // What the slots call on to open and close writers. Not exposed, as only a slot may do so.
     private final ShardSlot.WriterLifecycle lifecycle = new ShardSlot.WriterLifecycle() {
         @Override
-        public IndexShardWriter open(final long indexShardId) {
+        public OpenedWriter open(final long indexShardId) {
             return openForSlot(indexShardId);
         }
 
         @Override
-        public void close(final IndexShardWriter writer) {
-            closeWriter(writer);
+        public void close(final IndexShardWriter writer, final boolean leased) {
+            closeWriter(writer, leased);
         }
 
         @Override
-        public boolean recordClose(final IndexShardWriter writer) {
-            return recordWriterClose(writer);
+        public boolean recordClose(final IndexShardWriter writer, final boolean leased) {
+            return recordWriterClose(writer, leased);
         }
     };
 
@@ -266,21 +265,21 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
         return NullSafe.getOrElse(slots.get(indexShardId), ShardSlot::getState, State.CLOSED);
     }
 
-    private IndexShardWriter openForSlot(final long indexShardId) {
+    private OpenedWriter openForSlot(final long indexShardId) {
         if (stopping) {
             throw stoppingException(indexShardId);
         }
-        final IndexShardWriter opened = openWriter(indexShardId);
+        final OpenedWriter opened = openWriter(indexShardId);
         if (stopping) {
             // Shutdown began while it was being opened, and may already have closed every writer it knows of,
             // so this one must not be left open.
             try {
-                closeWriter(opened);
+                closeWriter(opened.writer(), opened.leased());
             } catch (final RuntimeException e) {
                 LOGGER.error(e::getMessage, e);
             }
             try {
-                recordWriterClose(opened);
+                recordWriterClose(opened.writer(), opened.leased());
             } catch (final RuntimeException e) {
                 LOGGER.error(e::getMessage, e);
             }
@@ -312,7 +311,7 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
         }
     }
 
-    private IndexShardWriter openWriter(final long indexShardId) {
+    private OpenedWriter openWriter(final long indexShardId) {
         LOGGER.debug(() -> "Opening " + indexShardId);
         return securityContext.asProcessingUserResult(() -> {
             final Optional<IndexShard> optional = indexShardDao.fetch(indexShardId);
@@ -337,7 +336,6 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
                     throw new ShardBusyException("Unable to claim the lease on index shard " + indexShardId
                                                  + " as it is not closed or another node holds it");
                 }
-                leasedShards.add(indexShardId);
             }
             try {
                 if (!leased && !indexShardDao.setStatus(indexShardId, IndexShardStatus.OPENING)) {
@@ -377,7 +375,7 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
                     throw e;
                 }
 
-                return writer;
+                return new OpenedWriter(writer, leased);
 
             } catch (final RuntimeException e) {
                 if (isNew) {
@@ -387,7 +385,9 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
                         try {
                             indexShardDao.logicalDelete(indexShardId, indexShardLeases.getInstanceId());
                         } finally {
-                            releaseLease(indexShardId, null);
+                            if (leased) {
+                                indexShardLeases.release(indexShardId, null);
+                            }
                         }
                     } catch (final RuntimeException e2) {
                         LOGGER.error(() -> "Unable to delete new index shard (" + e2.getMessage() + ")", e2);
@@ -397,7 +397,7 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
                     try {
                         // Something went wrong so set the shard state back to closed.
                         LOGGER.error(() -> "Error opening index shard " + indexShardId, e);
-                        resetOrRelease(indexShardId, null);
+                        resetOrRelease(indexShardId, null, leased);
                     } catch (final RuntimeException e2) {
                         LOGGER.error(() -> "Unable to reset index shard (" + e2.getMessage() + ")", e2);
                     }
@@ -408,7 +408,7 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
         });
     }
 
-    private void closeWriter(final IndexShardWriter indexShardWriter) {
+    private void closeWriter(final IndexShardWriter indexShardWriter, final boolean leased) {
         final long indexShardId = indexShardWriter.getIndexShardId();
         securityContext.asProcessingUser(() -> {
             LOGGER.debug(() -> "Closing " + indexShardId);
@@ -416,7 +416,7 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
             // lease has been lost, as the shard may by now have been taken from this node and be another
             // node's to set the status of. The update checks the lease too, as this process may pause after
             // the check here for long enough to lose it.
-            if (!leasedShards.contains(indexShardId) || indexShardLeases.isHeld(indexShardId)) {
+            if (!leased || indexShardLeases.isHeld(indexShardId)) {
                 try {
                     indexShardDao.markClosing(indexShardId, indexShardLeases.getInstanceId());
                 } catch (final RuntimeException e) {
@@ -431,14 +431,13 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
     // Records the close, and if it was clean what it made safe, all in one transaction, and gives up the lease
     // if there is one so that any node may write to the shard next. If the database can't be reached the slot
     // stays CLOSING, and the sweep tries again.
-    private boolean recordWriterClose(final IndexShardWriter indexShardWriter) {
+    private boolean recordWriterClose(final IndexShardWriter indexShardWriter, final boolean leased) {
         final long indexShardId = indexShardWriter.getIndexShardId();
         return securityContext.asProcessingUserResult(() -> {
             if (indexShardWriter.getWriterId() == null) {
-                resetOrRelease(indexShardId, getPruneCommitsDelayMs(indexShardWriter));
+                resetOrRelease(indexShardId, getPruneCommitsDelayMs(indexShardWriter), leased);
                 return true;
             }
-            final boolean leased = leasedShards.contains(indexShardId);
             final PendingClose close = new PendingClose(
                     indexShardId,
                     indexShardWriter.getWriterId(),
@@ -505,9 +504,6 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
             return false;
         }
 
-        if (close.leased()) {
-            leasedShards.remove(indexShardId);
-        }
         if (result.isPresent()) {
             if (close.leased()) {
                 indexShardLeases.forget(indexShardId);
@@ -532,7 +528,6 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
     private void giveUpClose(final PendingClose close) {
         LOGGER.error(() -> LogUtil.message("Gave up recording the close of index shard {}. What its writer " +
                                            "had not committed before will be indexed again.", close.indexShardId()));
-        leasedShards.remove(close.indexShardId());
         // No longer renewed, so the lease lapses, the shard is taken and its rows are found to be lost.
         indexShardLeases.forget(close.indexShardId());
     }
@@ -543,17 +538,11 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
 
     // Marks a shard as closed. A shard on a local volume is simply reset. One on a shared volume has its
     // lease given up in the same update, and only if this process still holds it.
-    private void resetOrRelease(final long indexShardId, final Long pruneCommitsDelayMs) {
-        if (leasedShards.contains(indexShardId)) {
-            releaseLease(indexShardId, pruneCommitsDelayMs);
+    private void resetOrRelease(final long indexShardId, final Long pruneCommitsDelayMs, final boolean leased) {
+        if (leased) {
+            indexShardLeases.release(indexShardId, pruneCommitsDelayMs);
         } else {
             indexShardDao.reset(indexShardId);
-        }
-    }
-
-    private void releaseLease(final long indexShardId, final Long pruneCommitsDelayMs) {
-        if (leasedShards.remove(indexShardId)) {
-            indexShardLeases.release(indexShardId, pruneCommitsDelayMs);
         }
     }
 

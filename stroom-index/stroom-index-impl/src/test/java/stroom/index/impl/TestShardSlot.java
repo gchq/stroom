@@ -322,6 +322,22 @@ class TestShardSlot {
     }
 
     @Test
+    void testLeasedWriter_closedAndRecordedAsLeased() {
+        lifecycle.leasedWriters.set(true);
+        slot.use(writer -> null);
+        lifecycle.failRecord.set(true);
+        slot.close(false);
+        assertThat(lifecycle.closedLeased).isTrue();
+        assertThat(lifecycle.recordedLeased).isTrue();
+
+        // Still known when the record is tried again, so the lease is given up with it.
+        lifecycle.recordedLeased = false;
+        lifecycle.failRecord.set(false);
+        slot.retryRecordClose();
+        assertThat(lifecycle.recordedLeased).isTrue();
+    }
+
+    @Test
     void testRecordThrows_treatedAsNotRecorded() {
         slot.use(writer -> null);
         lifecycle.throwOnRecord.set(true);
@@ -512,6 +528,9 @@ class TestShardSlot {
         private final AtomicBoolean throwOnRecord = new AtomicBoolean();
         private final AtomicBoolean throwOnClose = new AtomicBoolean();
         private final AtomicBoolean errorOnOpen = new AtomicBoolean();
+        private final AtomicBoolean leasedWriters = new AtomicBoolean();
+        private volatile boolean closedLeased;
+        private volatile boolean recordedLeased;
         private final AtomicBoolean errorOnClose = new AtomicBoolean();
         private final CountDownLatch recordingNow = new CountDownLatch(1);
         private volatile CountDownLatch recordRelease;
@@ -546,7 +565,7 @@ class TestShardSlot {
         }
 
         @Override
-        public IndexShardWriter open(final long indexShardId) {
+        public ShardSlot.OpenedWriter open(final long indexShardId) {
             opens.incrementAndGet();
             opening.countDown();
             Optional.ofNullable(openRelease).ifPresent(TestShardSlot::await);
@@ -556,11 +575,12 @@ class TestShardSlot {
             if (errorOnOpen.get()) {
                 throw new AssertionError("open error");
             }
-            return Mockito.mock(IndexShardWriter.class);
+            return new ShardSlot.OpenedWriter(Mockito.mock(IndexShardWriter.class), leasedWriters.get());
         }
 
         @Override
-        public void close(final IndexShardWriter writer) {
+        public void close(final IndexShardWriter writer, final boolean leased) {
+            closedLeased = leased;
             closes.incrementAndGet();
             closing.countDown();
             Optional.ofNullable(closeRelease).ifPresent(TestShardSlot::await);
@@ -573,7 +593,8 @@ class TestShardSlot {
         }
 
         @Override
-        public boolean recordClose(final IndexShardWriter writer) {
+        public boolean recordClose(final IndexShardWriter writer, final boolean leased) {
+            recordedLeased = leased;
             records.incrementAndGet();
             lastRecorded = writer;
             final CountDownLatch release = recordRelease;
