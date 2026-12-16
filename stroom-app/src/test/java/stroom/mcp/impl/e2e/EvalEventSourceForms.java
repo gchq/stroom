@@ -16,6 +16,8 @@
 
 package stroom.mcp.impl.e2e;
 
+import stroom.util.shared.NullSafe;
+
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -30,13 +32,13 @@ import java.util.regex.Pattern;
 /// `expected.event_source_forms`, [EvalScore#scoreSkill]): read from the forms' messages and schemas alone, so they
 /// hold for any source. Each method gives the problems it finds, none where the forms pass.
 ///
-/// A form is an EventSource form where its message starts `EventSource ` (e.g. `EventSource System (1 of 4)`); its
+/// A form is an EventSource form where its heading starts `EventSource ` (e.g. `EventSource System`, [#heading]); its
 /// questions are its schema's choice fields (those with `oneOf` options), each titled with the element it asks, whole
 /// or its last part (e.g. `System/Name`, `Environment`, `Device`), or in the form of each source type's System/Name
-/// (`EventSource System/Name for each source type (2 of 5)`) with the source type; each option's title its label.
+/// (`EventSource System/Name for each source type`) with the source type; each option's title its label.
 final class EvalEventSourceForms {
 
-    /// How an EventSource form's message starts.
+    /// How an EventSource form's heading starts.
     static final String PREFIX = "EventSource ";
     // The option taking a typed value, and the one leaving a question of a set out.
     private static final String OTHER = "Another value";
@@ -70,6 +72,8 @@ final class EvalEventSourceForms {
     private static final Pattern REQUIRED_UNMAPPED = Pattern.compile(
             "\\bEventSource/([A-Za-z/]+) is required by the schema(?! beside)");
     private static final Set<String> ANSWERED = Set.of("ACCEPTED", "DECLINED");
+    // Where a heading ends in a message of a form with no title: at its place (` (1 of 4)`) or its colon.
+    private static final Pattern HEADING_END = Pattern.compile(" \\(\\d+ of \\d+\\)|:");
 
     private EvalEventSourceForms() {
         // Static only.
@@ -138,7 +142,7 @@ final class EvalEventSourceForms {
     static List<String> typesWithoutOption(final List<EvalTimelineScore.Form> forms) {
         final Set<String> out = new LinkedHashSet<>();
         for (final EvalTimelineScore.Form form : eventSourceForms(forms)) {
-            if (!form.message().startsWith(PER_TYPE_FORM)) {
+            if (!PER_TYPE_FORM.equals(heading(form))) {
                 continue;
             }
             questions(form).forEach((title, options) -> {
@@ -182,7 +186,7 @@ final class EvalEventSourceForms {
     static List<String> deviceDuplicates(final List<EvalTimelineScore.Form> forms) {
         final Set<String> out = new LinkedHashSet<>();
         for (final EvalTimelineScore.Form form : eventSourceForms(forms)) {
-            if (!form.message().startsWith(PREFIX + "Device")) {
+            if (!(PREFIX + "Device").equals(heading(form))) {
                 continue;
             }
             final Set<String> filled = new LinkedHashSet<>();
@@ -263,7 +267,7 @@ final class EvalEventSourceForms {
     /// @return Whether the System form's System/Name question was answered with a name for each source type.
     static boolean namesEachChosen(final List<EvalTimelineScore.Form> forms) {
         for (final EvalTimelineScore.Form form : eventSourceForms(forms)) {
-            if (!form.message().startsWith(PREFIX + "System (") || form.content() == null) {
+            if (!(PREFIX + "System").equals(heading(form)) || form.content() == null) {
                 continue;
             }
             for (final Map.Entry<?, ?> field : properties(form).entrySet()) {
@@ -280,7 +284,7 @@ final class EvalEventSourceForms {
     /// @param forms The chat's forms.
     /// @return Whether the form of each source type's System/Name was shown.
     static boolean perTypeFormShown(final List<EvalTimelineScore.Form> forms) {
-        return eventSourceForms(forms).stream().anyMatch(form -> form.message().startsWith(PER_TYPE_FORM));
+        return eventSourceForms(forms).stream().anyMatch(form -> PER_TYPE_FORM.equals(heading(form)));
     }
 
     /// The required EventSource elements the agent was asked to suggest values for (an accepted draft's
@@ -312,7 +316,7 @@ final class EvalEventSourceForms {
         }
         final Set<String> titles = new LinkedHashSet<>();
         for (final EvalTimelineScore.Form form : eventSourceForms(forms)) {
-            if (!form.message().startsWith(OPTIONAL_FORM)) {
+            if (!OPTIONAL_FORM.equals(heading(form))) {
                 titles.addAll(questions(form).keySet());
             }
         }
@@ -376,7 +380,7 @@ final class EvalEventSourceForms {
     // The EventSource forms among the chat's, in order.
     private static List<EvalTimelineScore.Form> eventSourceForms(final List<EvalTimelineScore.Form> forms) {
         return forms.stream()
-                .filter(form -> form.message() != null && form.message().startsWith(PREFIX))
+                .filter(form -> heading(form).startsWith(PREFIX))
                 .toList();
     }
 
@@ -417,5 +421,20 @@ final class EvalEventSourceForms {
         return line.length() <= 80
                 ? line
                 : line.substring(0, 80) + "...";
+    }
+
+    /// @param form A form.
+    /// @return Its heading: its schema's title (e.g. `EventSource System`; since 2026-12-17 the EventSource forms'
+    /// messages don't repeat it), else, for a chat from before forms had titles, its message up to where it says the
+    /// form's place or goes on (e.g. `EventSource System` of `EventSource System (1 of 4): ...`); empty for none.
+    static String heading(final EvalTimelineScore.Form form) {
+        if (form.schema() != null && form.schema().get("title") instanceof final String title && !title.isBlank()) {
+            return title;
+        }
+        final String message = NullSafe.string(form.message());
+        final Matcher place = HEADING_END.matcher(message);
+        return place.find()
+                ? message.substring(0, place.start())
+                : message;
     }
 }

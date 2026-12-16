@@ -93,7 +93,7 @@ class TestEventSourceCheck {
                 "sample", RECORDS));
 
         assertThat(saved).as(String.valueOf(saved)).containsKey("saved");
-        assertThat(world.asked).filteredOn(EventSourceForms.FIRST).hasSize(1);
+        assertThat(EventSourceForms.firsts(world)).hasSize(1);
         final String shown = EventSourceForms.shown(world);
         assertThat(shown).contains("Header 'Environment': Production (1 part)", "Header 'Generator': logstash (1 part)")
                 .doesNotContain("UploadedBy");
@@ -112,7 +112,7 @@ class TestEventSourceCheck {
                 "sample", RECORDS));
 
         assertThat(saved).as(String.valueOf(saved)).containsKey("saved");
-        assertThat(world.asked).filteredOn(EventSourceForms.FIRST).hasSize(1);
+        assertThat(EventSourceForms.firsts(world)).hasSize(1);
         final String shown = EventSourceForms.shown(world);
         // The draft's rows, each header no element was matched to offered on them; a row with no option of its own
         // proposes another value, typed, never a header.
@@ -127,9 +127,11 @@ class TestEventSourceCheck {
         assertThat(world.world.records().draftChoice(BUILD, EventSourceAnswers.STEP).orElseThrow())
                 .isEqualTo(Map.of("done", true));
         world.asked.clear();
+        world.labelled.clear();
+        world.askedFor.clear();
         assertThat(world.call(save, Map.of("mapping", mapping, "uuid", uuid, "sample", RECORDS)))
                 .containsKey("saved");
-        assertThat(world.asked).noneMatch(EventSourceForms.ANY);
+        assertThat(world.labelled).noneMatch(EventSourceForms.ANY);
     }
 
     @Test
@@ -141,7 +143,7 @@ class TestEventSourceCheck {
                 "system_name", "Web shop", "source_name", "Web shop app", EventSourceForm.CHOICES_ARG,
                 Map.of("System/Environment", "meta:Environment")));
         assertThat(drafted).as(String.valueOf(drafted)).containsKey("meta_headers");
-        assertThat(world.asked).noneMatch(EventSourceForms.ANY);
+        assertThat(world.labelled).noneMatch(EventSourceForms.ANY);
 
         for (final Map<String, Object> choices : List.<Map<String, Object>>of(Map.of(), Map.of(
                 EventSourceForm.CHOICES_ARG, Map.of("Generator", "meta:Generator")))) {
@@ -154,7 +156,7 @@ class TestEventSourceCheck {
             assertThat(refused).startsWith("Nothing was saved: the sample's parts carry stream meta headers "
                                            + "(Environment, Generator)")
                     .contains(DraftTranslationMappingTool.NAME, EventSourceForm.HEADERS_ARG + "={");
-            assertThat(world.asked).noneMatch(EventSourceForms.ANY);
+            assertThat(world.labelled).noneMatch(EventSourceForms.ANY);
             assertThat(world.xslt("W")).isNull();
         }
     }
@@ -177,7 +179,7 @@ class TestEventSourceCheck {
         world.world.records().rememberDraftChoice(BUILD, EventSourceForm.HEADERS_ARG, Map.of());
         world.call(save, Map.of("mapping", mapping, "build", BUILD, "name", "W", "sample", RECORDS));
 
-        assertThat(world.asked).filteredOn(EventSourceForms.FIRST).hasSize(1);
+        assertThat(EventSourceForms.firsts(world)).hasSize(1);
         assertThat(EventSourceForms.shown(world)).contains("Header 'Environment'").doesNotContain("Header 'Generator'");
     }
 
@@ -195,15 +197,14 @@ class TestEventSourceCheck {
         assertThat(String.valueOf(showing.get("table"))).contains(
                 "| System/Classification/Text | header 'MySecurityClassification' | OFFICIAL |");
         assertThat(JsonValues.mapOrEmpty(showing.get("next"))).containsEntry("tool", BuildTranslationXsltTool.NAME);
-        assertThat(world.asked).noneMatch(EventSourceForms.ANY);
+        assertThat(world.labelled).noneMatch(EventSourceForms.ANY);
 
         // The same call again: the required groups' forms, then the optional values' last, numbered as the draft's.
         final Map<String, Object> saved = world.call(save, args);
 
         assertThat(saved).as(String.valueOf(saved)).containsKey("saved");
         final List<String> intros = EventSourceForms.intros(world);
-        assertThat(intros.getLast()).startsWith("EventSource optional values (" + intros.size() + " of "
-                                                + intros.size() + ")");
+        assertThat(intros.getLast()).startsWith(EventSourceForm.OPTIONAL_FORM_TITLE + ": ");
         final String uuid = String.valueOf(JsonValues.mapOrEmpty(saved.get("saved")).get("uuid"));
         assertThat(world.xslt(uuid).getData()).contains("stroom:meta('MySecurityClassification')");
         assertThat(world.world.records().draftChoice(BUILD, EventSourceAnswers.OPTIONAL_DECIDED).orElseThrow())
@@ -226,6 +227,8 @@ class TestEventSourceCheck {
         // The step left unfinished again (a later draft that listed the headers): the left-out value isn't asked.
         world.world.records().rememberDraftChoice(BUILD, EventSourceAnswers.STEP, step);
         world.asked.clear();
+        world.labelled.clear();
+        world.askedFor.clear();
 
         final Map<String, Object> again = world.call(save, Map.of("mapping", mapping, "uuid", uuid, "sample",
                 RECORDS));
@@ -264,7 +267,7 @@ class TestEventSourceCheck {
 
         assertThat(String.valueOf(saved.get("error"))).as(String.valueOf(saved))
                 .doesNotContain("stream meta headers");
-        assertThat(world.asked).filteredOn(EventSourceForms.FIRST).hasSize(1);
+        assertThat(EventSourceForms.firsts(world)).hasSize(1);
     }
 
     @Test
@@ -297,7 +300,7 @@ class TestEventSourceCheck {
 
         assertThat(refused).startsWith("The user's answer was refused again: System/Environment: '"
                                        + EventSourceForm.OTHER + "' was chosen, but nothing was typed.");
-        assertThat(world.asked).filteredOn(EventSourceForms.FIRST).hasSize(2)
+        assertThat(EventSourceForms.firsts(world)).hasSize(2)
                 .last()
                 .asString()
                 .contains("Asked again: System/Environment: '" + EventSourceForm.OTHER + "' was chosen");
@@ -351,14 +354,16 @@ class TestEventSourceCheck {
         final Map<String, Object> drafted = world.call(draft, Map.of("stream_ids", List.of(7), "build", BUILD,
                 "system_name", "Web shop", "environment", "Prod", "source_name", "Web shop app",
                 EventSourceForm.HEADERS_ARG, Map.of(), EventSourceForm.PROPOSALS_ARG, Map.of()));
-        assertThat(world.asked).anyMatch(EventSourceForms.ANY);
+        assertThat(world.labelled).anyMatch(EventSourceForms.ANY);
         assertThat(world.world.records().draftChoice(BUILD, EventSourceAnswers.STEP).orElseThrow())
                 .isEqualTo(Map.of("done", true));
         world.asked.clear();
+        world.labelled.clear();
+        world.askedFor.clear();
 
         world.call(save, Map.of("mapping", drafted.get("mapping"), "build", BUILD, "name", "W", "sample", RECORDS));
 
-        assertThat(world.asked).noneMatch(EventSourceForms.ANY);
+        assertThat(world.labelled).noneMatch(EventSourceForms.ANY);
     }
 
     @Test
@@ -383,13 +388,13 @@ class TestEventSourceCheck {
         // Saved again with nothing new from the user: not asked.
         talk.agentReplies();
         world.call(save, Map.of("mapping", mapping, "uuid", uuid, "sample", RECORDS));
-        assertThat(world.asked).filteredOn(EventSourceForms.FIRST).hasSize(1);
+        assertThat(EventSourceForms.firsts(world)).hasSize(1);
 
         // The user speaks: the step finished, the draft's answers stand; nothing asked again at the save.
         talk.userAsks();
         world.declined.clear();
         world.call(save, Map.of("mapping", mapping, "uuid", uuid, "sample", RECORDS));
-        assertThat(world.asked).filteredOn(EventSourceForms.FIRST).hasSize(1);
+        assertThat(EventSourceForms.firsts(world)).hasSize(1);
     }
 
     @Test
@@ -405,7 +410,7 @@ class TestEventSourceCheck {
 
         world.call(save, Map.of("mapping", mapping, "uuid", uuid, "sample", RECORDS));
 
-        assertThat(world.asked).filteredOn(EventSourceForms.FIRST).hasSize(1);
+        assertThat(EventSourceForms.firsts(world)).hasSize(1);
     }
 
     @Test
@@ -507,12 +512,14 @@ class TestEventSourceCheck {
         });
         mapping.put("common", common);
         world.asked.clear();
+        world.labelled.clear();
+        world.askedFor.clear();
 
         final Map<String, Object> saved = world.call(save, Map.of("mapping", mapping, "build", BUILD, "name", "W",
                 "sample", GAPS));
 
         assertThat(saved).as(String.valueOf(saved)).containsKey("saved");
-        assertThat(world.asked).noneMatch(EventSourceForms.ANY);
+        assertThat(world.labelled).noneMatch(EventSourceForms.ANY);
         final String uuid = String.valueOf(JsonValues.mapOrEmpty(saved.get("saved")).get("uuid"));
         assertThat(world.xslt(uuid).getData()).contains("gw-unknown");
     }
@@ -529,7 +536,7 @@ class TestEventSourceCheck {
                 "name", "S", "sample", LOGINS));
 
         assertThat(saved).as(String.valueOf(saved)).containsKey("saved");
-        assertThat(world.asked).noneMatch(EventSourceForms.ANY);
+        assertThat(world.labelled).noneMatch(EventSourceForms.ANY);
     }
 
     @Test
@@ -557,7 +564,7 @@ class TestEventSourceCheck {
         world.forms = true;
         assertThat(world.call(save, Map.of("mapping", withoutDefaults(), "uuid", uuid, "sample", LOGINS)))
                 .containsKey("saved");
-        assertThat(world.asked).noneMatch(EventSourceForms.ANY);
+        assertThat(world.labelled).noneMatch(EventSourceForms.ANY);
         assertThat(world.xslt(uuid).getData()).contains("vpn-gateway");
     }
 
@@ -696,7 +703,7 @@ class TestEventSourceCheck {
                 "name", "S", "sample", LOGINS, EventSourceForm.CHOICES_ARG, Map.of("System/Environment", "Prod")));
 
         assertThat(saved).as(String.valueOf(saved)).containsKey("saved");
-        assertThat(world.asked).anyMatch(EventSourceForms.ANY);
+        assertThat(world.labelled).anyMatch(EventSourceForms.ANY);
         assertThat(EventSourceForms.shown(world)).contains("default='Prod' (suggested)");
         assertThat(world.world.records().draftChoice(VPN, EventSourceForm.KEPT_KEY).orElseThrow()).asString()
                 .contains("System/Environment=Prod");
@@ -711,7 +718,7 @@ class TestEventSourceCheck {
                 VPN, "name", "S", "sample", LOGINS, EventSourceForm.CHOICES_ARG, Map.of("Generator", "acme")));
 
         assertThat(saved).as(String.valueOf(saved)).containsKey("saved");
-        assertThat(world.asked).noneMatch(EventSourceForms.ANY);
+        assertThat(world.labelled).noneMatch(EventSourceForms.ANY);
         assertThat(JsonValues.strings(saved.get("warnings"))).contains("EventSource/Generator is already written as "
                                                                        + "'vpnd': the answer 'acme' wasn't used "
                                                                        + "(change it with changes=).");
@@ -725,7 +732,7 @@ class TestEventSourceCheck {
                 "name", "S", "sample", LOGINS, EventSourceForm.CHOICES_ARG, Map.of("System/Environment", "Prod")));
 
         assertThat(saved).as(String.valueOf(saved)).containsKey("saved");
-        assertThat(world.asked).noneMatch(EventSourceForms.ANY);
+        assertThat(world.labelled).noneMatch(EventSourceForms.ANY);
         assertThat(world.world.records().draftChoice(VPN, EventSourceForm.KEPT_KEY).orElseThrow()).asString()
                 .contains("System/Environment=Prod");
     }
@@ -742,11 +749,13 @@ class TestEventSourceCheck {
         talk.userAsks();
         world.declined.clear();
         world.asked.clear();
+        world.labelled.clear();
+        world.askedFor.clear();
         final Map<String, Object> saved = world.call(save, Map.of("mapping", withoutEnvironment(), "build", VPN,
                 "name", "S", "sample", LOGINS, EventSourceForm.CHOICES_ARG, Map.of("System/Environment", "Prod")));
 
         assertThat(saved).as(String.valueOf(saved)).containsKey("saved");
-        assertThat(world.asked).noneMatch(EventSourceForms.ANY);
+        assertThat(world.labelled).noneMatch(EventSourceForms.ANY);
         assertThat(world.world.records().draftChoice(VPN, EventSourceForm.KEPT_KEY).orElseThrow()).asString()
                 .contains("System/Environment=Prod");
     }
@@ -852,7 +861,7 @@ class TestEventSourceCheck {
         assertThat(drafted).as(String.valueOf(drafted)).containsKey(EventSourceStep.WANTED_KEY);
         assertThat(world.world.records().draftChoice(BUILD, EventSourceAnswers.STEP).orElseThrow()).asString()
                 .contains("done=false");
-        assertThat(world.asked).noneMatch(EventSourceForms.ANY);
+        assertThat(world.labelled).noneMatch(EventSourceForms.ANY);
         return JsonValues.mapOrEmpty(drafted.get("mapping"));
     }
 

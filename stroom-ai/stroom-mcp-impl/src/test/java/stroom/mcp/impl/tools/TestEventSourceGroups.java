@@ -84,8 +84,8 @@ class TestEventSourceGroups {
         // The System/Name given (the agent's, so suggested), the Generator drafted (not the user's) and the Device
         // nothing fills; the Environment given asks nothing.
         assertThat(EventSourceForms.intros(world)).extracting(intro -> intro.substring(0, intro.indexOf(':')))
-                .containsExactly("EventSource System (1 of 3)", "EventSource Generator (2 of 3)",
-                        "EventSource Device (3 of 3)");
+                .containsExactly("EventSource System", "EventSource Generator",
+                        "EventSource Device");
         assertThat(EventSourceForms.shown(world)).doesNotContain("title=Environment");
     }
 
@@ -102,7 +102,7 @@ class TestEventSourceGroups {
                 "System/Environment", "Generator", "Device");
         assertThat(JsonValues.strings(first.get("notes"))).anySatisfy(note -> assertThat(note)
                 .contains(EventSourceForm.PROPOSALS_ARG, "Device/Name for a device named rather than a host"));
-        assertThat(world.asked).noneMatch(EventSourceForms.ANY);
+        assertThat(world.labelled).noneMatch(EventSourceForms.ANY);
 
         final Map<String, Object> proposals = new LinkedHashMap<>();
         proposals.put("System/Environment", List.of(Map.of("source", "Production", "why", "a live service")));
@@ -121,10 +121,12 @@ class TestEventSourceGroups {
 
         // Asked once a build: a redraft with nothing new asks neither again.
         world.asked.clear();
+        world.labelled.clear();
+        world.askedFor.clear();
         final Map<String, Object> again = world.call(tool, Map.of("stream_ids", List.of(8), "build", BUILD,
                 "source_name", "Shop app"));
         assertThat(again).doesNotContainKey(EventSourceStep.WANTED_KEY);
-        assertThat(world.asked).noneMatch(EventSourceForms.ANY);
+        assertThat(world.labelled).noneMatch(EventSourceForms.ANY);
     }
 
     @Test
@@ -137,7 +139,7 @@ class TestEventSourceGroups {
                 "source_name", "Shop app"));
 
         assertThat(second).doesNotContainKey(EventSourceStep.WANTED_KEY);
-        assertThat(world.asked).anyMatch(EventSourceForms.ANY);
+        assertThat(world.labelled).anyMatch(EventSourceForms.ANY);
     }
 
     @Test
@@ -151,7 +153,7 @@ class TestEventSourceGroups {
                 EventSourceForm.HEADERS_ARG, Map.of("Environment", "System/Environment"),
                 EventSourceForm.PROPOSALS_ARG, Map.of(), "source_name", "Shop app"));
 
-        assertThat(EventSourceForms.intros(world)).extracting(intro -> intro.substring(0, intro.indexOf(' ', 12)))
+        assertThat(EventSourceForms.intros(world)).extracting(intro -> intro.substring(0, intro.indexOf(':')))
                 .containsExactly("EventSource System", "EventSource Generator");
         assertThat(JsonValues.strings(draft.get("notes"))).anySatisfy(note -> assertThat(note)
                 .startsWith("The user declined to give System/Name, System/Environment"));
@@ -186,18 +188,22 @@ class TestEventSourceGroups {
         // Called again: only the forms left, numbered among themselves.
         world.sentInstead.clear();
         world.asked.clear();
+        world.labelled.clear();
+        world.askedFor.clear();
         world.formsShown.clear();
         final Map<String, Object> again = shownThenCalled(args);
         assertThat(EventSourceForms.intros(world)).extracting(intro -> intro.substring(0, intro.indexOf(':')))
-                .containsExactly("EventSource Generator (1 of 2)", "EventSource optional values (2 of 2)");
+                .containsExactly("EventSource Generator", "EventSource optional values");
         assertThat(JsonValues.maps(JsonValues.mapOrEmpty(again.get("mapping")).get("common"))).contains(
                 Map.of("path", "EventSource/System/Name", "value", "Web shop"),
                 Map.of("path", "EventSource/Generator", "value", "Shop app"));
 
         // Then nothing is left to ask: the loop ends.
         world.asked.clear();
+        world.labelled.clear();
+        world.askedFor.clear();
         world.call(tool, args);
-        assertThat(world.asked).noneMatch(EventSourceForms.ANY);
+        assertThat(world.labelled).noneMatch(EventSourceForms.ANY);
     }
 
     @Test
@@ -217,16 +223,19 @@ class TestEventSourceGroups {
                 EventSourceForm.HEADERS_ARG, Map.of("Hostname", "Device/HostName"), EventSourceForm.PROPOSALS_ARG,
                 Map.of()));
 
-        assertThat(world.asked).filteredOn(intro -> intro.startsWith("EventSource Device")).hasSize(2);
+        assertThat(EventSourceForms.intros(world)).filteredOn(intro -> intro.startsWith("EventSource Device"))
+                .hasSize(2);
         assertThat(world.asked).anySatisfy(intro -> assertThat(intro).contains("Asked again:",
                 "not every Device question can be left out"));
         assertThat(String.valueOf(refused.get("error"))).contains("refused again", EventSourceForm.CHOICES_ARG);
 
         // Not asked again until the user says something new.
         world.asked.clear();
+        world.labelled.clear();
+        world.askedFor.clear();
         world.call(tool, Map.of("stream_ids", List.of(7), "build", BUILD, "system_name", "Shop", "environment",
                 "Prod", "source_name", "Shop app"));
-        assertThat(world.asked).noneMatch(intro -> intro.startsWith("EventSource Device"));
+        assertThat(EventSourceForms.intros(world)).noneMatch(intro -> intro.startsWith("EventSource Device"));
     }
 
     @Test
@@ -441,13 +450,15 @@ class TestEventSourceGroups {
         final Map<String, Object> args = new LinkedHashMap<>(optionalArgs());
         args.put(EventSourceForm.CHOICES_ARG, choices);
         world.asked.clear();
+        world.labelled.clear();
+        world.askedFor.clear();
         final Map<String, Object> settled = world.call(tool, args);
         assertThat(world.world.records().draftChoice(BUILD, EventSourceAnswers.OPTIONAL_DECIDED).orElseThrow())
                 .isEqualTo(Map.of("System/Classification/Text", EventSourceAnswers.LEFT_OUT));
         assertThat(JsonValues.strings(world.world.records().draftChoice(BUILD,
                 EventSourceAnswers.OPTIONAL_PENDING).orElse(List.of()))).isEmpty();
         assertThat(settled).doesNotContainKey("status");
-        assertThat(world.asked).noneMatch(EventSourceForms.ANY);
+        assertThat(world.labelled).noneMatch(EventSourceForms.ANY);
     }
 
     @Test

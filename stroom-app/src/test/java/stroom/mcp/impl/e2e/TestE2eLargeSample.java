@@ -87,7 +87,8 @@ class TestE2eLargeSample extends AbstractE2eTest {
         // The draft could not tell the device, so the EventSource form asked it; the user agreeing types a value
         // (Stroom's form never sends a required box blank, decided by the user 2026-12-16). As the agent does on the
         // user's word: the gateway column is the device, in place of the value typed.
-        assertThat(formMessages()).anySatisfy(message -> assertThat(message).startsWith("EventSource Device"));
+        assertThat(formMessages()).anySatisfy(message -> assertThat(message).startsWith(
+                "Choose where each required Device value of the events' EventSource"));
         final Map<String, Object> mapping = new LinkedHashMap<>(map(draft, "mapping"));
         final List<Object> common = new ArrayList<>(list(mapping, "common"));
         assertThat(common.removeIf(entry ->

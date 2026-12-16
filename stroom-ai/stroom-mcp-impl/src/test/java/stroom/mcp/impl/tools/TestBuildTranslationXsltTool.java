@@ -729,6 +729,8 @@ class TestBuildTranslationXsltTool {
         assertThat(ToolJson.dumps(done.get("warnings"))).doesNotContain("confirmed event type");
         final String uuid = String.valueOf(map(done.get("saved")).get("uuid"));
         world.asked.clear();
+        world.labelled.clear();
+        world.askedFor.clear();
         assertThat(world.call(tool, Map.of("mapping", kept, "uuid", uuid, "build", "acme-v1", "sample", SAMPLE)))
                 .containsKey("saved");
         assertThat(world.asked).isEmpty();
@@ -789,6 +791,8 @@ class TestBuildTranslationXsltTool {
                 .containsEntry("Authenticate-Logon in logon", "Authenticate, Action Logon");
         // Kept with the XSLT: saved again, the change is neither shown nor asked about.
         world.asked.clear();
+        world.labelled.clear();
+        world.askedFor.clear();
         final Map<String, Object> again = world.call(tool, Map.of("mapping", TranslationWorld.mapping(), "uuid", uuid,
                 "build", "acme-v1", "sample", logins));
         assertThat(again).as(String.valueOf(again)).containsKey("saved").doesNotContainEntry("status", "needs_review");
@@ -1480,9 +1484,11 @@ class TestBuildTranslationXsltTool {
         assertThat(world.world.records().draftChoice("acme-v1", EventSourceForm.KEPT_KEY).orElseThrow())
                 .asString().contains("System/Name=Acme VPN", "System/Environment=Prod");
         world.asked.clear();
+        world.labelled.clear();
+        world.askedFor.clear();
         assertThat(world.call(tool, Map.of("mapping", placeholders(), "uuid", uuid, "sample", LOGINS)))
                 .containsKey("saved");
-        assertThat(world.asked).noneMatch(EventSourceForms.ANY);
+        assertThat(world.labelled).noneMatch(EventSourceForms.ANY);
     }
 
     @Test
@@ -1495,6 +1501,8 @@ class TestBuildTranslationXsltTool {
         assertThat(world.call(tool, Map.of("mapping", placeholders(), "build", "acme-v1", "name", "S", "sample",
                 LOGINS))).containsKey("saved");
         world.asked.clear();
+        world.labelled.clear();
+        world.askedFor.clear();
         world.formsShown.clear();
 
         final Map<String, Object> draft = world.call(world.draftTool(), Map.of("samples", Map.of("vpn.csv", LOGINS),
@@ -1558,14 +1566,14 @@ class TestBuildTranslationXsltTool {
         final String first = String.valueOf(world.call(tool, Map.of("mapping", placeholders(), "build", "acme-v1",
                 "name", "S", "sample", LOGINS)).get("error"));
         assertThat(first).contains("the user declined to give System/Name, System/Environment");
-        assertThat(world.asked).filteredOn(EventSourceForms.FIRST).hasSize(1);
+        assertThat(EventSourceForms.firsts(world)).hasSize(1);
 
         // The agent tries again: refused, the form not shown.
         talk.agentReplies();
         final String again = String.valueOf(world.call(tool, Map.of("mapping", placeholders(), "build", "acme-v1",
                 "name", "S", "sample", LOGINS)).get("error"));
         assertThat(again).isEqualTo(first);
-        assertThat(world.asked).filteredOn(EventSourceForms.FIRST).hasSize(1);
+        assertThat(EventSourceForms.firsts(world)).hasSize(1);
 
         // The user says something new: asked again.
         talk.userAsks();
@@ -1574,7 +1582,7 @@ class TestBuildTranslationXsltTool {
         world.answers.put("Type another environment", "Prod");
         assertThat(world.call(tool, Map.of("mapping", placeholders(), "build", "acme-v1", "name", "S", "sample",
                 LOGINS))).containsKey("saved");
-        assertThat(world.asked).filteredOn(EventSourceForms.FIRST).hasSize(2);
+        assertThat(EventSourceForms.firsts(world)).hasSize(2);
     }
 
     @Test

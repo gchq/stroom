@@ -106,7 +106,7 @@ class TestEventSourceStep {
         assertThat(JsonValues.strings(draft.get("notes"))).anySatisfy(note -> assertThat(note)
                 .contains(EventSourceForm.HEADERS_ARG, EventSourceForm.MATCHING_HINT));
         // No form until the agent has matched them; nor the draft's own asks for System/Name and a Device.
-        assertThat(world.asked).noneMatch(EventSourceForms.ANY);
+        assertThat(world.labelled).noneMatch(EventSourceForms.ANY);
         assertThat(JsonValues.strings(draft.get("notes"))).noneSatisfy(note -> assertThat(note)
                 .startsWith("Ask the user for EventSource/System/Name"));
     }
@@ -140,7 +140,7 @@ class TestEventSourceStep {
                 "table: Optional EventSource values found (the schema doesn't require them):");
         final int table = world.chat.indexOf("table: Optional EventSource values found (the schema doesn't require "
                                              + "them):");
-        assertThat(world.chat.get(table + 1)).startsWith("form: EventSource optional values (");
+        assertThat(world.chat.get(table + 1)).startsWith("form: " + EventSourceForm.OPTIONAL_INTRO);
         assertThat(world.world.records().draftChoice(BUILD, EventSourceAnswers.OPTIONAL_DECIDED).orElseThrow())
                 .isEqualTo(Map.of("System/Classification/Text", EventSourceAnswers.ACCEPTED));
     }
@@ -160,20 +160,20 @@ class TestEventSourceStep {
         assertThat(showing).containsEntry("status", "needs_showing");
         assertThat(String.valueOf(showing.get("table"))).contains("| Element | From | Sample values | Filled in |",
                 "| System/Classification/Text | header 'MySecurityClassification' | OFFICIAL | 2 of 2 parts |");
-        assertThat(world.asked).noneMatch(EventSourceForms.ANY);
+        assertThat(world.labelled).noneMatch(EventSourceForms.ANY);
 
         // The same call again: the form, the required elements its rows, the optional ones one question.
         final Map<String, Object> draft = world.call(tool, args);
         // One form a group, one after another in the call, then the optional values' (decided by the user
         // 2026-12-14).
         assertThat(EventSourceForms.intros(world)).extracting(intro -> intro.substring(0, intro.indexOf(':')))
-                .containsExactly("EventSource System (1 of 4)", "EventSource Generator (2 of 4)",
-                        "EventSource Device (3 of 4)", "EventSource optional values (4 of 4)");
+                .containsExactly("EventSource System", "EventSource Generator",
+                        "EventSource Device", "EventSource optional values");
         // Each form titled for its card in the chat (decided by the user 2026-12-17, from chat 232).
         assertThat(world.formsShown).extracting(form -> String.valueOf(form.get(UserQuestions.FORM_TITLE)))
                 .filteredOn(title -> title.startsWith(EventSourceForms.FORM))
-                .containsExactly("EventSource System (1 of 4)", "EventSource Generator (2 of 4)",
-                        "EventSource Device (3 of 4)", "EventSource optional values (4 of 4)");
+                .containsExactly("EventSource System", "EventSource Generator",
+                        "EventSource Device", "EventSource optional values");
         final String shown = EventSourceForms.shown(world);
         // The host field fills every record: Device/HostName's own question in the Device set.
         assertThat(shown).contains("title=Environment", "Header 'Environment': Production (1 part), Test (1 "
@@ -203,8 +203,10 @@ class TestEventSourceStep {
 
         // Asked once: a redraft takes the answers and the matching kept with the build.
         world.asked.clear();
+        world.labelled.clear();
+        world.askedFor.clear();
         final Map<String, Object> again = world.call(tool, Map.of("stream_ids", List.of(7), "build", BUILD));
-        assertThat(world.asked).noneMatch(EventSourceForms.ANY);
+        assertThat(world.labelled).noneMatch(EventSourceForms.ANY);
         assertThat(again).doesNotContainKey("meta_headers").doesNotContainKey("status");
         assertThat(JsonValues.maps(JsonValues.mapOrEmpty(again.get("mapping")).get("common")))
                 .contains(Map.of("path", "EventSource/System/Environment", "meta", "Environment"),
@@ -319,7 +321,7 @@ class TestEventSourceStep {
 
         assertThat(JsonValues.maps(draft.get("meta_headers"))).extracting(header -> header.get("name"))
                 .containsExactly("Environment", "Generator", "Hostname", "MySecurityClassification");
-        assertThat(world.asked).noneMatch(EventSourceForms.ANY);
+        assertThat(world.labelled).noneMatch(EventSourceForms.ANY);
     }
 
     @Test
@@ -544,13 +546,13 @@ class TestEventSourceStep {
 
         assertThat(refused).contains(EventSourceForm.HEADERS_ARG + " came before", "MySecurityClassification",
                 "OFFICIAL", "System/Classification/Text", EventSourceForm.MATCHING_HINT);
-        assertThat(world.asked).noneMatch(EventSourceForms.ANY);
+        assertThat(world.labelled).noneMatch(EventSourceForms.ANY);
 
         // Refused once: the proposal given again is taken, and the form follows (the optional values' table first).
         final Map<String, Object> taken = shownThenCalled(Map.of("stream_ids", List.of(7), "build", BUILD,
                 EventSourceForm.HEADERS_ARG, matching(), EventSourceForm.PROPOSALS_ARG, Map.of()));
         assertThat(taken).doesNotContainKey("error").doesNotContainKey("meta_headers");
-        assertThat(world.asked).anyMatch(EventSourceForms.ANY);
+        assertThat(world.labelled).anyMatch(EventSourceForms.ANY);
     }
 
     @Test
@@ -582,14 +584,16 @@ class TestEventSourceStep {
         // Drafted again with nothing new from the user: not asked.
         talk.agentReplies();
         world.asked.clear();
+        world.labelled.clear();
+        world.askedFor.clear();
         world.call(tool, Map.of("stream_ids", List.of(7), "build", BUILD));
-        assertThat(world.asked).noneMatch(EventSourceForms.ANY);
+        assertThat(world.labelled).noneMatch(EventSourceForms.ANY);
 
         // The user speaks: asked again.
         talk.userAsks();
         world.declined.clear();
         world.call(tool, Map.of("stream_ids", List.of(7), "build", BUILD));
-        assertThat(world.asked).anyMatch(EventSourceForms.ANY);
+        assertThat(world.labelled).anyMatch(EventSourceForms.ANY);
     }
 
     @Test
@@ -605,7 +609,7 @@ class TestEventSourceStep {
 
         assertThat(JsonValues.strings(wanting.get(EventSourceStep.WANTED_KEY))).containsExactly("System/Name",
                 "System/Environment", "Generator", "Device");
-        assertThat(world.asked).noneMatch(EventSourceForms.ANY);
+        assertThat(world.labelled).noneMatch(EventSourceForms.ANY);
 
         final Map<String, Object> proposals = new LinkedHashMap<>();
         proposals.put("System/Name", "Web shop");
@@ -808,8 +812,10 @@ class TestEventSourceStep {
 
         // The user's answer settles it: a redraft given the same name asks no more.
         world.asked.clear();
+        world.labelled.clear();
+        world.askedFor.clear();
         draft(RECORDS, Map.of());
-        assertThat(world.asked).noneMatch(intro -> intro.startsWith("EventSource System"));
+        assertThat(EventSourceForms.intros(world)).noneMatch(intro -> intro.startsWith("EventSource System"));
     }
 
     @Test
@@ -900,7 +906,7 @@ class TestEventSourceStep {
 
         draftOfHostnameParts(Map.of("Device", List.of(Map.of("source", "meta:Hostname", "why", "the host header"))));
 
-        assertThat(EventSourceForms.intros(world)).filteredOn(intro -> intro.startsWith("EventSource Device ("))
+        assertThat(EventSourceForms.intros(world)).filteredOn(intro -> intro.startsWith("EventSource Device: "))
                 .hasSize(2)
                 .last()
                 .asString()
@@ -998,7 +1004,7 @@ class TestEventSourceStep {
     // The first Device form shown: its message and fields.
     private String deviceForm() {
         return EventSourceForms.shown(world).lines()
-                .filter(line -> line.startsWith("EventSource Device ("))
+                .filter(line -> line.startsWith("EventSource Device: "))
                 .findFirst()
                 .orElse("");
     }
@@ -1017,7 +1023,7 @@ class TestEventSourceStep {
                 Map.of("System/Environment", List.of(Map.of("source", "field:env", "why", "the records name it"))),
                 EventSourceForm.CHOICES_ARG, agentsChoices()));
 
-        assertThat(EventSourceForms.intros(world)).extracting(intro -> intro.substring(0, intro.indexOf(' ', 12)))
+        assertThat(EventSourceForms.intros(world)).extracting(intro -> intro.substring(0, intro.indexOf(':')))
                 .contains("EventSource System", "EventSource Generator", "EventSource Device");
         final String shown = EventSourceForms.shown(world);
         // Each choice first (the form's default), as the agent's other suggestions read; one the same as an option of
@@ -1042,7 +1048,7 @@ class TestEventSourceStep {
                 EventSourceForm.HEADERS_ARG, matching(), EventSourceForm.PROPOSALS_ARG, Map.of(),
                 EventSourceForm.CHOICES_ARG, agentsChoices()));
 
-        assertThat(world.asked).noneMatch(EventSourceForms.ANY);
+        assertThat(world.labelled).noneMatch(EventSourceForms.ANY);
         assertThat(common(draft)).contains(Map.of("path", "EventSource/System/Environment", "meta", "Environment",
                 "default", "Production"), Map.of("path", "EventSource/Generator", "value", "Acme agent"));
         assertThat(world.world.records().draftChoice(BUILD, EventSourceForm.KEPT_KEY).orElseThrow()).asString()
@@ -1059,17 +1065,19 @@ class TestEventSourceStep {
         final Map<String, Object> args = Map.of("stream_ids", List.of(9), "build", BUILD,
                 EventSourceForm.HEADERS_ARG, matching(), EventSourceForm.PROPOSALS_ARG, Map.of());
         shownThenCalled(args);
-        assertThat(world.asked).anyMatch(intro -> intro.startsWith("EventSource Generator"));
+        assertThat(EventSourceForms.intros(world)).anyMatch(intro -> intro.startsWith("EventSource Generator"));
 
         // The user says in the chat what it is: the agent's choice now is their answer.
         talk.userAsks();
         world.declined.clear();
         world.asked.clear();
+        world.labelled.clear();
+        world.askedFor.clear();
         final Map<String, Object> answered = new LinkedHashMap<>(args);
         answered.put(EventSourceForm.CHOICES_ARG, Map.of("Generator", "Acme agent"));
         final Map<String, Object> draft = shownThenCalled(answered);
 
-        assertThat(world.asked).noneMatch(intro -> intro.startsWith("EventSource Generator"));
+        assertThat(EventSourceForms.intros(world)).noneMatch(intro -> intro.startsWith("EventSource Generator"));
         assertThat(common(draft)).contains(Map.of("path", "EventSource/Generator", "value", "Acme agent"));
     }
 
@@ -1087,6 +1095,8 @@ class TestEventSourceStep {
         // Called again with the same arguments, as the note says: the agent's choice is still only pre-selected.
         world.sentInstead.clear();
         world.asked.clear();
+        world.labelled.clear();
+        world.askedFor.clear();
         world.formsShown.clear();
         world.answers.put("Generator", "Header 'Generator': logstash (2 parts)");
         final Map<String, Object> again = shownThenCalled(args);
@@ -1096,9 +1106,11 @@ class TestEventSourceStep {
 
         // A choice other than the one pre-selected, after the form was put aside: the user's word in the chat.
         world.asked.clear();
+        world.labelled.clear();
+        world.askedFor.clear();
         args.put(EventSourceForm.CHOICES_ARG, Map.of("Generator", "Acme gateway"));
         final Map<String, Object> changed = shownThenCalled(args);
-        assertThat(world.asked).noneMatch(intro -> intro.startsWith("EventSource Generator"));
+        assertThat(EventSourceForms.intros(world)).noneMatch(intro -> intro.startsWith("EventSource Generator"));
         assertThat(common(changed)).contains(Map.of("path", "EventSource/Generator", "value", "Acme gateway"));
     }
 
@@ -1117,10 +1129,12 @@ class TestEventSourceStep {
 
         // The same as the draft writes: nothing to ask of it.
         world.asked.clear();
+        world.labelled.clear();
+        world.askedFor.clear();
         world.formsShown.clear();
         draft(RECORDS, Map.of("build", "web-v2", EventSourceForm.CHOICES_ARG,
                 Map.of("Device/HostName", "field:host")));
-        assertThat(world.asked).noneMatch(intro -> intro.startsWith("EventSource Device"));
+        assertThat(EventSourceForms.intros(world)).noneMatch(intro -> intro.startsWith("EventSource Device"));
     }
 
     // The agent's own choices for the required elements, as Haiku gave them in eval 154.

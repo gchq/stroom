@@ -68,21 +68,28 @@ final class EventSourceForm {
                                         + "fits, e.g. an IP address goes to IPAddress whatever the key says.";
     /// The agent's suggested values for the required elements the data can't fill (decided by the user 2026-12-14).
     static final String PROPOSALS_ARG = "event_source_proposals";
-    /// The end of each group's form's message ([#intro(String)]).
-    static final String INTRO = "where each required value comes from. Choose one for each (the first is proposed), "
-                                + "or type another. A suggested value is the assistant's, not from the data. A header "
-                                + "is read from each part's metadata, so parts may differ.";
+    /// The end of each group's form's message ([#intro(String)]): a suggested value said to be a guess, with no
+    /// "assistant" named (decided by the user 2026-12-17, seen in chat 234).
+    static final String INTRO = "comes from. The first option of each is proposed; choose another, or type one. A "
+                                + "suggested value is a guess, not read from the data. A header is read from each "
+                                + "part's metadata, so parts may differ.";
     /// The option taking the typed value.
     static final String OTHER = "Another value";
     /// The option of a group's System/Name naming each of its source types, in a form of its own after the System
-    /// form ([#namesEachIntro], decided by the user 2026-12-16).
+    /// form ([#NAMES_EACH_INTRO], decided by the user 2026-12-16).
     static final String EACH_SOURCE_TYPE = "A name for each source type";
-    /// The form of each source type's System/Name, as its message and a form put aside name it.
+    /// The form of each source type's System/Name, as its title and a form put aside name it.
     static final String NAMES_EACH = "System/Name for each source type";
+    /// The message of the form of each source type's System/Name: its own wording, not its title's (decided by the
+    /// user 2026-12-17).
+    static final String NAMES_EACH_INTRO = "What should each source type's events give as the name of their system, "
+                                           + "in EventSource/System/Name? Choose the suggested name, or type another.";
     // How a source type's System/Name question's element starts.
     private static final String PER_TYPE = "System/Name for ";
-    /// The form's question of the optional values shown in the chat's table (decided by the user 2026-12-14).
-    static final String OPTIONAL_TITLE = "Optional values (the table above)";
+    /// The optional values' form's title.
+    static final String OPTIONAL_FORM_TITLE = "EventSource optional values";
+    /// The optional values' form's message, in words of its own (decided by the user 2026-12-17).
+    static final String OPTIONAL_INTRO = "Should the events also carry the EventSource values in the table above?";
     /// Its option keeping them all to be changed, typed.
     static final String CHANGE_SOME = "Change some";
     /// Its option leaving them all out.
@@ -622,37 +629,21 @@ final class EventSourceForm {
                 : element.substring(0, slash);
     }
 
-    /// @param heading The group and where its form is, e.g. `System (1 of 3)`.
-    /// @return A group's form's message.
-    static String intro(final String heading) {
-        return "EventSource " + heading + ": " + INTRO;
+    /// A group's form's message: its own wording, not its title's, though it names the group, as an MCP client
+    /// shows no title (decided by the user 2026-12-17).
+    ///
+    /// @param group The group, e.g. `System`.
+    /// @return A group's form's message, e.g. `Choose where each required System value of the events' EventSource
+    /// comes from. ...`.
+    static String intro(final String group) {
+        return "Choose where each required " + group + " value of the events' EventSource " + INTRO;
     }
 
-    /// @param heading The form and where it is, e.g. `System/Name for each source type (2 of 4)`.
-    /// @return The message of the form of each source type's System/Name.
-    static String namesEachIntro(final String heading) {
-        return "EventSource " + heading + ": the name of the system written in each source type's events. Choose the "
-               + "suggested name, or type another.";
-    }
-
-    /// @param at    Which form it is.
-    /// @param forms How many the call shows.
-    /// @return The optional values' form's message.
-    static String optionalIntro(final int at, final int forms) {
-        return optionalTitle(at, forms) + ": the values in the table above, which the schema doesn't require.";
-    }
-
-    /// @param at    Which form it is.
-    /// @param forms How many the call shows.
-    /// @return The optional values' form's title, e.g. `EventSource optional values (4 of 4)`.
-    static String optionalTitle(final int at, final int forms) {
-        return "EventSource optional values (" + at + " of " + forms + ")";
-    }
-
-    /// @param heading The form and where it is, e.g. `System (1 of 3)`.
-    /// @return An EventSource form's title, e.g. `EventSource System (1 of 3)`.
-    static String title(final String heading) {
-        return "EventSource " + heading;
+    /// @param form The form, e.g. `System` or [#NAMES_EACH]. No "n of m": a choice can add a form, so the count
+    ///             changed as the user went (seen in chat 234; decided by the user 2026-12-17).
+    /// @return An EventSource form's title, e.g. `EventSource System`.
+    static String title(final String form) {
+        return "EventSource " + form;
     }
 
     /// Gives each element's entries a fallback, the value written where their source gives none, where they have

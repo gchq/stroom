@@ -44,6 +44,24 @@ class TestEventSourceForm {
     private static final EventSourceHeaders.Headers HEADERS = EventSourceHeaders.of(parts());
 
     @Test
+    void eachFormsMessageIsWordedOnItsOwnNamingNoAssistantItsTitleCarryingNoPlace() {
+        // Decided by the user 2026-12-17 (chat 234): no "n of m" in the titles, messages not repeating them, and no
+        // "assistant" named; a message still names the group, as an MCP client is shown no title.
+        for (final String group : List.of("System", "Generator", "Device")) {
+            final String title = EventSourceForm.title(group);
+            final String intro = EventSourceForm.intro(group);
+            assertThat(title).isEqualTo("EventSource " + group);
+            assertThat(intro).doesNotStartWith(title).contains(group + " value of the events' EventSource")
+                    .doesNotContainIgnoringCase("assistant");
+        }
+        assertThat(EventSourceForm.title(EventSourceForm.NAMES_EACH)).doesNotContain(" of ");
+        assertThat(EventSourceForm.NAMES_EACH_INTRO).doesNotStartWith(EventSourceForm.title(EventSourceForm.NAMES_EACH))
+                .contains("EventSource/System/Name");
+        assertThat(EventSourceForm.OPTIONAL_INTRO).doesNotStartWith(EventSourceForm.OPTIONAL_FORM_TITLE)
+                .contains("EventSource");
+    }
+
+    @Test
     void headersOfferedAtTheSaveMakeNoRowAndAreNeverTheProposal() {
         // Decided by the user 2026-12-12: the save's form where the draft's step never finished.
         final EventSourceHeaders.Headers headers = EventSourceHeaders.of(List.of(Map.of("Environment", "Prod")));

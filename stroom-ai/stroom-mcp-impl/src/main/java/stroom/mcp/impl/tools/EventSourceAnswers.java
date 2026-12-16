@@ -88,11 +88,12 @@ final class EventSourceAnswers {
     /// in the System form and put the form of each one's name aside: the next forms ask the names, not System/Name
     /// again (decided by the user 2026-12-16).
     static final String NAMES_EACH_CHOSEN = "event_source_names_each_chosen";
-    /// The build record's numbering of the EventSource forms of a call stopped for a form (in Stroom AI's chat, made
-    /// again with each form's answer): the call's id (`call`) and its forms in order (`forms`), so each form keeps the
-    /// "n of m" the user first saw (decided by the user 2026-12-16; seen in chat 230, the numbering changed as the
-    /// forms answered dropped out). Forgotten once a call asks every form without stopping.
-    static final String NUMBERING = "event_source_numbering";
+    /// The build record's mark of the call asking the EventSource forms, its id (`call`), kept while it is stopped for
+    /// a form (in Stroom AI's chat, made again with each form's answer), so the call made again is known
+    /// ([#madeAgain]). Forgotten once a call asks every form without stopping. The forms carry no "n of m": a choice
+    /// can add a form (a name for each source type), so the count changed as the user went (seen in chat 234,
+    /// "1 of 4" then "3 of 5"; decided by the user 2026-12-17).
+    static final String ASKING_CALL = "event_source_call";
     /// An optional value accepted.
     static final String ACCEPTED = "accepted";
     /// An optional value left out.
@@ -104,7 +105,6 @@ final class EventSourceAnswers {
     private static final String HEADERS = "headers";
     private static final String PARTS = "parts";
     private static final String CALL = "call";
-    private static final String FORMS = "forms";
 
     private final Consent consent;
     private final Provider<BuildRecords> buildRecords;
@@ -174,11 +174,7 @@ final class EventSourceAnswers {
         final Map<String, List<EventSourceForm.Row>> groups = new LinkedHashMap<>();
         rows.forEach(row -> groups.computeIfAbsent(EventSourceForm.group(row.element()), ignored -> new ArrayList<>())
                 .add(row));
-        final List<String> planned = new ArrayList<>(groups.keySet());
-        if (optional > 0) {
-            planned.add(OPTIONAL);
-        }
-        final Numbering numbering = numbering(call, build, planned);
+        markCall(call, build);
         final Asking asking = new Asking();
         for (final Map.Entry<String, List<EventSourceForm.Row>> group : groups.entrySet()) {
             if (!asking.shown || asking.cancelled) {
@@ -189,9 +185,7 @@ final class EventSourceAnswers {
                 continue;
             }
             final Set<String> before = new LinkedHashSet<>(asking.answers.keySet());
-            final boolean formShown = askGroup(call, context, action, build, group.getKey()
-                                                                             + numbering.of(group.getKey()),
-                    group.getValue(), reasons, validator, asking);
+            askGroup(call, context, action, build, group.getKey(), group.getValue(), reasons, validator, asking);
             if (asking.shown) {
                 markAsked(build, group.getKey());
             }
@@ -205,12 +199,8 @@ final class EventSourceAnswers {
             given.keySet().removeAll(before);
             keepSubmitted(build, given, asking);
             if (asking.namesEach != null) {
-                // A name for each source type chosen: each one's asked next, a form counted where the System form
-                // was shown (in its place where only the names were left to ask); its place kept for the call.
-                numbering.names(group.getKey(), formShown);
-                keepNumbering(call, build, numbering);
-                askNamesEach(call, context, action, build, EventSourceForm.NAMES_EACH
-                                                           + numbering.of(EventSourceForm.NAMES_EACH), asking);
+                // A name for each source type chosen: each one's asked next.
+                askNamesEach(call, context, action, build, asking);
                 if (asking.cancelled) {
                     asking.unanswered.add(EventSourceForm.NAMES_EACH);
                 }
@@ -227,12 +217,11 @@ final class EventSourceAnswers {
             if (table != null) {
                 ShownAgain.shownInChat(call, context, table);
             }
-            optionalAnswer = askOptional(call, context.formTitled(EventSourceForm.optionalTitle(numbering.at(OPTIONAL),
-                    numbering.total())), action, build, EventSourceForm.optionalIntro(
-                    numbering.at(OPTIONAL), numbering.total()), questions, asking);
+            optionalAnswer = askOptional(call, context.formTitled(EventSourceForm.OPTIONAL_FORM_TITLE), action, build,
+                    EventSourceForm.OPTIONAL_INTRO, questions, asking);
         }
-        // Every form answered, declined or put aside in this call: the next call numbers its own.
-        forgetNumbering(build);
+        // Every form answered, declined or put aside in this call: the next call is a call of its own.
+        forgetCall(build);
         return new Asked(asking.answers, asking.left, asking.shown, asking.declined, asking.perType, optionalAnswer,
                 Set.copyOf(asking.leftOut), asking.refusal(), List.copyOf(asking.unanswered));
     }
@@ -250,18 +239,17 @@ final class EventSourceAnswers {
 
     // One group's form, its answers added to what the forms gave: a group's System/Name offering a name for each
     // source type where rows of each one's are among the rows (their form asked after it, [#askNamesEach]), or, where
-    // the user chose that before and put the names' form aside ([#NAMES_EACH_CHOSEN]), not asked again. True where
-    // the form was shown.
+    // the user chose that before and put the names' form aside ([#NAMES_EACH_CHOSEN]), not asked again.
     @SuppressWarnings({"checkstyle:ParameterNumber", "checkstyle:MethodLength"})
-    private boolean askGroup(final ToolCall call,
-                             final ToolCallContext context,
-                             final String action,
-                             final String build,
-                             final String heading,
-                             final List<EventSourceForm.Row> rows,
-                             final Map<String, String> reasons,
-                             final Validator validator,
-                             final Asking asking) {
+    private void askGroup(final ToolCall call,
+                          final ToolCallContext context,
+                          final String action,
+                          final String build,
+                          final String group,
+                          final List<EventSourceForm.Row> rows,
+                          final Map<String, String> reasons,
+                          final Validator validator,
+                          final Asking asking) {
         final List<EventSourceForm.Row> typeRows = rows.stream().filter(EventSourceForm::isPerType).toList();
         final EventSourceForm.Row nameRow = rows.stream()
                 .filter(row -> EventSourceForm.SYSTEM_NAME.equals(row.element()))
@@ -280,7 +268,7 @@ final class EventSourceAnswers {
             asking.namesEach = new NamesEach(nameRow, typeRows);
         }
         if (askingNow.isEmpty()) {
-            return false;
+            return;
         }
         final Map<String, String> earlier = new LinkedHashMap<>();
         NullSafe.map(reasons).forEach((element, why) -> {
@@ -297,20 +285,20 @@ final class EventSourceAnswers {
             askingNow.forEach(row -> questions.put(row.element(), question(row)));
             final Optional<Map<String, Consent.OpenAnswer>> form;
             try {
-                form = consent.chooseAndTypeEach(call, context.formTitled(EventSourceForm.title(heading)), action,
-                        intro(heading, refusedBefore), questions,
+                form = consent.chooseAndTypeEach(call, context.formTitled(EventSourceForm.title(group)), action,
+                        intro(group, refusedBefore), questions,
                         round);
             } catch (final Consent.Declined e) {
                 declined(build, context, askingNow.stream().map(EventSourceForm.Row::element).toList(), null);
                 asking.declined.addAll(askingNow);
                 asking.namesEach = null;
-                return true;
+                return;
             } catch (final Consent.Cancelled e) {
                 // Put aside (a message in the chat): not declined, so asked again on the next call.
                 asking.cancelled = true;
                 asking.left.addAll(askingNow);
                 asking.namesEach = null;
-                return true;
+                return;
             }
             if (form.isEmpty()) {
                 asking.left.addAll(askingNow);
@@ -320,7 +308,7 @@ final class EventSourceAnswers {
                 }
                 asking.shown = false;
                 asking.namesEach = null;
-                return false;
+                return;
             }
             final Map<String, String> refused = new LinkedHashMap<>();
             final Set<String> leftOut = new LinkedHashSet<>();
@@ -383,7 +371,7 @@ final class EventSourceAnswers {
             });
             leftOut.stream().filter(element -> !refused.containsKey(element)).forEach(asking.leftOut::add);
             if (refused.isEmpty()) {
-                return true;
+                return;
             }
             if (round > 1) {
                 // Refused again: kept as declined, the call refused once every form was shown.
@@ -391,13 +379,12 @@ final class EventSourceAnswers {
                 asking.refused.addAll(refused.values());
                 asking.declined.addAll(askingNow.stream().filter(row -> refused.containsKey(row.element()))
                         .toList());
-                return true;
+                return;
             }
             askingNow = askingNow.stream().filter(row -> refused.containsKey(row.element())).toList();
             refusedBefore = refused;
             round++;
         }
-        return true;
     }
 
     // The form of each source type's System/Name, asked where a name for each was chosen in the System form (decided
@@ -408,7 +395,6 @@ final class EventSourceAnswers {
                               final ToolCallContext context,
                               final String action,
                               final String build,
-                              final String heading,
                               final Asking asking) {
         final NamesEach each = asking.namesEach;
         asking.namesEach = null;
@@ -418,11 +404,11 @@ final class EventSourceAnswers {
         for (int round = 1; ; round++) {
             final Map<String, Consent.OpenQuestion> questions = new LinkedHashMap<>();
             askingNow.forEach(row -> questions.put(row.element(), question(row)));
-            final String intro = EventSourceForm.namesEachIntro(heading);
+            final String intro = EventSourceForm.NAMES_EACH_INTRO;
             final Optional<Map<String, Consent.OpenAnswer>> form;
             try {
-                form = consent.chooseAndTypeEach(call, context.formTitled(EventSourceForm.title(heading)), action,
-                        refusedBefore == null
+                form = consent.chooseAndTypeEach(call, context.formTitled(EventSourceForm.title(
+                        EventSourceForm.NAMES_EACH)), action, refusedBefore == null
                         ? intro
                         : intro + " Asked again: " + refusedBefore, questions, round);
             } catch (final Consent.Declined e) {
@@ -899,9 +885,9 @@ final class EventSourceAnswers {
     /// @param call  The call.
     /// @param build The build, or null.
     /// @return True where the call is being made again after it stopped for one of its EventSource forms (in Stroom
-    /// AI's chat, made again with the form's answer): the build keeps the forms' numbering for its id ([#NUMBERING]).
+    /// AI's chat, made again with the form's answer): the build keeps its id ([#ASKING_CALL]).
     boolean madeAgain(final ToolCall call, final String build) {
-        return madeAgain(call, choice(build, NUMBERING));
+        return madeAgain(call, choice(build, ASKING_CALL));
     }
 
     /// @param call    The call.
@@ -913,54 +899,31 @@ final class EventSourceAnswers {
             return false;
         }
         try {
-            return madeAgain(call, records.draftChoice(build, NUMBERING).map(JsonValues::mapOrEmpty)
+            return madeAgain(call, records.draftChoice(build, ASKING_CALL).map(JsonValues::mapOrEmpty)
                     .orElse(Map.of()));
         } catch (final RuntimeException e) {
-            LOGGER.debug(() -> LogUtil.message("Couldn't read build {}'s {}: {}", build, NUMBERING,
+            LOGGER.debug(() -> LogUtil.message("Couldn't read build {}'s {}: {}", build, ASKING_CALL,
                     e.getMessage()));
             return false;
         }
     }
 
-    private static boolean madeAgain(final ToolCall call, final Map<String, Object> numbering) {
-        return call != null && call.id() != null && call.id().equals(JsonValues.text(numbering.get(CALL)));
+    private static boolean madeAgain(final ToolCall call, final Map<String, Object> asking) {
+        return call != null && call.id() != null && call.id().equals(JsonValues.text(asking.get(CALL)));
     }
 
-    // The forms' numbering for the call: the one kept while the chat makes this call again with each form's answer
-    // ([#NUMBERING]), the forms planned now that it lacks added before the optional values' form; else the forms
-    // planned now. Kept for the call.
-    private Numbering numbering(final ToolCall call, final String build, final List<String> planned) {
-        final Map<String, Object> kept = choice(build, NUMBERING);
-        final List<String> forms = call.id() != null && call.id().equals(JsonValues.text(kept.get(CALL)))
-                ? new ArrayList<>(JsonValues.strings(kept.get(FORMS)))
-                : new ArrayList<>();
-        planned.stream().filter(form -> !forms.contains(form)).forEach(form -> {
-            final int optional = forms.indexOf(OPTIONAL);
-            if (optional >= 0 && !OPTIONAL.equals(form)) {
-                forms.add(optional, form);
-            } else {
-                forms.add(form);
-            }
-        });
-        final Numbering numbering = new Numbering(forms);
-        keepNumbering(call, build, numbering);
-        return numbering;
-    }
-
-    // Keeps the forms' numbering for the call, where it changed.
-    private void keepNumbering(final ToolCall call, final String build, final Numbering numbering) {
-        final Map<String, Object> kept = choice(build, NUMBERING);
-        if (call.id() == null || call.id().equals(JsonValues.text(kept.get(CALL)))
-                                 && numbering.forms().equals(JsonValues.strings(kept.get(FORMS)))) {
+    // Marks the call as the one asking the EventSource forms ([#ASKING_CALL]), where it isn't yet.
+    private void markCall(final ToolCall call, final String build) {
+        if (call.id() == null || call.id().equals(JsonValues.text(choice(build, ASKING_CALL).get(CALL)))) {
             return;
         }
-        remember(build, NUMBERING, Map.of(CALL, call.id(), FORMS, List.copyOf(numbering.forms())));
+        remember(build, ASKING_CALL, Map.of(CALL, call.id()));
     }
 
-    // Forgets the forms' numbering kept for a call.
-    private void forgetNumbering(final String build) {
-        if (!choice(build, NUMBERING).isEmpty()) {
-            remember(build, NUMBERING, Map.of());
+    // Forgets the call marked as asking the EventSource forms.
+    private void forgetCall(final String build) {
+        if (!choice(build, ASKING_CALL).isEmpty()) {
+            remember(build, ASKING_CALL, Map.of());
         }
     }
 
@@ -977,8 +940,8 @@ final class EventSourceAnswers {
     }
 
     // A group's form's message, with the reasons earlier answers were refused.
-    private static String intro(final String heading, final Map<String, String> refused) {
-        final String intro = EventSourceForm.intro(heading);
+    private static String intro(final String group, final Map<String, String> refused) {
+        final String intro = EventSourceForm.intro(group);
         return refused.isEmpty()
                 ? intro
                 : intro + " Asked again: " + String.join(" ", new LinkedHashSet<>(refused.values()));
@@ -1352,36 +1315,4 @@ final class EventSourceAnswers {
 
     }
 
-
-    // The EventSource forms of one call in order, by group (System, Generator, Device, the names of each source type,
-    // the optional values), each one's "n of m" its place among them.
-    private record Numbering(List<String> forms) {
-
-        // E.g. ` (2 of 3)`.
-        private String of(final String form) {
-            return " (" + at(form) + " of " + total() + ")";
-        }
-
-        private int at(final String form) {
-            return forms.indexOf(form) + 1;
-        }
-
-        private int total() {
-            return forms.size();
-        }
-
-        // The form of each source type's name, where it has no place yet: right after the group's form where that
-        // was shown, else in its place.
-        private void names(final String group, final boolean afterGroup) {
-            if (forms.contains(EventSourceForm.NAMES_EACH)) {
-                return;
-            }
-            final int at = forms.indexOf(group);
-            if (afterGroup) {
-                forms.add(at + 1, EventSourceForm.NAMES_EACH);
-            } else {
-                forms.set(at, EventSourceForm.NAMES_EACH);
-            }
-        }
-    }
 }

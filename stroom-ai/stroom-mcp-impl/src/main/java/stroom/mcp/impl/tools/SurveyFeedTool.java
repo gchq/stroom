@@ -3168,7 +3168,8 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
             }
         });
         if (suggested != null) {
-            lines.add("The assistant suggests: " + suggested + ".");
+            // No "assistant" named (decided by the user 2026-12-17).
+            lines.add("Suggested: " + suggested + ".");
         }
         final String intro = "Feed '" + feed + "' looks like it aggregates several sources: the records of each value "
                              + "of this field differ in their fields or messages, and each holds kinds of event of "

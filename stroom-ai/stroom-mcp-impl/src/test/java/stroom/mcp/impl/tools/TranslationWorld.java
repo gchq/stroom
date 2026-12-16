@@ -148,13 +148,18 @@ final class TranslationWorld {
     final List<String> shown = asked;
     // Each form's schema, as the user was shown it, in order.
     final List<Map<String, Object>> formsShown = new ArrayList<>();
+    // Each form's title and message, `<title>: <message>` (the message alone where it has no title), in order: a
+    // form told by its title, as the EventSource forms are, whose messages don't repeat it.
+    final List<String> labelled = new ArrayList<>();
+    // The call each form was shown for, in order.
+    final List<String> askedFor = new ArrayList<>();
     boolean forms;
-    // The forms, by their message's start, that can't be shown, so fail the call as Stroom's chat does.
+    // The forms, by their message's or title's start, that can't be shown, so fail the call as Stroom's chat does.
     final Set<String> unshowable = new HashSet<>();
-    // The forms, by their message's start, the user declines.
+    // The forms, by their message's or title's start, the user declines.
     final Set<String> declined = new HashSet<>();
-    // The forms, by their message's start, the user puts aside by sending a message in the chat instead: what they
-    // sent.
+    // The forms, by their message's or title's start, the user puts aside by sending a message in the chat instead:
+    // what they sent.
     final Map<String, String> sentInstead = new LinkedHashMap<>();
     // Where the chat stands at each call: none known unless a test says.
     ChatPlace chatPlace;
@@ -174,6 +179,8 @@ final class TranslationWorld {
     /// Where [#waitsForUser], each form's message as the user was first shown it (the call stopping for it), in order:
     /// a form the chat makes again with its answer is not in it again.
     final List<String> waitedFor = new ArrayList<>();
+    // The same forms, labelled as [#labelled] labels them.
+    final List<String> waitedForLabelled = new ArrayList<>();
     final ChatWorkspace chatWorkspace = Mockito.mock(ChatWorkspace.class);
     private final Map<String, String> files = new LinkedHashMap<>();
     // The user's own workspace (chat USER_CHAT), which outlasts the session: what is kept with their builds.
@@ -288,6 +295,11 @@ final class TranslationWorld {
                                             final Map<String, Object> form) {
                         asked.add(intro);
                         formsShown.add(form);
+                        final String label = form.get("title") instanceof final String title
+                                ? title + ": " + intro
+                                : intro;
+                        labelled.add(label);
+                        askedFor.add(callId);
                         chat.add("form: " + intro);
                         // As the chat refuses them, so no test passes on a form the user would never see.
                         if (form.get("properties") instanceof final Map<?, ?> fields
@@ -295,14 +307,15 @@ final class TranslationWorld {
                             throw new ToolRefusal("Stroom couldn't show this tool's form: it has "
                                                   + fields.size() + " fields");
                         }
-                        if (unshowable.stream().anyMatch(intro::startsWith)) {
+                        if (unshowable.stream().anyMatch(start -> intro.startsWith(start) || label.startsWith(start))) {
                             throw new ToolRefusal("Stroom couldn't show this tool's form");
                         }
-                        if (declined.stream().anyMatch(intro::startsWith)) {
+                        if (declined.stream().anyMatch(start -> intro.startsWith(start) || label.startsWith(start))) {
                             return new ElicitResult(ElicitResult.Action.DECLINE, null);
                         }
                         final Optional<String> sent = sentInstead.entrySet().stream()
-                                .filter(entry -> intro.startsWith(entry.getKey()))
+                                .filter(entry -> intro.startsWith(entry.getKey())
+                                                 || label.startsWith(entry.getKey()))
                                 .map(Map.Entry::getValue)
                                 .findFirst();
                         if (sent.isPresent()) {
@@ -311,6 +324,7 @@ final class TranslationWorld {
                         }
                         if (waitsForUser && waited.add(callId)) {
                             waitedFor.add(intro);
+                            waitedForLabelled.add(label);
                             throw new AiChatRunManager.WaitingForUserException("Waiting for " + callId);
                         }
                         if (isSeveralQuestions(form)) {

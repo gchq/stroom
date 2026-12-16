@@ -8774,8 +8774,12 @@ records hold no object of is left out.
     to show it and ask. No table and no question where there is no optional value.
   * **One form per group**, in the schema's order, shown one after another in the call: a group is the element
     directly below EventSource (System, Generator, Device), never a list of names; a group with nothing to ask is
-    skipped. Each form's message names the group and where it is: `EventSource System (1 of 4): where each required
-    value comes from. ...`; the optional values' form is last (`EventSource optional values (4 of 4): ...`). Each
+    skipped. Each form's card title names it (`EventSource System`, `EventSource System/Name for each source type`,
+    `EventSource optional values`), with no "n of m" (a choice can add a form, so the count changed as the user went;
+    chat 234); its message says it in words of its own, not the title's, though naming the group, as an MCP client is
+    shown no title (`Choose where each required System value of the events' EventSource comes from. ...`; a suggested
+    value is called a guess, no "assistant" named); the optional values' form is last (`Should the events also carry
+    the EventSource values in the table above?`). Each
     question's `title` is a short tab label (`System/Name`, `Environment`, `Generator`, `Device/HostName`, `Device`,
     a source type's name), its `description` the fuller question (what the element is, where it is written, what the
     options are based on).
@@ -8865,8 +8869,8 @@ records hold no object of is left out.
     typed box still reads `type=name, ...`. The choice is kept as soon as it is made
     (`event_source_names_each_chosen`), so in Stroom AI's chat, where each form stops the call and the call is made
     again with its answer, the System form changed by its other answers kept is not shown again with System/Name
-    (since 2026-12-16, seen in chat 230). Each form's `n of m` is kept for the call while it stops for forms
-    (`event_source_numbering`), so a form keeps the numbering first shown as earlier forms drop out. On such a call
+    (since 2026-12-16, seen in chat 230). The call asking the forms is kept while it stops for them
+    (`event_source_call`), so the call made again is known. On such a call
     made again, its own arguments (`system_name`, `environment`, `event_source_choices`), which predate the user's
     answers, neither refuse it nor take an answer's place: no EventSource form of the draft or the save is shown twice
     (a refused answer asked again and a form put aside excepted). Each source type's name is suggested or chosen only as
@@ -9492,8 +9496,8 @@ rows' pipeline), `output_feed`, `registry` (`uuid`, `name`, `translated`) and `g
   never taken unchosen; the save's own proposal, the feed's System Name for a group's Generator or System/Name,
   goes first in its place); no proposal of the agent's is asked for. The optional values are asked as the draft
   asks them (2026-12-15): the same table (`needs_showing`, nothing saved, `next` naming build_translation_xslt
-  again with the same arguments), then a last form after the required ones ("EventSource optional values (n of
-  n)": accept all, leave them all out, or change some), accepted values written into the mapping saved; those
+  again with the same arguments), then a last form after the required ones ("EventSource optional values":
+  accept all, leave them all out, or change some), accepted values written into the mapping saved; those
   decided before (at the draft or a save) or declined are not asked again; "change some" waits for the next
   save's `event_source_choices`, the step left unfinished; without forms the table goes in a warning. A required element's fallback is asked in its row
   as at the draft (2026-12-13): a header's always, a record field's where the save's own sample (as the sample

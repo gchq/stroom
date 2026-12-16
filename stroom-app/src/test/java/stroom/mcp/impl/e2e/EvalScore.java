@@ -2936,7 +2936,7 @@ final class EvalScore {
         }
         final List<EvalTimelineScore.Form> forms = run.forms();
         final boolean asked = forms.stream()
-                .anyMatch(form -> NullSafe.string(form.message()).startsWith(EvalEventSourceForms.PREFIX));
+                .anyMatch(form -> EvalEventSourceForms.heading(form).startsWith(EvalEventSourceForms.PREFIX));
         questionCheck("EventSource forms asked", asked, "no EventSource form was asked");
         if (Boolean.TRUE.equals(wanted.get("once"))) {
             final List<String> twice = EvalEventSourceForms.shownTwice(forms);

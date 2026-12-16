@@ -470,6 +470,10 @@ class TestDraftTranslationMappingTool {
                 .doesNotContain("eventItemAttachments");
 
         world.asked.clear();
+
+        world.labelled.clear();
+
+        world.askedFor.clear();
         final Map<String, Object> again = world.call(tool, Map.of("stream_ids", List.of(7), "build", "audit"));
         assertThat(again).doesNotContainEntry("status", "needs_showing");
         assertThat(world.asked).noneMatch(question -> question.startsWith(WRAPPER_MESSAGE));
@@ -479,6 +483,8 @@ class TestDraftTranslationMappingTool {
         // Chat 214 (2026-12-07): a redraft with user_changed for the System Name asked the wrapper form again. The
         // answer stands: user_changed is for system_name, environment and long_values.
         world.asked.clear();
+        world.labelled.clear();
+        world.askedFor.clear();
         final Map<String, Object> renamed = world.call(tool, Map.of("stream_ids", List.of(7), "build", "audit",
                 "system_name", "Acme", "user_changed", true));
         assertThat(renamed).doesNotContainEntry("status", "needs_showing");
@@ -596,6 +602,8 @@ class TestDraftTranslationMappingTool {
 
         // Asked once per build: a redraft keeps the answer.
         world.asked.clear();
+        world.labelled.clear();
+        world.askedFor.clear();
         final Map<String, Object> again = world.call(tool, Map.of("stream_ids", List.of(7), "build", "audit",
                 "user_changed", true, "system_name", "Acme"));
         assertThat(again).doesNotContainEntry("status", "needs_showing");
@@ -682,6 +690,8 @@ class TestDraftTranslationMappingTool {
 
         // Given, nothing is asked.
         world.asked.clear();
+        world.labelled.clear();
+        world.askedFor.clear();
         final Map<String, Object> given = world.call(tool, Map.of("samples", Map.of("app.log", traced),
                 DraftTranslationMappingTool.CONTINUATION_LINES_ARG, 1));
         assertThat(world.asked).doesNotContain(DraftTranslationMappingTool.TRACE_QUESTION);
@@ -689,6 +699,8 @@ class TestDraftTranslationMappingTool {
 
         // No stack traces, no question.
         world.asked.clear();
+        world.labelled.clear();
+        world.askedFor.clear();
         world.call(tool, Map.of("samples", Map.of("acme.csv", CSV)));
         assertThat(world.asked).doesNotContain(DraftTranslationMappingTool.TRACE_QUESTION);
     }
@@ -712,6 +724,10 @@ class TestDraftTranslationMappingTool {
         assertThat(String.valueOf(chosen.get("notes"))).contains("an approximation");
 
         world.asked.clear();
+
+        world.labelled.clear();
+
+        world.askedFor.clear();
         final Map<String, Object> given = world.call(tool, Map.of("samples", Map.of("app.log", timeless),
                 TimeSources.TIME_SOURCE_ARG, "created"));
         assertThat(world.asked).doesNotContain(TimeSources.TIME_QUESTION);
@@ -780,6 +796,10 @@ class TestDraftTranslationMappingTool {
         assertThat(String.valueOf(chosen.get("hint"))).doesNotContain("the time zone");
 
         world.asked.clear();
+
+        world.labelled.clear();
+
+        world.askedFor.clear();
         assertThat(String.valueOf(world.call(tool, Map.of("stream_ids", List.of(11), TimeSources.TIME_ZONE_ARG,
                 "Australia/Sydney")).get("mapping"))).contains("timezone=Australia/Sydney");
         assertThat(world.asked).doesNotContain(TimeSources.ZONE_QUESTION);
@@ -806,6 +826,8 @@ class TestDraftTranslationMappingTool {
                 TimeSources.TYPED_ZONE);
         // Kept as the form's answer: a redraft of the build isn't asked again.
         world.asked.clear();
+        world.labelled.clear();
+        world.askedFor.clear();
         final Map<String, Object> again = world.call(tool, Map.of("stream_ids", List.of(15), "build", "acme-v1"));
         assertThat(world.asked).doesNotContain(TimeSources.ZONE_QUESTION);
         assertThat(String.valueOf(again.get("mapping"))).contains("timezone=Europe/Paris");
@@ -890,6 +912,10 @@ class TestDraftTranslationMappingTool {
         assertThat(String.valueOf(first.get("mapping"))).contains("timezone=UTC");
 
         world.asked.clear();
+
+        world.labelled.clear();
+
+        world.askedFor.clear();
         final Map<String, Object> again = world.call(tool, Map.of("stream_ids", List.of(13), "build", "acme-v1",
                 "system_name", "Acme"));
         assertThat(world.asked).doesNotContain(TimeSources.ZONE_QUESTION);
@@ -933,6 +959,10 @@ class TestDraftTranslationMappingTool {
         assertThat(world.asked).contains(DraftTranslationMappingTool.TRACE_QUESTION, TimeSources.TIME_QUESTION);
 
         world.asked.clear();
+
+        world.labelled.clear();
+
+        world.askedFor.clear();
         final Map<String, Object> again = world.call(tool, Map.of("stream_ids", List.of(14), "build", "acme-v1",
                 "system_name", "Acme"));
         assertThat(world.asked).doesNotContain(DraftTranslationMappingTool.TRACE_QUESTION, TimeSources.TIME_QUESTION);
@@ -963,6 +993,8 @@ class TestDraftTranslationMappingTool {
 
         // Given as the argument, with a default other than UTC.
         world.asked.clear();
+        world.labelled.clear();
+        world.askedFor.clear();
         assertThat(String.valueOf(world.call(tool, Map.of("stream_ids", List.of(12), TimeSources.TIME_ZONE_ARG,
                 "field:tz|Australia/Sydney")).get("mapping"))).contains("timezone={field=tz, "
                                                                          + "default=Australia/Sydney}");
@@ -1139,7 +1171,7 @@ class TestDraftTranslationMappingTool {
         final Map<String, Object> draft = world.call(tool, Map.of("stream_ids", List.of(7), "build", "acme-v1",
                 EventSourceForm.PROPOSALS_ARG, Map.of()));
 
-        final String system = formShown("EventSource System (1 of");
+        final String system = formShown("EventSource System: ");
         assertThat(system).contains("title=System/Name", EACH_SOURCE_TYPE)
                 .doesNotContain("title=db,", "title=web,", "Same as System/Name", "default=" + EACH_SOURCE_TYPE);
         // No name suggested: the option's note says which source types the next form names (decided by the user
@@ -1169,7 +1201,7 @@ class TestDraftTranslationMappingTool {
                 EventSourceForm.PROPOSALS_ARG, Map.of()));
 
         final List<String> intros = EventSourceForms.intros(world);
-        final int system = indexOf(intros, "EventSource System (1 of");
+        final int system = indexOf(intros, "EventSource System: ");
         assertThat(system).isNotNegative();
         assertThat(intros.get(system + 1)).startsWith(NAMES_EACH_FORM);
         final String names = formShown(NAMES_EACH_FORM);
@@ -1180,6 +1212,8 @@ class TestDraftTranslationMappingTool {
                 .containsEntry("map", Map.of("db", "Acme DB", "web", "Acme Web"));
         // Kept as the build's System/Name per source type, as system_name keeps it: a redraft writes it so, unasked.
         world.asked.clear();
+        world.labelled.clear();
+        world.askedFor.clear();
         world.formsShown.clear();
         final Map<String, Object> again = world.call(tool, Map.of("stream_ids", List.of(7), "build", "acme-v1"));
         assertThat(systemNameEntry((Map<String, Object>) again.get("mapping")))
@@ -1215,18 +1249,14 @@ class TestDraftTranslationMappingTool {
         }
 
         assertThat(draft).isNotNull();
-        final List<String> forms = world.waitedFor.stream()
+        final List<String> forms = world.waitedForLabelled.stream()
                 .filter(EventSourceForms.ANY)
-                .map(intro -> intro.substring(0, intro.indexOf(':')))
+                .map(label -> label.substring(0, label.indexOf(": ")))
                 .toList();
-        // Each form shown once, its "n of m" the same in each call, the total fixed once each was chosen.
-        assertThat(forms).as("the forms in %s", forms).filteredOn(form -> form.startsWith("EventSource System ("))
-                .hasSize(1);
-        assertThat(forms).doesNotHaveDuplicates();
-        final int names = indexOf(forms, NAMES_EACH_FORM);
-        assertThat(names).isPositive();
-        final String total = forms.get(names).substring(forms.get(names).indexOf(" of "));
-        assertThat(forms.subList(names, forms.size())).allSatisfy(form -> assertThat(form).endsWith(total));
+        // Each form shown once, titled with no "n of m" (decided by the user 2026-12-17, seen in chat 234).
+        assertThat(forms).as("the forms in %s", forms).filteredOn("EventSource System"::equals).hasSize(1);
+        assertThat(forms).doesNotHaveDuplicates().noneMatch(form -> form.contains(" of "));
+        assertThat(indexOf(forms, NAMES_EACH_FORM)).isPositive();
         assertThat(systemNameEntry((Map<String, Object>) draft.get("mapping"))).containsEntry("field", "source")
                 .containsEntry("map", Map.of("db", "Acme DB", "web", "Acme Web"));
     }
@@ -1243,10 +1273,10 @@ class TestDraftTranslationMappingTool {
                 EventSourceForm.PROPOSALS_ARG, Map.of("System/Name", List.of(Map.of("source",
                         "db=Acme DB, web=Acme Web", "why", "the products' names")))));
 
-        assertThat(formShown("EventSource System (1 of")).contains("default=" + EACH_SOURCE_TYPE)
+        assertThat(formShown("EventSource System: ")).contains("default=" + EACH_SOURCE_TYPE)
                 .doesNotContain("title=db,");
         // The option's note lists the names suggested, in the group's order (decided by the user 2026-12-16).
-        assertThat(formShown("EventSource System (1 of")).contains("title=" + EACH_SOURCE_TYPE + ", description=db "
+        assertThat(formShown("EventSource System: ")).contains("title=" + EACH_SOURCE_TYPE + ", description=db "
                                                                    + "→ 'Acme DB', web → 'Acme Web'");
         assertThat(formShown(NAMES_EACH_FORM)).contains("default='Acme DB' (suggested)",
                 "default='Acme Web' (suggested)").doesNotContain("Same as System/Name");
@@ -1263,7 +1293,7 @@ class TestDraftTranslationMappingTool {
         world.call(tool, Map.of("stream_ids", List.of(7), "build", "acme-v1", EventSourceForm.PROPOSALS_ARG, Map.of(),
                 EventSourceForm.CHOICES_ARG, Map.of("System/Name", "db=Acme DB, web=Acme Web")));
 
-        assertThat(formShown("EventSource System (1 of")).contains("default=" + EACH_SOURCE_TYPE);
+        assertThat(formShown("EventSource System: ")).contains("default=" + EACH_SOURCE_TYPE);
         assertThat(formShown(NAMES_EACH_FORM)).contains("default='Acme DB' (suggested)");
     }
 
@@ -1315,7 +1345,7 @@ class TestDraftTranslationMappingTool {
         final Map<String, Object> draft = world.call(tool, Map.of("stream_ids", List.of(7), "build", "acme-v1",
                 EventSourceForm.PROPOSALS_ARG, Map.of()));
 
-        assertThat(formShown("EventSource System (1 of")).contains("title=" + EACH_SOURCE_TYPE + ", description=Name "
+        assertThat(formShown("EventSource System: ")).contains("title=" + EACH_SOURCE_TYPE + ", description=Name "
                                                                    + "each of db and web in the next form, the "
                                                                    + "records' own names offered.");
         final String names = formShown(NAMES_EACH_FORM);
@@ -1363,7 +1393,7 @@ class TestDraftTranslationMappingTool {
         final Map<String, Object> draft = world.call(tool, Map.of("stream_ids", List.of(7), "build", "acme-v1",
                 "system_name", "Acme", EventSourceForm.PROPOSALS_ARG, Map.of()));
 
-        final String system = formShown("EventSource System (1 of");
+        final String system = formShown("EventSource System: ");
         assertThat(system).contains("title=System/Name", "default='Acme' (suggested)", EACH_SOURCE_TYPE)
                 .doesNotContain("title=db,", "title=web,");
         assertThat(system.indexOf("const='Acme' (suggested)")).isLessThan(system.indexOf(EACH_SOURCE_TYPE));
@@ -1394,6 +1424,8 @@ class TestDraftTranslationMappingTool {
         assertThat(String.valueOf(refused.get("error"))).contains("refused again");
         // System/Name kept as declined: not asked again until the user says something new.
         world.asked.clear();
+        world.labelled.clear();
+        world.askedFor.clear();
         world.formsShown.clear();
         final Map<String, Object> next = world.call(tool, Map.of("stream_ids", List.of(7), "build", "acme-v1"));
         assertThat(String.valueOf(world.formsShown)).doesNotContain("title=System/Name,", "title=web,");
@@ -1439,13 +1471,15 @@ class TestDraftTranslationMappingTool {
         // Called again with the same arguments: the System form isn't, its System/Name chosen; each name is asked.
         world.sentInstead.clear();
         world.asked.clear();
+        world.labelled.clear();
+        world.askedFor.clear();
         world.formsShown.clear();
         world.answers.put("Type another name for db", "Acme DB");
         world.answers.put("Type another name for web", "Acme Web");
         final Map<String, Object> again = world.call(tool, args);
         final List<String> intros = EventSourceForms.intros(world);
-        assertThat(intros).noneMatch(intro -> intro.startsWith("EventSource System ("));
-        assertThat(intros.getFirst()).startsWith(NAMES_EACH_FORM + " (1 of");
+        assertThat(intros).noneMatch(intro -> intro.startsWith("EventSource System: "));
+        assertThat(intros.getFirst()).startsWith(NAMES_EACH_FORM + ": ");
         assertThat(systemNameEntry((Map<String, Object>) again.get("mapping")))
                 .containsEntry("map", Map.of("db", "Acme DB", "web", "Acme Web"));
     }
@@ -1476,7 +1510,8 @@ class TestDraftTranslationMappingTool {
         final String refused = String.valueOf(world.call(tool, Map.of("stream_ids", List.of(7), "build",
                 "acme-v1", EventSourceForm.PROPOSALS_ARG, Map.of())).get("error"));
 
-        assertThat(world.asked).filteredOn(intro -> intro.startsWith("EventSource System")).hasSize(2);
+        assertThat(EventSourceForms.intros(world)).filteredOn(intro -> intro.startsWith("EventSource System"))
+                .hasSize(2);
         assertThat(world.asked).anySatisfy(intro -> assertThat(intro).contains("Asked again:", "no name for ['web']"));
         assertThat(refused).contains("refused again", "no name for ['web']", EventSourceForm.CHOICES_ARG);
         // Not asked again until the user says something new: the next draft leaves it as drafted.
@@ -1837,6 +1872,8 @@ class TestDraftTranslationMappingTool {
 
         // A redraft in the same build isn't asked.
         world.asked.clear();
+        world.labelled.clear();
+        world.askedFor.clear();
         final Map<String, Object> again = world.call(tool, Map.of("samples", samples, "build", "acme-v1"));
         assertThat(world.asked).noneSatisfy(question -> assertThat(question).startsWith(ChangeSides.QUESTION));
         assertThat(ToolJson.dumps(again.get("change_lists"))).contains("\"old_key\": \"OldValue\"");
@@ -1848,6 +1885,8 @@ class TestDraftTranslationMappingTool {
 
         // Without forms the same proposal stands (the keys' names), with the note to check it.
         world.asked.clear();
+        world.labelled.clear();
+        world.askedFor.clear();
         world.forms = false;
         final Map<String, Object> unasked = world.call(tool, Map.of("samples", samples, "build", "third-v1"));
         assertThat(world.asked).isEmpty();
@@ -1963,6 +2002,8 @@ class TestDraftTranslationMappingTool {
 
         // Recorded: not asked again.
         world.asked.clear();
+        world.labelled.clear();
+        world.askedFor.clear();
         final Map<String, Object> again = world.call(tool, Map.of("stream_ids", List.of(21), "build", "acme-v1"));
         assertThat(world.asked).noneMatch(asked -> asked.startsWith(LONG_VALUES_QUESTION));
         assertThat(String.valueOf(again.get("notes"))).contains("The user chose to cut them");
@@ -2186,7 +2227,7 @@ class TestDraftTranslationMappingTool {
     // The last form shown but the EventSource form, which the draft asks after its other forms.
     private Map<String, Object> lastFormBeforeEventSource() {
         for (int i = world.formsShown.size() - 1; i >= 0; i--) {
-            if (!world.asked.get(i).startsWith(EventSourceForms.FORM)) {
+            if (!world.labelled.get(i).startsWith(EventSourceForms.FORM)) {
                 return world.formsShown.get(i);
             }
         }

@@ -1139,7 +1139,7 @@ class TestSurveyFeedTool {
         // apart.
         assertThat(user.shown()).hasSize(1);
         assertThat(user.shown().getFirst()).contains("aggregates several sources",
-                "The assistant suggests: " + SourceTypeFields.NOT_AGGREGATED + ".", "Told apart by:",
+                "Suggested: " + SourceTypeFields.NOT_AGGREGATED + ".", "Told apart by:",
                 "message>eventType, message>outcome only in Security", "xml Envelope messages only in Integration");
         final Map<String, Object> answer = (Map<String, Object>) ((Map<String, Object>) user.schemas().getFirst()
                 .get("properties")).get("answer");
@@ -1167,7 +1167,7 @@ class TestSurveyFeedTool {
                 .get("properties")).get("answer");
         assertThat((List<String>) answer.get("examples")).first().asString().startsWith("source (");
         assertThat((List<String>) answer.get("examples")).last().isEqualTo(SourceTypeFields.NOT_AGGREGATED);
-        assertThat(user.shown().getFirst()).contains("The assistant suggests: source (");
+        assertThat(user.shown().getFirst()).contains("Suggested: source (");
         assertThat((Map<String, Object>) surveyed.get("source_types")).containsEntry("aggregated", false);
     }
 

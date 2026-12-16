@@ -282,6 +282,8 @@ class TestModuleEdits {
 
         // Kept for the helpers as edited: not asked again. Discarded, in the chat: the generator's again.
         world.asked.clear();
+        world.labelled.clear();
+        world.askedFor.clear();
         assertThat(world.call(tool, args(security(), "PEGA security", List.of("PegaSecurityEvent"))).get("problems"))
                 .isEqualTo(List.of());
         assertThat(world.asked).noneSatisfy(intro -> assertThat(intro).startsWith(HELPERS_QUESTION));

@@ -197,7 +197,8 @@ class TestEventSourceFormsInChat {
         assertThat(drafted).as("%s", drafted).doesNotContainKey("error");
         // Generator shown again (intended): put aside (the user's message, not a stop), it is asked on the next call;
         // System, answered, isn't.
-        assertThat(world.asked).filteredOn(intro -> intro.startsWith("EventSource Generator")).hasSizeGreaterThan(1);
+        assertThat(EventSourceForms.intros(world)).filteredOn(intro -> intro.startsWith("EventSource Generator"))
+                .hasSizeGreaterThan(1);
         assertThat(formsShown()).doesNotHaveDuplicates().contains("EventSource Generator");
     }
 
@@ -272,9 +273,9 @@ class TestEventSourceFormsInChat {
 
     // Each EventSource form the user was first shown (the call stopping for it), in order, without its numbering.
     private List<String> formsShown() {
-        return world.waitedFor.stream()
+        return world.waitedForLabelled.stream()
                 .filter(EventSourceForms.ANY)
-                .map(intro -> intro.substring(0, intro.indexOf(" (")))
+                .map(label -> label.substring(0, label.indexOf(": ")))
                 .toList();
     }
 

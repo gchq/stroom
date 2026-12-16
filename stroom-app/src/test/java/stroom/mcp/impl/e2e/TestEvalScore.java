@@ -2415,6 +2415,29 @@ class TestEvalScore {
     }
 
     @Test
+    void anEventSourceFormIsToldByItsTitleWhereItsMessageDoesNotRepeatIt() {
+        // Decided by the user 2026-12-17 (chat 234): the forms' messages no longer start with their titles, and the
+        // titles carry no "n of m"; a chat's form keeps its title in its schema.
+        final Map<String, Object> evalCase = skillCase(Map.of("event_source_forms", Map.of("values",
+                Map.of("System/Environment", List.of("Production")))));
+        final Map<String, Object> schema = new LinkedHashMap<>(esSchema(question("Environment",
+                List.of("Header 'Environment': Production (4 parts)", "Another value"))));
+        schema.put("title", "EventSource System");
+        final EvalScore titled = scoredForms(evalCase, List.of(esForm("Choose where each required System value of "
+                                                                      + "the events' EventSource comes from.", schema,
+                "ACCEPTED")));
+
+        assertThat(titled.passed()).as(titled.summary()).isTrue();
+        assertThat(EvalEventSourceForms.heading(esForm("Choose where ...", schema, "ACCEPTED")))
+                .isEqualTo("EventSource System");
+        assertThat(EvalEventSourceForms.heading(esForm("EventSource Device (3 of 4): where each required value ...",
+                esSchema(question("Device", List.of("Another value"))), "ACCEPTED"))).isEqualTo("EventSource Device");
+        assertThat(EvalEventSourceForms.heading(esForm("EventSource optional values: the values ...",
+                esSchema(question("Optional values", List.of("Change some"))), "ACCEPTED")))
+                .isEqualTo("EventSource optional values");
+    }
+
+    @Test
     void aSourceTypesNameQuestionOfferingOnlyAnotherValueFails() {
         // Seen in chat 229: with nothing suggested, a source type's tab offered only another value.
         final Map<String, Object> evalCase = skillCase(Map.of("event_source_forms", Map.of("each_type_named", true)));

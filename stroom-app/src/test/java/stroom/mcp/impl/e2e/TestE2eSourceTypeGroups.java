@@ -59,6 +59,8 @@ class TestE2eSourceTypeGroups extends AbstractE2eTest {
     static final String SAMPLES = "aggregated/";
     static final String SCOPE_FORM = "go in this build's source type group";
     private static final String FEED = "E2E-PEGA-GROUPS";
+    // How the EventSource System form's message starts, as an MCP client is shown it (its title left out).
+    private static final String SYSTEM_FORM = "Choose where each required System value of the events' EventSource";
     private static final String FOLDER = "E2E Feeds/PegaGroups";
     private static final String BUILD = "pega-groups";
     private static final String SECOND_BUILD = "pega-groups-2";
@@ -310,7 +312,7 @@ class TestE2eSourceTypeGroups extends AbstractE2eTest {
         assertThat(jsonOf(wanting.get("event_source_proposals_wanted"))).contains("System/Name");
         final int formsBefore = client.forms().size();
         final Function<ElicitFormRequest, ElicitResult> agreeing = client.answering();
-        client.answeringWith(form -> form.message().startsWith("EventSource System")
+        client.answeringWith(form -> form.message().startsWith(SYSTEM_FORM)
                 ? McpTestClient.decline(form)
                 : agreeing.apply(form));
         final Map<String, Object> unnamed = json("draft_translation_mapping", args("build", NAMES_BUILD,
@@ -318,7 +320,7 @@ class TestE2eSourceTypeGroups extends AbstractE2eTest {
         client.answeringWith(agreeing);
         dump("draft_translation_mapping unnamed", unnamed);
         assertThat(unnamed).doesNotContainKey("meta_headers");
-        assertThat(formsText(formsSince(formsBefore))).contains("EventSource System (1 of",
+        assertThat(formsText(formsSince(formsBefore))).contains(SYSTEM_FORM,
                 "System/Name", "A name for each source type").doesNotContain("Same as System/Name",
                 "Type another name for PegaDB");
         assertThat(jsonOf(unnamed.get("notes"))).contains("The user declined to give System/Name")
