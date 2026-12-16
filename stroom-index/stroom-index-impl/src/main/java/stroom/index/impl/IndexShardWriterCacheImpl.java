@@ -58,6 +58,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -389,6 +390,17 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
         }
     }
 
+    // Only its own node can reach a shard on a local volume. Another node's is refused, as a failure of this
+    // node, so that the task fails rather than the shard be taken out of use or replaced.
+    private void checkReachable(final IndexShard indexShard) {
+        final String thisNodeName = nodeInfo.getThisNodeName();
+        if (!isOnSharedVolume(indexShard) && !Objects.equals(thisNodeName, indexShard.getNodeName())) {
+            throw new IndexException("Unable to open index shard " + indexShard.getId() + " on node "
+                                     + thisNodeName + " as it is on a local volume of node "
+                                     + indexShard.getNodeName());
+        }
+    }
+
     // Marks a shard found unusable at open as corrupt, giving up the lease this process holds on it, if any.
     private void markCorrupt(final long indexShardId,
                              final String leaseInstanceId,
@@ -405,13 +417,16 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
         LOGGER.debug(() -> "Opening " + indexShardId);
         return securityContext.asProcessingUserResult(() -> {
             final Optional<IndexShard> optional = indexShardDao.fetch(indexShardId);
-            if (optional.isEmpty()) {
-                throw new IndexException("Unable to find index shard with id = " + indexShardId);
+            if (optional.isEmpty() || IndexShardStatus.DELETED.equals(optional.get().getStatus())) {
+                // Gone, so it is never written to again.
+                throw new ShardDeletedException("Unable to open index shard " + indexShardId
+                                                + " as it has been deleted");
             }
 
             // Get the index fields.
             final IndexShard indexShard = optional.get();
             checkUsable(indexShard);
+            checkReachable(indexShard);
             final LuceneIndexDoc luceneIndexDoc = luceneIndexDocCache.get(new DocRef(LuceneIndexDoc.TYPE,
                     indexShard.getIndexUuid()));
 
@@ -429,7 +444,9 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
             }
             try {
                 if (!leased && !indexShardDao.setStatus(indexShardId, IndexShardStatus.OPENING)) {
-                    throw new IndexException("Unable to set index shard status to OPENING");
+                    // E.g. still marked as open after a restart, until it is reset, so it is waited for.
+                    throw new ShardBusyException("Unable to set the status of index shard " + indexShardId
+                                                 + " to OPENING as it is not closed");
                 }
 
                 final LuceneVersion luceneVersion = LuceneVersionUtil
@@ -453,8 +470,9 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
 
                     // We have opened the index so update the DB object.
                     if (!indexShardDao.markOpen(indexShardId, writerId)) {
-                        throw new IndexException("Unable to mark index shard " + indexShardId
-                                                 + " as open as it is no longer being opened");
+                        throw new ShardDeletedException("Unable to mark index shard " + indexShardId
+                                                        + " as open as it is no longer being opened, e.g. as "
+                                                        + "it has been deleted");
                     }
                     LOGGER.debug(() -> LogUtil.message("Opened {} in {}ms",
                             indexShardId, System.currentTimeMillis() - writer.getCreationTime()));

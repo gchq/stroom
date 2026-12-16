@@ -18,6 +18,7 @@ package stroom.index.mock;
 
 import stroom.index.impl.IndexDocument;
 import stroom.index.impl.IndexShardWriter;
+import stroom.index.impl.ShardFullException;
 import stroom.index.shared.IndexException;
 
 import java.util.ArrayList;
@@ -32,12 +33,17 @@ public class MockIndexShardWriter implements IndexShardWriter {
     private final long creationTime;
 
     private final int maxDocumentCount;
-    private final AtomicInteger documentCount = new AtomicInteger();
+    // The shard's, kept by the cache, so that a writer opened again on a full shard finds it full, as a real
+    // writer reads the count from the index.
+    private final AtomicInteger documentCount;
     private volatile String writerId;
 
-    MockIndexShardWriter(final long indexShardId, final int maxDocumentCount) {
+    MockIndexShardWriter(final long indexShardId,
+                         final int maxDocumentCount,
+                         final AtomicInteger documentCount) {
         this.indexShardId = indexShardId;
         this.maxDocumentCount = maxDocumentCount;
+        this.documentCount = documentCount;
         this.creationTime = System.currentTimeMillis();
     }
 
@@ -45,7 +51,7 @@ public class MockIndexShardWriter implements IndexShardWriter {
     public void addDocument(final IndexDocument document) throws IndexException {
         try {
             if (documentCount.getAndIncrement() >= maxDocumentCount) {
-                throw new IndexException("Shard is full");
+                throw new ShardFullException("Shard is full");
             }
 
             // Create a new document and copy the fields.

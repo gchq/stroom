@@ -453,7 +453,8 @@ class TestIndexShardWriterImpl extends AbstractCoreIntegrationTest {
                 .build(), ValString.create("12345")));
 
         final List<IndexVolume> volumeList = indexVolumeDao.getAll();
-        for (int j = 0; j < 10; j++) {
+        // The first shard is made, then replaced once it is found corrupt.
+        for (int j = 0; j < 2; j++) {
             // Flush.
             indexShardManager.performAction(FindIndexShardCriteria.matchAll(), IndexShardAction.FLUSH);
 
@@ -469,6 +470,21 @@ class TestIndexShardWriterImpl extends AbstractCoreIntegrationTest {
             }
             assertThat(indexShardDao.find(FindIndexShardCriteria.matchAll()).size()).isEqualTo(j + 1);
         }
+
+        // Found corrupt again so soon, no more shards are made for the partition, as one is written to at once,
+        // and the document fails saying why.
+        indexShardManager.performAction(FindIndexShardCriteria.matchAll(), IndexShardAction.FLUSH);
+        for (final IndexVolume indexVolume : volumeList) {
+            FileUtil.deleteContents(Paths.get(indexVolume.getPath()));
+        }
+        assertThatThrownBy(() -> indexer.addDocument(indexShardKey1, document1))
+                .isInstanceOf(IndexException.class)
+                .hasMessageContaining("Unable to find any index shard data");
+        assertThat(indexShardDao.find(FindIndexShardCriteria.matchAll()).size()).isEqualTo(2);
+        final Selection<IndexShardStatus> corrupt = Selection.selectNone();
+        corrupt.add(IndexShardStatus.CORRUPT);
+        assertThat(indexShardDao.find(FindIndexShardCriteria.builder().indexShardStatusSet(corrupt).build())
+                .size()).isEqualTo(2);
     }
 
     private void checkDocCount(final int expected, final IndexShardWriter indexShardWriter) {

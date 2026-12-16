@@ -25,6 +25,7 @@ import jakarta.inject.Singleton;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 
 @Singleton
@@ -33,6 +34,8 @@ public class MockIndexShardWriterCache implements IndexShardWriterCache {
     private final int maxDocumentCount;
 
     private final Map<Long, IndexShardWriter> openWritersByShardId = new ConcurrentHashMap<>();
+    // How many documents each shard holds, kept when its writer closes.
+    private final Map<Long, AtomicInteger> documentCounts = new ConcurrentHashMap<>();
 
     @Inject
     MockIndexShardWriterCache() {
@@ -51,7 +54,8 @@ public class MockIndexShardWriterCache implements IndexShardWriterCache {
     @Override
     public <T> T withWriter(final long indexShardId, final Function<IndexShardWriter, T> action) {
         return action.apply(openWritersByShardId.computeIfAbsent(indexShardId, k ->
-                new MockIndexShardWriter(indexShardId, maxDocumentCount)));
+                new MockIndexShardWriter(indexShardId, maxDocumentCount, documentCounts.computeIfAbsent(
+                        indexShardId, id -> new AtomicInteger()))));
     }
 
     /// Flushes every open writer, as the sweep would once they had been idle long enough.

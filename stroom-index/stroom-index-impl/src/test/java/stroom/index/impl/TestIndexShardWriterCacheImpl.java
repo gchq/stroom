@@ -289,6 +289,60 @@ class TestIndexShardWriterCacheImpl {
     }
 
     @Test
+    void testOpen_anotherNodesLocalShard_refusedWithoutTouchingIt() {
+        Mockito.when(indexShardDao.fetch(anyLong())).thenReturn(Optional.of(createShard(VolumeType.LOCAL)
+                .copy()
+                .nodeName("another-node")
+                .build()));
+
+        // Only that node can reach its files. Failing here fails the task, so no shard is made for it.
+        assertThatThrownBy(() -> open(writerCache, SHARD))
+                .isInstanceOf(IndexException.class)
+                .isNotInstanceOf(ShardBusyException.class)
+                .isNotInstanceOf(ShardBrokenException.class)
+                .hasMessageContaining("another-node");
+
+        Mockito.verify(indexShardDao, Mockito.never()).setStatus(anyLong(), any());
+        Mockito.verify(indexShardDao, Mockito.never()).reset(anyLong());
+        Mockito.verify(luceneProvider, Mockito.never()).createIndexShardWriter(any(), anyInt());
+        assertThat(writerCache.getState(SHARD)).isEqualTo(State.CLOSED);
+    }
+
+    @Test
+    void testOpen_thisNodesLocalShard_opened() {
+        Mockito.when(indexShardDao.fetch(anyLong())).thenReturn(Optional.of(createShard(VolumeType.LOCAL)
+                .copy()
+                .nodeName(new MockNodeInfo().getThisNodeName())
+                .build()));
+        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt())).thenReturn(firstWriter);
+
+        assertThat(open(writerCache, SHARD)).isSameAs(firstWriter);
+    }
+
+    @Test
+    void testOpen_deletedShard_brokenNotANodeFailure() {
+        Mockito.when(indexShardDao.fetch(anyLong())).thenReturn(Optional.of(createShard(VolumeType.SHARED)
+                .copy()
+                .status(IndexShardStatus.DELETED)
+                .build()));
+
+        assertThatThrownBy(() -> open(writerCache, SHARD)).isInstanceOf(ShardBrokenException.class);
+        Mockito.verify(indexShardDao, Mockito.never()).markCorrupt(anyLong(), any(), any());
+    }
+
+    @Test
+    void testOpen_localShardNotClosed_busy() {
+        Mockito.when(indexShardDao.fetch(anyLong())).thenReturn(Optional.of(createShard(VolumeType.LOCAL)
+                .copy()
+                .nodeName(new MockNodeInfo().getThisNodeName())
+                .build()));
+        Mockito.when(indexShardDao.setStatus(SHARD, IndexShardStatus.OPENING)).thenReturn(false);
+
+        // E.g. still marked as open after a restart, which is waited for rather than replaced at once.
+        assertThatThrownBy(() -> open(writerCache, SHARD)).isInstanceOf(ShardBusyException.class);
+    }
+
+    @Test
     void testOpen_failureOutsideTheShard_notMarkedCorrupt() {
         Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt()))
                 .thenThrow(new UncheckedIOException(new IOException("disk failing")));
@@ -423,6 +477,7 @@ class TestIndexShardWriterCacheImpl {
                 .id(id)
                 .indexUuid("index")
                 .partition("all")
+                .nodeName(new MockNodeInfo().getThisNodeName())
                 .status(IndexShardStatus.CLOSED)
                 .volume(IndexVolume.builder().path("volume").volumeType(volumeType).build())
                 .indexVersion(LuceneVersionUtil.getCurrentVersion())
