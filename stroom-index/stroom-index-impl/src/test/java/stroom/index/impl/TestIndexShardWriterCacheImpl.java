@@ -327,6 +327,8 @@ class TestIndexShardWriterCacheImpl {
     @Nested
     class WithRealCache {
 
+        private static final String WRITER_CACHE_NAME = "Index Shard Writer Cache";
+
         private final LinkedBlockingQueue<Runnable> queuedTasks = new LinkedBlockingQueue<>();
         // Every writer that has been opened, in order.
         private final List<IndexShardWriter> writers = new ArrayList<>();
@@ -438,6 +440,41 @@ class TestIndexShardWriterCacheImpl {
             assertNothingQueued();
             assertThat(realWriterCache.getIfPresent(SHARD)).containsSame(newWriter);
             Mockito.verify(newWriter, Mockito.never()).close();
+        }
+
+        @Test
+        void testFlush_doesNotKeepIdleWriterOpen() throws InterruptedException {
+            config.set(new IndexWriterConfig(
+                    null,
+                    CacheConfig.builder()
+                            .maximumSize(100L)
+                            .expireAfterAccess(StroomDuration.ofMillis(500))
+                            .build(),
+                    null,
+                    StroomDuration.ZERO,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null));
+            realCacheManager.getCache(WRITER_CACHE_NAME).rebuild();
+            final IndexShardWriter writer = realWriterCache.getOrOpenWriter(SHARD);
+
+            // The flush job runs much more often than writers expire. Before #6179 each flush counted as a
+            // use, so an idle writer never expired.
+            for (int i = 0; i < 20; i++) {
+                realWriterCache.flush(SHARD);
+                Thread.sleep(50);
+            }
+            realCacheManager.getCache(WRITER_CACHE_NAME).evictExpiredElements();
+
+            // The expired writer's close is queued by the cache's removal listener, on another thread.
+            final Runnable close = queuedTasks.poll(10, TimeUnit.SECONDS);
+            assertThat(close).isNotNull();
+            close.run();
+            Mockito.verify(writer).close();
+            assertThat(realWriterCache.getIfPresent(SHARD)).isEmpty();
         }
 
         @Test
@@ -772,8 +809,8 @@ class TestIndexShardWriterCacheImpl {
                 return null;
             }).when(cache).forEach(any());
             Mockito.when(cache.keySet()).thenAnswer(invocation -> Set.copyOf(writers.keySet()));
-            Mockito.when(cache.containsKey(any())).thenAnswer(invocation ->
-                    writers.containsKey(invocation.<Long>getArgument(0)));
+            Mockito.when(cache.getIfPresentQuietly(any())).thenAnswer(invocation ->
+                    Optional.ofNullable(writers.get(invocation.<Long>getArgument(0))));
             Mockito.when(cache.getIfPresent(any())).thenAnswer(invocation ->
                     Optional.ofNullable(writers.get(invocation.<Long>getArgument(0))));
             Mockito.when(indexShardDao.fetch(anyLong())).thenAnswer(invocation ->

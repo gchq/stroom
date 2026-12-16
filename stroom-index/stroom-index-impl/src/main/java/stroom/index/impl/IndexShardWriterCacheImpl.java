@@ -561,7 +561,8 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
 
     @Override
     public void flush(final long indexShardId) {
-        final Optional<IndexShardWriter> optional = cache.getIfPresent(indexShardId);
+        // Quietly, as a flush is not a use, and counting it as one would keep an idle writer open for ever.
+        final Optional<IndexShardWriter> optional = cache.getIfPresentQuietly(indexShardId);
         optional.ifPresent(indexShardWriter -> {
             LOGGER.debug(() -> "Flush index shard " + indexShardId);
             flush(indexShardWriter);
@@ -570,7 +571,7 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
 
     @Override
     public void flushInBackground(final long indexShardId) {
-        if (cache.containsKey(indexShardId) && flushingShardIds.add(indexShardId)) {
+        if (cache.getIfPresentQuietly(indexShardId).isPresent() && flushingShardIds.add(indexShardId)) {
             try {
                 flush(indexShardId, executor).whenComplete((result, throwable) -> {
                     if (throwable != null) {
@@ -746,7 +747,9 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
             final Runnable runnable = taskContextFactory.context(
                     "Flushing writer",
                     TerminateHandlerFactory.NOOP_FACTORY,
-                    taskContext -> cache.getIfPresent(indexShardId).ifPresent(indexShardWriter -> {
+                    // Quietly, as a flush is not a use, and counting it as one would keep an idle writer open
+                    // for ever.
+                    taskContext -> cache.getIfPresentQuietly(indexShardId).ifPresent(indexShardWriter -> {
                         try {
                             taskContext.info(() ->
                                     "Flushing writer for index shard " + indexShardWriter);
