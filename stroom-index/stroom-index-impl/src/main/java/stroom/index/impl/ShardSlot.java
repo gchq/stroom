@@ -72,6 +72,8 @@ class ShardSlot {
     private boolean recording;
     private long lastUsedMs;
     private long lastFlushedMs;
+    // When the slot became BROKEN, in epoch milliseconds.
+    private long brokenMs;
     // Set once the slot has been taken out of the map, after which it is never used again.
     private boolean retired;
 
@@ -242,14 +244,20 @@ class ShardSlot {
     /// Takes the slot out of use for good if the shard has no writer, no close to record and nothing under
     /// way, so that it can be dropped from the map. A use that finds the slot retired gets a new one.
     ///
+    /// @param brokenBeforeMs A broken slot is retired only if it broke no later than this, in epoch
+    ///                       milliseconds.
     /// @return True if the slot is now retired.
-    boolean retire() {
+    boolean retire(final long brokenBeforeMs) {
         lock.lock();
         try {
-            // A broken slot too, once its close is recorded: the shard is marked in the database, which keeps
-            // a new slot from opening it, and the map need not hold it for good.
+            // A broken slot too, once its close is recorded and it has been broken for a while. Until then it
+            // keeps the shard from being opened again, which matters for a shard that is not marked in the
+            // database, but the map need not hold it for good.
             final boolean ended = state == State.CLOSED
-                                  || (state == State.BROKEN && unrecordedClose == null && !recording);
+                                  || (state == State.BROKEN
+                                      && unrecordedClose == null
+                                      && !recording
+                                      && brokenMs <= brokenBeforeMs);
             if (ended && users == 0) {
                 retired = true;
             }
@@ -480,9 +488,11 @@ class ShardSlot {
         }
         if (failure != null) {
             // A shard found unusable at open, e.g. corrupt, is never opened again.
-            state = failure instanceof ShardBrokenException
-                    ? State.BROKEN
-                    : State.CLOSED;
+            if (failure instanceof ShardBrokenException) {
+                becomeBroken();
+            } else {
+                state = State.CLOSED;
+            }
             failedOpen = thisOpen;
             openFailure = failure;
             changed.signalAll();
@@ -581,6 +591,14 @@ class ShardSlot {
         }
     }
 
+    // Called holding the lock.
+    private void becomeBroken() {
+        if (state != State.BROKEN) {
+            state = State.BROKEN;
+            brokenMs = clock.getAsLong();
+        }
+    }
+
     private boolean isCorrupt(final IndexShardWriter closed) {
         try {
             return closed.getCorruptReason() != null;
@@ -606,7 +624,7 @@ class ShardSlot {
                 }
                 // Broken whether or not the close is recorded, as a broken shard is never opened again.
                 if (broken) {
-                    state = State.BROKEN;
+                    becomeBroken();
                 } else if (recorded) {
                     state = State.CLOSED;
                 }

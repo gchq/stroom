@@ -65,6 +65,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -774,6 +775,54 @@ class TestIndexShardIO extends StroomUnitTest {
         assertThatThrownBy(() -> createWriter(indexShard))
                 .isInstanceOf(ShardCorruptException.class)
                 .hasMessageContaining(String.valueOf(indexShard.getId()));
+    }
+
+    @Test
+    void testFindCorruptionAgain_healthyIndex_none() throws IOException {
+        final IndexShard indexShard = createShardOn(VolumeType.LOCAL);
+        final IndexShardWriter writer = createWriter(indexShard);
+        writer.addDocument(buildDocument(1));
+        writer.close();
+
+        // E.g. Lucene found it corrupt as it wrote to it, but only as a read of the volume failed for a moment.
+        assertThat(LuceneIndexShardWriter.findCorruptionAgain(IndexShardUtil.getIndexPath(indexShard, pathCreator)))
+                .isNull();
+    }
+
+    @Test
+    void testFindCorruptionAgain_fileChanged_corrupt() throws IOException {
+        final IndexShard indexShard = createShardOn(VolumeType.LOCAL);
+        final IndexShardWriter writer = createWriter(indexShard);
+        writer.addDocument(buildDocument(1));
+        writer.close();
+        final Path dir = IndexShardUtil.getIndexPath(indexShard, pathCreator);
+        final Path largest;
+        try (final Stream<Path> files = Files.list(dir)) {
+            largest = files.filter(f -> !f.getFileName().toString().startsWith("segments_"))
+                    .filter(f -> !f.getFileName().toString().endsWith(".lock"))
+                    .max(Comparator.comparingLong(f -> f.toFile().length()))
+                    .orElseThrow();
+        }
+        final byte[] bytes = Files.readAllBytes(largest);
+        bytes[bytes.length / 2] ^= 0x5A;
+        Files.write(largest, bytes);
+
+        assertThat(LuceneIndexShardWriter.findCorruptionAgain(dir)).isNotNull();
+    }
+
+    @Test
+    void testOpenFailsAfterLuceneOpened_shardCanBeOpenedAgain() throws IOException {
+        final IndexShard indexShard = createShardOn(VolumeType.LOCAL);
+        // E.g. a RAM buffer size of zero, which Lucene refuses once its writer is open.
+        assertThatThrownBy(() -> new LuceneIndexShardWriter(
+                null, new IndexConfig(), indexShard, 0, pathCreator, MAX_DOCS, fieldFactory))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        // Lucene's lock on the shard was let go.
+        final IndexShardWriter writer = createWriter(indexShard);
+        writer.addDocument(buildDocument(1));
+        writer.close();
+        assertThat(countCommittedDocuments(indexShard)).isOne();
     }
 
     @Test

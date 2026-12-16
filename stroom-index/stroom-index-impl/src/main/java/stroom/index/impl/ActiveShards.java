@@ -721,7 +721,7 @@ public class ActiveShards {
         final boolean removed = list.removeIf(shard -> shard.getId().equals(indexShard.getId()));
         indexShards = list;
         busyUntilMs.remove(indexShard.getId());
-        clashShardIds.remove(indexShard.getId());
+        final boolean clash = clashShardIds.remove(indexShard.getId());
         // A shard has left, so the working set is topped up at once.
         topUpFailedMs = 0;
         if (untilReload) {
@@ -729,7 +729,9 @@ public class ActiveShards {
         } else {
             excludedShardIds.add(indexShard.getId());
         }
-        if (removed && uncounted) {
+        // Not a shard made for a field type clash, which leaves no place in the working set to fill, and whose
+        // replacement is made uncounted anyway. Left unused, its credit would let a later shard past the cap.
+        if (removed && uncounted && !clash) {
             uncountedReplacements++;
         }
     }

@@ -49,6 +49,7 @@ import org.apache.lucene.analysis.miscellaneous.PerFieldAnalyzerWrapper;
 import org.apache.lucene.document.Document;
 import org.apache.lucene.document.Field;
 import org.apache.lucene.document.LongPoint;
+import org.apache.lucene.index.CheckIndex;
 import org.apache.lucene.index.CorruptIndexException;
 import org.apache.lucene.index.DirectoryReader;
 import org.apache.lucene.index.IndexFormatTooNewException;
@@ -142,6 +143,8 @@ class LuceneIndexShardWriter implements IndexShardWriter {
     // Set once this writer has found that the lease is no longer held. It then never writes again, even if
     // a late renewal makes the lease look held once more.
     private volatile boolean leaseLost;
+    // Set once the corruption Lucene found as it wrote to the shard was not found when the shard was read again.
+    private volatile boolean corruptionNotFoundAgain;
     private final FieldFactory fieldFactory;
 
     /**
@@ -266,19 +269,28 @@ class LuceneIndexShardWriter implements IndexShardWriter {
                     () -> !leaseLost && leaseHeld.getAsBoolean());
 
             // IndexWriter to use for adding data to the index.
-            final IndexWriter indexWriter = new IndexWriter(directory, luceneIndexWriterConfig);
+            IndexWriter indexWriter = null;
+            final int numDocs;
+            try {
+                indexWriter = new IndexWriter(directory, luceneIndexWriterConfig);
+                final LiveIndexWriterConfig liveIndexWriterConfig = indexWriter.getConfig();
+                // Refused if it is not more than zero.
+                liveIndexWriterConfig.setRAMBufferSizeMB(ramBufferSizeMB);
+
+                // TODO : We might still want to write separate segments I'm not sure on pros/cons?
+                liveIndexWriterConfig.setUseCompoundFile(false);
+                liveIndexWriterConfig.setMaxBufferedDocs(Integer.MAX_VALUE);
+
+                // Check the number of committed docs in this shard.
+                numDocs = indexWriter.getDocStats().numDocs;
+            } catch (final IOException | RuntimeException e) {
+                // Nothing else will have this writer. Left open it would keep Lucene's lock on the shard, so this
+                // process could not open it again.
+                closeAfterFailedOpen(indexWriter, directory, e);
+                throw e;
+            }
             LOGGER.debug("Marking shard writer as open. {}", this);
             open.set(true);
-
-            final LiveIndexWriterConfig liveIndexWriterConfig = indexWriter.getConfig();
-            liveIndexWriterConfig.setRAMBufferSizeMB(ramBufferSizeMB);
-
-            // TODO : We might still want to write separate segments I'm not sure on pros/cons?
-            liveIndexWriterConfig.setUseCompoundFile(false);
-            liveIndexWriterConfig.setMaxBufferedDocs(Integer.MAX_VALUE);
-
-            // Check the number of committed docs in this shard.
-            final int numDocs = indexWriter.getDocStats().numDocs;
             final AtomicInteger documentCount = new AtomicInteger(numDocs);
 
             if (indexShard.getDocumentCount() != numDocs) {
@@ -311,6 +323,67 @@ class LuceneIndexShardWriter implements IndexShardWriter {
             }
             // E.g. a disk that is failing, which is no fault of the shard's.
             throw new UncheckedIOException(e);
+        }
+    }
+
+    // Lucene found the index corrupt as it was written to, but a read that failed for a moment, e.g. of a
+    // network volume, looks the same, and a shard marked as corrupt is never written to again. So once the
+    // writer has closed, the shard's files are read again, and the shard is taken to be corrupt only if that
+    // finds it so too.
+    private void checkCorruptionAgain() {
+        final Throwable corruption = findCorruption(indexWriter.getTragicException());
+        if (corruption != null) {
+            final String reason = findCorruptionAgain(dir);
+            if (reason == null) {
+                corruptionNotFoundAgain = true;
+                LOGGER.warn(() -> LogUtil.message("Index shard {} was found to be corrupt as it was written to, "
+                                                  + "but not when it was read again, so it is not marked as "
+                                                  + "corrupt: {}", indexShardId, corruption.getMessage()));
+            }
+        }
+    }
+
+    /// Reads every file of the index in a directory, checking their checksums, as one way of finding whether
+    /// it is corrupt. The index must have no writer open.
+    ///
+    /// @param dir The directory of the index.
+    /// @return Why the index is corrupt, or null if it was not found to be, or if it could not be read for
+    /// another reason, e.g. a failing disk, which is no fault of the index.
+    static String findCorruptionAgain(final Path dir) {
+        try (final Directory checkDirectory = new UninterruptibleFSDirectory(dir, LuceneLockFactory.get());
+                final CheckIndex checkIndex = new CheckIndex(checkDirectory)) {
+            checkIndex.setLevel(CheckIndex.Level.MIN_LEVEL_FOR_CHECKSUM_CHECKS);
+            final CheckIndex.Status status = checkIndex.checkIndex();
+            return status.clean
+                    ? null
+                    : "The checksums of its files do not match";
+        } catch (final IOException | RuntimeException e) {
+            final Throwable corruption = findCorruption(e);
+            if (corruption != null) {
+                return corruption.getMessage();
+            }
+            LOGGER.error(() -> LogUtil.message("Unable to check index {} for corruption: {}",
+                    dir, LogUtil.exceptionMessage(e)), e);
+            return null;
+        }
+    }
+
+    // Closes what a constructor that failed part way had opened, without committing, adding any failure to the
+    // one that stopped it.
+    private static void closeAfterFailedOpen(final IndexWriter indexWriter,
+                                             final Directory directory,
+                                             final Exception failure) {
+        if (indexWriter != null) {
+            try {
+                indexWriter.rollback();
+            } catch (final IOException | RuntimeException e) {
+                failure.addSuppressed(e);
+            }
+        }
+        try {
+            directory.close();
+        } catch (final IOException | RuntimeException e) {
+            failure.addSuppressed(e);
         }
     }
 
@@ -593,7 +666,7 @@ class LuceneIndexShardWriter implements IndexShardWriter {
     @Override
     public String getCorruptReason() {
         final IndexWriter writer = indexWriter;
-        final Throwable corruption = writer == null
+        final Throwable corruption = writer == null || corruptionNotFoundAgain
                 ? null
                 : findCorruption(writer.getTragicException());
         return corruption == null
@@ -671,6 +744,7 @@ class LuceneIndexShardWriter implements IndexShardWriter {
 
                     open.set(false);
                 }
+                checkCorruptionAgain();
 
             } catch (final RuntimeException e) {
                 LOGGER.error(buildErrorMessage("Error closing shard writer.", e), e);

@@ -960,6 +960,42 @@ class TestActiveShards {
     }
 
     @Test
+    void testClashShardFull_noCreditLeftToPassTheCap() {
+        final IllegalArgumentException clash = new IllegalArgumentException("cannot change field");
+        Mockito.doThrow(clash).when(myIndexShardWriter).addDocument(any());
+        Mockito.when(myIndexShardWriter.isFieldTypeClash(clash)).thenReturn(true);
+        final AtomicInteger clashAdds = new AtomicInteger();
+        Mockito.doAnswer(invocation -> {
+            if (clashAdds.incrementAndGet() == 2) {
+                throw new ShardFullException("Shard is full");
+            }
+            return null;
+        }).when(anotherIndexShardWriter).addDocument(any());
+        final AtomicBoolean allBroken = new AtomicBoolean();
+        Mockito.when(writers.getOrOpenWriter(anyLong())).thenAnswer(invocation -> {
+            if (allBroken.get()) {
+                throw new ShardBrokenException("unreadable index");
+            }
+            return invocation.<Long>getArgument(0) == 1L
+                    ? myIndexShardWriter
+                    : anotherIndexShardWriter;
+        });
+        final ActiveShards activeShards = createActiveShards();
+        activeShards.addDocument(new IndexDocument());
+        // The clash shard fills, and another is made for the field's new type.
+        activeShards.addDocument(new IndexDocument());
+        assertThat(indexShardDao.find(FindIndexShardCriteria.matchAll()).size()).isEqualTo(3);
+
+        allBroken.set(true);
+        assertThatThrownBy(() -> activeShards.addDocument(new IndexDocument()))
+                .isInstanceOf(IndexException.class)
+                .hasMessageContaining("the most allowed");
+
+        // Only the one new shard that may be made in the window, as one is written to at once.
+        assertThat(indexShardDao.find(FindIndexShardCriteria.matchAll()).size()).isEqualTo(4);
+    }
+
+    @Test
     void testDocumentRefusedByAShardWhoseFieldTypeHasChanged_goesToANewShard() {
         // The existing shard holds a field of a type that has since changed.
         final IllegalArgumentException clash = new IllegalArgumentException("Inconsistency of field data");

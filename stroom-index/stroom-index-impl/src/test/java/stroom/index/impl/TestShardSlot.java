@@ -209,11 +209,24 @@ class TestShardSlot {
         slot.close();
 
         // Its close must still be recorded, which marks the shard as corrupt.
-        assertThat(slot.retire()).isFalse();
+        assertThat(slot.retire(nowMs.get())).isFalse();
 
         lifecycle.failRecord.set(false);
         slot.retryRecordClose();
-        assertThat(slot.retire()).isTrue();
+        assertThat(slot.retire(nowMs.get())).isTrue();
+    }
+
+    @Test
+    void testRetire_brokenSlot_onlyOnceBrokenForLongEnough() {
+        lifecycle.corruptWriters.set(true);
+        slot.use(writer -> null);
+        nowMs.set(5_000);
+        slot.close();
+        assertThat(slot.getState()).isEqualTo(State.BROKEN);
+
+        // It keeps the shard from being opened again meanwhile.
+        assertThat(slot.retire(4_999)).isFalse();
+        assertThat(slot.retire(5_000)).isTrue();
     }
 
     @Test
@@ -414,7 +427,7 @@ class TestShardSlot {
 
         assertThat(slot.close()).isTrue();
         assertThat(slot.getState()).isEqualTo(State.CLOSING);
-        assertThat(slot.retire()).isFalse();
+        assertThat(slot.retire(nowMs.get())).isFalse();
         // Not opened again until it is known what the last writer had.
         assertThatThrownBy(() -> slot.use(writer -> null))
                 .isInstanceOf(ShardBusyException.class);
@@ -537,10 +550,10 @@ class TestShardSlot {
     @Test
     void testRetire_onlyWhenClosedAndUnused() {
         slot.use(writer -> null);
-        assertThat(slot.retire()).isFalse();
+        assertThat(slot.retire(nowMs.get())).isFalse();
 
         slot.close();
-        assertThat(slot.retire()).isTrue();
+        assertThat(slot.retire(nowMs.get())).isTrue();
 
         assertThatThrownBy(() -> slot.use(writer -> null))
                 .isInstanceOf(ShardSlot.SlotRetiredException.class);
@@ -561,7 +574,7 @@ class TestShardSlot {
         Thread.sleep(100);
         // Not opened under the prune.
         assertThat(lifecycle.opens.get()).isZero();
-        assertThat(slot.retire()).isFalse();
+        assertThat(slot.retire(nowMs.get())).isFalse();
 
         carryOn.countDown();
         assertThat(prune).succeedsWithin(HANG_LIMIT);

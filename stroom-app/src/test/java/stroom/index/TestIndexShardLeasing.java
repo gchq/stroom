@@ -217,7 +217,15 @@ class TestIndexShardLeasing extends AbstractCoreIntegrationTest {
         assertThat(indexShardDao.releaseLease(shardId, OTHER_PROCESS, -1_000L)).isTrue();
         assertThat(indexShardDao.findShardsWithCommitsToPrune(10)).extracting(IndexShard::getId).contains(shardId);
 
-        indexShardWriterCache.sweep();
+        // Pruned in the background. A sweep while the last prune is still running starts no other, so it is
+        // swept again until the prune has been done.
+        final long giveUpAtMs = System.currentTimeMillis() + 10_000;
+        while ((countCommitPoints(indexShard) > 1
+                || !indexShardDao.findLeasedShardIds(indexShardLeases.getInstanceId()).isEmpty())
+               && System.currentTimeMillis() < giveUpAtMs) {
+            indexShardWriterCache.sweep();
+            ThreadUtil.sleep(100);
+        }
 
         // The replaced commit has gone, and the shard is closed, unleased and complete.
         assertThat(countCommitPoints(indexShard)).isEqualTo(1);

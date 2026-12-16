@@ -284,9 +284,22 @@ class TestIndexShardWriterCacheImpl {
         Mockito.verify(indexShardLeases, Mockito.never()).release(anyLong(), any());
         Mockito.verify(indexShardDao, Mockito.never()).reset(anyLong());
         assertThat(writerCache.getState(SHARD)).isEqualTo(State.BROKEN);
-        // Not tried again for every document.
+        // Not tried again for every document, having been opened twice to be sure.
         assertThatThrownBy(() -> open(writerCache, SHARD)).isInstanceOf(ShardBrokenException.class);
-        Mockito.verify(luceneProvider, Mockito.times(1)).createIndexShardWriter(any(), anyInt());
+        Mockito.verify(luceneProvider, Mockito.times(2)).createIndexShardWriter(any(), anyInt());
+    }
+
+    @Test
+    void testOpen_corruptOnlyAtTheFirstOpen_openedAndNotMarked() {
+        // E.g. a read of a network volume that failed for a moment.
+        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt()))
+                .thenThrow(new ShardCorruptException("checksum failed"))
+                .thenReturn(firstWriter);
+
+        assertThat(open(writerCache, SHARD)).isSameAs(firstWriter);
+
+        Mockito.verify(indexShardDao, Mockito.never()).markCorrupt(anyLong(), any(), any());
+        assertThat(writerCache.getState(SHARD)).isEqualTo(State.OPEN);
     }
 
     @Test
@@ -390,7 +403,7 @@ class TestIndexShardWriterCacheImpl {
     }
 
     @Test
-    void testClose_writerFoundTheShardCorrupt_recordedAsCorruptAndForgotten() {
+    void testClose_writerFoundTheShardCorrupt_recordedAsCorrupt() {
         Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt())).thenReturn(firstWriter);
         Mockito.when(firstWriter.getWriterId()).thenReturn("writer");
         open(writerCache, SHARD);
@@ -404,9 +417,9 @@ class TestIndexShardWriterCacheImpl {
         assertThat(writerCache.getState(SHARD)).isEqualTo(State.BROKEN);
         assertThatThrownBy(() -> open(writerCache, SHARD)).isInstanceOf(ShardBrokenException.class);
 
-        // The database keeps it from being opened again, so the slot need not be held for good.
+        // Held for idleClose, then forgotten, as the database keeps it from being opened again.
         writerCache.sweep();
-        assertThat(writerCache.hasSlot(SHARD)).isFalse();
+        assertThat(writerCache.getState(SHARD)).isEqualTo(State.BROKEN);
     }
 
     @Test
@@ -848,6 +861,7 @@ class TestIndexShardWriterCacheImpl {
         @Test
         void testClose_databaseUnavailable_isTriedAgain() throws InterruptedException {
             volumeType = VolumeType.SHARED;
+            Mockito.when(indexShardLeases.isHeld(SHARD)).thenReturn(true);
             final IndexShardWriter writer = open(queuedWriterCache, SHARD);
             final String writerId = writer.getWriterId();
             Mockito.when(indexShardDao.closeWriter(anyLong(), any(), any(), any(), anyBoolean(), any()))
@@ -973,19 +987,24 @@ class TestIndexShardWriterCacheImpl {
         }
 
         @Test
-        void testClose_databaseUnavailableForLong_sharedShardGivenUpSoItsLeaseLapses() throws InterruptedException {
+        void testClose_databaseUnavailableForLong_sharedShardGivenUpOnceItsLeaseLapses()
+                throws InterruptedException {
             volumeType = VolumeType.SHARED;
+            final AtomicBoolean held = new AtomicBoolean(true);
+            Mockito.when(indexShardLeases.isHeld(SHARD)).thenAnswer(invocation -> held.get());
             final IndexShardWriter writer = open(queuedWriterCache, SHARD);
             Mockito.when(indexShardDao.closeWriter(anyLong(), any(), any(), any(), anyBoolean(), any()))
                     .thenThrow(new RuntimeException("no database"));
             queuedWriterCache.closeIfCurrent(writer);
             runQueuedTask();
 
-            nowMs.addAndGet(Duration.ofMinutes(4).toMillis());
+            // E.g. as the lease is set to last longer than that.
+            nowMs.addAndGet(Duration.ofMinutes(10).toMillis());
             queuedWriterCache.sweep();
             assertThat(queuedWriterCache.getState(SHARD)).isEqualTo(State.CLOSING);
+            Mockito.verify(indexShardLeases, Mockito.never()).forget(SHARD);
 
-            nowMs.addAndGet(Duration.ofMinutes(2).toMillis());
+            held.set(false);
             queuedWriterCache.sweep();
 
             // No longer renewed, so another node can take the shard, and what it had is indexed again.
@@ -1231,6 +1250,48 @@ class TestIndexShardWriterCacheImpl {
             Mockito.verify(second).close();
             Mockito.verify(first, Mockito.never()).close();
             Mockito.verify(third, Mockito.never()).close();
+        }
+
+        @Test
+        void testSweep_brokenShard_rememberedForIdleClose() {
+            Mockito.doThrow(new ShardBrokenException("written by a newer version"))
+                    .when(luceneProvider).createIndexShardWriter(any(), anyInt());
+            assertThatThrownBy(() -> open(queuedWriterCache, SHARD)).isInstanceOf(ShardBrokenException.class);
+
+            // Not marked as corrupt, so forgotten at once it would be opened again at the next reload.
+            nowMs.addAndGet(new IndexWriterConfig().getIdleClose().toMillis() - 1);
+            queuedWriterCache.sweep();
+            assertThat(queuedWriterCache.getState(SHARD)).isEqualTo(State.BROKEN);
+
+            nowMs.addAndGet(1);
+            queuedWriterCache.sweep();
+            assertThat(queuedWriterCache.hasSlot(SHARD)).isFalse();
+        }
+
+        @Test
+        void testSweep_pruneHangs_sweepGoesOnAndStartsNoOtherPrune() throws InterruptedException {
+            final CountDownLatch pruneStarted = new CountDownLatch(1);
+            final CountDownLatch carryOn = new CountDownLatch(1);
+            Mockito.when(indexShardDao.findShardsWithCommitsToPrune(anyInt())).thenAnswer(invocation -> {
+                pruneStarted.countDown();
+                carryOn.await();
+                return List.of();
+            });
+            try {
+                final CompletableFuture<Void> sweep = CompletableFuture.runAsync(queuedWriterCache::sweep);
+                assertThat(sweep).succeedsWithin(HANG_LIMIT);
+                assertThat(pruneStarted.await(10, TimeUnit.SECONDS)).isTrue();
+
+                // E.g. a shared volume that can't be reached. Writers are still flushed and closed.
+                final IndexShardWriter writer = open(queuedWriterCache, SHARD);
+                nowMs.addAndGet(new IndexWriterConfig().getIdleClose().toMillis());
+                assertThat(CompletableFuture.runAsync(queuedWriterCache::sweep)).succeedsWithin(HANG_LIMIT);
+                runQueuedTask();
+                Mockito.verify(writer).close();
+                Mockito.verify(indexShardDao, Mockito.times(1)).findShardsWithCommitsToPrune(anyInt());
+            } finally {
+                carryOn.countDown();
+            }
         }
 
         @Test

@@ -27,6 +27,22 @@ SET jn.schedule = '1m'
 WHERE j.name = 'Index Writer Cache Sweep'
 AND jn.schedule = '10m';
 
+-- Without the sweep nothing flushes a node's writers, so it is enabled wherever the old Flush job was, both
+-- for the job as a whole and on each node. A sweep that is enabled is never disabled.
+UPDATE job sweep
+JOIN job flush ON flush.name = 'Index Writer Flush'
+SET sweep.enabled = 1
+WHERE sweep.name = 'Index Writer Cache Sweep'
+AND flush.enabled = 1;
+
+UPDATE job_node sweep_node
+JOIN job sweep ON sweep.id = sweep_node.job_id
+JOIN job flush ON flush.name = 'Index Writer Flush'
+JOIN job_node flush_node ON flush_node.job_id = flush.id AND flush_node.node_name = sweep_node.node_name
+SET sweep_node.enabled = 1
+WHERE sweep.name = 'Index Writer Cache Sweep'
+AND flush_node.enabled = 1;
+
 SET SQL_NOTES=@OLD_SQL_NOTES;
 
 -- vim: set tabstop=4 shiftwidth=4 expandtab:
