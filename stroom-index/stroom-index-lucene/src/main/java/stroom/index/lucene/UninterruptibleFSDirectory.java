@@ -104,6 +104,12 @@ class UninterruptibleFSDirectory extends FSDirectory {
     public IndexOutput createOutput(final String name, final IOContext context) throws IOException {
         ensureOpen();
         deletePendingFilesIfAny();
+        if (getPendingDeletions().contains(name)) {
+            // A later attempt to delete the old file would delete the new one. Lucene never writes a name
+            // again, so this is not expected.
+            throw new IOException("Unable to create " + name + " in " + getDirectory()
+                                  + " as an earlier file of that name could not be deleted");
+        }
         return newOutput(name);
     }
 
@@ -160,7 +166,7 @@ class UninterruptibleFSDirectory extends FSDirectory {
     }
 
     private void deletePendingFilesIfAny() throws IOException {
-        // Files are only left pending on Windows, where an open file can't be deleted.
+        // Files are left pending when they can't be deleted, e.g. on Windows while they are open.
         if (!getPendingDeletions().isEmpty()) {
             deletePendingFiles();
         }
@@ -235,7 +241,9 @@ class UninterruptibleFSDirectory extends FSDirectory {
         // Runs the operation, opening the channel again and retrying if another thread's interrupt, or this
         // thread's, closed it. This thread's interrupt is given back once the operation is done.
         private <T> T run(final ChannelOperation<T> operation) throws IOException {
-            boolean interrupted = false;
+            // A pending interrupt would close the channel at once, failing every other reader of the file too,
+            // so it is cleared first and given back afterwards.
+            boolean interrupted = Thread.interrupted();
             try {
                 while (true) {
                     final FileChannel current = channel;

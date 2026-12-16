@@ -114,6 +114,27 @@ class TestUninterruptibleFSDirectory {
     }
 
     @Test
+    void testInterruptedReaderLeavesDeletedFileReadable(@TempDir final Path dir) throws IOException {
+        try (final Directory directory = newDirectory(dir)) {
+            writeBytes(directory, "file", 1000);
+
+            try (final IndexInput input = directory.openInput("file", IOContext.DEFAULT)) {
+                // A merge deletes a segment file that a search still has open.
+                directory.deleteFile("file");
+
+                // The interrupt must not close the file, as it could not be opened again.
+                Thread.currentThread().interrupt();
+                input.seek(500);
+                assertThat(input.readByte()).isEqualTo(expectedByte(500));
+                assertThat(Thread.interrupted()).isTrue();
+
+                input.seek(900);
+                assertThat(input.readByte()).isEqualTo(expectedByte(900));
+            }
+        }
+    }
+
+    @Test
     void testInterruptOfOneReaderDoesNotStopAnother(@TempDir final Path dir) throws Exception {
         try (final Directory directory = newDirectory(dir)) {
             writeBytes(directory, "file", 100_000);

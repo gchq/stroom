@@ -124,8 +124,8 @@ class TaskManagerImpl implements TaskManager {
     }
 
     /// Tells tasks to terminate and waits for them to, for no longer than
-    /// [LifecycleConfig#getTaskShutdownWait()], before cleaning up the executors. Tasks still running then are
-    /// logged and left running.
+    /// [LifecycleConfig#getTaskShutdownWait()] unless that is zero or negative, before cleaning up the
+    /// executors. Tasks still running then are logged and left running.
     @Override
     public synchronized void shutdown() {
         LOGGER.info("Stopping Stroom Task Manager");
@@ -135,6 +135,8 @@ class TaskManagerImpl implements TaskManager {
             // Wait for all tasks to stop executing, but only for so long. A task that ignores being told to
             // stop, e.g. one stuck in IO, must not stop the rest of shutdown, which has its own time limits.
             final Duration wait = lifecycleConfigProvider.get().getTaskShutdownWait().getDuration();
+            // Zero or negative means wait without limit, as with the index writer's time limits.
+            final boolean limited = !wait.isZero() && !wait.isNegative();
             final long startMs = System.currentTimeMillis();
             boolean waiting = true;
             while (waiting) {
@@ -146,7 +148,7 @@ class TaskManagerImpl implements TaskManager {
                 waiting = currentCount > 0;
                 if (waiting) {
                     final Duration remaining = wait.minusMillis(System.currentTimeMillis() - startMs);
-                    if (remaining.isNegative() || remaining.isZero()) {
+                    if (limited && (remaining.isNegative() || remaining.isZero())) {
                         LOGGER.warn(() -> LogUtil.message(
                                 "Gave up after {} waiting for {} tasks to stop, which are left running: {}",
                                 wait,
@@ -159,7 +161,7 @@ class TaskManagerImpl implements TaskManager {
                                 "Waiting for {} tasks to complete. {}", currentCount, describeTasks()));
 
                         // Wait up to 1 second.
-                        Thread.sleep(remaining.compareTo(POLL_INTERVAL) < 0
+                        Thread.sleep(limited && remaining.compareTo(POLL_INTERVAL) < 0
                                 ? remaining.toMillis() + 1
                                 : POLL_INTERVAL.toMillis());
                     }

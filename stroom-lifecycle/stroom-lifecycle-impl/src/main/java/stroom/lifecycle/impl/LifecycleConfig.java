@@ -58,11 +58,12 @@ public class LifecycleConfig extends AbstractConfig implements IsStroomConfig {
         return enabled;
     }
 
-    /// @return How long shutdown waits for running tasks to stop once they have been told to.
+    /// @return How long shutdown waits for running tasks to stop once they have been told to. Zero or negative
+    /// means without limit.
     @NotNull
     @JsonPropertyDescription("How long shutdown waits for running tasks to stop once they have been told to. " +
             "Tasks still running after this are logged and left, so that the rest of shutdown, e.g. closing " +
-            "index shard writers, can go on within its own time limits.")
+            "index shard writers, can go on within its own time limits. Zero or negative waits without limit.")
     public StroomDuration getTaskShutdownWait() {
         return taskShutdownWait;
     }

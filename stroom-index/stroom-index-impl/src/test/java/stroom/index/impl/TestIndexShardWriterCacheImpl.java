@@ -19,6 +19,7 @@ package stroom.index.impl;
 import stroom.cache.api.CacheManager;
 import stroom.cache.api.StroomCache;
 import stroom.cache.impl.CacheManagerImpl;
+import stroom.index.shared.IndexException;
 import stroom.index.shared.IndexShard;
 import stroom.index.shared.IndexShard.IndexShardStatus;
 import stroom.index.shared.IndexVolume;
@@ -938,7 +939,7 @@ class TestIndexShardWriterCacheImpl {
         }
 
         @Test
-        void testFlushInBackground_doesNotWaitAndIsNotQueuedTwice() {
+        void testFlushInBackground_doesNotWait() {
             final BlockingWriter stuckWriter = new BlockingWriter(1);
             addWriters(stuckWriter);
 
@@ -948,9 +949,6 @@ class TestIndexShardWriterCacheImpl {
                         .succeedsWithin(HANG_LIMIT);
                 waitFor(() -> stuckWriter.flushCount.get() == 1);
                 assertThat(isFlushing(stuckWriter)).isTrue();
-
-                // Another is not queued behind the one under way.
-                indexShardWriterCache.flushInBackground(1);
             } finally {
                 stuckWriter.release.countDown();
             }
@@ -958,6 +956,40 @@ class TestIndexShardWriterCacheImpl {
             waitFor(() -> !isFlushing(stuckWriter));
             assertThat(stuckWriter.flushCount.get())
                     .isEqualTo(1);
+        }
+
+        @Test
+        void testFlushInBackground_flushUnderWay_anotherFollowsIt() {
+            final BlockingWriter stuckWriter = new BlockingWriter(1);
+            addWriters(stuckWriter);
+
+            try {
+                indexShardWriterCache.flushInBackground(1);
+                waitFor(() -> stuckWriter.flushCount.get() == 1);
+
+                // More documents are added after the flush under way began, and then committed.
+                indexShardWriterCache.flushInBackground(1);
+                indexShardWriterCache.flushInBackground(1);
+            } finally {
+                stuckWriter.release.countDown();
+            }
+
+            // One more flush, not one for each request.
+            waitFor(() -> stuckWriter.flushCount.get() == 2);
+            waitFor(() -> !isFlushing(stuckWriter));
+            assertThat(stuckWriter.flushCount.get())
+                    .isEqualTo(2);
+        }
+
+        @Test
+        void testOpenAfterShutdown_refused() {
+            assertThat(shutdownAsync()).succeedsWithin(HANG_LIMIT);
+
+            // A task that shutdown gave up waiting for must not open a writer, as nothing would close it.
+            assertThatThrownBy(() -> indexShardWriterCache.getOrOpenWriter(1))
+                    .isInstanceOf(IndexException.class)
+                    .hasMessageContaining("stopping");
+            assertThat(writers).isEmpty();
         }
 
         @Test

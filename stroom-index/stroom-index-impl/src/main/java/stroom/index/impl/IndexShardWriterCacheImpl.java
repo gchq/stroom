@@ -92,6 +92,12 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
     private final Set<IndexShardWriter> queuedCloses = ConcurrentHashMap.newKeySet();
     // The shards with a flush that flushAll() started and that has not ended yet.
     private final Set<Long> flushingShardIds = ConcurrentHashMap.newKeySet();
+    // Shards whose background flush found a flush already under way, which may have begun before the latest
+    // documents, so another follows it.
+    private final Set<Long> flushAgainShardIds = ConcurrentHashMap.newKeySet();
+    // Set once shutdown begins, after which no writer is opened. Tasks that shutdown gave up waiting for may
+    // still be running, and a writer they opened would be left open with its lease no longer renewed.
+    private volatile boolean stopping;
     private final Executor executor;
     private final TaskContextFactory taskContextFactory;
     private final SecurityContext securityContext;
@@ -188,6 +194,9 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
      * @return A writer for the index shard.
      */
     private IndexShardWriter open(final long indexShardId) {
+        if (stopping) {
+            throw new IndexException("Unable to open index shard " + indexShardId + " as this node is stopping");
+        }
         final AtomicReference<RuntimeException> failure = new AtomicReference<>();
         final IndexShardWriter writer = openShards.compute(indexShardId, (k, v) -> {
             if (v != null) {
@@ -571,18 +580,36 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
 
     @Override
     public void flushInBackground(final long indexShardId) {
-        if (cache.getIfPresentQuietly(indexShardId).isPresent() && flushingShardIds.add(indexShardId)) {
-            try {
-                flush(indexShardId, executor).whenComplete((result, throwable) -> {
-                    if (throwable != null) {
-                        LOGGER.error(throwable::getMessage, throwable);
-                    }
-                    flushingShardIds.remove(indexShardId);
-                });
-            } catch (final RuntimeException e) {
-                LOGGER.error(e::getMessage, e);
-                flushingShardIds.remove(indexShardId);
+        if (cache.getIfPresentQuietly(indexShardId).isEmpty()) {
+            return;
+        }
+        if (!flushingShardIds.add(indexShardId)) {
+            // The flush under way may have begun before the latest documents were added, so another follows
+            // it. It may have ended just now, before it could see this, so try once more to start one.
+            flushAgainShardIds.add(indexShardId);
+            if (!flushingShardIds.add(indexShardId)) {
+                return;
             }
+            flushAgainShardIds.remove(indexShardId);
+        }
+        try {
+            flush(indexShardId, executor).whenComplete((result, throwable) -> {
+                if (throwable != null) {
+                    LOGGER.error(throwable::getMessage, throwable);
+                }
+                endFlush(indexShardId);
+            });
+        } catch (final RuntimeException e) {
+            LOGGER.error(e::getMessage, e);
+            endFlush(indexShardId);
+        }
+    }
+
+    // Called when any flush of a shard ends, however it ends. Starts the one asked for while it ran.
+    private void endFlush(final long indexShardId) {
+        flushingShardIds.remove(indexShardId);
+        if (flushAgainShardIds.remove(indexShardId)) {
+            flushInBackground(indexShardId);
         }
     }
 
@@ -590,8 +617,8 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
         try {
             indexShardWriter.flush();
         } finally {
-            // A shard that is given no more documents is only ever flushed, and being flushed keeps its
-            // writer in the cache, so nothing else would ever close it.
+            // An unusable writer can take no more documents, so it is closed now rather than left until it
+            // expires.
             if (indexShardWriter.isUnusable()) {
                 close(indexShardWriter);
             }
@@ -610,14 +637,15 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
                 final CountDownLatch countDownLatch = new CountDownLatch(openWritersIdSet.size());
                 openWritersIdSet.forEach(indexShardId -> {
                     if (!flushingShardIds.add(indexShardId)) {
-                        // A flush from an earlier run has not finished, so don't queue another behind it.
-                        LOGGER.warn("Not flushing index shard {} as an earlier flush of it has not finished",
+                        // A flush is still running, from an earlier run or the end of a pipeline run, so don't
+                        // queue another behind it.
+                        LOGGER.warn("Not flushing index shard {} as a flush of it is still running",
                                 indexShardId);
                         countDownLatch.countDown();
                     } else {
                         pendingShardIds.add(indexShardId);
                         final Runnable onFlushEnd = () -> {
-                            flushingShardIds.remove(indexShardId);
+                            endFlush(indexShardId);
                             pendingShardIds.remove(indexShardId);
                             countDownLatch.countDown();
                         };
@@ -809,6 +837,7 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
     synchronized void startup() {
         securityContext.asProcessingUser(() -> {
             LOGGER.info(() -> "Index shard writer cache startup");
+            stopping = false;
             LOGGER.logDurationIfDebugEnabled(() -> {
                 // Make sure all open shards are marked as closed.
                 final FindIndexShardCriteria criteria = FindIndexShardCriteria.matchAll();
@@ -836,6 +865,7 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
     public synchronized void shutdown() {
         securityContext.asProcessingUser(() -> {
             LOGGER.info(() -> "Index shard writer cache shutdown");
+            stopping = true;
             LOGGER.logDurationIfDebugEnabled(() -> {
                 try {
                     // Close any remaining writers, those the cache holds and any it no longer does.

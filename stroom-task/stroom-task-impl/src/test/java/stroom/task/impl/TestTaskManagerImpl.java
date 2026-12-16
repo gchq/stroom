@@ -26,6 +26,7 @@ import stroom.security.shared.AppPermission;
 import stroom.security.shared.HasUserRef;
 import stroom.task.api.TerminationCause;
 import stroom.task.shared.FindTaskCriteria;
+import stroom.util.concurrent.ThreadUtil;
 import stroom.util.servlet.SessionIdProvider;
 import stroom.util.shared.UserRef;
 import stroom.util.time.StroomDuration;
@@ -40,6 +41,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 
+import java.util.concurrent.CompletableFuture;
 import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -107,6 +109,30 @@ class TestTaskManagerImpl {
                 .isGreaterThanOrEqualTo(TASK_SHUTDOWN_WAIT.toMillis());
         assertThat(taskContext.getTerminationCause()).contains(TerminationCause.NODE_STOPPING);
         assertThat(taskRegistry.list()).containsExactly(taskContext);
+    }
+
+    @Test
+    @Timeout(30)
+    void shutdownWithZeroWaitWaitsWithoutLimit() {
+        taskManager = new TaskManagerImpl(
+                nodeInfo,
+                sessionIdProvider,
+                securityContext,
+                new ExecutorProviderImpl(),
+                taskRegistry,
+                expressionPredicateFactory,
+                () -> new LifecycleConfig(null, StroomDuration.ZERO));
+        // The task takes longer to stop than the limit used elsewhere in these tests.
+        final long stopAtMs = System.currentTimeMillis() + TASK_SHUTDOWN_WAIT.toMillis() + 1000;
+        taskContext.setTerminateHandler(() -> CompletableFuture.runAsync(() -> {
+            ThreadUtil.sleepIgnoringInterrupts(stopAtMs - System.currentTimeMillis());
+            taskRegistry.remove(taskContext.getTaskId());
+        }));
+
+        taskManager.shutdown();
+
+        assertThat(System.currentTimeMillis()).isGreaterThanOrEqualTo(stopAtMs);
+        assertThat(taskRegistry.list()).isEmpty();
     }
 
     @Test
