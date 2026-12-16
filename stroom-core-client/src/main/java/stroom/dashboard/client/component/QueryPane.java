@@ -41,6 +41,8 @@ public class QueryPane extends Component {
     @UiField
     ToolbarButton addOperator;
     @UiField
+    ToolbarButton addCondition;
+    @UiField
     ToolbarButton copy;
     @UiField
     ToolbarButton disableItem;
@@ -69,6 +71,7 @@ public class QueryPane extends Component {
         initWidget(BINDER.createAndBindUi(this));
         addTerm.setOnClick(() -> onAction.accept(QueryPaneAction.ADD_TERM));
         addOperator.setOnClick(() -> onAction.accept(QueryPaneAction.ADD_OPERATOR));
+        addCondition.setOnClick(() -> onAction.accept(QueryPaneAction.ADD_CONDITION));
         copy.setOnClick(() -> onAction.accept(QueryPaneAction.COPY));
         disableItem.setOnClick(() -> onAction.accept(QueryPaneAction.DISABLE));
         deleteItem.setOnClick(() -> onAction.accept(QueryPaneAction.DELETE));
@@ -164,6 +167,8 @@ public class QueryPane extends Component {
         ADD_TERM,
         /// Adds an operator to the expression.
         ADD_OPERATOR,
+        /// Adds a condition, written in StroomQL, to the expression.
+        ADD_CONDITION,
         /// Duplicates the item selected.
         COPY,
         /// Disables (or enables) the item selected.

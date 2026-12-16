@@ -23,6 +23,8 @@ import stroom.util.shared.HasDescription;
 import stroom.util.shared.NullSafe;
 import stroom.util.shared.StringUtil;
 
+import com.fasterxml.jackson.annotation.JsonAutoDetect;
+import com.fasterxml.jackson.annotation.JsonAutoDetect.Visibility;
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
@@ -48,6 +50,7 @@ import java.util.function.Predicate;
         "takesParams"
 })
 @JsonInclude(JsonInclude.Include.NON_NULL)
+@JsonAutoDetect(getterVisibility = Visibility.NONE, isGetterVisibility = Visibility.NONE)
 @Schema(name = "ExpressionTerm",
         description = "A predicate term in a query expression tree")
 public final class ExpressionTerm extends ExpressionItem {
@@ -237,8 +240,9 @@ public final class ExpressionTerm extends ExpressionItem {
     /// and the values of a list joined by commas.
     ///
     /// @return The value as plain text, or null if there is none.
-    // The value is saved from its field, so that a literal isn't saved again as plain text.
-    @JsonIgnore
+    // The value is saved from its field, so that a literal isn't saved again as plain text: Jackson sees only the
+    // getters that are annotated (see the class's @JsonAutoDetect). This isn't @JsonIgnore, as the browser's encoder
+    // (RestyGWT) then leaves the value out altogether; it sends this, which the server drops beside a literal.
     public String getValue() {
         if (literal == null) {
             return value;

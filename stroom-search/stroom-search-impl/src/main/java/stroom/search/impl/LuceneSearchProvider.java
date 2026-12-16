@@ -112,7 +112,7 @@ public class LuceneSearchProvider implements SearchProvider {
                             .builder()
                             .fldName(indexField.getFldName())
                             .fldType(indexField.getFldType())
-                            .conditionSet(ConditionSet.getDefault(indexField.getFldType()))
+                            .conditionSet(ConditionSet.getLucene(indexField.getFldType()))
                             .queryable(indexField.isIndexed())
                             .build())
                     .toList();

@@ -19,6 +19,7 @@ package stroom.widget.form.client;
 import stroom.widget.component.client.Component;
 import stroom.widget.component.client.LayerContainer;
 
+import com.google.gwt.dom.client.Element;
 import com.google.gwt.user.client.ui.HasOneWidget;
 import com.google.gwt.user.client.ui.HasWidgets;
 import com.google.gwt.user.client.ui.Widget;
@@ -35,6 +36,9 @@ import com.google.gwt.user.client.ui.Widget;
 /// takes its content off), so its fields aren't found. Tabbed content with checked fields looks in each
 /// tab itself, as a [RefusesInvalidInput].
 public final class InvalidInputs {
+
+    // Marks a field whose title is the reason its input can't be kept, rather than its own
+    private static final String REASON_TITLE = "data-invalid-reason-title";
 
     private InvalidInputs() {
         // Static utility
@@ -73,13 +77,31 @@ public final class InvalidInputs {
     }
 
     /// Says why a field's input can't be kept under it, in its [FormGroup], or clears that once it
-    /// can be kept, e.g. when the user leaves the field. A field outside a form group says nothing.
+    /// can be kept, e.g. when the user leaves the field. A [TextBox] outside a form group, as one in a
+    /// row of an expression tree, which has no room for a line under it, is marked invalid
+    /// (`aria-invalid`) with the reason as its tooltip; another field outside one says nothing.
     ///
     /// @param input The field.
     public static void showReason(final HasInvalidInput input) {
         final FormGroup formGroup = formGroupOf(input.asWidget());
         if (formGroup != null) {
             formGroup.setInvalidReason(input.getInvalidReason());
+        } else if (input instanceof final TextBox textBox) {
+            markInvalid(textBox.getElement(), input.getInvalidReason());
+        }
+    }
+
+    // Marks a field with no form group invalid, with the reason as its tooltip, or clears that; a title it had of
+    // its own is left alone
+    private static void markInvalid(final Element field, final String reason) {
+        final boolean titled = field.hasAttribute(REASON_TITLE);
+        FieldValidity.setInvalid(field, reason != null);
+        if (reason != null && (titled || field.getTitle().isEmpty())) {
+            field.setTitle(reason);
+            field.setAttribute(REASON_TITLE, "true");
+        } else if (reason == null && titled) {
+            field.removeAttribute("title");
+            field.removeAttribute(REASON_TITLE);
         }
     }
 

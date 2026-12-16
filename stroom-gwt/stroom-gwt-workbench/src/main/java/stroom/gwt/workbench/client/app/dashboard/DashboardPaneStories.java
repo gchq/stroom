@@ -1163,7 +1163,7 @@ public final class DashboardPaneStories {
                             "Tab Actions: 1 tab stop",
                             "Tab Actions: 1 tab stop",
                             "Tab Actions: 1 tab stop",
-                            "Add Term, Add Operator, Duplicate Selected Expression Item, "
+                            "Add Term, Add Operator, Add Condition, Duplicate Selected Expression Item, "
                             + "Disable Selected Expression Item, Delete Selected Expression Item, "
                             + "Show Query History, Show Favourite Queries, Download Query: 1 tab stop",
                             "Execute Query: 1 tab stop",

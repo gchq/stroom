@@ -68,6 +68,7 @@ import stroom.util.shared.ErrorMessages;
 import stroom.util.shared.Severity;
 import stroom.widget.contextmenu.client.ContextMenuManager;
 import stroom.widget.contextmenu.client.TextEditTarget;
+import stroom.widget.form.client.PendingInputs;
 import stroom.widget.menu.client.IconMenuItem;
 import stroom.widget.menu.client.Item;
 import stroom.widget.menu.client.ShowMenuEvent;
@@ -213,6 +214,7 @@ public class QueryPaneController
         switch (action) {
             case ADD_TERM -> addTerm();
             case ADD_OPERATOR -> addOperator();
+            case ADD_CONDITION -> addCondition();
             case COPY -> copy();
             case DISABLE -> disable();
             case DELETE -> delete();
@@ -377,6 +379,15 @@ public class QueryPaneController
             warnNoDataSource();
         } else {
             expressionTree.addTerm();
+        }
+    }
+
+    // A dashboard's sources check a condition on the rows that they find
+    private void addCondition() {
+        if (getQuerySettings().getDataSource() == null) {
+            warnNoDataSource();
+        } else {
+            expressionTree.addCondition();
         }
     }
 
@@ -558,6 +569,18 @@ public class QueryPaneController
             expressionTree.clearSelection();
 
             view.setMessages(false, null);
+
+            // A condition just typed is read by the server before the query is run
+            if (PendingInputs.defer(() -> run(incremental, storeHistory, expressionDecorator))) {
+                return;
+            }
+
+            // A term whose value can't be read as its field's type isn't searched as something else
+            final String invalidReason = expressionTree.getInvalidReason();
+            if (invalidReason != null) {
+                AlertEvent.fireWarn(this, "The query can't be run. " + invalidReason, null);
+                return;
+            }
 
             // Write expression.
             final ExpressionOperator root = expressionTree.write();
@@ -753,20 +776,26 @@ public class QueryPaneController
                 .build());
         menuItems.add(new IconMenuItem.Builder()
                 .priority(3)
+                .icon(SvgImage.FUNCTION)
+                .text("Add Condition")
+                .command(this::addCondition)
+                .build());
+        menuItems.add(new IconMenuItem.Builder()
+                .priority(4)
                 .icon(SvgImage.COPY)
                 .text("Duplicate")
                 .command(this::copy)
                 .enabled(hasSelection)
                 .build());
         menuItems.add(new IconMenuItem.Builder()
-                .priority(4)
+                .priority(5)
                 .icon(SvgImage.DISABLE)
                 .text(getEnableDisableText())
                 .enabled(hasSelection)
                 .command(this::disable)
                 .build());
         menuItems.add(new IconMenuItem.Builder()
-                .priority(5)
+                .priority(6)
                 .icon(SvgImage.DELETE)
                 .text("Delete")
                 .enabled(hasSelection)

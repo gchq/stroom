@@ -43,7 +43,7 @@ class TestExpressionResourceImplQuickFilter {
     private static final List<QueryField> DEFAULTS = List.of(NAME);
     private static final List<QueryField> ALL = List.of(NAME, STATUS);
 
-    private final ExpressionResourceImpl resource = new ExpressionResourceImpl();
+    private final ExpressionResourceImpl resource = new ExpressionResourceImpl(() -> null);
 
     @Test
     void testParseThenFormatIsTheIdentityOnCanonicalText() {

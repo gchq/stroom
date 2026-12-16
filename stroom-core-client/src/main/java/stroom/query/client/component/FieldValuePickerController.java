@@ -20,6 +20,7 @@ import stroom.dispatch.client.RestFactory;
 import stroom.docref.DocRef;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.Param;
+import stroom.query.api.TermLiterals;
 import stroom.query.api.TimeRange;
 import stroom.query.api.datasource.FieldType;
 import stroom.query.api.datasource.QueryField;
@@ -140,7 +141,7 @@ public class FieldValuePickerController extends Controller {
         view.setFilterShown(isFilterable(field));
         view.setPickable(value -> !multiSelect || !value.getValue().contains(COMMA));
         view.setTicked(multiSelect
-                ? value -> getTermValues().contains(getTermValue(value))
+                ? value -> getTermValues().contains(TermLiterals.textOf(getTermValue(value)))
                 : null);
 
         ControllerDialog.showOnce(opener, this)

@@ -19,6 +19,7 @@ package stroom.query.client.component;
 import stroom.docref.DocRef;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionTerm.Condition;
+import stroom.query.api.datasource.FieldType;
 import stroom.query.client.ConditionItem;
 import stroom.query.client.Item;
 import stroom.query.client.Operator;
@@ -26,6 +27,7 @@ import stroom.query.client.Term;
 import stroom.query.client.model.ExpressionModel;
 import stroom.query.client.model.FieldSelectionListModel;
 import stroom.query.client.model.FieldValuesScope;
+import stroom.query.client.model.SimpleFieldSelectionListModel;
 import stroom.svg.shared.SvgImage;
 import stroom.widget.component.client.Controller;
 import stroom.widget.component.client.Listeners;
@@ -56,9 +58,12 @@ public class ExpressionTreeController extends Controller implements HasContextMe
 
     private final Provider<TermEditorController> termEditorControllerProvider;
     private final List<TermEditorController> termEditorControllers = new ArrayList<>();
+    private final Provider<ConditionEditorController> conditionEditorControllerProvider;
+    private final List<ConditionEditorController> conditionEditorControllers = new ArrayList<>();
     private ExpressionTree view;
     private DefaultTreeForTreeLayout<Item> tree;
     private SingleItemSelectionModel<Item> selectionModel;
+    private FieldSelectionListModel fieldSelectionListModel;
     private Runnable onChange = () -> {
     };
 
@@ -66,13 +71,16 @@ public class ExpressionTreeController extends Controller implements HasContextMe
 
     /// Made by GIN; [#attach(ExpressionTree)] gives it its tree.
     ///
-    /// @param eventBus                     The application's event bus.
-    /// @param termEditorControllerProvider Makes what each of its term editors needs.
+    /// @param eventBus                          The application's event bus.
+    /// @param termEditorControllerProvider      Makes what each of its term editors needs.
+    /// @param conditionEditorControllerProvider Makes what reads what each of its condition editors writes.
     @Inject
     public ExpressionTreeController(final EventBus eventBus,
-                                    final Provider<TermEditorController> termEditorControllerProvider) {
+                                    final Provider<TermEditorController> termEditorControllerProvider,
+                                    final Provider<ConditionEditorController> conditionEditorControllerProvider) {
         super(eventBus);
         this.termEditorControllerProvider = termEditorControllerProvider;
+        this.conditionEditorControllerProvider = conditionEditorControllerProvider;
         selectionModel = new SingleItemSelectionModel<>();
         own(selectionModel.addSelectionChangeHandler(event -> {
             selectionListeners.fire(selectionModel.getSelectedObject());
@@ -90,6 +98,16 @@ public class ExpressionTreeController extends Controller implements HasContextMe
         initWidget(view);
         for (final TermEditor termEditor : view.getTermEditors()) {
             termEditorControllers.add(make(termEditorControllerProvider).attach(termEditor));
+        }
+        for (final ConditionEditor conditionEditor : view.getConditionEditors()) {
+            final ConditionEditorController controller = make(conditionEditorControllerProvider)
+                    .attach(conditionEditor);
+            // Shown again once read, marked if it can't be, with the fields that it uses saved with it
+            controller.setOnRead(() -> {
+                view.refresh();
+                fireDirty();
+            });
+            conditionEditorControllers.add(controller);
         }
         view.setSelectionModel(selectionModel);
         // The Delete key deletes the focused item, as the toolbar's Delete does the selected one
@@ -121,6 +139,16 @@ public class ExpressionTreeController extends Controller implements HasContextMe
     public void init(final DocRef dataSource,
                      final FieldSelectionListModel fieldSelectionListModel) {
         view.init(dataSource, fieldSelectionListModel);
+        this.fieldSelectionListModel = fieldSelectionListModel;
+        // Without a data source, a fixed list of fields, as a receipt rule's, is all that a condition may use
+        final List<String> fieldNames = dataSource == null
+                                        && fieldSelectionListModel instanceof final SimpleFieldSelectionListModel list
+                ? list.getFieldNames()
+                : null;
+        conditionEditorControllers.forEach(controller -> {
+            controller.setDataSource(dataSource);
+            controller.setFieldNames(fieldNames);
+        });
     }
 
     /// Sets what the term editors' value picker counts a field's values across, e.g. a dashboard's
@@ -158,6 +186,12 @@ public class ExpressionTreeController extends Controller implements HasContextMe
         return new ExpressionModel().getExpressionFromTree(tree);
     }
 
+    /// @return Why what was typed in an item can't be kept, as a value that isn't a number for a field of numbers,
+    /// with the item, or null if all can, as is checked before the expression is saved or searched.
+    public String getInvalidReason() {
+        return view.getInvalidReason();
+    }
+
     /// Adds an operator to the selected operator (or to the selected term's), or to the root.
     public void addOperator() {
         addNewItem(new Operator());
@@ -168,18 +202,34 @@ public class ExpressionTreeController extends Controller implements HasContextMe
         addNewItem(new Term());
     }
 
-    /// Sets the selected term's value, e.g. one chosen from a list.
+    /// Adds a condition, written in StroomQL, to the selected operator (or to the selected item's), or to the
+    /// root, for a screen whose sources can search by one.
+    public void addCondition() {
+        addNewItem(new ConditionItem("", null));
+    }
+
+    /// Sets the selected term's value, e.g. one chosen from a list, written as a literal of its field's type.
     ///
     /// @param value The value.
     public void insertValue(final String value) {
         if (selectionModel != null) {
             final Item selectedItem = selectionModel.getSelectedObject();
             if (selectedItem instanceof final Term term) {
-                term.setValue(value);
-                fireDirty();
-                view.refresh();
+                if (term.getField() == null || fieldSelectionListModel == null) {
+                    // Its field's type isn't known, so the value is written as its shape reads
+                    insertValue(term, null, value);
+                } else {
+                    fieldSelectionListModel.findFieldByName(term.getField(),
+                            field -> insertValue(term, field.getFldType(), value));
+                }
             }
         }
+    }
+
+    private void insertValue(final Term term, final FieldType type, final String value) {
+        term.write(term.getField(), term.getCondition(), type, List.of(value));
+        fireDirty();
+        view.refresh();
     }
 
     /// Copies the selected item (and the items in it), adding the copy to the same operator.
@@ -220,19 +270,13 @@ public class ExpressionTreeController extends Controller implements HasContextMe
                 }
             }
         } else if (item instanceof final Term term) {
-            final Term newTerm = new Term();
-            newTerm.setField(term.getField());
-            newTerm.setCondition(term.getCondition());
-            newTerm.setValue(term.getValue());
-            newTerm.setLiteral(term.getLiteral());
-            newTerm.setDocRef(term.getDocRef());
-            newTerm.setOptions(term.getOptions());
-            newTerm.setEnabled(term.isEnabled());
-            tree.addChild(parent, newTerm);
+            tree.addChild(parent, term.copy());
         } else if (item instanceof final ConditionItem condition) {
-            final ConditionItem newCondition = new ConditionItem(condition.getExpression(), condition.getFields());
-            newCondition.setEnabled(condition.isEnabled());
-            tree.addChild(parent, newCondition);
+            final ConditionItem copy = condition.copy();
+            tree.addChild(parent, copy);
+            if (copy.needsRead() && !conditionEditorControllers.isEmpty()) {
+                conditionEditorControllers.get(0).read(copy);
+            }
         }
     }
 

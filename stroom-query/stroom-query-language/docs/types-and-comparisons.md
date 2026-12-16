@@ -1662,6 +1662,59 @@ content can change its meaning, so the branch isn't run against real content unt
      `DateExpressionParser.splitValues`. The providers of data no longer write the parameters in again after
      `ResultStoreManager` (event searches, which don't pass through it, still do). The audit log records the
      expression as it was searched, by the types of the source's fields, or as text if one can't be read.
+   - **Decided for 5e**, 2026-12-15: the browser writes the literal of an edited term itself, by its field's type,
+     with the readers of literals it already has, so saving stays as it is and nothing waits for the server; text
+     that can't be read as the type is refused in its box, and an item left so is marked and refuses OK and Save.
+     A typed `=` stays exact: where an old term's edited value has a `*` or `?`, or letters whose case now matters,
+     a note says so and points to `contains`, `starts with` and `ends with`, which ignore case, and `matches
+     regex`, with no new conditions. A condition item is edited, and can be added, as one line of StroomQL, which
+     the server reads when its editing ends, giving its fields or the reason; adding one is offered only where
+     the screen's sources can search by one, as editing is wherever one is shown. `has` and `has_cs` are offered
+     for every text field, the source searching them where it can and Stroom checking each row elsewhere.
+   - **How 5e was built**, 2026-12-15: `TermLiterals` (in `stroom-query-api`, so the browser has it) writes the
+     literal of what is typed in a term's boxes, by its field's type and its condition, with the shape checks of
+     `StroomQLLiterals`: a whole number in range for an ID, integer or long, a number for a float, double or
+     decimal, `true` or `false`, a real date and time or an expression with brackets for a date, a date or an
+     expression for a day, and a duration with no calendar units, in range, for a duration; text of every other
+     type, and of `contains`, `has` and the like whatever the type, is quoted. A field of no known type is read by
+     the shape of the value. A parameter alone is kept for the server to read as the type, and one in the text of a
+     value that isn't text is refused. The values of `in` are split at the commas outside quotes, and shown in one
+     box, quoted only where they would be read otherwise. The client's `Term` keeps what it was saved with until
+     its field, condition or boxes change, and once they do it is typed; an untyped term so edited carries a note
+     for `=`, `!=` and `in` on text where the value has `*`, `?` or letters, and text that can't be read is kept
+     as typed with its reason, marking its box, its item (whose name says why), and refusing the query's Run, the
+     dialog's OK and the document's Save, through `HasInvalidInput` on `ExpressionTree`. A condition item is
+     edited by `ConditionEditor`, one box of StroomQL, which is read by `POST /expression/v1/readCondition`
+     (`ExpressionResource.readCondition`) when typing stops and when editing ends: the server gives the fields by
+     `ConditionFields.fieldsOf` and checks them against the source's from `DataSourceFieldTypes`, any being taken
+     where those aren't known. Until it has been read, a condition can't be kept, as its fields aren't yet known.
+     Add Condition is offered by `ExpressionEditorController.setConditionsAllowed`, set by the receipt rules'
+     editor, and always on a dashboard's query pane. `has` and `has_cs` are in the condition sets of text and
+     keywords of Lucene indexes (`LUCENE_TEXT` and `LUCENE_KEYWORD`, by `ConditionSet.getLucene`), Elasticsearch
+     and Solr, and in the browser's own sets. They aren't in `DEFAULT_TEXT` and `DEFAULT_KEYWORD`, which fields
+     that SQL searches declare too, as of annotations and users, as `TermHandler` can't find words, nor in those of
+     SQL, row matchers, reference data, statistics or receipt rules, whose evaluators don't work it out. So "every
+     text field" of the decision is every text field whose source can search it. A box of a term or
+     condition, which has no room for a line under it in a row, is marked (`aria-invalid`) with the reason as its
+     tooltip as it is typed, and the note shows as it is typed. Fixed on the way: since 3d the browser sent every
+     untyped term without its value, as its encoder (RestyGWT) leaves out a field whose getter is `@JsonIgnore`,
+     as `ExpressionTerm.getValue()` is, so that a dashboard's query and its value picker's scope lost the values
+     of untyped terms; the getter is no longer ignored, and Jackson, which sees only annotated getters there
+     (`@JsonAutoDetect`), still saves the field, so a literal isn't saved again as plain text.
+     After review, 2026-12-16: a read in flight is noted in `PendingInputs` (in the widget library), and the
+     query's Run, Enter in a condition, a dialog's OK and a document's Save and Save As write what is typed in a
+     condition being edited and wait for its read, then go on, rather than refusing it as still being read; an
+     action that waited doesn't write again when it is run, so a read that fails doesn't have it wait for ever. A
+     read that fails, as when the server can't be reached, gives the condition a reason that it can't be kept, and
+     it is read again when Enter is pressed in it, or Run, OK or Save is asked for while it is edited. A copy of a
+     condition still to be read is read itself, as the answer goes to the condition. A receipt rule has no data
+     source, so the editor sends the names of the rule's fields with the condition (`fieldNames`), and the server
+     takes only those. A term whose `${x}` is text, as StroomQL writes it, keeps it as text while its value isn't
+     edited, though its field or condition is. An old `between` shows its values trimmed, as the boxes are, so it
+     isn't taken to be edited when it isn't. A value picked for a term is written by its field's type. The values
+     of `in` that the value picker ticks and adds are split as the box shows them, a value with a comma being in
+     quotes. A value of an IP address field must be an IPv4 or IPv6 address, or a network in CIDR notation, as
+     the server reads one.
 6. The grammars of quick filters and column filters, `RowValueFilter`, `ValPredicateFactory`, include and exclude, and
    the quick filters that match in the browser, moved to the server. Those whose rows are only in the browser send
    them or are given them. The old tokeniser and `SimpleStringExpressionParser` go.

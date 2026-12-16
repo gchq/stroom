@@ -27,8 +27,20 @@ import static org.assertj.core.api.Assertions.assertThat;
 class TestExpressionItemRenderer {
 
     @Test
-    void conditionIsNamedAsOneThatCanNotYetBeEditedHere() {
+    void conditionIsNamedByItsText() {
         assertThat(ExpressionItemRenderer.getName(null, new ConditionItem("lowerCase(Feed) = 'x'", List.of("Feed"))))
-                .isEqualTo("lowerCase(Feed) = 'x', condition, can't be edited here yet");
+                .isEqualTo("lowerCase(Feed) = 'x', condition");
+        assertThat(ExpressionItemRenderer.getName(null, new ConditionItem("", null)))
+                .startsWith("New condition, condition, can't be kept: Must have a condition");
+    }
+
+    // An item that can't be kept says why in its name
+    @Test
+    void conditionThatCantBeReadSaysWhy() {
+        final ConditionItem condition = new ConditionItem("a", List.of());
+        condition.write("b(");
+        condition.checked("b(", null, "Can't be read");
+        assertThat(ExpressionItemRenderer.getName(null, condition))
+                .isEqualTo("b(, condition, can't be kept: Can't be read");
     }
 }

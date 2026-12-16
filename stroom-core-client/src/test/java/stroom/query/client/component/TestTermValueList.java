@@ -51,4 +51,25 @@ class TestTermValueList {
         assertThat(TermValueList.toggle("error", "\"not found\"")).isEqualTo("error, \"not found\"");
         assertThat(TermValueList.toggle("error, \"not found\"", "\"not found\"")).isEqualTo("error");
     }
+
+    @Test
+    void testValuesWithCommasInQuotesAreOneValue() {
+        assertThat(TermValueList.parse("'a, b', c")).containsExactly("a, b", "c");
+        // Removing a value keeps the others as they were typed, in their quotes
+        assertThat(TermValueList.toggle("'a, b', c", "c")).isEqualTo("'a, b'");
+        assertThat(TermValueList.toggle("'a, b', c", "a, b")).isEqualTo("c");
+        assertThat(TermValueList.toggle("'a,b'", "c")).isEqualTo("'a,b', c");
+    }
+
+    @Test
+    void testAPickedValueWithACommaIsAddedInQuotes() {
+        assertThat(TermValueList.toggle("c", "a, b")).isEqualTo("c, 'a, b'");
+    }
+
+    @Test
+    void testValuesAreComparedByTheirText() {
+        // The box shows a value without the quotes the data source gave it
+        assertThat(TermValueList.toggle("error, not found", "\"not found\"")).isEqualTo("error");
+        assertThat(TermValueList.parse("\"not found\"")).containsExactly("not found");
+    }
 }

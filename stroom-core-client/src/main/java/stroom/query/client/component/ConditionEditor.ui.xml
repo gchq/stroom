@@ -1,0 +1,15 @@
+<!DOCTYPE ui:UiBinder SYSTEM "http://dl.google.com/gwt/DTD/xhtml.ent">
+<!--
+  An expression's condition editor (term-editor.css, as a term's): its row, holding the condition's text,
+  written in StroomQL. Hidden until a condition is edited.
+-->
+<ui:UiBinder xmlns:ui="urn:ui:com.google.gwt.uibinder"
+             xmlns:g="urn:import:com.google.gwt.user.client.ui"
+             xmlns:f="urn:import:stroom.widget.form.client">
+    <g:FlowPanel ui:field="layout" styleName="term-editor" visible="false">
+        <g:FlowPanel ui:field="inner" styleName="term-editor__fields">
+            <f:TextBox ui:field="textBox" addStyleNames="term-editor__item term-editor__item--wide"
+                       ariaLabel="Condition, in StroomQL" placeholder="A condition, as lowerCase(Feed) = 'x'"/>
+        </g:FlowPanel>
+    </g:FlowPanel>
+</ui:UiBinder>

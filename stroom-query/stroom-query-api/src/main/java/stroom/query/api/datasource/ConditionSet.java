@@ -60,6 +60,14 @@ public enum ConditionSet {
             Condition.NOT_EQUALS,
             Condition.IN,
             Condition.IN_DICTIONARY),
+    // A keyword of a Lucene index, which also finds words (has), as the index analyses it
+    LUCENE_KEYWORD(
+            Condition.EQUALS,
+            Condition.NOT_EQUALS,
+            Condition.IN,
+            Condition.IN_DICTIONARY,
+            Condition.HAS,
+            Condition.HAS_CASE_SENSITIVE),
     DEFAULT_DENSE_VECTOR(
             Condition.EQUALS,
             Condition.NOT_EQUALS,
@@ -81,11 +89,20 @@ public enum ConditionSet {
             Condition.NOT_EQUALS,
             Condition.IN,
             Condition.IN_DICTIONARY),
+    // Declared by fields that SQL searches too, which can't find words, so it has no has
     DEFAULT_TEXT(
             Condition.EQUALS,
             Condition.NOT_EQUALS,
             Condition.IN,
             Condition.IN_DICTIONARY),
+    // Text of a Lucene index, which also finds words (has), as the index analyses it
+    LUCENE_TEXT(
+            Condition.EQUALS,
+            Condition.NOT_EQUALS,
+            Condition.IN,
+            Condition.IN_DICTIONARY,
+            Condition.HAS,
+            Condition.HAS_CASE_SENSITIVE),
     CASE_SENSITIVE_TEXT(
             Condition.EQUALS,
             Condition.NOT_EQUALS,
@@ -150,7 +167,9 @@ public enum ConditionSet {
             Condition.IN_DICTIONARY,
             Condition.MATCHES_REGEX,
             Condition.IS_NULL,
-            Condition.IS_NOT_NULL),
+            Condition.IS_NOT_NULL,
+            Condition.HAS,
+            Condition.HAS_CASE_SENSITIVE),
     // A boolean field has only two values, so is only compared with one of them
     ELASTIC_BOOLEAN(
             Condition.EQUALS,
@@ -178,7 +197,9 @@ public enum ConditionSet {
             Condition.IN,
             Condition.IN_DICTIONARY,
             Condition.IS_NULL,
-            Condition.IS_NOT_NULL),
+            Condition.IS_NOT_NULL,
+            Condition.HAS,
+            Condition.HAS_CASE_SENSITIVE),
     SOLR_DATE(
             Condition.EQUALS,
             Condition.NOT_EQUALS,
@@ -345,12 +366,16 @@ public enum ConditionSet {
             Condition.LESS_THAN,
             Condition.LESS_THAN_OR_EQUAL_TO,
             Condition.IN,
-            Condition.IN_DICTIONARY),
+            Condition.IN_DICTIONARY,
+            Condition.HAS,
+            Condition.HAS_CASE_SENSITIVE),
     UI_TEXT(
             Condition.EQUALS,
             Condition.NOT_EQUALS,
             Condition.IN,
-            Condition.IN_DICTIONARY),
+            Condition.IN_DICTIONARY,
+            Condition.HAS,
+            Condition.HAS_CASE_SENSITIVE),
     UI_DOC_REF(
             Condition.EQUALS,
             Condition.NOT_EQUALS,
@@ -557,6 +582,20 @@ public enum ConditionSet {
         } else {
             return ConditionSet.ELASTIC_TEXT;
         }
+    }
+
+    /// Gives the conditions of a field of a Lucene index: those of [#getDefault(FieldType)], and has for text and
+    /// keywords, which the index searches by its analyser.
+    ///
+    /// @param fieldType The type of the field.
+    /// @return The conditions.
+    public static ConditionSet getLucene(final FieldType fieldType) {
+        if (FieldType.TEXT.equals(fieldType)) {
+            return LUCENE_TEXT;
+        } else if (FieldType.KEYWORD.equals(fieldType)) {
+            return LUCENE_KEYWORD;
+        }
+        return getDefault(fieldType);
     }
 
     public static ConditionSet getUiDefaultConditions(final FieldType fieldType) {

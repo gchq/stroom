@@ -1311,6 +1311,7 @@ class stroom.query.api.datasource.ConditionSet - public java.util.List<stroom.qu
 class stroom.query.api.datasource.ConditionSet - public static <T extends java.lang.Enum<T>> T java.lang.Enum.valueOf(java.lang.Class<T>,java.lang.String)
 class stroom.query.api.datasource.ConditionSet - public static stroom.query.api.datasource.ConditionSet stroom.query.api.datasource.ConditionSet.getDefault(stroom.query.api.datasource.FieldType)
 class stroom.query.api.datasource.ConditionSet - public static stroom.query.api.datasource.ConditionSet stroom.query.api.datasource.ConditionSet.getElastic(stroom.query.api.datasource.FieldType)
+class stroom.query.api.datasource.ConditionSet - public static stroom.query.api.datasource.ConditionSet stroom.query.api.datasource.ConditionSet.getLucene(stroom.query.api.datasource.FieldType)
 class stroom.query.api.datasource.ConditionSet - public static stroom.query.api.datasource.ConditionSet stroom.query.api.datasource.ConditionSet.getSolr(stroom.query.api.datasource.FieldType)
 class stroom.query.api.datasource.ConditionSet - public static stroom.query.api.datasource.ConditionSet stroom.query.api.datasource.ConditionSet.getUiDefaultConditions(stroom.query.api.datasource.FieldType)
 class stroom.query.api.datasource.ConditionSet - public static stroom.query.api.datasource.ConditionSet stroom.query.api.datasource.ConditionSet.valueOf(java.lang.String)

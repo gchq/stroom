@@ -42,5 +42,9 @@
         </g:FlowPanel>
         <tx:Label ui:field="fieldTypeLabel" addStyleNames="term-editor__label term-editor__label--field-type" wordWrap="false"
                  visible="false"/>
+        <!-- What an old term means now that its value is typed, as that * is no longer a wildcard: its start,
+             with all of it in its tooltip, as a row has no room for a line under it -->
+        <tx:Label ui:field="note" addStyleNames="term-editor__label term-editor__label--note" wordWrap="false"
+                 visible="false"/>
     </g:FlowPanel>
 </ui:UiBinder>

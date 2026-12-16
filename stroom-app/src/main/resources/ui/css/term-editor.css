@@ -165,3 +165,15 @@
 		color: GrayText;
 	}
 }
+
+/* What an old term means now that its value is typed (e.g. that * is no longer a wildcard): as much of it
+   as the row has room for, all of it in its tooltip */
+.term-editor__label.term-editor__label--note {
+	display: block;
+	max-width: calc(400px * var(--text-scale));
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	line-height: 23px;
+	font-style: italic;
+}

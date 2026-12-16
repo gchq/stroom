@@ -29,6 +29,7 @@ import com.google.gwt.dom.client.EventTarget;
 import com.google.gwt.event.dom.client.KeyCodes;
 import com.google.gwt.event.dom.client.KeyDownEvent;
 import com.google.gwt.event.dom.client.KeyDownHandler;
+import com.google.gwt.event.dom.client.KeyUpHandler;
 import com.google.gwt.event.dom.client.MouseDownEvent;
 import com.google.gwt.event.logical.shared.HasValueChangeHandlers;
 import com.google.gwt.event.logical.shared.ValueChangeEvent;
@@ -196,6 +197,14 @@ public class SuggestionBox extends Component implements Focus, HasValueChangeHan
         });
     }
 
+    /// Adds a handler told when a key is let go in the field, as text is typed.
+    ///
+    /// @param handler The handler.
+    /// @return Its registration.
+    public HandlerRegistration addKeyUpHandler(final KeyUpHandler handler) {
+        return input.addKeyUpHandler(handler);
+    }
+
     @Override
     public HandlerRegistration addValueChangeHandler(final ValueChangeHandler<String> handler) {
         return addHandler(handler, ValueChangeEvent.getType());
@@ -215,6 +224,12 @@ public class SuggestionBox extends Component implements Focus, HasValueChangeHan
     /// @param invalidReason Given the text, says why it can't be kept, or gives null if it can.
     public void setInvalidReason(final Function<String, String> invalidReason) {
         input.setInvalidReason(invalidReason);
+    }
+
+    /// Says why the field's text can't be kept, or clears that, as leaving it does, e.g. for text the screen put
+    /// in it ([InvalidInputs#showReason]).
+    public void showValidity() {
+        InvalidInputs.showReason(input);
     }
 
     /// @param enabled Whether the field can be used.

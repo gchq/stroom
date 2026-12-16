@@ -24,7 +24,6 @@ import stroom.query.client.ConditionItem;
 import stroom.query.client.Item;
 import stroom.query.client.Operator;
 import stroom.query.client.Term;
-import stroom.util.shared.StringUtil;
 import stroom.widget.htree.client.treelayout.util.DefaultTreeForTreeLayout;
 
 import java.util.List;
@@ -67,18 +66,7 @@ public class ExpressionModel {
                 return operator;
 
             } else if (expressionItem instanceof ExpressionTerm) {
-                final ExpressionTerm expressionTerm = (ExpressionTerm) expressionItem;
-
-                final Term term = new Term();
-                term.setField(expressionTerm.getField());
-                term.setCondition(expressionTerm.getCondition());
-                term.setValue(StringUtil.trimWhitespace(expressionTerm.getValue()));
-                term.setLiteral(expressionTerm.getLiteral());
-                term.setDocRef(expressionTerm.getDocRef());
-                term.setOptions(expressionTerm.getOptions());
-                term.setEnabled(expressionTerm.enabled());
-
-                return term;
+                return Term.of((ExpressionTerm) expressionItem);
             } else if (expressionItem instanceof final ExpressionCondition expressionCondition) {
                 final ConditionItem condition = new ConditionItem(expressionCondition.getExpression(),
                         expressionCondition.getFields());
@@ -120,23 +108,8 @@ public class ExpressionModel {
                             .op(operator.getOp());
                     addChildrenFromTree(operator, childDest, tree);
                     dest.addOperator(childDest.build());
-                } else if (child instanceof Term) {
-                    final Term term = (Term) child;
-                    final String termValue = StringUtil.trimWhitespace(term.getValue());
-
-                    final ExpressionTerm.Builder builder = ExpressionTerm.builder()
-                            .enabled(term.isEnabled())
-                            .field(term.getField())
-                            .condition(term.getCondition())
-                            .docRef(term.getDocRef())
-                            .options(term.getOptions());
-                    // A literal is kept while the value is still its plain text, and is plain text once edited.
-                    if (term.getCurrentLiteral() != null) {
-                        builder.literal(term.getCurrentLiteral());
-                    } else {
-                        builder.value(termValue);
-                    }
-                    dest.addTerm(builder.build());
+                } else if (child instanceof final Term term) {
+                    dest.addTerm(term.toExpressionTerm());
                 } else if (child instanceof final ConditionItem condition) {
                     dest.addItem(ExpressionCondition.builder()
                             .enabled(condition.isEnabled())

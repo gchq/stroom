@@ -151,6 +151,24 @@ class TestExpressionTerm {
                 .containsExactly(Map.entry("optionA", "true"));
     }
 
+    // A literal is saved alone, not again as plain text, which getValue() gives
+    @Test
+    void testSerialisation_literalIsSavedWithoutItsValue() {
+        final ExpressionTerm term = ExpressionTerm.builder()
+                .field("user")
+                .condition(Condition.IN)
+                .literal("('a, b', 'c')")
+                .build();
+
+        final String json = JsonUtil.writeValueAsString(term, false);
+        assertThat(json)
+                .isEqualTo("{\"type\":\"term\",\"field\":\"user\",\"condition\":\"IN\",\"literal\":\"('a, b', 'c')\"}");
+        assertThat(JsonUtil.readValue(json, ExpressionTerm.class))
+                .isEqualTo(term);
+        assertThat(term.getValue())
+                .isEqualTo("a, b,c");
+    }
+
     @Test
     void testDeserialisation_legacyJsonHasNoOptions() {
         final ExpressionTerm term = JsonUtil.readValue(

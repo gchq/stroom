@@ -96,7 +96,7 @@ public final class StroomQLLiterals {
     }
 
     // Whether text is one whole literal of text in single quotes, as `'prod'` or `'it\'s'`.
-    private static boolean isTextLiteral(final String value) {
+    static boolean isTextLiteral(final String value) {
         if (value == null
             || value.length() < 2
             || value.charAt(0) != '\''
@@ -134,7 +134,7 @@ public final class StroomQLLiterals {
 
     // Whether a number that is shaped as one is one that StroomQL reads: a whole number in the range of a long, or
     // one with a point or an exponent that a double can hold.
-    private static boolean isNumberInRange(final String value, final int start) {
+    static boolean isNumberInRange(final String value, final int start) {
         final String sign = value.charAt(0) == '-'
                 ? "-"
                 : "";
@@ -173,7 +173,7 @@ public final class StroomQLLiterals {
     // Whether a duration or period that is shaped as one is one that StroomQL reads, as its reader works it out: a
     // duration's parts, each a whole number of nanoseconds and fitting a long in its unit, add up to at most a long
     // of seconds, and a period's months, with a year as 12, and days, with a week as 7, each fit an int.
-    private static boolean isDurationInRange(final String value, final int start) {
+    static boolean isDurationInRange(final String value, final int start) {
         BigInteger totalNanos = BigInteger.ZERO;
         BigInteger months = BigInteger.ZERO;
         BigInteger days = BigInteger.ZERO;
@@ -225,7 +225,7 @@ public final class StroomQLLiterals {
     // Whether a date or datetime that is shaped as one is a day and time that there are: a month of the year, a
     // day of the month, in the years 1 to 9999, a time of the day, with 24:00 for the midnight that ends it, and an
     // offset of at most 18 hours.
-    private static boolean isRealDate(final String value) {
+    static boolean isRealDate(final String value) {
         final int year = Integer.parseInt(value.substring(0, 4));
         final int month = Integer.parseInt(value.substring(5, 7));
         final int day = Integer.parseInt(value.substring(8, 10));
@@ -274,7 +274,7 @@ public final class StroomQLLiterals {
     }
 
     // A long, as 5, 1_000 or 0x1F, or a double, as 1.5, .5 or 1e3, to the end of the text.
-    private static boolean isNumber(final String text, final int start) {
+    static boolean isNumber(final String text, final int start) {
         if (text.startsWith("0x", start)) {
             final int end = digits(text, start + 2, true);
             return end > start + 2 && end == text.length();
@@ -313,7 +313,7 @@ public final class StroomQLLiterals {
 
     // A duration, as 1h30m or 1.5s, or a period, as 1y2M or 3d, to the end of the text. A period's units have no
     // fraction, and the two aren't mixed in one literal.
-    private static boolean isDuration(final String text, final int start) {
+    static boolean isDuration(final String text, final int start) {
         int i = start;
         boolean duration = false;
         boolean period = false;
@@ -356,7 +356,7 @@ public final class StroomQLLiterals {
     }
 
     // A date, as 2024-01-01, or a datetime, as 2024-01-01T10:00, 2024-01-01T10:00:00.5Z or 2024-01-01T10:00+01:00.
-    private static boolean isDate(final String text) {
+    static boolean isDate(final String text) {
         if (!(digitsAt(text, 0, 4) && charAt(text, 4, '-') && digitsAt(text, 5, 2) && charAt(text, 7, '-')
               && digitsAt(text, 8, 2))) {
             return false;

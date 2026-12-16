@@ -41,6 +41,7 @@ import stroom.security.client.api.ClientSecurityContext;
 import stroom.security.shared.DocumentPermission;
 import stroom.util.shared.NullSafe;
 import stroom.widget.component.client.Controller;
+import stroom.widget.form.client.PendingInputs;
 import stroom.widget.task.client.SimpleTask;
 import stroom.widget.task.client.Task;
 import stroom.widget.task.client.TaskMonitor;
@@ -306,6 +307,10 @@ public abstract class DocumentPlugin<D> extends TabPlugin implements HasSave {
     }
 
     public void save(final DocumentTabData tabData, final Runnable onComplete) {
+        // Input the server is still checking, as a condition just typed, is checked first
+        if (PendingInputs.defer(() -> save(tabData, onComplete))) {
+            return;
+        }
         if (tabData instanceof DocumentEditorHost<?>) {
             final DocumentEditorHost<D> controller = (DocumentEditorHost<D>) tabData;
             // Nothing is saved once its tab is closed, e.g. by a save that was waiting, as the user has

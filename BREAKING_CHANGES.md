@@ -120,6 +120,21 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
     that aren't in brackets, as a date term's are. This is so in the query of a pane, its selection query, the
     values that the value picker counts, and the query that the audit log records. The parameters are written in
     once, where each provider of data wrote them in again, so a value with `${` in it is kept as it is given.
+  * A term edited in the expression editor is saved as a literal of its field's type, as StroomQL's `where` writes
+    one, where it was saved as plain text: `'abc'` for text, `10` for a number, `1h30m` for a duration. Its `=` is
+    then exact, so `*` and `?` are characters and case matters, as a note under the term says, where an old term's
+    `=` had wildcards and ignored case; `contains`, `starts with` and `ends with`, which ignore case, or `matches
+    regex` do what it did. A term that isn't edited is saved as it was. Text that can't be read as the field's
+    type, as `lots` for a number, is refused, and the query can't be run or saved, nor the dialog closed with OK,
+    until it is put right.
+  * A condition item can be edited, and added where the screen's sources can search by one, as on a dashboard's
+    query and in receipt rules, as one line of StroomQL, which Stroom reads, giving the fields that it uses, or why
+    it can't be read, as when it names a field that the data source hasn't, or, in a receipt rule, one that isn't
+    among the rule's fields.
+  * A value of an IP address field must be an IPv4 or IPv6 address, or a network in CIDR notation, as
+    `10.0.0.0/8`, when the term is edited.
+  * `has` and `has_cs` are offered for the text and keyword fields of Lucene indexes, Elasticsearch and Solr,
+    beside `contains`.
 
 * A conditional formatting rule matches as a column filter does. A term compares a column's values as its format
   reads them, Number, Date Time, Duration or Text, and what is typed is read by the format too, a datetime by the

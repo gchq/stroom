@@ -28,6 +28,7 @@ import stroom.gwt.workbench.client.app.rest.RestReply;
 import stroom.gwt.workbench.client.app.rest.StartupFixtures;
 import stroom.gwt.workbench.client.app.screen.ScreenHarness;
 import stroom.gwt.workbench.client.app.screen.StroomDom;
+import stroom.gwt.workbench.client.widgets.query.ConditionFixture;
 import stroom.gwt.workbench.framework.client.play.Play;
 import stroom.gwt.workbench.framework.client.play.Query;
 import stroom.gwt.workbench.framework.client.play.TextMatch;
@@ -46,6 +47,7 @@ import com.google.gwt.user.client.ui.Widget;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /// Stories of `App/Main/DataReceiptRulesScreen`, showing Stroom's real [RuleSetTabController] (the
 /// 'Data Receipt Rules' tab, as `ReceiveDataRuleSetPlugin` opens it: the Rules, Fields and
@@ -83,6 +85,9 @@ public final class DataReceiptRulesScreenStories {
     // How long a slow Save takes
     private static final int SLOW_SAVE_MILLIS = 5000;
 
+    // Reads a rule's conditions, over the fields that the rules have
+    // As the server, which knows no data source for a receipt rule: the rule's fields are sent with the condition
+    private static final ConditionFixture CONDITIONS = new ConditionFixture(Set.of());
     private static final RestFixtures FIXTURES = fixtures(0);
     private static final RestFixtures SLOW_SAVE_FIXTURES = fixtures(SLOW_SAVE_MILLIS);
 
@@ -360,6 +365,80 @@ public final class DataReceiptRulesScreenStories {
                     play.expect(screen.queryByText("Edit Rule", StroomDom.DIALOG_TITLE)).toBeNull();
                     expectNoProblems(play);
                 })
+                // A rule's expression can have a condition written in StroomQL, which Stroom reads; OK
+                // keeps it in the rule
+                .story("RuleConditionOk", context -> render(context, false))
+                .withPlay(play -> {
+                    final Play screen = play.screen();
+                    play.findByText("Reject test feeds");
+                    play.click(play.getByTitle("New Rule"));
+                    final Play dialog = dialog(screen, "Edit Rule");
+                    play.type(dialog.querySelector("#ruleRuleName"), "Lower case feeds");
+                    addCondition(play, dialog, "lowerCase(Feed) = Feed");
+                    play.waitFor(() -> play.expect(dialog.getByRole("treeitem",
+                            TextMatch.exact("lowerCase(Feed) = Feed, condition"))).toBeInTheDocument());
+                    play.click(dialog.getByRole("button", StroomDom.button("OK")));
+                    play.waitFor(() -> play.expect(screen.queryByText("Edit Rule", StroomDom.DIALOG_TITLE))
+                            .toBeNull());
+                    play.waitFor(() -> play.expect(play.getByText("Lower case feeds")).toBeInTheDocument());
+                    play.click(play.getByTitle("Edit Selected Rule"));
+                    final Play again = dialog(screen, "Edit Rule");
+                    play.expect(again.getByRole("treeitem", TextMatch.exact("lowerCase(Feed) = Feed, condition")))
+                            .toBeInTheDocument();
+                    play.click(again.getByRole("button", StroomDom.button("Cancel")));
+                    expectNoProblems(play);
+                })
+                // OK pressed just after typing a condition waits for Stroom to read it, and then keeps it
+                .story("RuleConditionOkAtOnce", context -> render(context, false))
+                .withPlay(play -> {
+                    final Play screen = play.screen();
+                    play.findByText("Reject test feeds");
+                    play.click(play.getByTitle("New Rule"));
+                    final Play dialog = dialog(screen, "Edit Rule");
+                    play.type(dialog.querySelector("#ruleRuleName"), "Typed feeds");
+                    play.click(dialog.getByTitle("Add Condition"));
+                    final Query box = dialog.getByRole("textbox", "Condition, in StroomQL");
+                    play.waitFor(() -> play.expect(box).toHaveValue(""));
+                    play.click(box);
+                    play.type(box, "System = Feed");
+                    play.click(dialog.getByRole("button", StroomDom.button("OK")));
+                    play.waitFor(() -> play.expect(screen.queryByText("Edit Rule", StroomDom.DIALOG_TITLE))
+                            .toBeNull());
+                    play.waitFor(() -> play.expect(play.getByText("Typed feeds")).toBeInTheDocument());
+                    expectNoProblems(play);
+                })
+                // Cancel drops a condition added to the rule
+                .story("RuleConditionCancel", context -> render(context, false))
+                .withPlay(play -> {
+                    final Play screen = play.screen();
+                    play.click(play.findByText("Reject test feeds"));
+                    play.click(play.getByTitle("Edit Selected Rule"));
+                    final Play dialog = dialog(screen, "Edit Rule");
+                    addCondition(play, dialog, "System = 'x'");
+                    play.click(dialog.getByRole("button", StroomDom.button("Cancel")));
+                    play.waitFor(() -> play.expect(screen.queryByText("Edit Rule", StroomDom.DIALOG_TITLE))
+                            .toBeNull());
+                    play.expect(play.getByRole("button", SAVE)).toHaveAttribute("aria-disabled", "true");
+                    expectNoProblems(play);
+                })
+                // A condition that Stroom can't read can't be kept: OK is refused, the dialog stays
+                // and the condition is edited again, saying why
+                .story("RuleConditionRefusesOk", context -> render(context, false))
+                .withPlay(play -> {
+                    final Play screen = play.screen();
+                    play.click(play.findByText("Reject test feeds"));
+                    play.click(play.getByTitle("Edit Selected Rule"));
+                    final Play dialog = dialog(screen, "Edit Rule");
+                    addCondition(play, dialog, "lowerCase(Nope) = 'x'");
+                    play.waitFor(() -> play.expect(dialog.getByRole("treeitem", TextMatch.containing(
+                            "which isn't one of the fields here"))).toBeInTheDocument());
+                    play.click(dialog.getByRole("button", StroomDom.button("OK")));
+                    play.waitFor(() -> play.expect(dialog.getByRole("textbox", "Condition, in StroomQL"))
+                            .toHaveFocus());
+                    play.expect(screen.getByText("Edit Rule", StroomDom.DIALOG_TITLE)).toBeInTheDocument();
+                    play.click(dialog.getByRole("button", StroomDom.button("Cancel")));
+                    expectNoProblems(play);
+                })
                 // A field edited (its type: a field is the same field while its name is) and edited
                 // again without selecting it again opens as it now is. Before, the selection kept the
                 // field as it was, so the second Edit opened the old type
@@ -514,11 +593,23 @@ public final class DataReceiptRulesScreenStories {
     private static RestFixtures fixtures(final int saveMillis) {
         return RestFixtures.builder()
                 .get(RULES_PATH, RestReply.json(RULES))
+                .post(ConditionFixture.READ_CONDITION, request -> CONDITIONS.read(request.getBody()))
                 .put(RULES_PATH, request -> RestReply.json(request.getBody())
                         .delayed(request.getBody().contains(NEWER_RULE)
                                 ? 0
                                 : saveMillis))
                 .build();
+    }
+
+    // Adds a condition to the rule's expression and leaves it, so that Stroom reads it
+    private static void addCondition(final Play play, final Play dialog, final String condition) {
+        play.click(dialog.getByTitle("Add Condition"));
+        final Query box = dialog.getByRole("textbox", "Condition, in StroomQL");
+        play.waitFor(() -> play.expect(box).toHaveValue(""));
+        play.click(box);
+        play.type(box, condition);
+        play.keyboard("{Escape}");
+        play.waitFor(() -> play.expect(dialog.queryByRole("textbox", "Condition, in StroomQL")).toBeNull());
     }
 
     private static void addRule(final Play play, final String name) {

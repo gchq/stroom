@@ -40,6 +40,7 @@ public final class ExpressionItemRenderer implements CellRenderer<Item>, NodeExt
     private final FlowPanel panel;
     private final OperatorEditor operatorEditor;
     private final TermEditor termEditor;
+    private final ConditionEditor conditionEditor;
     private final List<ExpressionItemBox> boxes = new ArrayList<>();
     private SelectionModel<Item> selectionModel;
     // The item opened for editing (e.g. by a click), which shows its editor while it is selected;
@@ -48,11 +49,13 @@ public final class ExpressionItemRenderer implements CellRenderer<Item>, NodeExt
 
     public ExpressionItemRenderer(final FlowPanel panel,
                                   final OperatorEditor operatorEditor,
-                                  final TermEditor termEditor) {
+                                  final TermEditor termEditor,
+                                  final ConditionEditor conditionEditor) {
         this.panel = panel;
 
         this.operatorEditor = operatorEditor;
         this.termEditor = termEditor;
+        this.conditionEditor = conditionEditor;
     }
 
     @Override
@@ -84,14 +87,19 @@ public final class ExpressionItemRenderer implements CellRenderer<Item>, NodeExt
         } else if (editing != null && editing.equals(item) && item instanceof final Term term) {
             termEditor.startEdit(term);
             box.setEditor(termEditor, termEditor.getRow());
+        } else if (editing != null && editing.equals(item) && item instanceof final ConditionItem condition) {
+            conditionEditor.startEdit(condition);
+            box.setEditor(conditionEditor, conditionEditor.getRow());
         } else {
             if (editing == null) {
                 operatorEditor.removeFromParent();
                 termEditor.removeFromParent();
+                conditionEditor.removeFromParent();
             }
             box.setLabel(item.toString());
         }
 
+        box.setInvalid(item.getInvalidReason());
         box.setSelected(selected);
         setTreeItem(box, (DefaultTreeForTreeLayout<Item>) treeLayout.getTree(), item, selected, selectedItem);
     }
@@ -124,8 +132,8 @@ public final class ExpressionItemRenderer implements CellRenderer<Item>, NodeExt
     }
 
     /// Gets an item's name, e.g. for assistive technology: a term's text ("StreamId > 1000"), a condition's
-    /// with what it is ("lowerCase(Feed) = 'x', condition, can't be edited here yet"), or an operator's and how many
-    /// items it has ("OR, 2 items").
+    /// with what it is ("lowerCase(Feed) = 'x', condition"), or an operator's and how many items it has ("OR, 2
+    /// items"), with why what was typed in it can't be kept, if it can't.
     ///
     /// @param tree The tree.
     /// @param item The item.
@@ -140,14 +148,18 @@ public final class ExpressionItemRenderer implements CellRenderer<Item>, NodeExt
                     : " items");
         }
         final String text = item.toString().trim();
+        final String invalid = item.getInvalidReason() == null
+                ? ""
+                : ", can't be kept: " + item.getInvalidReason();
         if (item instanceof ConditionItem) {
-            // A condition is written in StroomQL, which the tree can show, move, copy, disable and delete, but not
-            // yet edit.
-            return text + ", condition, can't be edited here yet";
+            // A condition is written in StroomQL.
+            return (text.isEmpty()
+                    ? "New condition"
+                    : text) + ", condition" + invalid;
         }
-        return text.isEmpty()
+        return (text.isEmpty()
                 ? "New term"
-                : text;
+                : text) + invalid;
     }
 
     /// Sets the item opened for editing, which shows its editor while it is selected, or none.
