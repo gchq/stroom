@@ -22,6 +22,8 @@ import stroom.query.api.ExpressionUtil;
 import stroom.query.api.Query;
 import stroom.query.api.SearchRequest;
 import stroom.query.api.datasource.ConditionSet;
+import stroom.query.api.datasource.DenseVectorFieldConfig;
+import stroom.query.api.datasource.DenseVectorFieldConfig.VectorSimilarityFunctionType;
 import stroom.query.api.datasource.FieldType;
 import stroom.query.api.datasource.FindFieldCriteria;
 import stroom.query.api.datasource.IndexField;
@@ -56,6 +58,9 @@ import co.elastic.clients.elasticsearch.ElasticsearchClient;
 import co.elastic.clients.elasticsearch._types.ExpandWildcard;
 import co.elastic.clients.elasticsearch._types.mapping.BooleanProperty;
 import co.elastic.clients.elasticsearch._types.mapping.DateProperty;
+import co.elastic.clients.elasticsearch._types.mapping.DenseVectorElementType;
+import co.elastic.clients.elasticsearch._types.mapping.DenseVectorProperty;
+import co.elastic.clients.elasticsearch._types.mapping.DenseVectorSimilarity;
 import co.elastic.clients.elasticsearch._types.mapping.FieldAliasProperty;
 import co.elastic.clients.elasticsearch._types.mapping.FieldMapping;
 import co.elastic.clients.elasticsearch._types.mapping.IpProperty;
@@ -331,6 +336,8 @@ public class ElasticSearchProvider implements SearchProvider, ElasticIndexServic
                 String nativeType = getFieldTypeFromMapping(key, fieldMeta);
                 final String fieldName = fieldMeta.fullName();
                 final boolean indexed = fieldIsIndexed(fieldMeta);
+                // The mapping that says what the field holds, which for an alias is its target's.
+                FieldMapping typeMeta = fieldMeta;
 
                 if (nativeType == null) {
                     return;
@@ -340,6 +347,7 @@ public class ElasticSearchProvider implements SearchProvider, ElasticIndexServic
                         final String aliasPath = getAliasPathFromMapping(fieldName, fieldMeta);
                         final FieldMapping targetFieldMeta = fieldMappings.get(aliasPath);
                         nativeType = getFieldTypeFromMapping(aliasPath, targetFieldMeta);
+                        typeMeta = targetFieldMeta;
                     } catch (final Exception e) {
                         LOGGER.error("Could not determine mapping type for alias field '{}'", fieldName);
                     }
@@ -352,6 +360,7 @@ public class ElasticSearchProvider implements SearchProvider, ElasticIndexServic
                         .fldType(type)
                         .nativeType(nativeType)
                         .indexed(indexed)
+                        .denseVectorFieldConfig(getDenseVectorFieldConfig(typeMeta))
                         .build();
                 fieldsMap.put(fieldName, field);
             } catch (final UnsupportedTypeException e) {
@@ -362,6 +371,48 @@ public class ElasticSearchProvider implements SearchProvider, ElasticIndexServic
         });
 
         return fieldsMap;
+    }
+
+    /// Reads what a vector similarity threshold needs to know about a vector field from its mapping.
+    ///
+    /// @param fieldMeta The field's mapping, or `null`.
+    /// @return The vector field's settings, holding its similarity function, or `null` if the field is
+    /// not a vector field. The similarity function is `null` if the vectors are not floats, as the
+    /// threshold's scores are worked out for float vectors only.
+    static DenseVectorFieldConfig getDenseVectorFieldConfig(final FieldMapping fieldMeta) {
+        final DenseVectorProperty property = NullSafe.get(fieldMeta, meta -> meta.mapping()
+                .values()
+                .stream()
+                .filter(Property::isDenseVector)
+                .map(Property::denseVector)
+                .findFirst()
+                .orElse(null));
+        if (property == null) {
+            return null;
+        }
+        return DenseVectorFieldConfig.builder()
+                .vectorSimilarityFunction(getVectorSimilarityFunction(property))
+                .build();
+    }
+
+    private static VectorSimilarityFunctionType getVectorSimilarityFunction(final DenseVectorProperty property) {
+        final DenseVectorElementType elementType = property.elementType();
+        if (elementType != null
+            && elementType != DenseVectorElementType.Float
+            && elementType != DenseVectorElementType.Bfloat16) {
+            return null;
+        }
+        final DenseVectorSimilarity similarity = property.similarity();
+        if (similarity == null) {
+            // Elasticsearch's default for float vectors.
+            return VectorSimilarityFunctionType.COSINE;
+        }
+        return switch (similarity) {
+            case Cosine -> VectorSimilarityFunctionType.COSINE;
+            case DotProduct -> VectorSimilarityFunctionType.DOT_PRODUCT;
+            case L2Norm -> VectorSimilarityFunctionType.EUCLIDEAN;
+            case MaxInnerProduct -> VectorSimilarityFunctionType.MAXIMUM_INNER_PRODUCT;
+        };
     }
 
     /**

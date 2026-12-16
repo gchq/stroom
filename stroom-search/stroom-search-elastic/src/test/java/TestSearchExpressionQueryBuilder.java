@@ -21,6 +21,8 @@ import stroom.query.api.DateTimeSettings;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionOperator.Op;
 import stroom.query.api.ExpressionTerm.Condition;
+import stroom.query.api.datasource.DenseVectorFieldConfig;
+import stroom.query.api.datasource.DenseVectorFieldConfig.VectorSimilarityFunctionType;
 import stroom.query.api.datasource.FieldType;
 import stroom.query.common.v2.DateExpressionParser;
 import stroom.query.common.v2.MockIndexFieldCache;
@@ -36,6 +38,7 @@ import co.elastic.clients.elasticsearch._types.mapping.Property.Kind;
 import co.elastic.clients.elasticsearch._types.query_dsl.BoolQuery;
 import co.elastic.clients.elasticsearch._types.query_dsl.Query;
 import co.elastic.clients.elasticsearch._types.query_dsl.RangeQuery;
+import co.elastic.clients.elasticsearch._types.query_dsl.ScriptScoreQuery;
 import co.elastic.clients.elasticsearch._types.query_dsl.TermQuery;
 import dev.langchain4j.data.embedding.Embedding;
 import dev.langchain4j.data.segment.TextSegment;
@@ -77,8 +80,20 @@ public class TestSearchExpressionQueryBuilder {
     private static final String STATUS_FIELD = "status";
     private static final String TYPE_FIELD = "type";
     private static final DocRef DICTIONARY = new DocRef("Dictionary", "dictionary", "dictionary");
-    private static final String NEGATED_MESSAGE = "Vector field 'vec' cannot be negated. A vector search finds "
-                                                  + "the nearest matches; it cannot find everything except them.";
+    private static final String MIP_VECTOR_FIELD = "mvec";
+    private static final String BYTE_VECTOR_FIELD = "bvec";
+    private static final String TIME_FIELD = "EventTime";
+    private static final float THRESHOLD = 0.8F;
+    private static final String DOT_PRODUCT_SCRIPT =
+            "Math.max((1.0 + dotProduct(params.query_vector, params.field)) / 2.0, 0.0)";
+    private static final String NEGATED_MESSAGE = "Vector field 'vec' cannot be negated without a similarity "
+                                                  + "threshold. Set one on the index to exclude rows similar "
+                                                  + "to the text.";
+    private static final String NOT_NARROWED_MESSAGE = "Vector field 'vec' cannot be negated in a search that "
+                                                       + "nothing else narrows, as the similarity of every row "
+                                                       + "would be checked. AND it with another condition, such "
+                                                       + "as a feed, or set a time range if the index has a "
+                                                       + "time field.";
 
     private final EmbeddingModel embeddingModel = Mockito.mock(EmbeddingModel.class);
     private final WordListProvider wordListProvider = Mockito.mock(WordListProvider.class);
@@ -256,24 +271,283 @@ public class TestSearchExpressionQueryBuilder {
     }
 
     @Test
-    void testNotOnVectorTermIsRefused() {
+    void testNotOnVectorTermWithoutAThresholdIsRefused() {
         assertThatThrownBy(() -> buildQuery(ExpressionOperator.builder()
-                .addOperator(ExpressionOperator.builder()
-                        .op(Op.NOT)
-                        .addTerm(VECTOR_FIELD, Condition.EQUALS, "a")
-                        .build())
+                .addTerm(FEED_FIELD, Condition.EQUALS, "x")
+                .addOperator(not(VECTOR_FIELD, "a"))
                 .build()))
                 .isInstanceOf(SearchException.class)
                 .hasMessage(NEGATED_MESSAGE);
     }
 
     @Test
-    void testNotEqualsOnVectorTermIsRefused() {
+    void testNotEqualsOnVectorTermWithoutAThresholdIsRefused() {
         assertThatThrownBy(() -> buildQuery(ExpressionOperator.builder()
+                .addTerm(FEED_FIELD, Condition.EQUALS, "x")
                 .addTerm(VECTOR_FIELD, Condition.NOT_EQUALS, "a")
                 .build()))
                 .isInstanceOf(SearchException.class)
                 .hasMessage(NEGATED_MESSAGE);
+    }
+
+    @Test
+    void testNotOnVectorTermRemovesSimilarDocuments() {
+        final ElasticQueryParams params = buildQuery(ExpressionOperator.builder()
+                .addTerm(FEED_FIELD, Condition.EQUALS, "x")
+                .addOperator(not(VECTOR_FIELD, "a"))
+                .build(), THRESHOLD);
+
+        assertThat(params.getQuery().bool().must())
+                .extracting(this::describe)
+                .containsExactly("term:feed=x", "bool:must_not[similar:vec>=0.8]");
+        final ScriptScoreQuery check = getSimilarityChecks(params.getQuery()).getFirst();
+        assertThat(check.script().source().scriptString())
+                .isEqualTo(DOT_PRODUCT_SCRIPT);
+        assertThat(check.script().params().get("query_vector").to(List.class))
+                .containsExactly(1.0F, 0.0F);
+        assertThat(check.script().params().get("field").to(String.class))
+                .isEqualTo(VECTOR_FIELD);
+        // An exact check, not a nearest-neighbour search, so nothing is named or reranked.
+        assertThat(getKnnQueries(params.getQuery()))
+                .isEmpty();
+        assertThat(params.getKnnFieldQueries())
+                .isEmpty();
+    }
+
+    @Test
+    void testNotEqualsOnVectorTermRemovesSimilarDocuments() {
+        final ElasticQueryParams params = buildQuery(ExpressionOperator.builder()
+                .addTerm(FEED_FIELD, Condition.EQUALS, "x")
+                .addTerm(VECTOR_FIELD, Condition.NOT_EQUALS, "a")
+                .build(), THRESHOLD);
+
+        assertThat(params.getQuery().bool().must())
+                .extracting(this::describe)
+                .containsExactly("term:feed=x", "bool:must_not[similar:vec>=0.8]");
+    }
+
+    @Test
+    void testNotOnDictionaryRemovesDocumentsSimilarToAnyLine() {
+        final ElasticQueryParams params = buildQuery(ExpressionOperator.builder()
+                .addTerm(FEED_FIELD, Condition.EQUALS, "x")
+                .addOperator(ExpressionOperator.builder()
+                        .op(Op.NOT)
+                        .addDocRefTerm(VECTOR_FIELD, Condition.IN_DICTIONARY, DICTIONARY)
+                        .build())
+                .build(), THRESHOLD);
+
+        assertThat(getSimilarityChecks(params.getQuery()))
+                .extracting(check -> check.script().params().get("query_vector").to(List.class))
+                .containsExactly(List.of(1.0F, 0.0F), List.of(0.0F, 1.0F));
+    }
+
+    @Test
+    void testNotOnNestedVectorRemovesDocumentsWithAnySimilarVector() {
+        final ElasticQueryParams params = buildQuery(ExpressionOperator.builder()
+                .addTerm(FEED_FIELD, Condition.EQUALS, "x")
+                .addOperator(not(NESTED_VECTOR_FIELD, "a"))
+                .build(), THRESHOLD);
+
+        final Query notQuery = params.getQuery().bool().must().get(1);
+        assertThat(describe(notQuery))
+                .isEqualTo("bool:must_not[nested:chunks[similar:chunks.vec>=0.8]]");
+        // Only nearest-neighbour searches are named.
+        assertThat(notQuery.bool().mustNot().getFirst().nested().queryName())
+                .isNull();
+        assertThat(params.getWarnings())
+                .isEmpty();
+    }
+
+    @Test
+    void testNegatedVectorTermThatNothingNarrowsIsRefused() {
+        assertThatThrownBy(() -> buildQuery(ExpressionOperator.builder()
+                .addOperator(not(VECTOR_FIELD, "a"))
+                .build(), THRESHOLD))
+                .isInstanceOf(SearchException.class)
+                .hasMessage(NOT_NARROWED_MESSAGE);
+        assertThatThrownBy(() -> buildQuery(ExpressionOperator.builder()
+                .addTerm(VECTOR_FIELD, Condition.NOT_EQUALS, "a")
+                .build(), THRESHOLD))
+                .isInstanceOf(SearchException.class)
+                .hasMessage(NOT_NARROWED_MESSAGE);
+    }
+
+    @Test
+    void testOtherNegatedConditionsDoNotNarrow() {
+        assertThatThrownBy(() -> buildQuery(ExpressionOperator.builder()
+                .addTerm(FEED_FIELD, Condition.NOT_EQUALS, "x")
+                .addOperator(not(STATUS_FIELD, "y"))
+                .addOperator(not(VECTOR_FIELD, "a"))
+                .build(), THRESHOLD))
+                .isInstanceOf(SearchException.class)
+                .hasMessage(NOT_NARROWED_MESSAGE);
+    }
+
+    @Test
+    void testConditionMatchingEveryDocumentDoesNotNarrow() {
+        assertThatThrownBy(() -> buildQuery(ExpressionOperator.builder()
+                .addTerm(FEED_FIELD, Condition.EQUALS, "*")
+                .addOperator(not(VECTOR_FIELD, "a"))
+                .build(), THRESHOLD))
+                .isInstanceOf(SearchException.class)
+                .hasMessage(NOT_NARROWED_MESSAGE);
+        assertThatThrownBy(() -> buildQuery(ExpressionOperator.builder()
+                .addTerm(VECTOR_FIELD, Condition.EQUALS, "*")
+                .addOperator(not(VECTOR_FIELD, "a"))
+                .build(), THRESHOLD))
+                .isInstanceOf(SearchException.class)
+                .hasMessage(NOT_NARROWED_MESSAGE);
+    }
+
+    @Test
+    void testOrNarrowsOnlyIfEveryBranchDoes() {
+        assertThatThrownBy(() -> buildQuery(ExpressionOperator.builder()
+                .addOperator(ExpressionOperator.builder()
+                        .op(Op.OR)
+                        .addTerm(FEED_FIELD, Condition.EQUALS, "x")
+                        .addOperator(not(STATUS_FIELD, "y"))
+                        .build())
+                .addOperator(not(VECTOR_FIELD, "a"))
+                .build(), THRESHOLD))
+                .isInstanceOf(SearchException.class)
+                .hasMessage(NOT_NARROWED_MESSAGE);
+
+        final ElasticQueryParams params = buildQuery(ExpressionOperator.builder()
+                .addOperator(ExpressionOperator.builder()
+                        .op(Op.OR)
+                        .addTerm(FEED_FIELD, Condition.EQUALS, "x")
+                        .addTerm(STATUS_FIELD, Condition.EQUALS, "y")
+                        .build())
+                .addOperator(not(VECTOR_FIELD, "a"))
+                .build(), THRESHOLD);
+        assertThat(getSimilarityChecks(params.getQuery()))
+                .hasSize(1);
+    }
+
+    @Test
+    void testTimeRangeAroundTheExpressionNarrows() {
+        // The dashboard time range is ANDed around the whole expression as date conditions, as
+        // ResultStoreManager.addTimeRangeExpression builds it.
+        final ElasticQueryParams params = buildQuery(ExpressionOperator.builder()
+                .addTerm(TIME_FIELD, Condition.GREATER_THAN_OR_EQUAL_TO, "2026-12-01T00:00:00.000Z")
+                .addTerm(TIME_FIELD, Condition.LESS_THAN, "2026-12-02T00:00:00.000Z")
+                .addOperator(ExpressionOperator.builder()
+                        .addOperator(not(VECTOR_FIELD, "a"))
+                        .build())
+                .build(), THRESHOLD);
+
+        assertThat(getSimilarityChecks(params.getQuery()))
+                .hasSize(1);
+    }
+
+    @Test
+    void testNestedAndHoldingAVectorTermStillNarrows() {
+        final ElasticQueryParams params = buildQuery(ExpressionOperator.builder()
+                .addOperator(ExpressionOperator.builder()
+                        .addTerm(FEED_FIELD, Condition.EQUALS, "x")
+                        .addTerm(VECTOR_FIELD, Condition.EQUALS, "b")
+                        .build())
+                .addOperator(not(VECTOR_FIELD, "a"))
+                .build(), THRESHOLD);
+
+        // The NOT, the same NOT in the knn filter, and the threshold cut on the nearest neighbours.
+        assertThat(getSimilarityChecks(params.getQuery()))
+                .hasSize(3);
+    }
+
+    @Test
+    void testNegatedVectorTermBesideAVectorSearchFiltersIt() {
+        // The negated term is a check, not a second nearest-neighbour search, so the AND is allowed, and
+        // the nearest neighbours are found among the documents it keeps.
+        final ElasticQueryParams params = buildQuery(ExpressionOperator.builder()
+                .addTerm(FEED_FIELD, Condition.EQUALS, "x")
+                .addTerm(VECTOR_FIELD, Condition.EQUALS, "b")
+                .addOperator(not(VECTOR_FIELD, "a"))
+                .build(), THRESHOLD);
+
+        assertThat(getKnnQueries(params.getQuery()))
+                .singleElement()
+                .extracting(knn -> knn.filter().stream().map(this::describe).toList())
+                .isEqualTo(List.of("term:feed=x", "bool:must_not[similar:vec>=0.8]"));
+        assertThat(params.getKnnFieldQueries())
+                .containsOnlyKeys(VECTOR_FIELD);
+    }
+
+    @Test
+    void testThresholdCutsTheNearestNeighbours() {
+        final ElasticQueryParams params = buildQuery(ExpressionOperator.builder()
+                .addTerm(VECTOR_FIELD, Condition.EQUALS, "a")
+                .build(), THRESHOLD);
+
+        final Query query = params.getQuery().bool().must().getFirst();
+        assertThat(query.bool().must())
+                .extracting(this::describe)
+                .containsExactly("knn:vec");
+        assertThat(query.bool().filter())
+                .extracting(this::describe)
+                .containsExactly("similar:vec>=0.8");
+        // Still named, so the documents it finds are reranked.
+        assertThat(query.bool().must().getFirst().knn().queryName())
+                .isEqualTo(SearchExpressionQueryBuilder.getKnnQueryName(VECTOR_FIELD));
+    }
+
+    @Test
+    void testThresholdCutsTheNearestNestedNeighboursInsideTheNestedQuery() {
+        final ElasticQueryParams params = buildQuery(ExpressionOperator.builder()
+                .addTerm(NESTED_VECTOR_FIELD, Condition.EQUALS, "a")
+                .build(), THRESHOLD);
+
+        final Query nested = params.getQuery().bool().must().getFirst();
+        assertThat(nested.nested().queryName())
+                .isEqualTo(SearchExpressionQueryBuilder.getKnnQueryName(NESTED_VECTOR_FIELD));
+        assertThat(nested.nested().query().bool().filter())
+                .extracting(this::describe)
+                .containsExactly("similar:chunks.vec>=0.8");
+    }
+
+    @Test
+    void testThresholdOutOfRangeIsRefused() {
+        assertThatThrownBy(() -> buildQuery(ExpressionOperator.builder()
+                .addTerm(VECTOR_FIELD, Condition.EQUALS, "a")
+                .build(), 1.5F))
+                .isInstanceOf(SearchException.class)
+                .hasMessage("The index's similarity threshold cannot be used with vector field 'vec'. "
+                            + "The similarity threshold must be a number from 0 to 1, or blank for none.");
+    }
+
+    @Test
+    void testThresholdOnMaximumInnerProductFieldIsRefused() {
+        assertThatThrownBy(() -> buildQuery(ExpressionOperator.builder()
+                .addTerm(MIP_VECTOR_FIELD, Condition.EQUALS, "a")
+                .build(), THRESHOLD))
+                .isInstanceOf(SearchException.class)
+                .hasMessageStartingWith("The index's similarity threshold cannot be used with vector field "
+                                        + "'mvec'. A similarity threshold cannot be used with maximum inner "
+                                        + "product");
+    }
+
+    @Test
+    void testThresholdOnFieldWithoutFloatVectorsIsRefused() {
+        assertThatThrownBy(() -> buildQuery(ExpressionOperator.builder()
+                .addTerm(BYTE_VECTOR_FIELD, Condition.EQUALS, "a")
+                .build(), THRESHOLD))
+                .isInstanceOf(SearchException.class)
+                .hasMessage("The index's similarity threshold cannot be used with vector field 'bvec', as it "
+                            + "does not hold float vectors, or its similarity function could not be read. "
+                            + "Leave the threshold blank to search this field.");
+    }
+
+    @Test
+    void testFieldsWithoutFloatVectorsAreSearchedWithoutAThreshold() {
+        final ElasticQueryParams params = buildQuery(ExpressionOperator.builder()
+                .addTerm(BYTE_VECTOR_FIELD, Condition.EQUALS, "a")
+                .addTerm(FEED_FIELD, Condition.EQUALS, "x")
+                .build());
+
+        assertThat(getKnnQueries(params.getQuery()))
+                .hasSize(1);
+        assertThat(getSimilarityChecks(params.getQuery()))
+                .isEmpty();
     }
 
     @Test
@@ -616,7 +890,16 @@ public class TestSearchExpressionQueryBuilder {
         return createBuilder().buildQuery(expression);
     }
 
+    private ElasticQueryParams buildQuery(final ExpressionOperator expression,
+                                          final Float threshold) {
+        return createBuilder(threshold).buildQuery(expression);
+    }
+
     private SearchExpressionQueryBuilder createBuilder() {
+        return createBuilder(null);
+    }
+
+    private SearchExpressionQueryBuilder createBuilder(final Float threshold) {
         final MockIndexFieldCache indexFieldCache = new MockIndexFieldCache();
         for (final String field : List.of(FEED_FIELD, STATUS_FIELD, TYPE_FIELD, NESTED_LANG_FIELD,
                 NESTED_PART_FIELD)) {
@@ -626,20 +909,22 @@ public class TestSearchExpressionQueryBuilder {
                     .fldType(FieldType.KEYWORD)
                     .build());
         }
-        indexFieldCache.put(VECTOR_FIELD, ElasticIndexField.builder()
-                .fldName(VECTOR_FIELD)
-                .nativeType(Kind.DenseVector.jsonValue())
-                .fldType(FieldType.DENSE_VECTOR)
+        indexFieldCache.put(TIME_FIELD, ElasticIndexField.builder()
+                .fldName(TIME_FIELD)
+                .nativeType(Kind.Date.jsonValue())
+                .fldType(FieldType.DATE)
                 .build());
+        indexFieldCache.put(VECTOR_FIELD, vectorField(VECTOR_FIELD, VectorSimilarityFunctionType.DOT_PRODUCT));
+        indexFieldCache.put(MIP_VECTOR_FIELD,
+                vectorField(MIP_VECTOR_FIELD, VectorSimilarityFunctionType.MAXIMUM_INNER_PRODUCT));
+        // As the mapping is read for a field of byte vectors, which has no 0 to 1 score.
+        indexFieldCache.put(BYTE_VECTOR_FIELD, vectorField(BYTE_VECTOR_FIELD, null));
         indexFieldCache.put(NESTED_PATH, ElasticIndexField.builder()
                 .fldName(NESTED_PATH)
                 .nativeType(Kind.Nested.jsonValue())
                 .build());
-        indexFieldCache.put(NESTED_VECTOR_FIELD, ElasticIndexField.builder()
-                .fldName(NESTED_VECTOR_FIELD)
-                .nativeType(Kind.DenseVector.jsonValue())
-                .fldType(FieldType.DENSE_VECTOR)
-                .build());
+        indexFieldCache.put(NESTED_VECTOR_FIELD,
+                vectorField(NESTED_VECTOR_FIELD, VectorSimilarityFunctionType.DOT_PRODUCT));
 
         final AiService aiService = Mockito.mock(AiService.class);
         when(aiService.getEmbeddingModel(any())).thenReturn(embeddingModel);
@@ -649,10 +934,48 @@ public class TestSearchExpressionQueryBuilder {
                 ElasticIndexDoc.builder()
                         .uuid(UUID.randomUUID().toString())
                         .vectorGenerationModelRef(new DocRef("OpenAIModel", "model"))
+                        .vectorSimilarityThreshold(threshold)
                         .build(),
                 indexFieldCache,
                 wordListProvider,
                 DateTimeSettings.builder().build());
+    }
+
+    private static ElasticIndexField vectorField(final String fieldName,
+                                                 final VectorSimilarityFunctionType similarityFunction) {
+        return ElasticIndexField.builder()
+                .fldName(fieldName)
+                .nativeType(Kind.DenseVector.jsonValue())
+                .fldType(FieldType.DENSE_VECTOR)
+                .denseVectorFieldConfig(DenseVectorFieldConfig.builder()
+                        .vectorSimilarityFunction(similarityFunction)
+                        .build())
+                .build();
+    }
+
+    private static ExpressionOperator not(final String field, final String value) {
+        return ExpressionOperator.builder()
+                .op(Op.NOT)
+                .addTerm(field, Condition.EQUALS, value)
+                .build();
+    }
+
+    /// @return Every similarity check in the query, in order.
+    private List<ScriptScoreQuery> getSimilarityChecks(final Query query) {
+        final List<ScriptScoreQuery> checks = new ArrayList<>();
+        if (query.isScriptScore()) {
+            checks.add(query.scriptScore());
+        } else if (query.isNested()) {
+            checks.addAll(getSimilarityChecks(query.nested().query()));
+        } else if (query.isKnn()) {
+            query.knn().filter().forEach(clause -> checks.addAll(getSimilarityChecks(clause)));
+        } else if (query.isBool()) {
+            final BoolQuery bool = query.bool();
+            for (final List<Query> clauses : List.of(bool.must(), bool.should(), bool.mustNot(), bool.filter())) {
+                clauses.forEach(clause -> checks.addAll(getSimilarityChecks(clause)));
+            }
+        }
+        return checks;
     }
 
     @BeforeEach
@@ -704,6 +1027,8 @@ public class TestSearchExpressionQueryBuilder {
             return "knn:" + query.knn().field();
         } else if (query.isNested()) {
             return "nested:" + query.nested().path() + "[" + describe(query.nested().query()) + "]";
+        } else if (query.isScriptScore()) {
+            return "similar:" + query.scriptScore().query().exists().field() + ">=" + query.scriptScore().minScore();
         } else if (query.isBool() && !query.bool().must().isEmpty()) {
             return "bool:must" + query.bool().must().stream().map(this::describe).toList()
                     .toString().replace(", ", ",");
