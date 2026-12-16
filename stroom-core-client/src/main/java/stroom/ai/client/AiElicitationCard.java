@@ -482,10 +482,11 @@ final class AiElicitationCard {
                 new Attribute(NEXT_ATTRIBUTE, "true"));
     }
 
-    /// Adds a paged form's Submit button beside the Review page's Back: styled as the Next button, with a tick
-    /// before its text (decided by the user, 2026-12-16: it had the approval buttons' style, unlike Back and Next).
+    /// Adds a form's Submit button, beside the Review page's Back or, for a single question, beside Decline: styled
+    /// as the Next button, with a tick before its text (decided by the user, 2026-12-16: it had the approval
+    /// buttons' style, unlike Back and Next).
     ///
-    /// @param nav        The Review page's row of Back and Next buttons.
+    /// @param nav        Where the button goes: the Review page's row of Back and Next buttons, or the footer.
     /// @param attributes The button's own attributes: the form it sends, its action, and whether it is disabled.
     static void appendSubmitButton(final HtmlBuilder nav, final List<Attribute> attributes) {
         final List<Attribute> all = new ArrayList<>();
@@ -494,6 +495,22 @@ final class AiElicitationCard {
         nav.elem(button -> {
             appendNavIcon(button, SvgImage.OK);
             button.span("Submit");
+        }, BUTTON, all.toArray(new Attribute[0]));
+    }
+
+    /// Adds a form's Decline button (or its Skip these questions): styled as Back and Next, in red, with a cross
+    /// before its text (decided by the user, 2026-12-16).
+    ///
+    /// @param footer     Where the button goes.
+    /// @param label      Its text.
+    /// @param attributes The button's own attributes: the form it declines and its action.
+    static void appendDeclineButton(final HtmlBuilder footer, final String label, final List<Attribute> attributes) {
+        final List<Attribute> all = new ArrayList<>();
+        all.add(Attribute.className("allow-focus ai-form-nav-button ai-form-nav-button--decline"));
+        all.addAll(attributes);
+        footer.elem(button -> {
+            appendNavIcon(button, SvgImage.CANCEL);
+            button.span(label);
         }, BUTTON, all.toArray(new Attribute[0]));
     }
 

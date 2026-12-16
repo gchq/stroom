@@ -241,6 +241,22 @@ class TestAiElicitationCard {
     }
 
     @Test
+    void declineIsANavButtonWithACrossBeforeItsText() {
+        final HtmlBuilder footer = new HtmlBuilder();
+        AiElicitationCard.appendDeclineButton(footer, "Skip these questions",
+                List.of(new Attribute("data-elicitation", "7")));
+        final String html = footer.toSafeHtml().asString();
+
+        // Decided by the user (2026-12-16): Decline (and Skip these questions) styled as Back and Next, with a
+        // cross at its left.
+        assertThat(html).startsWith("<button class=\"allow-focus ai-form-nav-button ai-form-nav-button--decline\" "
+                                    + "data-elicitation=\"7\"><span class=\"svg-image svg-image__cancel "
+                                    + "ai-form-nav-icon\" aria-hidden=\"true\"><svg")
+                .endsWith("<span>Skip these questions</span></button>")
+                .doesNotContain("ai-approval-button");
+    }
+
+    @Test
     void theLastQuestionsPageSaysNextToo() {
         final String html = pages(List.of(NAME, NAME_TYPED, ENVIRONMENT));
 

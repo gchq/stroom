@@ -1938,6 +1938,18 @@
     border-color: rgba(var(--blue-500-rgb), 0.7);
 }
 
+/* Decline (and Skip these questions), in red as the approval cards' deny buttons are, with a cross. */
+.ai-form-nav-button.ai-form-nav-button--decline {
+    border-color: #d32f2f;
+    color: #d32f2f;
+}
+
+.ai-form-nav-button.ai-form-nav-button--decline:hover:not(:disabled),
+.ai-form-nav-button.ai-form-nav-button--decline:focus-visible {
+    background: rgba(211, 47, 47, 0.12);
+    border-color: #d32f2f;
+}
+
 /* The arrow before Back's text and at Next's right end. */
 .ai-form-nav-icon {
     flex: 0 0 auto;

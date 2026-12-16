@@ -2450,11 +2450,11 @@ public class AskStroomAiPresenter
                                                 ? null
                                                 : AiElicitationCard.firstLine(message, "A form from " + server));
             card.div(footer -> {
+                final List<Attribute> declining = List.of(
+                        new Attribute(ELICITATION_ATTRIBUTE, String.valueOf(msg.getId())),
+                        new Attribute(ELICITATION_ACTION_ATTRIBUTE, "DECLINE"));
                 if (pending && questions) {
-                    footer.elem("Skip these questions", BUTTON,
-                            Attribute.className("allow-focus ai-approval-button ai-approval-button--deny"),
-                            new Attribute(ELICITATION_ATTRIBUTE, String.valueOf(msg.getId())),
-                            new Attribute(ELICITATION_ACTION_ATTRIBUTE, "DECLINE"));
+                    AiElicitationCard.appendDeclineButton(footer, "Skip these questions", declining);
                 } else if (pending && yesNo != null) {
                     // A single yes or no question is answered with a button for each.
                     footer.elem("Yes", BUTTON,
@@ -2471,19 +2471,12 @@ public class AskStroomAiPresenter
                             new Attribute(ELICITATION_VALUE_ATTRIBUTE, "false"));
                 } else if (pending && (paged || optionButtons)) {
                     // Submit is on the Review page, or the options' buttons send the answer.
-                    footer.elem("Decline", BUTTON,
-                            Attribute.className("allow-focus ai-approval-button ai-approval-button--deny"),
-                            new Attribute(ELICITATION_ATTRIBUTE, String.valueOf(msg.getId())),
-                            new Attribute(ELICITATION_ACTION_ATTRIBUTE, "DECLINE"));
+                    AiElicitationCard.appendDeclineButton(footer, "Decline", declining);
                 } else if (pending) {
-                    footer.elem("Submit", BUTTON,
-                            Attribute.className("allow-focus ai-approval-button ai-approval-button--approve"),
+                    AiElicitationCard.appendSubmitButton(footer, List.of(
                             new Attribute(ELICITATION_ATTRIBUTE, String.valueOf(msg.getId())),
-                            new Attribute(ELICITATION_ACTION_ATTRIBUTE, "ACCEPT"));
-                    footer.elem("Decline", BUTTON,
-                            Attribute.className("allow-focus ai-approval-button ai-approval-button--deny"),
-                            new Attribute(ELICITATION_ATTRIBUTE, String.valueOf(msg.getId())),
-                            new Attribute(ELICITATION_ACTION_ATTRIBUTE, "DECLINE"));
+                            new Attribute(ELICITATION_ACTION_ATTRIBUTE, "ACCEPT")));
+                    AiElicitationCard.appendDeclineButton(footer, "Decline", declining);
                 } else if (!"ACCEPTED".equals(status) || !answerShown) {
                     footer.span(text -> text.append(AiChatTexts.formStatus(status)),
                             Attribute.className("ai-approval-reason"));
