@@ -39,6 +39,9 @@ final class AiFormPages {
     /// What the Review page shows for a question answered with its option that leaves it out.
     static final String LEFT_OUT = "Left out";
 
+    /// What shows under a required box left empty when the user tries to send or move on.
+    static final String REQUIRED = "Required";
+
     private AiFormPages() {
         // Static only.
     }
@@ -267,6 +270,45 @@ final class AiFormPages {
             }
         }
         return unmetSets(questions, answers).isEmpty();
+    }
+
+    /// @param formId The form's id, unique in the chat.
+    /// @param field  A box's field name.
+    /// @return The id of the "Required" message under the box, which describes it while it is shown.
+    static String requiredMessageId(final String formId, final String field) {
+        return "ai-form-" + formId + "-" + field + "-required";
+    }
+
+    /// @param question A question.
+    /// @param answers  What each field holds, by name.
+    /// @return The name of the question's box to type in that must hold text but is empty: a required text field,
+    /// or its box to type in where the chosen option needs text there (e.g. "Another value", or a fallback the
+    /// server says is needed); null if none (decided by the user 2026-12-16: the box is marked, not the button
+    /// greyed out).
+    static String emptyRequiredBox(final Question question, final Map<String, List<String>> answers) {
+        final AiElicitationForm.Field field = question.field();
+        if (isFreeText(field)) {
+            return field.isRequired() && single(answerOf(answers, field)).isBlank()
+                    ? field.getName()
+                    : null;
+        }
+        final String value = single(answerOf(answers, field));
+        return typedTextRequired(question, value) && single(answerOf(answers, question.typed())).isBlank()
+                ? question.typed().getName()
+                : null;
+    }
+
+    /// @param questions A form's questions.
+    /// @param answers   What each field holds, by name.
+    /// @return The position of the first question whose box must hold text but is empty
+    /// ([#emptyRequiredBox(Question, Map)]), or -1 if none.
+    static int firstEmptyRequiredBox(final List<Question> questions, final Map<String, List<String>> answers) {
+        for (int i = 0; i < questions.size(); i++) {
+            if (emptyRequiredBox(questions.get(i), answers) != null) {
+                return i;
+            }
+        }
+        return -1;
     }
 
     /// @param question A question.

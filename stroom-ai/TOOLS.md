@@ -8895,8 +8895,10 @@ records hold no object of is left out.
     arguments: only these forms are shown.` (the save refuses with the same, naming build_translation_xslt). The
     next call shows only the forms left, numbered among themselves. An answer refused twice keeps its rows as declined
     and refuses the call once every form was shown.
-  * **An option needing typed text sent blank** (2026-12-16): Stroom's form won't submit `Another value` (a row's,
-    a set's, a source type's System/Name tab's) or the optional values' `Change some` with nothing typed, but a
+  * **An option needing typed text sent blank** (2026-12-16): Stroom's form won't send `Another value` (a row's,
+    a set's, a source type's System/Name tab's), a needed fallback, or the optional values' `Change some` with
+    nothing typed (Submit, Next and Send stay clickable: the empty box turns red with `Required` under it, its page
+    shown and its tab marked, until text is typed), but a
     client not checking `required_for` can. Such an answer is refused at once with the reason in the same form's
     message (`Generator: 'Another value' was chosen, but nothing was typed.`), asked again once, and given blank again
     is refused as any answer refused twice (kept as declined, the call refused; the optional values' kept as

@@ -108,6 +108,20 @@ final class AiElicitationCard {
     static final String CHOSEN_CLASS = "ai-question-option--chosen";
     /// The class of a box to type a value in that belongs to a choice.
     static final String TYPED_CLASS = "ai-form-typed";
+    /// On a box that may be required: the id of the "Required" message under it.
+    static final String REQUIRED_MESSAGE_ATTRIBUTE = "data-required-message";
+    /// The "Required" message under a required box left empty.
+    static final String REQUIRED_MESSAGE_CLASS = "ai-form-required";
+    /// The "Required" message while its box isn't marked.
+    static final String REQUIRED_HIDDEN_CLASS = "ai-form-required--hidden";
+    /// A required box left empty, marked when the user tried to send or move on: a red border.
+    static final String INVALID_CLASS = "ai-form-input--invalid";
+    /// A page's tab while a box of its page is marked.
+    static final String TAB_INVALID_CLASS = "ai-form-tab--invalid";
+    /// The attribute naming the form a button answers.
+    static final String ELICITATION_ATTRIBUTE = "data-elicitation-id";
+    /// The attribute naming what a button does to a form (ACCEPT or DECLINE).
+    static final String ELICITATION_ACTION_ATTRIBUTE = "data-elicitation-action";
     /// On a box to type a value in while no option chosen calls for it.
     static final String TYPED_HIDDEN_CLASS = "ai-form-typed--hidden";
     /// On an option that shows its choice's box to type a value in.
@@ -191,18 +205,18 @@ final class AiElicitationCard {
     ///
     /// @param hb     Where to add them.
     /// @param fields The form's fields, from [AiElicitationForm#fields(String)].
-    static void appendFields(final HtmlBuilder hb, final List<AiElicitationForm.Field> fields) {
+    static void appendFields(final HtmlBuilder hb, final List<AiElicitationForm.Field> fields, final String formId) {
         if (fields.isEmpty()) {
             return;
         }
         hb.div(form -> {
             for (final AiElicitationForm.Field field : fields) {
-                form.div(row -> appendField(row, field), Attribute.className("ai-elicitation-field"));
+                form.div(row -> appendField(row, field, formId), Attribute.className("ai-elicitation-field"));
             }
         }, Attribute.className("ai-elicitation-form"));
     }
 
-    private static void appendField(final HtmlBuilder row, final AiElicitationForm.Field field) {
+    private static void appendField(final HtmlBuilder row, final AiElicitationForm.Field field, final String formId) {
         final String required = field.isRequired()
                 ? " *"
                 : "";
@@ -217,12 +231,12 @@ final class AiElicitationCard {
         if (flag) {
             checkBox(row, field.getTitle() + required, field, FLAG, "true", "true".equals(field.getDefault()));
         } else {
-            appendInput(row, field);
+            appendInput(row, field, formId);
         }
     }
 
     // A field's input: tick boxes for a choice of several, a drop-down list for a choice of one, and a box for text.
-    private static void appendInput(final HtmlBuilder row, final AiElicitationForm.Field field) {
+    private static void appendInput(final HtmlBuilder row, final AiElicitationForm.Field field, final String formId) {
         if (field.isMulti()) {
             for (final int i : recommendedFirst(field.getValues(), field.getDefaults())) {
                 checkBox(row, field.getLabels().get(i), field, SEVERAL, field.getValues().get(i),
@@ -247,20 +261,48 @@ final class AiElicitationCard {
                     new Attribute(KIND_ATTRIBUTE, CHOICE));
         } else if (NullSafe.isBlankString(field.getFormat())) {
             // Free text: several lines if the user wants (Shift+Enter).
-            row.elem(NullSafe.string(field.getDefault()), TEXTAREA,
+            final List<Attribute> attributes = new ArrayList<>(List.of(
                     Attribute.className("allow-focus ai-elicitation-input " + GROWING_CLASS),
                     new Attribute("rows", "1"),
                     new Attribute("placeholder", placeholder(field.getFormat())),
                     new Attribute(FIELD_ATTRIBUTE, field.getName()),
-                    new Attribute(KIND_ATTRIBUTE, TEXT));
+                    new Attribute(KIND_ATTRIBUTE, TEXT)));
+            if (field.isRequired()) {
+                attributes.add(new Attribute(REQUIRED_MESSAGE_ATTRIBUTE,
+                        AiFormPages.requiredMessageId(formId, field.getName())));
+            }
+            row.elem(NullSafe.string(field.getDefault()), TEXTAREA, attributes.toArray(new Attribute[0]));
+            appendRequiredMessage(row, field, formId);
         } else {
-            row.elem(INPUT, Attribute.className("allow-focus ai-elicitation-input"),
+            final List<Attribute> attributes = new ArrayList<>(List.of(
+                    Attribute.className("allow-focus ai-elicitation-input"),
                     new Attribute("type", "text"),
                     new Attribute("value", NullSafe.string(field.getDefault())),
                     new Attribute("placeholder", placeholder(field.getFormat())),
                     new Attribute(FIELD_ATTRIBUTE, field.getName()),
-                    new Attribute(KIND_ATTRIBUTE, TEXT));
+                    new Attribute(KIND_ATTRIBUTE, TEXT)));
+            if (field.isRequired()) {
+                attributes.add(new Attribute(REQUIRED_MESSAGE_ATTRIBUTE,
+                        AiFormPages.requiredMessageId(formId, field.getName())));
+            }
+            row.elem(INPUT, attributes.toArray(new Attribute[0]));
+            appendRequiredMessage(row, field, formId);
         }
+    }
+
+    // The "Required" message under a required text field, hidden until the field is marked.
+    private static void appendRequiredMessage(final HtmlBuilder row,
+                                              final AiElicitationForm.Field field,
+                                              final String formId) {
+        if (field.isRequired()) {
+            appendRequiredMessage(row, AiFormPages.requiredMessageId(formId, field.getName()));
+        }
+    }
+
+    // A "Required" message, hidden until its box is marked.
+    private static void appendRequiredMessage(final HtmlBuilder row, final String id) {
+        row.div(AiFormPages.REQUIRED, Attribute.className(REQUIRED_MESSAGE_CLASS + " " + REQUIRED_HIDDEN_CLASS),
+                Attribute.id(id));
     }
 
     private static void checkBox(final HtmlBuilder row,
@@ -437,13 +479,13 @@ final class AiElicitationCard {
                                 "true".equals(field.getDefault()), false, false, null),
                         Attribute.className("ai-question-options"));
             } else {
-                appendInput(page, field);
+                appendInput(page, field, formId);
             }
             if (question.target() != null) {
                 appendTarget(page, question);
             }
             if (question.typed() != null) {
-                appendTypedBox(page, question, buttons);
+                appendTypedBox(page, question, buttons, formId);
             }
             if (field.isCustom() || (asQuestions && field.getValues().isEmpty())) {
                 appendOwnAnswer(page, field);
@@ -487,7 +529,7 @@ final class AiElicitationCard {
     /// buttons' style, unlike Back and Next).
     ///
     /// @param nav        Where the button goes: the Review page's row of Back and Next buttons, or the footer.
-    /// @param attributes The button's own attributes: the form it sends, its action, and whether it is disabled.
+    /// @param attributes The button's own attributes: the form it sends and its action.
     static void appendSubmitButton(final HtmlBuilder nav, final List<Attribute> attributes) {
         final List<Attribute> all = new ArrayList<>();
         all.add(Attribute.className("allow-focus ai-form-nav-button ai-form-nav-button--next " + SUBMIT_CLASS));
@@ -496,6 +538,15 @@ final class AiElicitationCard {
             appendNavIcon(button, SvgImage.OK);
             button.span("Submit");
         }, BUTTON, all.toArray(new Attribute[0]));
+    }
+
+    /// @param formId The form's id.
+    /// @return The Submit button's own attributes: the form it sends and its action, never disabled (decided by the
+    /// user 2026-12-16: a required box left empty is marked when it is clicked, rather than the button greyed out).
+    static List<Attribute> submitAttributes(final String formId) {
+        return List.of(new Attribute(ELICITATION_ATTRIBUTE, formId),
+                new Attribute(ELICITATION_ACTION_ATTRIBUTE, "ACCEPT"),
+                Attribute.title("Send these answers"));
     }
 
     /// Adds a form's Decline button (or its Skip these questions): styled as Back and Next, in red, with a cross
@@ -718,7 +769,8 @@ final class AiElicitationCard {
     // own under it.
     private static void appendTypedBox(final HtmlBuilder page,
                                        final AiFormPages.Question question,
-                                       final boolean sendButton) {
+                                       final boolean sendButton,
+                                       final String formId) {
         final AiElicitationForm.Field typed = question.typed();
         final boolean shown = AiFormPages.revealsTyped(question, question.field().getDefault())
                               && question.field().getValues().contains(question.field().getDefault());
@@ -727,12 +779,16 @@ final class AiElicitationCard {
             if (typed.getDescription() != null) {
                 box.div(typed.getDescription(), Attribute.className("ai-elicitation-description"));
             }
+            // Required for some options at least (another value), its "Required" message under it.
+            final String messageId = AiFormPages.requiredMessageId(formId, typed.getName());
             box.elem(NullSafe.string(typed.getDefault()), TEXTAREA,
                     Attribute.className("allow-focus ai-elicitation-input " + GROWING_CLASS),
                     new Attribute("rows", "1"),
                     new Attribute("aria-label", typed.getTitle()),
                     new Attribute(FIELD_ATTRIBUTE, typed.getName()),
-                    new Attribute(KIND_ATTRIBUTE, TEXT));
+                    new Attribute(KIND_ATTRIBUTE, TEXT),
+                    new Attribute(REQUIRED_MESSAGE_ATTRIBUTE, messageId));
+            appendRequiredMessage(box, messageId);
             if (sendButton) {
                 // On a row of its own as Back and Next are, styled as Next with its right arrow (decided by the
                 // user, 2026-12-16, from chat 230: it sat at the far right).

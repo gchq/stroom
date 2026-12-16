@@ -19,6 +19,7 @@ package stroom.ai.client;
 import stroom.widget.util.client.ElementUtil;
 import stroom.widget.util.client.HtmlBuilder;
 
+import com.google.gwt.dom.client.Document;
 import com.google.gwt.dom.client.Element;
 import com.google.gwt.dom.client.InputElement;
 import com.google.gwt.dom.client.NodeList;
@@ -98,6 +99,9 @@ final class AiFormPager {
         }
         final boolean reveals = button.hasAttribute(AiElicitationCard.REVEALS_ATTRIBUTE);
         showTyped(page, reveals, value);
+        if (!reveals) {
+            unmarkAll(page);
+        }
         if (reveals) {
             focusTyped(page);
             return Step.STAY;
@@ -123,8 +127,83 @@ final class AiFormPager {
         if (AiFormPages.canSendChosen(questions.get(0), chosen(page), text)) {
             return true;
         }
+        if (typed != null && !chosen(page).isEmpty()) {
+            markRequired(typed);
+        }
         focusTyped(page);
         return false;
+    }
+
+    /// Whether a form may move on from the page an element is on (Next, or Enter): not while the page's box that
+    /// must hold text is empty, which is then marked red with "Required" under it and focused (decided by the user
+    /// 2026-12-16, in place of a page that let the user past and a Submit greyed out later).
+    ///
+    /// @param within    An element of the page.
+    /// @param questions The form's questions.
+    /// @return True to move on.
+    static boolean canMoveOn(final Element within, final List<AiFormPages.Question> questions) {
+        final Element page = page(within);
+        final int number = pageNumber(within);
+        if (page == null || number < 0 || number >= questions.size()) {
+            return true;
+        }
+        final Map<String, List<String>> answers = AiElicitationCard.answers(form(page), new ArrayList<>());
+        final String empty = AiFormPages.emptyRequiredBox(questions.get(number), answers);
+        if (empty == null) {
+            return true;
+        }
+        markEmpty(page, empty);
+        refreshTabs(form(page), questions);
+        return false;
+    }
+
+    /// Whether a form's answers may be sent (Submit, or Enter in a field): not while a box that must hold text is
+    /// empty: the first is marked red with "Required" under it and focused, its page shown and its tab marked for a
+    /// form asked a page to a question (decided by the user 2026-12-16, in place of a Submit greyed out). Nor, for a
+    /// form asked a page to a question, while a question that must be answered isn't, or a set that needs a value has
+    /// none: the Review page, which says so, is shown.
+    ///
+    /// @param card      The form's card (or any element holding the whole form).
+    /// @param questions The form's questions.
+    /// @return True to send them.
+    static boolean canSubmit(final Element card, final List<AiFormPages.Question> questions) {
+        final Map<String, List<String>> answers = AiElicitationCard.answers(card, new ArrayList<>());
+        final int first = AiFormPages.firstEmptyRequiredBox(questions, answers);
+        if (first >= 0) {
+            final Element box = box(card, AiFormPages.emptyRequiredBox(questions.get(first), answers));
+            final Element form = box != null
+                    ? form(box)
+                    : null;
+            if (isPaged(form)) {
+                show(form, first, questions);
+            }
+            if (box != null) {
+                markRequired(box);
+                refreshTabs(form, questions);
+                box.focus();
+            }
+            return false;
+        }
+        final Element form = ElementUtil.findChild(card, element -> hasClass(element, AiElicitationCard.FORM_CLASS));
+        if (!isPaged(form) || AiFormPages.canSubmit(questions, answers)) {
+            // A form on one page is sent as before, the server saying what else it needs.
+            return true;
+        }
+        show(form, questions.size(), questions);
+        return false;
+    }
+
+    /// Text typed in a box: its "Required" mark taken off once it holds text.
+    ///
+    /// @param box The box typed in.
+    static void typedIn(final Element box) {
+        if (hasClass(box, AiElicitationCard.INVALID_CLASS) && !textOf(box).trim().isEmpty()) {
+            unmark(box);
+            final Element form = form(box);
+            if (isPaged(form)) {
+                refreshTabMarks(form);
+            }
+        }
     }
 
     /// An option chosen: shown as chosen, with its choice's box to type a value in shown or hidden, and the page
@@ -147,6 +226,10 @@ final class AiFormPager {
             setOwnAnswer(page, "");
         }
         final boolean reveals = syncPage(page);
+        if (!reveals) {
+            // Another option needing no text: the box's "Required" mark taken off.
+            unmarkAll(page);
+        }
         final boolean answeredBefore = hasClass(page, AiElicitationCard.ANSWERED_CLASS);
         page.addClassName(AiElicitationCard.ANSWERED_CLASS);
         final Element form = form(page);
@@ -252,7 +335,9 @@ final class AiFormPager {
         // A single question's option buttons hold their choice themselves: its box to type in isn't a radio
         // button's to show or hide.
         if (page != null && !hasOptionButtons(form(page))) {
-            syncPage(page);
+            if (!syncPage(page)) {
+                unmarkAll(page);
+            }
             refreshTabs(form(page), questions);
         }
     }
@@ -360,6 +445,7 @@ final class AiFormPager {
             }
             final String set = questions.get(number).field().getAtLeastOne();
             setClass(tab, AiElicitationCard.TAB_WARNING_CLASS, set != null && unmet.contains(set));
+            setClass(tab, AiElicitationCard.TAB_INVALID_CLASS, page != null && hasMarked(page));
             final Element mark = ElementUtil.findChild(tab, element ->
                     hasClass(element, AiElicitationCard.TAB_MARK_CLASS));
             if (mark != null) {
@@ -368,7 +454,7 @@ final class AiFormPager {
         }
     }
 
-    // The Review page's lines as the answers now stand, and its Submit button enabled once the form may be sent.
+    // The Review page's lines as the answers now stand.
     private static void refreshReview(final Element form,
                                       final Element review,
                                       final List<AiFormPages.Question> questions) {
@@ -380,17 +466,105 @@ final class AiFormPager {
             AiElicitationCard.appendReviewLines(hb, questions, answers);
             lines.setInnerSafeHtml(hb.toSafeHtml());
         }
-        final boolean canSubmit = AiFormPages.canSubmit(questions, answers);
-        final NodeList<Element> buttons = review.getElementsByTagName("button");
-        for (int i = 0; i < buttons.getLength(); i++) {
-            final Element button = buttons.getItem(i);
-            if (hasClass(button, AiElicitationCard.SUBMIT_CLASS)) {
-                button.setPropertyBoolean("disabled", !canSubmit);
-                button.setTitle(canSubmit
-                        ? "Send these answers"
-                        : "Answer each question marked * first, and give each set that needs one a value");
+    }
+
+    // The page's box of the field, marked red with its "Required" message shown, and focused.
+    private static void markEmpty(final Element page, final String field) {
+        final Element box = box(page, field);
+        if (box != null) {
+            markRequired(box);
+            box.focus();
+        }
+    }
+
+    // The box to type in of a field within an element: its text area or input, else (an agent's question answered
+    // in its own words) the page's box for the user's own answer; null if none.
+    private static Element box(final Element within, final String field) {
+        if (field == null) {
+            return null;
+        }
+        final Element box = ElementUtil.findChild(within, element ->
+                field.equals(element.getAttribute(AiElicitationCard.FIELD_ATTRIBUTE))
+                && AiElicitationCard.TEXT.equals(element.getAttribute(AiElicitationCard.KIND_ATTRIBUTE)));
+        if (box != null) {
+            return box;
+        }
+        final Element page = page(within) != null
+                ? page(within)
+                : within;
+        return ElementUtil.findChild(page, element -> hasClass(element, AiElicitationCard.CUSTOM_ANSWER_CLASS));
+    }
+
+    // A box marked as required and empty: a red border, aria-invalid, and its "Required" message shown and
+    // describing it.
+    private static void markRequired(final Element box) {
+        box.addClassName(AiElicitationCard.INVALID_CLASS);
+        box.setAttribute("aria-invalid", "true");
+        final String messageId = box.getAttribute(AiElicitationCard.REQUIRED_MESSAGE_ATTRIBUTE);
+        if (messageId != null && !messageId.isEmpty()) {
+            box.setAttribute("aria-describedby", messageId);
+            final Element message = Document.get().getElementById(messageId);
+            if (message != null) {
+                message.removeClassName(AiElicitationCard.REQUIRED_HIDDEN_CLASS);
             }
         }
+    }
+
+    // A box's "Required" mark taken off.
+    private static void unmark(final Element box) {
+        box.removeClassName(AiElicitationCard.INVALID_CLASS);
+        box.removeAttribute("aria-invalid");
+        box.removeAttribute("aria-describedby");
+        final String messageId = box.getAttribute(AiElicitationCard.REQUIRED_MESSAGE_ATTRIBUTE);
+        final Element message = messageId != null && !messageId.isEmpty()
+                ? Document.get().getElementById(messageId)
+                : null;
+        if (message != null) {
+            message.addClassName(AiElicitationCard.REQUIRED_HIDDEN_CLASS);
+        }
+    }
+
+    // Every box of a page marked as required and empty unmarked, and its form's tabs brought up to date.
+    private static void unmarkAll(final Element page) {
+        if (!hasMarked(page)) {
+            return;
+        }
+        for (final String tag : List.of("textarea", "input")) {
+            final NodeList<Element> boxes = page.getElementsByTagName(tag);
+            for (int i = 0; i < boxes.getLength(); i++) {
+                if (hasClass(boxes.getItem(i), AiElicitationCard.INVALID_CLASS)) {
+                    unmark(boxes.getItem(i));
+                }
+            }
+        }
+        final Element form = form(page);
+        if (isPaged(form)) {
+            refreshTabMarks(form);
+        }
+    }
+
+    // Whether a page holds a box marked as required and empty.
+    private static boolean hasMarked(final Element page) {
+        return ElementUtil.findChild(page, element -> hasClass(element, AiElicitationCard.INVALID_CLASS)) != null;
+    }
+
+    // Each tab marked while its page holds a box marked as required and empty.
+    private static void refreshTabMarks(final Element form) {
+        final NodeList<Element> buttons = form.getElementsByTagName("button");
+        for (int i = 0; i < buttons.getLength(); i++) {
+            final Element tab = buttons.getItem(i);
+            if (hasClass(tab, AiElicitationCard.TAB_CLASS)) {
+                final Element page = pageAt(form, Integer.parseInt(tab.getAttribute(AiElicitationCard.TAB_ATTRIBUTE)));
+                setClass(tab, AiElicitationCard.TAB_INVALID_CLASS, page != null && hasMarked(page));
+            }
+        }
+    }
+
+    // What a box for text holds.
+    private static String textOf(final Element box) {
+        return "textarea".equalsIgnoreCase(box.getTagName())
+                ? TextAreaElement.as(box).getValue()
+                : InputElement.as(box).getValue();
     }
 
     private static void focusFirst(final Element page) {

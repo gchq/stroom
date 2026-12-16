@@ -306,8 +306,8 @@ public class AskStroomAiPresenter
     // How long a chat takes to load before it is shown to be loading.
     private static final int LOADING_DELAY_MS = 200;
     private static final String UNDO_COMPACTION_ATTRIBUTE = "data-undo-compaction";
-    private static final String ELICITATION_ATTRIBUTE = "data-elicitation-id";
-    private static final String ELICITATION_ACTION_ATTRIBUTE = "data-elicitation-action";
+    private static final String ELICITATION_ATTRIBUTE = AiElicitationCard.ELICITATION_ATTRIBUTE;
+    private static final String ELICITATION_ACTION_ATTRIBUTE = AiElicitationCard.ELICITATION_ACTION_ATTRIBUTE;
     // On the Yes and No buttons of a yes or no question: the question's field, and the answer each gives.
     private static final String ELICITATION_FIELD_ATTRIBUTE = "data-elicitation-field";
     private static final String ELICITATION_VALUE_ATTRIBUTE = "data-elicitation-value";
@@ -919,6 +919,8 @@ public class AskStroomAiPresenter
             if (hasClass(target, AiElicitationCard.GROWING_CLASS)) {
                 fitToLines(target);
             }
+            // A required box marked empty: the mark taken off as soon as text is typed.
+            AiFormPager.typedIn(target);
         }, KeyUpEvent.getType()));
         // An option of a form's question chosen in a way that isn't a click (e.g. an arrow key moving a radio
         // button), or a drop-down list changed: its page and tabs brought up to date.
@@ -2411,17 +2413,9 @@ public class AskStroomAiPresenter
         // (decided by the user, 2026-12-15, from chat 222).
         final boolean optionButtons = onePage && AiFormPages.asOptionButtons(AiFormPages.questions(fields));
         final String formId = String.valueOf(msg.getId());
-        final Consumer<HtmlBuilder> submitButton = nav -> {
-            final boolean canSubmit = AiFormPages.canSubmit(AiFormPages.questions(fields),
-                    AiFormPages.initialAnswers(AiFormPages.questions(fields)));
-            final List<Attribute> attributes = new ArrayList<>(List.of(
-                    new Attribute(ELICITATION_ATTRIBUTE, formId),
-                    new Attribute(ELICITATION_ACTION_ATTRIBUTE, "ACCEPT")));
-            if (!canSubmit) {
-                attributes.add(new Attribute("disabled", "disabled"));
-            }
-            AiElicitationCard.appendSubmitButton(nav, attributes);
-        };
+        // Never greyed out: a required box left empty is marked when it is clicked (decided by the user 2026-12-16).
+        final Consumer<HtmlBuilder> submitButton = nav -> AiElicitationCard.appendSubmitButton(nav,
+                AiElicitationCard.submitAttributes(formId));
         hb.div(card -> {
             if (pending && questions) {
                 final String title = AiElicitationCard.firstLine(message, "Some questions for you");
@@ -2438,7 +2432,7 @@ public class AskStroomAiPresenter
                 } else if (paged || onePage) {
                     AiElicitationCard.appendPages(card, fields, formId, false, message, submitButton);
                 } else {
-                    AiElicitationCard.appendFields(card, fields);
+                    AiElicitationCard.appendFields(card, fields, formId);
                 }
             } else {
                 card.div(AiElicitationCard.firstLine(message, "A form from " + server),
@@ -2473,9 +2467,7 @@ public class AskStroomAiPresenter
                     // Submit is on the Review page, or the options' buttons send the answer.
                     AiElicitationCard.appendDeclineButton(footer, "Decline", declining);
                 } else if (pending) {
-                    AiElicitationCard.appendSubmitButton(footer, List.of(
-                            new Attribute(ELICITATION_ATTRIBUTE, String.valueOf(msg.getId())),
-                            new Attribute(ELICITATION_ACTION_ATTRIBUTE, "ACCEPT")));
+                    AiElicitationCard.appendSubmitButton(footer, AiElicitationCard.submitAttributes(formId));
                     AiElicitationCard.appendDeclineButton(footer, "Decline", declining);
                 } else if (!"ACCEPTED".equals(status) || !answerShown) {
                     footer.span(text -> text.append(AiChatTexts.formStatus(status)),
@@ -2506,6 +2498,9 @@ public class AskStroomAiPresenter
             // The Yes or No of a yes or no question.
             values = Map.of(button.getAttribute(ELICITATION_FIELD_ATTRIBUTE),
                     button.getAttribute(ELICITATION_VALUE_ATTRIBUTE));
+        } else if (!AiFormPager.canSubmit(card, AiFormPages.questions(AiElicitationForm.fields(msg.getMessage())))) {
+            // A required box left empty is marked, its page shown: nothing sent.
+            return;
         } else {
             values = AiElicitationCard.values(card);
         }
@@ -2557,7 +2552,11 @@ public class AskStroomAiPresenter
         if (!own.isEmpty()) {
             AiFormPager.ownAnswer(within, own);
         }
-        AiFormPager.next(within, formQuestions(within));
+        final List<AiFormPages.Question> questions = formQuestions(within);
+        // Not past a page whose required box is empty: it is marked instead (decided by the user 2026-12-16).
+        if (AiFormPager.canMoveOn(within, questions)) {
+            AiFormPager.next(within, questions);
+        }
     }
 
     // What to do after an answer to a form's question: move on, send the form, or nothing.

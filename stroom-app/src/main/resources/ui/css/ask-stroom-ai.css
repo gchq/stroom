@@ -2019,6 +2019,33 @@
     font-weight: 600;
 }
 
+/* A required box left empty when the user tried to send or move on: a red border with "Required" under it, and its
+   page's tab marked, until text is typed (decided by the user 2026-12-16). */
+.ai-elicitation-input.ai-form-input--invalid,
+.ai-elicitation-input.ai-form-input--invalid:focus {
+    border-color: var(--error);
+    box-shadow: 0 0 0 1px var(--error);
+}
+
+.ai-form-required {
+    margin-top: 2px;
+    font-size: var(--ai-font-size--small);
+    color: var(--error);
+}
+
+.ai-form-required--hidden {
+    display: none;
+}
+
+.ai-form-tab--invalid {
+    border-bottom-color: var(--error);
+}
+
+.ai-form-tab--invalid .ai-form-tab-title,
+.ai-form-tab--invalid .ai-form-tab-mark {
+    color: var(--error);
+}
+
 .ai-form-review-answer--missing {
     color: var(--control__text-color--disabled);
     font-style: italic;

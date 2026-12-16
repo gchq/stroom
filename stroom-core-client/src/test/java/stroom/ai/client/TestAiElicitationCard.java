@@ -169,7 +169,7 @@ class TestAiElicitationCard {
         final HtmlBuilder fields = new HtmlBuilder();
         AiElicitationCard.appendFields(fields, List.of(
                 AiElicitationForm.Field.text("text", "Corrections, if any", null, false),
-                AiElicitationForm.Field.text("when", "When", "date", false)));
+                AiElicitationForm.Field.text("when", "When", "date", false)), "7");
         final String html = fields.toSafeHtml().asString();
         assertThat(html).contains("<textarea class=\"allow-focus ai-elicitation-input ai-textarea-grow\" rows=\"1\"")
                 .contains("<input class=\"allow-focus ai-elicitation-input\" type=\"text\"");
@@ -303,6 +303,39 @@ class TestAiElicitationCard {
     }
 
     @Test
+    void aBoxThatMayBeRequiredCarriesItsHiddenRequiredMessage() {
+        // Decided by the user 2026-12-16: a required box left empty turns red with "Required" under it, described by
+        // it (aria-describedby), the message hidden until then.
+        final String html = pages(List.of(NAME, NAME_TYPED, ENVIRONMENT));
+        final String id = AiFormPages.requiredMessageId("7", "a1_typed");
+
+        assertThat(id).isEqualTo("ai-form-7-a1_typed-required");
+        assertThat(html).contains("data-form-field=\"a1_typed\" data-form-kind=\"text\" "
+                                  + AiElicitationCard.REQUIRED_MESSAGE_ATTRIBUTE + "=\"" + id + "\"")
+                .contains("<div class=\"" + AiElicitationCard.REQUIRED_MESSAGE_CLASS + " "
+                          + AiElicitationCard.REQUIRED_HIDDEN_CLASS + "\" id=\"" + id + "\">"
+                          + AiFormPages.REQUIRED + "</div>");
+        // A required text field too, an optional one not.
+        final HtmlBuilder fields = new HtmlBuilder();
+        AiElicitationCard.appendFields(fields, List.of(AiElicitationForm.Field.text("t1", "Name", null, false),
+                new AiElicitationForm.Field("t2", "Comment", null, "string", null, false, false, List.of(),
+                        List.of(), false, null)), "8");
+        assertThat(fields.toSafeHtml().asString())
+                .contains("id=\"" + AiFormPages.requiredMessageId("8", "t1") + "\"")
+                .doesNotContain(AiFormPages.requiredMessageId("8", "t2"));
+    }
+
+    @Test
+    void submitIsNeverGreyedOut() {
+        // Decided by the user 2026-12-16: Submit stays clickable, the empty required box marked when clicked.
+        final HtmlBuilder nav = new HtmlBuilder();
+        AiElicitationCard.appendSubmitButton(nav, AiElicitationCard.submitAttributes("7"));
+
+        assertThat(nav.toSafeHtml().asString()).contains("data-elicitation-id=\"7\"",
+                "data-elicitation-action=\"ACCEPT\"", "title=\"Send these answers\"").doesNotContain("disabled");
+    }
+
+    @Test
     void aLongListIsADropDownList() {
         final AiElicitationForm.Choice[] choices = new AiElicitationForm.Choice[9];
         for (int i = 0; i < choices.length; i++) {
@@ -372,9 +405,13 @@ class TestAiElicitationCard {
         assertThat(html).contains("data-question-option=\"other\" data-reveals-typed=\"true\">")
                 .doesNotContain("data-question-option=\"acme\" data-reveals-typed")
                 .contains("<div class=\"ai-form-typed ai-form-typed--hidden\">")
-                .contains("data-form-field=\"a1_typed\" data-form-kind=\"text\"></textarea>"
-                          + "<div class=\"" + AiElicitationCard.NAV_CLASS + "\"><button class=\"allow-focus "
-                          + "ai-form-nav-button ai-form-nav-button--next\" title=\"Send this answer (Enter)\" "
+                .contains("data-form-field=\"a1_typed\" data-form-kind=\"text\" "
+                          + AiElicitationCard.REQUIRED_MESSAGE_ATTRIBUTE + "=\"ai-form-7-a1_typed-required\">"
+                          + "</textarea><div class=\"" + AiElicitationCard.REQUIRED_MESSAGE_CLASS + " "
+                          + AiElicitationCard.REQUIRED_HIDDEN_CLASS + "\" id=\"ai-form-7-a1_typed-required\">"
+                          + AiFormPages.REQUIRED + "</div><div class=\"" + AiElicitationCard.NAV_CLASS
+                          + "\"><button class=\"allow-focus ai-form-nav-button ai-form-nav-button--next\" "
+                          + "title=\"Send this answer (Enter)\" "
                           + AiElicitationCard.TYPED_SEND_ATTRIBUTE + "=\"true\"><span>Send</span><span "
                           + "class=\"svg-image svg-image__arrow-right ai-form-nav-icon\" aria-hidden=\"true\"><svg")
                 .contains("</svg> \n</span></button></div></div>")

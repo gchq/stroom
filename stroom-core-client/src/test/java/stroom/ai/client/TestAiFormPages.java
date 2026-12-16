@@ -333,6 +333,43 @@ class TestAiFormPages {
     }
 
     @Test
+    void theFirstEmptyRequiredBoxIsFoundAQuestionAtATime() {
+        // Decided by the user 2026-12-16: Submit, Next and Send stay clickable; a required box left empty is found
+        // and marked, its page shown, rather than the button greyed out.
+        final Field note = Field.text("n1", "Note", null, false);
+        final Field optionalNote = new Field("n2", "Comment", null, "string", null, false, false, List.of(),
+                List.of(), false, null);
+        final Field source = choice("e1", "Environment", true, "header",
+                AiElicitationForm.choice("header", "Header 'Environment'; 1 of 2 parts lack it", null, "header",
+                        null),
+                AiElicitationForm.choice("whole", "Header 'Other'", null, "header", null),
+                AiElicitationForm.choice("another", "Another value", null, null, null));
+        final Field fallback = new Field("e1_typed", "Fallback", null, "string", null, false, false, List.of(),
+                List.of(), false, AiElicitationForm.typedFor("e1", List.of("header", "whole", "another"),
+                List.of("header", "another")));
+        final List<Question> questions = AiFormPages.questions(List.of(note, optionalNote, source, fallback));
+        final Map<String, List<String>> answers = new HashMap<>(AiFormPages.initialAnswers(questions));
+
+        // A required text field left empty is the first; an optional one never is.
+        assertThat(AiFormPages.emptyRequiredBox(questions.get(0), answers)).isEqualTo("n1");
+        assertThat(AiFormPages.emptyRequiredBox(questions.get(1), answers)).isNull();
+        assertThat(AiFormPages.firstEmptyRequiredBox(questions, answers)).isEqualTo(0);
+        answers.put("n1", List.of(" Shop "));
+        // The chosen option's fallback is required (its source lacks in some parts): its box.
+        assertThat(AiFormPages.emptyRequiredBox(questions.get(2), answers)).isEqualTo("e1_typed");
+        assertThat(AiFormPages.firstEmptyRequiredBox(questions, answers)).isEqualTo(2);
+        answers.put("e1_typed", List.of("  "));
+        assertThat(AiFormPages.firstEmptyRequiredBox(questions, answers)).isEqualTo(2);
+        answers.put("e1_typed", List.of("Production"));
+        assertThat(AiFormPages.firstEmptyRequiredBox(questions, answers)).isEqualTo(-1);
+        // Another option, whose fallback is optional: nothing needed.
+        answers.put("e1", List.of("whole"));
+        answers.put("e1_typed", List.of(""));
+        assertThat(AiFormPages.emptyRequiredBox(questions.get(2), answers)).isNull();
+        assertThat(AiFormPages.firstEmptyRequiredBox(questions, answers)).isEqualTo(-1);
+    }
+
+    @Test
     void withoutRequiredForEveryRevealingOptionNeedsText() {
         assertThat(AiElicitationForm.typedFor("a1", List.of("x", "y")).requiresText("y")).isTrue();
         assertThat(AiElicitationForm.typedFor("a1", List.of("x", "y"), List.of("y")).requiresText("x")).isFalse();
