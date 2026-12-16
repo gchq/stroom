@@ -59,8 +59,7 @@ public final class QuickFilter {
             return null;
         }
         final FieldProvider fieldProvider = new FieldProviderImpl(defaultFields, qualifiedFields);
-        return SimpleStringExpressionParser
-                .create(fieldProvider, quickFilter)
+        return FilterReader.readQuickFilter(quickFilter, fieldProvider)
                 .orElse(null);
     }
 
@@ -76,7 +75,17 @@ public final class QuickFilter {
                                          final String quickFilter,
                                          final List<QueryField> defaultFields,
                                          final List<QueryField> qualifiedFields) {
-        final ExpressionOperator parsed = parse(quickFilter, defaultFields, qualifiedFields);
+        return and(expression, parse(quickFilter, defaultFields, qualifiedFields));
+    }
+
+    /// The screen's own expression and a quick filter's that has been read, under `and`, so that the filter can only
+    /// narrow what the screen asked for.
+    ///
+    /// @param expression The screen's own terms, or null.
+    /// @param parsed     The quick filter's expression, or null where nothing is typed.
+    /// @return The two under `and`, or the one that there is.
+    public static ExpressionOperator and(final ExpressionOperator expression,
+                                         final ExpressionOperator parsed) {
         if (parsed == null) {
             return expression;
         }

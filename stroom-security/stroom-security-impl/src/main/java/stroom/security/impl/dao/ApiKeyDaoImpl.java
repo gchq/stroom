@@ -176,7 +176,7 @@ public class ApiKeyDaoImpl implements ApiKeyDao {
             if (expressionOperator.containsField(FindApiKeyCriteria.HASH_ALGORITHM.getFldName())) {
                 selectFields.add(HASH_NAME);
             }
-            exprCondition = expressionMapper.apply(expressionOperator);
+            exprCondition = expressionMapper.applyQuickFilter(expressionOperator);
         } else {
             exprCondition = DSL.trueCondition();
         }

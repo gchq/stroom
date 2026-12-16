@@ -41,6 +41,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -353,6 +354,78 @@ class TestTermHandler {
         assertThat(converter.applyExactly(List.of("locked"))).isEmpty();
         assertThat(converter.applyExactly(List.of("Locked"))).containsExactly("LOCKED");
         assertThat(MultiConverter.wrapConverter(value -> value).applyExactly(List.of(""))).containsExactly("");
+    }
+
+    // A quick filter's text that contains, starts, ends or equals is compared as well in a collation that has
+    // accents, beside the column's own, which may ignore them
+    @Test
+    void quickFilterTextIsComparedWithAccents() {
+        final TermHandler<String> termHandler = textTermHandler(MultiConverter.wrapConverter(value -> value));
+        for (final ExpressionTerm.Condition condition : List.of(
+                ExpressionTerm.Condition.CONTAINS,
+                ExpressionTerm.Condition.STARTS_WITH,
+                ExpressionTerm.Condition.ENDS_WITH,
+                ExpressionTerm.Condition.EQUALS)) {
+            final ExpressionTerm term = ExpressionTerm.builder()
+                    .field(TEXT_FIELD.getFldName())
+                    .condition(condition)
+                    .value("café")
+                    .build();
+            final Condition plain = termHandler.apply(term);
+            final Condition quickFilter = termHandler.applyQuickFilter(term);
+            assertThat(plain.toString())
+                    .describedAs("%s", condition)
+                    .doesNotContain("collate");
+            assertThat(quickFilter.toString())
+                    .describedAs("%s", condition)
+                    .startsWith("(")
+                    .contains("collate utf8mb4_0900_as_ci");
+        }
+    }
+
+    // A column whose collation has case is compared without it by a quick filter's equals, as by its contains
+    @Test
+    void quickFilterEqualsIgnoresCaseOfACaseSensitiveColumn() {
+        final TermHandler<String> termHandler = new TermHandler<>(
+                TEXT_FIELD,
+                TEXT_DB_FIELD,
+                MultiConverter.wrapConverter(value -> value),
+                new MockProviderImpl<>(wordListProviderMock),
+                new MockProviderImpl<>(collectionServiceMock),
+                new MockProviderImpl<>(docFinder),
+                false,
+                true);
+        for (final String value : List.of("MyFeed", "My*")) {
+            final ExpressionTerm term = ExpressionTerm.builder()
+                    .field(TEXT_FIELD.getFldName())
+                    .condition(ExpressionTerm.Condition.EQUALS)
+                    .value(value)
+                    .build();
+            assertThat(termHandler.applyQuickFilter(term).toString())
+                    .describedAs(value)
+                    .contains("lower(")
+                    .contains(value.toLowerCase(Locale.ROOT).replace("*", "%"));
+        }
+    }
+
+    // Other conditions, typed terms and fields that aren't text are as they are anywhere else
+    @Test
+    void quickFilterOtherwiseIsAsAnyTerm() {
+        final TermHandler<String> termHandler = textTermHandler(MultiConverter.wrapConverter(value -> value));
+        final ExpressionTerm regex = ExpressionTerm.builder()
+                .field(TEXT_FIELD.getFldName())
+                .condition(ExpressionTerm.Condition.MATCHES_REGEX)
+                .value("caf.")
+                .build();
+        assertThat(termHandler.applyQuickFilter(regex)).isEqualTo(termHandler.apply(regex));
+
+        final TermHandler<Long> idTermHandler = getIdTermHandler(false);
+        final ExpressionTerm id = ExpressionTerm.builder()
+                .field(ID_FIELD.getFldName())
+                .condition(ExpressionTerm.Condition.EQUALS)
+                .value("123")
+                .build();
+        assertThat(idTermHandler.applyQuickFilter(id)).isEqualTo(idTermHandler.apply(id));
     }
 
     private TermHandler<String> textTermHandler(final MultiConverter<String> converter) {

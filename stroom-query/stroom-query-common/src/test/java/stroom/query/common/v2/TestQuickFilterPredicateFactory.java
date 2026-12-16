@@ -26,7 +26,7 @@ import stroom.query.api.datasource.QueryField;
 import stroom.query.api.datasource.QuickFilterFields;
 import stroom.query.api.token.TokenException;
 import stroom.query.language.filter.FieldProviderImpl;
-import stroom.query.language.filter.SimpleStringExpressionParser;
+import stroom.query.language.filter.FilterReader;
 import stroom.query.language.filter.SimpleStringExpressionParser.FieldProvider;
 import stroom.query.language.filter.SingleFieldProvider;
 import stroom.util.ConsoleColour;
@@ -598,9 +598,9 @@ class TestQuickFilterPredicateFactory {
         // a positional message naming what the field does support - rather than reaching
         // TermHandler's default case and being swallowed into an empty grid by the DAO.
         Assertions.assertThatThrownBy(() ->
-                        SimpleStringExpressionParser.create(NARROW_FIELD_PROVIDER, "^OK"))
+                        FilterReader.readQuickFilter("^OK", NARROW_FIELD_PROVIDER))
                 .isInstanceOf(TokenException.class)
-                .hasMessageContaining("does not support 'starts with'")
+                .hasMessageContaining("can't be matched by 'starts with'")
                 .hasMessageContaining("'='");
     }
 
@@ -636,8 +636,7 @@ class TestQuickFilterPredicateFactory {
                         .conditionSet(ConditionSet.SQL_ENUM_TEXT)
                         .build())) {
             final FieldProvider provider = new FieldProviderImpl(List.of(field), List.of(field));
-            final ExpressionOperator operator = SimpleStringExpressionParser
-                    .create(provider, "someValue")
+            final ExpressionOperator operator = FilterReader.readQuickFilter("someValue", provider)
                     .orElseThrow();
             final ExpressionTerm term = (ExpressionTerm) operator.getChildren().getFirst();
             Assertions.assertThat(field.supportsCondition(term.getCondition()))
@@ -659,24 +658,27 @@ class TestQuickFilterPredicateFactory {
         // debounce fires on "foo and" long before the user finishes.
         for (final String input : List.of("foo and", "foo or", "foo AND", "not", "and", "or")) {
             Assertions.assertThatThrownBy(() ->
-                            SimpleStringExpressionParser.create(FIELD_PROVIDER_2, input))
+                            FilterReader.readQuickFilter(input, FIELD_PROVIDER_2))
                     .describedAs("input [%s]", input)
                     .isInstanceOf(TokenException.class);
         }
     }
 
     @Test
-    void testMidKeystrokeInput_unclosedQuotesAndBracketsDoNotThrow() {
-        // Documenting the boundary rather than asserting a wish: these parse cleanly and simply
-        // match little or nothing. Worth pinning because it is the opposite of what the name
-        // "unparseable filter" suggests, and because a future tokeniser change that made them
-        // throw would silently widen what the catch blocks have to handle.
-        for (final String input : List.of("\"unbalanced", "(unclosed", ")", "\\", "foo or or bar")) {
-            Assertions.assertThatCode(() ->
-                            SimpleStringExpressionParser.create(FIELD_PROVIDER_2, input))
+    void testMidKeystrokeInput_unclosedQuotesAndBracketsAreMistakes() {
+        // A filter that is part typed is a mistake, said at the box with where it is, and nothing
+        // is found until it is put right, as the record has it. A `\` alone is a value.
+        for (final String input : List.of("\"unbalanced", "(unclosed", ")", "foo or or bar")) {
+            final TokenException e = Assertions.catchThrowableOfType(
+                    () -> FilterReader.readQuickFilter(input, FIELD_PROVIDER_2),
+                    TokenException.class);
+            Assertions.assertThat(e)
                     .describedAs("input [%s]", input)
-                    .doesNotThrowAnyException();
+                    .isNotNull();
+            Assertions.assertThat(e.getToken()).isNotNull();
         }
+        Assertions.assertThatCode(() -> FilterReader.readQuickFilter("\\", FIELD_PROVIDER_2))
+                .doesNotThrowAnyException();
     }
 
     @Test
@@ -684,7 +686,7 @@ class TestQuickFilterPredicateFactory {
         // The diagnostic is only useful if it can point at something, so the exception must carry
         // a token. TokenErrorUtil turns this into the from/to on ResultPage.filterError.
         final TokenException e = Assertions.catchThrowableOfType(
-                () -> SimpleStringExpressionParser.create(FIELD_PROVIDER_2, "foo and"),
+                () -> FilterReader.readQuickFilter("foo and", FIELD_PROVIDER_2),
                 TokenException.class);
         Assertions.assertThat(e.getToken()).isNotNull();
         Assertions.assertThat(e.getMessage()).isNotBlank();
@@ -694,7 +696,7 @@ class TestQuickFilterPredicateFactory {
                                     final String expectedQualifiedInput,
                                     final FieldProvider fieldProvider) {
         final Optional<ExpressionOperator> expressionOperator =
-                SimpleStringExpressionParser.create(fieldProvider, input);
+                FilterReader.readQuickFilter(input, fieldProvider);
 
         final String expression = expressionOperator.map(Object::toString).orElse(null);
         LOGGER.info("input: {}, qualifiedInput: {}", input, expression);

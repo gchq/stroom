@@ -16,6 +16,8 @@
 
 package stroom.annotation.shared;
 
+import stroom.query.api.datasource.ConditionSet;
+import stroom.query.api.datasource.FieldType;
 import stroom.query.api.datasource.QueryField;
 
 import java.util.Arrays;
@@ -32,7 +34,13 @@ public interface AnnotationTagFields {
     String TYPE_ID = "TypeId";
 
     QueryField ID_FIELD = QueryField.createId(ID);
-    QueryField UUID_FIELD = QueryField.createId(UUID);
+    // The UUID is text, found by the conditions of an id.
+    QueryField UUID_FIELD = QueryField.builder()
+            .fldName(UUID)
+            .fldType(FieldType.TEXT)
+            .conditionSet(ConditionSet.DEFAULT_ID)
+            .queryable(true)
+            .build();
     // Was createDate, which declared DEFAULT_DATE on what is ANNOTATION_TAG.NAME - a text column
     // reached through an identity converter. The wrong FieldType also made the expression editor
     // offer a date picker for a tag name. Found by arming the capability check: the annotation tag

@@ -49,9 +49,11 @@ class TestFilterReader {
             .conditionSet(ConditionSet.SQL_ENUM_TEXT)
             .build();
     private static final QueryField CREATED = QueryField.createDate("created");
+    private static final QueryField ENABLED = QueryField.createBoolean("enabled");
+    private static final QueryField ID = QueryField.createId("id");
     private static final FieldProviderImpl FIELDS = new FieldProviderImpl(
             List.of(NAME),
-            List.of(NAME, TYPE, STATUS, CREATED));
+            List.of(NAME, TYPE, STATUS, CREATED, ENABLED, ID));
 
     @TestFactory
     Stream<DynamicTest> cases() {
@@ -87,6 +89,31 @@ class TestFilterReader {
         assertThat(print(FilterReader.readQuickFilter("abc type:x", fields))).isEqualTo("type contains x");
         assertThat(print(FilterReader.readQuickFilter("not (abc or def) type:x", fields)))
                 .isEqualTo("type contains x");
+    }
+
+    // Equals and order compare values, so a bare term looks only in the default fields whose types can read it
+    @Test
+    void bareTermLooksInFieldsThatCanReadIt() {
+        final FieldProviderImpl fields = new FieldProviderImpl(List.of(NAME, ID), List.of(NAME, ID));
+        assertThat(print(FilterReader.readQuickFilter("=5", fields)))
+                .isEqualTo("or(name = 5, id = 5)");
+        assertThat(print(FilterReader.readQuickFilter("=abc", fields)))
+                .isEqualTo("name = abc");
+        assertThat(print(FilterReader.readQuickFilter(">1e3", fields)))
+                .isEqualTo("or(name > 1e3, id > 1000)");
+    }
+
+    // Where none of the fields that a term looks in can read it, it is a mistake, rather than a term that matches
+    // nothing without saying why
+    @Test
+    void bareTermThatNoFieldCanReadIsAMistake() {
+        final FieldProviderImpl fields = new FieldProviderImpl(List.of(ID, ENABLED), List.of(ID, ENABLED));
+        assertThatThrownBy(() -> FilterReader.readQuickFilter("=abc", fields))
+                .isInstanceOfSatisfying(TokenException.class, e -> {
+                    assertThat(e.getMessage()).isEqualTo("'abc' can't be read as 'id', which is a whole number, "
+                                                         + "or 'enabled', which is true or false.");
+                    assertThat(e.getToken().getText()).isEqualTo("=abc");
+                });
     }
 
     // A column filter has no names of fields, so what looks like one is part of the value

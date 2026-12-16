@@ -21,6 +21,7 @@ import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionOperator.Op;
 import stroom.query.api.ExpressionTerm;
 import stroom.query.api.ExpressionTerm.Condition;
+import stroom.query.api.datasource.FieldType;
 import stroom.query.api.datasource.QueryField;
 import stroom.query.api.token.TokenException;
 import stroom.query.api.token.TokenType;
@@ -31,6 +32,7 @@ import stroom.query.language.grammar.FilterParser.DisjunctionContext;
 import stroom.query.language.grammar.FilterParser.ExpressionContext;
 import stroom.query.language.grammar.FilterParser.NegationContext;
 import stroom.query.language.grammar.FilterParser.PrimaryContext;
+import stroom.query.language.types.TextReader;
 import stroom.util.shared.NullSafe;
 
 import org.antlr.v4.runtime.BaseErrorListener;
@@ -40,10 +42,16 @@ import org.antlr.v4.runtime.RecognitionException;
 import org.antlr.v4.runtime.Recognizer;
 import org.antlr.v4.runtime.Token;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
 import java.util.regex.Pattern;
+import java.util.regex.PatternSyntaxException;
+import java.util.stream.Collectors;
 
 /// Reads a quick filter or a column filter, as stroom-query-language/docs/types-and-comparisons.md has them under
 /// "Quick filters" and "Column filters", into an expression of terms. A mistake is a [TokenException] at its place in
@@ -73,6 +81,15 @@ public final class FilterReader {
             new MatchType("?", Condition.WORD_BOUNDARY),
             new MatchType(">", Condition.GREATER_THAN),
             new MatchType("<", Condition.LESS_THAN));
+
+    // The conditions that compare values, rather than look at text
+    private static final Set<Condition> COMPARES_VALUES = EnumSet.of(
+            Condition.EQUALS,
+            Condition.EQUALS_CASE_SENSITIVE,
+            Condition.GREATER_THAN,
+            Condition.GREATER_THAN_OR_EQUAL_TO,
+            Condition.LESS_THAN,
+            Condition.LESS_THAN_OR_EQUAL_TO);
 
     private final String text;
     private final char[] chars;
@@ -111,6 +128,24 @@ public final class FilterReader {
         // A provider of one field, which has no names
         final FilterReader reader = new FilterReader(text, new SingleFieldProvider(column));
         return Optional.of(whole(reader.read(reader.parser().columnFilter().expression())));
+    }
+
+    /// The match type that is typed for a condition, which for a regular expression is `/` rather than `~`.
+    ///
+    /// @param condition The condition.
+    /// @return What is typed for it, or empty where no match type has it, as `contains`, which has none.
+    public static Optional<String> matchTypeOf(final Condition condition) {
+        return MATCH_TYPES.stream()
+                .filter(matchType -> matchType.condition() == condition)
+                .map(MatchType::typed)
+                .findFirst();
+    }
+
+    /// Every match type, as it is typed, longest first, as a term is read with the longest one that it starts with.
+    ///
+    /// @return The match types.
+    public static List<String> matchTypes() {
+        return MATCH_TYPES.stream().map(MatchType::typed).toList();
     }
 
     private FilterParser parser() {
@@ -186,13 +221,15 @@ public final class FilterReader {
         int offset = 0;
 
         // A name, if it is one of the list's
-        List<QueryField> fields = fieldProvider.getDefaultFields();
+        List<QueryField> fields = NullSafe.list(fieldProvider.getDefaultFields());
+        boolean named = false;
         final int colon = unescapedColon(rest);
         if (colon > 0) {
-            final Optional<QueryField> named = fieldProvider.getQualifiedField(unescapeFor(rest.substring(0, colon),
-                    null));
-            if (named.isPresent()) {
-                fields = List.of(named.get());
+            final String name = unescapeFor(rest.substring(0, colon), null);
+            final Optional<QueryField> namedField = fieldProvider.getQualifiedField(name);
+            if (namedField.isPresent()) {
+                fields = List.of(namedField.get());
+                named = true;
                 rest = rest.substring(colon + 1);
                 offset = colon + 1;
             }
@@ -230,7 +267,16 @@ public final class FilterReader {
 
         final List<ExpressionItem> terms = new ArrayList<>();
         for (final QueryField field : fields) {
-            terms.add(term(field, matchType, typed, at));
+            NullSafe.consume(term(field, matchType, typed, at, named), terms::add);
+        }
+        if (terms.isEmpty() && !fields.isEmpty()) {
+            // A value that none of the fields that it looks in can read as their types
+            throw new TokenException(at, "'" + unescapeFor(typed, null) + "' can't be read as "
+                                         + fields.stream()
+                                                 .map(field -> "'" + field.getFldName() + "', which is "
+                                                               + typeName(field))
+                                                 .collect(Collectors.joining(", or "))
+                                         + ".");
         }
         final ExpressionItem item = combine(Op.OR, terms);
         return negated
@@ -269,11 +315,14 @@ public final class FilterReader {
     }
 
     // A term of a field, with the condition of its match type or, with none, contains, or equals where the field
-    // can't contain, and its value as that condition reads it
+    // can't contain, and its value as that condition reads it. Equals and order compare values, so a field that isn't
+    // text reads the value as its type, as it is written, and one that can't is a mistake where the field is named,
+    // and otherwise isn't looked in, so null.
     private static ExpressionTerm term(final QueryField field,
                                        final MatchType matchType,
                                        final String typed,
-                                       final stroom.query.api.token.Token at) {
+                                       final stroom.query.api.token.Token at,
+                                       final boolean named) {
         final Condition condition;
         if (matchType != null) {
             condition = matchType.condition();
@@ -292,7 +341,60 @@ public final class FilterReader {
                 // `~` finds the characters in order, with anything between them
                 ? charactersInOrder(unescapeFor(typed, null))
                 : unescapeFor(typed, condition);
-        return ExpressionTerm.builder().field(field.getFldName()).condition(condition).value(value).build();
+        if (condition == Condition.MATCHES_REGEX || condition == Condition.MATCHES_REGEX_CASE_SENSITIVE) {
+            // A regular expression that can't be read is said at the box, as nothing could match it
+            try {
+                Pattern.compile(value);
+            } catch (final PatternSyntaxException e) {
+                throw new TokenException(at, "'" + value + "' isn't a regular expression: " + e.getDescription()
+                                             + ".");
+            }
+        }
+        if (!COMPARES_VALUES.contains(condition)) {
+            return ExpressionTerm.builder().field(field.getFldName()).condition(condition).value(value).build();
+        }
+        final Optional<String> read = readAs(field, value);
+        if (read.isEmpty()) {
+            if (named) {
+                throw new TokenException(at, "'" + value + "' can't be read as '" + field.getFldName()
+                                             + "', which is " + typeName(field) + ".");
+            }
+            return null;
+        }
+        return ExpressionTerm.builder().field(field.getFldName()).condition(condition).value(read.get()).build();
+    }
+
+    // A value as a field's type reads it and writes it, as text for any type that isn't one of a number or a
+    // boolean, or empty where it can't be read
+    private static Optional<String> readAs(final QueryField field, final String value) {
+        final FieldType type = field.getFldType();
+        if (type == null) {
+            return Optional.of(value);
+        }
+        return switch (type) {
+            case BOOLEAN -> Optional.ofNullable(TextReader.readBoolean(value)).map(String::valueOf);
+            case ID, INTEGER, LONG -> Optional.ofNullable(TextReader.readLong(value))
+                    .filter(number -> type != FieldType.INTEGER
+                                      || (number >= Integer.MIN_VALUE && number <= Integer.MAX_VALUE))
+                    .map(String::valueOf);
+            case FLOAT, DOUBLE -> Optional.ofNullable(TextReader.readDouble(value)).map(String::valueOf);
+            case DECIMAL -> Optional.ofNullable(TextReader.readDecimal(value)).map(BigDecimal::toPlainString);
+            default -> Optional.of(value);
+        };
+    }
+
+    // A field's type, in words, after "which is"
+    private static String typeName(final QueryField field) {
+        final FieldType type = field.getFldType();
+        if (type == null) {
+            return "text";
+        }
+        return switch (type) {
+            case BOOLEAN -> "true or false";
+            case ID, INTEGER, LONG -> "a whole number";
+            case FLOAT, DOUBLE, DECIMAL -> "a number";
+            default -> type.getDisplayValue().toLowerCase(Locale.ROOT);
+        };
     }
 
     // Not an item, or nothing where it is nothing

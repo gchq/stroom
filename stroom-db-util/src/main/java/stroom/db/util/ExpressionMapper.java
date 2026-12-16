@@ -134,6 +134,15 @@ public class ExpressionMapper implements Function<ExpressionItem, Condition> {
         return expressionMapper.apply(expressionItem);
     }
 
+    /// Converts a quick filter's expression into a condition, comparing text as a quick filter does: ignoring case
+    /// and not accents, as Stroom does where it filters a list, whatever the column's collation.
+    ///
+    /// @param expressionItem The expression that the quick filter is read as, with any of the screen's own terms.
+    /// @return The condition.
+    public Condition applyQuickFilter(final ExpressionItem expressionItem) {
+        return expressionMapper.applyQuickFilter(expressionItem);
+    }
+
 
     // ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

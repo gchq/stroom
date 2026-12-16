@@ -131,6 +131,6 @@ class TestQuickFilter {
         assertThatThrownBy(() -> QuickFilter.and(
                 null, "^abc", List.of(narrow), List.of(narrow)))
                 .isInstanceOf(TokenException.class)
-                .hasMessageContaining("does not support");
+                .hasMessageContaining("can't be matched by");
     }
 }

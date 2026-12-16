@@ -2,6 +2,11 @@
 
 **Status:** draft for review. Nothing here is implemented.
 
+**Superseded for quick filters**, 2026-12-16: quick filters are read by `FilterReader` as the "Quick filters"
+section of `stroom-query/stroom-query-language/docs/types-and-comparisons.md` has them, which is the authority
+where the two differ. There `+` is no match type, `not` comes first, then `or`, then `and` and a space, and there
+are no comments.
+
 **Purpose:** define one semantic core for filter expressions, and the distinct surface
 syntaxes that sit on top of it, so that a query string and an expression tree can be
 converted in both directions with a stated and testable contract.

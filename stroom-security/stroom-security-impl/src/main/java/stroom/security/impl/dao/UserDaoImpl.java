@@ -381,14 +381,15 @@ public class UserDaoImpl implements UserDao {
     @Override
     public ResultPage<User> find(final FindUserCriteria criteria) {
         final ExpressionOperator expression;
+        final ExpressionOperator quickFilter;
         try {
             // The user's text is parsed here rather than on the client, so this screen speaks the
             // same filter language as every other one. See the syntax spec §9 and §11.
-            expression = QuickFilter.and(
-                    criteria.getExpression(),
+            quickFilter = QuickFilter.parse(
                     criteria.getQuickFilter(),
                     UserFields.QUICK_FILTER_DEFAULT_FIELDS,
                     UserFields.QUICK_FILTER_FIELDS);
+            expression = QuickFilter.and(criteria.getExpression(), quickFilter);
         } catch (final TokenException e) {
             // Debounced filter - match nothing and say why rather than erroring at the user
             // mid-keystroke. See ResultPage.filterError.
@@ -398,7 +399,11 @@ public class UserDaoImpl implements UserDao {
 
         final List<String> fields = ExpressionUtil.fields(expression);
 
-        Condition condition = expressionMapper.apply(expression);
+        // The screen's own terms keep their meaning, and only the user's text is compared as a quick filter
+        Condition condition = expressionMapper.apply(criteria.getExpression());
+        if (quickFilter != null) {
+            condition = condition.and(expressionMapper.applyQuickFilter(quickFilter));
+        }
         if (FindUserContext.ANNOTATION_ASSIGNMENT.equals(criteria.getContext()) ||
             FindUserContext.RUN_AS.equals(criteria.getContext())) {
             condition = condition.and(STROOM_USER.ENABLED.isTrue());
@@ -798,7 +803,7 @@ public class UserDaoImpl implements UserDao {
      * carrying the reason.
      */
     Condition getUserCondition(final String quickFilter) {
-        return expressionMapper.apply(QuickFilter.parse(
+        return expressionMapper.applyQuickFilter(QuickFilter.parse(
                 quickFilter,
                 UserFields.QUICK_FILTER_DEFAULT_FIELDS,
                 UserFields.QUICK_FILTER_FIELDS));

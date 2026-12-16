@@ -37,7 +37,7 @@ import stroom.query.api.datasource.IndexFieldFields;
 import stroom.query.api.token.TokenErrorUtil;
 import stroom.query.api.token.TokenException;
 import stroom.query.language.filter.FieldProviderImpl;
-import stroom.query.language.filter.SimpleStringExpressionParser;
+import stroom.query.language.filter.FilterReader;
 import stroom.query.language.filter.SimpleStringExpressionParser.FieldProvider;
 import stroom.util.json.JsonUtil;
 import stroom.util.logging.LambdaLogger;
@@ -271,10 +271,10 @@ public class IndexFieldDaoImpl implements IndexFieldDao {
                         IndexFieldFields.ANALYSER_FIELD,
                         IndexFieldFields.CASE_SENSITIVE_FIELD));
         try {
-            final Optional<ExpressionOperator> optionalExpressionOperator = SimpleStringExpressionParser
-                    .create(fieldProvider, criteria.getQuickFilter());
+            final Optional<ExpressionOperator> optionalExpressionOperator = FilterReader
+                    .readQuickFilter(criteria.getQuickFilter(), fieldProvider);
             optionalExpressionOperator.ifPresent(expressionOperator ->
-                    conditions.add(expressionMapper.apply(expressionOperator)));
+                    conditions.add(expressionMapper.applyQuickFilter(expressionOperator)));
         } catch (final TokenException e) {
             // A rejected filter must not look like a filter that matched nothing, so send the
             // reason back with the (empty) results. See ResultPage.filterError.

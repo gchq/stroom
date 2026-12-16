@@ -1790,6 +1790,28 @@ content can change its meaning, so the branch isn't run against real content unt
      what is said of a mistake. Mistakes are said where they are: a word with no term after or before it, a bracket
      that isn't closed or closes nothing, brackets with nothing between them, and a match type that a named field
      can't do. Nothing uses it yet. The cases are in `filters.md`, and `CaseTable.CURRENT_STAGE` is 6.
+   - **How 6b was built**, 2026-12-16: every quick filter of the server is read by `FilterReader`: those that the
+     database works out, by way of `QuickFilter` or directly, those that Stroom does, by way of
+     `ExpressionPredicateFactory`, and the advanced quick filter's reading and writing, whose `QuickFilterPrinter`
+     writes the match types of the reader, `~abc` for the regular expression that it is read as, and no `+`. Equals and
+     order compare values, so a field that is a number or a boolean reads what is typed as its type, `enabled:1` being
+     `true` and `id:1e3` being `1000`; a named field that can't read it is a mistake, a default field that can't isn't
+     looked in, and a value that no default field can read is a mistake rather than a term that matches nothing
+     without saying why. Fields of other types, such as dates, keep the value as it is typed, for the evaluators to
+     read as before, as no list has one yet. A list's database and Stroom give the same result, as was decided on
+     2026-12-16 for quick filters only, saved terms keeping their meaning: the database compares a quick filter's
+     text that contains, starts, ends or equals in a collation that has accents as well as by the column's index, and
+     equals has `*` and `?` as wildcards, `\` before one making it itself, and `%` and `_` as themselves, as Stroom
+     has them; Stroom reads `*` and `?` in contains as themselves, and a regular expression ignores the case of any
+     letter, as the database does, and equals reads `\` as the database does, by a regular expression of the whole
+     value where it has wildcards. The screen's own terms, as the users list's, aren't a quick filter, so keep their
+     meaning. A regular expression that can't be read is said at the box. The document permission screens filter by
+     the same matcher as the explorer tree, apart from the screen's own expression, and a tag is matched by each of a
+     document's tags, in both, rather than by them all joined, so `tag:=foo` finds a document with two tags. The annotation tag's UUID was a number field, so is now text, found by
+     the conditions of an id. Brackets straight after a term's first character are part of the term where they close
+     as many as they open, so that `=week()`, `~(xml)` and `/(a|b)` read as they did, other than after `and`, `or`
+     and `not`, so `not(a)` is `not (a)`. The help of the box says the precedence, the match types of order and case
+     and `\`.
 7. Lists and JSON, with the fields of sources that have more than one value. Elasticsearch joins the values of a
    field with more than one into one text, even of a field of numbers, which is an error for the row where an
    expression uses it as a number; such a field should give a list.

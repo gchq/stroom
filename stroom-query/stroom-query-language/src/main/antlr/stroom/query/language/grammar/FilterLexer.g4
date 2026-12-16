@@ -21,12 +21,37 @@
 // `http://host` or `O'Brien`, with nothing more. What a term holds, a name of a field, `!`, a match type and its value,
 // is read from its text by FilterReader, which knows the fields of the list. A quote keeps a space in a value only
 // where it starts the value, after any name, `!` and match type, so the lexer takes a quoted value with what comes
-// before it as one term. A regular expression, of `/` or `=/`, keeps its groups, so `/(a|b)` is one term, where its
-// brackets close as many as they open. `\` makes the next character part of the value.
+// before it as one term. Brackets straight after a term's first character, with no space in them, are part of the
+// term where they close as many as they open, so a regular expression keeps its groups, `/(a|b)`, as do `~(xml)` and a
+// function of a date, `=week()`, while a bracket that starts a term, `(a b)`, groups, as does one straight after
+// `and`, `or` or `not`, `not(a)`. `\` makes the next character
+// part of the value.
 //
 // Where two rules match, the longer match wins, and of two that are as long, the first, so `and` alone is AND and
 // `android` is a term.
 lexer grammar FilterLexer;
+
+@lexer::members {
+    // A word that combines terms straight before a bracket, `not(a)`, is that word, and the bracket starts a group,
+    // rather than the whole being a term with a group after its first character
+    private void splitWord() {
+        final String text = getText();
+        final int open = text.indexOf('(');
+        if (open < 2 || open > 3) {
+            return;
+        }
+        final int type = switch (text.substring(0, open).toLowerCase(java.util.Locale.ROOT)) {
+            case "and" -> AND;
+            case "or" -> OR;
+            case "not" -> NOT;
+            default -> TERM;
+        };
+        if (type != TERM) {
+            setType(type);
+            _input.seek(_tokenStartCharIndex + open);
+        }
+    }
+}
 
 WS : [ \t\r\n]+ -> skip ;
 
@@ -38,9 +63,9 @@ AND : A N D ;
 OR  : O R ;
 NOT : N O T ;
 
-// A term: a quoted value with what comes before it, a regular expression with its groups, or anything else up to a
-// space or a bracket.
-TERM : HEAD? QUOTED | REGEX | BARE ;
+// A term: a quoted value with what comes before it, or anything else up to a space or a bracket, with any groups that
+// come after its first character.
+TERM : (HEAD? QUOTED | BARE) { splitWord(); } ;
 
 // What may come before a quoted value: a name and its colon, `!` and a match type.
 fragment HEAD : (NAME ':')? '!'? MATCH? ;
@@ -50,12 +75,10 @@ fragment MATCH : '==' | '=+' | '=^' | '=$' | '=/' | '>=' | '<=' | '=' | '^' | '$
 // A quoted value, in single or double quotes, in which `\` makes the next character part of it.
 fragment QUOTED : '"' (ESC | ~["\\])* '"' | '\'' (ESC | ~['\\])* '\'' ;
 
-// A regular expression, with its name and `!`, whose groups are part of it where their brackets close them.
-fragment REGEX : (NAME ':')? '!'? '='? '/' (ESC | '\\' | GROUP | ~[ \t\r\n()\\])* ;
+// Anything else, quotes included, other than spaces and brackets, other than those of groups after its first
+// character. A `\` at the end is itself.
+fragment BARE : (ESC | '\\' | ~[ \t\r\n()\\]) (ESC | '\\' | GROUP | ~[ \t\r\n()\\])* ;
 fragment GROUP : '(' (ESC | '\\' | GROUP | ~[ \t\r\n()\\])* ')' ;
-
-// Anything else, quotes included, other than spaces and brackets. A `\` at the end is itself.
-fragment BARE : (ESC | '\\' | ~[ \t\r\n()\\])+ ;
 fragment ESC : '\\' . ;
 
 fragment A : [aA] ;

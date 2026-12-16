@@ -29,7 +29,7 @@ import stroom.query.api.datasource.QueryField;
 import stroom.query.api.token.TokenException;
 import stroom.query.common.v2.TypedFieldKeys.KeyType;
 import stroom.query.common.v2.TypedFieldKeys.TermKeys;
-import stroom.query.language.filter.SimpleStringExpressionParser;
+import stroom.query.language.filter.FilterReader;
 import stroom.query.language.filter.SimpleStringExpressionParser.FieldProvider;
 import stroom.query.language.filter.SingleFieldProvider;
 import stroom.query.language.functions.HasPattern;
@@ -58,6 +58,7 @@ import java.time.ZonedDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -208,8 +209,9 @@ public class ExpressionPredicateFactory {
         try {
             final QueryField field = QueryField.createUiText("name");
             final FieldProvider fieldProvider = new SingleFieldProvider(field);
-            final Optional<ExpressionOperator> optionalExpressionOperator = SimpleStringExpressionParser
-                    .create(fieldProvider, filter);
+            final Optional<ExpressionOperator> optionalExpressionOperator = FilterReader
+                    .readQuickFilter(filter, fieldProvider)
+                    .map(ExpressionPredicateFactory::asQuickFilter);
             if (optionalExpressionOperator.isPresent()) {
                 final ValueFunctionFactories<String> valueFunctionFactory =
                         StringValueFunctionFactory.create(field);
@@ -279,8 +281,9 @@ public class ExpressionPredicateFactory {
             final Consumer<TokenException> errorConsumer) {
 
         try {
-            final Optional<ExpressionOperator> optionalExpressionOperator = SimpleStringExpressionParser
-                    .create(fieldProvider, filter);
+            final Optional<ExpressionOperator> optionalExpressionOperator = FilterReader
+                    .readQuickFilter(filter, fieldProvider)
+                    .map(ExpressionPredicateFactory::asQuickFilter);
             return optionalExpressionOperator.flatMap(expressionOperator -> {
                 return createOptionalScoringPredicate(expressionOperator,
                         valueFunctionFactories,
@@ -491,6 +494,19 @@ public class ExpressionPredicateFactory {
         final ValueFunctionFactory<T> valueFunctionFactory = valueFunctionFactories.get(termField);
         if (valueFunctionFactory == null) {
             throw new MatchException("Field not found: " + termField);
+        }
+
+        if (valueFunctionFactory instanceof final MultiValueFunctionFactory<T> multi
+            && !Condition.IS_NULL.equals(condition)
+            && !Condition.IS_NOT_NULL.equals(condition)) {
+            // A field of several values matches where any of them does, each as a text
+            final Optional<ScoringPredicate<String>> each = createTermPredicate(
+                    term,
+                    new ValueFunctionFactoriesImpl<String>().putText(termField, Function.identity()),
+                    dateTimeSettings,
+                    wordListProvider);
+            final Function<T, Collection<String>> values = multi.createValuesExtractor();
+            return each.map(predicate -> new AnyValuePredicate<>(values, predicate));
         }
 
         if (Condition.IS_NULL.equals(condition)) {
@@ -869,6 +885,81 @@ public class ExpressionPredicateFactory {
     }
 
 
+    /// A quick filter's expression as the terms that Stroom works out, so that a list gives the same result whether the
+    /// database or Stroom filters it: `contains` reads `*` and `?` as themselves, as the database does, equals reads
+    /// `\` before `*`, `?` or another `\` as making it itself, as the database does, and a regular expression ignores
+    /// the case of any letter, as the database's collation does, not only of ASCII ones. Saved terms, which aren't
+    /// quick filters, keep their meaning.
+    ///
+    /// @param operator The expression that a quick filter is read as.
+    /// @return The expression as Stroom works it out.
+    static ExpressionOperator asQuickFilter(final ExpressionOperator operator) {
+        final List<ExpressionItem> children = new ArrayList<>();
+        for (final ExpressionItem child : NullSafe.list(operator.getChildren())) {
+            if (child instanceof final ExpressionOperator childOperator) {
+                children.add(asQuickFilter(childOperator));
+            } else if (child instanceof final ExpressionTerm term && term.getValue() != null) {
+                children.add(switch (term.getCondition()) {
+                    case CONTAINS, CONTAINS_CASE_SENSITIVE -> term.copy()
+                            .value(term.getValue().replace("*", "\\*").replace("?", "\\?"))
+                            .build();
+                    case MATCHES_REGEX -> term.copy().value("(?u)" + term.getValue()).build();
+                    case EQUALS, EQUALS_CASE_SENSITIVE -> quickFilterEquals(term);
+                    default -> term;
+                });
+            } else {
+                children.add(child);
+            }
+        }
+        return operator.copy().children(children).build();
+    }
+
+    // Equals of a quick filter: `*` and `?` are wildcards, and `\` before one of them or another `\` makes it itself.
+    // Without wildcards it is equals of the value, with any `*` and `?` in it escaped as equals reads them, and with
+    // them it is the regular expression of the whole value.
+    private static ExpressionTerm quickFilterEquals(final ExpressionTerm term) {
+        final String value = term.getValue();
+        final StringBuilder regex = new StringBuilder();
+        final StringBuilder literal = new StringBuilder();
+        boolean wildcards = false;
+        for (int i = 0; i < value.length(); i++) {
+            final char c = value.charAt(i);
+            if (c == '\\' && i + 1 < value.length() && "*?\\".indexOf(value.charAt(i + 1)) >= 0) {
+                final char next = value.charAt(++i);
+                regex.append(Pattern.quote(String.valueOf(next)));
+                literal.append(equalsLiteral(next));
+            } else if (c == '*') {
+                regex.append(".*");
+                wildcards = true;
+            } else if (c == '?') {
+                regex.append('.');
+                wildcards = true;
+            } else {
+                regex.append(Pattern.quote(String.valueOf(c)));
+                literal.append(equalsLiteral(c));
+            }
+        }
+        if (!wildcards) {
+            return term.copy().value(literal.toString()).build();
+        }
+        final boolean caseSensitive = term.getCondition() == Condition.EQUALS_CASE_SENSITIVE;
+        return term.copy()
+                .condition(caseSensitive
+                        ? Condition.MATCHES_REGEX_CASE_SENSITIVE
+                        : Condition.MATCHES_REGEX)
+                .value((caseSensitive
+                        ? ""
+                        : "(?u)") + "(?s)\\A(?:" + regex + ")\\z")
+                .build();
+    }
+
+    // A character of a value of equals that is itself, as equals reads `\` before `*` and `?`
+    private static String equalsLiteral(final char c) {
+        return c == '*' || c == '?'
+                ? "\\" + c
+                : String.valueOf(c);
+    }
+
     public static String replaceWildcards(final String value) {
         boolean escaped = false;
 
@@ -1038,6 +1129,22 @@ public class ExpressionPredicateFactory {
     public interface ValueFunctionFactories<T> {
 
         ValueFunctionFactory<T> get(String fieldName);
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// Gives the values of a field that has several, such as the tags of a document, which a term matches where it
+    /// matches any of them.
+    ///
+    /// @param <T> The type of the things that have the field.
+    public interface MultiValueFunctionFactory<T> extends ValueFunctionFactory<T> {
+
+        /// Gets what gives the values of a thing.
+        ///
+        /// @return Gives the values, which are none rather than null.
+        Function<T, Collection<String>> createValuesExtractor();
     }
 
 
@@ -2872,5 +2979,35 @@ public class ExpressionPredicateFactory {
 
     private record ScoredObject<T>(T t, Score score) {
 
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    // Matches a thing where a predicate of one value matches any of its values, scoring as the first that does
+    private record AnyValuePredicate<T>(Function<T, Collection<String>> values,
+                                        ScoringPredicate<String> predicate) implements ScoringPredicate<T> {
+
+        @Override
+        public Score score(final T t) {
+            for (final String value : values.apply(t)) {
+                final Score score = predicate.score(value);
+                if (score.matches()) {
+                    return score;
+                }
+            }
+            return Score.NONE;
+        }
+
+        @Override
+        public boolean test(final T t) {
+            for (final String value : values.apply(t)) {
+                if (predicate.test(value)) {
+                    return true;
+                }
+            }
+            return false;
+        }
     }
 }

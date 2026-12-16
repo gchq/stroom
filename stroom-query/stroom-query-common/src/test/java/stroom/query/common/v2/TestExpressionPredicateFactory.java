@@ -65,6 +65,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -360,12 +361,59 @@ class TestExpressionPredicateFactory {
                                 "mapping"),
                         List.of("maap")),
 
-                makeStringMatchTest("Contains with operator",
+                // A quick filter's contains reads `*` and `?` as themselves, as the database does.
+                makeStringMatchTest("Contains a star",
+                        "a*b",
+                        List.of("a*b",
+                                "xa*bx"),
+                        List.of("ab",
+                                "axxb")),
+                makeStringMatchTest("Contains a question mark",
+                        "a?b",
+                        List.of("a?b"),
+                        List.of("axb")),
+                // A quick filter's regular expression ignores the case of any letter, as the database does.
+                makeStringMatchTest("Regular expression ignores the case of any letter",
+                        "/^é",
+                        List.of("é",
+                                "Éa"),
+                        List.of("e",
+                                "aé")),
+
+                // A quick filter's equals has `*` and `?` as wildcards, and `\` before one of them or another `\`
+                // makes it itself, as the database has it.
+                makeStringMatchTest("Equals with wildcards",
+                        "=a*c?",
+                        List.of("abcd",
+                                "ACD",
+                                "a\nbcd"),
+                        List.of("abc",
+                                "xabcd")),
+                makeStringMatchTest("Equals with an escaped star",
+                        "=a\\*",
+                        List.of("a*",
+                                "A*"),
+                        List.of("ab",
+                                "a\\*")),
+                makeStringMatchTest("Equals with an escaped backslash",
+                        "=a\\\\b",
+                        List.of("a\\b"),
+                        List.of("a\\\\b",
+                                "ab")),
+                makeStringMatchTest("Equals with an escaped backslash and a wildcard",
+                        "=a\\\\*",
+                        List.of("a\\",
+                                "a\\bc"),
+                        List.of("a",
+                                "ab")),
+
+                // `+` is no match type, so is part of the value.
+                makeStringMatchTest("Contains a plus",
                         "+map",
+                        List.of("+map",
+                                "a +map"),
                         List.of("map",
-                                "a map",
-                                "mapping"),
-                        List.of("maap")),
+                                "mapping")),
 
                 makeStringMatchTest("Contains with operator (case sensitive)",
                         "=+map",
@@ -1125,6 +1173,38 @@ class TestExpressionPredicateFactory {
                                            final List<String> expectedOrderedValues) {
         return DynamicTest.dynamicTest(testName, () ->
                 doComparatorTest(userInput, expectedOrderedValues));
+    }
+
+    // A field of several values, as the tags of a document, matches a term where any one of them does, so equals,
+    // starts with and ends with look at each, and contains doesn't find text across two of them
+    @Test
+    void severalValuesMatchWhereAnyDoes() {
+        final QueryField name = QueryField.createUiText("name");
+        final QueryField tag = QueryField.createUiText("tag");
+        final FieldProvider fields = new FieldProviderImpl(List.of(name), List.of(name, tag));
+        final ValueFunctionFactoriesImpl<List<String>> values = new ValueFunctionFactoriesImpl<List<String>>()
+                .putText("name", tags -> "doc")
+                .putTexts("tag", tags -> tags);
+        final ExpressionPredicateFactory factory = new ExpressionPredicateFactory();
+        final List<String> two = List.of("foo", "bar");
+        final List<String> none = List.of();
+
+        final Map<String, List<Boolean>> expected = new LinkedHashMap<>();
+        expected.put("tag:=foo", List.of(true, false));
+        expected.put("tag:=bar", List.of(true, false));
+        expected.put("tag:^ba", List.of(true, false));
+        expected.put("tag:$oo", List.of(true, false));
+        expected.put("tag:\"o b\"", List.of(false, false));
+        expected.put("tag:=FOO", List.of(true, false));
+        expected.put("tag:!=foo", List.of(false, true));
+        expected.put("tag:=foo tag:=bar", List.of(true, false));
+        expected.forEach((filter, matches) -> {
+            final Predicate<List<String>> predicate = factory.create(
+                    filter, fields, values, DateTimeSettings.builder().build());
+            assertThat(List.of(predicate.test(two), predicate.test(none)))
+                    .describedAs(filter)
+                    .isEqualTo(matches);
+        });
     }
 
     @Test

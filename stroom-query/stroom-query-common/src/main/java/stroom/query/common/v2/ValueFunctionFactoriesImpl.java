@@ -20,9 +20,11 @@ import stroom.query.api.datasource.FieldType;
 import stroom.query.common.v2.ExpressionPredicateFactory.ValueFunctionFactories;
 import stroom.query.common.v2.ExpressionPredicateFactory.ValueFunctionFactory;
 import stroom.util.date.DateUtil;
+import stroom.util.shared.NullSafe;
 import stroom.util.shared.filter.FilterFieldDefinition;
 
 import java.math.BigDecimal;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
@@ -40,6 +42,29 @@ public class ValueFunctionFactoriesImpl<T> implements ValueFunctionFactories<T> 
     public ValueFunctionFactoriesImpl<T> put(final String name,
                                              final ValueFunctionFactory<T> valueFunctionFactory) {
         map.put(name, valueFunctionFactory);
+        return this;
+    }
+
+    /// Puts a field whose value is text.
+    ///
+    /// @param name     The name of the field.
+    /// @param function Gives the text of a thing, or null where it has none.
+    /// @return This.
+    public ValueFunctionFactoriesImpl<T> putText(final String name,
+                                                 final Function<T, String> function) {
+        map.put(name, new TextValueFunctionFactory<>(function));
+        return this;
+    }
+
+    /// Puts a field that has several texts, such as the tags of a document, which a term matches where it matches
+    /// any of them.
+    ///
+    /// @param name     The name of the field.
+    /// @param function Gives the texts of a thing, which may be none.
+    /// @return This.
+    public ValueFunctionFactoriesImpl<T> putTexts(final String name,
+                                                  final Function<T, Collection<String>> function) {
+        map.put(name, new TextsValueFunctionFactory<>(function));
         return this;
     }
 
@@ -102,6 +127,30 @@ public class ValueFunctionFactoriesImpl<T> implements ValueFunctionFactories<T> 
         @Override
         public FieldType getFieldType() {
             return FieldType.TEXT;
+        }
+    }
+
+
+    // A field of several texts, whose text, where a term doesn't match each, is them all with a space between them
+    private static final class TextsValueFunctionFactory<T>
+            extends TextValueFunctionFactory<T>
+            implements ExpressionPredicateFactory.MultiValueFunctionFactory<T> {
+
+        private final Function<T, Collection<String>> valuesExtractor;
+
+        private TextsValueFunctionFactory(final Function<T, Collection<String>> valuesExtractor) {
+            super(t -> {
+                final Collection<String> values = valuesExtractor.apply(t);
+                return NullSafe.isEmptyCollection(values)
+                        ? null
+                        : String.join(" ", values);
+            });
+            this.valuesExtractor = valuesExtractor;
+        }
+
+        @Override
+        public Function<T, Collection<String>> createValuesExtractor() {
+            return t -> NullSafe.collection(valuesExtractor.apply(t));
         }
     }
 }

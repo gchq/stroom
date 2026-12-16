@@ -51,7 +51,17 @@ read: `and(…)`, `or(…)` and `not(…)`, and a term as its field, its conditi
 | `(a)` | `name contains a` | | | 6 |
 | `((a or b))` | `or(name contains a, name contains b)` | | | 6 |
 | `not (a or b)` | `not(or(name contains a, name contains b))` | | | 6 |
-| `x(y)` | `and(name contains x, name contains y)` | | | 6 |
+| `x(y)` | `name contains x(y)` | | | 6 |
+| `x (y)` | `and(name contains x, name contains y)` | | | 6 |
+| `(x)(y)` | `and(name contains x, name contains y)` | | | 6 |
+| `x(y z)` | `and(name contains x, and(name contains y, name contains z))` | | | 6 |
+| `not(a)` | `not(name contains a)` | | | 6 |
+| `NOT(a b)` | `not(and(name contains a, name contains b))` | | | 6 |
+| `a and(b or c)` | `and(name contains a, or(name contains b, name contains c))` | | | 6 |
+| `a or(b)` | `or(name contains a, name contains b)` | | | 6 |
+| `note(a)` | `name contains note(a)` | | | 6 |
+| `"not"(a)` | | `Put a space after the closing quote` | `(a)` | 6 |
+| `not (a)` | `not(name contains a)` | | | 6 |
 | `a and` | | `'and' needs a term after it` | `and` | 6 |
 | `a or` | | `'or' needs a term after it` | `or` | 6 |
 | `not` | | `'not' needs a term after it` | `not` | 6 |
@@ -97,6 +107,11 @@ read: `and(…)`, `or(…)` and `not(…)`, and a term as its field, its conditi
 | `(/(a) or b)` | `or(name matches regex (a), name contains b)` | | | 6 |
 | `/a\(` | `name matches regex a\(` | | | 6 |
 | `/a(` | | `The bracket isn't closed` | `(` | 6 |
+| `/[abc` | | `'[abc' isn't a regular expression: Unclosed character class` | `/[abc` | 6 |
+| `type:/a{2` | | `'a{2' isn't a regular expression` | `type:/a{2` | 6 |
+| `=week()` | `name = week()` | | | 6 |
+| `>=now()-1d` | `name >= now()-1d` | | | 6 |
+| `~(x)` | `name matches regex \Q(\E.*?\Qx\E.*?\Q)\E` | | | 6 |
 | `=` | `name = ` | | | 6 |
 | `!=` | `not(name = )` | | | 6 |
 | `/` | | `'/' needs a value after it` | `/` | 6 |
@@ -115,6 +130,16 @@ read: `and(…)`, `or(…)` and `not(…)`, and a term as its field, its conditi
 | `type:"a b"` | `type contains a b` | | | 6 |
 | `status:OK` | `status = OK` | | | 6 |
 | `status:a\*b` | `status = a\*b` | | | 6 |
+| `enabled:true` | `enabled = true` | | | 6 |
+| `enabled:FALSE` | `enabled = false` | | | 6 |
+| `enabled:1` | `enabled = true` | | | 6 |
+| `enabled:!=0` | `not(enabled = false)` | | | 6 |
+| `enabled:abc` | | `'abc' can't be read as 'enabled', which is true or false` | `enabled:abc` | 6 |
+| `id:5` | `id = 5` | | | 6 |
+| `id:>1e3` | `id > 1000` | | | 6 |
+| `id:5.0` | `id = 5` | | | 6 |
+| `id:5.5` | | `'5.5' can't be read as 'id', which is a whole number` | `id:5.5` | 6 |
+| `id:abc` | | `'abc' can't be read as 'id', which is a whole number` | `id:abc` | 6 |
 | `status:a*b` | `status = a*b` | | | 6 |
 | `type:/(a)` | `type matches regex (a)` | | | 6 |
 | `status:!OK` | `not(status = OK)` | | | 6 |

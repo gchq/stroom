@@ -37,12 +37,13 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.regex.Pattern;
 
-public final class TermHandler<T> implements Function<ExpressionTerm, Condition> {
+public final class TermHandler<T> implements QuickFilterTermHandler {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(TermHandler.class);
 
@@ -50,6 +51,11 @@ public final class TermHandler<T> implements Function<ExpressionTerm, Condition>
     private static final String ASTERISK = "*";
     private static final String PERCENT = "%";
     private static final Pattern ASTERISK_PATTERN = Pattern.compile("\\*");
+    // The collation that a quick filter's text is compared in as well: one that ignores case and not accents, as
+    // the columns' own may ignore both
+    private static final String ACCENTS_COLLATION = "utf8mb4_0900_as_ci";
+    // The escape of a quick filter's `like` pattern
+    private static final char LIKE_ESCAPE = '!';
 
     private final QueryField dataSourceField;
     private final Field<T> field;
@@ -76,6 +82,88 @@ public final class TermHandler<T> implements Function<ExpressionTerm, Condition>
         this.docFinderProvider = docFinderProvider;
         this.useName = useName;
         this.fieldIsCaseSensitive = fieldIsCaseSensitive;
+    }
+
+    /// Maps a term of a quick filter. Text that is contained, starts, ends or is equal is compared as well in a
+    /// collation that has accents, beside the comparison that the column's own collation and index give, as the
+    /// column's may ignore accents and a quick filter doesn't. Equals has `*` and `?` as wildcards, which `\` makes
+    /// themselves, as Stroom has them.
+    ///
+    /// @param term The term.
+    /// @return The condition.
+    @Override
+    public Condition applyQuickFilter(final ExpressionTerm term) {
+        if (term.hasLiteral() || !String.class.equals(field.getType())) {
+            return apply(term);
+        }
+        return switch (term.getCondition()) {
+            case CONTAINS, STARTS_WITH, ENDS_WITH, EQUALS -> {
+                final Field<T> withAccents = DSL.field(
+                        "convert({0} using utf8mb4) collate " + ACCENTS_COLLATION, field.getType(), field);
+                final TermHandler<T> accents = new TermHandler<>(
+                        dataSourceField,
+                        withAccents,
+                        converter,
+                        wordListProvider,
+                        collectionServiceProvider,
+                        docFinderProvider,
+                        useName,
+                        fieldIsCaseSensitive);
+                if (term.getCondition() == ExpressionTerm.Condition.EQUALS) {
+                    yield DSL.and(quickFilterEquals(term), accents.quickFilterEquals(term));
+                }
+                yield DSL.and(apply(term), accents.apply(term));
+            }
+            default -> apply(term);
+        };
+    }
+
+    // Equals of a quick filter, with `*` and `?` as wildcards and `\` before one of them or another `\` making it
+    // itself, where the column's value is the term's text, and otherwise as any term's
+    private Condition quickFilterEquals(final ExpressionTerm term) {
+        final Optional<T> single = term.getValue() == null
+                ? Optional.empty()
+                : getSingleValue(term.getValue());
+        if (single.isEmpty() || !(single.get() instanceof final String value) || !value.equals(term.getValue())) {
+            return eq(term);
+        }
+        final StringBuilder like = new StringBuilder();
+        final StringBuilder exact = new StringBuilder();
+        boolean wildcards = false;
+        for (int i = 0; i < value.length(); i++) {
+            final char c = value.charAt(i);
+            if (c == '\\' && i + 1 < value.length() && "*?\\".indexOf(value.charAt(i + 1)) >= 0) {
+                final char next = value.charAt(++i);
+                like.append(likeLiteral(next));
+                exact.append(next);
+            } else if (c == '*') {
+                like.append('%');
+                wildcards = true;
+            } else if (c == '?') {
+                like.append('_');
+                wildcards = true;
+            } else {
+                like.append(likeLiteral(c));
+                exact.append(c);
+            }
+        }
+        @SuppressWarnings("unchecked") final Field<String> text = (Field<String>) field;
+        if (fieldIsCaseSensitive) {
+            // The column's collation has case, which a quick filter doesn't
+            return wildcards
+                    ? DSL.lower(text).like(like.toString().toLowerCase(Locale.ROOT)).escape(LIKE_ESCAPE)
+                    : DSL.lower(text).equal(exact.toString().toLowerCase(Locale.ROOT));
+        }
+        return wildcards
+                ? text.like(like.toString()).escape(LIKE_ESCAPE)
+                : text.equal(exact.toString());
+    }
+
+    // A character of a `like` pattern that is itself
+    private static String likeLiteral(final char c) {
+        return c == '%' || c == '_' || c == LIKE_ESCAPE
+                ? String.valueOf(LIKE_ESCAPE) + c
+                : String.valueOf(c);
     }
 
     @Override

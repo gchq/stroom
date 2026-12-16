@@ -382,6 +382,19 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
   must stay as they were, and **remove `stroom.analytics.timezone` from config files**, setting its zone on the rules
   instead.
 
+* The quick filters above lists, such as the explorer, users, API keys, dependencies, annotations and properties, read
+  `and` and `or` as Splunk's search bar does: `not` first, then `or`, then `and` and a space, so `a and b or c` is
+  `a and (b or c)`, where it was `(a and b) or c`. `+abc` is no longer a match type, so finds text that contains
+  `+abc`, and `//` and `/*` no longer start comments. `\` makes the next character part of the value. Brackets
+  straight after a term's first character are part of it, `=week()` and `/(a|b)`, and a bracket that starts a term
+  groups. A list gives the same result whether the database or Stroom filters it: case is ignored and accents are
+  not, so `cafe` doesn't find `Café`, `*` and `?` are wildcards only of `=`, and `=a_b` doesn't find `axb`. A value
+  that a named field can't read as its type, as `enabled:abc` or `id:x`, is said at the box, where it found the rows
+  that were false or nothing.
+
+  **Review saved quick filter history and links that combine `and` with `or`**, adding brackets where they relied on
+  `and` coming first.
+
 ## [v7.14]
 
 * Wildcard values for Elasticsearch `keyword` fields are now matched **case-sensitively**, so `Admin*` no

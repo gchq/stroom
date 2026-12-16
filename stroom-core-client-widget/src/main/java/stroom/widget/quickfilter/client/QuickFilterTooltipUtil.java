@@ -70,11 +70,11 @@ public class QuickFilterTooltipUtil {
                                    (defaultFieldNames != null
                                            ? defaultFieldNames + " "
                                            : "") +
-                                   "where the values contain the text input.";
+                                   "where the values contain the text input, ignoring case.";
         // All this help content needs to match what the server actually does. The authority is
-        // SimpleStringExpressionParser for the sigils below (QuickFilterPredicateFactory, which
-        // this used to name, no longer exists), and the surface's ConditionSet for whether the
-        // resulting condition is honoured.
+        // the "Quick filters" section of stroom-query-language/docs/types-and-comparisons.md,
+        // which FilterReader reads by, for the match types below, and the surface's ConditionSet
+        // for whether the resulting condition is honoured.
         //
         // The two can disagree, and since the capability check was armed a disagreement is a
         // rejection rather than an empty grid - so a row shown here for a condition the surface
@@ -83,7 +83,11 @@ public class QuickFilterTooltipUtil {
         final HtmlTableBuilder tb = new HtmlTableBuilder();
         tb.row(HtmlTableCell.header(header, 2));
         tb.row(HtmlTableCell.data(description, 2));
-        tb.row(HtmlTableCell.data("Space is used to separate multiple terms, unless quoted, see examples.", 2));
+        tb.row(HtmlTableCell.data("Spaces separate terms, and every term must match. Quotes keep a space in "
+                                  + "a value, as in \"failed login\".", 2));
+        tb.row(HtmlTableCell.data("'and', 'or', 'not' and brackets combine terms: 'not' first, then 'or', "
+                                  + "then 'and', so 'a b or c' is 'a and (b or c)'. To find one of the "
+                                  + "words itself, quote it.", 2));
 
         // Add the supplied pre-amble
         if (preambleBuilder != null) {
@@ -108,12 +112,19 @@ public class QuickFilterTooltipUtil {
         addMatchTypeRow(tb, supportedConditions, Condition.ENDS_WITH,
                 "$abc", "Suffix match (matches 'xxxabc')");
         addMatchTypeRow(tb, supportedConditions, Condition.STARTS_WITH,
-                "^abc", "Prefix match (matches abcxxx').");
+                "^abc", "Prefix match (matches 'abcxxx').");
+        addMatchTypeRow(tb, supportedConditions, Condition.GREATER_THAN,
+                ">5", "After in order, as are '>=5', '<5' and '<=5'. Numbers, true and false "
+                      + "are compared as values.");
+        addMatchTypeRow(tb, supportedConditions, Condition.EQUALS_CASE_SENSITIVE,
+                "==abc", "Exact match with case. '=+', '=^', '=$' and '=/' are contains, prefix, "
+                         + "suffix and regular expression with case.");
         // Negation wraps the term in a NOT operator rather than being a condition of its own, so
         // it is available wherever the condition it negates is.
         addMatchTypeRow(tb, supportedConditions, Condition.CONTAINS,
                 "!abc", "Negated match (does not match values containing 'abc'). " +
                         "Can be used with other match types, e.g. '!=abc'.");
+        tb.row("\\=abc", "'\\' makes the next character part of the value (matches 'xx=abcxx').");
 
         if (NullSafe.hasItems(fieldDefinitions)) {
             //noinspection SimplifyStreamApiCallChains // Cos GWT

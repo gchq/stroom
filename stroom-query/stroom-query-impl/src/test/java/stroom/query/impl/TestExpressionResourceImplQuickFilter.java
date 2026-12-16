@@ -76,7 +76,7 @@ class TestExpressionResourceImplQuickFilter {
                 new ParseQuickFilterRequest("abc and", DEFAULTS, ALL));
         assertThat(parsed.isOk()).isFalse();
         assertThat(parsed.getExpression()).isNull();
-        assertThat(parsed.getError().getText()).contains("AND");
+        assertThat(parsed.getError().getText()).contains("'and' needs a term after it");
         assertThat(parsed.getError().getFrom()).isNotNull();
     }
 

@@ -55,13 +55,16 @@ import stroom.explorer.shared.StandardExplorerTags;
 import stroom.expression.matcher.ExpressionMatcher;
 import stroom.expression.matcher.TermMatcher;
 import stroom.gitrepo.shared.GitRepoDoc;
+import stroom.query.api.DateTimeSettings;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionTerm.Condition;
 import stroom.query.api.ExpressionUtil;
 import stroom.query.api.token.TokenErrorUtil;
 import stroom.query.api.token.TokenException;
 import stroom.query.common.v2.ExpressionPredicateFactory;
-import stroom.query.language.filter.QuickFilter;
+import stroom.query.common.v2.ValueFunctionFactoriesImpl;
+import stroom.query.language.filter.FieldProviderImpl;
+import stroom.query.language.filter.SimpleStringExpressionParser.FieldProvider;
 import stroom.query.shared.FetchSuggestionsRequest;
 import stroom.query.shared.Suggestions;
 import stroom.security.api.DocumentPermissionService;
@@ -110,6 +113,7 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 @Singleton
@@ -117,6 +121,17 @@ class ExplorerServiceImpl
         implements ExplorerService, CollectionService, Clearable, SuggestionsQueryHandler {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(ExplorerServiceImpl.class);
+
+    // The fields of the document permission screens' quick filter, and the values of a document for each
+    private static final FieldProvider QUICK_FILTER_FIELD_PROVIDER = new FieldProviderImpl(
+            DocumentPermissionFields.QUICK_FILTER_DEFAULT_FIELDS,
+            DocumentPermissionFields.QUICK_FILTER_FIELDS);
+    private static final ValueFunctionFactoriesImpl<ExplorerNode> QUICK_FILTER_VALUES =
+            new ValueFunctionFactoriesImpl<ExplorerNode>()
+                    .putText(DocumentPermissionFields.DOCUMENT_NAME.getFldName(), ExplorerNode::getName)
+                    .putText(DocumentPermissionFields.DOCUMENT_UUID.getFldName(), ExplorerNode::getUuid)
+                    .putText(DocumentPermissionFields.DOCUMENT_TYPE.getFldName(), ExplorerNode::getType)
+                    .putTexts(DocumentPermissionFields.DOCUMENT_TAG.getFldName(), ExplorerNode::getTags);
 
     private static final Set<String> FOLDER_TYPES = Set.of(
             ExplorerConstants.SYSTEM_TYPE,
@@ -1894,15 +1909,22 @@ class ExplorerServiceImpl
                                        final TreeConsumer consumer) {
         final LocalMetrics metrics = SimpleMetrics.createLocalMetrics(LOGGER.isDebugEnabled());
         try {
-            // The user's text is parsed here rather than on the client, so the document permission
-            // screens speak the same filter language as every other one. See spec §9 and §11.
-            final ExpressionOperator expression = QuickFilter.and(
-                    request.getExpression(),
+            // The user's text is read here rather than on the client, so the document permission
+            // screens speak the same filter language as every other one, and it is matched as every
+            // other list that Stroom filters is, apart from the screen's own expression.
+            final ExpressionOperator expression = request.getExpression();
+            final AtomicReference<TokenException> filterError = new AtomicReference<>();
+            final Predicate<ExplorerNode> quickFilter = expressionPredicateFactory.create(
                     request.getQuickFilter(),
-                    DocumentPermissionFields.QUICK_FILTER_DEFAULT_FIELDS,
-                    DocumentPermissionFields.QUICK_FILTER_FIELDS);
+                    QUICK_FILTER_FIELD_PROVIDER,
+                    QUICK_FILTER_VALUES,
+                    DateTimeSettings.builder().build(),
+                    filterError::set);
+            if (filterError.get() != null) {
+                throw filterError.get();
+            }
 
-            if (!ExpressionUtil.hasTerms(expression)) {
+            if (!ExpressionUtil.hasTerms(expression) && NullSafe.isBlankString(request.getQuickFilter())) {
                 return;
             }
 
@@ -1928,7 +1950,7 @@ class ExplorerServiceImpl
                     new ExpressionMatcher(DocumentPermissionFields.getAllFieldMap());
 
             walkNodeTree(result.getRootNodes(), (path, node) -> {
-                if (matchExpression(path, node, expressionMatcher, expression)) {
+                if (matchExpression(path, node, expressionMatcher, expression) && quickFilter.test(node)) {
                     return consumer.consume(path, node);
                 }
                 return true;
@@ -2040,6 +2062,9 @@ class ExplorerServiceImpl
                                     final ExpressionMatcher expressionMatcher,
                                     final ExpressionOperator expression) {
         if (node.hasNodeFlag(NodeFlag.FILTER_MATCH) && node.getDocRef() != null) {
+            if (!ExpressionUtil.hasTerms(expression)) {
+                return true;
+            }
             // Some value are null, so can't use Map.of
             final Map<String, Object> attributes = new HashMap<>();
             attributes.put(DocumentPermissionFields.DOCUMENT.getFldName(), node.getDocRef());

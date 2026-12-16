@@ -385,7 +385,7 @@ public class QueryField implements Field, HasDisplayValue {
      * <p>
      * Prefer this to {@link #createText(String)} for any such field. {@code createText} declares
      * {@link ConditionSet#DEFAULT_TEXT}, which omits {@code CONTAINS} - and {@code CONTAINS} is
-     * the condition {@code SimpleStringExpressionParser} gives every term that carries no sigil,
+     * the condition {@code FilterReader} gives every term that carries no match type,
      * qualified or not. A quick filter field declaring {@code DEFAULT_TEXT} is therefore promising
      * strictly less than the plainest thing a user can type.
      * <p>

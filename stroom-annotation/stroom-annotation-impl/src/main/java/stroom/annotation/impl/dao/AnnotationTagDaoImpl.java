@@ -267,7 +267,7 @@ class AnnotationTagDaoImpl implements AnnotationTagDao, Clearable {
                     AnnotationTagFields.QUICK_FILTER_FIELDS);
             condition = quickFilter == null
                     ? typeCondition
-                    : typeCondition.and(expressionMapper.apply(quickFilter));
+                    : typeCondition.and(expressionMapper.applyQuickFilter(quickFilter));
         } catch (final TokenException e) {
             // Debounced filter - match nothing and say why rather than erroring at the user
             // mid-keystroke. See ResultPage.filterError.

@@ -77,7 +77,7 @@ import stroom.query.api.token.TokenErrorUtil;
 import stroom.query.api.token.TokenException;
 import stroom.query.common.v2.DateExpressionParser;
 import stroom.query.language.filter.FieldProviderImpl;
-import stroom.query.language.filter.SimpleStringExpressionParser;
+import stroom.query.language.filter.FilterReader;
 import stroom.query.language.filter.SimpleStringExpressionParser.FieldProvider;
 import stroom.query.language.functions.FieldIndex;
 import stroom.query.language.functions.Val;
@@ -527,10 +527,10 @@ class AnnotationDaoImpl implements AnnotationDao, Clearable {
                         AnnotationFields.LABEL_FIELD,
                         AnnotationFields.COLLECTION_FIELD));
         try {
-            final Optional<ExpressionOperator> optionalExpressionOperator = SimpleStringExpressionParser
-                    .create(fieldProvider, request.getQuickFilter());
+            final Optional<ExpressionOperator> optionalExpressionOperator = FilterReader
+                    .readQuickFilter(request.getQuickFilter(), fieldProvider);
             optionalExpressionOperator.ifPresent(expressionOperator ->
-                    conditions.add(expressionMapper.apply(expressionOperator)));
+                    conditions.add(expressionMapper.applyQuickFilter(expressionOperator)));
             conditions.add(ANNOTATION.DELETED.isFalse());
         } catch (final TokenException e) {
             // A rejected filter must not look like a filter that matched nothing, so send the
