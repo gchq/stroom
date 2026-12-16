@@ -738,6 +738,42 @@ class TestEventSourceForm {
     }
 
     @Test
+    void aSuggestionOrChoiceGivenAsJsonIsRefusedAndAPlainValueIsNot() {
+        // Decided by the user 2026-12-16 (Haiku eval 156): a JSON object or array, or a string holding one, is never
+        // one EventSource value.
+        final List<EventSourceForm.Required> required = EventSourceForm.required(SCHEMA);
+        final EventSourceForm.SampleFill fill = fill(Map.of());
+        for (final Object source : List.of("{\"a\": \"Acme agent\"}", " [\"Acme agent\", \"Acme relay\"] ",
+                Map.of("a", "Acme agent"), List.of("Acme agent", "Acme relay"))) {
+            assertThatThrownBy(() -> EventSourceForm.proposals(Map.of("Generator", List.of(Map.of("source", source))),
+                    required, CANDIDATES, HEADERS, fill, null, true)).as("%s", source)
+                    .isInstanceOf(ToolRefusal.class)
+                    .hasMessageContaining(EventSourceForm.PROPOSALS_ARG + " for Generator: Generator is one value, "
+                                          + "field:<name> or meta:<Header> a suggestion, not JSON");
+            assertThatThrownBy(() -> EventSourceForm.choices(Map.of("Generator", source), CANDIDATES))
+                    .as("%s", source)
+                    .isInstanceOf(ToolRefusal.class)
+                    .hasMessageContaining(EventSourceForm.CHOICES_ARG + " for Generator: Generator is one value");
+        }
+        // An element's suggestions given as a JSON object of their own, not {"source": ..., "why": ...}.
+        assertThatThrownBy(() -> EventSourceForm.proposals(Map.of("Generator", Map.of("Acme", "Acme agent")),
+                required, CANDIDATES, HEADERS, fill, null, true)).isInstanceOf(ToolRefusal.class)
+                .hasMessageContaining("not JSON");
+        // As kept, left out, nothing refused.
+        assertThat(EventSourceForm.proposals(Map.of("Generator", "{\"a\": \"Acme agent\"}"), required, CANDIDATES,
+                HEADERS, fill, null, false).byRow()).isEmpty();
+
+        // A plain value starting with a bracket that isn't JSON, a field or header: taken.
+        final EventSourceForm.Proposals plain = EventSourceForm.proposals(Map.of("Generator", List.of(
+                Map.of("source", "[Acme] agent"), Map.of("source", "{Acme agent"))), required, CANDIDATES,
+                HEADERS, fill, null, true);
+        assertThat(plain.of("Generator")).extracting(EventSourceForm.Proposal::label)
+                .containsExactly("'[Acme] agent' (suggested)", "'{Acme agent' (suggested)");
+        assertThat(EventSourceForm.choices(Map.of("Generator", "[Acme] agent"), CANDIDATES))
+                .containsEntry("Generator", new EventSourceForm.Answer(null, null, "[Acme] agent"));
+    }
+
+    @Test
     void aSetsOwnQuestionBesideItsValuesQuestionsTakesOneOtherValueForTheValueChosen() {
         // A set some of whose values the data fill well (a question each) and the agent suggested another for: its
         // own question follows them, with leaving it out and one other value (decided by the user 2026-12-14).

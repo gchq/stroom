@@ -250,7 +250,7 @@ final class EventSourceStep {
         final Map<String, Object> choicesGiven = JsonValues.mapOrEmpty(ToolArgs.raw(call,
                 EventSourceForm.CHOICES_ARG));
         final Map<String, EventSourceForm.Answer> chosen = new LinkedHashMap<>(EventSourceForm.choices(choicesGiven,
-                candidates));
+                candidates, eachNamed));
         final Set<String> leftOutNow = EventSourceForm.leftOut(choicesGiven);
         final List<String> mustHave = EventSourceForm.proposable(required, candidates);
         leftOutNow.stream().filter(mustHave::contains).findFirst().ifPresent(element -> {
@@ -714,8 +714,8 @@ final class EventSourceStep {
                 ? " For Device, name the element: Device/Name for a device named rather than a host (e.g. a cloud "
                   + "service), Device/HostName for a host."
                 : "") + (eachNamed != null && wanting.contains(EventSourceForm.SYSTEM_NAME)
-                ? " For System/Name, also each source type's name as one source: \"" + namesEachSource(eachNamed
-                .names().stream().sorted(ToolText::compare).toList()) + "\"."
+                ? " For System/Name, also each source type's name as one source: \""
+                  + EventSourceForm.namesEachSource(eachNamed) + "\", not JSON."
                 : "");
     }
 

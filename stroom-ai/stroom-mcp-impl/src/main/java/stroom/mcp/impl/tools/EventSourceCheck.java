@@ -183,7 +183,7 @@ final class EventSourceCheck {
                 : feed.settled(givenValues, eachNamed != null || namedEach));
         kept.putAll(answers.kept(build));
         final Map<String, EventSourceForm.Answer> chosen = new LinkedHashMap<>(EventSourceForm.choices(
-                JsonValues.mapOrEmpty(ToolArgs.raw(call, EventSourceForm.CHOICES_ARG)), candidates));
+                JsonValues.mapOrEmpty(ToolArgs.raw(call, EventSourceForm.CHOICES_ARG)), candidates, eachNamed));
         final Map<String, Object> written = effective.toJson(DumpMode.COMPACT);
         final EventSourceAnswers.Validator sourcesAsFallbacks = sourcesAsFallbacks(written, headers.headers().stream()
                 .map(EventSourceHeaders.Header::name)

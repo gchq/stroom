@@ -23,6 +23,7 @@ import stroom.ai.impl.tools.generation.DumpMode;
 import stroom.ai.impl.tools.generation.FieldMapping;
 import stroom.ai.impl.tools.sample.FieldNames;
 import stroom.ai.impl.tools.sample.SourceTypeScope;
+import stroom.ai.impl.tools.sample.ToolJson;
 import stroom.ai.impl.tools.validation.EventSchema;
 import stroom.util.shared.NullSafe;
 
@@ -776,6 +777,17 @@ final class EventSourceForm {
                 final Map<String, Object> each = one instanceof final Map<?, ?> map
                         ? JsonValues.mapOrEmpty(map)
                         : Map.of("source", one);
+                // An object of its own in place of {"source": ..., "why": ...} is JSON given as the value too.
+                final Object raw = each.containsKey("source") || Set.of("why").containsAll(each.keySet())
+                        ? each.get("source")
+                        : each;
+                final Optional<String> json = jsonRefusal(element, raw, eachNamed);
+                if (json.isPresent()) {
+                    if (checked) {
+                        throw new ToolRefusal(PROPOSALS_ARG + " for " + element + ": " + json.get());
+                    }
+                    continue;
+                }
                 final String source = JsonValues.text(each.get("source")).strip();
                 final String why = JsonValues.text(each.get("why")).strip();
                 try {
@@ -802,6 +814,59 @@ final class EventSourceForm {
             }
         }
         return new Proposals(byRow, namesEach);
+    }
+
+    /// Refuses an EventSource value given as JSON (decided by the user 2026-12-16; seen in Haiku eval 156: each source
+    /// type's System/Name suggested as a string holding a JSON object was offered as one System/Name and chosen, so
+    /// the JSON text would have been every event's System/Name). A JSON object or array, or a string that is one
+    /// (it starts with `{` or `[` and parses), is never one value: a plain value, `field:<name>` or `meta:<Header>`
+    /// is unaffected, as is one starting with a bracket that isn't JSON.
+    ///
+    /// @param element   The EventSource element it is given for, e.g. `System/Name`.
+    /// @param given     The source as given: text, or a JSON value.
+    /// @param eachNamed The scope of a group of several source types whose System/Name can be each one's, or null:
+    ///                  the hint for its System/Name then shows the `type=<name>, ...` form with its source types.
+    /// @return Why it is refused, with the form expected; empty where it isn't JSON.
+    static Optional<String> jsonRefusal(final String element, final Object given, final SourceTypeScope eachNamed) {
+        if (!isJson(given)) {
+            return Optional.empty();
+        }
+        if (eachNamed != null && SYSTEM_NAME.equals(element)) {
+            return Optional.of(SYSTEM_NAME + " for each source type is one source \"" + namesEachSource(eachNamed)
+                               + "\", not JSON; one name for them all is a plain value.");
+        }
+        return Optional.of(element + " is one value, " + FIELD + "<name> or " + META + "<Header> a suggestion, not "
+                           + "JSON: give each alternative as a suggestion of its own.");
+    }
+
+    /// @param eachNamed The scope of a group of several source types.
+    /// @return Each source type's System/Name as one source gives them, e.g. `db=<name>, web=<name>`, the source
+    /// types in order.
+    static String namesEachSource(final SourceTypeScope eachNamed) {
+        return eachNamed.names().stream()
+                .sorted(ToolText::compare)
+                .map(type -> type + "=<name>")
+                .collect(Collectors.joining(", "));
+    }
+
+    // A JSON object or array, or text that is one.
+    private static boolean isJson(final Object given) {
+        if (given instanceof Map<?, ?> || given instanceof Collection<?>) {
+            return true;
+        }
+        if (!(given instanceof final String text)) {
+            return false;
+        }
+        final String stripped = text.strip();
+        if (!stripped.startsWith("{") && !stripped.startsWith("[")) {
+            return false;
+        }
+        try {
+            final Object read = ToolJson.loads(stripped);
+            return read instanceof Map<?, ?> || read instanceof Collection<?>;
+        } catch (final ToolJson.JsonDecodeException e) {
+            return false;
+        }
     }
 
     private static String joined(final String why, final String seen) {
@@ -1740,8 +1805,21 @@ final class EventSourceForm {
     /// @param given The argument: each element's answer as the user said it in the chat.
     /// @param candidates The candidate elements ([#candidates]).
     /// @return Each element's answer.
-    /// @throws ToolRefusal for an element that isn't a candidate, or an answer that can't be read.
+    /// @throws ToolRefusal for an element that isn't a candidate, or an answer that can't be read or is given as JSON
+    /// ([#jsonRefusal]).
     static Map<String, Answer> choices(final Map<String, Object> given, final List<String> candidates) {
+        return choices(given, candidates, null);
+    }
+
+    /// @param given      The argument: each element's answer as the user said it in the chat.
+    /// @param candidates The candidate elements ([#candidates]).
+    /// @param eachNamed  The scope of a group of several source types whose System/Name can be each one's, or null:
+    ///                   named in the hint where its System/Name is given as JSON ([#jsonRefusal]).
+    /// @return Each element's answer.
+    /// @throws ToolRefusal for an element that isn't a candidate, or an answer that can't be read or is given as JSON.
+    static Map<String, Answer> choices(final Map<String, Object> given,
+                                       final List<String> candidates,
+                                       final SourceTypeScope eachNamed) {
         final Map<String, Answer> out = new LinkedHashMap<>();
         for (final Map.Entry<String, Object> entry : NullSafe.map(given).entrySet()) {
             final String element = element(entry.getKey());
@@ -1749,6 +1827,9 @@ final class EventSourceForm {
                 throw new ToolRefusal(CHOICES_ARG + " names '" + entry.getKey() + "', which is not an EventSource "
                                       + "element asked here: give one of " + ToolText.list(candidates) + ".");
             }
+            jsonRefusal(element, entry.getValue(), eachNamed).ifPresent(why -> {
+                throw new ToolRefusal(CHOICES_ARG + " for " + element + ": " + why);
+            });
             if (entry.getValue() != null && !JsonValues.text(entry.getValue()).isBlank()) {
                 out.put(element, Answer.parse(JsonValues.text(entry.getValue())));
             }

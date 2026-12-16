@@ -1265,6 +1265,38 @@ class TestDraftTranslationMappingTool {
     }
 
     @Test
+    void aGroupsSystemNameSuggestedAsJsonIsRefusedWithTheTypeNameFormAndNothingKept() {
+        // Seen in Haiku eval 156 (2026-12-16): each source type's name suggested as a string holding JSON was offered
+        // as one System/Name and chosen, so the JSON text would be every event's System/Name and the form of each
+        // source type's name was never reached (decided by the user 2026-12-16: refused with a hint).
+        scopedOverDbAndWeb(List.of(new SourceTypeRows.Row("db", SourceTypeRows.VALUE, "db"),
+                new SourceTypeRows.Row("web", SourceTypeRows.VALUE, "web")));
+        world.forms = true;
+        final String hint = "System/Name for each source type is one source \"db=<name>, web=<name>\", not JSON";
+
+        for (final Object source : List.of("{\"db\": \"Acme DB\", \"web\": \"Acme Web\"}",
+                Map.of("db", "Acme DB", "web", "Acme Web"))) {
+            final Map<String, Object> refused = world.call(tool, Map.of("stream_ids", List.of(7), "build",
+                    "acme-v1", EventSourceForm.PROPOSALS_ARG, Map.of("System/Name", List.of(Map.of("source",
+                            source, "why", "the products' names")))));
+
+            assertThat(String.valueOf(refused.get("error"))).as("%s", source).contains(
+                    EventSourceForm.PROPOSALS_ARG + " for System/Name", hint);
+        }
+        // Given as the user's choice in the chat, the same.
+        final Map<String, Object> chosen = world.call(tool, Map.of("stream_ids", List.of(7), "build", "acme-v1",
+                EventSourceForm.PROPOSALS_ARG, Map.of(), EventSourceForm.CHOICES_ARG, Map.of("System/Name",
+                        "{\"db\": \"Acme DB\", \"web\": \"Acme Web\"}")));
+        assertThat(String.valueOf(chosen.get("error"))).contains(EventSourceForm.CHOICES_ARG + " for System/Name",
+                hint);
+        assertThat(world.formsShown).isEmpty();
+
+        // Nothing kept: the suggestions are still wanted.
+        final Map<String, Object> wanting = world.call(tool, Map.of("stream_ids", List.of(7), "build", "acme-v1"));
+        assertThat(JsonValues.strings(wanting.get(EventSourceStep.WANTED_KEY))).contains("System/Name");
+    }
+
+    @Test
     @SuppressWarnings("unchecked")
     void eachSourceTypesTabOffersItsValueAsTheRecordsWriteItAndChosenItIsWritten() {
         // Seen in chat 229, decided by the user 2026-12-16: with nothing suggested, each tab offered only another
@@ -1313,7 +1345,7 @@ class TestDraftTranslationMappingTool {
         assertThat(ToolJson.dumps(next).indexOf(each)).isNotNegative().isLessThan(1_500);
         assertThat(JsonValues.strings(wanting.get("notes"))).anySatisfy(note -> assertThat(note)
                 .contains("For System/Name, also each source type's name as one source: \"db=<name>, "
-                          + "web=<name>\"."));
+                          + "web=<name>\", not JSON."));
     }
 
     @Test

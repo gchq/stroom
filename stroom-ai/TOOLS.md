@@ -8857,7 +8857,14 @@ records hold no object of is left out.
     (`event_source_numbering`), so a form keeps the numbering first shown as earlier forms drop out. On such a call
     made again, its own arguments (`system_name`, `environment`, `event_source_choices`), which predate the user's
     answers, neither refuse it nor take an answer's place: no EventSource form of the draft or the save is shown twice
-    (a refused answer asked again and a form put aside excepted).
+    (a refused answer asked again and a form put aside excepted). Each source type's name is suggested or chosen only as
+    `type=name, ...`: an `event_source_proposals` or `event_source_choices` System/Name given as JSON (an object or
+    array, or a string that is one) is refused, nothing kept, with `System/Name for each source type is one source
+    "ExchangeOnline=<name>, MicrosoftTeams=<name>", not JSON; one name for them all is a plain value.`; any other
+    EventSource element given as JSON is refused with `<element> is one value, field:<name> or meta:<Header> a
+    suggestion, not JSON: give each alternative as a suggestion of its own.` (since 2026-12-16, seen in Haiku eval
+    156, where a JSON string of each source type's name was offered and chosen as the one System/Name, so the form of
+    their names was never reached). The suggestions note's System/Name sentence ends `, not JSON.`
   * **Form contract** (`Consent.askOpen`, every `chooseOrTypeEach`/`chooseAndTypeEach` caller): each choice is
     `{"type": "string", "title": ..., "description"?: ..., "default": <first option>, "oneOf": [{"const": <label>,
     "title": <label>, "description"?: <reason>, "x-stroom-source"?: "records|header|suggested", "x-stroom-value"?:
