@@ -16,6 +16,7 @@
 
 package stroom.index.impl;
 
+import stroom.index.impl.ShardSlot.State;
 import stroom.index.shared.FindIndexShardCriteria;
 import stroom.index.shared.IndexException;
 import stroom.index.shared.IndexShard;
@@ -23,7 +24,6 @@ import stroom.index.shared.IndexShard.IndexShardStatus;
 import stroom.index.shared.IndexShardKey;
 import stroom.index.shared.IndexVolume;
 import stroom.index.shared.IndexVolume.VolumeUseState;
-import stroom.index.shared.LuceneVersion;
 import stroom.index.shared.LuceneVersionUtil;
 import stroom.node.api.NodeInfo;
 import stroom.task.api.TaskTerminatedException;
@@ -38,14 +38,18 @@ import java.io.UncheckedIOException;
 import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.Deque;
 import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
@@ -69,6 +73,10 @@ public class ActiveShards {
 
     /// The window in which at most as many shards are made for a partition as are written to at once.
     static final Duration DEFAULT_NEW_SHARD_WINDOW = Duration.ofMinutes(10);
+
+    /// How often the shards to write to are loaded again, e.g. to wind a partition with extra shards back
+    /// down.
+    static final Duration DEFAULT_SHARD_LIST_REFRESH = Duration.ofMinutes(1);
 
     /// How long a document waits for busy shards before they are replaced.
     static final Duration DEFAULT_BUSY_SHARD_WAIT = Duration.ofSeconds(30);
@@ -96,6 +104,15 @@ public class ActiveShards {
     private int uncountedReplacements;
     // The latest failures that took shards out of use, oldest first. Guarded by itself.
     private final Deque<String> recentFailures = new ArrayDeque<>();
+    private final Duration shardListRefresh;
+    // The shards taken out of the working set for good, e.g. as they are full or broken.
+    private final Set<Long> excludedShardIds = ConcurrentHashMap.newKeySet();
+    // The shards taken out of the working set as they were busy for too long, until the next reload.
+    private final Set<Long> busyShardIds = ConcurrentHashMap.newKeySet();
+    private final AtomicBoolean reloading = new AtomicBoolean();
+    private volatile long loadedMs;
+    // The working set: the shards written to, at most as many as are written to at once, but for a shard made
+    // for a document with a field whose type has changed.
     private volatile List<IndexShard> indexShards;
 
     public ActiveShards(final NodeInfo nodeInfo,
@@ -113,7 +130,8 @@ public class ActiveShards {
                 maxDocsPerShard,
                 indexShardKey,
                 DEFAULT_BUSY_SHARD_WAIT,
-                DEFAULT_NEW_SHARD_WINDOW);
+                DEFAULT_NEW_SHARD_WINDOW,
+                DEFAULT_SHARD_LIST_REFRESH);
     }
 
     /// Creates the shards in use for a partition, with the given wait for busy shards.
@@ -127,6 +145,7 @@ public class ActiveShards {
     /// @param indexShardKey         The index and partition.
     /// @param busyShardWait         How long a document waits for busy shards before they are replaced.
     /// @param newShardWindow        The window in which at most `shardsPerPartition` shards are made.
+    /// @param shardListRefresh      How often the shards to write to are loaded again.
     ActiveShards(final NodeInfo nodeInfo,
                  final IndexShardWriterCache indexShardWriterCache,
                  final IndexShardDao indexShardDao,
@@ -135,7 +154,8 @@ public class ActiveShards {
                  final Integer maxDocsPerShard,
                  final IndexShardKey indexShardKey,
                  final Duration busyShardWait,
-                 final Duration newShardWindow) {
+                 final Duration newShardWindow,
+                 final Duration shardListRefresh) {
         this.busyShardWait = busyShardWait;
         this.newShardWindow = newShardWindow;
         this.nodeInfo = nodeInfo;
@@ -146,8 +166,11 @@ public class ActiveShards {
         this.maxDocsPerShard = maxDocsPerShard;
         this.indexShardKey = indexShardKey;
 
-        indexShards = new ArrayList<>();
-        indexShards.addAll(getExistingShards(indexShardKey));
+        this.shardListRefresh = shardListRefresh;
+
+        final List<IndexShard> found = findShards(Set.of());
+        indexShards = new ArrayList<>(found.subList(0, Math.min(shardsPerPartition, found.size())));
+        loadedMs = System.currentTimeMillis();
         // The shards the partition starts with are not counted against the most that may be made.
         ensureShards(false);
     }
@@ -204,9 +227,14 @@ public class ActiveShards {
                     // A shard was full or broken, and has left the shards in use, or refused the document as it
                     // holds a field of a type that has since been changed. A new shard takes the document,
                     // within the most that may be made for the partition.
-                    // A shard made for a field type clash is not counted, as it is made at most once for the
-                    // document.
-                    newShardId = addActiveShard(indexShardKey, refusals.isEmpty());
+                    if (refusals.isEmpty()) {
+                        // A shard left the working set, which the next try tops up.
+                        newShardId = null;
+                    } else {
+                        // A shard made for a field type clash is not counted, as it is made at most once for
+                        // the document.
+                        newShardId = addActiveShard(indexShardKey, false);
+                    }
                     attempt++;
                 }
             }
@@ -311,13 +339,14 @@ public class ActiveShards {
             recordFailure(indexShard, e);
             // No fault if full or deleted, so the shard that takes its place is not counted against the most
             // that may be made.
-            removeActiveShard(indexShard, e instanceof ShardFullException || e instanceof ShardDeletedException);
+            removeActiveShard(indexShard, e instanceof ShardFullException || e instanceof ShardDeletedException,
+                    false);
             return AddOutcome.FAILED;
         } catch (final ShardOfAnotherNodeException e) {
             // This node can never write to it, so it is no longer tried. The shard itself is fine, so the one
             // that takes its place is not counted. The task fails, as it would for any failure of this node.
             LOGGER.debug(e::getMessage, e);
-            removeActiveShard(indexShard, true);
+            removeActiveShard(indexShard, true, false);
             throw e;
         } catch (final RuntimeException e) {
             // A failure of this node, e.g. a volume that can't be read or a database that can't be reached,
@@ -487,20 +516,65 @@ public class ActiveShards {
         }
     }
 
+    // The working set, reloaded once it is older than the refresh, and topped up if short.
     private List<IndexShard> getIndexShards() {
-        List<IndexShard> indexShards = this.indexShards;
-
-        if (indexShards.size() < shardsPerPartition) {
-            indexShards = ensureShards(true);
+        if (System.currentTimeMillis() - loadedMs >= shardListRefresh.toMillis()
+            && reloading.compareAndSet(false, true)) {
+            // One thread reloads, while the others go on with the working set as it is.
+            try {
+                reload();
+            } catch (final RuntimeException e) {
+                LOGGER.error(() -> LogUtil.message("Unable to reload the shards of {}: {}",
+                        indexShardKey, LogUtil.exceptionMessage(e)), e);
+            } finally {
+                reloading.set(false);
+            }
         }
-        return indexShards;
+        final List<IndexShard> list = indexShards;
+        return list.size() < shardsPerPartition
+                ? ensureShards(true)
+                : list;
     }
 
+    // Loads the working set again from the database, e.g. to take in shards that other nodes have left on a
+    // shared volume, or to wind a partition with extra shards back down. The shards found busy may be tried
+    // again.
+    private void reload() {
+        final List<IndexShard> current = indexShards;
+        final List<IndexShard> found = findShards(idsOf(current));
+        synchronized (this) {
+            busyShardIds.clear();
+            final List<IndexShard> list = new ArrayList<>(found.subList(0, Math.min(shardsPerPartition,
+                    found.size())));
+            LOGGER.debug(() -> LogUtil.message("Reloaded the shards of {}: {}", indexShardKey, idsOf(list)));
+            indexShards = list;
+            loadedMs = System.currentTimeMillis();
+        }
+    }
+
+    private static Set<Long> idsOf(final List<IndexShard> indexShards) {
+        final Set<Long> ids = new HashSet<>();
+        indexShards.forEach(indexShard -> ids.add(indexShard.getId()));
+        return ids;
+    }
+
+    // Tops the working set up to the number written to at once, first with shards that exist, then with new
+    // ones, within the most that may be made. A failure with shards left goes on with them.
     private synchronized List<IndexShard> ensureShards(final boolean counted) {
-        LOGGER.debug(() -> LogUtil.message(
-                "ensureShards, indexShards size before: {}", NullSafe.size(indexShards)));
         final List<IndexShard> list = new ArrayList<>(indexShards);
         try {
+            if (list.size() < shardsPerPartition) {
+                final Set<Long> inUse = idsOf(list);
+                for (final IndexShard indexShard : findShards(Set.of())) {
+                    if (list.size() < shardsPerPartition && !inUse.contains(indexShard.getId())) {
+                        list.add(indexShard);
+                        if (uncountedReplacements > 0) {
+                            // It takes the place of a shard that left for no fault.
+                            uncountedReplacements--;
+                        }
+                    }
+                }
+            }
             while (list.size() < shardsPerPartition) {
                 list.add(createNewShard(indexShardKey, counted));
             }
@@ -516,11 +590,11 @@ public class ActiveShards {
             // Including those made before a failure, which would otherwise never be used.
             indexShards = list;
         }
-        LOGGER.debug(() -> LogUtil.message(
-                "ensureShards, indexShards size after: {}", NullSafe.size(indexShards)));
         return list;
     }
 
+    // Makes a shard beyond the working set, for a document that the shards in it refused as the type of one
+    // of its fields has changed.
     private synchronized long addActiveShard(final IndexShardKey indexShardKey, final boolean counted) {
         LOGGER.debug("Adding shard for key {}", indexShardKey);
         final IndexShard indexShard = createNewShard(indexShardKey, counted);
@@ -530,13 +604,21 @@ public class ActiveShards {
         return indexShard.getId();
     }
 
-    // Takes a shard out of use. A shard that left for no fault is replaced without counting against the most
-    // that may be made, once only however many threads find it so.
-    private synchronized void removeActiveShard(final IndexShard indexShard, final boolean uncounted) {
+    // Takes a shard out of the working set, and keeps it out: for good, e.g. if it is full or broken, or until
+    // the next reload if it was only busy. A shard that left for no fault is replaced without counting against
+    // the most that may be made, once only however many threads find it so.
+    private synchronized void removeActiveShard(final IndexShard indexShard,
+                                                final boolean uncounted,
+                                                final boolean untilReload) {
         final List<IndexShard> list = new ArrayList<>(indexShards);
         final boolean removed = list.remove(indexShard);
         indexShards = list;
         busyUntilMs.remove(indexShard.getId());
+        if (untilReload) {
+            busyShardIds.add(indexShard.getId());
+        } else {
+            excludedShardIds.add(indexShard.getId());
+        }
         if (removed && uncounted) {
             uncountedReplacements++;
         }
@@ -548,81 +630,101 @@ public class ActiveShards {
                 LOGGER.info(() -> LogUtil.message("Index shard {} of {} has been busy for longer than {}, so it "
                                                   + "is no longer used", indexShard.getId(), indexShardKey,
                         busyShardWait));
-                removeActiveShard(indexShard, false);
+                removeActiveShard(indexShard, false, true);
             }
         }
     }
 
-    /**
-     * Finds existing shards for the specified key.
-     */
-    private List<IndexShard> getExistingShards(final IndexShardKey indexShardKey) {
-        // Get all index shards that are owned by this node.
+    // Finds the shards of the partition that can take documents, best first. They are this node's shards, and
+    // closed shards that no node holds on shared volumes, as a closed shard on a shared volume belongs to no
+    // node. Using those before making more stops every restart and scale-up adding shards. Shards in the
+    // working set, and those already open, come first, then this node's local shards with most room. Shared
+    // shards are ordered by a hash of this node and the shard, so that nodes try different ones first, and do
+    // not all try to claim the same one.
+    private List<IndexShard> findShards(final Set<Long> inWorkingSet) {
         final FindIndexShardCriteria criteria = FindIndexShardCriteria.matchAll();
         criteria.getNodeNameSet().add(nodeInfo.getThisNodeName());
         criteria.getIndexUuidSet().add(indexShardKey.getIndexUuid());
         criteria.getPartition().setString(indexShardKey.getPartition().getLabel());
 
-        final List<IndexShard> indexShards = new ArrayList<>();
-        final ResultPage<IndexShard> indexShardResultPage = indexShardDao.find(criteria);
-        LOGGER.debug(() -> LogUtil.message(
-                "getExistingShards(), found {} un-filtered shards, maxDocsPerShard: {}",
-                NullSafe.getOrElse(indexShardResultPage, ResultPage::size, 0),
-                maxDocsPerShard));
-
-        // A closed shard on a shared volume belongs to no node, so use one that has room, whichever node
-        // wrote it, before creating another. Otherwise every restart and scale-up would add shards. The
-        // shard only becomes this node's when its lease is claimed on opening it, which another node may
-        // do first.
         final Map<Long, IndexShard> candidates = new LinkedHashMap<>();
-        indexShardResultPage.getValues().forEach(indexShard -> candidates.put(indexShard.getId(), indexShard));
-        final Set<Long> ownShardIds = Set.copyOf(candidates.keySet());
+        NullSafe.list(NullSafe.get(indexShardDao.find(criteria), ResultPage::getValues))
+                .forEach(indexShard -> candidates.put(indexShard.getId(), indexShard));
         NullSafe.list(indexShardDao.findUnleasedShardsOnSharedVolumes(
                         indexShardKey.getIndexUuid(),
                         indexShardKey.getPartition().getLabel()))
                 .forEach(indexShard -> candidates.putIfAbsent(indexShard.getId(), indexShard));
 
+        final List<IndexShard> usable = new ArrayList<>();
         for (final IndexShard indexShard : candidates.values()) {
-            // Look for non deleted, non-full, non-corrupt index shards.
-            final IndexShardStatus status = indexShard.getStatus();
-            final boolean isVolumeFull = indexShard.getVolume().getCapacityInfo().isFull();
-            final VolumeUseState volumeUseState = indexShard.getVolume().getState();
-
-            // Get the lucene version for the shard.
-            LuceneVersion luceneVersion = null;
-            try {
-                luceneVersion = LuceneVersionUtil.getLuceneVersion(indexShard.getIndexVersion());
-            } catch (final RuntimeException e) {
-                // Ignore not supported version exception.
-                LOGGER.debug(e::getMessage, e);
-            }
-
-            // Take no more shards on shared volumes than are needed to make up the number wanted. Every shard
-            // in the list gets opened, so taking them all would have one node hold every closed shard of the
-            // partition and leave the other nodes to create new ones. That goes for the ones this node wrote
-            // too, which are tried first, as a node becomes the node of every shared shard it claims, if
-            // only to prune it. Only this node can write to its shards on local volumes, so it takes them all.
-            final boolean onSharedVolume = NullSafe.test(indexShard.getVolume(), IndexVolume::isShared);
-            final boolean wanted = (ownShardIds.contains(indexShard.getId()) && !onSharedVolume)
-                                   || indexShards.size() < shardsPerPartition;
-
-            if (wanted
-                && status != null
-                && REQUIRED_SHARD_STATES.contains(status)
-                && indexShard.getDocumentCount() < maxDocsPerShard
-                && !isVolumeFull
-                && VolumeUseState.ACTIVE.equals(volumeUseState)
-                && LuceneVersionUtil.CURRENT_LUCENE_VERSION.equals(luceneVersion)) {
-                indexShards.add(indexShard);
-            } else {
-                LOGGER.debug(() -> LogUtil.message(
-                        "Ignoring shard {} with status: {}, docCount: {}, isVolumeFull: {}, volumeUseStata: {}",
-                        indexShard.getId(), status, indexShard.getDocumentCount(), isVolumeFull, volumeUseState));
+            if (isUsable(indexShard, inWorkingSet.contains(indexShard.getId()))) {
+                usable.add(indexShard);
             }
         }
-        LOGGER.debug(() -> LogUtil.message(
-                "getExistingShards(), indexShards size: {}", NullSafe.size(indexShards)));
-        return indexShards;
+        final String thisNodeName = nodeInfo.getThisNodeName();
+        usable.sort(Comparator
+                .comparing((IndexShard indexShard) -> !inWorkingSet.contains(indexShard.getId())
+                                                      && getSlotState(indexShard) != State.OPEN)
+                .thenComparing(ActiveShards::isOnSharedVolume)
+                .thenComparingLong(indexShard -> isOnSharedVolume(indexShard)
+                        ? shuffleKey(thisNodeName, indexShard.getId())
+                        : NullSafe.getOrElse(indexShard, IndexShard::getDocumentCount, 0)));
+        LOGGER.debug(() -> LogUtil.message("Found {} usable shards of {} out of {}",
+                usable.size(), indexShardKey, candidates.size()));
+        return usable;
+    }
+
+    // Whether the shard can take documents: not deleted, full or corrupt, nor taken out of the working set, on
+    // a volume in use with room, and of the current version. A shard opening or closing for another reason
+    // than the working set is passed over, as is one this node found broken.
+    private boolean isUsable(final IndexShard indexShard, final boolean inWorkingSet) {
+        final IndexShardStatus status = indexShard.getStatus();
+        final IndexVolume volume = indexShard.getVolume();
+        final State state = getSlotState(indexShard);
+        final boolean usable = status != null
+                               && REQUIRED_SHARD_STATES.contains(status)
+                               && NullSafe.getOrElse(indexShard, IndexShard::getDocumentCount, 0)
+                                  < maxDocsPerShard
+                               && volume != null
+                               && !volume.getCapacityInfo().isFull()
+                               && VolumeUseState.ACTIVE.equals(volume.getState())
+                               && isCurrentVersion(indexShard)
+                               && !excludedShardIds.contains(indexShard.getId())
+                               && !busyShardIds.contains(indexShard.getId())
+                               && state != State.BROKEN
+                               && (inWorkingSet || (state != State.OPENING && state != State.CLOSING));
+        if (!usable) {
+            LOGGER.debug(() -> LogUtil.message("Ignoring shard {} with status: {}, docCount: {}, slot: {}",
+                    indexShard.getId(), status, indexShard.getDocumentCount(), state));
+        }
+        return usable;
+    }
+
+    private State getSlotState(final IndexShard indexShard) {
+        return Objects.requireNonNullElse(indexShardWriterCache.getSlotState(indexShard.getId()), State.CLOSED);
+    }
+
+    // The same for a node and shard every time, but in a different order of shards for each node. The bits
+    // are mixed as in MurmurHash3's finaliser, as a plain hash would order shards alike for every node.
+    private static long shuffleKey(final String nodeName, final long shardId) {
+        long key = nodeName.hashCode() * 0x9E3779B97F4A7C15L + shardId;
+        key = (key ^ (key >>> 33)) * 0xFF51AFD7ED558CCDL;
+        key = (key ^ (key >>> 33)) * 0xC4CEB9FE1A85EC53L;
+        return key ^ (key >>> 33);
+    }
+
+    private static boolean isOnSharedVolume(final IndexShard indexShard) {
+        return NullSafe.test(indexShard.getVolume(), IndexVolume::isShared);
+    }
+
+    private static boolean isCurrentVersion(final IndexShard indexShard) {
+        try {
+            return LuceneVersionUtil.CURRENT_LUCENE_VERSION.equals(
+                    LuceneVersionUtil.getLuceneVersion(indexShard.getIndexVersion()));
+        } catch (final RuntimeException e) {
+            LOGGER.debug(e::getMessage, e);
+            return false;
+        }
     }
 
     // The only place a shard is made. Other than the shards the partition starts with, those made for a field

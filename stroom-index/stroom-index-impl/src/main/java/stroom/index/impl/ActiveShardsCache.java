@@ -21,4 +21,13 @@ import stroom.index.shared.IndexShardKey;
 public interface ActiveShardsCache {
 
     ActiveShards get(IndexShardKey indexShardKey);
+
+    /// Drops the shards in use for every partition of an index, e.g. as its settings have changed, so that
+    /// they are loaded again with the new settings when next used.
+    ///
+    /// @param indexUuid The index.
+    void invalidate(String indexUuid);
+
+    /// Drops the shards in use for every partition of every index.
+    void clear();
 }

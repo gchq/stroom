@@ -73,4 +73,14 @@ public class MockActiveShardsCache implements ActiveShardsCache {
                     indexShardKey);
         });
     }
+
+    @Override
+    public void invalidate(final String indexUuid) {
+        map.keySet().removeIf(indexShardKey -> indexShardKey.getIndexUuid().equals(indexUuid));
+    }
+
+    @Override
+    public void clear() {
+        map.clear();
+    }
 }

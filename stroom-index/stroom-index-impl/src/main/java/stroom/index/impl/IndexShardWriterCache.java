@@ -95,4 +95,13 @@ public interface IndexShardWriterCache {
     /// Closes every writer, waiting for them for no longer than the shutdown timeout. No writer is opened
     /// afterwards.
     void shutdown();
+
+    /// Says what state the shard's slot is in on this node, e.g. so that shards found broken are not chosen
+    /// again.
+    ///
+    /// @param indexShardId The shard.
+    /// @return The state of its slot, which is closed if it has none.
+    default ShardSlot.State getSlotState(final long indexShardId) {
+        return ShardSlot.State.CLOSED;
+    }
 }

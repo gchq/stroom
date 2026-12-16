@@ -295,6 +295,11 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
 
     /// @param indexShardId The id of the shard.
     /// @return The state of the shard on this node, CLOSED if it has no slot.
+    @Override
+    public State getSlotState(final long indexShardId) {
+        return getState(indexShardId);
+    }
+
     State getState(final long indexShardId) {
         return NullSafe.getOrElse(slots.get(indexShardId), ShardSlot::getState, State.CLOSED);
     }

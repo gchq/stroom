@@ -75,6 +75,16 @@ public class ActiveShardsCacheImpl implements ActiveShardsCache {
         return cache.get(indexShardKey);
     }
 
+    @Override
+    public void invalidate(final String indexUuid) {
+        cache.invalidateEntries((indexShardKey, activeShards) -> indexShardKey.getIndexUuid().equals(indexUuid));
+    }
+
+    @Override
+    public void clear() {
+        cache.clear();
+    }
+
     private ActiveShards create(final IndexShardKey indexShardKey) {
         return securityContext.asProcessingUserResult(() -> {
             // Get the index fields.

@@ -16,6 +16,7 @@
 
 package stroom.index.impl;
 
+import stroom.index.impl.ShardSlot.State;
 import stroom.index.mock.MockIndexShardCreator;
 import stroom.index.mock.MockIndexShardDao;
 import stroom.index.shared.AllPartition;
@@ -28,6 +29,7 @@ import stroom.index.shared.IndexVolume;
 import stroom.index.shared.IndexVolume.VolumeType;
 import stroom.index.shared.IndexVolume.VolumeUseState;
 import stroom.index.shared.LuceneVersionUtil;
+import stroom.node.api.NodeInfo;
 import stroom.node.mock.MockNodeInfo;
 import stroom.task.api.TaskTerminatedException;
 
@@ -373,6 +375,144 @@ class TestActiveShards {
     }
 
     @Test
+    void testExtraLocalShards_windBackDownToShardsPerPartition() {
+        final Set<Long> shardIds = new HashSet<>();
+        for (int i = 0; i < 5; i++) {
+            shardIds.add(createShard(VolumeType.LOCAL, nodeInfo.getThisNodeName(), i));
+        }
+        Mockito.when(writers.getOrOpenWriter(anyLong())).thenReturn(anotherIndexShardWriter);
+
+        final ActiveShards activeShards = new ActiveShards(nodeInfo, indexShardWriterCache, indexShardDao,
+                indexShardCreator, 2, 100, indexShardKey);
+        for (int i = 0; i < 20; i++) {
+            activeShards.addDocument(new IndexDocument());
+        }
+
+        // Only the working set gets documents, so the rest are left to be searched, and no shard is made.
+        final ArgumentCaptor<Long> shardIdCaptor = ArgumentCaptor.forClass(Long.class);
+        Mockito.verify(writers, times(20)).getOrOpenWriter(shardIdCaptor.capture());
+        assertThat(new HashSet<>(shardIdCaptor.getAllValues())).hasSize(2);
+        assertThat(indexShardDao.find(FindIndexShardCriteria.matchAll()).size()).isEqualTo(5);
+    }
+
+    @Test
+    void testLocalShards_mostRoomFirst() {
+        createShard(VolumeType.LOCAL, nodeInfo.getThisNodeName(), 50);
+        final long mostRoom = createShard(VolumeType.LOCAL, nodeInfo.getThisNodeName(), 10);
+        createShard(VolumeType.LOCAL, nodeInfo.getThisNodeName(), 30);
+        Mockito.when(writers.getOrOpenWriter(mostRoom)).thenReturn(anotherIndexShardWriter);
+
+        createActiveShards().addDocument(new IndexDocument());
+
+        Mockito.verify(writers).getOrOpenWriter(mostRoom);
+    }
+
+    @Test
+    void testOpenShard_preferredToOneWithMoreRoom() {
+        createShard(VolumeType.LOCAL, nodeInfo.getThisNodeName(), 10);
+        final long open = createShard(VolumeType.LOCAL, nodeInfo.getThisNodeName(), 50);
+        Mockito.when(indexShardWriterCache.getSlotState(anyLong())).thenReturn(State.CLOSED);
+        Mockito.when(indexShardWriterCache.getSlotState(open)).thenReturn(State.OPEN);
+        Mockito.when(writers.getOrOpenWriter(open)).thenReturn(anotherIndexShardWriter);
+
+        createActiveShards().addDocument(new IndexDocument());
+
+        Mockito.verify(writers).getOrOpenWriter(open);
+    }
+
+    @Test
+    void testShardsBrokenOrBeingOpenedOrClosed_passedOver() {
+        final long broken = createShard(VolumeType.LOCAL, nodeInfo.getThisNodeName(), 10);
+        final long opening = createShard(VolumeType.LOCAL, nodeInfo.getThisNodeName(), 20);
+        final long closing = createShard(VolumeType.LOCAL, nodeInfo.getThisNodeName(), 30);
+        final long usable = createShard(VolumeType.LOCAL, nodeInfo.getThisNodeName(), 40);
+        Mockito.when(indexShardWriterCache.getSlotState(anyLong())).thenReturn(State.CLOSED);
+        Mockito.when(indexShardWriterCache.getSlotState(broken)).thenReturn(State.BROKEN);
+        Mockito.when(indexShardWriterCache.getSlotState(opening)).thenReturn(State.OPENING);
+        Mockito.when(indexShardWriterCache.getSlotState(closing)).thenReturn(State.CLOSING);
+        Mockito.when(writers.getOrOpenWriter(usable)).thenReturn(anotherIndexShardWriter);
+
+        createActiveShards().addDocument(new IndexDocument());
+
+        Mockito.verify(writers, times(1)).getOrOpenWriter(anyLong());
+        Mockito.verify(writers).getOrOpenWriter(usable);
+    }
+
+    @Test
+    void testShardFull_toppedUpWithAnExistingShardBeforeMakingOne() {
+        final long first = createShard(VolumeType.LOCAL, nodeInfo.getThisNodeName(), 10);
+        final long second = createShard(VolumeType.LOCAL, nodeInfo.getThisNodeName(), 20);
+        Mockito.doThrow(new ShardFullException("Shard is full")).when(myIndexShardWriter).addDocument(any());
+        Mockito.when(writers.getOrOpenWriter(first)).thenReturn(myIndexShardWriter);
+        Mockito.when(writers.getOrOpenWriter(second)).thenReturn(anotherIndexShardWriter);
+
+        createActiveShards().addDocument(new IndexDocument());
+
+        Mockito.verify(anotherIndexShardWriter).addDocument(any());
+        assertThat(indexShardDao.find(FindIndexShardCriteria.matchAll()).size()).isEqualTo(2);
+    }
+
+    @Test
+    void testBusyShardReplaced_usedAgainAfterTheNextReload() throws InterruptedException {
+        final long busy = createShard(VolumeType.LOCAL, nodeInfo.getThisNodeName(), 10);
+        final ActiveShards activeShards = new ActiveShards(nodeInfo, indexShardWriterCache, indexShardDao,
+                indexShardCreator, 1, 100, indexShardKey, Duration.ofMillis(300),
+                ActiveShards.DEFAULT_NEW_SHARD_WINDOW, Duration.ofMillis(500));
+        final AtomicBoolean busyNow = new AtomicBoolean(true);
+        final AtomicBoolean replacementFull = new AtomicBoolean();
+        Mockito.lenient().doAnswer(invocation -> {
+            if (replacementFull.get()) {
+                throw new ShardFullException("Shard is full");
+            }
+            return null;
+        }).when(myIndexShardWriter).addDocument(any());
+        Mockito.when(writers.getOrOpenWriter(anyLong())).thenAnswer(invocation -> {
+            if (invocation.<Long>getArgument(0) != busy) {
+                return myIndexShardWriter;
+            }
+            if (busyNow.get()) {
+                throw new ShardBusyException("held by another node");
+            }
+            return anotherIndexShardWriter;
+        });
+        // Waited for, then replaced.
+        activeShards.addDocument(new IndexDocument());
+        assertThat(indexShardDao.find(FindIndexShardCriteria.matchAll()).size()).isEqualTo(2);
+
+        // Once reloaded, the busy shard may be used again, rather than another made.
+        busyNow.set(false);
+        Thread.sleep(600);
+        replacementFull.set(true);
+        activeShards.addDocument(new IndexDocument());
+
+        Mockito.verify(anotherIndexShardWriter).addDocument(any());
+        assertThat(indexShardDao.find(FindIndexShardCriteria.matchAll()).size()).isEqualTo(2);
+    }
+
+    @Test
+    void testSharedShards_nodesTryDifferentOnesFirst() {
+        for (int i = 0; i < 20; i++) {
+            createShard(VolumeType.SHARED, "otherNode", 0);
+        }
+        Mockito.when(writers.getOrOpenWriter(anyLong())).thenReturn(anotherIndexShardWriter);
+
+        final Set<Long> firstChoices = new HashSet<>();
+        for (int node = 0; node < 5; node++) {
+            final NodeInfo otherNodeInfo = Mockito.mock(NodeInfo.class);
+            Mockito.when(otherNodeInfo.getThisNodeName()).thenReturn("node" + node);
+            final ActiveShards activeShards = new ActiveShards(otherNodeInfo, indexShardWriterCache,
+                    indexShardDao, indexShardCreator, 1, 100, indexShardKey);
+            activeShards.addDocument(new IndexDocument());
+            final ArgumentCaptor<Long> shardIdCaptor = ArgumentCaptor.forClass(Long.class);
+            Mockito.verify(writers, Mockito.atLeastOnce()).getOrOpenWriter(shardIdCaptor.capture());
+            firstChoices.add(shardIdCaptor.getValue());
+        }
+
+        // So that they don't all try to claim the same shard.
+        assertThat(firstChoices).hasSizeGreaterThan(1);
+    }
+
+    @Test
     void testShardBroken_replaced() {
         final ActiveShards activeShards = createActiveShards();
         final long brokenShardId = indexShardDao.find(FindIndexShardCriteria.matchAll()).getFirst().getId();
@@ -589,7 +729,7 @@ class TestActiveShards {
     void testNewShardWindowPassed_shardsCanBeMadeAgain() throws InterruptedException {
         final ActiveShards activeShards = new ActiveShards(nodeInfo, indexShardWriterCache, indexShardDao,
                 indexShardCreator, 1, 100, indexShardKey, ActiveShards.DEFAULT_BUSY_SHARD_WAIT,
-                Duration.ofMillis(200));
+                Duration.ofMillis(200), ActiveShards.DEFAULT_SHARD_LIST_REFRESH);
         Mockito.when(writers.getOrOpenWriter(anyLong())).thenThrow(new ShardBrokenException("unreadable index"));
         assertThatThrownBy(() -> activeShards.addDocument(new IndexDocument())).isInstanceOf(IndexException.class);
         Mockito.reset(writers);
@@ -672,7 +812,7 @@ class TestActiveShards {
     void testWaitForTheLockLongerThanTheBusyWait_busyShardStillWaitedFor() throws Exception {
         final ActiveShards activeShards = new ActiveShards(nodeInfo, indexShardWriterCache, indexShardDao,
                 indexShardCreator, 1, 100, indexShardKey, Duration.ofMillis(300),
-                ActiveShards.DEFAULT_NEW_SHARD_WINDOW);
+                ActiveShards.DEFAULT_NEW_SHARD_WINDOW, ActiveShards.DEFAULT_SHARD_LIST_REFRESH);
         final CountDownLatch firstHoldsLock = new CountDownLatch(1);
         final Map<String, AtomicInteger> calls = new ConcurrentHashMap<>();
         Mockito.when(writers.getOrOpenWriter(anyLong())).thenAnswer(invocation -> {
@@ -706,7 +846,7 @@ class TestActiveShards {
     void testShardBusyForLongerThanTheWait_newShardIsMade() {
         final ActiveShards activeShards = new ActiveShards(nodeInfo, indexShardWriterCache, indexShardDao,
                 indexShardCreator, 1, 100, indexShardKey, Duration.ofMillis(300),
-                ActiveShards.DEFAULT_NEW_SHARD_WINDOW);
+                ActiveShards.DEFAULT_NEW_SHARD_WINDOW, ActiveShards.DEFAULT_SHARD_LIST_REFRESH);
         final long busyShardId = indexShardDao.find(FindIndexShardCriteria.matchAll()).getFirst().getId();
         Mockito.when(writers.getOrOpenWriter(anyLong())).thenReturn(anotherIndexShardWriter);
         Mockito.when(writers.getOrOpenWriter(busyShardId))
@@ -838,7 +978,22 @@ class TestActiveShards {
     private ActiveShards createActiveShards(final int shardsPerPartition) {
         return new ActiveShards(nodeInfo, indexShardWriterCache, indexShardDao, indexShardCreator,
                 shardsPerPartition, 100, indexShardKey, Duration.ofMillis(300),
-                ActiveShards.DEFAULT_NEW_SHARD_WINDOW);
+                ActiveShards.DEFAULT_NEW_SHARD_WINDOW, ActiveShards.DEFAULT_SHARD_LIST_REFRESH);
+    }
+
+    // A closed shard with room, of the given node, on a volume of the given type.
+    private long createShard(final VolumeType volumeType, final String nodeName, final int documentCount) {
+        final IndexVolume volume = IndexVolume.builder()
+                .bytesUsed(0L)
+                .bytesTotal(1000L)
+                .state(VolumeUseState.ACTIVE)
+                .volumeType(volumeType)
+                .build();
+        final IndexShard indexShard = indexShardDao.create(indexShardKey, volume, nodeName,
+                LuceneVersionUtil.CURRENT_LUCENE_VERSION.getDisplayValue());
+        indexShardDao.setStatus(indexShard.getId(), IndexShardStatus.CLOSED);
+        indexShardDao.update(indexShard.getId(), documentCount, null, null, null, null);
+        return indexShard.getId();
     }
 
     private ActiveShards createActiveShards() {
