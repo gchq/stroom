@@ -219,7 +219,9 @@ final class EventSourceCheck {
                     : feed.systemName(), types)
                     : EventSourceForm.withProposal(row, proposals.get(row.element())))
                     .withProposals(suggested.of(row.element())));
-            rows.addAll(EventSourceForm.typeRows(types, suggested.namesEach()));
+            rows.addAll(EventSourceForm.typeRows(types, suggested.namesEach(), each
+                    ? SourceTypeSystemNames.written(eachNamed)
+                    : Map.of()));
         }
         EventSourceStep.withSetQuestions(rows, suggested, EventSourceForm.required(schema), candidates);
         final Map<String, EventSourceForm.Answer> placed = EventSourceStep.preselect(rows, preselected, forced,
@@ -654,7 +656,9 @@ final class EventSourceCheck {
                         ? EventSourceForm.groupNameRow(proposals.get(one.row()), types)
                         : EventSourceForm.rowFor(one, EventSourceForm.candidates(schema), proposals.get(one.row())))
                         .withProposals(suggested.of(one.element())));
-                rows.addAll(EventSourceForm.typeRows(types, suggested.namesEach()));
+                rows.addAll(EventSourceForm.typeRows(types, suggested.namesEach(), each
+                        ? SourceTypeSystemNames.written(eachNamed)
+                        : Map.of()));
             }
         }
         for (final String element : recordOnly) {

@@ -70,6 +70,19 @@ class TestSourceTypeSystemNames {
     }
 
     @Test
+    void eachSourceTypesValueAsTheRecordsWriteItIsItsNameWhereTheyWriteThatElseItsFirst() {
+        // Decided by the user 2026-12-16 (chat 229): offered in each source type's tab of its System/Name.
+        // Exchange is mail's (its first row), so chat's first value of its own is Chat.
+        assertThat(SourceTypeSystemNames.written(scope("Workload", ROWS))).containsEntry("mail", "Exchange")
+                .containsEntry("chat", "Chat");
+        final List<SourceTypeRows.Row> named = List.of(new SourceTypeRows.Row("db", SourceTypeRows.VALUE, "mysql"),
+                new SourceTypeRows.Row("web", SourceTypeRows.VALUE, "www"),
+                new SourceTypeRows.Row("web", SourceTypeRows.VALUE, " web "));
+        assertThat(SourceTypeSystemNames.written(scope("source", named))).containsExactly(Map.entry("db", "mysql"),
+                Map.entry("web", "web"));
+    }
+
+    @Test
     void aSourceTypeLeftOutOrAnotherNamedIsRefused() {
         final SourceTypeScope scope = scope("Workload", ROWS);
 

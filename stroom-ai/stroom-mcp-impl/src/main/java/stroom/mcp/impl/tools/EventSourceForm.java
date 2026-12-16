@@ -131,6 +131,8 @@ final class EventSourceForm {
     private static final String VALUE = "value";
     // How an option the agent suggests, not from the data, ends.
     private static final String SUGGESTED = " (suggested)";
+    // How a source type's own value, as its records write it, ends in the form of each source type's System/Name.
+    private static final String AS_WRITTEN = " (as the records write it)";
 
     private EventSourceForm() {
         // Static only.
@@ -506,19 +508,30 @@ final class EventSourceForm {
 
     // The note of [#EACH_SOURCE_TYPE] (decided by the user 2026-12-16, seen in chat 225): each source type's suggested
     // name, in the group's order (`db → 'Acme DB', web → (typed in the next form)`); with none suggested, the source
-    // types the next form names.
+    // types the next form names. Where the next form offers the records' own names, the note says so (seen in chat
+    // 229).
     private static String eachNote(final List<Row> typeRows) {
         final List<String> types = typeRows.stream().map(EventSourceForm::typeOf).toList();
         final boolean anySuggested = typeRows.stream()
                 .anyMatch(typeRow -> suggestedName(typeRow).isPresent());
         if (!anySuggested) {
-            return "Name each of " + joinedWithAnd(types) + " in the next form.";
+            return "Name each of " + joinedWithAnd(types) + " in the next form" + (typeRows.stream()
+                    .allMatch(EventSourceForm::offersWritten)
+                    ? ", the records' own names offered."
+                    : ".");
         }
         return typeRows.stream()
                 .map(typeRow -> typeOf(typeRow) + " → " + suggestedName(typeRow)
                         .map(name -> "'" + cut(name) + "'")
-                        .orElse("(typed in the next form)"))
+                        .orElse(offersWritten(typeRow)
+                                ? "(the records' own name offered in the next form)"
+                                : "(typed in the next form)"))
                 .collect(Collectors.joining(", "));
+    }
+
+    // Whether a source type's System/Name row offers its value as the records write it.
+    private static boolean offersWritten(final Row typeRow) {
+        return typeRow.options().stream().anyMatch(option -> option.label().endsWith(AS_WRITTEN));
     }
 
     // The name the agent suggested in a source type's System/Name row, if any.
@@ -539,22 +552,42 @@ final class EventSourceForm {
 
     /// The System/Name of each source type of a group, a question each in a form of its own, asked where
     /// [#EACH_SOURCE_TYPE] was chosen (decided by the user 2026-12-16): the agent's suggested name first, where it
-    /// suggested one, then another value, typed.
+    /// suggested one, then the source type's value as the records write it (unless the same as the suggestion), then
+    /// another value, typed.
+    ///
+    /// @param sourceTypes The group's source types, in order.
+    /// @param suggested   The agent's suggested name of each, by source type.
+    /// @param written     Each one's value as the records write it ([SourceTypeSystemNames#written]), by source type.
+    /// @return A row each.
+    static List<Row> typeRows(final List<String> sourceTypes,
+                              final Map<String, String> suggested,
+                              final Map<String, String> written) {
+        final List<Row> out = new ArrayList<>();
+        for (final String type : sourceTypes) {
+            final List<Option> options = new ArrayList<>();
+            final String name = suggested.get(type);
+            if (NullSafe.isNonBlankString(name)) {
+                options.add(new Option("'" + cut(name) + "'" + SUGGESTED, new Answer(null, null, name.strip()), null,
+                        null, true));
+            }
+            // Seen in chat 229 (decided by the user 2026-12-16): with nothing suggested, a tab offered only another
+            // value.
+            final String own = written.get(type);
+            if (NullSafe.isNonBlankString(own) && (name == null || !own.strip().equals(name.strip()))) {
+                options.add(new Option("'" + cut(own) + "'" + AS_WRITTEN, new Answer(null, null, own.strip())));
+            }
+            out.add(new Row(PER_TYPE + type, List.copyOf(options), ANOTHER_NAME + " for " + type));
+        }
+        return out;
+    }
+
+    /// As [#typeRows(List, Map, Map)], with no source type's value as the records write it offered.
     ///
     /// @param sourceTypes The group's source types, in order.
     /// @param suggested   The agent's suggested name of each, by source type.
     /// @return A row each.
     static List<Row> typeRows(final List<String> sourceTypes, final Map<String, String> suggested) {
-        final List<Row> out = new ArrayList<>();
-        for (final String type : sourceTypes) {
-            final String name = suggested.get(type);
-            final List<Option> options = NullSafe.isNonBlankString(name)
-                    ? List.of(new Option("'" + cut(name) + "'" + SUGGESTED, new Answer(null, null, name.strip()),
-                    null, null, true))
-                    : List.of();
-            out.add(new Row(PER_TYPE + type, options, ANOTHER_NAME + " for " + type));
-        }
-        return out;
+        return typeRows(sourceTypes, suggested, Map.of());
     }
 
     /// @param rows The rows of each source type's System/Name ([#typeRows]).
@@ -2129,14 +2162,23 @@ final class EventSourceForm {
         }
 
         /// @return The options showing the typed box as well as [#other]: those whose typed text is their fallback
-        /// (a header, or a record field in a row asking a fallback).
+        /// (a header, or a record field in a row asking a fallback). One already carrying its fallback (e.g. `Header
+        /// 'Environment', else 'Production'`) doesn't, where the row offers its source alone to type another beside
+        /// (decided by the user 2026-12-16, seen in chat 229).
         List<String> revealing() {
             return options.stream()
                     .filter(option -> option.answer() != null
                                       && (option.answer().header() != null
-                                          || asksFallback() && option.answer().field() != null))
+                                          || asksFallback() && option.answer().field() != null)
+                                      && !(option.answer().value() != null && offersAlone(option.answer())))
                     .map(Option::label)
                     .toList();
+        }
+
+        // Whether an option reads the answer's sources with no fallback.
+        private boolean offersAlone(final Answer answer) {
+            final Answer alone = new Answer(answer.field(), answer.header(), null, answer.orFields());
+            return options.stream().anyMatch(option -> alone.equals(option.answer()));
         }
 
         /// @return True where an option comes from the data or the user (a record field, a header, a value given or

@@ -873,6 +873,86 @@ class TestEventSourceForm {
         assertThat(EventSourceForm.eachSuggested(List.of())).isFalse();
     }
 
+    @Test
+    void anOptionCarryingItsFallbackShowsNoTypedBoxTheSourceAloneStillDoes() {
+        // Seen in chat 229, decided by the user 2026-12-16: "Header 'Environment', else 'Production' (proposed)"
+        // showed the typed box as if asking for a fallback it already had. The header alone still takes one typed.
+        final EventSourceHeaders.Headers headers = EventSourceHeaders.of(List.of(
+                Map.of("Environment", "Prod", "Generator", "logstash"),
+                Map.of("Environment", "Test", "Generator", "logstash")));
+        final EventSourceForm.Plan plan = EventSourceForm.plan(mapping(), CANDIDATES, headers,
+                Map.of("Generator", "Generator"), Map.of("System/Name", "Shop", "System/Environment", "Prod"),
+                Map.of(), Set.of(), List.of(), EventSourceForm.required(SCHEMA), EventSourceForm.SampleFill.NONE);
+        final EventSourceForm.Row generator = row(plan, "Generator");
+        final String withFallback = "Header 'Generator', else 'logstash' (proposed)";
+        final String alone = "Header 'Generator': logstash (2 parts)";
+
+        assertThat(labels(generator)).containsExactly(withFallback, alone);
+        assertThat(generator.revealing()).containsExactly(alone);
+        // Chosen with nothing typed: the header with its own fallback.
+        assertThat(EventSourceForm.answered(generator, withFallback, ""))
+                .isEqualTo(new EventSourceForm.Answer(null, "Generator", "logstash"));
+        // The header alone: the fallback typed, or none.
+        assertThat(EventSourceForm.answered(generator, alone, "app"))
+                .isEqualTo(new EventSourceForm.Answer(null, "Generator", "app"));
+        assertThat(EventSourceForm.answered(generator, alone, ""))
+                .isEqualTo(new EventSourceForm.Answer(null, "Generator", null));
+
+        // A record field likewise.
+        final EventSourceForm.Row host = plan(mapping(Map.of("path", "EventSource/Device/HostName", "field",
+                        "host")), Map.of("System/Name", "Shop", "System/Environment", "Prod", "Generator", "app"),
+                fill(Map.of("host", Arrays.asList("gw", "gw", null)))).rows().getFirst();
+        assertThat(host.revealing()).containsExactly("Record field 'host'");
+        assertThat(EventSourceForm.answered(host, "Record field 'host', else 'gw' (proposed)", ""))
+                .isEqualTo(new EventSourceForm.Answer("host", null, "gw"));
+    }
+
+    @Test
+    void anOptionCarryingItsFallbackWithNoOptionOfItsSourceAloneStillShowsTheTypedBox() {
+        // A value the user gave as a header's fallback: no option of the header alone to type another one beside.
+        final String withFallback = "Header 'Hostname': web01 (13 parts); 2 of 15 parts lack it, else 'gw'";
+        final EventSourceForm.Row row = new EventSourceForm.Row(EventSourceForm.HOST_NAME, List.of(
+                new EventSourceForm.Option(withFallback, new EventSourceForm.Answer(null, "Hostname", "gw"))),
+                "Type the host name where the header is missing, or another host name");
+
+        assertThat(row.revealing()).containsExactly(withFallback);
+        assertThat(EventSourceForm.answered(row, withFallback, ""))
+                .isEqualTo(new EventSourceForm.Answer(null, "Hostname", "gw"));
+    }
+
+    @Test
+    void eachSourceTypesTabOffersItsValueAsTheRecordsWriteItAfterItsSuggestionBeforeAnotherValue() {
+        // Seen in chat 229, decided by the user 2026-12-16: tabs with nothing suggested offered only another value.
+        final List<EventSourceForm.Row> rows = EventSourceForm.typeRows(List.of("db", "web", "www"), Map.of("db",
+                "Acme DB", "www", "www"), Map.of("db", "db", "web", "web", "www", "www"));
+
+        assertThat(labels(rows.get(0))).containsExactly("'Acme DB' (suggested)", "'db' (as the records write it)");
+        assertThat(labels(rows.get(1))).containsExactly("'web' (as the records write it)");
+        // The suggestion the same as the records' value: offered once, as suggested.
+        assertThat(labels(rows.get(2))).containsExactly("'www' (suggested)");
+        assertThat(rows).allSatisfy(row -> assertThat(row.other()).isEqualTo(EventSourceForm.OTHER));
+        // Not a suggestion: a name for each source type isn't the System form's default for it.
+        assertThat(EventSourceForm.eachSuggested(EventSourceForm.typeRows(List.of("db", "web"), Map.of("db",
+                "Acme DB"), Map.of("db", "db", "web", "web")))).isFalse();
+        // Chosen, the value is the source type's name.
+        assertThat(EventSourceForm.answered(rows.get(1), "'web' (as the records write it)", ""))
+                .isEqualTo(new EventSourceForm.Answer(null, null, "web"));
+        assertThat(rows.get(1).revealing()).isEmpty();
+    }
+
+    @Test
+    void aNameForEachSourceTypesNoteSaysTheRecordsOwnNamesAreOfferedWhereNoneWasSuggested() {
+        final EventSourceForm.Row named = EventSourceForm.groupNameRow("Acme", List.of("db", "web"));
+        final Map<String, String> written = Map.of("db", "db", "web", "web");
+
+        assertThat(eachNote(EventSourceForm.withEachSourceType(named, EventSourceForm.typeRows(List.of("db", "web"),
+                Map.of(), written)))).isEqualTo("Name each of db and web in the next form, the records' own names "
+                                                + "offered.");
+        assertThat(eachNote(EventSourceForm.withEachSourceType(named, EventSourceForm.typeRows(List.of("db", "web"),
+                Map.of("web", "Acme Web"), written))))
+                .isEqualTo("db → (the records' own name offered in the next form), web → 'Acme Web'");
+    }
+
     private static List<EventSourceForm.Row> unsuggested() {
         return EventSourceForm.typeRows(List.of("db", "web"), Map.of());
     }

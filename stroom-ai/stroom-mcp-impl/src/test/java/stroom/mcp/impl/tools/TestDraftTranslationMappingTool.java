@@ -1152,8 +1152,9 @@ class TestDraftTranslationMappingTool {
     @Test
     @SuppressWarnings("unchecked")
     void aNameForEachSourceTypeChosenAsksEachInAFormOfItsOwnRightAfterTheSystemForm() {
-        // Decided by the user 2026-12-16: a tab each source type, in the group's order, its suggestion (none here)
-        // then another value; no 'Same as System/Name'.
+        // Decided by the user 2026-12-16: a tab each source type, in the group's order, its suggestion (none here),
+        // its value as the records write it (the default with none suggested), then another value; no 'Same as
+        // System/Name'.
         scopedOverDbAndWeb(List.of(new SourceTypeRows.Row("db", SourceTypeRows.VALUE, "db"),
                 new SourceTypeRows.Row("web", SourceTypeRows.VALUE, "web")));
         world.forms = true;
@@ -1169,7 +1170,7 @@ class TestDraftTranslationMappingTool {
         assertThat(system).isNotNegative();
         assertThat(intros.get(system + 1)).startsWith(NAMES_EACH_FORM);
         final String names = formShown(NAMES_EACH_FORM);
-        assertThat(names).contains("title=db,", "title=web,", "default=" + EventSourceForm.OTHER)
+        assertThat(names).contains("title=db,", "title=web,", "default='db' (as the records write it)")
                 .doesNotContain("Same as System/Name", "title=System/Name,");
         assertThat(names.indexOf("title=db,")).isLessThan(names.indexOf("title=web,"));
         assertThat(systemNameEntry((Map<String, Object>) draft.get("mapping"))).containsEntry("field", "source")
@@ -1217,6 +1218,58 @@ class TestDraftTranslationMappingTool {
 
         assertThat(formShown("EventSource System (1 of")).contains("default=" + EACH_SOURCE_TYPE);
         assertThat(formShown(NAMES_EACH_FORM)).contains("default='Acme DB' (suggested)");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void eachSourceTypesTabOffersItsValueAsTheRecordsWriteItAndChosenItIsWritten() {
+        // Seen in chat 229, decided by the user 2026-12-16: with nothing suggested, each tab offered only another
+        // value; each now offers the source type's value as the records write it, before another value.
+        scopedOverDbAndWeb(List.of(new SourceTypeRows.Row("db", SourceTypeRows.VALUE, "db"),
+                new SourceTypeRows.Row("web", SourceTypeRows.VALUE, "web")));
+        world.forms = true;
+        world.answers.put("System/Name", EACH_SOURCE_TYPE);
+        world.answers.put("db", "'db' (as the records write it)");
+        world.answers.put("web", EventSourceForm.OTHER);
+        world.answers.put("Type another name for web", "Acme Web");
+
+        final Map<String, Object> draft = world.call(tool, Map.of("stream_ids", List.of(7), "build", "acme-v1",
+                EventSourceForm.PROPOSALS_ARG, Map.of()));
+
+        assertThat(formShown("EventSource System (1 of")).contains("title=" + EACH_SOURCE_TYPE + ", description=Name "
+                                                                   + "each of db and web in the next form, the "
+                                                                   + "records' own names offered.");
+        final String names = formShown(NAMES_EACH_FORM);
+        assertThat(names).contains("default='db' (as the records write it)", "default='web' (as the records write "
+                                                                             + "it)");
+        final String web = names.substring(names.indexOf("title=web,"));
+        assertThat(web.indexOf("'web' (as the records write it)")).isNotNegative()
+                .isLessThan(web.indexOf("const=" + EventSourceForm.OTHER));
+        assertThat(systemNameEntry((Map<String, Object>) draft.get("mapping"))).containsEntry("field", "source")
+                .containsEntry("map", Map.of("db", "db", "web", "Acme Web"));
+    }
+
+    @Test
+    void whileAGroupsSuggestionsAreWantedNextAsksEachSourceTypesNameByItsName() {
+        // Seen in chat 229, decided by the user 2026-12-16: the draft's result was stubbed as too large, and next,
+        // which survives a stub, didn't ask for each source type's System/Name, so the agent suggested none.
+        scopedOverDbAndWeb(List.of(new SourceTypeRows.Row("db", SourceTypeRows.VALUE, "db"),
+                new SourceTypeRows.Row("web", SourceTypeRows.VALUE, "web")));
+        world.forms = true;
+
+        final Map<String, Object> wanting = world.call(tool, Map.of("stream_ids", List.of(7), "build", "acme-v1"));
+
+        assertThat(JsonValues.strings(wanting.get(EventSourceStep.WANTED_KEY))).contains("System/Name");
+        final Map<String, Object> next = JsonValues.mapOrEmpty(wanting.get("next"));
+        final String each = "for System/Name also each source type's name as one source: db=<name>, web=<name>";
+        assertThat(String.valueOf(next.get("do"))).contains(each);
+        assertThat(String.valueOf(JsonValues.mapOrEmpty(JsonValues.mapOrEmpty(next.get("call")).get("arguments"))
+                .get(EventSourceForm.PROPOSALS_ARG))).contains("db=<name>, web=<name>");
+        // Within what a stub repeats of next (ToolOutputs.MAX_NEXT_CHARS, 1,500 characters).
+        assertThat(ToolJson.dumps(next).indexOf(each)).isNotNegative().isLessThan(1_500);
+        assertThat(JsonValues.strings(wanting.get("notes"))).anySatisfy(note -> assertThat(note)
+                .contains("For System/Name, also each source type's name as one source: \"db=<name>, "
+                          + "web=<name>\"."));
     }
 
     @Test

@@ -188,6 +188,29 @@ final class SourceTypeSystemNames {
         return out;
     }
 
+    /// @param scope The build's scope.
+    /// @return Each source type's value as its records write it (as `clean` gives it, [#key]), by source type: its own
+    /// name where one of the values its rows tell it by is that, else the first of them (the rows in order, a value
+    /// the source type of its first row); none for a source type told by no exact value.
+    static Map<String, String> written(final SourceTypeScope scope) {
+        final Map<String, List<String>> values = new LinkedHashMap<>();
+        final Set<String> seen = new HashSet<>();
+        for (final SourceTypeRows.Row row : scope.rows()) {
+            if (!SourceTypeRows.VALUE.equals(row.match()) || row.value() == null) {
+                continue;
+            }
+            final String key = key(row.value());
+            if (seen.add(key) && !key.isEmpty()) {
+                values.computeIfAbsent(row.name(), name -> new ArrayList<>()).add(key);
+            }
+        }
+        final Map<String, String> out = new LinkedHashMap<>();
+        values.forEach((type, each) -> out.put(type, each.contains(type)
+                ? type
+                : each.getFirst()));
+        return out;
+    }
+
     /// @param value A source type field's value, or a registry row's.
     /// @return It as the System/Name entry looks it up in its map: as `clean` gives it (control characters taken
     /// out, white space stripped from around it, runs within it one space).

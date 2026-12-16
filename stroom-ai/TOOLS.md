@@ -8779,7 +8779,11 @@ records hold no object of is left out.
     header whose value varies per record, mapped or not, as field:<name> or meta:<Header>. They are offered in the form
     after the values from the data, in your order; the user chooses.`; the alternatives and reasons since 2026-12-16,
     seen in chat 225, one constant each for System/Name and Environment; the redraft's `next.do` says "2-3
-    alternatives with reasons where the data don't settle one"); since 2026-12-15 the note says, straight after the elements, that the server's forms then
+    alternatives with reasons where the data don't settle one"; for a group of several source types asked
+    System/Name, the note, `next.do` and the `event_source_proposals` placeholder in `next.call` each name its
+    source types: `for System/Name also each source type's name as one source: ExchangeOnline=<name>,
+    MicrosoftTeams=<name>`, since 2026-12-16, seen in chat 229, where a stubbed result kept only `next`, which didn't
+    ask them, and the agent suggested none); since 2026-12-15 the note says, straight after the elements, that the server's forms then
     ask the user them, so never to ask the user these itself, by ask_user or in the chat: seen in chat 222, the agent
     asked them with ask_user and the forms never ran); merged into the `meta_headers` round where that happens. While
     they are wanted, the result's `next` is the redraft (`EventSourceStep.withRedraftNext`): `draft_translation_mapping`
@@ -8827,11 +8831,17 @@ records hold no object of is left out.
     the field's `default`, only where the agent suggested each source type's name (`event_source_proposals` or a
     pre-selected `event_source_choices` `type=name, ...`), and where the row has no name to offer `Another value`
     comes first. Its `description` lists the names suggested in the group's order (`ExchangeOnline → 'Exchange
-    Online', MicrosoftTeams → 'Microsoft Teams'`; a source type with none `→ (typed in the next form)`), or with none
-    suggested `Name each of ExchangeOnline and MicrosoftTeams in the next form.` (since 2026-12-16, chat 225). No tab per source type in the System form: chosen, the next form, `EventSource System/Name for each
+    Online', MicrosoftTeams → 'Microsoft Teams'`; a source type with none `→ (the records' own name offered in the
+    next form)`), or with none suggested `Name each of ExchangeOnline and MicrosoftTeams in the next form, the
+    records' own names offered.` (since 2026-12-16, chats 225 and 229; `(typed in the next form)` and no ending
+    where a source type has no exact value to offer). No tab per source type in the System form: chosen, the next form, `EventSource System/Name for each
     source type (2 of 4)`, right after the System form and before Generator, asks each source type's name, a question
-    each in the group's order (the agent's suggestion first where it gave one, then `Another value`, typed and
-    required; no `Same as System/Name`). The names are written from the source type field and kept as the build's
+    each in the group's order (the agent's suggestion first where it gave one, then the source type's value as the
+    records write it, `'ExchangeOnline' (as the records write it)`, unless the same as the suggestion, then `Another
+    value`, typed and required; no `Same as System/Name`). The records' value is the source type's own name where one
+    of the exact values its registry rows tell it by is that, else the first of them
+    (`SourceTypeSystemNames.written`; since 2026-12-16, seen in chat 229, where every tab offered only `Another
+    value`). The names are written from the source type field and kept as the build's
     `system_name` per source type. Not chosen: no such form, one name for all. That form declined (or a blank name
     given twice) keeps System/Name as declined; put aside, the next call shows it alone among the forms left. The
     typed box still reads `type=name, ...`.
@@ -8840,7 +8850,10 @@ records hold no object of is left out.
     "title": <label>, "description"?: <reason>, "x-stroom-source"?: "records|header|suggested", "x-stroom-value"?:
     <bare value>}, ...]}` (no `enum`; `const` is the label, so answers read as before); its typed box `<key>_typed`
     has `x-stroom-typed-for: {"field": <key>, "options": [<the options showing it>], "required_for"?: [<those
-    needing text>]}` (the other option always; a source taking an optional fallback shows it without needing it);
+    needing text>]}` (the other option always; a source taking an optional fallback shows it without needing it; an
+    option already carrying its fallback, `Header 'Environment', else 'Production' (proposed)`, doesn't, where the row
+    offers its source alone to type another fallback beside, since 2026-12-16, seen in chat 229; chosen with nothing
+    typed, its own fallback is the answer);
     a question whose other value may be one of several elements (a set's) also has `<key>_element`, a choice with
     the same `x-stroom-typed-for` (above). Typed titles are plain (`Type another name`, `Type the environment for where the chosen source is empty, or
     another environment`, `Type the device's host name`).

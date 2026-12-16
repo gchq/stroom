@@ -43,6 +43,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /// draft_translation_mapping's EventSource step (decided by the user 2026-12-11): the sample parts' stream meta
 /// headers collected ([EventSourceHeaders]), the agent's proposal of what each fills taken
@@ -62,6 +63,9 @@ final class EventSourceStep {
 
     /// The draft result's key listing the required elements the agent is asked to suggest values for.
     static final String WANTED_KEY = "event_source_proposals_wanted";
+    /// The draft result's key, while suggestions are wanted for a group's System/Name ([#WANTED_KEY]), listing its
+    /// source types, each one's name asked too; [#withRedraftNext] takes it out once `next` names them.
+    static final String NAMES_EACH_KEY = "event_source_names_each_wanted";
     /// What `next`'s redraft gives an argument too long to repeat ([#withRedraftNext]).
     static final String AS_IN_THIS_CALL = "<as in this call>";
     /// The draft result's key holding the optional values' table where no form can be shown.
@@ -309,8 +313,8 @@ final class EventSourceStep {
                         forced), eachNamed, feed, proposals, required, candidates));
                 if (!wanting.isEmpty()) {
                     answers.proposalsAsked(build, true);
-                    result.put(WANTED_KEY, wanting);
-                    proposalAsk = " " + proposalAsk(wanting, eachNamed != null);
+                    putWanted(result, wanting, eachNamed);
+                    proposalAsk = " " + proposalAsk(wanting, eachNamed);
                 }
             }
             notes.add("The sample's parts carry stream meta headers (meta_headers) the records may not hold. "
@@ -356,8 +360,8 @@ final class EventSourceStep {
             EventSourceForm.apply(mapping, settled);
             answers.keep(build, chosen);
             namedEach(build, eachNamed, namesEach, mapping);
-            result.put(WANTED_KEY, wanting);
-            notes.add(proposalAsk(wanting, eachNamed != null) + " The EventSource values are then asked in forms, "
+            putWanted(result, wanting, eachNamed);
+            notes.add(proposalAsk(wanting, eachNamed) + " The EventSource values are then asked in forms, "
                       + "one a group.");
             return Optional.empty();
         }
@@ -498,7 +502,9 @@ final class EventSourceStep {
                     : row;
             rows.add(asked.withProposals(proposals.of(row.element())));
             // Each source type's own System/Name, asked in a form of its own where a name for each is chosen.
-            rows.addAll(EventSourceForm.typeRows(types, proposals.namesEach()));
+            rows.addAll(EventSourceForm.typeRows(types, proposals.namesEach(), each
+                    ? SourceTypeSystemNames.written(eachNamed)
+                    : Map.of()));
         }
         return withSetQuestions(rows, proposals, required, candidates);
     }
@@ -617,8 +623,24 @@ final class EventSourceStep {
         return List.copyOf(out);
     }
 
+    // The elements the agent's suggestions are wanted for, and, for a group's System/Name, its source types, each
+    // one's name asked too.
+    private static void putWanted(final Map<String, Object> result,
+                                  final List<String> wanting,
+                                  final SourceTypeScope eachNamed) {
+        result.put(WANTED_KEY, wanting);
+        if (eachNamed != null && wanting.contains(EventSourceForm.SYSTEM_NAME)) {
+            result.put(NAMES_EACH_KEY, eachNamed.names().stream().sorted(ToolText::compare).toList());
+        }
+    }
+
+    // Each source type's System/Name as one source gives them, e.g. `db=<name>, web=<name>`.
+    private static String namesEachSource(final List<String> types) {
+        return types.stream().map(type -> type + "=<name>").collect(Collectors.joining(", "));
+    }
+
     // What the agent is asked for its suggestions: the elements, the argument, and how.
-    private static String proposalAsk(final List<String> wanting, final boolean group) {
+    private static String proposalAsk(final List<String> wanting, final SourceTypeScope eachNamed) {
         // Seen in chat 222: asked for its suggestions, the agent asked the user these values itself (ask_user), so
         // the server's forms, with each source type's System/Name, never ran (decided by the user 2026-12-15).
         // Seen in chat 225: one constant suggested for System/Name and Environment each, where the agent's own forms
@@ -634,8 +656,9 @@ final class EventSourceStep {
                + (wanting.contains("Device")
                 ? " For Device, name the element: Device/Name for a device named rather than a host (e.g. a cloud "
                   + "service), Device/HostName for a host."
-                : "") + (group && wanting.contains(EventSourceForm.SYSTEM_NAME)
-                ? " For System/Name, also each source type's as one source: \"<type>=<name>, ...\"."
+                : "") + (eachNamed != null && wanting.contains(EventSourceForm.SYSTEM_NAME)
+                ? " For System/Name, also each source type's name as one source: \"" + namesEachSource(eachNamed
+                .names().stream().sorted(ToolText::compare).toList()) + "\"."
                 : "");
     }
 
@@ -662,8 +685,15 @@ final class EventSourceStep {
         if (result.containsKey("meta_headers") && !arguments.containsKey(EventSourceForm.HEADERS_ARG)) {
             arguments.put(EventSourceForm.HEADERS_ARG, "<each meta_headers header to the element it fills>");
         }
+        // A group's System/Name: each source type's name asked by its name, as next survives a stub of a result too
+        // large (seen in chat 229: asked only in a note, no source type was named).
+        final List<String> types = JsonValues.strings(result.get(NAMES_EACH_KEY));
+        final String each = types.isEmpty()
+                ? ""
+                : "; for System/Name also each source type's name as one source: " + namesEachSource(types);
         arguments.remove(EventSourceForm.PROPOSALS_ARG);
-        arguments.put(EventSourceForm.PROPOSALS_ARG, "<your suggestions for " + String.join(", ", wanted) + ">");
+        arguments.put(EventSourceForm.PROPOSALS_ARG, "<your suggestions for " + String.join(", ", wanted) + each
+                                                     + ">");
         final Map<String, Object> redraft = new LinkedHashMap<>();
         redraft.put("tool", DraftTranslationMappingTool.NAME);
         redraft.put("arguments", arguments);
@@ -672,7 +702,8 @@ final class EventSourceStep {
             next.put("step", planNext.get("step"));
         }
         next.put("do", "Suggest values for " + String.join(", ", wanted) + " (2-3 alternatives with reasons where "
-                       + "the data don't settle one) and draft again with them; never ask the user these yourself");
+                       + "the data don't settle one" + each + ") and draft again with them; never ask the user these "
+                       + "yourself");
         next.put("call", redraft);
         final Object planTool = JsonValues.mapOrEmpty(planNext.get("call")).get("tool");
         next.put("then", "The server's EventSource forms ask the user these values"
@@ -683,6 +714,7 @@ final class EventSourceStep {
             next.put("progress", planNext.get("progress"));
         }
         final Map<String, Object> out = new LinkedHashMap<>(result);
+        out.remove(NAMES_EACH_KEY);
         out.put("next", next);
         out.put("done", false);
         // Before what to decide and save, after what the user settled (the schema version chosen in its form).
