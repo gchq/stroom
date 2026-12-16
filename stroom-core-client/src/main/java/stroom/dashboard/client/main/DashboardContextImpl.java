@@ -433,7 +433,8 @@ public class DashboardContextImpl implements HasHandlers, DashboardContext {
                         if (wildcard) {
                             value = value.replaceAll("\\.?\\.", componentState.id);
                         }
-                        value = ParamUtil.replaceParameters(value, paramMap::get);
+                        // gh-6256 This is a term value so must not have quotes added around values with spaces
+                        value = ParamUtil.replaceTermValueParameters(value, paramMap::get, false);
                         final ExpressionTerm expressionTerm = term.copy().value(value).build();
                         if (ExpressionUtil.isValidTerm(expressionTerm, false)) {
                             innerItems.add(expressionTerm);
