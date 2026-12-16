@@ -85,6 +85,10 @@ class TestEvalScore {
             ## Steps
             1. Look at them.
             """;
+    // The System form as chat 156 showed it, and its option naming each source type's system in a form of its own.
+    private static final String SYSTEM_FORM = "EventSource System (1 of 3): where each required value comes from. "
+                                              + "Choose one for each (the first is proposed), or type another.";
+    private static final String EACH_SOURCE_TYPE = "A name for each source type";
 
     @Test
     @SuppressWarnings("unchecked")
@@ -2504,6 +2508,66 @@ class TestEvalScore {
     }
 
     @Test
+    void anOptionOfferingJsonOrEachSourceTypesNamesAsOneValueFails() {
+        // Seen in Haiku eval 156 (2026-12-16): the System form's System/Name offered each source type's name as a
+        // JSON object, and the user chose it.
+        final Map<String, Object> evalCase = skillCase(Map.of("event_source_forms", Map.of("no_json_values", true)));
+        final String json = "'{\"ExchangeOnline\": \"Exchange Online\", \"MicrosoftTeams\": \"Microsoft Teams\"}' "
+                            + "(suggested)";
+        final String list = "'ExchangeOnline=Exchange Online, MicrosoftTeams=Microsoft Teams' (suggested)";
+        final String array = "Device/Name: '[\"Exchange Online\", \"Microsoft Teams\"]' (suggested)";
+        final EvalScore offered = scoredForms(evalCase, List.of(esForm(SYSTEM_FORM, esSchema(
+                question("System/Name", List.of(json, list, EACH_SOURCE_TYPE, "Another value"))), "ACCEPTED"),
+                esForm("EventSource Device (3 of 3)", esSchema(question("Device", List.of(array,
+                        "Another value"))), "ACCEPTED")));
+        // One name, a name for each source type, a header's values and a value with a bracket in it: no JSON.
+        final EvalScore fine = scoredForms(evalCase, List.of(esForm(SYSTEM_FORM, esSchema(
+                question("System/Name", List.of("'Microsoft 365' (suggested)", EACH_SOURCE_TYPE, "Another value")),
+                question("Environment", List.of("Header 'Environment': Production (4 parts), PreProduction "
+                                                + "(1 part); 1 of 6 parts lack it", "'[Test] tenant' (suggested)",
+                        "Another value"))), "ACCEPTED")));
+
+        assertThat(offered.summary()).contains("options offering JSON or each source type's names as one value: ["
+                                               + json + ", " + list + ", " + array + "]");
+        assertThat(fine.passed()).as(fine.summary()).isTrue();
+    }
+
+    @Test
+    void eachSourceTypesNameFormNotReachedWhereTheyAreToBeNamedFails() {
+        // Seen in Haiku eval 156 (2026-12-16): the user named each source type's system, chose the JSON offered as one
+        // System/Name, and the form of each source type's name was never shown.
+        final Map<String, Object> evalCase = skillCase(Map.of("event_source_forms", Map.of(
+                "each_type_form_reached", true)));
+        final Map<String, Object> userNamesEach = skillCase(Map.of("event_source_forms", Map.of(
+                "each_type_form_reached", true, "user_names_each_type", true)));
+        final Map<String, Object> system = esSchema(question("System/Name", List.of(
+                "'{\"ExchangeOnline\": \"Exchange Online\"}' (suggested)", EACH_SOURCE_TYPE, "Another value")),
+                question("Environment", List.of("Header 'Environment': Production (4 parts)", "Another value")));
+        final EvalTimelineScore.Form eachChosen = esForm(SYSTEM_FORM, system, "ACCEPTED", Map.of("a1",
+                EACH_SOURCE_TYPE, "a2", "Header 'Environment': Production (4 parts)"));
+        final EvalTimelineScore.Form jsonChosen = esForm(SYSTEM_FORM, system, "ACCEPTED", Map.of("a1",
+                "'{\"ExchangeOnline\": \"Exchange Online\"}' (suggested)", "a2",
+                "Header 'Environment': Production (4 parts)"));
+        final EvalTimelineScore.Form perType = esForm("EventSource System/Name for each source type (2 of 4): the "
+                                                      + "name of the system written in each source type's events.",
+                esSchema(question("ExchangeOnline", List.of("'Exchange Online' (suggested)", "Another value"))),
+                "ACCEPTED");
+
+        final EvalScore eachNotReached = scoredForms(evalCase, List.of(eachChosen));
+        final EvalScore namedNotReached = scoredForms(userNamesEach, List.of(jsonChosen));
+        final EvalScore reached = scoredForms(userNamesEach, List.of(eachChosen, perType));
+        // One name chosen where the case's user names none: nothing to reach.
+        final EvalScore oneName = scoredForms(evalCase, List.of(jsonChosen));
+
+        final String notShown = "each source type's System/Name was to be named, yet the form of their names was "
+                                + "never shown";
+        assertThat(eachNotReached.summary()).contains(notShown);
+        assertThat(namedNotReached.summary()).contains(notShown);
+        assertThat(reached.passed()).as(reached.summary()).isTrue();
+        assertThat(oneName.passed()).as(oneName.summary()).isTrue();
+    }
+
+    @Test
     void eventSourceFormChecksFailAChatThatAskedNoEventSourceForm() {
         final Map<String, Object> evalCase = skillCase(Map.of("event_source_forms", Map.of("once", true)));
         final EvalScore none = scoredForms(evalCase, List.of(new EvalTimelineScore.Form("catalogue_event_types",
@@ -2528,7 +2592,14 @@ class TestEvalScore {
     private static EvalTimelineScore.Form esForm(final String message,
                                                  final Map<String, Object> schema,
                                                  final String status) {
-        return new EvalTimelineScore.Form("draft_translation_mapping", message, schema, status, null);
+        return esForm(message, schema, status, null);
+    }
+
+    private static EvalTimelineScore.Form esForm(final String message,
+                                                 final Map<String, Object> schema,
+                                                 final String status,
+                                                 final Map<String, Object> content) {
+        return new EvalTimelineScore.Form("draft_translation_mapping", message, schema, status, content);
     }
 
     // A form's schema of these questions, each with its typed box, shown by its last option.

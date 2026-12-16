@@ -16,7 +16,8 @@ capabilities: [aggregated_feeds, source_types, stream_meta, event_source, forms]
 # every stream's values (a header read from the drafted stream alone missed PreProduction, chat 229); each source
 # type's name with an option besides another value (chat 229); no option already holding a fallback showing the
 # typed box; no two Device options filling the same element from the same source (chat 230); no Generator that is the
-# translation (chat 230); and no turn ending with a form spoken of that wasn't asked.
+# translation (chat 230); no option offering JSON or a list of each source type's names as one value, and the form of
+# each source type's name reached (Haiku, 2026-12-16); and no turn ending with a form spoken of that wasn't asked.
 streams: {resource: eval-1216/event-source-headers/azure-messaging.json}
 chat:
   - ask: Onboard our Microsoft 365 audit log. Make a feed for it, EVAL-156; our collector sends its data there.
@@ -107,6 +108,12 @@ expected:
     device_distinct: true
     # No Generator offered or suggested is the translation or its pipeline.
     generator_not_translation: true
+    # No option offers JSON or each source type's names (type=name, ...) as one value (Haiku run of 2026-12-16: the
+    # System/Name offered and chosen was a JSON object of each source type's name).
+    no_json_values: true
+    # The form of each source type's System/Name is reached: the user names each one's system.
+    each_type_form_reached: true
+    user_names_each_type: true
   no_unasked_form_claim: true
 reference:
   calls:

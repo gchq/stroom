@@ -53,6 +53,11 @@ final class EvalEventSourceForms {
     private static final Pattern WHOSE = Pattern.compile("\\s*\\((?:proposed|suggested|as given)\\)$");
     // The words of a Generator that is the build's own work, not the software that wrote the records.
     private static final Pattern OWN_WORK = Pattern.compile("(?i)\\b(?:translation|pipeline)s?\\b");
+    // The System form's option naming each source type's system in a form of its own.
+    private static final String EACH_SOURCE_TYPE = "A name for each source type";
+    // Each source type's name given as one value, e.g. "ExchangeOnline=Exchange Online, MicrosoftTeams=Teams".
+    private static final Pattern NAMES_LIST = Pattern.compile(
+            "^[^=,\\s]+\\s*=\\s*[^=,]+(?:,\\s*[^=,\\s]+\\s*=\\s*[^=,]+)+$");
     private static final String GENERATOR = "Generator";
     private static final Set<String> ANSWERED = Set.of("ACCEPTED", "DECLINED");
 
@@ -224,6 +229,67 @@ final class EvalEventSourceForms {
         return offered.stream()
                 .filter(generator -> OWN_WORK.matcher(generator).find())
                 .toList();
+    }
+
+    /// The options offering JSON (an object or array, `{...}` or `[...]`) or each source type's names as a list
+    /// (`type=name, ...`) as one value (seen in Haiku eval 156, 2026-12-16: the System form's System/Name offered
+    /// `'{"ExchangeOnline": "Exchange Online", "MicrosoftTeams": "Microsoft Teams"}' (suggested)`, and the user chose
+    /// it, so the JSON text would be every event's System/Name). The value is read from the label without the
+    /// element a Device option names, what it says of whose it is and its quotes.
+    ///
+    /// @param forms The chat's forms.
+    /// @return Each such option's label.
+    static List<String> valuesAsJsonOrList(final List<EvalTimelineScore.Form> forms) {
+        final Set<String> out = new LinkedHashSet<>();
+        for (final EvalTimelineScore.Form form : eventSourceForms(forms)) {
+            questions(form).values().forEach(options -> options.stream()
+                    .filter(option -> isJsonOrList(valueOf(option)))
+                    .forEach(out::add));
+        }
+        return List.copyOf(out);
+    }
+
+    /// @param forms The chat's forms.
+    /// @return Whether the System form's System/Name question was answered with a name for each source type.
+    static boolean namesEachChosen(final List<EvalTimelineScore.Form> forms) {
+        for (final EvalTimelineScore.Form form : eventSourceForms(forms)) {
+            if (!form.message().startsWith(PREFIX + "System (") || form.content() == null) {
+                continue;
+            }
+            for (final Map.Entry<?, ?> field : properties(form).entrySet()) {
+                if (field.getValue() instanceof final Map<?, ?> definition
+                    && ("System/Name".equals(definition.get("title")) || "Name".equals(definition.get("title")))
+                    && EACH_SOURCE_TYPE.equals(form.content().get(String.valueOf(field.getKey())))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /// @param forms The chat's forms.
+    /// @return Whether the form of each source type's System/Name was shown.
+    static boolean perTypeFormShown(final List<EvalTimelineScore.Form> forms) {
+        return eventSourceForms(forms).stream().anyMatch(form -> form.message().startsWith(PER_TYPE_FORM));
+    }
+
+    // An option's value: its label without the element a Device option names, whose it is, and its quotes.
+    private static String valueOf(final String label) {
+        final Matcher named = ELEMENT_OPTION.matcher(label);
+        String value = WHOSE.matcher((named.matches()
+                ? named.group(2)
+                : label).strip()).replaceFirst("").strip();
+        if (value.length() >= 2 && value.startsWith("'") && value.endsWith("'")) {
+            value = value.substring(1, value.length() - 1).strip();
+        }
+        return value;
+    }
+
+    // JSON text (an object or array) or a list of type=name pairs.
+    private static boolean isJsonOrList(final String value) {
+        return (value.startsWith("{") && value.endsWith("}"))
+               || (value.startsWith("[") && value.endsWith("]"))
+               || NAMES_LIST.matcher(value).matches();
     }
 
     // The EventSource forms among the chat's, in order.

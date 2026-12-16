@@ -2832,7 +2832,10 @@ final class EvalScore {
     ///   each source type's System/Name question offers more than another value; `no_fallback_typed`, no option
     ///   holding its fallback shows the typed box; `device_distinct`, no two Device options fill the same element from
     ///   the same source; `generator_not_translation`, no Generator offered or suggested is the translation or its
-    ///   pipeline;
+    ///   pipeline; `no_json_values`, no option offers JSON or each source type's names (`type=name, ...`) as one
+    ///   value; `each_type_form_reached`, the form of each source type's System/Name was shown where the System form's
+    ///   System/Name was answered with a name for each source type, or wherever `user_names_each_type` (the case's
+    ///   user names each one's system);
     /// * `expected.answer_must_say_all_of`, `answer_must_say_one_of` and `answer_must_not_say`: what the agent told
     ///   the user, as a question's are checked ([#scoreQuestion(Map, List)]).
     ///
@@ -2964,6 +2967,18 @@ final class EvalScore {
             final List<String> own = EvalEventSourceForms.ownWorkGenerators(forms, run.calls());
             questionCheck("Generator not the translation", own.isEmpty(), "Generators that are the build's own "
                                                                           + "work: " + own);
+        }
+        if (Boolean.TRUE.equals(wanted.get("no_json_values"))) {
+            final List<String> json = EvalEventSourceForms.valuesAsJsonOrList(forms);
+            questionCheck("no JSON or list offered as one value", json.isEmpty(), "options offering JSON or each "
+                                                                                   + "source type's names as one "
+                                                                                   + "value: " + json);
+        }
+        if (Boolean.TRUE.equals(wanted.get("each_type_form_reached"))
+            && (EvalEventSourceForms.namesEachChosen(forms) || Boolean.TRUE.equals(wanted.get(
+                "user_names_each_type")))) {
+            questionCheck("each source type's name form reached", EvalEventSourceForms.perTypeFormShown(forms),
+                    "each source type's System/Name was to be named, yet the form of their names was never shown");
         }
     }
 
