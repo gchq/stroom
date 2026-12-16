@@ -45,6 +45,7 @@ import org.simplejavamail.mailer.internal.MailerRegularBuilderImpl;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -87,7 +88,8 @@ public class EmailSender implements EmailService {
                            final NotificationEmailDestination emailDestination,
                            final ReportFile reportFile,
                            final Instant executionTime,
-                           final Instant effectiveExecutionTime) {
+                           final Instant effectiveExecutionTime,
+                           final ZoneId zoneId) {
         Objects.requireNonNull(reportDoc);
         Objects.requireNonNull(emailDestination);
         Objects.requireNonNull(reportFile);
@@ -102,7 +104,8 @@ public class EmailSender implements EmailService {
                 reportDoc,
                 reportFile,
                 executionTime,
-                effectiveExecutionTime);
+                effectiveExecutionTime,
+                zoneId);
 
         final EmailContent renderedEmail = ruleEmailTemplatingService.renderEmail(emailDestination, context);
         final List<AttachmentResource> attachmentResources = createAttachments(reportFile);
@@ -142,13 +145,15 @@ public class EmailSender implements EmailService {
     static @NonNull Map<String, Object> createTemplateContext(final ReportDoc reportDoc,
                                                                       final ReportFile reportFile,
                                                                       final Instant executionTime,
-                                                                      final Instant effectiveExecutionTime) {
+                                                                      final Instant effectiveExecutionTime,
+                                                                      final ZoneId zoneId) {
         // Can't use Map.of() cos of null values
         final Map<String, Object> context = new HashMap<>();
         context.put("reportName", reportDoc.getName());
         context.put("description", reportDoc.getDescription());
-        context.put("executionTime", DateUtil.createNormalDateTimeString(executionTime));
-        context.put("effectiveExecutionTime", DateUtil.createNormalDateTimeString(effectiveExecutionTime));
+        // In the time zone of the report
+        context.put("executionTime", DateUtil.createNormalDateTimeString(executionTime, zoneId));
+        context.put("effectiveExecutionTime", DateUtil.createNormalDateTimeString(effectiveExecutionTime, zoneId));
         context.put("rowCount", reportFile.rowCount());
         context.put("fileType", reportFile.fileType().name());
         context.put("fileName", reportFile.file().getFileName().toString());

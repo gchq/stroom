@@ -18,7 +18,6 @@ package stroom.analytics.impl;
 
 import stroom.analytics.shared.AbstractAnalyticRuleDoc;
 import stroom.analytics.shared.AnalyticProcessType;
-import stroom.query.api.DateTimeSettings;
 import stroom.query.api.Query;
 import stroom.query.api.QueryKey;
 import stroom.query.api.SearchRequest;
@@ -41,12 +40,15 @@ public class AnalyticRuleSearchRequestHelper {
 
     private final SearchRequestFactory searchRequestFactory;
     private final ExpressionContextFactory expressionContextFactory;
+    private final RuleTimeZones ruleTimeZones;
 
     @Inject
     public AnalyticRuleSearchRequestHelper(final SearchRequestFactory searchRequestFactory,
-                                           final ExpressionContextFactory expressionContextFactory) {
+                                           final ExpressionContextFactory expressionContextFactory,
+                                           final RuleTimeZones ruleTimeZones) {
         this.searchRequestFactory = searchRequestFactory;
         this.expressionContextFactory = expressionContextFactory;
+        this.ruleTimeZones = ruleTimeZones;
     }
 
     public SearchRequest create(final AbstractAnalyticRuleDoc doc) {
@@ -61,7 +63,8 @@ public class AnalyticRuleSearchRequestHelper {
                     queryKey,
                     sampleQuery,
                     null,
-                    DateTimeSettings.builder().build(),
+                    // In the time zone of the rule, or of the user it runs as
+                    ruleTimeZones.dateTimeSettingsOf(doc, null),
                     false);
             final ExpressionContext expressionContext = expressionContextFactory.createContext(sampleRequest);
             final SearchRequest searchRequest = searchRequestFactory

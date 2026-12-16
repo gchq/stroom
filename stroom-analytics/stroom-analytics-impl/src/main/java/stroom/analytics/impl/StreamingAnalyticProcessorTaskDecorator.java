@@ -69,6 +69,7 @@ public class StreamingAnalyticProcessorTaskDecorator implements ProcessorTaskDec
     private final ExpressionPredicateFactory expressionPredicateFactory;
     private final WordListProvider wordListProvider;
     private final DataSourceFieldTypes dataSourceFieldTypes;
+    private final RuleTimeZones ruleTimeZones;
 
     private AnalyticFieldListConsumer fieldListConsumer;
 
@@ -84,7 +85,8 @@ public class StreamingAnalyticProcessorTaskDecorator implements ProcessorTaskDec
                                                    final FieldValueExtractorFactory fieldValueExtractorFactory,
                                                    final ExpressionPredicateFactory expressionPredicateFactory,
                                                    final WordListProvider wordListProvider,
-                                                   final DataSourceFieldTypes dataSourceFieldTypes) {
+                                                   final DataSourceFieldTypes dataSourceFieldTypes,
+                                                   final RuleTimeZones ruleTimeZones) {
         this.streamingAnalyticCache = streamingAnalyticCache;
         this.expressionContextFactory = expressionContextFactory;
         this.memoryIndex = memoryIndex;
@@ -95,6 +97,7 @@ public class StreamingAnalyticProcessorTaskDecorator implements ProcessorTaskDec
         this.expressionPredicateFactory = expressionPredicateFactory;
         this.wordListProvider = wordListProvider;
         this.dataSourceFieldTypes = dataSourceFieldTypes;
+        this.ruleTimeZones = ruleTimeZones;
     }
 
     @Override
@@ -124,8 +127,12 @@ public class StreamingAnalyticProcessorTaskDecorator implements ProcessorTaskDec
     }
 
     private Optional<AnalyticFieldListConsumer> createEventConsumer(final StreamingAnalytic analytic) {
-        // Create field index.
-        final SearchRequest searchRequest = analytic.searchRequest();
+        // The cached request is made as the processing user, so its time zone is worked out again as the user this task
+        // runs as, that of its processor filter
+        final SearchRequest searchRequest = analytic.searchRequest()
+                .copy()
+                .dateTimeSettings(ruleTimeZones.dateTimeSettingsOf(analytic.analyticRuleDoc(), null))
+                .build();
         // A streaming rule never finishes to report what is left out as errors, so they are logged as they happen.
         final ExpressionContext expressionContext = expressionContextFactory
                 .createContext(searchRequest)
@@ -154,6 +161,7 @@ public class StreamingAnalyticProcessorTaskDecorator implements ProcessorTaskDec
             final Provider<DetectionConsumer> detectionConsumerProvider =
                     detectionConsumerFactory.create(analytic.analyticRuleDoc());
             detectionConsumerProxy.setAnalyticRuleDoc(analytic.analyticRuleDoc());
+            detectionConsumerProxy.setDateTimeSettings(searchRequest.getDateTimeSettings());
             detectionConsumerProxy.setCompiledColumns(compiledColumns);
             detectionConsumerProxy.setDetectionsConsumerProvider(detectionConsumerProvider);
             detectionConsumerProxy.setValFilter(valFilter);

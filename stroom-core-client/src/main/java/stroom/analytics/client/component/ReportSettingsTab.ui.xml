@@ -5,7 +5,8 @@
              xmlns:form="urn:import:stroom.widget.form.client"
              xmlns:b="urn:import:stroom.widget.button.client"
              xmlns:tickbox="urn:import:stroom.widget.tickbox.client"
-             xmlns:dd="urn:import:stroom.widget.dropdowntree.client">
+             xmlns:dd="urn:import:stroom.widget.dropdowntree.client"
+             xmlns:dp="urn:import:stroom.widget.datepicker.client">
     <g:FlowPanel styleName="max form-padding form">
         <form:FormGroup identity="searchDownloadFileType" label="File Type"
                         helpText="Format of the report file: Excel (.xlsx), CSV, TSV or Markdown. Default is Excel."
@@ -31,6 +32,9 @@
                         screenReaderText="Leave blank to use the default summary prompt.">
             <form:TextArea ui:field="aiSummaryPrompt" addStyleNames="w-100" visibleLines="4"/>
         </form:FormGroup>
+        <g:SimplePanel addStyleNames="form-group">
+            <dp:TimeZoneBox ui:field="timeZone"/>
+        </g:SimplePanel>
         <form:FormGroup identity="analyticProcessingErrorFeed"
                         label="Feed For Errors"
                         helpText="Feed that errors from running this report are written to. If the report has none, the default error feed for reports is shown and used. A schedule cannot be enabled without an error feed. Administrators can select Set Default to make this feed the default for all reports.">

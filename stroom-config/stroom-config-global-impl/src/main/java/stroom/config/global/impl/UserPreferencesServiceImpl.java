@@ -61,6 +61,7 @@ public class UserPreferencesServiceImpl implements UserPreferencesService {
         });
     }
 
+    @Override
     public UserPreferences fetch() {
         return securityContext.secureResult(() -> {
             Optional<UserPreferences> optionalUserPreferences = userPreferencesDao.fetch(securityContext.getUserRef());

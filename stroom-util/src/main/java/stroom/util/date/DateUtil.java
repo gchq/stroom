@@ -26,6 +26,7 @@ import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
@@ -35,6 +36,7 @@ import java.time.temporal.ChronoField;
 import java.time.temporal.ChronoUnit;
 import java.time.temporal.TemporalAccessor;
 import java.util.Locale;
+import java.util.Objects;
 
 public final class DateUtil {
 
@@ -48,6 +50,10 @@ public final class DateUtil {
      */
     public static final DateTimeFormatter NORMAL_STROOM_TIME_FORMATTER =
             DateTimeFormatter.ofPattern(DEFAULT_PATTERN, Locale.ENGLISH);
+    // A normal date in a time zone, with its offset as ISO 8601 writes it (`+01:00`, or `Z`), as datetimes are
+    // written in a time zone elsewhere
+    private static final DateTimeFormatter ZONED_STROOM_TIME_FORMATTER =
+            DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSSXXX", Locale.ENGLISH);
     private static final DateTimeFormatter FILE_TIME_STROOM_TIME_FORMATTER =
             DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH'#'mm'#'ss,SSSXX", Locale.ENGLISH);
 
@@ -104,6 +110,30 @@ public final class DateUtil {
         } else {
             return NORMAL_STROOM_TIME_FORMATTER.format(instant.atZone(ZoneOffset.UTC));
         }
+    }
+
+    /// Creates a 'normal' type date in a time zone, with its offset there, as `2024-07-01T10:00:00.000+01:00`, or
+    /// ending in `Z` where the offset is 0, as the normal date is.
+    ///
+    /// @param instant The date to create the string for, or null for none.
+    /// @param zoneId  The time zone, or null for UTC.
+    /// @return The date, or an empty string for none.
+    public static String createNormalDateTimeString(final Instant instant, final ZoneId zoneId) {
+        if (instant == null) {
+            return "";
+        }
+        return ZONED_STROOM_TIME_FORMATTER.format(instant.atZone(Objects.requireNonNullElse(zoneId, ZoneOffset.UTC)));
+    }
+
+    /// Creates a 'file' format date string in a time zone, with its offset there, as `+0100`, with no colon, which
+    /// some file systems refuse.
+    ///
+    /// @param instant The date to create the string for.
+    /// @param zoneId  The time zone, or null for UTC.
+    /// @return The date as a 'file' format date string.
+    public static String createFileDateTimeString(final Instant instant, final ZoneId zoneId) {
+        return FILE_TIME_STROOM_TIME_FORMATTER.format(
+                instant.atZone(Objects.requireNonNullElse(zoneId, ZoneOffset.UTC)));
     }
 
     /**

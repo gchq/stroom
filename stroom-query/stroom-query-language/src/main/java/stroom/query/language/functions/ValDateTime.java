@@ -25,6 +25,7 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
 import java.time.Instant;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.Comparator;
@@ -44,6 +45,7 @@ public final class ValDateTime implements Val {
             ValDateTime.class, ValComparators.AS_DATETIME_COMPARATOR);
     private static final DateTimeFormatter TO_SECONDS = DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm:ss")
             .withZone(ZoneOffset.UTC);
+    private static final DateTimeFormatter LOCAL_TO_SECONDS = DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm:ss");
     private static final int NANOS_PER_MILLI = 1_000_000;
     private static final int NANOS_PER_MICRO = 1_000;
 
@@ -205,19 +207,38 @@ public final class ValDateTime implements Val {
         return lazyStringValue.getValueWithoutLocks();
     }
 
+    /// Gives the datetime as [#toString()] does, but in a time zone, with its offset there, as
+    /// `2024-07-01T10:00:00.000+01:00`. In UTC, or where the zone's offset is 0 then, it ends in `Z`.
+    ///
+    /// @param zoneId The time zone, or null for UTC.
+    /// @return The datetime.
+    public String toString(final ZoneId zoneId) {
+        if (zoneId == null) {
+            return toString();
+        }
+        final Instant instant = toInstant();
+        final ZoneOffset offset = zoneId.getRules().getOffset(instant);
+        if (offset.getTotalSeconds() == 0) {
+            return toString();
+        }
+        return LOCAL_TO_SECONDS.format(instant.atOffset(offset)) + "." + fraction(instant) + offset.getId();
+    }
+
     // In UTC, with 3 digits of a second, or 6 or 9 if it needs them.
     private String deriveStringValue() {
         final Instant instant = toInstant();
+        return TO_SECONDS.format(instant) + "." + fraction(instant) + "Z";
+    }
+
+    // The fraction of a second: 3 digits, or 6 or 9 if it needs them
+    private static String fraction(final Instant instant) {
         final int nano = instant.getNano();
-        final String fraction;
         if (nano % NANOS_PER_MILLI == 0) {
-            fraction = String.format("%03d", nano / NANOS_PER_MILLI);
+            return String.format("%03d", nano / NANOS_PER_MILLI);
         } else if (nano % NANOS_PER_MICRO == 0) {
-            fraction = String.format("%06d", nano / NANOS_PER_MICRO);
-        } else {
-            fraction = String.format("%09d", nano);
+            return String.format("%06d", nano / NANOS_PER_MICRO);
         }
-        return TO_SECONDS.format(instant) + "." + fraction + "Z";
+        return String.format("%09d", nano);
     }
 
     @Override

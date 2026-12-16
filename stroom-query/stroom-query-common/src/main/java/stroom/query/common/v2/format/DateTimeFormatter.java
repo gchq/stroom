@@ -101,16 +101,17 @@ public class DateTimeFormatter implements Formatter {
             return null;
         } else {
             if (value instanceof final ValDateTime dateTime) {
-                // To the nanosecond, if the format has the digits for it.
+                // To the nanosecond, if the format has the digits for it; with no format, in the time zone, with
+                // its offset
                 return format == null
-                        ? dateTime.toString()
+                        ? dateTime.toString(zone)
                         : format.format(dateTime.toInstant().atZone(zone));
             }
             // A number is a datetime of its milliseconds, as a column of them has always been shown.
             final Long millis = value.toLong();
             if (millis != null) {
                 if (format == null) {
-                    return DateUtil.createNormalDateTimeString(millis);
+                    return ValDateTime.create(millis).toString(zone);
                 } else {
                     return format.format(Instant.ofEpochMilli(millis).atZone(zone));
                 }

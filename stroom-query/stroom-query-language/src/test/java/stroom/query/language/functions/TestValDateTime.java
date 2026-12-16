@@ -25,6 +25,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
 
 import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Stream;
@@ -163,6 +165,22 @@ class TestValDateTime {
         final String nanosJson = JsonUtil.writeValueAsString(nanos);
         assertThat(nanosJson).containsPattern("\"nanoOfMilli\"\\s*:\\s*173197");
         assertThat(JsonUtil.readValue(nanosJson, Val.class)).isEqualTo(nanos);
+    }
+
+    // In a time zone, with its offset there, and as toString() where the offset is 0
+    @Test
+    void testToStringInATimeZone() {
+        final ValDateTime summer = instant("2024-07-01T09:00:00Z");
+        assertThat(summer.toString(ZoneId.of("Europe/London"))).isEqualTo("2024-07-01T10:00:00.000+01:00");
+        assertThat(summer.toString(ZoneId.of("America/New_York"))).isEqualTo("2024-07-01T05:00:00.000-04:00");
+        assertThat(summer.toString(ZoneOffset.UTC)).isEqualTo("2024-07-01T09:00:00.000Z");
+        assertThat(summer.toString(null)).isEqualTo("2024-07-01T09:00:00.000Z");
+        // London's offset is 0 in winter
+        assertThat(instant("2024-01-01T09:00:00Z").toString(ZoneId.of("Europe/London")))
+                .isEqualTo("2024-01-01T09:00:00.000Z");
+        // To the nanosecond, as toString() is
+        assertThat(instant("2024-07-01T09:00:00.000000001Z").toString(ZoneId.of("Asia/Kolkata")))
+                .isEqualTo("2024-07-01T14:30:00.000000001+05:30");
     }
 
     private static ValDateTime instant(final String text) {

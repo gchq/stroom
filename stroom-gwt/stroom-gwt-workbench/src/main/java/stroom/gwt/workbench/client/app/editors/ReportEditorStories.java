@@ -101,6 +101,8 @@ public final class ReportEditorStories {
                     final Query fileType = fileType(play);
                     play.expect(fileType).toHaveValue("Excel");
                     play.expect(play.getByText("Send Empty Reports")).toBeInTheDocument();
+                    // No time zone: the report runs in that of the user it runs as
+                    play.expect(timeZone(play)).toHaveValue("User it runs as");
                     play.expect(play.getByRole("button", "Save")).toHaveAttribute("aria-disabled", "true");
                     play.click(fileType);
                     play.click(screen.findByText("Markdown", ".selection-popup *"));
@@ -118,6 +120,7 @@ public final class ReportEditorStories {
                             .querySelector(".selection-box")).toHaveClass("selection-box--read-only");
                     play.expect(play.getByRole("checkbox", "Send Empty Reports"))
                             .toHaveAttribute("aria-readonly", "true");
+                    play.expect(timeZoneWrapper(play)).toHaveClass("selection-box--read-only");
                     play.expect(picker(play, "Feed For Errors")).toHaveAttribute("aria-disabled", "true");
                     play.expect(picker(play, "AI Summary Model")).toHaveAttribute("aria-disabled", "true");
                     // Text stays readable and focusable
@@ -239,6 +242,18 @@ public final class ReportEditorStories {
         return play.within(play.getByText(label, "label").closest(".form-group"))
                 // The picker, not the help button (which opens a help popup)
                 .querySelector("[aria-haspopup]:not(.form-group__help)");
+    }
+
+    // The Settings tab's time zone's selection box, whose wrapper is marked read only
+    private static Query timeZoneWrapper(final Play play) {
+        return play.within(play.getByText("Time Zone", "label").closest(".form-group"))
+                .querySelector(".selection-box");
+    }
+
+    // The Settings tab's time zone's selection box
+    private static Query timeZone(final Play play) {
+        return play.within(play.getByText("Time Zone", "label").closest(".form-group"))
+                .querySelector(StroomDom.SELECTION_BOX);
     }
 
     private static Query fileType(final Play play) {

@@ -17,10 +17,13 @@
 package stroom.util.scheduler;
 
 import stroom.util.date.DateUtil;
+import stroom.util.shared.scheduler.Schedule;
+import stroom.util.shared.scheduler.ScheduleType;
 
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
+import java.time.ZoneId;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.fail;
@@ -285,5 +288,24 @@ class TestQuartzCronScheduler {
         assertThat(DateUtil.createNormalDateTimeString(nextExecute)).isEqualTo("2012-04-01T00:00:00.000Z");
 //        lastExecute = cron.getLastTime(time);
 //        assertThat(DateUtil.createNormalDateTimeString(lastExecute)).isEqualTo("2012-03-01T00:00:00.000Z");
+    }
+
+    // A cron schedule read in a time zone is at its times there, through a change of the clocks
+    @Test
+    void testCronInATimeZone() {
+        final Trigger london = new CronTrigger("0 9 *", ZoneId.of("Europe/London"));
+        final Instant first = london.getNextExecutionTimeAfter(Instant.parse("2024-03-29T12:00:00Z"));
+        // 09:00 GMT, then 09:00 BST once the clocks have gone forward
+        assertThat(first).isEqualTo(Instant.parse("2024-03-30T09:00:00Z"));
+        assertThat(london.getNextExecutionTimeAfter(first)).isEqualTo(Instant.parse("2024-03-31T08:00:00Z"));
+
+        // No zone is UTC
+        final Trigger utc = TriggerFactory.create(new Schedule(ScheduleType.CRON, "0 9 *"), null);
+        assertThat(utc.getNextExecutionTimeAfter(Instant.parse("2024-07-01T00:00:00Z")))
+                .isEqualTo(Instant.parse("2024-07-01T09:00:00Z"));
+        final Trigger kolkata = TriggerFactory.create(new Schedule(ScheduleType.CRON, "0 9 *"),
+                ZoneId.of("Asia/Kolkata"));
+        assertThat(kolkata.getNextExecutionTimeAfter(Instant.parse("2024-07-01T00:00:00Z")))
+                .isEqualTo(Instant.parse("2024-07-01T03:30:00Z"));
     }
 }

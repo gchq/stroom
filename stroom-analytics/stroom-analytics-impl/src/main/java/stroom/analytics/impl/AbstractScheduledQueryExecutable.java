@@ -28,6 +28,7 @@ import stroom.util.shared.Severity;
 import jakarta.inject.Provider;
 
 import java.time.Instant;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Function;
@@ -38,13 +39,28 @@ abstract class AbstractScheduledQueryExecutable<T extends AbstractAnalyticRuleDo
     private final Provider<AnalyticErrorWriter> analyticErrorWriterProvider;
     private final Provider<ErrorReceiverProxy> errorReceiverProxyProvider;
     private final Provider<AnalyticRuleHolder> analyticRuleHolderProvider;
+    private final Provider<RuleTimeZones> ruleTimeZonesProvider;
 
     AbstractScheduledQueryExecutable(final Provider<AnalyticErrorWriter> analyticErrorWriterProvider,
                                      final Provider<ErrorReceiverProxy> errorReceiverProxyProvider,
-                                     final Provider<AnalyticRuleHolder> analyticRuleHolderProvider) {
+                                     final Provider<AnalyticRuleHolder> analyticRuleHolderProvider,
+                                     final Provider<RuleTimeZones> ruleTimeZonesProvider) {
         this.analyticErrorWriterProvider = analyticErrorWriterProvider;
         this.errorReceiverProxyProvider = errorReceiverProxyProvider;
         this.analyticRuleHolderProvider = analyticRuleHolderProvider;
+        this.ruleTimeZonesProvider = ruleTimeZonesProvider;
+    }
+
+    /// @return What gives the time zone that a rule or report runs in.
+    RuleTimeZones ruleTimeZones() {
+        return ruleTimeZonesProvider.get();
+    }
+
+    /// The time zone of the rule or report: the one set on it, or that of the user it runs as, which it is run
+    /// as when this is asked.
+    @Override
+    public ZoneId getZoneId(final T doc) {
+        return ruleTimeZones().zoneIdOf(doc);
     }
 
     @Override

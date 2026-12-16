@@ -92,7 +92,6 @@ appConfig:
       maximumSize: 1000
       refreshAfterWrite: "PT10M"
       statisticsMode: "INTERNAL"
-    timezone: "UTC"
   annotation:
     annotationFeedCache:
       expireAfterAccess: "PT10M"

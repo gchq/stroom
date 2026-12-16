@@ -79,6 +79,7 @@ public class ReportSettingsTabController extends Controller {
     public void read(final DocRef docRef, final ReportDoc report) {
         errorFeed.read(docRef, report.getErrorFeed());
         view.read(report.getReportSettings());
+        view.setTimeZone(report.getTimeZone());
         aiSummaryModel.setSelectedEntityReference(NullSafe.get(
                 report,
                 ReportDoc::getReportSettings,
@@ -96,6 +97,7 @@ public class ReportSettingsTabController extends Controller {
         return report.copy()
                 .reportSettings(reportSettings)
                 .errorFeed(errorFeed.getErrorFeed())
+                .timeZone(view.getTimeZone())
                 .build();
     }
 }

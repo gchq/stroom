@@ -460,6 +460,20 @@ public final class AnalyticRuleEditorStories {
                 // Settings, read only: the partner of SettingsEditable
                 .story("SettingsReadOnly", context -> render(context, FIXTURES, UI_CONFIG, DocumentPermission.VIEW))
                 .withPlay(play -> showSettings(play, true))
+                // A rule with no time zone runs in that of the user it runs as; choosing Id shows
+                // the zone's id and makes the rule dirty
+                .story("SettingsTimeZone", context -> render(context, FIXTURES, UI_CONFIG))
+                .withPlay(play -> {
+                    showSettings(play, false);
+                    play.expect(play.getByText("Time Zone Id", "label")).not().toBeVisible();
+                    play.expect(play.getByRole("button", "Save")).toHaveAttribute("aria-disabled", "true");
+                    play.click(timeZone(play));
+                    play.click(play.screen().findByText("Id", ".selection-popup *"));
+                    play.waitFor(() -> play.expect(play.getByText("Time Zone Id", "label")).toBeVisible());
+                    play.waitFor(() -> play.expect(play.getByRole("button", "Save"))
+                            .not().toHaveAttribute("aria-disabled"));
+                    expectNoProblems(play);
+                })
                 // Notifications, editable: the partner of NotificationsReadOnly
                 .story("NotificationsEditable", context -> render(context, FIXTURES, UI_CONFIG))
                 .withPlay(play -> showNotifications(play, false))
@@ -713,8 +727,24 @@ public final class AnalyticRuleEditorStories {
         openTab(play, "Settings");
         play.waitFor(() -> play.expect(play.getByText("Feed For Errors", "label")).toBeInTheDocument());
         play.expect(play.getByRole("checkbox", "Include Rule Documentation")).toBeInTheDocument();
+        play.expect(timeZone(play)).toHaveValue("User it runs as");
+        if (readOnly) {
+            play.expect(timeZoneWrapper(play)).toHaveClass("selection-box--read-only");
+        }
         expectReadOnlyNote(play, readOnly);
         expectNoProblems(play);
+    }
+
+    // The Settings tab's time zone's selection box, whose wrapper is marked read only
+    private static Query timeZoneWrapper(final Play play) {
+        return play.within(play.getByText("Time Zone", "label").closest(".form-group"))
+                .querySelector(".selection-box");
+    }
+
+    // The Settings tab's time zone's selection box
+    private static Query timeZone(final Play play) {
+        return play.within(play.getByText("Time Zone", "label").closest(".form-group"))
+                .querySelector(StroomDom.SELECTION_BOX);
     }
 
     // Opens the Notifications tab and waits for its list

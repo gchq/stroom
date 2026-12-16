@@ -20,6 +20,7 @@ import org.quartz.CronScheduleBuilder;
 import org.quartz.TriggerBuilder;
 
 import java.time.Instant;
+import java.time.ZoneId;
 import java.util.Date;
 import java.util.TimeZone;
 
@@ -30,9 +31,21 @@ public class CronTrigger implements Trigger {
     private final org.quartz.CronTrigger cronTrigger;
 
     public CronTrigger(final String expression) {
+        this(expression, null);
+    }
+
+    /// A trigger whose times are read in a time zone, so that `0 9 * * *` is 09:00 there, a time that the clocks
+    /// skip being missed and one that happens twice being the first, as Quartz reads them.
+    ///
+    /// @param expression The cron expression.
+    /// @param zoneId     The time zone that its times are read in, or null for UTC.
+    public CronTrigger(final String expression, final ZoneId zoneId) {
         final String converted = QuartzCronUtil.convertLegacy(expression);
+        final TimeZone timeZone = zoneId == null
+                ? UTC
+                : TimeZone.getTimeZone(zoneId);
         cronTrigger = TriggerBuilder.newTrigger()
-                .withSchedule(CronScheduleBuilder.cronSchedule(converted).inTimeZone(UTC))
+                .withSchedule(CronScheduleBuilder.cronSchedule(converted).inTimeZone(timeZone))
                 .startAt(Date.from(Instant.ofEpochMilli(0)))
                 .build();
     }

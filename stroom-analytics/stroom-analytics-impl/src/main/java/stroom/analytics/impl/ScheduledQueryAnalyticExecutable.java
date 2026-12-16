@@ -25,7 +25,6 @@ import stroom.docref.DocRef;
 import stroom.docstore.api.DocumentNotFoundException;
 import stroom.pipeline.errorhandler.ErrorReceiverProxy;
 import stroom.query.api.Column;
-import stroom.query.api.DateTimeSettings;
 import stroom.query.api.DestroyReason;
 import stroom.query.api.HoppingWindow;
 import stroom.query.api.OffsetRange;
@@ -124,8 +123,10 @@ public class ScheduledQueryAnalyticExecutable extends AbstractScheduledQueryExec
                                      final Provider<AnalyticUiDefaultConfig> analyticUiDefaultConfigProvider,
                                      final WordListProvider wordListProvider,
                                      final SecurityContext securityContext,
-                                     final SizesProvider sizesProvider) {
-        super(analyticErrorWriterProvider, errorReceiverProxyProvider, analyticRuleHolderProvider);
+                                     final SizesProvider sizesProvider,
+                                     final Provider<RuleTimeZones> ruleTimeZonesProvider) {
+        super(analyticErrorWriterProvider, errorReceiverProxyProvider, analyticRuleHolderProvider,
+                ruleTimeZonesProvider);
         this.analyticRuleStore = analyticRuleStore;
         this.securityContext = securityContext;
         this.searchResponseCreatorManager = searchResponseCreatorManager;
@@ -223,6 +224,7 @@ public class ScheduledQueryAnalyticExecutable extends AbstractScheduledQueryExec
                             detectionConsumerFactory.create(doc);
                     final DetectionConsumerProxy detectionConsumerProxy = detectionConsumerProxyProvider.get();
                     detectionConsumerProxy.setAnalyticRuleDoc(doc);
+                    detectionConsumerProxy.setDateTimeSettings(expressionContext.getDateTimeSettings());
                     detectionConsumerProxy.setExecutionSchedule(executionSchedule);
                     detectionConsumerProxy.setExecutionTime(executionTime);
                     detectionConsumerProxy.setEffectiveExecutionTime(effectiveExecutionTime);
@@ -516,9 +518,8 @@ public class ScheduledQueryAnalyticExecutable extends AbstractScheduledQueryExec
                 null,
                 sampleQuery,
                 null,
-                DateTimeSettings.builder()
-                        .referenceTime(effectiveExecutionTime.toEpochMilli())
-                        .build(),
+                // In the time zone of the rule, or of the user it runs as
+                ruleTimeZones().dateTimeSettingsOf(analytic, effectiveExecutionTime.toEpochMilli()),
                 false);
         final ExpressionContext expressionContext = expressionContextFactory.createContext(sampleRequest);
         final SearchRequest mappedRequest = searchRequestFactory.create(query, sampleRequest, expressionContext);

@@ -16252,6 +16252,9 @@
           "timeRange" : {
             "$ref" : "#/components/schemas/TimeRange"
           },
+          "timeZone" : {
+            "$ref" : "#/components/schemas/UserTimeZone"
+          },
           "type" : {
             "type" : "string"
           },
@@ -22950,6 +22953,12 @@
       "GetScheduledTimesRequest" : {
         "type" : "object",
         "properties" : {
+          "owningDoc" : {
+            "$ref" : "#/components/schemas/DocRef"
+          },
+          "runAsUser" : {
+            "$ref" : "#/components/schemas/UserRef"
+          },
           "schedule" : {
             "$ref" : "#/components/schemas/Schedule"
           },
@@ -27738,6 +27747,9 @@
           },
           "timeRange" : {
             "$ref" : "#/components/schemas/TimeRange"
+          },
+          "timeZone" : {
+            "$ref" : "#/components/schemas/UserTimeZone"
           },
           "type" : {
             "type" : "string"

@@ -17,6 +17,7 @@
 package stroom.schedule.client.component;
 
 import stroom.alert.client.event.AlertEvent;
+import stroom.docref.DocRef;
 import stroom.job.shared.GetScheduledTimesRequest;
 import stroom.job.shared.ScheduleReferenceTime;
 import stroom.job.shared.ScheduleRestriction;
@@ -24,6 +25,7 @@ import stroom.preferences.client.DateTimeFormatter;
 import stroom.schedule.client.ScheduledTimeClient;
 import stroom.util.shared.NullSafe;
 import stroom.util.shared.StringUtil;
+import stroom.util.shared.UserRef;
 import stroom.util.shared.scheduler.CronExpressions;
 import stroom.util.shared.scheduler.FrequencyExpressions;
 import stroom.util.shared.scheduler.Schedule;
@@ -55,6 +57,8 @@ public class SchedulePickerController extends Controller {
     private Schedule currentSchedule = frequencySchedule;
     private ScheduleRestriction scheduleRestriction = new ScheduleRestriction(false, true, true);
     private ScheduleReferenceTime scheduleReferenceTime;
+    private DocRef owningDoc;
+    private UserRef runAsUser;
 
     /// Made by GIN for one use, with the dialog's content and what works its times out.
     ///
@@ -78,6 +82,15 @@ public class SchedulePickerController extends Controller {
 
     /// @param scheduleRestriction What OK accepts, e.g. whether a schedule may run more often than
     ///                            once a minute.
+    /// The document that the schedule is of, such as an analytic rule, so that its times are shown in its time zone.
+    ///
+    /// @param owningDoc The document, or null for a schedule read in UTC.
+    /// @param runAsUser The user that the schedule runs as, or null for the current user.
+    public void setOwner(final DocRef owningDoc, final UserRef runAsUser) {
+        this.owningDoc = owningDoc;
+        this.runAsUser = runAsUser;
+    }
+
     public void setScheduleRestriction(final ScheduleRestriction scheduleRestriction) {
         this.scheduleRestriction = scheduleRestriction;
     }
@@ -186,7 +199,9 @@ public class SchedulePickerController extends Controller {
             final GetScheduledTimesRequest request = new GetScheduledTimesRequest(
                     createSchedule(),
                     referenceTime,
-                    null);
+                    null,
+                    owningDoc,
+                    runAsUser);
             scheduledTimeClient.getScheduledTimes(request, guard(result -> {
                 if (result != null) {
                     view.setLastExecuted(lastExecutedTime == null

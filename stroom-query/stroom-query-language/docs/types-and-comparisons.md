@@ -1715,6 +1715,42 @@ content can change its meaning, so the branch isn't run against real content unt
      of `in` that the value picker ticks and adds are split as the box shows them, a value with a comma being in
      quotes. A value of an IP address field must be an IPv4 or IPv6 address, or a network in CIDR notation, as
      the server reads one.
+   - **Decided for 5f**, 2026-12-16: an analytic rule and a report have a time zone, on their Settings tab. Their
+     query's dates, `day()` and periods are read in it, their cron schedule is read in it, and the dates they
+     write, in detections, report files, the names of those files and emails, are written in it. A rule or report
+     with none runs in the time zone of the preferences of the user it runs as, and where that is Local, which is
+     a browser's and means nothing on a server, in UTC. The box of a time zone there offers "User it runs as"
+     first, then UTC, Id and Offset, with no Local. The server setting `stroom.analytics.timezone`, which only the
+     dates of detections were written in, is removed.
+   - **How 5f was built**, 2026-12-16: `AbstractAnalyticRuleDoc` has `timeZone`, null being the user's.
+     `RuleTimeZones` gives the zone of a rule or report: its own, else the preference of the user it runs as,
+     read by `UserPreferencesService.fetch()`, as a scheduled rule or report runs as the user of its schedule and
+     a streaming rule as that of its processor filter; a table builder rule's is read as the user of its
+     processing (`TableBuilderAnalyticProcessConfig.getRunAsUser()`), as its store is opened by whoever looks
+     at it. Local, a zone that can't be used, and preferences that can't be read are UTC. The search requests of
+     rules (`AnalyticRuleSearchRequestHelper`, which streaming and table builder rules use) and of scheduled
+     rules and reports carry it in their `DateTimeSettings`. `ScheduledExecutable.getZoneId` gives the zone
+     that `TriggerFactory.create(schedule, zoneId)` reads a cron schedule in, by `CronTrigger`'s new zone, so
+     `0 9 *` is at nine there through a change of the clocks; the frequency and instant schedules have no zone.
+     `DetectionConsumerProxy` writes the values of detections by the settings of the rule's search. A report's
+     file name, its Excel information sheet and its email's times are written by
+     `DateUtil.createFileDateTimeString` and `createNormalDateTimeString` in the zone, with its offset, as
+     `+0100`, or `Z` for UTC; the times in a stream's meta stay UTC. A datetime with no format, which was always
+     written in UTC, is written in the zone of its settings with its offset (`ValDateTime.toString(ZoneId)`),
+     unchanged where that is UTC. `TimeZoneBox.offerRunAsUser` gives the box the choice that means null.
+     After review, 2026-12-16: a streaming rule's request is cached as made by the processing user, so
+     `StreamingAnalyticProcessorTaskDecorator` works its zone out again for each task, as the user of its processor
+     filter. A table builder rule whose user has been deleted or disabled, so can't be run as, is in UTC, rather
+     than failing. `RuleTimeZones` keeps a user's zone for a minute, so the zones of many rules, as when their
+     stores are listed, don't each read the user's preferences. A stored zone of `Local`, or of no use, which the
+     server runs in UTC, is shown as UTC in the box, not as "User it runs as", which is no zone, so saving doesn't
+     change it. The schedule picker of a rule's or report's execution schedule shows the next time in its zone:
+     `GetScheduledTimesRequest` carries the schedule's document and user, and `ScheduleService` reads the zone by
+     `ScheduleTimeZones` (in `stroom-job-api`), which `AnalyticScheduleTimeZones` gives from the rule or report as
+     last saved, as the schedule's user. Dates in a zone that `DateUtil` writes have the offset as ISO 8601 writes
+     it, `+01:00`, as table cells do, other than in file names, `+0100`. The time of a detection (`DetectTime`)
+     stays UTC. Left as it was: a rule's or report's query run in its editor is in the viewer's zone, not the
+     rule's, so its `day()` can group rows otherwise than the rule does.
 6. The grammars of quick filters and column filters, `RowValueFilter`, `ValPredicateFactory`, include and exclude, and
    the quick filters that match in the browser, moved to the server. Those whose rows are only in the browser send
    them or are given them. The old tokeniser and `SimpleStringExpressionParser` go.

@@ -369,6 +369,19 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
   error, and so is a record of statistics or Plan B. A reference data lookup for such a time gives a warning and finds
   nothing.
 
+* An analytic rule or a report runs in a time zone, set on its Settings tab, or else that of the preferences of the
+  user it runs as, UTC where that is Local. Its query's dates, `day()` and periods are read in it, its cron schedule
+  is read in it, so `0 9 *` is nine o'clock in that zone, and the dates in its detections' values, report files, file
+  names and emails are written in it, with the zone's offset. They were all UTC. The time of a detection
+  (`DetectTime`) stays UTC. The config property
+  `stroom.analytics.timezone`, which only the dates of detections were written in, is removed. A datetime with no
+  format, wherever it is shown, is written in the time zone of its settings with its offset, where it was always
+  written in UTC.
+
+  **Review rules and reports whose run-as user has a time zone other than UTC or Local**, and set UTC on those that
+  must stay as they were, and **remove `stroom.analytics.timezone` from config files**, setting its zone on the rules
+  instead.
+
 ## [v7.14]
 
 * Wildcard values for Elasticsearch `keyword` fields are now matched **case-sensitively**, so `Admin*` no

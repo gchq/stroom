@@ -21,6 +21,7 @@ import stroom.analytics.shared.AnalyticRuleLevel;
 import stroom.analytics.shared.AnalyticRuleStatus;
 import stroom.widget.button.client.Button;
 import stroom.widget.component.client.Component;
+import stroom.widget.datepicker.client.TimeZoneBox;
 import stroom.widget.dropdowntree.client.DropDownBox;
 import stroom.widget.selection.client.SelectionBox;
 import stroom.widget.tickbox.client.TickBox;
@@ -31,7 +32,7 @@ import com.google.gwt.uibinder.client.UiField;
 import com.google.gwt.user.client.ui.Widget;
 
 /// An analytic rule's Settings tab: its level and status, whether its documentation goes with
-/// its detections, and its error feed, whose picker its controller ([AnalyticSettingsController])
+/// its detections, its time zone, and its error feed, whose picker its controller ([AnalyticSettingsController])
 /// attaches to.
 public class AnalyticSettings extends Component {
 
@@ -47,6 +48,8 @@ public class AnalyticSettings extends Component {
     DropDownBox errorFeed;
     @UiField
     Button setDefaultErrorFeed;
+    @UiField
+    TimeZoneBox timeZone;
 
     private Runnable onChange = () -> {
     };
@@ -64,6 +67,13 @@ public class AnalyticSettings extends Component {
         level.addValueChangeHandler(event -> onChange.run());
         status.addValueChangeHandler(event -> onChange.run());
         includeRuleDocumentation.addValueChangeHandler(event -> onChange.run());
+        timeZone.offerRunAsUser("Time Zone",
+                "Time zone that this rule runs in. Its query's dates, day() and periods are read in it, "
+                + "its schedule is read in it, and the dates in its detections' values are written in it "
+                + "(the time of a detection stays UTC). "
+                + "User it runs as is the time zone in the preferences of the user the rule runs as, "
+                + "or UTC if that user's is Local.");
+        timeZone.setOnChange(() -> onChange.run());
     }
 
     /// @return The error feed's picker, for the controller to attach to.
@@ -78,6 +88,7 @@ public class AnalyticSettings extends Component {
         level.setValue(rule.getLevel());
         status.setValue(rule.getStatus());
         includeRuleDocumentation.setValue(rule.isIncludeRuleDocumentation());
+        timeZone.setUserTimeZone(rule.getTimeZone());
     }
 
     /// Writes the settings shown, but for the error feed, into a rule's builder.
@@ -88,7 +99,8 @@ public class AnalyticSettings extends Component {
         return builder
                 .level(level.getValue())
                 .status(status.getValue())
-                .includeRuleDocumentation(includeRuleDocumentation.getValue());
+                .includeRuleDocumentation(includeRuleDocumentation.getValue())
+                .timeZone(timeZone.getUserTimeZone());
     }
 
     /// @param visible Whether Set Default is shown, to administrators only.
@@ -111,6 +123,7 @@ public class AnalyticSettings extends Component {
         level.setReadOnly(readOnly);
         status.setReadOnly(readOnly);
         includeRuleDocumentation.setReadOnly(readOnly);
+        timeZone.setReadOnly(readOnly);
         // Setting the default from a document the user can't change would be odd, so it is
         // disabled too
         setDefaultErrorFeed.setEnabled(!readOnly);

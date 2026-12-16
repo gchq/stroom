@@ -28,6 +28,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.stream.Stream;
 
@@ -291,5 +293,25 @@ class TestDateUtil {
         time = DateUtil.parseNormalDateTimeStringToInstant("2010-01-01T23:29:59.000Z");
         rounded = DateUtil.roundDown(time, Duration.parse("PT30M"));
         assertThat(rounded).isEqualTo(DateUtil.parseNormalDateTimeStringToInstant("2010-01-01T23:00:00.000Z"));
+    }
+
+    // A date in a time zone has its offset there, as ISO 8601 writes it, or Z where it is 0; in a file name, with no
+    // colon
+    @Test
+    void testDateTimeStringsInATimeZone() {
+        final Instant summer = Instant.parse("2024-07-01T09:00:00Z");
+        assertThat(DateUtil.createNormalDateTimeString(summer, ZoneId.of("Europe/London")))
+                .isEqualTo("2024-07-01T10:00:00.000+01:00");
+        assertThat(DateUtil.createNormalDateTimeString(summer, ZoneId.of("America/New_York")))
+                .isEqualTo("2024-07-01T05:00:00.000-04:00");
+        assertThat(DateUtil.createNormalDateTimeString(summer, ZoneOffset.UTC))
+                .isEqualTo(DateUtil.createNormalDateTimeString(summer));
+        assertThat(DateUtil.createNormalDateTimeString(summer, null)).isEqualTo("2024-07-01T09:00:00.000Z");
+        assertThat(DateUtil.createNormalDateTimeString(null, ZoneOffset.UTC)).isEmpty();
+
+        assertThat(DateUtil.createFileDateTimeString(summer, ZoneId.of("Europe/London")))
+                .isEqualTo("2024-07-01T10#00#00,000+0100");
+        assertThat(DateUtil.createFileDateTimeString(summer, null))
+                .isEqualTo(DateUtil.createFileDateTimeString(summer.toEpochMilli()));
     }
 }

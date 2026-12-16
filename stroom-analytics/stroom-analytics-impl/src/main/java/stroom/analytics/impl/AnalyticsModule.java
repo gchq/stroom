@@ -26,6 +26,7 @@ import stroom.analytics.shared.ExecutionScheduleResource;
 import stroom.analytics.shared.ReportDoc;
 import stroom.explorer.api.IsSpecialExplorerDataSource;
 import stroom.importexport.api.ImportExportActionHandler;
+import stroom.job.api.ScheduleTimeZones;
 import stroom.job.api.ScheduledJobsBinder;
 import stroom.processor.api.ProcessorTaskExecutorBinder;
 import stroom.processor.shared.ProcessorType;
@@ -50,6 +51,9 @@ public class AnalyticsModule extends AbstractModule {
 
     @Override
     protected void configure() {
+        // The schedules of rules and reports are shown to run in their time zones
+        bind(ScheduleTimeZones.class).to(AnalyticScheduleTimeZones.class);
+
         ScheduledJobsBinder.create(binder())
                 .bindJobTo(TableBuilderAnalyticExecutorRunnable.class, builder -> builder
                         .name("Analytic Executor: Table Builder")

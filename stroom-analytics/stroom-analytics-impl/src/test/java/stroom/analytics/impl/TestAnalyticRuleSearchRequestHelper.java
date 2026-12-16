@@ -24,11 +24,16 @@ import stroom.query.api.JoinType;
 import stroom.query.api.Query;
 import stroom.query.api.QueryJoin;
 import stroom.query.api.SearchRequest;
+import stroom.query.api.UserTimeZone;
 import stroom.query.common.v2.ExpressionContextFactory;
 import stroom.query.language.SearchRequestFactory;
 import stroom.query.language.functions.ExpressionContext;
+import stroom.security.api.SecurityContext;
+import stroom.ui.config.shared.UserPreferences;
+import stroom.ui.config.shared.UserPreferencesService;
 
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 
 import java.util.List;
@@ -82,6 +87,28 @@ class TestAnalyticRuleSearchRequestHelper {
         assertThat(searchRequest.getQuery()).isEqualTo(JOINED_QUERY);
     }
 
+    // The sample request of a rule is in its time zone, which its query's dates are read in
+    @Test
+    void ruleIsSearchedInItsTimeZone() {
+        final SearchRequestFactory searchRequestFactory = Mockito.mock(SearchRequestFactory.class);
+        Mockito.when(searchRequestFactory.create(Mockito.anyString(), Mockito.any(), Mockito.any()))
+                .thenReturn(new SearchRequest(null, null, PLAIN_QUERY, null, null, false));
+        final ExpressionContextFactory expressionContextFactory = Mockito.mock(ExpressionContextFactory.class);
+        Mockito.when(expressionContextFactory.createContext(Mockito.any()))
+                .thenReturn(ExpressionContext.builder().build());
+        final AnalyticRuleDoc rule = rule(AnalyticProcessType.STREAMING).copy()
+                .timeZone(UserTimeZone.fromId("Europe/London"))
+                .build();
+
+        new AnalyticRuleSearchRequestHelper(searchRequestFactory, expressionContextFactory, ruleTimeZones())
+                .create(rule);
+
+        final ArgumentCaptor<SearchRequest> sample = ArgumentCaptor.forClass(SearchRequest.class);
+        Mockito.verify(searchRequestFactory).create(Mockito.anyString(), sample.capture(), Mockito.any());
+        assertThat(sample.getValue().getDateTimeSettings().getTimeZone())
+                .isEqualTo(UserTimeZone.fromId("Europe/London"));
+    }
+
     private static AnalyticRuleDoc rule(final AnalyticProcessType processType) {
         return AnalyticRuleDoc.builder()
                 .uuid("rule")
@@ -98,6 +125,13 @@ class TestAnalyticRuleSearchRequestHelper {
         final ExpressionContextFactory expressionContextFactory = Mockito.mock(ExpressionContextFactory.class);
         Mockito.when(expressionContextFactory.createContext(Mockito.any()))
                 .thenReturn(ExpressionContext.builder().build());
-        return new AnalyticRuleSearchRequestHelper(searchRequestFactory, expressionContextFactory);
+        return new AnalyticRuleSearchRequestHelper(searchRequestFactory, expressionContextFactory, ruleTimeZones());
+    }
+
+    // The user has no preferences of their own, so a rule with no time zone runs in UTC
+    private static RuleTimeZones ruleTimeZones() {
+        final UserPreferencesService userPreferencesService = Mockito.mock(UserPreferencesService.class);
+        Mockito.when(userPreferencesService.fetch()).thenReturn(UserPreferences.builder().build());
+        return new RuleTimeZones(() -> userPreferencesService, Mockito.mock(SecurityContext.class));
     }
 }

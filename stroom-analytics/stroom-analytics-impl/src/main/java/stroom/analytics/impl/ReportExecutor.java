@@ -66,6 +66,7 @@ import stroom.query.common.v2.TableResultCreator;
 import stroom.query.common.v2.format.FormatterFactory;
 import stroom.query.language.SearchRequestFactory;
 import stroom.query.language.functions.ExpressionContext;
+import stroom.query.language.functions.UserTimeZoneUtil;
 import stroom.query.language.functions.ref.ErrorConsumer;
 import stroom.query.shared.QueryTablePreferencesUtil;
 import stroom.ui.config.shared.ReportUiDefaultConfig;
@@ -92,6 +93,7 @@ import java.io.Writer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -139,8 +141,10 @@ public class ReportExecutor extends AbstractScheduledQueryExecutable<ReportDoc> 
                           final Provider<EmailSender> emailSenderProvider,
                           final TableSummariser tableSummariser,
                           final Provider<AskStroomAiConfig> askStroomAiConfigProvider,
-                          final Provider<TableAnalysisConfig> tableAnalysisConfigProvider) {
-        super(analyticErrorWriterProvider, errorReceiverProxyProvider, analyticRuleHolderProvider);
+                          final Provider<TableAnalysisConfig> tableAnalysisConfigProvider,
+                          final Provider<RuleTimeZones> ruleTimeZonesProvider) {
+        super(analyticErrorWriterProvider, errorReceiverProxyProvider, analyticRuleHolderProvider,
+                ruleTimeZonesProvider);
         this.reportStore = reportStore;
         this.searchResponseCreatorManager = searchResponseCreatorManager;
         this.searchRequestFactory = searchRequestFactory;
@@ -183,7 +187,8 @@ public class ReportExecutor extends AbstractScheduledQueryExecutable<ReportDoc> 
                 null,
                 sampleQuery,
                 null,
-                DateTimeSettings.builder().referenceTime(effectiveExecutionTime.toEpochMilli()).build(),
+                // In the time zone of the report, or of the user it runs as
+                ruleTimeZones().dateTimeSettingsOf(doc, effectiveExecutionTime.toEpochMilli()),
                 false);
         final ExpressionContext expressionContext = expressionContextFactory.createContext(sampleRequest);
 
@@ -236,7 +241,8 @@ public class ReportExecutor extends AbstractScheduledQueryExecutable<ReportDoc> 
                                         notificationConfig,
                                         reportFile,
                                         executionTime,
-                                        effectiveExecutionTime);
+                                        effectiveExecutionTime,
+                                        UserTimeZoneUtil.getZoneId(modifiedRequest.getDateTimeSettings()));
                             } catch (final IOException e) {
                                 errorConsumer.add(e);
                             }
@@ -312,7 +318,9 @@ public class ReportExecutor extends AbstractScheduledQueryExecutable<ReportDoc> 
                                   final ResultRequest resultRequest) throws IOException {
         long totalRowCount = 0;
         final DownloadSearchResultFileType fileType = reportDoc.getReportSettings().getFileType();
-        final String dateTime = DateUtil.createFileDateTimeString(effectiveExecutionTime);
+        // The time in the report's time zone
+        final ZoneId zoneId = UserTimeZoneUtil.getZoneId(dateTimeSettings);
+        final String dateTime = DateUtil.createFileDateTimeString(effectiveExecutionTime, zoneId);
         final String fileName = getFileName(reportDoc.getName() + "_" + dateTime, fileType.getExtension());
         final Path file = tempDirProvider.get().resolve(fileName);
         final FormatterFactory formatterFactory = new FormatterFactory(dateTimeSettings);
@@ -366,9 +374,9 @@ public class ReportExecutor extends AbstractScheduledQueryExecutable<ReportDoc> 
                                     ? reportDoc.getDescription().replaceAll("\n", "")
                                     : ""));
                     info.add(new KV("Execution Time",
-                            DateUtil.createNormalDateTimeString(executionTime)));
+                            DateUtil.createNormalDateTimeString(executionTime, zoneId)));
                     info.add(new KV("Effective Execution Time",
-                            DateUtil.createNormalDateTimeString(effectiveExecutionTime)));
+                            DateUtil.createNormalDateTimeString(effectiveExecutionTime, zoneId)));
                     excelTarget.writeInfo(info);
                     excelTarget.writeText(AI_SUMMARY_HEADING, aiSummary);
                 } else if (target instanceof final MarkdownTarget markdownTarget) {
@@ -539,7 +547,8 @@ public class ReportExecutor extends AbstractScheduledQueryExecutable<ReportDoc> 
                           final NotificationConfig notificationConfig,
                           final ReportFile reportFile,
                           final Instant executionTime,
-                          final Instant effectiveExecutionTime) throws IOException {
+                          final Instant effectiveExecutionTime,
+                          final ZoneId zoneId) throws IOException {
         final NotificationState notificationState =
                 notificationStateService.getState(reportDoc, notificationConfig);
         notificationState.enableIfPossible();
@@ -592,7 +601,8 @@ public class ReportExecutor extends AbstractScheduledQueryExecutable<ReportDoc> 
                             emailDestination,
                             reportFile,
                             executionTime,
-                            effectiveExecutionTime);
+                            effectiveExecutionTime,
+                            zoneId);
                 } else {
                     throw new RuntimeException("No email destination config found: " +
                                                RuleUtil.getRuleIdentity(reportDoc));
