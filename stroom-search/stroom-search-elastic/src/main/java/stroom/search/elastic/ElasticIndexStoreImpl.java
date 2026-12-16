@@ -88,13 +88,17 @@ public class ElasticIndexStoreImpl
                 : written.copy().fields(fields).build();
     }
 
-    private static ElasticIndexField withoutMappingDetails(final ElasticIndexField field) {
+    /// @param field a field as read from the index mapping
+    /// @return the field without the details read from the mapping, such as a vector field's similarity
+    /// function, as they are read afresh with the doc
+    static ElasticIndexField withoutMappingDetails(final ElasticIndexField field) {
         return field.copy()
                 .sourceIndices(null)
                 .conflictingTypes(null)
                 .mappingParameters(null)
                 .queryOptionSet(null)
                 .supportsTopValues(null)
+                .denseVectorFieldConfig(null)
                 .build();
     }
 

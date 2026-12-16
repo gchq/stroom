@@ -25,6 +25,7 @@ import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonPropertyDescription;
 import com.fasterxml.jackson.annotation.JsonPropertyOrder;
+import jakarta.validation.constraints.Min;
 
 import java.util.Objects;
 
@@ -33,16 +34,20 @@ public class IndexShardSearchConfig extends AbstractConfig implements IsStroomCo
 
     private static final int DEFAULT_MAX_DOC_ID_QUEUE_SIZE = 1_000_000;
     private static final int DEFAULT_MAX_THREADS_PER_TASK = 5;
+    /// The default for [#getMaxVectorSimilarityChecks()].
+    public static final long DEFAULT_MAX_VECTOR_SIMILARITY_CHECKS = 10_000_000L;
 
     private final int maxDocIdQueueSize;
     private final int maxThreadsPerTask;
     private final String nodeGroup;
+    private final long maxVectorSimilarityChecks;
     private final CacheConfig remoteSearchResultCache;
 
     public IndexShardSearchConfig() {
         maxDocIdQueueSize = DEFAULT_MAX_DOC_ID_QUEUE_SIZE;
         maxThreadsPerTask = DEFAULT_MAX_THREADS_PER_TASK;
         nodeGroup = null;
+        maxVectorSimilarityChecks = DEFAULT_MAX_VECTOR_SIMILARITY_CHECKS;
         remoteSearchResultCache = CacheConfig.builder()
                 .maximumSize(100L)
                 .expireAfterAccess(StroomDuration.ofMinutes(10))
@@ -53,10 +58,13 @@ public class IndexShardSearchConfig extends AbstractConfig implements IsStroomCo
     public IndexShardSearchConfig(@JsonProperty("maxDocIdQueueSize") final Integer maxDocIdQueueSize,
                                   @JsonProperty("maxThreadsPerTask") final Integer maxThreadsPerTask,
                                   @JsonProperty("nodeGroup") final String nodeGroup,
+                                  @JsonProperty("maxVectorSimilarityChecks") final Long maxVectorSimilarityChecks,
                                   @JsonProperty("remoteSearchResultCache") final CacheConfig remoteSearchResultCache) {
         this.maxDocIdQueueSize = Objects.requireNonNullElse(maxDocIdQueueSize, DEFAULT_MAX_DOC_ID_QUEUE_SIZE);
         this.maxThreadsPerTask = Objects.requireNonNullElse(maxThreadsPerTask, DEFAULT_MAX_THREADS_PER_TASK);
         this.nodeGroup = nodeGroup;
+        this.maxVectorSimilarityChecks = Objects.requireNonNullElse(maxVectorSimilarityChecks,
+                DEFAULT_MAX_VECTOR_SIMILARITY_CHECKS);
         this.remoteSearchResultCache = remoteSearchResultCache;
     }
 
@@ -84,6 +92,17 @@ public class IndexShardSearchConfig extends AbstractConfig implements IsStroomCo
         return nodeGroup;
     }
 
+    /// @return The most vector similarity checks one search may make on a node, before it is stopped.
+    @JsonPropertyDescription("The maximum number of vector similarity checks one search may make on a node. "
+                             + "A vector term inside a NOT, or with !=, checks the similarity of every row the "
+                             + "rest of the query leaves, once for each of its texts, and so does a vector "
+                             + "term with a similarity threshold for its nearest matches. A search that makes "
+                             + "more checks than this is stopped, with a message to narrow it.")
+    @Min(1)
+    public long getMaxVectorSimilarityChecks() {
+        return maxVectorSimilarityChecks;
+    }
+
     public CacheConfig getRemoteSearchResultCache() {
         return remoteSearchResultCache;
     }
@@ -95,6 +114,7 @@ public class IndexShardSearchConfig extends AbstractConfig implements IsStroomCo
                "maxDocIdQueueSize=" + maxDocIdQueueSize +
                ", maxThreadsPerTask=" + maxThreadsPerTask +
                ", nodeGroup='" + nodeGroup + '\'' +
+               ", maxVectorSimilarityChecks=" + maxVectorSimilarityChecks +
                ", remoteSearchResultCache=" + remoteSearchResultCache +
                '}';
     }

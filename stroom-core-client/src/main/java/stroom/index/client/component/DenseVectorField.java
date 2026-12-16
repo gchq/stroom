@@ -19,6 +19,7 @@ package stroom.index.client.component;
 import stroom.query.api.datasource.DenseVectorFieldConfig;
 import stroom.query.api.datasource.DenseVectorFieldConfig.RerankModelType;
 import stroom.query.api.datasource.DenseVectorFieldConfig.VectorSimilarityFunctionType;
+import stroom.util.shared.NullSafe;
 import stroom.widget.component.client.Component;
 import stroom.widget.dropdowntree.client.DropDownBox;
 import stroom.widget.form.client.InputChecks;
@@ -48,6 +49,8 @@ public class DenseVectorField extends Component {
     @UiField
     ValueSpinner nearestNeighbourCount;
     @UiField
+    TextBox similarityThreshold;
+    @UiField
     DropDownBox rerankModel;
     @UiField
     SelectionBox<RerankModelType> rerankModelType;
@@ -65,6 +68,9 @@ public class DenseVectorField extends Component {
         // The field's dialog refuses OK while it isn't a score. Before, other text became the
         // default, 0.8
         rerankScoreMinimum.setInvalidReason(InputChecks.numberFrom(0, 1));
+        // The dialog refuses OK while it isn't a threshold the similarity function can use
+        similarityThreshold.setInvalidReason(text -> DenseVectorFieldConfig.checkSimilarityThresholdText(
+                text, vectorSimilarityFunctionType.getValue()));
     }
 
     /// @return The embedding model's picker, for its controller to attach to.
@@ -85,6 +91,7 @@ public class DenseVectorField extends Component {
         segmentSize.setValue(config.getSegmentSize());
         overlapSize.setValue(config.getOverlapSize());
         nearestNeighbourCount.setValue(config.getNearestNeighbourCount());
+        similarityThreshold.setValue(NullSafe.getOrElse(config.getSimilarityThreshold(), String::valueOf, ""));
         rerankModelType.setValue(config.getRerankModelType());
         // A field saved before the limit may have a larger batch size. Show the size that is used.
         rerankBatchSize.setValue(Math.max(1,
@@ -103,7 +110,17 @@ public class DenseVectorField extends Component {
                 .nearestNeighbourCount(nearestNeighbourCount.getIntValue())
                 .rerankModelType(rerankModelType.getValue())
                 .rerankBatchSize(rerankBatchSize.getIntValue())
-                .rerankScoreMinimum(getRerankScoreMinimum());
+                .rerankScoreMinimum(getRerankScoreMinimum())
+                .similarityThreshold(getSimilarityThreshold());
+    }
+
+    // The similarity threshold entered, or none if it can't be used (only before OK, which refuses
+    // such text, or while the options are hidden, as the field isn't a vector field)
+    private Float getSimilarityThreshold() {
+        if (similarityThreshold.getInvalidReason() != null) {
+            return null;
+        }
+        return DenseVectorFieldConfig.parseSimilarityThreshold(similarityThreshold.getValue());
     }
 
     // The minimum rerank score entered, or the default if it isn't a number (only before OK, which

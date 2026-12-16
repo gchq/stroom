@@ -19,6 +19,8 @@ package stroom.search.elastic;
 import stroom.query.api.ExpressionItem;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionTerm;
+import stroom.query.api.datasource.DenseVectorFieldConfig;
+import stroom.search.elastic.shared.ElasticDenseVectorSettings;
 import stroom.search.elastic.shared.ElasticIndexDoc;
 import stroom.search.elastic.shared.ElasticIndexField;
 import stroom.search.elastic.shared.ElasticIndexFieldSettings;
@@ -74,6 +76,29 @@ public final class ElasticFieldSettingsValidator {
             if (settings.isVirtual()) {
                 validateVirtualField(settings, mappedFields, virtualNames);
             }
+            validateSimilarityThreshold(settings, mappedFields);
+        }
+    }
+
+    /// Checks a vector field's similarity threshold, which may not have come through the Settings tab, e.g. from
+    /// an import, so that a bad one is refused when the doc is saved rather than when it is searched.
+    private static void validateSimilarityThreshold(final ElasticIndexFieldSettings settings,
+                                                    final Map<String, ElasticIndexField> mappedFields) {
+        final DenseVectorFieldConfig config = NullSafe.get(
+                settings.getDenseVector(),
+                ElasticDenseVectorSettings::getConfig);
+        if (config == null) {
+            return;
+        }
+        // The similarity function is read from the mapping, so is unknown if the mapping could not be read
+        final String problem = DenseVectorFieldConfig.checkSimilarityThreshold(
+                config.getSimilarityThreshold(),
+                NullSafe.get(mappedFields.get(settings.getFieldName()),
+                        ElasticIndexField::getDenseVectorFieldConfig,
+                        DenseVectorFieldConfig::getVectorSimilarityFunction));
+        if (problem != null) {
+            throw new EntityServiceException("Field '" + settings.getFieldName() + "' has a similarity threshold "
+                                             + "that cannot be used. " + problem);
         }
     }
 

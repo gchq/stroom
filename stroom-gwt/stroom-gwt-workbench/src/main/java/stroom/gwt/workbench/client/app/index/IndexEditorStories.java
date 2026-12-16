@@ -247,6 +247,69 @@ public final class IndexEditorStories {
                                     .toSpyMatcher()));
                     DocEditors.expectNoProblems(play);
                 })
+                // OK saves the similarity threshold entered, which lets the field's terms be negated
+                .story("DenseVectorFieldThresholdSaved", context -> render(context, false))
+                .withPlay(play -> {
+                    final Play screen = play.screen();
+                    play.waitFor(() -> play.expect(play.getByText("Embedding")).toBeInTheDocument());
+                    play.click(play.getByText("Embedding"));
+                    play.click(play.getByRole("button", "Edit Selected Index Field"));
+                    final Query threshold = screen.findByLabelText("Similarity Threshold");
+                    play.expect(threshold).toHaveValue("");
+                    play.type(threshold, "0.75");
+                    play.click(screen.getByRole("button", StroomDom.button("OK")));
+                    play.waitFor(() -> play.expect(play.spy(ScreenHarness.REQUEST_SPY)).toHaveBeenCalledWith(
+                            RequestMatcher.put(UPDATE_FIELD).withJsonBodyContaining(
+                                    "{\"indexField\": {\"denseVectorFieldConfig\":"
+                                    + " {\"vectorSimilarityFunction\": \"COSINE\", \"similarityThreshold\": 0.75}}}")
+                                    .toSpyMatcher()));
+                    DocEditors.expectNoProblems(play);
+                })
+                // A similarity threshold that isn't a number from 0 to 1, or any threshold once the
+                // function is maximum inner product (whose scores go above 1), is refused: OK says
+                // why under it and keeps the dialog. Blank is no threshold, which OK saves
+                .story("DenseVectorFieldThresholdRefused", context -> render(context, false))
+                .withPlay(play -> {
+                    final Play screen = play.screen();
+                    play.waitFor(() -> play.expect(play.getByText("Embedding")).toBeInTheDocument());
+                    play.click(play.getByText("Embedding"));
+                    play.click(play.getByRole("button", "Edit Selected Index Field"));
+                    final Query threshold = screen.findByLabelText("Similarity Threshold");
+                    final Query ok = screen.getByRole("button", StroomDom.button("OK"));
+                    play.type(threshold, "high");
+                    play.click(ok);
+                    play.waitFor(() -> play.expect(screen.getByText(
+                                    "The similarity threshold must be a number from 0 to 1, or blank for none."))
+                            .toBeInTheDocument());
+                    play.expect(threshold).toHaveFocus();
+                    play.expect(threshold).toHaveAttribute("aria-invalid", "true");
+                    // A number from 0 to 1 is still refused for maximum inner product
+                    play.clear(threshold);
+                    play.type(threshold, "0.75");
+                    final Query function = screen.getByRole("combobox", "Vector Similarity Function Type");
+                    play.click(function);
+                    play.click(screen.findByText("Maximum inner product", ".selection-popup *"));
+                    play.waitFor(() -> play.expect(function).toHaveValue("Maximum inner product"));
+                    play.click(ok);
+                    play.waitFor(() -> play.expect(screen.getByText(TextMatch.startingWith(
+                                    "A similarity threshold cannot be used with maximum inner product")))
+                            .toBeInTheDocument());
+                    play.expect(threshold).toHaveFocus();
+                    play.expect(play.spy(ScreenHarness.REQUEST_SPY)).not().toHaveBeenCalledWith(
+                            RequestMatcher.put(UPDATE_FIELD).toSpyMatcher());
+                    // Blank, OK saves it with no threshold
+                    play.clear(threshold);
+                    play.click(ok);
+                    play.waitFor(() -> play.expect(play.spy(ScreenHarness.REQUEST_SPY)).toHaveBeenCalledWith(
+                            RequestMatcher.put(UPDATE_FIELD).withJsonBodyContaining(
+                                    "{\"indexField\": {\"denseVectorFieldConfig\":"
+                                    + " {\"vectorSimilarityFunction\": \"MAXIMUM_INNER_PRODUCT\"}}}")
+                                    .toSpyMatcher()));
+                    play.expect(play.spy(ScreenHarness.REQUEST_SPY)).toHaveBeenCalledWith(
+                            RequestMatcher.put(UPDATE_FIELD).withBodyContaining("\"similarityThreshold\":null")
+                                    .toSpyMatcher());
+                    DocEditors.expectNoProblems(play);
+                })
                 // The Fields tab (the default) as an editable partner for FieldsReadOnly
                 .story("FieldsEditable", context -> render(context, false, false))
                 .withPlay(play -> {

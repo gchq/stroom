@@ -23,8 +23,11 @@ import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionTerm;
 import stroom.query.api.ExpressionTerm.Condition;
 import stroom.query.api.datasource.DenseVectorFieldConfig;
+import stroom.query.api.datasource.DenseVectorFieldConfig.VectorSimilarityFunctionType;
+import stroom.query.api.datasource.FieldType;
 import stroom.search.elastic.shared.ElasticDenseVectorSettings;
 import stroom.search.elastic.shared.ElasticIndexDoc;
+import stroom.search.elastic.shared.ElasticIndexField;
 import stroom.search.elastic.shared.ElasticIndexFieldSettings;
 import stroom.search.elastic.shared.ElasticVirtualFieldGroup;
 import stroom.security.api.SecurityContext;
@@ -65,6 +68,25 @@ class TestElasticIndexStoreImpl {
     @BeforeEach
     void setUp() {
         elasticIndexStore = new ElasticIndexStoreImpl(storeFactory, securityContext, elasticIndexService, serialiser);
+    }
+
+    @Test
+    void testWithoutMappingDetails_dropsTheVectorSimilarityFunction() {
+        // Read from the mapping with the doc, so storing it would change the doc whenever an index is added
+        final ElasticIndexField field = ElasticIndexField.builder()
+                .fldName("vec")
+                .fldType(FieldType.DENSE_VECTOR)
+                .nativeType("dense_vector")
+                .denseVectorFieldConfig(DenseVectorFieldConfig.builder()
+                        .vectorSimilarityFunction(VectorSimilarityFunctionType.COSINE)
+                        .build())
+                .build();
+
+        final ElasticIndexField stored = ElasticIndexStoreImpl.withoutMappingDetails(field);
+
+        assertThat(stored.getDenseVectorFieldConfig()).isNull();
+        assertThat(stored.getFldName()).isEqualTo("vec");
+        assertThat(stored.getFldType()).isEqualTo(FieldType.DENSE_VECTOR);
     }
 
     @Test

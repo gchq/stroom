@@ -17,6 +17,8 @@
 package stroom.search.elastic.client.component;
 
 import stroom.explorer.client.component.DocSelectionController;
+import stroom.query.api.datasource.DenseVectorFieldConfig;
+import stroom.query.api.datasource.DenseVectorFieldConfig.VectorSimilarityFunctionType;
 import stroom.search.elastic.client.model.FieldNameSelectionListModel;
 import stroom.search.elastic.shared.ElasticVirtualFieldGroup;
 import stroom.util.client.DataGridUtil;
@@ -68,6 +70,8 @@ public class ElasticFieldSettings extends Component {
     @UiField
     ValueSpinner nearestNeighbourCount;
     @UiField
+    TextBox similarityThreshold;
+    @UiField
     DropDownBox rerankModel;
     @UiField
     ValueSpinner rerankBatchSize;
@@ -93,6 +97,8 @@ public class ElasticFieldSettings extends Component {
     private final String editGroupTitle;
     private List<ElasticVirtualFieldGroup> groupList = List.of();
     private boolean enabledEditable;
+    // The shown field's similarity function, read from the index mapping, or null if not known
+    private VectorSimilarityFunctionType similarityFunction;
     private Runnable onEnabledChange = () -> {
     };
     private Runnable onDenseVectorChange = () -> {
@@ -111,9 +117,12 @@ public class ElasticFieldSettings extends Component {
         rerankTextFieldModel.setNonSelectString(DocSelectionController.NONE_DISPLAY_VALUE);
         // Changes aren't kept while it isn't a score, and Save refuses
         rerankScoreMinimum.setInvalidReason(InputChecks.numberFrom(0, 1));
+        similarityThreshold.setInvalidReason(text ->
+                DenseVectorFieldConfig.checkSimilarityThresholdText(text, similarityFunction));
 
         enabled.setOnChange(ticked -> onEnabledChange.run());
         nearestNeighbourCount.setOnChange(value -> onDenseVectorChange.run());
+        similarityThreshold.addValueChangeHandler(e -> onDenseVectorChange.run());
         rerankBatchSize.setOnChange(value -> onDenseVectorChange.run());
         rerankTextField.addValueChangeHandler(e -> onDenseVectorChange.run());
         rerankScoreField.addValueChangeHandler(e -> onDenseVectorChange.run());
@@ -189,16 +198,24 @@ public class ElasticFieldSettings extends Component {
     /// Shows the vector search settings, but for the models.
     ///
     /// @param nearestNeighbourCount The nearest neighbour count.
+    /// @param similarityThreshold   The similarity threshold, or null for none.
+    /// @param similarityFunction    The field's similarity function, read from the index mapping, or
+    ///                              null if not known. A threshold can't be set for maximum inner
+    ///                              product.
     /// @param rerankBatchSize       The rerank batch size.
     /// @param rerankTextField       The rerank text field, or null.
     /// @param rerankScoreField      The score field's name, or null.
     /// @param rerankScoreMinimum    The minimum rerank score, as text.
     public void setDenseVectorValues(final int nearestNeighbourCount,
+                                     final Float similarityThreshold,
+                                     final VectorSimilarityFunctionType similarityFunction,
                                      final int rerankBatchSize,
                                      final String rerankTextField,
                                      final String rerankScoreField,
                                      final String rerankScoreMinimum) {
         this.nearestNeighbourCount.setValue(nearestNeighbourCount);
+        this.similarityFunction = similarityFunction;
+        this.similarityThreshold.setValue(NullSafe.getOrElse(similarityThreshold, String::valueOf, ""));
         this.rerankBatchSize.setValue(rerankBatchSize);
         this.rerankTextField.setValue(rerankTextField);
         this.rerankScoreField.setValue(NullSafe.string(rerankScoreField));
@@ -235,6 +252,19 @@ public class ElasticFieldSettings extends Component {
         return score == null
                 ? null
                 : Float.valueOf(score.floatValue());
+    }
+
+    /// @return Whether the similarity threshold entered can be kept: blank, or a number from 0 to 1
+    /// that the field's similarity function can use. Save refuses while it can't.
+    public boolean isSimilarityThresholdValid() {
+        return similarityThreshold.getInvalidReason() == null;
+    }
+
+    /// @return The similarity threshold entered, or null if it is blank or can't be kept.
+    public Float getSimilarityThreshold() {
+        return isSimilarityThresholdValid()
+                ? DenseVectorFieldConfig.parseSimilarityThreshold(similarityThreshold.getValue())
+                : null;
     }
 
     /// @param onDenseVectorChange Run when the user changes a vector search setting, but for the
@@ -282,6 +312,7 @@ public class ElasticFieldSettings extends Component {
     protected void onReadOnlyChange(final boolean readOnly) {
         enabled.setEnabled(enabledEditable && !readOnly);
         nearestNeighbourCount.setReadOnly(readOnly);
+        similarityThreshold.setReadOnly(readOnly);
         rerankBatchSize.setReadOnly(readOnly);
         rerankTextField.setReadOnly(readOnly);
         rerankScoreField.setReadOnly(readOnly);
