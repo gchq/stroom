@@ -29,6 +29,8 @@ import stroom.query.language.functions.ValErr;
 import stroom.query.language.functions.ValFloat;
 import stroom.query.language.functions.ValInteger;
 import stroom.query.language.functions.ValIp;
+import stroom.query.language.functions.ValJson;
+import stroom.query.language.functions.ValList;
 import stroom.query.language.functions.ValLong;
 import stroom.query.language.functions.ValNull;
 import stroom.query.language.functions.ValPeriod;
@@ -85,7 +87,11 @@ class TestUniqueValHasher {
                 Arguments.of(ValIp.create(new byte[]{10, 0, 0, 1}), 0xd5893eaea4f38de3L),
                 Arguments.of(ValDate.create(LocalDate.of(2024, 7, 1)), 0x514c124fa9a01f30L),
                 Arguments.of(ValDateTime.create(Instant.parse("2024-07-01T10:00:00.123456789Z")), 0x6286c6d967d23c67L),
-                Arguments.of(ValDuration.create(Duration.ofNanos(-1_500_000L)), 0xaf4905c56b0f1c2fL));
+                Arguments.of(ValDuration.create(Duration.ofNanos(-1_500_000L)), 0xaf4905c56b0f1c2fL),
+                // A list and JSON were pinned as first written, as they have no stored form before them
+                Arguments.of(ValList.create(Type.STRING, List.of(ValString.create("a"), ValNull.INSTANCE)),
+                        0xd0dac29a988be0d1L),
+                Arguments.of(ValJson.parse("{\"a\":[1,true]}"), 0xfa3b313fcd1654b9L));
     }
 
     @ParameterizedTest
@@ -218,6 +224,12 @@ class TestUniqueValHasher {
                 ValString.create("e" + Character.toString(0x301)),
                 ValString.create(Character.toString(0x1F600)),
                 ValErr.create("a"),
-                ValXml.create("a".getBytes(StandardCharsets.UTF_8)));
+                ValXml.create("a".getBytes(StandardCharsets.UTF_8)),
+                ValList.create(Type.STRING, List.of()),
+                ValList.create(Type.STRING, List.of(ValString.create("a"))),
+                ValList.create(Type.LONG, List.of(ValLong.create(1))),
+                ValList.ofAny(List.of(ValString.create("a"))),
+                ValJson.parse("\"a\""),
+                ValJson.parse("[1]"));
     }
 }

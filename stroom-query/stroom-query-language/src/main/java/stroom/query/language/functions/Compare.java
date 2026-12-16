@@ -86,8 +86,38 @@ final class Compare {
             return first.getMonths() == second.getMonths() && first.getDays() == second.getDays();
         } else if (kind == Type.BOOLEAN) {
             return a.toBoolean().equals(b.toBoolean());
+        } else if (kind == Type.LIST) {
+            return isListEqual((ValList) a, (ValList) b, zone);
         }
         return order(a, b, zone) == 0;
+    }
+
+    // Two lists are equal if they have the same values in the same order, with nulls in the same places
+    private static boolean isListEqual(final ValList a, final ValList b, final Supplier<ZoneId> zone) {
+        if (a.size() != b.size()) {
+            return false;
+        }
+        for (int i = 0; i < a.size(); i++) {
+            final Val first = a.getValues().get(i);
+            final Val second = b.getValues().get(i);
+            if (first.type().isNull() || second.type().isNull()) {
+                if (first.type().isNull() != second.type().isNull()) {
+                    return false;
+                }
+            } else if (first.type() == second.type() && (first.type() == Type.JSON || first.type() == Type.XML)) {
+                // JSON and XML can't be compared alone, but in a list are the same where their text or bytes are,
+                // as grouping takes them to be
+                if (!first.equals(second)) {
+                    return false;
+                }
+            } else if (StaticTypes.comparisonRefusal(first.type(), second.type(), false) != null) {
+                // Values of two kinds, as in lists of any, are not the same
+                return false;
+            } else if (!isEqual(first, second, zone)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /// Orders two values that can be compared for order.

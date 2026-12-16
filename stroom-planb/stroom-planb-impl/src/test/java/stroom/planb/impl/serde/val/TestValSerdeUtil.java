@@ -18,13 +18,20 @@ package stroom.planb.impl.serde.val;
 
 import stroom.bytebuffer.impl6.ByteBufferFactoryImpl;
 import stroom.bytebuffer.impl6.ByteBuffers;
+import stroom.query.language.functions.Type;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValDate;
 import stroom.query.language.functions.ValDateTime;
 import stroom.query.language.functions.ValDecimal;
+import stroom.query.language.functions.ValDouble;
 import stroom.query.language.functions.ValDuration;
 import stroom.query.language.functions.ValIp;
+import stroom.query.language.functions.ValJson;
+import stroom.query.language.functions.ValList;
+import stroom.query.language.functions.ValLong;
+import stroom.query.language.functions.ValNull;
 import stroom.query.language.functions.ValPeriod;
+import stroom.query.language.functions.ValString;
 
 import org.junit.jupiter.api.Test;
 
@@ -69,6 +76,22 @@ class TestValSerdeUtil {
                 ValDuration.create(Duration.ofNanos(-1_500_000L)),
                 ValDuration.create(Duration.ofNanos(1L)),
                 ValIp.create(new byte[]{0x20, 0x01, 0x0d, (byte) 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1}));
+
+        for (final Val value : values) {
+            final Val read = ValSerdeUtil.write(value, byteBuffers, ValSerdeUtil::read);
+            assertThat(read).isEqualTo(value);
+        }
+    }
+
+    @Test
+    void listsAndJsonAreReadAsTheyAreWritten() {
+        final List<Val> values = List.of(
+                ValList.create(Type.STRING, List.of(ValString.create("a"), ValNull.INSTANCE)),
+                ValList.create(Type.LONG, List.of()),
+                ValList.ofAny(List.of(ValLong.create(1), ValString.create("b"),
+                        ValList.create(Type.DOUBLE, List.of(ValDouble.create(2.5))))),
+                ValJson.parse("{\"a\": [1, 1.10, true], \"b\": \"x\"}"),
+                ValJson.parse("\"text\""));
 
         for (final Val value : values) {
             final Val read = ValSerdeUtil.write(value, byteBuffers, ValSerdeUtil::read);

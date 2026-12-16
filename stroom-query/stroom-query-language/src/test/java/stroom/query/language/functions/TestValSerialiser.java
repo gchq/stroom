@@ -116,6 +116,12 @@ class TestValSerialiser {
                 .addCase(ValDate.create(ValDate.MAX), ValDate.create(ValDate.MAX))
                 .addCase(ip("255.255.255.255"), ip("255.255.255.255"))
                 .addCase(ip("2001:db8::1"), ip("2001:db8::1"))
+                .addCase(ValList.create(Type.STRING, List.of(ValString.create("a"), ValNull.INSTANCE)),
+                        ValList.create(Type.STRING, List.of(ValString.create("a"), ValNull.INSTANCE)))
+                .addCase(ValList.create(Type.LONG, List.of()), ValList.create(Type.LONG, List.of()))
+                .addCase(ValList.ofAny(List.of(ValLong.create(1), ip("10.0.0.1"))),
+                        ValList.ofAny(List.of(ValLong.create(1), ip("10.0.0.1"))))
+                .addCase(ValJson.parse("{\"a\":[1,1.10]}"), ValJson.parse("{\"a\":[1,1.10]}"))
                 .withNameFunction(testCase ->
                         testCase.getInput().getClass().getSimpleName()
                                 + "(" + testCase.getInput().toString() + ")")

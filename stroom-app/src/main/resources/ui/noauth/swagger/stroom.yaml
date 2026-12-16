@@ -24365,6 +24365,8 @@ components:
           float: "#/components/schemas/ValFloat"
           integer: "#/components/schemas/ValInteger"
           ip: "#/components/schemas/ValIp"
+          json: "#/components/schemas/ValJson"
+          list: "#/components/schemas/ValList"
           localDate: "#/components/schemas/ValDate"
           long: "#/components/schemas/ValLong"
           "null": "#/components/schemas/ValNull"
@@ -24480,6 +24482,46 @@ components:
         properties:
           value:
             type: string
+    ValJson:
+      type: object
+      allOf:
+      - $ref: "#/components/schemas/Val"
+      - type: object
+        properties:
+          text:
+            type: string
+    ValList:
+      type: object
+      allOf:
+      - $ref: "#/components/schemas/Val"
+      - type: object
+        properties:
+          elementType:
+            type: string
+            enum:
+            - "null"
+            - boolean
+            - float
+            - double
+            - integer
+            - long
+            - datetime
+            - string
+            - error
+            - duration
+            - byte
+            - short
+            - xml
+            - period
+            - decimal
+            - ip
+            - date
+            - list
+            - json
+          values:
+            type: array
+            items:
+              $ref: "#/components/schemas/Val"
     ValLong:
       type: object
       allOf:

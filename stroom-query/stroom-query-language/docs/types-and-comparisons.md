@@ -1868,6 +1868,35 @@ content can change its meaning, so the branch isn't run against real content unt
 7. Lists and JSON, with the fields of sources that have more than one value. Elasticsearch joins the values of a
    field with more than one into one text, even of a field of numbers, which is an error for the row where an
    expression uses it as a number; such a field should give a list.
+   - **Decided for 7**, 2026-12-16: built in five tasks. 7a the types, a list and JSON, how they are stored,
+     compared, hashed and written as text, and the casts; 7b the expressions, `['a', 'b']`, `x[0]` and
+     `doc['user']`, `in` a list, `+` of two lists, `length()`, `hasValue()`, `toList()`, `isList()`, `isJson()`,
+     `parseJson()` and `jsonValue()`; 7c `expand` in StroomQL; 7d the sources; 7e the results of dashboards and
+     queries, in the browser. A field of Elasticsearch or of the index is a list where its settings say that it has
+     many values, a new setting of each, so its type is known when a query is compiled; a field that isn't gives its
+     first value, of its type, where a row has more than one, and the search warns that the field has more and
+     should be set as having many, as the index gives its first value today. JSON comes from `parseJson()` and from
+     Elasticsearch's object and flattened fields.
+   - **How 7a was built**, 2026-12-16: `ValList`, type 18, holds values, any of which may be null and none of which
+     is an error, a byte, short or integer being held as a long and a float as a double; the type of its values is
+     the one kind of those that aren't null, or `any` where they are of more than one kind or there are none, so two
+     lists of the same values are stored, hashed and grouped the same however they were made. It is shown as
+     `['a', null, 'it\'s']`, with text as a literal, JSON as its JSON text and other values as they are shown, and
+     written in an expression as its literal. `ValJson`, type 19, holds parsed JSON as its text with no spaces, its numbers read
+     exactly, JSON's null being null; it is shown as that text, other than JSON text, which is shown without its
+     quotes, and written as `parseJson('…')`; text with more after the JSON isn't JSON. A list is stored as the type of its values, or -1 for `any`, their
+     number and then each value, and JSON as its text, in results and between nodes; Plan B stores the same bytes
+     after the type, and `countUnique()` and its kin hash them. Two lists are `=` where they have the same values in
+     the same order and nulls in the same places, values of two kinds in lists of `any` not being the same, and
+     JSON or XML in a list being the same where its text or bytes are, as grouping takes them; a list has no `<`,
+     and JSON has neither, which is refused as for XML. Rows are sorted by a list's values, one by one,
+     a list that starts another first, and by JSON's text, until stage 8. A list of one value is cast to the type of
+     its values, and is null with more or none, as a list of `any` always has; one of text, or of
+     another type, is refused with `x[0]` suggested, by `toInteger()` and `toFloat()` too. JSON that is a boolean or a number is cast to a boolean or a
+     number, the number read as a decimal would be, is null where it holds anything else, and is refused for other
+     types with a cast of its text suggested. `sum()` and `average()` give an error for a list or JSON, as for an IP address, and `stDev()` and
+     `variance()` leave them out, as they do IP addresses and datetimes. Nothing
+     makes a list or JSON yet; 7b does.
 8. Sorting and grouping by these rules, and then sort tables.
 9. The checker that fixes what is saved, where the fix is certain.
 

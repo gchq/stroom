@@ -55,7 +55,9 @@ import java.util.Objects;
         @JsonSubTypes.Type(value = ValPeriod.class, name = "period"),
         @JsonSubTypes.Type(value = ValDecimal.class, name = "decimal"),
         @JsonSubTypes.Type(value = ValIp.class, name = "ip"),
-        @JsonSubTypes.Type(value = ValDate.class, name = "localDate")
+        @JsonSubTypes.Type(value = ValDate.class, name = "localDate"),
+        @JsonSubTypes.Type(value = ValList.class, name = "list"),
+        @JsonSubTypes.Type(value = ValJson.class, name = "json")
 })
 @Schema(
         discriminatorProperty = "type",
@@ -77,11 +79,13 @@ import java.util.Objects;
                 @DiscriminatorMapping(value = "period", schema = ValPeriod.class),
                 @DiscriminatorMapping(value = "decimal", schema = ValDecimal.class),
                 @DiscriminatorMapping(value = "ip", schema = ValIp.class),
-                @DiscriminatorMapping(value = "localDate", schema = ValDate.class)})
+                @DiscriminatorMapping(value = "localDate", schema = ValDate.class),
+                @DiscriminatorMapping(value = "list", schema = ValList.class),
+                @DiscriminatorMapping(value = "json", schema = ValJson.class)})
 public sealed interface Val
         extends Param, Appendable, Comparable<Val>
         permits ValNumber, ValString, ValErr, ValNull, ValBoolean, ValXml, ValPeriod, ValIp, ValDate, ValDateTime,
-        ValDuration {
+        ValDuration, ValList, ValJson {
 
     Val[] EMPTY_VALUES = new Val[0];
     double FLOATING_POINT_EQUALITY_TOLERANCE = 0.00001;

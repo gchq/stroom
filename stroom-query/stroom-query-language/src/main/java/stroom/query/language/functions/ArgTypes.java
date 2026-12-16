@@ -169,6 +169,10 @@ final class ArgTypes {
             return EnumSet.of(Type.IP);
         } else if (ValXml.class.equals(argType)) {
             return EnumSet.of(Type.XML);
+        } else if (ValList.class.equals(argType)) {
+            return EnumSet.of(Type.LIST);
+        } else if (ValJson.class.equals(argType)) {
+            return EnumSet.of(Type.JSON);
         }
         return EnumSet.noneOf(Type.class);
     }

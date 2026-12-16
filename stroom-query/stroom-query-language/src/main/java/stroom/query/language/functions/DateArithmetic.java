@@ -325,7 +325,10 @@ final class DateArithmetic {
             return other;
         } else if (other instanceof final ValDateTime dateTime) {
             return mean(held, heldCount, dateTime, otherCount);
-        } else if (other instanceof ValDate || other instanceof ValIp) {
+        } else if (other instanceof ValDate
+                   || other instanceof ValIp
+                   || other instanceof ValList
+                   || other instanceof ValJson) {
             // Before the mix with a datetime, so that the error is the same whatever it is merged with.
             return ValErr.create("Can't average " + Casts.lowerArticle(other.type()));
         } else if (held instanceof ValDateTime && otherCount > 0 && isAveraged(other)) {

@@ -141,6 +141,10 @@ final class StaticTypes {
             return Type.IP;
         } else if (ValXml.class.equals(valClass)) {
             return Type.XML;
+        } else if (ValList.class.equals(valClass)) {
+            return Type.LIST;
+        } else if (ValJson.class.equals(valClass)) {
+            return Type.JSON;
         }
         return null;
     }
@@ -254,6 +258,10 @@ final class StaticTypes {
         for (final Type type : new Type[]{first, second}) {
             if (type == Type.XML) {
                 return "A value of type xml can't be compared. Cast it, as in toString(x)";
+            } else if (type == Type.JSON) {
+                return "JSON can't be compared. Cast it to the type that it holds, as in toLong(x) or toString(x)";
+            } else if (ordering && type == Type.LIST) {
+                return "A list has no order, so can't be compared with '<', '>' or the like";
             } else if (ordering && type == Type.BOOLEAN) {
                 return "A value of type boolean has no order, so can't be compared with '<', '>' or the like";
             } else if (ordering && type == Type.PERIOD) {

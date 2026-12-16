@@ -18,11 +18,18 @@ package stroom.query.language.functions;
 
 import stroom.query.language.functions.ref.DataReader;
 import stroom.query.language.functions.ref.DataWriter;
+import stroom.query.language.functions.ref.KryoDataReader;
+import stroom.query.language.functions.ref.KryoDataWriter;
 import stroom.util.logging.LogUtil;
+
+import com.esotericsoftware.kryo.io.Input;
+import com.esotericsoftware.kryo.io.Output;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Objects;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
@@ -37,6 +44,8 @@ public final class ValSerialiser {
     /// The byte before a duration that has a part of a millisecond, in the form of [CompactTime], which is not the id
     /// of a type.
     public static final byte DURATION_WITH_NANOS_ID = 65;
+    /// The byte in place of the id of the type of the values of a list of `any`.
+    private static final byte ANY_ELEMENT_TYPE_ID = -1;
 
     private static final int maxId = Arrays.stream(Type.values())
             .mapToInt(Type::getId)
@@ -112,6 +121,35 @@ public final class ValSerialiser {
                     output.writeByteUnsigned(bytes.length);
                     output.writeRawBytes(bytes);
                 });
+        // The id of the type of the values, or ANY_ELEMENT_TYPE_ID for any, the number of values, and then each value
+        // with the id of its type.
+        SERIALISERS[Type.LIST.getId()] = new Serialiser(
+                input -> {
+                    final int typeId = input.readByte();
+                    final Type elementType = typeId == ANY_ELEMENT_TYPE_ID
+                            ? null
+                            : Type.PRIMITIVE_VALUE_CONVERTER.fromPrimitiveValueOrThrow((byte) typeId);
+                    final int count = input.readVarInt();
+                    final List<Val> values = new ArrayList<>(count);
+                    for (int i = 0; i < count; i++) {
+                        values.add(read(input));
+                    }
+                    return ValList.create(elementType, values);
+                },
+                (output, value) -> {
+                    final ValList list = (ValList) value;
+                    output.writeByte(list.getElementType() == null
+                            ? ANY_ELEMENT_TYPE_ID
+                            : list.getElementType().getId());
+                    output.writeVarInt(list.size());
+                    for (final Val element : list.getValues()) {
+                        write(output, element);
+                    }
+                });
+        // Its text, with no spaces.
+        SERIALISERS[Type.JSON.getId()] = new Serialiser(
+                input -> ValJson.parse(input.readString()),
+                (output, value) -> output.writeString(((ValJson) value).getText()));
         SERIALISERS[Type.PERIOD.getId()] = new Serialiser(
                 input -> ValPeriod.create(0, input.readInt(), input.readInt()),
                 (output, value) -> {
@@ -149,6 +187,30 @@ public final class ValSerialiser {
                 val.type(), id));
 
         serialiser.writer.accept(writer, val);
+    }
+
+    /// Writes the bytes of a value that follow the id of its type, as a store that writes the id itself keeps them,
+    /// such as Plan B.
+    ///
+    /// @param val The value, which isn't a datetime or duration with a part of a millisecond.
+    /// @return The bytes after the id of its type.
+    public static byte[] toBytesAfterType(final Val val) {
+        try (final Output output = new Output(64, -1)) {
+            final DataWriter writer = new KryoDataWriter(output);
+            SERIALISERS[val.type().getId()].writer.accept(writer, val);
+            return output.toBytes();
+        }
+    }
+
+    /// Reads the bytes of a value that follow the id of its type, as [#toBytesAfterType(Val)] writes them.
+    ///
+    /// @param type  The type.
+    /// @param bytes The bytes after its id.
+    /// @return The value.
+    public static Val fromBytesAfterType(final Type type, final byte[] bytes) {
+        try (final DataReader reader = new KryoDataReader(new Input(bytes))) {
+            return SERIALISERS[type.getId()].reader.apply(reader);
+        }
     }
 
     public static Val[] readArray(final DataReader reader) {

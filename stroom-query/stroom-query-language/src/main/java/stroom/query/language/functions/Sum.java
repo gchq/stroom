@@ -95,9 +95,13 @@ class Sum extends AbstractAggregateFunction {
 
         @Override
         Val calc(final Val current, final Val value) {
-            // As for the + operator, a boolean is not a number, and nor is a date or an IP address. Text is still
-            // allowed as it may hold a number.
-            if (Type.BOOLEAN.equals(value.type()) || Type.DATE.equals(value.type()) || Type.IP.equals(value.type())) {
+            // As for the + operator, a boolean is not a number, and nor is a date, an IP address, a list or JSON.
+            // Text is still allowed as it may hold a number.
+            if (Type.BOOLEAN.equals(value.type())
+                || Type.DATE.equals(value.type())
+                || Type.IP.equals(value.type())
+                || Type.LIST.equals(value.type())
+                || Type.JSON.equals(value.type())) {
                 return current.type().isError()
                         ? current
                         : NumericFunction.getResultForNonNumber(value);

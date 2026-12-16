@@ -63,6 +63,10 @@ final class Casts {
     /// @param val The value.
     /// @return The boolean, null or an error.
     static Val toBoolean(final Val val) {
+        final Val contained = fromListOrJson(val, Type.BOOLEAN, Casts::toBoolean);
+        if (contained != null) {
+            return contained;
+        }
         return switch (val) {
             case final ValBoolean ignored -> val;
             case final ValString text -> read(TextReader.readBoolean(text.toString()), ValBoolean::create);
@@ -80,6 +84,10 @@ final class Casts {
     /// @param val The value.
     /// @return The long, null or an error.
     static Val toLong(final Val val) {
+        final Val contained = fromListOrJson(val, Type.LONG, Casts::toLong);
+        if (contained != null) {
+            return contained;
+        }
         return switch (val) {
             case final ValLong ignored -> val;
             case final ValString text -> read(TextReader.readLong(text.toString()), ValLong::create);
@@ -108,7 +116,8 @@ final class Casts {
                     ? ValInteger.create((int) value)
                     : ValNull.INSTANCE;
         }
-        return cast instanceof ValErr
+        // A list or JSON gives its own error, which says what to do
+        return cast instanceof ValErr && !(val instanceof ValList) && !(val instanceof ValJson)
                 ? refuse(val, Type.INTEGER)
                 : cast;
     }
@@ -119,6 +128,10 @@ final class Casts {
     /// @param val The value.
     /// @return The double, null or an error.
     static Val toDouble(final Val val) {
+        final Val contained = fromListOrJson(val, Type.DOUBLE, Casts::toDouble);
+        if (contained != null) {
+            return contained;
+        }
         return switch (val) {
             case final ValDouble ignored -> val;
             case final ValString text -> read(TextReader.readDouble(text.toString()), ValDouble::create);
@@ -145,7 +158,8 @@ final class Casts {
                     ? ValNull.INSTANCE
                     : ValFloat.create(value);
         }
-        return cast instanceof ValErr
+        // A list or JSON gives its own error, which says what to do
+        return cast instanceof ValErr && !(val instanceof ValList) && !(val instanceof ValJson)
                 ? refuse(val, Type.FLOAT)
                 : cast;
     }
@@ -156,6 +170,10 @@ final class Casts {
     /// @param val The value.
     /// @return The decimal, null or an error.
     static Val toDecimal(final Val val) {
+        final Val contained = fromListOrJson(val, Type.DECIMAL, Casts::toDecimal);
+        if (contained != null) {
+            return contained;
+        }
         return switch (val) {
             case final ValDecimal ignored -> val;
             case final ValString text -> read(TextReader.readDecimal(text.toString()), ValDecimal::create);
@@ -177,6 +195,10 @@ final class Casts {
     /// @param zone Gets the time zone of the day of a datetime: the time zone of the query, or one that is given.
     /// @return The day, null or an error.
     static Val toDate(final Val val, final Supplier<ZoneId> zone) {
+        final Val contained = fromListOrJson(val, Type.DATE, value -> toDate(value, zone));
+        if (contained != null) {
+            return contained;
+        }
         return switch (val) {
             case final ValDate ignored -> val;
             case final ValString text -> read(TextReader.readDate(text.toString()), ValDate::create);
@@ -193,6 +215,10 @@ final class Casts {
     /// @param textZone Gets the time zone of text that has no offset, which is only asked for if it has none.
     /// @return The datetime, null or an error.
     static Val toDateTime(final Val val, final Supplier<ZoneId> zone, final Supplier<ZoneId> textZone) {
+        final Val contained = fromListOrJson(val, Type.DATETIME, value -> toDateTime(value, zone, textZone));
+        if (contained != null) {
+            return contained;
+        }
         return switch (val) {
             case final ValDateTime ignored -> val;
             case final ValString text -> read(TextReader.readDateTime(text.toString(), textZone), ValDateTime::create);
@@ -207,6 +233,10 @@ final class Casts {
     /// @param val The value.
     /// @return The duration, null or an error.
     static Val toDuration(final Val val) {
+        final Val contained = fromListOrJson(val, Type.DURATION, Casts::toDuration);
+        if (contained != null) {
+            return contained;
+        }
         return switch (val) {
             case final ValDuration ignored -> val;
             case final ValString text -> read(TextReader.readDuration(text.toString()), ValDuration::create);
@@ -222,6 +252,10 @@ final class Casts {
     /// @param val The value.
     /// @return The period, null or an error.
     static Val toPeriod(final Val val) {
+        final Val contained = fromListOrJson(val, Type.PERIOD, Casts::toPeriod);
+        if (contained != null) {
+            return contained;
+        }
         return switch (val) {
             case final ValPeriod ignored -> val;
             case final ValString text -> read(TextReader.readPeriod(text.toString()), ValPeriod::create);
@@ -234,6 +268,10 @@ final class Casts {
     /// @param val The value.
     /// @return The address, null or an error.
     static Val toIp(final Val val) {
+        final Val contained = fromListOrJson(val, Type.IP, Casts::toIp);
+        if (contained != null) {
+            return contained;
+        }
         return switch (val) {
             case final ValIp ignored -> val;
             case final ValString text -> read(TextReader.readIp(text.toString()), Casts::ip);
@@ -267,6 +305,47 @@ final class Casts {
             }
         }
         return ValErr.create(article(val.type()) + " can't be cast to " + targetArticle(to));
+    }
+
+    // A list is cast to the type of its values, where it has one value, and null where it hasn't; JSON is cast to a
+    // boolean or a number, where it holds one, read as a decimal, and null where it doesn't. Anything else is
+    // refused, and a value that is neither is left to the cast, so null.
+    private static Val fromListOrJson(final Val val, final Type to, final Function<Val, Val> cast) {
+        if (val instanceof final ValList list) {
+            final Type elementType = list.getElementType();
+            if (elementType == null || elementType == StaticTypes.kind(to)) {
+                return list.size() == 1
+                        ? cast.apply(list.getValues().getFirst())
+                        : ValNull.INSTANCE;
+            }
+            return ValErr.create("A list of " + TypeOf.name(elementType) + " can't be cast to "
+                                 + targetArticle(to) + ". A list is cast to the type of its values, where it has "
+                                 + "one, and x[0] gives its first value");
+        } else if (val instanceof final ValJson json) {
+            return switch (to) {
+                case BOOLEAN, LONG, INTEGER, DOUBLE, FLOAT, DECIMAL -> {
+                    if (json.node().isBoolean()) {
+                        yield cast.apply(ValBoolean.create(json.node().booleanValue()));
+                    } else if (json.node().isNumber()) {
+                        yield cast.apply(ValDecimal.create(json.node().decimalValue()));
+                    }
+                    yield ValNull.INSTANCE;
+                }
+                default -> ValErr.create("JSON can't be cast to " + targetArticle(to) + ". Cast its text, as in "
+                                         + castName(to) + "(toString(x))");
+            };
+        }
+        return null;
+    }
+
+    // The name of the cast to a type
+    private static String castName(final Type to) {
+        final String name = TypeOf.name(to);
+        return switch (to) {
+            case DATETIME -> "toDateTime";
+            case IP -> "toIp";
+            default -> "to" + Character.toUpperCase(name.charAt(0)) + name.substring(1);
+        };
     }
 
     /// Gets the error for a cast of a datetime, a duration or a period to a number, which says how to make one.
@@ -328,6 +407,7 @@ final class Casts {
         final String name = switch (type) {
             case IP -> "IP address";
             case XML -> "XML value";
+            case JSON -> "JSON value";
             default -> TypeOf.name(type);
         };
         return "aeiouAEIOUX".indexOf(name.charAt(0)) >= 0

@@ -228,8 +228,11 @@ public class ValSerdeUtil {
                     return function.apply(byteBuffer);
                 });
             }
-            case XML -> {
-                final byte[] bytes = ((ValXml) val).getBytes();
+            case XML, JSON, LIST -> {
+                // XML as it is stored, JSON as its text, and a list as its values are stored in results
+                final byte[] bytes = val instanceof final ValXml xml
+                        ? xml.getBytes()
+                        : ValSerialiser.toBytesAfterType(val);
                 yield byteBuffers.use(len + bytes.length, byteBuffer -> {
                     prefix.getConsumer().accept(byteBuffer);
                     byteBuffer.put(type.getId());
@@ -290,6 +293,7 @@ public class ValSerdeUtil {
             }
             case IP -> ValIp.create(ByteBufferUtils.getBytes(byteBuffer));
             case DATE -> ValDate.ofEpochDay(byteBuffer.getInt());
+            case JSON, LIST -> ValSerialiser.fromBytesAfterType(type, ByteBufferUtils.getBytes(byteBuffer));
         };
     }
 

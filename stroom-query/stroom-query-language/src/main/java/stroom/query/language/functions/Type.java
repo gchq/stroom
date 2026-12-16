@@ -36,7 +36,9 @@ public enum Type implements HasPrimitiveValue {
     PERIOD("period", 14, true, false, false, false),
     DECIMAL("decimal", 15, true, true, false, false),
     IP("ip", 16, true, false, false, false),
-    DATE("date", 17, true, false, false, false);
+    DATE("date", 17, true, false, false, false),
+    LIST("list", 18, true, false, false, false),
+    JSON("json", 19, true, false, false, false);
 
     private final String name;
     private final byte id;

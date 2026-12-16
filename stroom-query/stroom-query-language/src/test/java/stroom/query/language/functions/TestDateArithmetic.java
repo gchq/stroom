@@ -613,6 +613,15 @@ class TestDateArithmetic {
         assertThat(evalGroup("variance(${field})", one, three)).isEqualTo(ValDouble.create(3_600_000.0 * 3_600_000.0));
         assertThat(evalGroup("average(${field})", ValPeriod.create(0, 1, 0), day).toString())
                 .contains("Can't average a period");
+        // A list and JSON are refused as an IP address is, and left out of the spread as it is.
+        final Val list = ValList.ofAny(List.of(ValLong.create(1)));
+        assertThat(evalGroup("average(${field})", ValLong.create(1), list).toString())
+                .contains("Can't average a list");
+        assertThat(evalGroup("average(${field})", ValLong.create(1), ValJson.parse("2")).toString())
+                .contains("Can't average a JSON value");
+        assertThat(evalGroup("sum(${field})", ValLong.create(1), list)).isInstanceOf(ValErr.class);
+        assertThat(evalGroup("stDev(${field})", ValLong.create(1), ValLong.create(3), list))
+                .isEqualTo(ValDouble.create(1));
         // Text is only read as a number by a cast, so is left out, as it is of a total.
         assertThat(evalGroup("average(${field})", ValString.create("a"), ValString.create("b")))
                 .isEqualTo(ValNull.INSTANCE);
