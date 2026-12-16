@@ -170,7 +170,7 @@ class TestColumnConditions {
     void termThatCantBeWorkedOutIsRefused() {
         assertThatThrownBy(() -> rows(term("Number", Condition.GREATER_THAN, "lots")))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("can't be read as the format of the column, Number");
+                .hasMessageContaining("can't be read as the format of the column, Number, so can't be put in order");
         assertThatThrownBy(() -> rows(term("Missing", Condition.EQUALS, "x")))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("names no column of the table");

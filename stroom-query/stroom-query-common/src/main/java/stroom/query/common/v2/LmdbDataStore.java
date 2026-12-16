@@ -275,7 +275,8 @@ public class LmdbDataStore implements DataStore {
                 paramMap, wordListProvider,
                 ConditionErrors.counted(expressionContext == null
                         ? new LeftOut()
-                        : expressionContext.getLeftOut(), ConditionErrors.FILTER));
+                        : expressionContext.getLeftOut(), ConditionErrors.FILTER),
+                column -> errorConsumer.add(Severity.WARNING, () -> ValFilter.ignoredMessage(column)));
 
         // Filter puts to the store if we need to. This filter has the effect of preventing addition of items if we have
         // reached the max result size if specified and aren't grouping or sorting.

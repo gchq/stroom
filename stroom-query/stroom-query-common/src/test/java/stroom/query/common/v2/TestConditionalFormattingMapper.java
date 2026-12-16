@@ -47,7 +47,7 @@ class TestConditionalFormattingMapper {
                 .singleElement()
                 .satisfies(error -> assertThat(error.getMessage())
                         .contains("Error evaluating conditional formatting rule")
-                        .contains("can't be read as the format of the column, Number"));
+                        .contains("can't be read as the format of the column, Number, so can't be put in order"));
     }
 
     // A rule that hides rows and can't be worked out fails the table, so that a scheduled rule doesn't alert on the
@@ -59,7 +59,7 @@ class TestConditionalFormattingMapper {
         assertThatThrownBy(() -> create(rule(true), errorConsumer))
                 .isInstanceOf(RuntimeException.class)
                 .hasMessageContaining("Error evaluating conditional formatting rule")
-                .hasMessageContaining("can't be read as the format of the column, Number");
+                .hasMessageContaining("can't be read as the format of the column, Number, so can't be put in order");
     }
 
     private static ItemMapper create(final ConditionalFormattingRule rule, final ErrorConsumerImpl errorConsumer) {

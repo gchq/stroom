@@ -25,6 +25,8 @@ import stroom.query.api.ConditionalFormattingRule;
 import stroom.query.api.DateTimeSettings;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionTerm.Condition;
+import stroom.query.api.Format;
+import stroom.query.api.NumberFormatSettings;
 import stroom.query.api.ResultRequest;
 import stroom.query.api.TableSettings;
 import stroom.query.common.v2.DataStore;
@@ -33,8 +35,8 @@ import stroom.query.common.v2.Item;
 import stroom.query.common.v2.ItemMapper;
 import stroom.query.common.v2.Key;
 import stroom.query.common.v2.KeyFactory;
-import stroom.query.common.v2.ValPredicateFactory;
 import stroom.query.language.functions.Val;
+import stroom.query.language.functions.ValNull;
 import stroom.query.language.functions.ValString;
 import stroom.util.shared.PageRequest;
 
@@ -63,9 +65,7 @@ class TestColumnValuesFinder {
             new String[]{"yellow", "circle"});
 
     private final ExpressionPredicateFactory expressionPredicateFactory = new ExpressionPredicateFactory();
-    private final ColumnValuesFinder finder = new ColumnValuesFinder(
-            expressionPredicateFactory,
-            new ValPredicateFactory(expressionPredicateFactory));
+    private final ColumnValuesFinder finder = new ColumnValuesFinder(expressionPredicateFactory);
 
     @Test
     void allValuesAvailableWithNoFilters() {
@@ -167,17 +167,70 @@ class TestColumnValuesFinder {
     }
 
     @Test
-    void quickFilterByDateLeavesOutValuesThatAreNotDates() {
+    void quickFilterComparesTheTextOfValues() {
+        // Each colour is after a date in the order of text, which isn't a mistake.
         final ColumnValues result = find(
                 tableSettings(column(COLOUR), column(SHAPE)),
                 ">2024-01-01T00:00:00.000Z",
                 PageRequest.unlimited());
 
-        assertThat(values(result)).isEmpty();
+        assertThat(values(result)).containsExactly("blue", "green", "red", "yellow");
+        assertThat(result.getFilterError()).isNull();
+    }
+
+    // No value is one of the values, after the others, and is left out when anything is typed in the list's filter.
+    @Test
+    void noValueIsOneOfTheValues() {
+        final List<String[]> rows = new ArrayList<>(ROWS);
+        rows.add(new String[]{null, "circle"});
+
+        final ColumnValues all = findIn(rows, null);
+        assertThat(values(all)).containsExactly("blue", "green", "red", "yellow", null);
+
+        final ColumnValues filtered = findIn(rows, "!e");
+        assertThat(values(filtered)).isEmpty();
+    }
+
+    // The values are the text that the column shows, so values that are shown alike are one.
+    @Test
+    void valuesAreTheTextThatIsShown() {
+        final List<String[]> rows = List.of(
+                new String[]{"1", "circle"},
+                new String[]{"1.0", "circle"},
+                new String[]{"2.75", "circle"});
+        final Column number = column(COLOUR).copy()
+                .format(Format.builder()
+                        .type(Format.Type.NUMBER)
+                        .settings(NumberFormatSettings.builder().decimalPlaces(1).build())
+                        .build())
+                .build();
+
+        final ColumnValues result = finder.find(
+                dataStore(rows),
+                resultRequest(tableSettings(number, column(SHAPE))),
+                number,
+                null,
+                null,
+                PageRequest.unlimited(),
+                DateTimeSettings.builder().build());
+
+        assertThat(values(result)).containsExactly("1.0", "2.8");
     }
 
     @Test
-    void formattingRuleOfDatesIgnoresValuesThatAreNotDates() {
+    void mistakeInTheQuickFilterIsReturned() {
+        final ColumnValues result = find(
+                tableSettings(column(COLOUR), column(SHAPE)),
+                "\"re",
+                PageRequest.unlimited());
+
+        assertThat(result.getValues()).isEmpty();
+        assertThat(result.getFilterError()).isNotNull();
+        assertThat(result.getFilterError().getText()).isNotBlank();
+    }
+
+    @Test
+    void formattingRuleIsWorkedOutAsInTheTable() {
         final ConditionalFormattingRule rule = ConditionalFormattingRule.builder()
                 .id("rule")
                 .enabled(true)
@@ -189,8 +242,9 @@ class TestColumnValuesFinder {
         final ColumnValues result = find(
                 tableSettings(column(COLOUR), column(SHAPE)), null, List.of(rule), PageRequest.unlimited());
 
+        // A column with no format compares text as text, as the table's rules do.
         assertThat(values(result)).containsExactly("blue", "green", "red", "yellow");
-        assertThat(result.getValues()).extracting(ColumnValue::getMatchingRule).containsOnlyNulls();
+        assertThat(result.getValues()).extracting(ColumnValue::getMatchingRule).containsOnly("rule");
     }
 
     @Test
@@ -284,6 +338,17 @@ class TestColumnValuesFinder {
         assertThat(red.isAvailable()).isFalse();
     }
 
+    private ColumnValues findIn(final List<String[]> rows, final String nameFilter) {
+        return finder.find(
+                dataStore(rows),
+                resultRequest(tableSettings(column(COLOUR), column(SHAPE))),
+                column(COLOUR),
+                nameFilter,
+                null,
+                PageRequest.unlimited(),
+                DateTimeSettings.builder().build());
+    }
+
     private ColumnValues find(final Column... columns) {
         return find(tableSettings(columns), null, PageRequest.unlimited());
     }
@@ -348,12 +413,16 @@ class TestColumnValuesFinder {
     }
 
     private static DataStore dataStore() {
+        return dataStore(ROWS);
+    }
+
+    private static DataStore dataStore(final List<String[]> rows) {
         final DataStore dataStore = Mockito.mock(DataStore.class);
         Mockito.when(dataStore.getColumns()).thenReturn(List.of(column(COLOUR), column(SHAPE)));
         Mockito.when(dataStore.getKeyFactory()).thenReturn(Mockito.mock(KeyFactory.class));
         Mockito.doAnswer(invocation -> {
             final ItemMapper mapper = invocation.getArgument(4);
-            for (final String[] row : ROWS) {
+            for (final String[] row : rows) {
                 mapper.create(new TestItem(row)).forEach(item -> {
                 });
             }
@@ -386,7 +455,9 @@ class TestColumnValuesFinder {
 
         @Override
         public Val getValue(final int index) {
-            return ValString.create(row[index]);
+            return row[index] == null
+                    ? ValNull.INSTANCE
+                    : ValString.create(row[index]);
         }
 
         @Override

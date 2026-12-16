@@ -395,6 +395,17 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
   **Review saved quick filter history and links that combine `and` with `or`**, adding brackets where they relied on
   `and` coming first.
 
+* The filter box below a column's heading reads what is typed as the quick filters do, by the column's format: plain
+  text finds text that contains it and a number, date or duration equal to it, so `5` no longer finds `15` in a
+  column of numbers, `*` and `?` are wildcards only of `=`, `>` puts text in the order of text, ignoring case, and
+  `==` on a column of durations compares durations. A mistake is said at the box, and the table shows no rows until
+  it is put right. The ticks of a column's values are of the text that the column shows, so values shown alike are
+  one tick, and match it exactly; ticks saved before still match the values they were of. Include and exclude are
+  ignored on a column that totals, such as `count()`, with a warning, as it has no value before grouping.
+
+  **Review dashboards and queries whose column filters relied on plain text finding part of a number**, using `=`
+  with wildcards, such as `=*5*`, where they did.
+
 ## [v7.14]
 
 * Wildcard values for Elasticsearch `keyword` fields are now matched **case-sensitively**, so `Admin*` no

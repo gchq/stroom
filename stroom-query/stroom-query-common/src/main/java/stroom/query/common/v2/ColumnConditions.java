@@ -25,6 +25,7 @@ import stroom.query.api.ExpressionTerm;
 import stroom.query.api.ExpressionTerm.Condition;
 import stroom.query.api.Format;
 import stroom.query.common.v2.ExpressionPredicateFactory.ValueFunctionFactories;
+import stroom.query.common.v2.ExpressionPredicateFactory.ValueFunctionFactory;
 import stroom.query.common.v2.format.DateTimeFormatter;
 import stroom.query.common.v2.format.Formatter;
 import stroom.query.common.v2.format.FormatterFactory;
@@ -59,6 +60,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
@@ -76,19 +78,30 @@ public final class ColumnConditions {
     private final ValueFunctionFactories<Values> fieldIndex;
     private final DateTimeSettings dateTimeSettings;
     private final ExpressionPredicateFactory expressionPredicateFactory;
+    private final boolean columnFilter;
 
+    // A column filter names its column by id, and a rule by name.
     private ColumnConditions(final List<Column> columns,
                              final DateTimeSettings dateTimeSettings,
-                             final ExpressionPredicateFactory expressionPredicateFactory) {
+                             final ExpressionPredicateFactory expressionPredicateFactory,
+                             final boolean columnFilter) {
         final FormatterFactory formatterFactory = new FormatterFactory(dateTimeSettings);
         final ZoneId zone = UserTimeZoneUtil.getZoneId(dateTimeSettings);
+        final Map<String, ValueFunctionFactory<Values>> byId = new HashMap<>();
         for (int i = 0; i < columns.size(); i++) {
             final Column column = columns.get(i);
-            this.columns.put(column.getName(), new ColumnReader(i, column, formatterFactory.create(column), zone));
+            final String key = columnFilter
+                    ? column.getId()
+                    : column.getName();
+            this.columns.put(key, new ColumnReader(i, column, formatterFactory.create(column), zone));
+            byId.put(column.getId(), new ValuesFunctionFactory(column, i));
         }
-        this.fieldIndex = RowUtil.createColumnNameValExtractor(columns);
+        this.fieldIndex = columnFilter
+                ? byId::get
+                : RowUtil.createColumnNameValExtractor(columns);
         this.dateTimeSettings = dateTimeSettings;
         this.expressionPredicateFactory = expressionPredicateFactory;
+        this.columnFilter = columnFilter;
     }
 
     /// Builds the test of a rule's condition.
@@ -105,10 +118,43 @@ public final class ColumnConditions {
                                            final DateTimeSettings dateTimeSettings,
                                            final ExpressionPredicateFactory expressionPredicateFactory) {
         final ColumnConditions conditions = new ColumnConditions(columns, dateTimeSettings,
-                expressionPredicateFactory);
+                expressionPredicateFactory, false);
         return expression == null
                 ? values -> true
                 : conditions.item(expression).orElse(values -> true);
+    }
+
+    /// Builds the test of the filter of a column, as it is read from the box below the column's heading, whose terms
+    /// name the column by its id. A term with no match type, which is read as contains, is contains on a value that
+    /// is compared as text, and equal on any other, so `5` finds 5 in a column of numbers and not 15.
+    ///
+    /// @param expression                 The filter, as it is read.
+    /// @param columns                    The columns of the table, as the rows have their values.
+    /// @param dateTimeSettings           The time zone of the table and the time that `now()` is.
+    /// @param expressionPredicateFactory Works out what a column filter has no match type for.
+    /// @return The test, which is true of every row if the filter has nothing enabled.
+    /// @throws IllegalArgumentException If a term can't be worked out, as one whose value can't be read as the
+    ///                                  column's format where it must be, as for `>`.
+    public static Predicate<Values> createColumnFilter(final ExpressionOperator expression,
+                                                       final List<Column> columns,
+                                                       final DateTimeSettings dateTimeSettings,
+                                                       final ExpressionPredicateFactory expressionPredicateFactory) {
+        final ColumnConditions conditions = new ColumnConditions(columns, dateTimeSettings,
+                expressionPredicateFactory, true);
+        return expression == null
+                ? values -> true
+                : conditions.item(expression).orElse(values -> true);
+    }
+
+    /// Gives the text that a column shows of a value, by its format, which a tick of the column's values matches.
+    ///
+    /// @param column           The column.
+    /// @param dateTimeSettings The time zone of the table.
+    /// @return Gives the text of a value, or null for one that has none, which is no value.
+    public static Function<Val, String> shownText(final Column column, final DateTimeSettings dateTimeSettings) {
+        final ColumnReader reader = new ColumnReader(0, column,
+                new FormatterFactory(dateTimeSettings).create(column), UserTimeZoneUtil.getZoneId(dateTimeSettings));
+        return reader::shown;
     }
 
     // The test of an item, or empty if it is disabled or has nothing enabled.
@@ -170,6 +216,9 @@ public final class ColumnConditions {
             throw new IllegalArgumentException("The term '" + term + "' has no value");
         }
         final boolean caseSensitive = isCaseSensitive(condition);
+        if (columnFilter && condition == Condition.CONTAINS) {
+            return plain(column, texts.getFirst());
+        }
         return switch (condition) {
             case EQUALS, EQUALS_CASE_SENSITIVE -> equal(column, texts.getFirst(), caseSensitive);
             case NOT_EQUALS, NOT_EQUALS_CASE_SENSITIVE -> equal(column, texts.getFirst(), caseSensitive).negate();
@@ -232,6 +281,16 @@ public final class ColumnConditions {
         };
     }
 
+    // A term of a column filter with no match type: contains of a value that is compared as text, or is text that
+    // the format can't read, and equal of any other, where `*` and `?` are themselves, as they are in contains.
+    private Predicate<Values> plain(final ColumnReader column, final String typed) {
+        final Predicate<Values> contains = text(column, typed, false, String::contains);
+        final Predicate<Values> equal = equal(column, Wildcards.escape(typed), false);
+        return values -> column.comparesAsText(column.value(values)) || column.isUnreadable(values)
+                ? contains.test(values)
+                : equal.test(values);
+    }
+
     // An order, which what is typed must be read for, as the column's format, or as text in a column of text.
     private Predicate<Values> order(final ColumnReader column,
                                     final ExpressionTerm term,
@@ -240,8 +299,8 @@ public final class ColumnConditions {
         final String text = Wildcards.unescape(typed);
         final Operand operand = column.operand(text, dateTimeSettings);
         if (operand == null && column.kind != Kind.TEXT && column.kind != Kind.GENERAL) {
-            throw new IllegalArgumentException("The value '" + text + "' of the term '" + term + "' can't be read as "
-                                               + "the format of the column, " + column.kind.name);
+            throw new IllegalArgumentException("'" + text + "' can't be read as the format of the column, "
+                                               + column.kind.name + ", so can't be put in order with its values.");
         }
         return values -> {
             final Val value = column.value(values);
@@ -395,6 +454,28 @@ public final class ColumnConditions {
             };
         }
 
+        // Whether a row has a value that the format can't read, as text in a column of numbers.
+        boolean isUnreadable(final Values values) {
+            return !isNull(value(values)) && hasNoValue(values);
+        }
+
+        // A duration as typed, or a whole number of milliseconds, as a number in the column is read.
+        private static Duration typedDuration(final String text) {
+            final Duration duration = TextReader.readDuration(text);
+            if (duration != null) {
+                return duration;
+            }
+            final BigDecimal number = TextReader.readDecimal(text);
+            if (number == null) {
+                return null;
+            }
+            try {
+                return Duration.ofMillis(number.longValueExact());
+            } catch (final ArithmeticException e) {
+                return null;
+            }
+        }
+
         String shown(final Values values) {
             return shown(value(values));
         }
@@ -418,7 +499,7 @@ public final class ColumnConditions {
                 case NUMBER -> new Operand(TextReader.readDecimal(text.trim()), TextReader.readDouble(text.trim()),
                         null, null);
                 case DATE_TIME -> new Operand(null, null, typedDateTime(text, dateTimeSettings), null);
-                case DURATION -> new Operand(null, null, null, TextReader.readDuration(text.trim()));
+                case DURATION -> new Operand(null, null, null, typedDuration(text.trim()));
                 // A value of a column with no format is read as the type of each value.
                 case GENERAL -> new Operand(TextReader.readDecimal(text.trim()), TextReader.readDouble(text.trim()),
                         typedDateTime(text, dateTimeSettings), TextReader.readDuration(text.trim()));
@@ -564,14 +645,14 @@ public final class ColumnConditions {
         }
     }
 
-    // The wildcards of a column filter's =: `*` for any characters and `?` for one, with `\*` and `\?` the
+    // The wildcards of a column filter's =: `*` for any characters and `?` for one, with `\*`, `\?` and `\\` the
     // characters.
     private static final class Wildcards {
 
         static boolean has(final String typed) {
             for (int i = 0; i < typed.length(); i++) {
                 final char c = typed.charAt(i);
-                if (c == '\\' && i + 1 < typed.length() && isWildcard(typed.charAt(i + 1))) {
+                if (c == '\\' && i + 1 < typed.length() && isEscaped(typed.charAt(i + 1))) {
                     i++;
                 } else if (isWildcard(c)) {
                     return true;
@@ -584,7 +665,7 @@ public final class ColumnConditions {
             final StringBuilder sb = new StringBuilder();
             for (int i = 0; i < typed.length(); i++) {
                 final char c = typed.charAt(i);
-                if (c == '\\' && i + 1 < typed.length() && isWildcard(typed.charAt(i + 1))) {
+                if (c == '\\' && i + 1 < typed.length() && isEscaped(typed.charAt(i + 1))) {
                     i++;
                     sb.append(Pattern.quote(String.valueOf(typed.charAt(i))));
                 } else if (c == '*') {
@@ -604,7 +685,7 @@ public final class ColumnConditions {
             final StringBuilder sb = new StringBuilder();
             for (int i = 0; i < typed.length(); i++) {
                 final char c = typed.charAt(i);
-                if (c == '\\' && i + 1 < typed.length() && isWildcard(typed.charAt(i + 1))) {
+                if (c == '\\' && i + 1 < typed.length() && isEscaped(typed.charAt(i + 1))) {
                     i++;
                     sb.append(typed.charAt(i));
                 } else {
@@ -614,8 +695,25 @@ public final class ColumnConditions {
             return sb.toString();
         }
 
+        // Text in which `*`, `?` and `\` are themselves, as the value of =.
+        static String escape(final String text) {
+            final StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < text.length(); i++) {
+                final char c = text.charAt(i);
+                if (isEscaped(c)) {
+                    sb.append('\\');
+                }
+                sb.append(c);
+            }
+            return sb.toString();
+        }
+
         private static boolean isWildcard(final char c) {
             return c == '*' || c == '?';
+        }
+
+        private static boolean isEscaped(final char c) {
+            return c == '*' || c == '?' || c == '\\';
         }
     }
 }

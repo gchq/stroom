@@ -26,6 +26,10 @@ public class ColumnValueComparator implements Comparator<ColumnValue> {
 
     @Override
     public int compare(final ColumnValue o1, final ColumnValue o2) {
+        // No value is after every value
+        if (o1.getValue() == null || o2.getValue() == null) {
+            return Boolean.compare(o1.getValue() == null, o2.getValue() == null);
+        }
         return genericComparator.compare(o1.getValue(), o2.getValue());
     }
 }

@@ -19,6 +19,7 @@ package stroom.query.common.v2;
 import stroom.query.api.Column;
 import stroom.query.api.DateTimeSettings;
 import stroom.query.api.ExpressionOperator;
+import stroom.query.api.token.TokenException;
 import stroom.query.common.v2.ExpressionPredicateFactory.ValueFunctionFactories;
 import stroom.query.language.functions.Values;
 import stroom.query.language.functions.ref.ErrorConsumer;
@@ -27,6 +28,7 @@ import stroom.util.logging.LambdaLoggerFactory;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.function.BiConsumer;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
 
@@ -74,13 +76,40 @@ public class FilteredMapper implements ItemMapper {
                                     final ExpressionPredicateFactory expressionPredicateFactory,
                                     final ItemMapper parentMapper,
                                     final ConditionErrors errors) {
+        return create(newColumns, rowFilterExpression, dateTimeSettings, errorConsumer, expressionPredicateFactory,
+                parentMapper, errors, null);
+    }
+
+    /// Makes what keeps the rows of a `having`, and of the filters of the columns, where a column whose filter has
+    /// a mistake is told of and leaves no row kept.
+    ///
+    /// @param newColumns                 The columns.
+    /// @param rowFilterExpression        The condition of `having`, or null for none.
+    /// @param dateTimeSettings           The time zone of the query, and the time that `now()` is.
+    /// @param errorConsumer              Is given an error that stops a row being tested.
+    /// @param expressionPredicateFactory Makes what tests a row against the condition.
+    /// @param parentMapper               What gives the rows.
+    /// @param errors                     Is told of each row that is left out because the condition was an
+    ///                                   error for it.
+    /// @param columnFilterMistakes       Is told of the id of each column whose filter has a mistake, and the
+    ///                                   mistake, or null to throw it.
+    /// @return What gives the rows that are kept.
+    public static ItemMapper create(final List<Column> newColumns,
+                                    final ExpressionOperator rowFilterExpression,
+                                    final DateTimeSettings dateTimeSettings,
+                                    final ErrorConsumer errorConsumer,
+                                    final ExpressionPredicateFactory expressionPredicateFactory,
+                                    final ItemMapper parentMapper,
+                                    final ConditionErrors errors,
+                                    final BiConsumer<String, TokenException> columnFilterMistakes) {
         // Combine filters.
         final Optional<Predicate<Values>> optionalCombinedPredicate = createValuesPredicate(
                 newColumns,
                 rowFilterExpression,
                 dateTimeSettings,
                 expressionPredicateFactory,
-                errors);
+                errors,
+                columnFilterMistakes);
 
         // If we have no predicate then return a simple row creator.
         if (optionalCombinedPredicate.isEmpty()) {
@@ -117,11 +146,35 @@ public class FilteredMapper implements ItemMapper {
                                                                     final ExpressionPredicateFactory
                                                                             expressionPredicateFactory,
                                                                     final ConditionErrors errors) {
-        // Create column value filter expression.
+        return createValuesPredicate(newColumns, rowFilterExpression, dateTimeSettings, expressionPredicateFactory,
+                errors, null);
+    }
+
+    /// Makes what keeps the rows of a `having`, and of the filters of the columns, where a column whose filter has
+    /// a mistake is told of and leaves no row kept.
+    ///
+    /// @param newColumns                 The columns.
+    /// @param rowFilterExpression        The condition of `having`, or null for none.
+    /// @param dateTimeSettings           The time zone of the query, and the time that `now()` is.
+    /// @param expressionPredicateFactory Makes what tests a row against the condition.
+    /// @param errors                     Is told of each row that is left out because the condition was an
+    ///                                   error for it.
+    /// @param columnFilterMistakes       Is told of the id of each column whose filter has a mistake, and the
+    ///                                   mistake, or null to throw it.
+    /// @return What keeps a row, or empty if every row is kept.
+    public static Optional<Predicate<Values>> createValuesPredicate(
+            final List<Column> newColumns,
+            final ExpressionOperator rowFilterExpression,
+            final DateTimeSettings dateTimeSettings,
+            final ExpressionPredicateFactory expressionPredicateFactory,
+            final ConditionErrors errors,
+            final BiConsumer<String, TokenException> columnFilterMistakes) {
+        // The filters of the columns.
         final Optional<Predicate<Values>> valuesPredicate = RowValueFilter.create(
                 newColumns,
                 dateTimeSettings,
-                expressionPredicateFactory);
+                expressionPredicateFactory,
+                columnFilterMistakes);
 
         // Apply having filters.
         final ValueFunctionFactories<Values> queryFieldIndex = RowUtil.createColumnNameValExtractor(newColumns);

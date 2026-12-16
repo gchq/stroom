@@ -12386,6 +12386,8 @@ components:
       properties:
         invert:
           type: boolean
+        noValue:
+          type: boolean
         values:
           type: array
           items:
@@ -23209,6 +23211,10 @@ components:
       - $ref: "#/components/schemas/Result"
       - type: object
         properties:
+          columnFilterErrors:
+            type: object
+            additionalProperties:
+              $ref: "#/components/schemas/TokenError"
           fields:
             type: array
             items:

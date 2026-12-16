@@ -31,6 +31,7 @@ import stroom.query.client.result.table.ColumnValuesDataSupplier;
 import stroom.query.client.result.table.FilterCellManager;
 import stroom.svg.shared.SvgImage;
 import stroom.util.shared.NullSafe;
+import stroom.util.shared.TokenError;
 import stroom.widget.datagrid.client.DataGrid;
 import stroom.widget.datagrid.client.Heading;
 import stroom.widget.datagrid.client.HeadingListener;
@@ -66,6 +67,9 @@ import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 public class ColumnsManager implements HeadingListener, FilterCellManager, HasHandlers {
+
+    // The mistake in the filter of each column whose filter has one, by the id of the column
+    private Map<String, TokenError> columnFilterErrors = Collections.emptyMap();
 
     private final EventBus eventBus;
     private final TableController tableController;
@@ -510,6 +514,24 @@ public class ColumnsManager implements HeadingListener, FilterCellManager, HasHa
             tableController.updateColumns();
             tableController.onColumnFilterChange();
         }
+    }
+
+    /// Sets the mistake in the filter of each column whose filter has one, as the last result gave them.
+    ///
+    /// @param columnFilterErrors The mistakes by the id of the column, or null for none.
+    /// @return True if they have changed, so the headers must be drawn again.
+    public boolean setColumnFilterErrors(final Map<String, TokenError> columnFilterErrors) {
+        final Map<String, TokenError> errors = NullSafe.map(columnFilterErrors);
+        if (errors.equals(this.columnFilterErrors)) {
+            return false;
+        }
+        this.columnFilterErrors = errors;
+        return true;
+    }
+
+    @Override
+    public String getColumnFilterError(final Column column) {
+        return NullSafe.get(columnFilterErrors.get(column.getId()), TokenError::getText);
     }
 
     @Override

@@ -1765,7 +1765,8 @@ content can change its meaning, so the branch isn't run against real content unt
      precedence of this record, the same result from either, the advanced quick filter's reading and writing, and
      the help; 6c column filters, the box, the ticks, the formats, include and exclude, and conditional formatting
      rules; 6d the lists that filter in the browser; 6e the old tokeniser, `SimpleStringExpressionParser`,
-     `StringPredicateFactory` and `FilterFieldMapper` go. The quick filter of 6d is for lists of things that Stroom
+     `StringPredicateFactory` and `FilterFieldMapper` go, with `ValPredicateFactory`, which 6c left unused
+     (agreed 2026-12-16). The quick filter of 6d is for lists of things that Stroom
      holds, such as the fields of an Elasticsearch index, the lists of names of fields, the dynamic columns, the tags
      of nodes and the members of a floor map's cluster, which send their rows to the server where only the browser
      has them. Pickers, such as the popup of a selection box, key bindings, keyboard shortcuts and the words of a
@@ -1812,6 +1813,20 @@ content can change its meaning, so the branch isn't run against real content unt
      as many as they open, so that `=week()`, `~(xml)` and `/(a|b)` read as they did, other than after `and`, `or`
      and `not`, so `not(a)` is `not (a)`. The help of the box says the precedence, the match types of order and case
      and `\`.
+   - **How 6c was built**, 2026-12-16: the box below a column's heading is read by `FilterReader` and worked out by
+     `ColumnConditions`, as conditional formatting rules are, naming the column by its id. A term with no match type
+     is contains of text, and of text that the format can't read, and equal of a number, a date or a duration, `*`
+     and `?` being themselves; a whole number typed in a column of durations is milliseconds, as a number in it is.
+     A mistake, as `>abc` in a column of numbers or a quote that isn't closed, comes back with the table's result by
+     the id of its column (`TableResult.columnFilterErrors`), the box is marked invalid with it as its title, and
+     the table shows no rows until it is put right. The ticks list the text that the column shows, with no value as
+     an entry of its own (`ColumnValueSelection.noValue`), after the others, and match that text exactly, or the
+     text of the value with no format, as ticks saved before 8.0 are; the list's own filter is a quick filter of
+     that text, whose mistake is said at its box. A quick filter, and a field of several texts, compare a field of
+     text as text, so `>2024` is in the order of text there and a value that isn't a date isn't a mistake. The
+     formatting rule of each value in the list is worked out on its row as the table's are. Include and exclude of a
+     column that totals are ignored, with a warning that points to the box and `having`, as the browser can't yet
+     tell such a column in the settings.
 7. Lists and JSON, with the fields of sources that have more than one value. Elasticsearch joins the values of a
    field with more than one into one text, even of a field of numbers, which is an error for the row where an
    expression uses it as a number; such a field should give a list.

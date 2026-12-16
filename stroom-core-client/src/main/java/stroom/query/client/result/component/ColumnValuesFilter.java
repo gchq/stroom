@@ -149,6 +149,13 @@ public class ColumnValuesFilter extends Component {
         quickFilter.setText(text, false);
     }
 
+    /// Shows the mistake in what is typed in the filter, as the server found it, or that there is none.
+    ///
+    /// @param filterError The mistake, or null for none.
+    public void setFilterError(final String filterError) {
+        quickFilter.setFilterError(filterError);
+    }
+
     /// Shows no values, and doesn't say there are none, e.g. while they are fetched.
     public void clear() {
         list.setRowData(0, Collections.emptyList());

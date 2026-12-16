@@ -25,6 +25,10 @@ import stroom.query.api.ExpressionOperator;
 import stroom.query.api.OffsetRange;
 import stroom.query.api.ResultRequest;
 import stroom.query.api.TableSettings;
+import stroom.query.api.datasource.QueryField;
+import stroom.query.api.token.TokenErrorUtil;
+import stroom.query.api.token.TokenException;
+import stroom.query.common.v2.ColumnConditions;
 import stroom.query.common.v2.ConditionalFormattingMapper.RuleAndMatcher;
 import stroom.query.common.v2.DataStore;
 import stroom.query.common.v2.ExpressionPredicateFactory;
@@ -34,10 +38,11 @@ import stroom.query.common.v2.Item;
 import stroom.query.common.v2.ItemMapper;
 import stroom.query.common.v2.OpenGroups;
 import stroom.query.common.v2.OpenGroupsImpl;
-import stroom.query.common.v2.RowUtil;
 import stroom.query.common.v2.RowValueFilter;
 import stroom.query.common.v2.SimpleMapper;
-import stroom.query.common.v2.ValPredicateFactory;
+import stroom.query.common.v2.ValueFunctionFactoriesImpl;
+import stroom.query.language.filter.SimpleStringExpressionParser.FieldProvider;
+import stroom.query.language.filter.SingleFieldProvider;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.Values;
 import stroom.util.collections.TrimmedSortedList;
@@ -55,11 +60,15 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 /// Finds the distinct values of a table column for the column's value filter (the tick list).
+///
+/// The values are the text that the column shows of them, by its format, which a tick matches, with no value as
+/// one of them, whose text is null.
 ///
 /// Each value is marked as available if at least one row with that value passes all of the table's
 /// filters: the column text filters, the ticks in every other column and the filter from selections in other
@@ -73,14 +82,17 @@ public class ColumnValuesFinder {
             .comparing((final ColumnValue columnValue) -> !columnValue.isAvailable())
             .thenComparing(new ColumnValueComparator());
 
+    // The one field of the tick list's quick filter, which is the text that a value is shown as.
+    private static final String VALUE = "value";
+    private static final FieldProvider VALUE_FIELD = new SingleFieldProvider(QueryField.createUiText(VALUE));
+    private static final ValueFunctionFactories<String> VALUE_TEXT = new ValueFunctionFactoriesImpl<String>()
+            .putText(VALUE, Function.identity());
+
     private final ExpressionPredicateFactory expressionPredicateFactory;
-    private final ValPredicateFactory valPredicateFactory;
 
     @Inject
-    public ColumnValuesFinder(final ExpressionPredicateFactory expressionPredicateFactory,
-                              final ValPredicateFactory valPredicateFactory) {
+    public ColumnValuesFinder(final ExpressionPredicateFactory expressionPredicateFactory) {
         this.expressionPredicateFactory = expressionPredicateFactory;
-        this.valPredicateFactory = valPredicateFactory;
     }
 
     /// Finds one page of the distinct values of a column, available values first.
@@ -89,12 +101,14 @@ public class ColumnValuesFinder {
     /// @param resultRequest              The table's result request. Its first mapping holds the table settings
     ///                                   whose filters decide which values are available.
     /// @param column                     The column to find values for.
-    /// @param nameFilter                 Text typed into the tick list's quick filter, or null. Values that do
-    ///                                   not match are left out altogether.
+    /// @param nameFilter                 Text typed into the tick list's quick filter, or null, which is a quick
+    ///                                   filter of the text that the values are shown as. Values that do not
+    ///                                   match are left out altogether, as no value is when anything is typed.
     /// @param conditionalFormattingRules The table's conditional formatting rules, used to style each value.
     /// @param pageRequest                The page of values to return.
     /// @param dateTimeSettings           The date time settings to use when evaluating filters.
-    /// @return The requested page of values and the number of available values across all pages.
+    /// @return The requested page of values and the number of available values across all pages, or the mistake
+    ///         in the quick filter, if it has one.
     public ColumnValues find(final DataStore dataStore,
                              final ResultRequest resultRequest,
                              final Column column,
@@ -105,20 +119,28 @@ public class ColumnValuesFinder {
         final TableSettings tableSettings = NullSafe.first(resultRequest.getMappings());
         final List<Column> columns = getTableColumns(dataStore, tableSettings);
         final int columnIndex = indexOf(columns, column.getId());
+        // By the text of each value, where null is no value
         final Map<String, ColumnValue> values = new HashMap<>();
 
         if (columnIndex != -1) {
-            final Predicate<Val> nameFilterPredicate = valPredicateFactory.createValPredicate(
-                    column,
-                    nameFilter,
-                    dateTimeSettings);
+            final AtomicReference<TokenException> mistake = new AtomicReference<>();
+            final Predicate<String> nameFilterPredicate = NullSafe.isBlankString(nameFilter)
+                    ? text -> true
+                    : nonNull(expressionPredicateFactory.create(
+                            nameFilter, VALUE_FIELD, VALUE_TEXT, dateTimeSettings, mistake::set));
+            if (mistake.get() != null) {
+                return new ColumnValues(
+                        Collections.emptyList(), null, TokenErrorUtil.toTokenError(mistake.get()), 0L);
+            }
+            final Function<Val, String> shownText = ColumnConditions.shownText(
+                    columns.get(columnIndex), dateTimeSettings);
             final Predicate<Values> availablePredicate = createAvailablePredicate(
                     columns,
                     columnIndex,
                     NullSafe.get(tableSettings, TableSettings::getAggregateFilter),
                     dateTimeSettings);
             final List<RuleAndMatcher> ruleAndMatchers = getRules(
-                    column,
+                    columns,
                     dateTimeSettings,
                     conditionalFormattingRules);
             final ItemMapper mapper = SimpleMapper.create(dataStore.getColumns(), columns);
@@ -136,6 +158,7 @@ public class ColumnValuesFinder {
                                 values,
                                 row,
                                 columnIndex,
+                                shownText,
                                 nameFilterPredicate,
                                 availablePredicate,
                                 ruleAndMatchers));
@@ -187,18 +210,23 @@ public class ColumnValuesFinder {
                 .orElse(row -> true);
     }
 
+    // The quick filter's predicate of the text of a value, which no value doesn't match, and which is null where
+    // nothing can match.
+    private static Predicate<String> nonNull(final Predicate<String> predicate) {
+        return predicate == null
+                ? text -> false
+                : text -> text != null && predicate.test(text);
+    }
+
     private void addValue(final Map<String, ColumnValue> values,
                           final Item row,
                           final int columnIndex,
-                          final Predicate<Val> nameFilterPredicate,
+                          final Function<Val, String> shownText,
+                          final Predicate<String> nameFilterPredicate,
                           final Predicate<Values> availablePredicate,
                           final List<RuleAndMatcher> ruleAndMatchers) {
-        final Val val = row.getValue(columnIndex);
-        if (val == null || !nameFilterPredicate.test(val)) {
-            return;
-        }
-        final String value = val.toString();
-        if (value == null) {
+        final String value = shownText.apply(row.getValue(columnIndex));
+        if (!nameFilterPredicate.test(value)) {
             return;
         }
 
@@ -206,7 +234,7 @@ public class ColumnValuesFinder {
         if (existing == null) {
             values.put(value, new ColumnValue(
                     value,
-                    getMatchingRuleId(val, ruleAndMatchers),
+                    getMatchingRuleId(row, ruleAndMatchers),
                     isAvailable(row, availablePredicate)));
         } else if (!existing.isAvailable() && isAvailable(row, availablePredicate)) {
             values.put(value, new ColumnValue(value, existing.getMatchingRule(), true));
@@ -223,10 +251,11 @@ public class ColumnValuesFinder {
         }
     }
 
-    private String getMatchingRuleId(final Val val, final List<RuleAndMatcher> ruleAndMatchers) {
+    // The first rule that matches the row of a value, as the table's rows are styled.
+    private String getMatchingRuleId(final Item row, final List<RuleAndMatcher> ruleAndMatchers) {
         return ruleAndMatchers
                 .stream()
-                .filter(ruleAndMatcher -> ruleAndMatcher.matcher().test(Values.of(val)))
+                .filter(ruleAndMatcher -> matches(ruleAndMatcher, row))
                 .findFirst()
                 .map(RuleAndMatcher::rule)
                 .map(ConditionalFormattingRule::getId)
@@ -246,37 +275,31 @@ public class ColumnValuesFinder {
         return new ColumnValues(resultPage.getValues(), resultPage.getPageResponse(), availableCount);
     }
 
-    private List<RuleAndMatcher> getRules(final Column column,
+    private static boolean matches(final RuleAndMatcher ruleAndMatcher, final Item row) {
+        try {
+            return ruleAndMatcher.matcher().test(row);
+        } catch (final RuntimeException e) {
+            LOGGER.debug(e::getMessage, e);
+            return false;
+        }
+    }
+
+    // The rules, which match a row as a column filter does. A rule that can't be worked out matches nothing, as in
+    // the table, which says why.
+    private List<RuleAndMatcher> getRules(final List<Column> columns,
                                           final DateTimeSettings dateTimeSettings,
                                           final List<ConditionalFormattingRule> rules) {
-        final List<ConditionalFormattingRule> activeRules = NullSafe.list(rules)
-                .stream()
-                .filter(ConditionalFormattingRule::isEnabled)
-                .toList();
         final List<RuleAndMatcher> ruleAndMatchers = new ArrayList<>();
-        if (!activeRules.isEmpty()) {
-            final ValueFunctionFactories<Values> queryFieldIndex = RowUtil
-                    .createColumnNameValExtractor(Collections.singletonList(column));
-            for (final ConditionalFormattingRule rule : activeRules) {
+        for (final ConditionalFormattingRule rule : NullSafe.list(rules)) {
+            if (rule.isEnabled()) {
                 try {
-                    final Optional<Predicate<Values>> optionalValuesPredicate =
-                            expressionPredicateFactory.createOptional(
-                                    rule.getExpression(),
-                                    queryFieldIndex,
-                                    dateTimeSettings);
-                    final Predicate<Values> conditionalFormattingPredicate =
-                            optionalValuesPredicate.orElse(t -> true);
-                    ruleAndMatchers.add(new RuleAndMatcher(rule, conditionalFormattingPredicate));
+                    ruleAndMatchers.add(new RuleAndMatcher(rule, ColumnConditions.create(
+                            rule.getExpression(), columns, dateTimeSettings, expressionPredicateFactory)));
                 } catch (final RuntimeException e) {
-                    throw new RuntimeException("Error evaluating conditional formatting rule: " +
-                                               rule.getExpression() +
-                                               " (" +
-                                               e.getMessage() +
-                                               ")", e);
+                    LOGGER.debug(e::getMessage, e);
                 }
             }
         }
-
         return ruleAndMatchers;
     }
 }

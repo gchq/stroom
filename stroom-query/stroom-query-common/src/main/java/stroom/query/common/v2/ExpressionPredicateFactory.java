@@ -214,7 +214,7 @@ public class ExpressionPredicateFactory {
                     .map(ExpressionPredicateFactory::asQuickFilter);
             if (optionalExpressionOperator.isPresent()) {
                 final ValueFunctionFactories<String> valueFunctionFactory =
-                        StringValueFunctionFactory.create(field);
+                        textAsText(StringValueFunctionFactory.create(field));
                 final Optional<Predicate<String>> predicateOptional = createOptional(
                         optionalExpressionOperator.get(),
                         valueFunctionFactory);
@@ -286,7 +286,7 @@ public class ExpressionPredicateFactory {
                     .map(ExpressionPredicateFactory::asQuickFilter);
             return optionalExpressionOperator.flatMap(expressionOperator -> {
                 return createOptionalScoringPredicate(expressionOperator,
-                        valueFunctionFactories,
+                        textAsText(valueFunctionFactories),
                         dateTimeSettings);
             });
         } catch (final RuntimeException e) {
@@ -502,7 +502,7 @@ public class ExpressionPredicateFactory {
             // A field of several values matches where any of them does, each as a text
             final Optional<ScoringPredicate<String>> each = createTermPredicate(
                     term,
-                    new ValueFunctionFactoriesImpl<String>().putText(termField, Function.identity()),
+                    textAsText(new ValueFunctionFactoriesImpl<String>().putText(termField, Function.identity())),
                     dateTimeSettings,
                     wordListProvider);
             final Function<T, Collection<String>> values = multi.createValuesExtractor();
@@ -893,6 +893,19 @@ public class ExpressionPredicateFactory {
     ///
     /// @param operator The expression that a quick filter is read as.
     /// @return The expression as Stroom works it out.
+    // A quick filter, and a field of several texts, compare a field of text as text, whatever its values look like,
+    // so `>2024` is in the order of text, and a value that isn't a date isn't a mistake.
+    private static <T> ValueFunctionFactories<T> textAsText(final ValueFunctionFactories<T> factories) {
+        return fieldName -> {
+            final ValueFunctionFactory<T> factory = factories.get(fieldName);
+            return factory != null
+                   && FieldType.TEXT.equals(factory.getFieldType())
+                   && !(factory instanceof MultiValueFunctionFactory)
+                    ? new TextOnlyFunctionFactory<>(factory)
+                    : factory;
+        };
+    }
+
     static ExpressionOperator asQuickFilter(final ExpressionOperator operator) {
         final List<ExpressionItem> children = new ArrayList<>();
         for (final ExpressionItem child : NullSafe.list(operator.getChildren())) {
@@ -2979,6 +2992,39 @@ public class ExpressionPredicateFactory {
 
     private record ScoredObject<T>(T t, Score score) {
 
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    // A field of text that has no dates or numbers, so a term of it is worked out as text.
+    private record TextOnlyFunctionFactory<T>(ValueFunctionFactory<T> text) implements ValueFunctionFactory<T> {
+
+        @Override
+        public Function<T, Boolean> createNullCheck() {
+            return text.createNullCheck();
+        }
+
+        @Override
+        public Function<T, String> createStringExtractor() {
+            return text.createStringExtractor();
+        }
+
+        @Override
+        public Function<T, Long> createDateExtractor() {
+            throw new MatchException("A field of text has no dates");
+        }
+
+        @Override
+        public Function<T, Double> createNumberExtractor() {
+            throw new MatchException("A field of text has no numbers");
+        }
+
+        @Override
+        public FieldType getFieldType() {
+            return FieldType.TEXT;
+        }
     }
 
 

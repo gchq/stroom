@@ -1175,6 +1175,30 @@ class TestExpressionPredicateFactory {
                 doComparatorTest(userInput, expectedOrderedValues));
     }
 
+    // A quick filter compares a field of text as text, so what looks like a date or a number is put in the order of
+    // text, and a value that isn't one isn't a mistake
+    @Test
+    void quickFilterOrdersTextAsText() {
+        final QueryField name = QueryField.createUiText("name");
+        final FieldProvider fields = new FieldProviderImpl(List.of(name), List.of(name));
+        final ValueFunctionFactoriesImpl<String> values = new ValueFunctionFactoriesImpl<String>()
+                .putText("name", text -> text);
+        final List<String> texts = List.of("red", "2023-12-31", "2024-06-01", "10", "9");
+        final ExpressionPredicateFactory factory = new ExpressionPredicateFactory();
+
+        final Map<String, List<String>> expected = new LinkedHashMap<>();
+        expected.put(">2024-01-01", List.of("red", "2024-06-01", "9"));
+        expected.put("<5", List.of("2023-12-31", "2024-06-01", "10"));
+        expected.put("name:>=9", List.of("red", "9"));
+        expected.forEach((filter, matches) -> {
+            final Predicate<String> predicate = factory.create(
+                    filter, fields, values, DateTimeSettings.builder().build());
+            assertThat(texts.stream().filter(predicate).toList())
+                    .describedAs(filter)
+                    .isEqualTo(matches);
+        });
+    }
+
     // A field of several values, as the tags of a document, matches a term where any one of them does, so equals,
     // starts with and ends with look at each, and contains doesn't find text across two of them
     @Test
