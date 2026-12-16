@@ -257,7 +257,8 @@ class ProposeContextLookupTool extends AbstractBuiltInTool {
         details.put("key", String.join(" + ", key.contextFields()) + " = " + String.join(" + ", key.eventFields()));
         details.put("match rate", key.percent() + "% of " + key.records() + " sample records");
         details.put("outputs", outputs.size() + ", in the table shown");
-        consent.require(call, context, Consent.Request.confirmation(NAME, "Fill " + outputs.size() + " output(s) "
+        consent.require(call, context.formTitled("Context lookup"), Consent.Request.confirmation(NAME,
+                "Fill " + outputs.size() + " output(s) "
                                                                           + "from the context data, map '" + map
                                                                           + "'", details));
         final Map<String, Object> reference = new LinkedHashMap<>();

@@ -556,7 +556,7 @@ class CreatePipelineTool extends AbstractBuiltInTool {
         if (!references.isEmpty()) {
             details.put("reference data", references.stream().map(PipelineWrites::describe).toList());
         }
-        consent.require(call, context, Consent.Request.confirmation(NAME,
+        consent.require(call, context.formTitled("Create the pipeline"), Consent.Request.confirmation(NAME,
                         "Create pipeline '" + proposed + "' from template '" + template.getName() + "'", details)
                 .withEditable(NAME_ARG, "Pipeline name", proposed));
         // The user may have corrected it in the form.
@@ -759,7 +759,7 @@ class CreatePipelineTool extends AbstractBuiltInTool {
         details.put("sets", sets);
         details.put("sends", "each Event, once processed, as a Kafka record through the KafkaConfig set here "
                              + "(stepping sends nothing)");
-        consent.require(call, context, Consent.Request.confirmation(NAME,
+        consent.require(call, context.formTitled("Create the pipeline"), Consent.Request.confirmation(NAME,
                         "Create pipeline '" + proposed + "' with no template: " + chain, details)
                 .withEditable(NAME_ARG, "Pipeline name", proposed));
         final String name = consent.edited(context, NAME_ARG, proposed);
@@ -906,7 +906,7 @@ class CreatePipelineTool extends AbstractBuiltInTool {
         details.put("template", own.template());
         details.put("chain", chain);
         details.put("sets", sets);
-        consent.require(call, context, Consent.Request.confirmation(NAME,
+        consent.require(call, context.formTitled("Create the pipeline"), Consent.Request.confirmation(NAME,
                         "Create pipeline '" + proposed + "' with no template: " + chain, details)
                 .withEditable(NAME_ARG, "Pipeline name", proposed));
         final String name = consent.edited(context, NAME_ARG, proposed);

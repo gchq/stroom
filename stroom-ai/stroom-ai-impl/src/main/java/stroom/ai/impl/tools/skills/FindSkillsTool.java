@@ -303,7 +303,7 @@ public class FindSkillsTool extends AbstractBuiltInTool {
         form.put("type", "object");
         form.put("properties", properties);
         form.put("required", missing.stream().map(Parameter::name).toList());
-        final ElicitResult answer = context.userQuestions().ask(NAME,
+        final ElicitResult answer = context.formTitled("Skill inputs").userQuestions().ask(NAME,
                 UserQuestions.formCallId(request.id(), FORM_KEY),
                 "To run the skill '" + skill.skill().name() + "', give:", form);
         McpElicitations.unlessSentInstead(answer, "To run the skill '" + skill.skill().name() + "', give:", NAME, "");

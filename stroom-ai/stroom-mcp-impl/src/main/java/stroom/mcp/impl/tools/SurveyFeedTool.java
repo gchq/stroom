@@ -712,7 +712,7 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         details.put("default", FeedSampling.SURVEY_STREAMS);
         details.put("fewer streams", "rarer kinds of event are less likely to be found in a call; the survey still "
                                      + "goes on until it is covered");
-        consent.require(call, context, Consent.Request.confirmation(NAME,
+        consent.require(call, context.formTitled("Survey size"), Consent.Request.confirmation(NAME,
                 "Survey feed '" + feed + "' only " + count + " stream(s) a call (the default is "
                 + FeedSampling.SURVEY_STREAMS + ")", details));
         fewerStreams.agree(feed, count);
@@ -2137,7 +2137,7 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
                     : in.size());
             details.put("calls", "as many streams a call as its time allows, up to "
                                  + String.format(Locale.ROOT, "%,d", SurveyWindow.STREAMS_A_CALL));
-            consent.require(call, context, Consent.Request.confirmation(NAME, (spread
+            consent.require(call, context.formTitled("Survey streams"), Consent.Request.confirmation(NAME, (spread
                     ? "Survey " + in.size() + " streams spread over the " + inScope + " streams of feed '" + feed
                       + "' created in " + window.said()
                     : "Survey every one of the " + in.size() + " streams of feed '" + feed + "' created in "
@@ -2903,7 +2903,8 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
             // Read wider than by default, as the user asked: the form they put aside to ask for it is shown again.
             consent.showAgain(context, NAME, SOURCE_FIELD_QUESTION);
         }
-        final Optional<String> answer = consent.answer(call, context, NAME, sourceIntro(feed, candidates,
+        final Optional<String> answer = consent.answer(call, context.formTitled("Source type field"), NAME,
+                sourceIntro(feed, candidates,
                 heads.get(), suggested, heads.said(), heads.canReadMore(), heads.read().indication()),
                 SOURCE_FIELD_QUESTION, options, heads.readMore(), offered);
         if (answer.isEmpty()) {
@@ -3578,7 +3579,8 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         } else if (inChat) {
             answer = Optional.empty();
         } else {
-            answer = consent.answer(call, context, NAME, said + ". Going ahead with the survey as it is, kinds of "
+            answer = consent.answer(call, context.formTitled("Survey coverage"), NAME,
+                    said + ". Going ahead with the survey as it is, kinds of "
                                                          + "event only in streams not read go to the mapping's "
                                                          + "catch-all rules, until review_coverage finds them after "
                                                          + "processing.", ACCEPT_QUESTION, List.of(ACCEPT,
@@ -3687,7 +3689,8 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
                                     || given.toLowerCase(Locale.ROOT).contains("step");
         final Optional<String> answer = answersThis
                 ? Optional.of(given)
-                : consent.answer(call, context, NAME, inPartSaid(reading, other, true) + " Kinds of event that only "
+                : consent.answer(call, context.formTitled("Survey depth"), NAME, inPartSaid(reading, other,
+                        true) + " Kinds of event that only "
                                                        + "appear later in them haven't been seen.",
                         STOP_QUESTION, List.of(STOP_THERE, STEP_FURTHER));
         if (answer.isEmpty()) {
@@ -3802,7 +3805,8 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         if (!fresh.isEmpty()) {
             final Optional<String> answer = NullSafe.isNonBlankString(request.readDeeper())
                     ? Optional.of(request.readDeeper())
-                    : consent.answer(call, context, NAME, SurveyDepth.intro(feed, fresh), SurveyDepth.QUESTION,
+                    : consent.answer(call, context.formTitled("Survey depth"), NAME, SurveyDepth.intro(feed, fresh),
+                            SurveyDepth.QUESTION,
                             SurveyDepth.suggestions(fresh));
             if (answer.isPresent()) {
                 final SurveyDepth.Decision decision = SurveyDepth.decide(answer.get());

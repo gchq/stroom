@@ -106,7 +106,8 @@ class LookupAgreements {
         details.put("used in", String.join("; ", asked.stream().map(lookup -> lookup.function() + " in "
                                                                               + lookup.said()).toList()));
         try {
-            consent.require(call, context, Consent.Request.approval(call.name(), summary, details));
+            consent.require(call, context.formTitled("Lookup"), Consent.Request.approval(call.name(), summary,
+                    details));
         } catch (final ToolRefusal e) {
             if (Consent.notAgreed(summary, call.name(), false).equals(e.getMessage())) {
                 throw new ToolRefusal(refusal + ": the user declined " + calls + " (it "

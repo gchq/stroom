@@ -184,7 +184,7 @@ class ProcessingSources {
             details.put("source pipeline", source.getName());
             details.put("uuid", sourceUuid);
             details.put("indexing pipeline", pipeline.getName());
-            consent.require(call, context, Consent.Request.confirmation(
+            consent.require(call, context.formTitled("Events from another pipeline"), Consent.Request.confirmation(
                     OTHER_SOURCE_ACTION, "Index Events from pipeline '" + source.getName() + "', which this server "
                                          + "did not build? Only its Events are selected (Pipeline condition).",
                     details));

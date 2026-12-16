@@ -150,7 +150,8 @@ class HandEditGate {
         if (!clashes.isEmpty() && !decided.containsKey("*")
             && !copied(decided).keySet().containsAll(clashes.keySet())) {
             upfront = upfrontQuestion(doc, by, items, clashes);
-            final Optional<String> chosen = consent.choose(call, context, ACTION, upfront,
+            final Optional<String> chosen = consent.choose(call, context.formTitled("Hand-edited XSLT"), ACTION,
+                    upfront,
                     List.of(OVERWRITE_ALL, PER_FIELD), "XSLT '" + doc.getName() + "', edited by hand: overwrite it, "
                                                        + "or decide field by field?");
             if (chosen.isPresent()) {
@@ -174,7 +175,8 @@ class HandEditGate {
             // chat.
             final Optional<String> chosen = upfront != null
                     ? Optional.empty()
-                    : consent.choose(call, context, ACTION, question, List.of(KEEP, OVERWRITE),
+                    : consent.choose(call, context.formTitled("Hand-edited XSLT"), ACTION, question, List.of(KEEP,
+                            OVERWRITE),
                             label + ", edited by hand: keep your edit, or use the proposed one?");
             if (chosen.isEmpty()) {
                 final Map<String, Object> options = new LinkedHashMap<>();

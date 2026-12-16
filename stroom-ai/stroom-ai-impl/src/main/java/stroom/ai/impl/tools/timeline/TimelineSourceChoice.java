@@ -259,7 +259,8 @@ class TimelineSourceChoice {
                 "description", "e.g. web proxy logs and Windows events"));
         form.put("properties", properties);
         form.put("required", List.of(CHOICE));
-        final ElicitResult answer = context.userQuestions().ask(toolName, UserQuestions.formCallId(request.id(),
+        final ElicitResult answer = context.formTitled("Data sources").userQuestions().ask(toolName,
+                UserQuestions.formCallId(request.id(),
                 FORM), "Which data sources should the timeline read? Supported: the " + supported.size()
                        + " Elastic Index(es) you can use holding documents" + inPeriod(from, to) + "."
                        + (first == null
@@ -338,7 +339,8 @@ class TimelineSourceChoice {
         form.put("type", "object");
         form.put("properties", Map.of(INDEXES, field));
         form.put("required", List.of(INDEXES));
-        final ElicitResult answer = context.userQuestions().ask(toolName, UserQuestions.formCallId(request.id(),
+        final ElicitResult answer = context.formTitled("Confirm data sources").userQuestions().ask(toolName,
+                UserQuestions.formCallId(request.id(),
                 CONFIRM_FORM), matched.listed().isEmpty()
                 ? "No data source's name or documentation matches '" + words + "'. Which of these?"
                 : "The data sources matching '" + words + "'. Read these?", form);

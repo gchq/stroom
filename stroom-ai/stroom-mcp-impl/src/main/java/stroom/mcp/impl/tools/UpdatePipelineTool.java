@@ -171,7 +171,8 @@ class UpdatePipelineTool extends AbstractBuiltInTool {
         if (structure) {
             // Asked first, before anything is set: the structure is the one change the user confirms.
             final Map<String, Object> changed = writes.changeStructure(context, pipelineUuid, readers, remove, split,
-                    (summary, details) -> consent.require(call, context, Consent.Request.confirmation(NAME,
+                    (summary, details) -> consent.require(call, context.formTitled("Update the pipeline"),
+                            Consent.Request.confirmation(NAME,
                             summary, details)));
             result.put("name", changed.get("name"));
             result.put("type", PipelineDoc.TYPE);

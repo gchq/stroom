@@ -692,7 +692,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         if (given != null && consent.takesChatAnswer(context, NAME, START_QUESTION)) {
             chosen = Optional.of(chatChoice(given, scope.isPresent(), builtByTools));
         } else {
-            chosen = consent.choose(call, context, NAME, message, options, START_QUESTION);
+            chosen = consent.choose(call, context.formTitled("Start the build"), NAME, message, options,
+                    START_QUESTION);
         }
         final Map<String, Object> result = new LinkedHashMap<>();
         if (chosen.isEmpty()) {
@@ -868,7 +869,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             return Optional.of(chosen);
         }
         final String everyOne = "All " + all.size() + " feeds";
-        final Optional<String> answer = consent.answer(calling.call(), calling.context(), NAME,
+        final Optional<String> answer = consent.answer(calling.call(), calling.context().formTitled("Feeds to survey"),
+                NAME,
                 scope.said(UserTimeZones.preference(calling.context())),
                 FEEDS_QUESTION, everyOne);
         if (answer.isEmpty()) {
@@ -2001,7 +2003,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             final Consent.Request request = CatalogueCatchAll.catchAllRequest(check, catalogue,
                     catchAllForms.catchAllReason(calling), untranslatedBy);
             try {
-                consent.require(calling.call(), calling.context(), request.boundTo(shown));
+                consent.require(calling.call(), calling.context().formTitled("Catch-all records"),
+                        request.boundTo(shown));
             } catch (final Consent.SentInstead e) {
                 throw new ToolRefusal(sentInstead(calling.build(), request.summary(), e.sent()));
             } catch (final ToolRefusal e) {
@@ -2045,7 +2048,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                     .boundTo(binding(shown, set, check, catalogue, confirming));
             // The form links the source notes, where every row is, once the doc is there.
             try {
-                consent.require(calling.call(), calling.context(), notesDoc.getUuid() == null
+                consent.require(calling.call(), calling.context().formTitled("Event types"), notesDoc.getUuid() == null
                         ? request
                         : request.withDocuments(notesDoc));
             } catch (final Consent.SentInstead e) {
@@ -2139,7 +2142,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                 .withSuggested(ROLES_ARG, ROLES_QUESTION, ROLES_ANSWERS)
                 .boundTo(binding);
         try {
-            consent.require(calling.call(), calling.context(), request);
+            consent.require(calling.call(), calling.context().formTitled("Event type roles"), request);
         } catch (final Consent.SentInstead e) {
             throw new ToolRefusal(sentInstead(calling.build(), ROLES_SUMMARY, e.sent()));
         }
@@ -2421,7 +2424,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         final ToolCallContext context = calling.context();
         final Optional<String> chosen;
         if (context.userQuestions().canAsk()) {
-            chosen = consent.choose(calling.call(), context, NAME, message, List.of(KEEP_SOME, goOn), question);
+            chosen = consent.choose(calling.call(), context.formTitled("Event types to keep"), NAME, message,
+                    List.of(KEEP_SOME, goOn), question);
         } else if (context.session() != null && context.session().isChat()) {
             // The user is away from the chat: never answered for them.
             throw new ToolRefusal(FormsRequired.cannotAsk(context.session(), NAME, empty

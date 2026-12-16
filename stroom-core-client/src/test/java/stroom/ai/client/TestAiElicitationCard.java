@@ -50,6 +50,16 @@ class TestAiElicitationCard {
             List.of("leave-out"), false, null, "Device", "leave-out");
 
     @Test
+    void aWaitingFormsCardIsHeadedByItsOwnTitleElseByWhoNeedsTheUsersInput() {
+        // Chat 232: every card read "Stroom AI needs your input"; Stroom AI's own forms name themselves.
+        assertThat(AiElicitationCard.heading("Promote the build", "Stroom AI")).isEqualTo("Promote the build");
+        assertThat(AiElicitationCard.heading(" Index template ", "Stroom AI")).isEqualTo("Index template");
+        // Another server's form has no title of its own.
+        assertThat(AiElicitationCard.heading(null, "github")).isEqualTo("github needs your input");
+        assertThat(AiElicitationCard.heading(" ", "github")).isEqualTo("github needs your input");
+    }
+
+    @Test
     void theTitleIsTheQuestionsFirstLine() {
         assertThat(AiElicitationCard.firstLine("""
                 **Records to translate as Unknown events**

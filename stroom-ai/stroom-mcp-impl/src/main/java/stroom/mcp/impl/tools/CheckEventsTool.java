@@ -523,7 +523,8 @@ class CheckEventsTool extends AbstractBuiltInTool {
         details.put("note", "Accepted for the pipeline's current code only: a change of the code asks again. "
                             + "Schema errors and other findings still fail the check.");
         try {
-            consent.require(call, context, Consent.Request.confirmation(NAME, "Accept " + matched.size()
+            consent.require(call, context.formTitled("Accept findings"), Consent.Request.confirmation(NAME,
+                    "Accept " + matched.size()
                     + " check_events finding(s) as expected for the Events of " + names(codes.keySet())
                     + ", so check_events passes with them", details));
         } catch (final Consent.SentInstead e) {

@@ -139,6 +139,41 @@ class TestToolCallContext {
     }
 
     @Test
+    void aTitledContextAsksItsFormsWithTheTitleAndIsTheSameCall() {
+        // Chat 232: every card was headed "Stroom AI needs your input"; each form names itself.
+        final ElicitResult answer = new ElicitResult(Action.ACCEPT, Map.of("q", "yes"));
+        final Map<String, Object> form = Map.of("type", "object", "properties", Map.of());
+        final Map<String, Object> titled = Map.of("type", "object", "properties", Map.of(),
+                UserQuestions.FORM_TITLE, "Promote the build");
+        Mockito.when(elicitations.askUser(5, "promote_build", "c1", "Intro", titled)).thenReturn(answer);
+        final ToolCallContext context = contexts.forChat(5);
+
+        final ToolCallContext promoting = context.formTitled("Promote the build");
+
+        assertThat(promoting.userQuestions().ask("promote_build", "c1", "Intro", form)).isSameAs(answer);
+        // The latest title is the form's, never the first one given.
+        assertThat(context.formTitled("Earlier").formTitled("Promote the build").userQuestions()
+                .ask("promote_build", "c1", "Intro", form)).isSameAs(answer);
+        // The same call: what is kept for it is kept for both.
+        assertThat(promoting.identity()).isSameAs(context);
+        assertThat(promoting.session()).isEqualTo(context.session());
+        assertThat(CallProgress.of(promoting)).isSameAs(CallProgress.of(context));
+        assertThat(promoting.userQuestions().canAsk()).isTrue();
+    }
+
+    @Test
+    void aFormsTitleIsAddedToItsSchemaAndTakenOutForAnMcpClient() {
+        final Map<String, Object> form = Map.of("type", "object", "properties", Map.of());
+
+        final Map<String, Object> titled = UserQuestions.titled(form, " Index template ");
+
+        assertThat(titled).containsEntry(UserQuestions.FORM_TITLE, "Index template");
+        assertThat(UserQuestions.untitled(titled)).isEqualTo(form);
+        assertThat(UserQuestions.titled(form, " ")).isSameAs(form);
+        assertThat(UserQuestions.untitled(form)).isSameAs(form);
+    }
+
+    @Test
     void aChatsMemoryIdIsItsId() {
         assertThat(contexts.forMemoryId(5).session()).isEqualTo(ToolSession.chat(5));
         assertThat(contexts.forMemoryId(null)).isNull();

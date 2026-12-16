@@ -197,7 +197,7 @@ class RenameIndexTool extends AbstractBuiltInTool {
         if (!removals.isEmpty()) {
             details.put("for the cluster admin, once they no longer want them", List.copyOf(removals.keySet()));
         }
-        consent.require(call, context, Consent.Request.confirmation(NAME,
+        consent.require(call, context.formTitled("Rename the index"), Consent.Request.confirmation(NAME,
                 "Use index name '" + newName + "' instead of '" + old + "'", details));
         final ElasticIndexDoc saved = write(doc.copy().indexName(newName).build());
         for (final Destination pipeline : pipelines) {

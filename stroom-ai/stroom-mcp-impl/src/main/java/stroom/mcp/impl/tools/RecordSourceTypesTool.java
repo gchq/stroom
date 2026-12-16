@@ -662,7 +662,8 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
                 final Map<String, Object> details = new LinkedHashMap<>();
                 details.put("feed", at.feed());
                 details.put("source_types", types);
-                consent.require(call, context, Consent.Request.confirmation(NAME, "Rename group '" + was + "' to '"
+                consent.require(call, context.formTitled("Rename the group"), Consent.Request.confirmation(NAME,
+                        "Rename group '" + was + "' to '"
                                                                                   + group + "'?", details));
             }
             scope.put(SCOPE_GROUP, group);
@@ -819,9 +820,11 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
         final Optional<String> answer = given2 != null
                 ? Optional.of(given2)
                 : proposal.lists()
-                        ? consent.answer(call, context, NAME, itemsIntro(feed, field, proposal),
+                        ? consent.answer(call, context.formTitled("Source types"), NAME, itemsIntro(feed, field,
+                                proposal),
                                 ITEMS_QUESTION, List.of(USE_ITEMS, ONE_PER_VALUE))
-                        : consent.answer(call, context, NAME, patternsIntro(feed, field, proposal),
+                        : consent.answer(call, context.formTitled("Source types"), NAME, patternsIntro(feed, field,
+                                proposal),
                                 PATTERNS_QUESTION, List.of(USE_PATTERNS, ONE_PER_VALUE));
         if (answer.isEmpty()) {
             final Map<String, Object> result = new LinkedHashMap<>();
@@ -981,7 +984,8 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
         final Map<String, Object> details = new LinkedHashMap<>();
         details.put("feed", feed);
         details.put("changes", edits.confirmations());
-        consent.require(call, context, Consent.Request.confirmation(NAME, "Change the source type registry of '"
+        consent.require(call, context.formTitled("Source type registry"), Consent.Request.confirmation(NAME,
+                "Change the source type registry of '"
                                                                           + feed + "'", details));
     }
 
@@ -1307,7 +1311,8 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
             options.put(name, "about " + JsonValues.text(profile.getOrDefault("share_percent", 0)) + "% of the "
                               + "records read; " + formatsSaid(profile));
         }
-        final Optional<Consent.Picked> answers = consent.pick(call, context, NAME, scopeIntro(feed, groups),
+        final Optional<Consent.Picked> answers = consent.pick(call, context.formTitled("Source type group"), NAME,
+                scopeIntro(feed, groups),
                 SCOPE_QUESTION, options, GROUP_QUESTION, suggested);
         if (answers.isEmpty()) {
             return Optional.empty();

@@ -2210,7 +2210,8 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                                                                   + "the user", "enum", choices, "default",
                     LEAVE_OUT));
         }
-        final ElicitResult answer = context.userQuestions().ask(NAME, UserQuestions.formCallId(request.id(),
+        final ElicitResult answer = context.formTitled("User fields").userQuestions().ask(NAME,
+                UserQuestions.formCallId(request.id(),
                 USER_FIELDS_FORM), "No field holding the user was found in these indexes (from the call, an AGENTS "
                                    + "doc's ## Fields, a field convention or the index's documentation). Which is "
                                    + "it?", Map.of("type", "object", "properties", properties));
@@ -2286,7 +2287,8 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         if (properties.isEmpty() || !context.userQuestions().canAsk()) {
             return;
         }
-        final ElicitResult answer = context.userQuestions().ask(NAME, UserQuestions.formCallId(request.id(),
+        final ElicitResult answer = context.formTitled("Field meanings").userQuestions().ask(NAME,
+                UserQuestions.formCallId(request.id(),
                 HINTED_FIELDS_FORM), "Nothing names these fields (the call, an AGENTS doc's ## Fields, an index "
                                      + "plan, the index's documentation or a convention). Which are they?",
                 Map.of("type", "object", "properties", properties));
@@ -3629,7 +3631,8 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         final List<String> lines = new ArrayList<>();
         proposed.forEach(found -> lines.add("- " + found.said() + ", e.g. " + String.join("; ",
                 found.examples())));
-        final ElicitResult answer = context.userQuestions().ask(NAME, UserQuestions.formCallId(request.id(),
+        final ElicitResult answer = context.formTitled("Background noise").userQuestions().ask(NAME,
+                UserQuestions.formCallId(request.id(),
                 NOISE_FORM), "These look like background noise, not the person's own activity. Leave them out of "
                                  + "this and later timelines (kept, and said in the result)?\n"
                                  + String.join("\n", lines), Map.of("type", "object", "properties",
@@ -3657,7 +3660,8 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         final Map<String, Object> field = Map.of("type", "string", "title", "Use this classification?", "enum",
                 List.of(USE_CODES, DONT_USE_CODES), "default", USE_CODES);
         final List<String> lines = EventCodes.lines(asked, CODES_SHOWN);
-        final ElicitResult answer = context.userQuestions().ask(NAME, UserQuestions.formCallId(request.id(),
+        final ElicitResult answer = context.formTitled("Event codes").userQuestions().ask(NAME,
+                UserQuestions.formCallId(request.id(),
                 CODES_FORM + "-" + doc.getUuid().substring(0, Math.min(8, doc.getUuid().length()))), "The events of "
                 + doc.getName() + " have no Events XML to go by, so the model classified their event codes "
                 + "(kept for this index once you confirm):\n" + String.join("\n", lines) + (asked.size() > lines.size()
@@ -3961,7 +3965,8 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                     List.of(TimelineAccounts.NOT_SURE, TimelineAccounts.THEIRS, TimelineAccounts.NOT_THEIRS),
                     "default", TimelineAccounts.NOT_SURE));
         }
-        final ElicitResult answer = context.userQuestions().ask(NAME, UserQuestions.formCallId(request.id(),
+        final ElicitResult answer = context.formTitled("Accounts").userQuestions().ask(NAME,
+                UserQuestions.formCallId(request.id(),
                 ACCOUNTS_FORM), "These accounts hold " + entity + "'s name, but nothing shows they are theirs "
                                 + "(no ## Accounts rule, no elevation, not on the same host near in time on "
                                 + "repeated days). Are they " + entity + "'s own? Kept for this chat only.",
@@ -4103,7 +4108,8 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         final String question = TimelineWindow.question(period);
         final Map<String, Object> field = Map.of("type", "string", "title", "Period", "enum",
                 TimelineWindow.options(period, zone), "default", TimelineWindow.whole(period, zone));
-        final ElicitResult answer = context.userQuestions().ask(NAME, UserQuestions.formCallId(request.id(),
+        final ElicitResult answer = context.formTitled("Time window").userQuestions().ask(NAME,
+                UserQuestions.formCallId(request.id(),
                 TimelineWindow.FORM), question, Map.of("type", "object", "properties", Map.of(TimelineWindow.FORM,
                 field), "required", List.of(TimelineWindow.FORM)));
         McpElicitations.unlessSentInstead(answer, question, NAME, "");
@@ -4138,7 +4144,8 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         }
         final Map<String, Object> field = Map.of("type", "string", "title", "Read each event's Events XML?",
                 "enum", List.of(XML_LANES_READ, XML_LANES_HOST), "default", XML_LANES_READ);
-        final ElicitResult answer = context.userQuestions().ask(NAME, UserQuestions.formCallId(request.id(),
+        final ElicitResult answer = context.formTitled("XML lanes").userQuestions().ask(NAME,
+                UserQuestions.formCallId(request.id(),
                 XML_LANES_FORM), xmlLanesQuestion(lanes, config) + " Read it?", Map.of("type", "object",
                 "properties", Map.of(XML_LANES_FORM, field), "required", List.of(XML_LANES_FORM)));
         McpElicitations.unlessSentInstead(answer, "Read each event's Events XML for the lanes?", NAME, "");
@@ -4710,7 +4717,8 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         form.put("type", "object");
         form.put("properties", properties);
         form.put("required", List.copyOf(properties.keySet()));
-        final ElicitResult answer = context.userQuestions().ask(NAME, UserQuestions.formCallId(request.id(),
+        final ElicitResult answer = context.formTitled("Timeline detail").userQuestions().ask(NAME,
+                UserQuestions.formCallId(request.id(),
                 BEYOND_FORM), withLanes
                 ? levelQuestion(estimate) + " " + laneQuestion.question()
                 : levelQuestion(estimate), form);
@@ -4763,7 +4771,8 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         form.put("type", "object");
         form.put("properties", Map.of(LANES_FIELD, laneQuestion.field()));
         form.put("required", List.of(LANES_FIELD));
-        final ElicitResult answer = context.userQuestions().ask(NAME, UserQuestions.formCallId(request.id(),
+        final ElicitResult answer = context.formTitled("Timeline lanes").userQuestions().ask(NAME,
+                UserQuestions.formCallId(request.id(),
                 LANES_FORM), laneQuestion.question(), form);
         McpElicitations.unlessSentInstead(answer, LANES_TITLE, NAME, "");
         laneQuestion.answered(answer);

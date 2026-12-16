@@ -239,7 +239,8 @@ class CreateFeedTool extends AbstractBuiltInTool {
                     : "Create test feed '" + proposed + "' for your sample files (" + String.join(", ", chosen)
                       + ") instead of the data in " + String.join(", ", sources);
         }
-        consent.require(call, context, Consent.Request.confirmation(NAME, summary, details)
+        consent.require(call, context.formTitled("Create the feed"), Consent.Request.confirmation(NAME, summary,
+                details)
                 .withEditable(NAME_ARG, "Feed name", proposed));
         // The user may have corrected it in the form.
         final String name = consent.edited(context, NAME_ARG, proposed);
@@ -304,7 +305,8 @@ class CreateFeedTool extends AbstractBuiltInTool {
         details.put("feed name", proposed);
         details.put("stream type", "Events");
         details.put("holds", "the Events of source type group '" + group + "', from its pipeline");
-        consent.require(call, context, Consent.Request.confirmation(NAME, "Create feed '" + proposed + "' for the "
+        consent.require(call, context.formTitled("Create the feed"), Consent.Request.confirmation(NAME,
+                "Create feed '" + proposed + "' for the "
                                                                           + "Events of group '" + group + "'", details)
                 .withEditable(NAME_ARG, "Feed name", proposed));
         final String name = consent.edited(context, NAME_ARG, proposed);

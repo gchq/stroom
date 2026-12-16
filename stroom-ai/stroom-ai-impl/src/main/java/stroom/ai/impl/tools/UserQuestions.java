@@ -17,9 +17,11 @@
 package stroom.ai.impl.tools;
 
 import stroom.ai.impl.AiChatRunManager;
+import stroom.util.shared.NullSafe;
 
 import io.modelcontextprotocol.spec.McpSchema.ElicitResult;
 
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
 
@@ -45,6 +47,12 @@ public interface UserQuestions {
 
     /// What separates a tool call's id from a form's key in the id of one of several forms the call asks.
     String FORM_SEPARATOR = "#form:";
+
+    /// The key of a form's title in its schema: a short name for the form, e.g. `Promote the build`, which Stroom
+    /// AI's chat shows as the heading of the form's card (decided by the user 2026-12-17, from chat 232: every card
+    /// was headed "Stroom AI needs your input"). Not part of an MCP form's schema: an MCP client is sent the form
+    /// without it ([#untitled]).
+    String FORM_TITLE = "title";
 
     /// @return False if the user can't be asked now, e.g. as they aren't watching the chat (an unattended run).
     boolean canAsk();
@@ -108,6 +116,29 @@ public interface UserQuestions {
         return callId == null
                 ? null
                 : callId + FORM_SEPARATOR + key;
+    }
+
+    /// @param form  The questions, as an MCP form's schema.
+    /// @param title The form's title ([#FORM_TITLE]), or null for none.
+    /// @return The questions with their form's title; as they are where no title is given.
+    static Map<String, Object> titled(final Map<String, Object> form, final String title) {
+        if (form == null || NullSafe.isBlankString(title)) {
+            return form;
+        }
+        final Map<String, Object> titled = new LinkedHashMap<>(form);
+        titled.put(FORM_TITLE, title.strip());
+        return titled;
+    }
+
+    /// @param form The questions, as an MCP form's schema, with or without a title.
+    /// @return The questions without their form's title ([#FORM_TITLE]), as an MCP client is sent them.
+    static Map<String, Object> untitled(final Map<String, Object> form) {
+        if (form == null || !form.containsKey(FORM_TITLE)) {
+            return form;
+        }
+        final Map<String, Object> untitled = new LinkedHashMap<>(form);
+        untitled.remove(FORM_TITLE);
+        return untitled;
     }
 
     /// @param formCallId A form's id, from [#formCallId], or a tool call's own id.

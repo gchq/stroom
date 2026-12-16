@@ -753,7 +753,8 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
             earlier = lines != null;
         }
         if (lines == null) {
-            lines = consent.choose(call, context, NAME, TRACE_QUESTION, List.copyOf(TRACE_ANSWERS.keySet()), null)
+            lines = consent.choose(call, context.formTitled("Stack traces"), NAME, TRACE_QUESTION,
+                    List.copyOf(TRACE_ANSWERS.keySet()), null)
                     .map(TRACE_ANSWERS::get)
                     .orElse(null);
         }

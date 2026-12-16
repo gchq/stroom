@@ -50,6 +50,8 @@ public final class ToolCallContext {
     private final ChatPlace chatPlace;
     // The thread the call is served on (the context is made on it): an MCP client's cancel interrupts it.
     private final Thread callThread;
+    // The context standing for the call: this one, or the one a titled context was made from (formTitled).
+    private final ToolCallContext identity;
 
     private ToolCallContext(final Builder builder) {
         this.session = Objects.requireNonNull(builder.session, "session");
@@ -66,6 +68,26 @@ public final class ToolCallContext {
         this.sideCalls = Objects.requireNonNullElse(builder.sideCalls, ModelSideCalls.NONE);
         this.chatPlace = Objects.requireNonNullElse(builder.chatPlace, ChatPlace.NONE);
         this.callThread = Thread.currentThread();
+        this.identity = this;
+    }
+
+    // The same call's context, asking the user with the questions given.
+    private ToolCallContext(final ToolCallContext source, final UserQuestions userQuestions) {
+        this.session = source.session;
+        this.workspace = source.workspace;
+        this.userWorkspace = source.userWorkspace;
+        this.userQuestions = userQuestions;
+        this.progress = source.progress;
+        this.timeLimit = source.timeLimit;
+        this.limits = source.limits;
+        this.runContext = source.runContext;
+        this.links = source.links;
+        this.localZoneId = source.localZoneId;
+        this.preferredTimeZone = source.preferredTimeZone;
+        this.sideCalls = source.sideCalls;
+        this.chatPlace = source.chatPlace;
+        this.callThread = source.callThread;
+        this.identity = source.identity;
     }
 
     /// @param session The session the call is made in.
@@ -205,6 +227,22 @@ public final class ToolCallContext {
     public String toString() {
         return "ToolCallContext{session=" + session.kind() + " " + session.id() + ", caller=" + caller().name()
                + "}";
+    }
+
+    /// The same call's context, giving each form it asks the user a title ([UserQuestions#FORM_TITLE]): a short name
+    /// for the form, e.g. `Promote the build`, set where the form is asked, which Stroom AI's chat shows as the
+    /// heading of the form's card. It is the same call: what is kept for the call is kept for both ([#identity()]).
+    ///
+    /// @param title The title of the forms asked with it, in sentence case.
+    /// @return The call's context, titling its forms.
+    public ToolCallContext formTitled(final String title) {
+        return new ToolCallContext(this, new TitledUserQuestions(userQuestions, title));
+    }
+
+    /// @return The context standing for the call: the same for this context and every one [#formTitled] gives, so
+    /// what is kept for a call (by context) is kept for the call, whichever of them is given.
+    public ToolCallContext identity() {
+        return identity;
     }
 
     /// The context of a call another call makes as one of its steps (a skill's step `run_skill` makes): the same

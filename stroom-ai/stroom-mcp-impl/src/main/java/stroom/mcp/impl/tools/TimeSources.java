@@ -303,7 +303,8 @@ final class TimeSources {
             try {
                 // Each round a form of its own: the same question, only the intro changed, would be the same form,
                 // given the answer just refused again.
-                answered = consent.chooseOrTypeEach(call, context, action, intro, questions, round);
+                answered = consent.chooseOrTypeEach(call, context.formTitled("Time zone"), action, intro, questions,
+                        round);
             } catch (final Consent.Declined e) {
                 // Declined: no zone, the draft's note saying the user is to be asked, as when no form is shown.
                 return null;
@@ -520,7 +521,8 @@ final class TimeSources {
             kept.usedEarlier(argument);
             return earlier.get();
         }
-        final String answered = consent.choose(call, context, action, question, List.copyOf(answers.keySet()), null)
+        final String answered = consent.choose(call, context.formTitled("Record time"), action, question,
+                List.copyOf(answers.keySet()), null)
                 .map(answers::get)
                 .orElse(null);
         if (answered != null && !NONE.equals(answered)) {

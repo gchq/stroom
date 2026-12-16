@@ -446,7 +446,7 @@ class VerifyIndexTool extends AbstractBuiltInTool {
             dashboard.put("saved", true);
             searchedWith = IndexChecks.Dashboard.of(doc.getUuid(), name, doc.getDashboardConfig());
         } else {
-            consent.require(call, context, Consent.Request.confirmation(
+            consent.require(call, context.formTitled("Verification dashboard"), Consent.Request.confirmation(
                     NAME, "Create the verification dashboard '" + name + "' on index '" + index.name() + "'",
                     design));
             final DashboardConfig config = IndexChecks.dashboardConfig(source, fields, timeField, window,
@@ -663,7 +663,7 @@ class VerifyIndexTool extends AbstractBuiltInTool {
                     streamIds)).build());
         }
         if (!shown.equals(fields)) {
-            consent.require(call, context, Consent.Request.confirmation(
+            consent.require(call, context.formTitled("Dashboard columns"), Consent.Request.confirmation(
                     NAME, "Change the columns of dashboard '" + name + "'", design));
             write(doc.copy().dashboardConfig(IndexChecks.dashboardConfig(source, fields, timeField, window,
                     streamIds)).build());

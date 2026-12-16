@@ -432,7 +432,8 @@ final class DocumentedTypes {
         if (given != null && consent.takesChatAnswer(context, NAME, question)) {
             chosen = Optional.of(furtherInChat(given));
         } else {
-            chosen = consent.choose(call, context, NAME, message, List.of(FURTHER_OPTION, STOP_OPTION), question);
+            chosen = consent.choose(call, context.formTitled("Search further"), NAME, message, List.of(FURTHER_OPTION,
+                    STOP_OPTION), question);
         }
         if (chosen.isEmpty()) {
             return inChat(calling, question, message, searching, "further or stop");
@@ -520,7 +521,8 @@ final class DocumentedTypes {
         if (given != null && consent.takesChatAnswer(context, NAME, question)) {
             return Optional.of(inChatAnswers(given, types, options.contains(SEARCH_OPTION)));
         }
-        final Optional<String> chosen = consent.choose(call, context, NAME, message, options, question);
+        final Optional<String> chosen = consent.choose(call, context.formTitled("Documented types"), NAME, message,
+                options, question);
         if (chosen.isEmpty()) {
             return Optional.empty();
         }
@@ -531,7 +533,8 @@ final class DocumentedTypes {
         }
         final Map<String, Consent.Question> questions = new LinkedHashMap<>();
         types.forEach(type -> questions.put(type.typeId(), new Consent.Question(line(type), each)));
-        final Optional<Map<String, String>> picked = consent.chooseEach(call, context, NAME, question + " (each)",
+        final Optional<Map<String, String>> picked = consent.chooseEach(call, context.formTitled("Documented types"),
+                NAME, question + " (each)",
                 questions);
         if (picked.isEmpty()) {
             return Optional.empty();

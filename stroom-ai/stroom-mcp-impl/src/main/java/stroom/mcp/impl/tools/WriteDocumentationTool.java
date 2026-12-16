@@ -639,7 +639,7 @@ class WriteDocumentationTool extends AbstractBuiltInTool {
             details.put("errors", accepting.stream()
                     .map(WriteDocumentationTool::acceptedSaid)
                     .toList());
-            consent.require(call, context, Consent.Request.confirmation(
+            consent.require(call, context.formTitled("Benign errors"), Consent.Request.confirmation(
                     NAME, "Record " + accepting.size() + " kind(s) of error as benign for pipeline '"
                           + pipeline.getName() + "', so they are not raised again", details));
         }

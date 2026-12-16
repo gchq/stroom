@@ -2416,13 +2416,23 @@ public class AskStroomAiPresenter
         // Never greyed out: a required box left empty is marked when it is clicked (decided by the user 2026-12-16).
         final Consumer<HtmlBuilder> submitButton = nav -> AiElicitationCard.appendSubmitButton(nav,
                 AiElicitationCard.submitAttributes(formId));
+        // A short name a Stroom AI tool gives its form, e.g. "Promote the build": the card's heading, over its message.
+        final String formTitle = pending
+                ? AiElicitationForm.title(json)
+                : null;
         hb.div(card -> {
-            if (pending && questions) {
+            if (pending && questions && formTitle == null) {
                 final String title = AiElicitationCard.firstLine(message, "Some questions for you");
                 card.div(title, Attribute.className("ai-approval-title"));
                 AiElicitationCard.appendPages(card, fields, formId, true, title, submitButton);
+            } else if (pending && questions) {
+                card.div(formTitle, Attribute.className("ai-approval-title"));
+                card.div(content -> content.append(markdownConverter.convertUntrustedMarkdownToHtml(
+                                AiElicitationCard.messageMarkdown(message))),
+                        Attribute.className("ai-elicitation-message"));
+                AiElicitationCard.appendPages(card, fields, formId, true, message, submitButton);
             } else if (pending) {
-                card.div(server + " needs your input", Attribute.className("ai-approval-title"));
+                card.div(AiElicitationCard.heading(formTitle, server), Attribute.className("ai-approval-title"));
                 // As Markdown, sanitised as the chat's answers are.
                 card.div(content -> content.append(markdownConverter.convertUntrustedMarkdownToHtml(
                                 AiElicitationCard.messageMarkdown(message))),

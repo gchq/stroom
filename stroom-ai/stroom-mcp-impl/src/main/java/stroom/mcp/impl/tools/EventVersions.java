@@ -758,7 +758,8 @@ public class EventVersions {
         final Map<String, String> labels = new LinkedHashMap<>();
         docs.forEach(doc -> labels.put(label(doc), doc.getUuid()));
         final String question = docQuestion(version, docs.size());
-        final Optional<String> picked = consent.choose(call, context, "event_logging_schema_document", question,
+        final Optional<String> picked = consent.choose(call, context.formTitled("Schema document"),
+                "event_logging_schema_document", question,
                 List.copyOf(labels.keySet()), null);
         if (picked.isPresent()) {
             remember(context, build, version, how, labels.getOrDefault(picked.get(), picked.get()));
@@ -800,7 +801,8 @@ public class EventVersions {
                 .map(this::forkVersion)
                 .distinct()
                 .toList()) + ")", namespace));
-        final Optional<String> picked = consent.choose(call, context, "events_schema_variant", VARIANT_QUESTION,
+        final Optional<String> picked = consent.choose(call, context.formTitled("Schema variant"),
+                "events_schema_variant", VARIANT_QUESTION,
                 List.copyOf(labels.keySet()), null);
         if (picked.isPresent()) {
             final Variant variant = new Variant(labels.get(picked.get()), FORM);
@@ -838,7 +840,8 @@ public class EventVersions {
                     ? versions.get(i) + " (newest installed, recommended)"
                     : versions.get(i), versions.get(i));
         }
-        final Optional<String> picked = consent.choose(call, context, "event_logging_version", VERSION_QUESTION,
+        final Optional<String> picked = consent.choose(call, context.formTitled("Schema version"),
+                "event_logging_version", VERSION_QUESTION,
                 List.copyOf(labels.keySet()), null);
         if (picked.isPresent()) {
             return Target.of(labels.getOrDefault(picked.get(), picked.get()));
@@ -865,7 +868,8 @@ public class EventVersions {
         final Map<String, XmlSchemaDoc> labels = new LinkedHashMap<>();
         forks.forEach(fork -> labels.put(forkVersion(fork) + ": " + heldSchemas.path(fork), fork));
         final String question = forkVersionQuestion(namespace);
-        final Optional<String> picked = consent.choose(call, context, "events_fork_version", question,
+        final Optional<String> picked = consent.choose(call, context.formTitled("Schema fork version"),
+                "events_fork_version", question,
                 List.copyOf(labels.keySet()), null);
         if (picked.isPresent()) {
             return forkTarget(context, build, labels.get(picked.get()), FORM);

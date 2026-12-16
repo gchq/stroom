@@ -2989,7 +2989,8 @@ public class CompareActivityTool extends AbstractWorkspaceTool {
         form.put("properties", Map.of("choice", Map.of("type", "string", "title", "Peers", "enum",
                 List.of(READ_FIRST, NO_PEERS), "default", READ_FIRST)));
         form.put("required", List.of("choice"));
-        final ElicitResult answer = context.userQuestions().ask(NAME, UserQuestions.formCallId(request.id(),
+        final ElicitResult answer = context.formTitled("Peer comparison").userQuestions().ask(NAME,
+                UserQuestions.formCallId(request.id(),
                 PEERS_FORM), active + " people were active in " + source.source().name() + ". Finding the "
                              + "person's peers reads one event of each for their group, at most " + MAX_PEOPLE
                              + " a call.", form);

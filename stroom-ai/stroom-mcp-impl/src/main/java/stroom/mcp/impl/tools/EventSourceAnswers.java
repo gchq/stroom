@@ -227,7 +227,8 @@ final class EventSourceAnswers {
             if (table != null) {
                 ShownAgain.shownInChat(call, context, table);
             }
-            optionalAnswer = askOptional(call, context, action, build, EventSourceForm.optionalIntro(
+            optionalAnswer = askOptional(call, context.formTitled(EventSourceForm.optionalTitle(numbering.at(OPTIONAL),
+                    numbering.total())), action, build, EventSourceForm.optionalIntro(
                     numbering.at(OPTIONAL), numbering.total()), questions, asking);
         }
         // Every form answered, declined or put aside in this call: the next call numbers its own.
@@ -296,7 +297,8 @@ final class EventSourceAnswers {
             askingNow.forEach(row -> questions.put(row.element(), question(row)));
             final Optional<Map<String, Consent.OpenAnswer>> form;
             try {
-                form = consent.chooseAndTypeEach(call, context, action, intro(heading, refusedBefore), questions,
+                form = consent.chooseAndTypeEach(call, context.formTitled(EventSourceForm.title(heading)), action,
+                        intro(heading, refusedBefore), questions,
                         round);
             } catch (final Consent.Declined e) {
                 declined(build, context, askingNow.stream().map(EventSourceForm.Row::element).toList(), null);
@@ -419,7 +421,8 @@ final class EventSourceAnswers {
             final String intro = EventSourceForm.namesEachIntro(heading);
             final Optional<Map<String, Consent.OpenAnswer>> form;
             try {
-                form = consent.chooseAndTypeEach(call, context, action, refusedBefore == null
+                form = consent.chooseAndTypeEach(call, context.formTitled(EventSourceForm.title(heading)), action,
+                        refusedBefore == null
                         ? intro
                         : intro + " Asked again: " + refusedBefore, questions, round);
             } catch (final Consent.Declined e) {

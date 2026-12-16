@@ -128,7 +128,7 @@ class ProcessingApprovals {
             details.put("you say", "an index template of yours for it is already committed to the cluster");
             details.put("not checked", "that template against the documents the pipeline writes: a field it maps "
                                        + "otherwise is rejected or mis-mapped");
-            consent.require(call, context, Consent.Request.confirmation(
+            consent.require(call, context.formTitled("Own index template"), Consent.Request.confirmation(
                     action, "Index into Elasticsearch index '" + index + "' with your own index template, not one "
                             + "agreed here", details));
             final PipelineDoc doc = pipelineDocs.read(pipeline.getUuid());

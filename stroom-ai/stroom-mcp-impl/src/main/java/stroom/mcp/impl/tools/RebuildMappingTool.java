@@ -434,7 +434,7 @@ class RebuildMappingTool extends AbstractBuiltInTool {
         final Optional<CatalogueReadBack> catalogue = catalogueReadBack(rebuild);
         catalogue.filter(read -> !read.fromMapping().said().isEmpty())
                 .ifPresent(read -> details.put("event types", read.fromMapping().said()));
-        consent.require(call, context, Consent.Request.confirmation(NAME,
+        consent.require(call, context.formTitled("Rebuilt mapping"), Consent.Request.confirmation(NAME,
                 "Save the mapping rebuilt from XSLT '" + rebuild.ref().getName() + "' (" + mode + "), and the XSLT "
                 + "regenerated from it: " + (differences.isEmpty()
                         ? "it wrote the same output as the XSLT for all " + rebuild.proof().records()

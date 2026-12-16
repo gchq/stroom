@@ -639,8 +639,20 @@ final class EventSourceForm {
     /// @param forms How many the call shows.
     /// @return The optional values' form's message.
     static String optionalIntro(final int at, final int forms) {
-        return "EventSource optional values (" + at + " of " + forms + "): the values in the table above, which the "
-               + "schema doesn't require.";
+        return optionalTitle(at, forms) + ": the values in the table above, which the schema doesn't require.";
+    }
+
+    /// @param at    Which form it is.
+    /// @param forms How many the call shows.
+    /// @return The optional values' form's title, e.g. `EventSource optional values (4 of 4)`.
+    static String optionalTitle(final int at, final int forms) {
+        return "EventSource optional values (" + at + " of " + forms + ")";
+    }
+
+    /// @param heading The form and where it is, e.g. `System (1 of 3)`.
+    /// @return An EventSource form's title, e.g. `EventSource System (1 of 3)`.
+    static String title(final String heading) {
+        return "EventSource " + heading;
     }
 
     /// Gives each element's entries a fallback, the value written where their source gives none, where they have

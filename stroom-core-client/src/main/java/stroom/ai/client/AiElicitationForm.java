@@ -43,6 +43,25 @@ final class AiElicitationForm {
     }
 
     /// @param json An ELICITATION message.
+    /// @return The form's own title (its schema's `title`, a short name Stroom AI's own tools give each form), or
+    /// null if it has none, as another server's form has none.
+    static String title(final String json) {
+        try {
+            final JSONObject message = JSONParser.parseStrict(json).isObject();
+            final JSONObject schema = object(message.get("schema"));
+            final String title = schema != null
+                    ? text(schema, "title")
+                    : null;
+            return title == null || title.isBlank()
+                    ? null
+                    : title.strip();
+        } catch (final RuntimeException e) {
+            // Not a form that can be shown.
+            return null;
+        }
+    }
+
+    /// @param json An ELICITATION message.
     /// @return The form's fields, in order.
     static List<Field> fields(final String json) {
         final List<Field> fields = new ArrayList<>();

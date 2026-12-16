@@ -173,7 +173,7 @@ class SetShapeHandlingTool extends AbstractBuiltInTool {
         details.put("build", build);
         details.put("reason", reason);
         details.put("kinds", signatures.size() + ", in the table shown");
-        consent.require(call, context, Consent.Request.confirmation(NAME,
+        consent.require(call, context.formTitled("Kinds of event"), Consent.Request.confirmation(NAME,
                 verb + ": " + signatures.size() + " kind(s) of event in feed '" + feed + "'", details));
         SurveyDoc.setHandling(state, signatures, handling, reason.strip(), SurveyDoc.at(Instant.now()));
         surveyDocuments.write(context.session(), record.get(), SurveyDoc.render(state));

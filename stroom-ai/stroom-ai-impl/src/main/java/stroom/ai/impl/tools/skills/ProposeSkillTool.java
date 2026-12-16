@@ -410,7 +410,8 @@ public class ProposeSkillTool extends AbstractWorkspaceTool {
         form.put("type", "object");
         form.put("properties", properties);
         form.put("required", List.of(FORM_NAME, FORM_WHEN));
-        final ElicitResult answer = context.userQuestions().ask(NAME, UserQuestions.formCallId(request.id(),
+        final ElicitResult answer = context.formTitled("Skill details").userQuestions().ask(NAME,
+                UserQuestions.formCallId(request.id(),
                 DRAFT_FORM), "A few things only you know about the skill to save", form);
         McpElicitations.unlessSentInstead(answer, "A few things only you know about the skill to save", NAME, "");
         return answer.action() == ElicitResult.Action.ACCEPT

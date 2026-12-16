@@ -18,6 +18,7 @@ package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolResult;
+import stroom.ai.impl.tools.UserQuestions;
 import stroom.docref.DocRef;
 import stroom.explorer.shared.ExplorerNode;
 import stroom.feed.shared.FeedDoc;
@@ -66,6 +67,9 @@ class TestCreateFeedTool {
         assertThat(user.shown()).singleElement().asString().startsWith("Create feed 'ACME-VPN-V1.0'")
                 .contains("- build: onboard-acme", "- feed name: ACME-VPN-V1.0", "- encoding: UTF-16LE",
                         "- stream type: Raw Events");
+        // Titled for its card in the chat (decided by the user 2026-12-17, from chat 232).
+        assertThat(user.schemas()).singleElement()
+                .satisfies(schema -> assertThat(schema).containsEntry(UserQuestions.FORM_TITLE, "Create the feed"));
 
         final DocRef feed = feeds.feedNamed("ACME-VPN-V1.0");
         assertThat(feeds.world.guard().buildOf(feed)).contains("onboard-acme");

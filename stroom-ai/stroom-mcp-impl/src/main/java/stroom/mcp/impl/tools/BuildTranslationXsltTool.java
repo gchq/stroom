@@ -1208,7 +1208,8 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         if (recalled != null) {
             return recalled;
         }
-        final Optional<String> chosen = consent.choose(call, context, NAME, question, ModuleEdits.options(edit),
+        final Optional<String> chosen = consent.choose(call, context.formTitled("Hand-edited module"), NAME, question,
+                ModuleEdits.options(edit),
                 "'" + edit.name() + "', edited by hand: keep the edit, discard it, or stop?");
         if (chosen.isEmpty()) {
             throw new ToolRefusal(ModuleEdits.refusal(edit, question));
@@ -1672,7 +1673,7 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
                                                          + "group's events, or change it.");
                 continue;
             }
-            final Optional<String> chosen = consent.choose(call, context, NAME,
+            final Optional<String> chosen = consent.choose(call, context.formTitled("Other source type"), NAME,
                     SourceTypeGroups.OTHER_SOURCE_TYPE_QUESTION + ": " + said + ". Keep it, or change it?",
                     List.of(SourceTypeGroups.CHANGE_IT, SourceTypeGroups.KEEP_IT),
                     "Keep '" + other.value() + "' as " + other.path() + "?");
@@ -2015,7 +2016,8 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
                 : String.join(", ", types.subList(0, Consent.LINES_SHOWN)) + " and " + (types.size()
                                                                                        - Consent.LINES_SHOWN)
                   + " more";
-        final Optional<String> chosen = consent.choose(call, context, NAME, "Source type group '" + b.group.group()
+        final Optional<String> chosen = consent.choose(call, context.formTitled("New source type group"), NAME,
+                "Source type group '" + b.group.group()
                                                                             + "' (" + named + ") is new. It gets a "
                                                                             + "pipeline of its own, '" + pipeline
                                                                             + "', which reads every stream of the "
@@ -2161,7 +2163,7 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
                                + Consent.reviewNote(request.reviewed()));
             return Optional.of(review);
         } else {
-            answer = consent.answer(call, context, NAME,
+            answer = consent.answer(call, context.formTitled("Confirmed event types"), NAME,
                     "This mapping translates event types you confirmed otherwise, as shown in the chat.",
                     "Keep the mapping's change, or follow what you confirmed", List.of(KEEP_CHANGE, FOLLOW_CONFIRMED));
         }
@@ -2225,7 +2227,8 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
                                             final List<ConfirmedEventTypes.Lost> asking,
                                             final String earlier) {
         if (!startsWith(earlier, FOLLOW_CONFIRMED)) {
-            final Optional<String> chosen = consent.choose(call, context, NAME, "You answered: \""
+            final Optional<String> chosen = consent.choose(call, context.formTitled("Event types"), NAME,
+                    "You answered: \""
                             + Consent.heading(earlier, MOST_WORDS_QUOTED) + "\". Of the event types shown in the chat "
                             + "that this mapping translates otherwise than you confirmed, which does that mean?",
                     List.of(KEEP_CHANGE, FOLLOW_CONFIRMED), "Keep the mapping's change, or follow what you confirmed");
@@ -2371,7 +2374,7 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         }
         // The form says which records in plain words; the answer is bound to the table shown by its review id, which
         // the form doesn't show (it meant nothing to the user).
-        consent.require(call, context, Consent.Request.confirmation(NAME,
+        consent.require(call, context.formTitled("Unknown events"), Consent.Request.confirmation(NAME,
                 "Translate these records as Unknown events (what happened in them isn't known; the chat lists them "
                 + "in full)", TranslationBuilds.unknownFormDetails(kept, sampled, check.get("records")))
                 .boundTo(shown));
@@ -2467,7 +2470,8 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
                            + ", as in " + ToolText.list(feedAnswers.get(answer.get())) + "). Only if the user "
                            + "says otherwise in the chat, call again with " + DOMAIN_SPLIT_ARG + " as they say.";
         } else {
-            answer = consent.choose(call, context, NAME, DomainSplits.question(unasked) + (feedAnswers.isEmpty()
+            answer = consent.choose(call, context.formTitled("Split user domains"), NAME,
+                    DomainSplits.question(unasked) + (feedAnswers.isEmpty()
                     ? ""
                     : " The feed's groups differ: " + feedAnswers.entrySet().stream()
                             .map(entry -> entry.getKey() + " in " + ToolText.list(entry.getValue()))
@@ -2586,7 +2590,8 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
                 .toList();
         final Map<String, String> answers = unasked.isEmpty()
                 ? Map.of()
-                : PlaceholderChoices.byValue(unasked, consent.chooseEach(call, context, NAME, PlaceholderChoices.INTRO,
+                : PlaceholderChoices.byValue(unasked, consent.chooseEach(call, context.formTitled("Stand-in values"),
+                        NAME, PlaceholderChoices.INTRO,
                         PlaceholderChoices.questions(unasked, PlaceholderChoices.OPTIONS, device)).orElse(Map.of()));
         final List<String> leaveOut = new ArrayList<>();
         final Set<String> fallBack = new LinkedHashSet<>();

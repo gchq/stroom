@@ -717,7 +717,7 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         }
         // The tidy-up, a choice in the form, ticked to start: the user unticks it to keep the test data.
         try {
-            consent.require(call, context, tidy.offeredIn(Consent.Request.approval(NAME,
+            consent.require(call, context.formTitled("Promote the build"), tidy.offeredIn(Consent.Request.approval(NAME,
                     "Promote build '" + build + "' as shown in the chat", tidy.inForm(shortForm)).boundTo(bound)));
         } catch (final Consent.SentInstead e) {
             // The form is where the user says what to change (decided by the user 2026-12-07): their words go back
@@ -1586,7 +1586,8 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         final String intro = "Build '" + build + "' is for feeds in different folders (" + String.join("; ", where)
                              + "). Where do the documents they share go (the pipelines, XSLTs, index and "
                              + "documentation): the first feed's folder, or another folder you name?";
-        final Optional<String> answer = consent.answer(call, context, NAME, intro, "Folder for the shared "
+        final Optional<String> answer = consent.answer(call, context.formTitled("Shared documents folder"), NAME, intro,
+                "Folder for the shared "
                                                                                    + "documents", first);
         if (answer.isEmpty()) {
             throw new ToolRefusal("Not promoted yet: " + intro + " Ask the user, then call again with destinations "

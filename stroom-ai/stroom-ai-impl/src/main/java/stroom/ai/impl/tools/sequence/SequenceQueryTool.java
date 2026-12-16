@@ -1385,7 +1385,7 @@ public class SequenceQueryTool extends AbstractWorkspaceTool {
             throw new WorkspaceException(SequenceWindow.maxspanRefusal(suggested));
         }
         final Map<String, Duration> options = SequenceWindow.maxspanOptions(suggested);
-        final ElicitResult answer = context.userQuestions().ask(NAME,
+        final ElicitResult answer = context.formTitled("Sequence time span").userQuestions().ask(NAME,
                 UserQuestions.formCallId(request.id(), MAXSPAN_FORM), MAXSPAN_QUESTION + " " + WIDER_NOTE,
                 SequenceWindow.maxspanForm(options));
         McpElicitations.unlessSentInstead(answer, MAXSPAN_QUESTION, NAME, "");

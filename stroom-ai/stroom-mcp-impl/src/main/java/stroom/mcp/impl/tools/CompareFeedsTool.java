@@ -296,7 +296,8 @@ class CompareFeedsTool extends AbstractBuiltInTool {
             options.put(conflict.key(), each);
             questions.put(conflict.key(), new Consent.Question(conflict.question(), List.copyOf(each.keySet())));
         }
-        final Optional<Map<String, String>> chosen = consent.chooseEach(call, context, NAME, "Build '" + build
+        final Optional<Map<String, String>> chosen = consent.chooseEach(call, context.formTitled("Compare feeds"), NAME,
+                "Build '" + build
                                                                                               + "': "
                                                                                               + String.join(" ",
                 comparison.said().isEmpty()
@@ -330,7 +331,8 @@ class CompareFeedsTool extends AbstractBuiltInTool {
                                                          + "no zone in?", offered, OTHER_ZONE, "The zone (an IANA "
                                                                                                + "name or offset)"));
             }
-            final Optional<Map<String, String>> given = consent.chooseOrTypeEach(call, context, NAME,
+            final Optional<Map<String, String>> given = consent.chooseOrTypeEach(call,
+                    context.formTitled("Feed time zones"), NAME,
                     "Build '" + build + "': some of its feeds' times have no zone or offset, and each feed may "
                     + "write them in its own. Each feed's zone is kept for its translation.", asked);
             if (given.isEmpty()) {

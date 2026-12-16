@@ -186,7 +186,7 @@ class StartBuildTool extends AbstractBuiltInTool {
         }
         final String said = "Build '" + build + "' already exists, with these steps done: " + String.join(", ", done)
                             + ".";
-        final Optional<String> answer = consent.answer(call, context, NAME, said,
+        final Optional<String> answer = consent.answer(call, context.formTitled("Existing build"), NAME, said,
                 "Carry on from it, or start afresh", List.of(CARRY_ON, START_AFRESH));
         if (answer.isEmpty()) {
             final Map<String, Object> result = new LinkedHashMap<>();

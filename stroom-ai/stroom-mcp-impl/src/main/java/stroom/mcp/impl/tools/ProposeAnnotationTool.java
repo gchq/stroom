@@ -290,7 +290,7 @@ class ProposeAnnotationTool extends AbstractBuiltInTool {
                 .withSuggested(CHANGES, "Your answer", APPROVE)
                 .boundTo(binding);
         try {
-            consent.require(call, context, request);
+            consent.require(call, context.formTitled("Annotation"), request);
         } catch (final Consent.SentInstead e) {
             throw new ToolRefusal("The user sent a message instead of answering the form"
                                   + (NullSafe.isBlankString(e.sent())

@@ -73,6 +73,8 @@ final class McpUserQuestions implements UserQuestions {
                             final Map<String, Object> form) {
         // In sentence case, as every form reads (FormText); not bold, as a client may show the text as it is.
         final String text = FormText.sentenceCase(intro);
-        return slot.releasedWhile(() -> ToolDeadline.paused(() -> forms.ask(session, exchange, text, form)));
+        // A form's title is Stroom AI's chat's alone: an MCP form's schema has none.
+        final Map<String, Object> sent = UserQuestions.untitled(form);
+        return slot.releasedWhile(() -> ToolDeadline.paused(() -> forms.ask(session, exchange, text, sent)));
     }
 }

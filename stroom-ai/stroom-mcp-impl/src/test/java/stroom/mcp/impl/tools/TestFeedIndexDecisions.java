@@ -64,6 +64,8 @@ class TestFeedIndexDecisions {
     private static final String SECURITY_INDEX = "pega-security-events";
     private static final long MAIL_EVENTS = 10L;
 
+    // A client that can't show forms: the form questions are Consent's, mocked here.
+    private final ToolCallContext context = BuildToolCalls.context();
     private SourceTypeGroups groups;
     private StreamReader streamReader;
     private FeedIndexDecisions decisions;
@@ -103,7 +105,7 @@ class TestFeedIndexDecisions {
         final FieldPlan mine = plan("pega-mail-events", PlannedField.of("StreamId", "id", "@StreamId"),
                 PlannedField.of("Direction", "keyword", "EventDetail/TypeId"));
 
-        final FeedIndexDecisions.ForPlan forPlan = decisions.forPlan(call("{}"), null, BUILD, List.of(MAIL_EVENTS),
+        final FeedIndexDecisions.ForPlan forPlan = decisions.forPlan(call("{}"), context, BUILD, List.of(MAIL_EVENTS),
                 mine, "draft_index_mapping");
 
         // Nothing of the security group's inherited, nothing clashing.
@@ -122,9 +124,9 @@ class TestFeedIndexDecisions {
         final FieldPlan mine = plan("pega-mail-events", PlannedField.of("StreamId", "id", "@StreamId"),
                 PlannedField.of("Direction", "keyword", "EventDetail/TypeId"));
 
-        final FeedIndexDecisions.ForPlan drafted = decisions.forPlan(call("{}"), null, BUILD, List.of(MAIL_EVENTS),
+        final FeedIndexDecisions.ForPlan drafted = decisions.forPlan(call("{}"), context, BUILD, List.of(MAIL_EVENTS),
                 mine, "draft_index_mapping", true);
-        final FeedIndexDecisions.ForPlan amended = decisions.forPlan(call("{}"), null, BUILD, List.of(MAIL_EVENTS),
+        final FeedIndexDecisions.ForPlan amended = decisions.forPlan(call("{}"), context, BUILD, List.of(MAIL_EVENTS),
                 mine, "draft_index_mapping");
 
         assertThat(drafted.plan().fields()).extracting(PlannedField::name).containsExactly("StreamId", "TypeId");
@@ -138,14 +140,14 @@ class TestFeedIndexDecisions {
 
     @Test
     void anotherGroupsIndexIsRefusedUnlessTheUserAskedToShareIt() {
-        assertThatThrownBy(() -> decisions.forPlan(call("{}"), null, BUILD, List.of(MAIL_EVENTS),
+        assertThatThrownBy(() -> decisions.forPlan(call("{}"), context, BUILD, List.of(MAIL_EVENTS),
                 plan(SECURITY_INDEX, PlannedField.of("StreamId", "id", "@StreamId")), "draft_index_mapping"))
                 .isInstanceOf(ToolRefusal.class)
                 .hasMessageContaining("is the index of group(s) " + SECURITY)
                 .hasMessageContaining("an index of its own")
                 .hasMessageContaining("'pega-mail-events', say")
                 .hasMessageContaining("share_index_with='" + SECURITY + "'");
-        assertThatThrownBy(() -> decisions.forPlan(call("{\"share_index_with\": \"PEGA nothing\"}"), null, BUILD,
+        assertThatThrownBy(() -> decisions.forPlan(call("{\"share_index_with\": \"PEGA nothing\"}"), context, BUILD,
                 List.of(MAIL_EVENTS), plan(SECURITY_INDEX, PlannedField.of("StreamId", "id", "@StreamId")),
                 "draft_index_mapping"))
                 .isInstanceOf(ToolRefusal.class)
@@ -159,7 +161,7 @@ class TestFeedIndexDecisions {
                 PlannedField.of("TypeId", "long", "EventDetail/TypeId"));
 
         final FeedIndexDecisions.ForPlan forPlan = decisions.forPlan(call("{\"share_index_with\": \"" + SECURITY
-                                                                           + "\"}"), null, BUILD,
+                                                                           + "\"}"), context, BUILD,
                 List.of(MAIL_EVENTS), shared, "draft_index_mapping");
 
         assertThat(forPlan.plan().fields()).extracting(PlannedField::name).contains("StreamId", "TypeId", "UserId");
@@ -170,7 +172,7 @@ class TestFeedIndexDecisions {
         assertThat(String.valueOf(forPlan.said().get("index_clashes"))).contains("Field TypeId: long",
                 "keyword in index " + SECURITY_INDEX);
         // Named by its index, as by its group.
-        assertThat(decisions.forPlan(call("{\"share_index_with\": \"" + SECURITY_INDEX + "\"}"), null, BUILD,
+        assertThat(decisions.forPlan(call("{\"share_index_with\": \"" + SECURITY_INDEX + "\"}"), context, BUILD,
                 List.of(MAIL_EVENTS), plan(SECURITY_INDEX, PlannedField.of("StreamId", "id", "@StreamId")),
                 "draft_index_mapping").said()).containsEntry("shared_with", List.of(SECURITY));
     }
@@ -353,14 +355,14 @@ class TestFeedIndexDecisions {
                     new FeedIndexes.Decided("user", "2026-11-14T10:00:00Z", "pega-1"));
 
             // Re-worded: the same value, the same field.
-            final FeedIndexDecisions.ForPlan reworded = decisions.forPlan(call("{}"), null, BUILD,
+            final FeedIndexDecisions.ForPlan reworded = decisions.forPlan(call("{}"), context, BUILD,
                     List.of(MAIL_EVENTS), plan(backend, "pega-mail-events", PlannedField.of("StreamId", "id",
                             "@StreamId"), PlannedField.constant("Org", "ACME", "Organisation name.")),
                     "draft_index_mapping");
             assertThat(reworded.said()).as(backend).doesNotContainKeys("index_clashes", "constant_changes");
 
             // A new value: taken on Lucene, said; asked on Elasticsearch (no form here: said for the agent).
-            final FeedIndexDecisions.ForPlan changed = decisions.forPlan(call("{}"), null, BUILD,
+            final FeedIndexDecisions.ForPlan changed = decisions.forPlan(call("{}"), context, BUILD,
                     List.of(MAIL_EVENTS), plan(backend, "pega-mail-events", PlannedField.of("StreamId", "id",
                             "@StreamId"), PlannedField.constant("Org", "ACME Pty Ltd", "The organisation.")),
                     "draft_index_mapping");

@@ -20,6 +20,7 @@ import stroom.ai.impl.AiChatRunManager;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolSession;
+import stroom.ai.impl.tools.UserQuestions;
 import stroom.ai.impl.tools.draft.DraftMapping;
 import stroom.ai.impl.tools.generation.TranslationMapping;
 import stroom.ai.impl.tools.generation.XsltGenerator;
@@ -166,6 +167,11 @@ class TestEventSourceStep {
         // One form a group, one after another in the call, then the optional values' (decided by the user
         // 2026-12-14).
         assertThat(EventSourceForms.intros(world)).extracting(intro -> intro.substring(0, intro.indexOf(':')))
+                .containsExactly("EventSource System (1 of 4)", "EventSource Generator (2 of 4)",
+                        "EventSource Device (3 of 4)", "EventSource optional values (4 of 4)");
+        // Each form titled for its card in the chat (decided by the user 2026-12-17, from chat 232).
+        assertThat(world.formsShown).extracting(form -> String.valueOf(form.get(UserQuestions.FORM_TITLE)))
+                .filteredOn(title -> title.startsWith(EventSourceForms.FORM))
                 .containsExactly("EventSource System (1 of 4)", "EventSource Generator (2 of 4)",
                         "EventSource Device (3 of 4)", "EventSource optional values (4 of 4)");
         final String shown = EventSourceForms.shown(world);

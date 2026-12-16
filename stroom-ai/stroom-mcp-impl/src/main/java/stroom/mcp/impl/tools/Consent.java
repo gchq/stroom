@@ -1738,7 +1738,8 @@ public class Consent {
     }
 
     private CallState state(final ToolCallContext context) {
-        return calls.computeIfAbsent(context, ignored -> new CallState());
+        // By the call: a titled context (ToolCallContext.formTitled) is the same call's.
+        return calls.computeIfAbsent(context.identity(), ignored -> new CallState());
     }
 
     private static boolean isTrue(final Object value) {

@@ -150,7 +150,7 @@ class IndexDocumentation {
         final String target = request.build() + "\n" + ref.getUuid() + "\n" + folder + "\n" + (beside == null
                 ? ""
                 : beside.getUuid());
-        agreements.require(call, context, target, Consent.Request.confirmation(
+        agreements.require(call, context.formTitled("Document the index"), target, Consent.Request.confirmation(
                 WriteDocumentationTool.NAME, "Document the existing " + (ElasticIndexDoc.TYPE.equals(ref.getType())
                         ? "Elastic Index"
                         : "Lucene Index") + " doc '" + ref.getName() + "' (" + folder + ")", asked));

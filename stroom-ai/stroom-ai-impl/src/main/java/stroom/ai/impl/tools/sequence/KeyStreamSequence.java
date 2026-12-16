@@ -472,7 +472,7 @@ public class KeyStreamSequence {
         form.put("type", "object");
         form.put("properties", Map.of(RUN_FORM, field));
         form.put("required", List.of(RUN_FORM));
-        final ElicitResult answer = context.userQuestions().ask(SequenceQueryTool.NAME,
+        final ElicitResult answer = context.formTitled("Sequence run").userQuestions().ask(SequenceQueryTool.NAME,
                 UserQuestions.formCallId(call.callId(), RUN_FORM), question, form);
         McpElicitations.unlessSentInstead(answer, question, SequenceQueryTool.NAME, "");
         final String chosen = answer.action() == ElicitResult.Action.ACCEPT

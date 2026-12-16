@@ -159,7 +159,7 @@ class TemplateReviews {
                               + "it was agreed." + Consent.reviewNote(reviewed));
             return Optional.of(round);
         }
-        consent.require(call, context, Consent.Request.confirmation(action,
+        consent.require(call, context.formTitled("Index template"), Consent.Request.confirmation(action,
                 "Use Elasticsearch index template '" + name + "' for index '" + destination.get("index name")
                 + "' (cluster " + destination.get("cluster") + "), as shown in the chat",
                 summary(name, body)).boundTo(devTools));

@@ -546,7 +546,8 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
         final Map<String, Object> details = new LinkedHashMap<>();
         details.put("index", indexName);
         details.put("fields", CreateIndexDocTool.planShown(plan, context));
-        consent.require(call, context, Consent.Request.confirmation(NAME, "Index plan for '" + indexName + "'",
+        consent.require(call, context.formTitled("Index plan"), Consent.Request.confirmation(NAME,
+                "Index plan for '" + indexName + "'",
                         details)
                 // The acceptance a button, the user's amendments typed under it, as the catalogue's set form.
                 .withSuggested(AMENDMENTS, "Your answer", accept)
@@ -730,7 +731,8 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
                 : "no convention given");
         details.put("index template", "built from Elasticsearch defaults, not from an index you already have");
         details.put("instead", "paste an example index template, or name an existing index in Stroom to follow");
-        consent.require(call, context, Consent.Request.confirmation(NAME, "Index '" + indexName
+        consent.require(call, context.formTitled("No example template"), Consent.Request.confirmation(NAME,
+                "Index '" + indexName
                                                                           + "' into Elasticsearch without an "
                                                                           + "example index template", details));
         return Optional.empty();
@@ -797,7 +799,7 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
         // Picked in get_field_conventions' form: the user isn't asked again (what can't be read through Stroom is
         // said in the result, for the agent to tell them).
         if (!draft.likeIndex.equals(draft.chosen.get("like_index"))) {
-            consent.require(call, context,
+            consent.require(call, context.formTitled("Field names"),
                     Consent.Request.confirmation(NAME, "Name the fields of index '" + indexName + "' after an "
                                                        + "existing index in Stroom", details));
         }
@@ -1093,7 +1095,8 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
         if (found.isEmpty()) {
             return plan.withStandIns(remembered);
         }
-        final Optional<Map<String, String>> answers = consent.chooseEach(call, context, NAME,
+        final Optional<Map<String, String>> answers = consent.chooseEach(call, context.formTitled("Stand-in values"),
+                NAME,
                 PlaceholderChoices.EVENTS_INTRO,
                 PlaceholderChoices.questions(found, List.copyOf(PlaceholderChoices.EVENTS_OPTIONS.keySet())));
         if (answers.isEmpty()) {
@@ -1464,7 +1467,8 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
         ordered.forEach(c -> labels.put(c.equals(proposed)
                 ? c + " (proposed)"
                 : c, c));
-        final Optional<String> chosen = consent.choose(call, context, NAME, "Which field holds each record's time? It "
+        final Optional<String> chosen = consent.choose(call, context.formTitled("Record time"), NAME,
+                "Which field holds each record's time? It "
                                                                             + "is indexed as @timestamp.",
                 List.copyOf(labels.keySet()), null);
         if (chosen.isPresent()) {
@@ -1537,7 +1541,8 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
         if (found.isEmpty()) {
             return discovery.withStandIns(remembered);
         }
-        final Optional<Map<String, String>> answers = consent.chooseEach(call, context, NAME,
+        final Optional<Map<String, String>> answers = consent.chooseEach(call, context.formTitled("Stand-in values"),
+                NAME,
                 PlaceholderChoices.JSON_INTRO,
                 PlaceholderChoices.questions(found, List.copyOf(PlaceholderChoices.JSON_OPTIONS.keySet())));
         if (answers.isEmpty()) {

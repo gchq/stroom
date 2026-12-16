@@ -75,7 +75,8 @@ public final class CallProgress {
     /// @param context A call's context.
     /// @return The call's progress: the same one each time it is asked for in the call.
     public static CallProgress of(final ToolCallContext context) {
-        return CALLS.computeIfAbsent(context, found -> new CallProgress(found.progress(), System::currentTimeMillis));
+        return CALLS.computeIfAbsent(context.identity(), found -> new CallProgress(found.progress(),
+                System::currentTimeMillis));
     }
 
     /// Tells the client what the call is doing now.

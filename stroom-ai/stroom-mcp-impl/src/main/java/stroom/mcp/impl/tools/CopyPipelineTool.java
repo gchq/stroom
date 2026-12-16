@@ -331,7 +331,7 @@ class CopyPipelineTool extends AbstractBuiltInTool {
                 : version.editable(Consent.Request.confirmation(NAME, "Copy pipeline '" + source.getName() + "' as "
                                                                       + "a new version, '" + proposedName + "'",
                         details));
-        consent.require(call, context, request);
+        consent.require(call, context.formTitled("Copy the pipeline"), request);
         final NewVersion settled = version == null
                 ? null
                 : version.settled(consent, context);

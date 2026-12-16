@@ -216,7 +216,8 @@ final class WrapperChoice {
         }
         // The message refers to the table; the short prompt is the answer's heading, so neither is cut off.
         final List<String> options = options(candidate);
-        final Optional<String> chosen = consent.choose(call, context, action, question(candidate), options,
+        final Optional<String> chosen = consent.choose(call, context.formTitled("Wrapper field"), action,
+                question(candidate), options,
                 prompt(candidate));
         if (chosen.isEmpty()) {
             return Optional.empty();

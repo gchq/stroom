@@ -305,7 +305,7 @@ class CreateIndexDocTool extends AbstractBuiltInTool {
         if (elastic) {
             request = request.withEditable(INDEX_NAME_ARG, "Elasticsearch index name", indexName);
         }
-        consent.require(call, context, request);
+        consent.require(call, context.formTitled("Create the index doc"), request);
         // The user may have corrected the names in the form.
         final String name = consent.edited(context, NAME_ARG, proposedName);
         final String proposed = indexName;
@@ -421,7 +421,8 @@ class CreateIndexDocTool extends AbstractBuiltInTool {
         details.put("fields in the plan", ToolText.list(fieldPlan.fields().stream().map(PlannedField::name)
                 .toList()));
         details.put("fields", planShown(fieldPlan, context));
-        consent.require(call, context, Consent.Request.confirmation(NAME, "Add the plan's fields to Lucene index "
+        consent.require(call, context.formTitled("Add index fields"), Consent.Request.confirmation(NAME,
+                "Add the plan's fields to Lucene index "
                                                                           + "doc '" + index.getName() + "'", details));
         final Map<String, Object> result = new LinkedHashMap<>();
         result.put("type", LuceneIndexDoc.TYPE);
@@ -449,7 +450,8 @@ class CreateIndexDocTool extends AbstractBuiltInTool {
         details.put("index name", existing.getIndexName());
         details.put("cluster now", from);
         details.put("cluster after", cluster.getName());
-        consent.require(call, context, Consent.Request.confirmation(NAME, "Change the cluster of Elastic Index doc '"
+        consent.require(call, context.formTitled("Change the cluster"), Consent.Request.confirmation(NAME,
+                "Change the cluster of Elastic Index doc '"
                                                                           + existing.getName() + "' from '" + from
                                                                           + "' to '" + cluster.getName() + "'",
                 details));

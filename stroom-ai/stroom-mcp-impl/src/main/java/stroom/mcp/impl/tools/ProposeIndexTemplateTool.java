@@ -581,7 +581,8 @@ class ProposeIndexTemplateTool extends AbstractBuiltInTool {
         if (consent == null || consent.takesChatAnswer(context, NAME, EXAMPLE_QUESTION)) {
             return Optional.empty();
         }
-        final Optional<String> chosen = consent.choose(call, context, NAME, EXAMPLE_QUESTION,
+        final Optional<String> chosen = consent.choose(call, context.formTitled("Index template"), NAME,
+                EXAMPLE_QUESTION,
                 List.of(NO_EXAMPLE, PASTE), null);
         if (chosen.isEmpty()) {
             consent.askInChat(context, NAME, EXAMPLE_QUESTION);

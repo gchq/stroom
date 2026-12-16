@@ -121,7 +121,8 @@ final class FieldNameClashes {
             questions.put(field, new Consent.OpenQuestion(question(clash), List.of(renameOption(field, name), STOP),
                     "Rename it to the name typed below", "New name for " + ToolText.repr(field)));
         }
-        final Optional<Map<String, String>> answers = consent.chooseOrTypeEach(call, context, action, QUESTION
+        final Optional<Map<String, String>> answers = consent.chooseOrTypeEach(call,
+                context.formTitled("Field name clashes"), action, QUESTION
                 + ": rename one of each, or stop.", questions);
         if (answers.isEmpty()) {
             throw new ToolRefusal(chatNote(open));

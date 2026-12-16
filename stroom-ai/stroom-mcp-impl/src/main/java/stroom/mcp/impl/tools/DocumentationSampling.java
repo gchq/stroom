@@ -283,7 +283,8 @@ class DocumentationSampling {
                 settled = kept.get();
                 return settled;
             }
-            final Optional<Map<String, String>> answers = sampling.consent.chooseOrTypeEach(call, context,
+            final Optional<Map<String, String>> answers = sampling.consent.chooseOrTypeEach(call,
+                    context.formTitled("Documentation sample"),
                     WriteDocumentationTool.NAME, shortfall.summary(), Map.of(QUESTION, new Consent.OpenQuestion(
                             "Continue sampling?", List.of(STOP_OPTION, ALL_OPTION), OTHER, TYPED_TITLE)));
             if (answers.isEmpty()) {

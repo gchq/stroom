@@ -260,7 +260,8 @@ class FeedIndexDecisions {
         details.put("now", String.valueOf(shared.get().get(BACKEND)));
         details.put("kept in", kept(feed));
         details.put("applies to", "every later build of the feed; indexes already made keep their backend");
-        consent.require(call, context, Consent.Request.confirmation(tool, "Change feed '" + feed + "' to index into "
+        consent.require(call, context.formTitled("Index backend"), Consent.Request.confirmation(tool,
+                "Change feed '" + feed + "' to index into "
                                                                           + backend, details));
         settle(context, build, backend, null);
         return true;
@@ -369,7 +370,8 @@ class FeedIndexDecisions {
             details.put("now", index);
             details.put("kept in", kept(feed));
             details.put("history", "documents already in " + index + " stay there: forward only");
-            consent.require(call, context, Consent.Request.confirmation(tool, "Index group '" + group
+            consent.require(call, context.formTitled("New index"), Consent.Request.confirmation(tool,
+                    "Index group '" + group
                                                                               + "' into a new index '"
                                                                               + plan.indexName() + "'", details));
             said.put("new_version_of", index);
@@ -440,7 +442,8 @@ class FeedIndexDecisions {
         if (lines.size() > Consent.LINES_SHOWN) {
             said.put("index_clashes", lines);
         }
-        final Optional<Map<String, String>> answers = consent.chooseEach(call, context, tool, intro, questions);
+        final Optional<Map<String, String>> answers = consent.chooseEach(call, context.formTitled("Index clashes"),
+                tool, intro, questions);
         if (answers.isEmpty()) {
             said.put("index_clashes", lines);
             said.put("clash_hint", consent.whyInChat(context, tool, intro) + ". Ask the user about each of "

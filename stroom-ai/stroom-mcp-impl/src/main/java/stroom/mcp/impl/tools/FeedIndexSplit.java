@@ -175,7 +175,8 @@ class FeedIndexSplit {
         final List<String> options = access.same()
                 ? List.of(SHARED, PER_FEED)
                 : List.of(PER_FEED + " (recommended)", SHARED);
-        final Optional<String> answer = consent.choose(call, context, CreateIndexDocTool.NAME, why + QUESTION,
+        final Optional<String> answer = consent.choose(call, context.formTitled("Index for the group"),
+                CreateIndexDocTool.NAME, why + QUESTION,
                 options, QUESTION);
         if (answer.isEmpty()) {
             throw new ToolRefusal("Not made yet: build '" + build + "' is for several feeds. " + why + "Ask the "

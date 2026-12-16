@@ -676,7 +676,8 @@ class DraftCefMappingTool extends AbstractBuiltInTool {
             return Shape.single(null, null);
         }
         final List<String> offered = new ArrayList<>(options.keySet());
-        final Optional<String> chosen = consent.choose(call, context, NAME, TEMPLATE_QUESTION, offered,
+        final Optional<String> chosen = consent.choose(call, context.formTitled("CEF template"), NAME,
+                TEMPLATE_QUESTION, offered,
                 TEMPLATE_PROMPT);
         if (chosen.isPresent() && byOption.containsKey(chosen.get())) {
             return decided(byOption.get(chosen.get()), "the user chose '" + byOption.get(chosen.get()).getName()
@@ -1112,7 +1113,8 @@ class DraftCefMappingTool extends AbstractBuiltInTool {
         if (earlier.isPresent()) {
             return earlier;
         }
-        final Optional<Boolean> chosen = consent.choose(call, context, NAME, CUSTOM_QUESTION, CUSTOM_OPTIONS,
+        final Optional<Boolean> chosen = consent.choose(call, context.formTitled("CEF custom fields"), NAME,
+                CUSTOM_QUESTION, CUSTOM_OPTIONS,
                         CUSTOM_PROMPT)
                 .map(CUSTOM_OPTIONS.get(1)::equals);
         chosen.ifPresent(allowed -> choices.chooseCustomKeys(request.build(), allowed));

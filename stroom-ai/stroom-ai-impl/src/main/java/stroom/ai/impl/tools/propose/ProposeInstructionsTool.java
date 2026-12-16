@@ -414,7 +414,8 @@ public class ProposeInstructionsTool extends AbstractWorkspaceTool {
         final Map<String, Object> form = new LinkedHashMap<>();
         form.put("type", "object");
         form.put("properties", properties);
-        final ElicitResult answer = context.userQuestions().ask(NAME, UserQuestions.formCallId(request.id(),
+        final ElicitResult answer = context.formTitled("Instruction fields").userQuestions().ask(NAME,
+                UserQuestions.formCallId(request.id(),
                 DRAFT_FORM), "Which fields hold these in " + plan.folder() + "? Only what the indexes and docs "
                              + "there don't settle is asked.", form);
         McpElicitations.unlessSentInstead(answer, "Which fields hold these?", NAME, "");

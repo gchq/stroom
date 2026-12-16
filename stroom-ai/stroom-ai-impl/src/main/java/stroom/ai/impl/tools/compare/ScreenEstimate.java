@@ -265,7 +265,8 @@ final class ScreenEstimate {
         form.put("required", List.of(FORM));
         final String question = "This screen reads " + text + ". Screen them all, or narrow it first (fewer "
                                 + "sources, a shorter window, or a filter)?";
-        final ElicitResult answer = context.userQuestions().ask(tool, UserQuestions.formCallId(callId, FORM),
+        final ElicitResult answer = context.formTitled("Population screen").userQuestions().ask(tool,
+                UserQuestions.formCallId(callId, FORM),
                 question, form);
         McpElicitations.unlessSentInstead(answer, question, tool, "");
         final String chosen = answer.action() == ElicitResult.Action.ACCEPT

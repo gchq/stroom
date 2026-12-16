@@ -559,7 +559,8 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
         if (details.containsKey(ProcessingApprovals.INDEX_TEMPLATE)) {
             summary += " Approve only once the agreed index template is committed to the cluster.";
         }
-        consent.require(call, context, Consent.Request.approval(NAME, summary, details).withDocuments(run.ref()));
+        consent.require(call, context.formTitled("Start processing"), Consent.Request.approval(NAME, summary,
+                details).withDocuments(run.ref()));
         if (run.clear()) {
             indexingRuns.deleteIndexShards(run.lucene().getUuid());
         }

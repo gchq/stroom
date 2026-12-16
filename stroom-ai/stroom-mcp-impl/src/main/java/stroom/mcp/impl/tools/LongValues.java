@@ -517,7 +517,8 @@ final class LongValues {
                                           final List<Map<String, Object>> longest,
                                           final List<LongField> fields) {
         final Map<String, String> answers = answers(longest, fields);
-        return consent.choose(call, context, DraftTranslationMappingTool.NAME, question(longest, fields),
+        return consent.choose(call, context.formTitled("Long values"), DraftTranslationMappingTool.NAME,
+                question(longest, fields),
                         List.copyOf(answers.keySet()), "Values longer than the JSON parser keeps")
                 .map(answers::get);
     }

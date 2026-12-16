@@ -518,7 +518,8 @@ public class RunSkillTool extends AbstractBuiltInTool {
         final String question = estimate + ". Run it?";
         final String key = FORM + "-" + ProposeCodeChangeTool.sha256(skillName + "\n" + String.join("\n", people))
                 .substring(0, 12);
-        final ElicitResult answer = context.userQuestions().ask(NAME, UserQuestions.formCallId(request.id(), key),
+        final ElicitResult answer = context.formTitled("Run the skill").userQuestions().ask(NAME,
+                UserQuestions.formCallId(request.id(), key),
                 question, form);
         McpElicitations.unlessSentInstead(answer, "Run '" + skillName + "'?", NAME, "");
         final String chosen = answer.action() == ElicitResult.Action.ACCEPT

@@ -285,7 +285,8 @@ class GetFieldConventionsTool extends AbstractBuiltInTool {
                 final Map<String, String> labels = new LinkedHashMap<>();
                 labels.put("Elasticsearch", FieldPlan.ELASTICSEARCH);
                 labels.put("Lucene (kept inside Stroom, no cluster)", FieldPlan.LUCENE);
-                final Optional<String> picked = consent.choose(call, context, NAME, BACKEND_QUESTION,
+                final Optional<String> picked = consent.choose(call, context.formTitled("Index backend"), NAME,
+                        BACKEND_QUESTION,
                         List.copyOf(labels.keySet()), null);
                 if (picked.isEmpty()) {
                     final Map<String, Object> result = new LinkedHashMap<>();
@@ -369,7 +370,8 @@ class GetFieldConventionsTool extends AbstractBuiltInTool {
             options.add(option);
         });
         final List<String> choices = options.stream().map(o -> String.valueOf(o.get("choice"))).toList();
-        final Optional<String> chosen = consent.choose(call, context, NAME, NAMING_QUESTION, choices, null);
+        final Optional<String> chosen = consent.choose(call, context.formTitled("Field naming"), NAME, NAMING_QUESTION,
+                choices, null);
         if (chosen.isPresent()) {
             return chosenNaming(call, context, options, existing, templates, chosen.get());
         }
@@ -586,7 +588,8 @@ class GetFieldConventionsTool extends AbstractBuiltInTool {
             existing.forEach(e -> labels.put(e.get("name") + " (" + e.get("path") + ")", e));
             final Map<String, Object> pick = existing.size() == 1
                     ? existing.getFirst()
-                    : consent.choose(call, context, NAME, "Which existing index should it follow?",
+                    : consent.choose(call, context.formTitled("Index to follow"), NAME,
+                            "Which existing index should it follow?",
                             List.copyOf(labels.keySet()), null).map(labels::get).orElse(null);
             if (pick != null) {
                 chooseNaming(context, Map.of("like_index", pick.get("uuid")));
@@ -631,7 +634,8 @@ class GetFieldConventionsTool extends AbstractBuiltInTool {
         if (FieldPlan.LUCENE.equals(backend) && !profiles.isEmpty()) {
             final Map<String, String> labels = new LinkedHashMap<>();
             profiles.keySet().forEach(n -> labels.put(PROFILE_LABELS.getOrDefault(n, n) + " convention", n));
-            final Optional<String> chosen = consent.choose(call, context, NAME, NAMING_QUESTION,
+            final Optional<String> chosen = consent.choose(call, context.formTitled("Field naming"), NAME,
+                    NAMING_QUESTION,
                     List.copyOf(labels.keySet()), null);
             if (chosen.isPresent()) {
                 final String profile = labels.get(chosen.get());

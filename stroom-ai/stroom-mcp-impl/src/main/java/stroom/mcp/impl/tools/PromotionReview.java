@@ -68,7 +68,8 @@ class PromotionReview {
                                 + "exist for its old data (a feed no earlier filter selects is read whole, its "
                                 + "history too, whatever is chosen). Which streams does the new version's filter "
                                 + "read?";
-        final Optional<String> chosen = consent.choose(call, context, PromoteBuildTool.NAME, question,
+        final Optional<String> chosen = consent.choose(call, context.formTitled("Streams to read"),
+                PromoteBuildTool.NAME, question,
                 BACKFILL_OPTIONS, "Which streams the new version's filter reads");
         if (chosen.isEmpty() || BACKFILL_OPTIONS.getFirst().equals(chosen.get())) {
             return new Backfill(false, null, "streams arriving from promotion on" + (chosen.isEmpty()
@@ -81,7 +82,8 @@ class PromotionReview {
         }
         final String dateQuestion = "From which date does the new version's filter read streams (yyyy-MM-dd, from "
                                     + "midnight in " + zone.label() + zone.source().said() + ")?" + noteSaid(zone);
-        final String given = consent.answer(call, context, PromoteBuildTool.NAME, dateQuestion, "From date",
+        final String given = consent.answer(call, context.formTitled("Start date"), PromoteBuildTool.NAME, dateQuestion,
+                "From date",
                         LocalDate.now(zone.zone()).toString())
                 .orElseThrow(() -> new ToolRefusal("Not promoted: ask the user from which date (yyyy-MM-dd, from "
                                                    + "midnight in " + zone.label() + ") the new version's filter "

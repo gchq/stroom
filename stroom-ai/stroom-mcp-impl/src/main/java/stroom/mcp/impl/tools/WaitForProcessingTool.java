@@ -347,7 +347,8 @@ class WaitForProcessingTool extends AbstractBuiltInTool {
         }
         final Map<String, Object> details = new LinkedHashMap<>();
         details.put("warnings", said);
-        consent.require(call, context, Consent.Request.confirmation(NAME, "Accept " + entries.size() + " kind(s) "
+        consent.require(call, context.formTitled("Accept warnings"), Consent.Request.confirmation(NAME,
+                "Accept " + entries.size() + " kind(s) "
                 + "of warning or error as expected for build '" + build + "', so later reports leave them out",
                 details));
         buildRecords.rememberAcceptedWarnings(build, entries);

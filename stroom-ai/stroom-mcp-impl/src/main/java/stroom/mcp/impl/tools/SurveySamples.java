@@ -508,7 +508,8 @@ class SurveySamples {
         final int streamsCap = cap(whole, sampling);
         final int periodCap = cap(period, sampling);
         final String intro = intro(feed, whole, period, streamsCap, periodCap, sampling);
-        final Optional<Map<String, String>> answers = consent.chooseOrTypeEach(call, context,
+        final Optional<Map<String, String>> answers = consent.chooseOrTypeEach(call,
+                context.formTitled("Survey streams"),
                 SurveyFeedTool.NAME, intro, Map.of("sample", new Consent.OpenQuestion("Which streams to survey?",
                         List.of(STREAMS_OPTION, PERIOD_OPTION), OTHER, "Your own: e.g. '800 streams', '48 hours' or "
                                                                        + "'100 streams over 24 hours'")));

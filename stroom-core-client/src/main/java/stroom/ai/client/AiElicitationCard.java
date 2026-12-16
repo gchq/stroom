@@ -873,6 +873,17 @@ final class AiElicitationCard {
         return order;
     }
 
+    /// @param title  The form's own title (Stroom AI's own tools give each form one), or null if it has none.
+    /// @param server The server asking.
+    /// @return The heading of a waiting form's card: its own title, else that the server needs the user's input
+    /// (decided by the user 2026-12-17, from chat 232: every card read "Stroom AI needs your input", which a form's
+    /// look says already).
+    static String heading(final String title, final String server) {
+        return NullSafe.isBlankString(title)
+                ? server + " needs your input"
+                : title.strip();
+    }
+
     /// @param message  What the server said.
     /// @param fallback What to use if it says nothing.
     /// @return Its first line with text in it, without Markdown heading or emphasis marks, e.g. "Records to

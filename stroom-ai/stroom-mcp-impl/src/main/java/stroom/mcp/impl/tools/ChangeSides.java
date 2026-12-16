@@ -130,7 +130,8 @@ final class ChangeSides {
             final Map<String, String> answers = new LinkedHashMap<>();
             answers.put(first + " holds the value before, " + second + " the value after", first);
             answers.put(second + " holds the value before, " + first + " the value after", second);
-            final Optional<String> chosen = consent.choose(call, context, action, question(list),
+            final Optional<String> chosen = consent.choose(call, context.formTitled("Before and after values"), action,
+                    question(list),
                     List.copyOf(answers.keySet()), prompt(list)).map(answers::get);
             chosen.ifPresent(before -> answered.put(name, before));
         }

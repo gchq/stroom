@@ -523,7 +523,11 @@ public class ProposeTimelineDashboardTool extends AbstractWorkspaceTool {
                 ? FOLDER_QUESTION + " " + DETAIL_QUESTION
                 : FOLDER_QUESTION)
                 : DETAIL_QUESTION;
-        final ElicitResult answer = context.userQuestions().ask(NAME, UserQuestions.formCallId(request.id(),
+        final String title = folder == null
+                ? "Dashboard folder"
+                : "Dashboard details";
+        final ElicitResult answer = context.formTitled(title).userQuestions().ask(NAME, UserQuestions.formCallId(
+                request.id(),
                 folder == null
                         ? FOLDER_FORM
                         : DETAIL_FORM), question, form);
