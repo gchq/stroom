@@ -16,6 +16,7 @@
 
 package stroom.mcp.impl;
 
+import stroom.mcp.impl.tools.Consent;
 import stroom.security.api.SecurityContext;
 import stroom.util.json.JsonUtil;
 import stroom.util.logging.LambdaLogger;
@@ -52,6 +53,9 @@ import java.util.function.Function;
 /// requests are made on [McpTools] directly, and the forms Stroom shows the user (MCP elicitation) are answered by a
 /// stand-in for the user, who agrees to everything unless told otherwise.
 public final class McpTestClient {
+
+    /// What a user agreeing types in a box the option they take needs text in ([#typedWhereNeeded]).
+    public static final String TYPED = "Unknown";
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(McpTestClient.class);
 
@@ -226,7 +230,38 @@ public final class McpTestClient {
                 }
             });
         }
+        content.putAll(typedWhereNeeded(NullSafe.map(form.requestedSchema()), content));
         return new ElicitResult(ElicitResult.Action.ACCEPT, content, null);
+    }
+
+    /// The text a user agreeing types in each box the option chosen needs text in (its `x-stroom-typed-for`'s
+    /// `required_for`, else every option showing it), left blank in the answers: as Stroom's form never sends such
+    /// a box blank (decided by the user 2026-12-16), [#TYPED].
+    ///
+    /// @param schema  The form's schema.
+    /// @param answers The answers so far, by field.
+    /// @return The text to add, by box field; none where no box needs it.
+    public static Map<String, String> typedWhereNeeded(final Map<?, ?> schema, final Map<String, ?> answers) {
+        final Map<String, String> typed = new LinkedHashMap<>();
+        if (!(schema.get("properties") instanceof final Map<?, ?> fields)) {
+            return typed;
+        }
+        fields.forEach((name, field) -> {
+            if (field instanceof final Map<?, ?> box && box.get(Consent.TYPED_FOR) instanceof final Map<?, ?> typedFor
+                && choices(box) == null) {
+                final Object needing = typedFor.get("required_for") != null
+                        ? typedFor.get("required_for")
+                        : typedFor.get("options");
+                final Object chosen = answers.get(String.valueOf(typedFor.get("field")));
+                final Object given = answers.get(String.valueOf(name));
+                if (needing instanceof final List<?> options && chosen != null
+                    && options.contains(String.valueOf(chosen))
+                    && (given == null || String.valueOf(given).isBlank())) {
+                    typed.put(String.valueOf(name), TYPED);
+                }
+            }
+        });
+        return typed;
     }
 
     /// The user declining a form.

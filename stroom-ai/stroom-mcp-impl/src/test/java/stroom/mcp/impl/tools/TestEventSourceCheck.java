@@ -613,16 +613,23 @@ class TestEventSourceCheck {
     }
 
     @Test
-    void aRequiredValueLeftBlankInTheSavesOwnFormIsSaidLeftBlank() {
-        // The save's check (no draft step left): the form was shown, so "no form could be shown" was wrong.
+    void anotherValueLeftBlankInTheSavesOwnFormIsAskedAgainAtOnceThenRefused() {
+        // The save's check (no draft step left): the form was shown, so "no form could be shown" was wrong; an option
+        // needing typed text sent blank is refused with the reason in the same call (decided by the user 2026-12-16).
         world.forms = true;
+        world.answers.put("Environment", EventSourceForm.OTHER);
 
         final String refused = String.valueOf(world.call(save, Map.of("mapping", withoutEnvironment(), "build", VPN,
                 "name", "S", "sample", LOGINS)).get("error"));
 
-        assertThat(refused).isEqualTo("Nothing was saved: the user gave no value for System/Environment in the "
-                                      + "EventSource form, and the schema requires one; their answer in the chat "
-                                      + "goes in " + EventSourceForm.CHOICES_ARG + ".");
+        assertThat(EventSourceForms.intros(world)).hasSize(2).last().asString().contains("Asked again: "
+                                                                                       + "System/Environment: '"
+                                                                                       + EventSourceForm.OTHER
+                                                                                       + "' was chosen, but "
+                                                                                       + "nothing was typed.");
+        assertThat(refused).startsWith("The user's answer was refused again: System/Environment: '"
+                                       + EventSourceForm.OTHER + "' was chosen, but nothing was typed.")
+                .contains(EventSourceForm.CHOICES_ARG);
     }
 
     @Test

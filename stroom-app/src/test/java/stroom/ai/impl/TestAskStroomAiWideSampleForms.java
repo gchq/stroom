@@ -343,6 +343,7 @@ class TestAskStroomAiWideSampleForms extends AbstractAiIntegrationTest {
                                 : String.valueOf(options.getFirst()));
             }
         });
+        answers.putAll(McpTestClient.typedWhereNeeded(schema, answers));
         return answers;
     }
 

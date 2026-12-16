@@ -302,19 +302,24 @@ class TestE2eSourceTypeGroups extends AbstractE2eTest {
         // Unnamed: one name for the group, and each source type's own a tab of the System form beside it (decided by
         // the user 2026-12-14). The upload's parts carry no sender headers (Stroom's own UploadedBy is no candidate),
         // so there is no header proposal round; nothing in the data names the system, so the agent is asked once for
-        // its suggestions, then the forms are shown on the next draft; the user leaves System/Name blank and the
-        // tabs as the same, and names them in the chat.
+        // its suggestions, then the forms are shown on the next draft; the user declines the System form (Stroom's
+        // form won't send System/Name blank, decided by the user 2026-12-16) and names them in the chat.
         final Map<String, Object> wanting = json("draft_translation_mapping", args("build", NAMES_BUILD,
                 "stream_ids", List.of(stream), "schema_version", VERSION));
         assertThat(jsonOf(wanting.get("event_source_proposals_wanted"))).contains("System/Name");
         final int formsBefore = client.forms().size();
+        final Function<ElicitFormRequest, ElicitResult> agreeing = client.answering();
+        client.answeringWith(form -> form.message().startsWith("EventSource System")
+                ? McpTestClient.decline(form)
+                : agreeing.apply(form));
         final Map<String, Object> unnamed = json("draft_translation_mapping", args("build", NAMES_BUILD,
                 "stream_ids", List.of(stream), "schema_version", VERSION));
+        client.answeringWith(agreeing);
         dump("draft_translation_mapping unnamed", unnamed);
         assertThat(unnamed).doesNotContainKey("meta_headers");
         assertThat(formsText(formsSince(formsBefore))).contains("EventSource System (1 of",
                 "System/Name", "PegaDB", "PegaSecurityEvent", "Same as System/Name");
-        assertThat(jsonOf(unnamed.get("notes"))).contains("System/Name may be each source type's own")
+        assertThat(jsonOf(unnamed.get("notes"))).contains("The user declined to give System/Name")
                 .doesNotContain("event_source_headers", "Ask the user which; give system_name");
         final Map<String, Object> named = json("draft_translation_mapping", args("build", NAMES_BUILD,
                 "stream_ids", List.of(stream), "schema_version", VERSION, "system_name",

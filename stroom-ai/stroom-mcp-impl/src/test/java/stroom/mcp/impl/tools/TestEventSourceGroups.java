@@ -73,6 +73,8 @@ class TestEventSourceGroups {
     @Test
     void theGroupsAreAskedInTheSchemasOrderAndOneWithNothingToAskIsSkipped() {
         world.forms = true;
+        // The Device nothing fills: its value typed, as the form requires.
+        world.answers.put("Type the value", "web01");
 
         world.call(tool, Map.of("stream_ids", List.of(8), "build", BUILD, "system_name", "Shop", "environment",
                 "Prod", "source_name", "Shop app", EventSourceForm.PROPOSALS_ARG, Map.of()));
@@ -223,6 +225,94 @@ class TestEventSourceGroups {
         world.call(tool, Map.of("stream_ids", List.of(7), "build", BUILD, "system_name", "Shop", "environment",
                 "Prod", "source_name", "Shop app"));
         assertThat(world.asked).noneMatch(intro -> intro.startsWith("EventSource Device"));
+    }
+
+    @Test
+    void anotherValueChosenWithNothingTypedIsAskedAgainAtOnceThenRefused() {
+        // Decided by the user 2026-12-16: refused with the reason in the same call, as other refused answers are,
+        // not left to be asked again silently on the next call.
+        listHeaders();
+        world.forms = true;
+        world.chatPlace = new ChatTalk();
+        world.answers.put("Generator", EventSourceForm.OTHER);
+
+        final Map<String, Object> refused = shownThenCalled(Map.of("stream_ids", List.of(7), "build", BUILD,
+                EventSourceForm.HEADERS_ARG, Map.of("Environment", "System/Environment"),
+                EventSourceForm.PROPOSALS_ARG, Map.of(), "source_name", "Shop app"));
+
+        assertThat(EventSourceForms.intros(world)).filteredOn(intro -> intro.startsWith("EventSource Generator"))
+                .hasSize(2)
+                .last()
+                .asString()
+                .contains("Asked again:", "Generator: '" + EventSourceForm.OTHER + "' was chosen, but nothing "
+                                          + "was typed.");
+        // Blank again: kept as declined, the call refused, as another answer refused twice is.
+        assertThat(String.valueOf(refused.get("error"))).contains("refused again", "Generator: '"
+                                                                                   + EventSourceForm.OTHER
+                                                                                   + "' was chosen",
+                EventSourceForm.CHOICES_ARG);
+        assertThat(world.world.records().draftChoice(BUILD, EventSourceAnswers.DECLINED).orElseThrow()).asString()
+                .contains("Generator");
+        assertThat(world.world.records().draftChoice(BUILD, EventSourceForm.KEPT_KEY).orElseThrow()).asString()
+                .doesNotContain("Generator");
+    }
+
+    @Test
+    void anotherValueChosenWithAValueTypedIsTaken() {
+        listHeaders();
+        world.forms = true;
+        world.answers.put("Generator", EventSourceForm.OTHER);
+        world.answers.put("Type another generator", "Shop gateway");
+
+        shownThenCalled(Map.of("stream_ids", List.of(7), "build", BUILD, EventSourceForm.HEADERS_ARG,
+                Map.of("Environment", "System/Environment"), EventSourceForm.PROPOSALS_ARG, Map.of(), "source_name",
+                "Shop app"));
+
+        assertThat(EventSourceForms.intros(world)).filteredOn(intro -> intro.startsWith("EventSource Generator"))
+                .hasSize(1);
+        assertThat(world.world.records().draftChoice(BUILD, EventSourceForm.KEPT_KEY).orElseThrow()).asString()
+                .contains("Generator=Shop gateway");
+    }
+
+    @Test
+    void aHeaderChosenWithItsOptionalFallbackLeftBlankIsTakenAsItIs() {
+        // The typed box is the header's fallback, not required: blank is the header alone, as before.
+        listHeaders();
+        world.forms = true;
+        world.answers.put("Type another name", "Web shop");
+
+        shownThenCalled(Map.of("stream_ids", List.of(7), "build", BUILD, EventSourceForm.HEADERS_ARG,
+                Map.of("Environment", "System/Environment"), EventSourceForm.PROPOSALS_ARG, Map.of(), "source_name",
+                "Shop app"));
+
+        final String shown = EventSourceForms.shown(world);
+        assertThat(shown).contains("default=Header 'Environment'", "required_for=[" + EventSourceForm.OTHER + "]");
+        assertThat(EventSourceForms.intros(world)).filteredOn(intro -> intro.startsWith("EventSource System"))
+                .hasSize(1)
+                .allSatisfy(intro -> assertThat(intro).doesNotContain("Asked again"));
+        assertThat(world.world.records().draftChoice(BUILD, EventSourceForm.KEPT_KEY).orElseThrow()).asString()
+                .contains("System/Environment=meta:Environment");
+    }
+
+    @Test
+    void changeSomeChosenWithNothingTypedIsAskedAgainAtOnceThenRefused() {
+        listHeaders();
+        world.forms = true;
+        world.chatPlace = new ChatTalk();
+        world.answers.put("Optional values", EventSourceForm.CHANGE_SOME);
+
+        final Map<String, Object> refused = shownThenCalled(optionalArgs());
+
+        assertThat(EventSourceForms.intros(world)).filteredOn(intro -> intro.startsWith("EventSource optional"))
+                .hasSize(2)
+                .last()
+                .asString()
+                .contains("Asked again:", "'" + EventSourceForm.CHANGE_SOME + "' was chosen, but nothing was "
+                                          + "typed.");
+        assertThat(String.valueOf(refused.get("error"))).contains("refused again", EventSourceForm.CHANGE_SOME);
+        assertThat(world.world.records().draftChoice(BUILD, EventSourceAnswers.DECLINED).orElseThrow()).asString()
+                .contains(EventSourceAnswers.OPTIONAL);
+        assertThat(world.world.records().draftChoice(BUILD, EventSourceAnswers.OPTIONAL_DECIDED)).isEmpty();
     }
 
     @Test

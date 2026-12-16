@@ -8838,6 +8838,13 @@ records hold no object of is left out.
     arguments: only these forms are shown.` (the save refuses with the same, naming build_translation_xslt). The
     next call shows only the forms left, numbered among themselves. An answer refused twice keeps its rows as declined
     and refuses the call once every form was shown.
+  * **An option needing typed text sent blank** (2026-12-16): Stroom's form won't submit `Another value` (a row's,
+    a set's, a source type's System/Name tab's) or the optional values' `Change some` with nothing typed, but a
+    client not checking `required_for` can. Such an answer is refused at once with the reason in the same form's
+    message (`Generator: 'Another value' was chosen, but nothing was typed.`), asked again once, and given blank again
+    is refused as any answer refused twice (kept as declined, the call refused; the optional values' kept as
+    declined under `optional`). An option whose typed box is an optional fallback (a header, a record field asking
+    one) sent blank is still that option alone.
 * **Refuses**: no samples and no stream_ids; a pattern of the agent's that took too long on the sample
   (`PatternTimeoutException`, returned as the refusal); with `build`, a catalogue whose event types or catch-all are
   still to confirm (`The catalogue's N event type(s) and the catch-all for uncatalogued records are still to confirm:
@@ -9424,7 +9431,8 @@ rows' pipeline), `output_feed`, `registry` (`uuid`, `name`, `translated`) and `g
   as at the draft (2026-12-13): a header's always, a record field's where the save's own sample (as the sample
   check reads it) shows it empty in some records. A value the schema requires left blank refuses
   the save in one line ("the user gave no value for ... in the EventSource form, and the schema requires one"), never
-  asked twice in the call. Answers are kept and written as the draft's, the
+  asked twice in the call; `Another value` chosen with nothing typed is refused at once and asked again once, as at
+  the draft (2026-12-16). Answers are kept and written as the draft's, the
   save goes on, and the step is finished (answered, declined or blank); a declined form is said as a warning ("The
   user declined to give ... in the EventSource form: left as drafted.") and not asked again until the user writes
   in the chat. Without a form the rows go in a warning naming `event_source_choices` (the save refused where the

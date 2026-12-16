@@ -87,6 +87,9 @@ final class TranslationWorld {
     static final String VERSION = "4.1.0";
     /// Its schema.
     static final EventSchema SCHEMA = schema();
+    /// What the user types in an open question's box where the option they take by default needs text there, as
+    /// Stroom's form never lets it be sent blank (decided by the user 2026-12-16).
+    static final String TYPED_BY_DEFAULT = "typed-by-user";
 
     final BuildWorld world = new BuildWorld();
     final FakeBuildFacts facts = new FakeBuildFacts();
@@ -493,10 +496,13 @@ final class TranslationWorld {
     }
 
     // Each open question's field answered from answers, by the start of its title, else as the user taking the
-    // proposal does (its default; a typed field left empty).
+    // proposal does (its default; a typed field left empty, unless the default needs text there, as Stroom's form
+    // requires it: then [#TYPED_BY_DEFAULT] typed).
     private ElicitResult openAnswered(final Map<String, Object> form) {
         final Map<String, Object> content = new LinkedHashMap<>();
-        ((Map<?, ?>) form.get("properties")).forEach((key, field) -> {
+        final Set<String> byDefault = new HashSet<>();
+        final Map<?, ?> properties = (Map<?, ?>) form.get("properties");
+        properties.forEach((key, field) -> {
             final Map<?, ?> schema = (Map<?, ?>) field;
             final String title = String.valueOf(schema.get("title"));
             final Optional<String> answer = answers.entrySet().stream()
@@ -507,6 +513,22 @@ final class TranslationWorld {
                 content.put(String.valueOf(key), answer.get());
             } else if (schema.get("default") != null) {
                 content.put(String.valueOf(key), schema.get("default"));
+                byDefault.add(String.valueOf(key));
+            }
+        });
+        properties.forEach((key, field) -> {
+            final Map<?, ?> schema = (Map<?, ?>) field;
+            if (schema.get(Consent.TYPED_FOR) instanceof final Map<?, ?> typedFor && schema.get("oneOf") == null
+                && !content.containsKey(String.valueOf(key))) {
+                final String choice = String.valueOf(typedFor.get("field"));
+                final Object chosen = content.get(choice);
+                final Object needing = typedFor.get("required_for") != null
+                        ? typedFor.get("required_for")
+                        : typedFor.get("options");
+                if (byDefault.contains(choice) && needing instanceof final List<?> options
+                    && options.contains(chosen)) {
+                    content.put(String.valueOf(key), TYPED_BY_DEFAULT);
+                }
             }
         });
         return new ElicitResult(ElicitResult.Action.ACCEPT, content);

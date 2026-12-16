@@ -1148,6 +1148,28 @@ class TestDraftTranslationMappingTool {
     }
 
     @Test
+    void aSourceTypesTabWithAnotherNameChosenAndNoneTypedIsAskedAgainAtOnce() {
+        // Decided by the user 2026-12-16: refused with the reason in the same call, not dropped unsaid.
+        scopedOverDbAndWeb(List.of(new SourceTypeRows.Row("db", SourceTypeRows.VALUE, "db"),
+                new SourceTypeRows.Row("web", SourceTypeRows.VALUE, "web")));
+        world.forms = true;
+        world.chatPlace = new ChatTalk();
+        world.answers.put("Type the group's name", "Acme");
+        world.answers.put("web", EventSourceForm.OTHER);
+
+        final Map<String, Object> refused = world.call(tool, Map.of("stream_ids", List.of(7), "build", "acme-v1",
+                EventSourceForm.PROPOSALS_ARG, Map.of()));
+
+        assertThat(EventSourceForms.intros(world)).filteredOn(intro -> intro.startsWith("EventSource System"))
+                .hasSize(2)
+                .last()
+                .asString()
+                .contains("Asked again:", "System/Name for web: '" + EventSourceForm.OTHER + "' was chosen, but "
+                                          + "nothing was typed.");
+        assertThat(String.valueOf(refused.get("error"))).contains("refused again");
+    }
+
+    @Test
     @SuppressWarnings("unchecked")
     void aGroupsSystemNameTheAgentPassesIsSuggestedWithEachSourceTypesTabBesideIt() {
         // Decided by the user 2026-12-14: the agent's system_name settles nothing unasked; the group's row proposes

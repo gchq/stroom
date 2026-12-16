@@ -201,20 +201,8 @@ final class EventSourceAnswers {
             if (table != null) {
                 ShownAgain.shownInChat(call, context, table);
             }
-            try {
-                final Optional<Map<String, Consent.OpenAnswer>> form = consent.chooseAndTypeEach(call, context,
-                        action, EventSourceForm.optionalIntro(forms, forms), questions, 1);
-                if (form.isEmpty()) {
-                    asking.shown = false;
-                } else {
-                    optionalAnswer = optionalAnswer(form.get().get(OPTIONAL));
-                }
-            } catch (final Consent.Declined e) {
-                declined(build, context, List.of(OPTIONAL), null);
-            } catch (final Consent.Cancelled e) {
-                asking.cancelled = true;
-                asking.unanswered.add("Optional values");
-            }
+            optionalAnswer = askOptional(call, context, action, build, EventSourceForm.optionalIntro(forms, forms),
+                    questions, asking);
         }
         return new Asked(asking.answers, asking.left, asking.shown, asking.declined, asking.perType, optionalAnswer,
                 Set.copyOf(asking.leftOut), asking.refusal(), List.copyOf(asking.unanswered));
@@ -291,6 +279,13 @@ final class EventSourceAnswers {
             final Set<String> leftOut = new LinkedHashSet<>();
             for (final EventSourceForm.Row row : askingNow) {
                 final Consent.OpenAnswer given = form.get().get(row.element());
+                // An option needing typed text chosen with none typed (a client not checking the box, decided by the
+                // user 2026-12-16): refused at once with the reason, as any other answer refused.
+                final Optional<String> blank = nothingTyped(row.other(), given);
+                if (blank.isPresent()) {
+                    refused.put(row.element(), row.element() + ": " + blank.get());
+                    continue;
+                }
                 if (EventSourceForm.isPerType(row)) {
                     perType(row, given).ifPresent(name -> asking.perType.put(EventSourceForm.typeOf(row), name));
                     continue;
@@ -344,6 +339,58 @@ final class EventSourceAnswers {
             refusedBefore = refused;
             round++;
         }
+    }
+
+    // The optional values' form, its answer: one choosing to change some with nothing typed is asked again once in
+    // the same call, the reason said; given so again, kept as declined and the call refused (decided by the user
+    // 2026-12-16). Null where nothing was said.
+    @SuppressWarnings("checkstyle:ParameterNumber")
+    private OptionalAnswer askOptional(final ToolCall call,
+                                       final ToolCallContext context,
+                                       final String action,
+                                       final String build,
+                                       final String intro,
+                                       final Map<String, Consent.OpenQuestion> questions,
+                                       final Asking asking) {
+        String asked = intro;
+        for (int round = 1; ; round++) {
+            final Optional<Map<String, Consent.OpenAnswer>> form;
+            try {
+                form = consent.chooseAndTypeEach(call, context, action, asked, questions, round);
+            } catch (final Consent.Declined e) {
+                declined(build, context, List.of(OPTIONAL), null);
+                return null;
+            } catch (final Consent.Cancelled e) {
+                asking.cancelled = true;
+                asking.unanswered.add("Optional values");
+                return null;
+            }
+            if (form.isEmpty()) {
+                asking.shown = false;
+                return null;
+            }
+            final Consent.OpenAnswer given = form.get().get(OPTIONAL);
+            final Optional<String> blank = nothingTyped(EventSourceForm.CHANGE_SOME, given);
+            if (blank.isEmpty()) {
+                return optionalAnswer(given);
+            }
+            if (round > 1) {
+                declined(build, context, List.of(OPTIONAL), blank.get());
+                asking.refused.add(blank.get());
+                return null;
+            }
+            asked = intro + " Asked again: " + blank.get();
+        }
+    }
+
+    // Why an answer is refused where it chose the option needing typed text (e.g. EventSourceForm.OTHER) with nothing
+    // typed, e.g. `'Another value' was chosen, but nothing was typed.`; else empty.
+    private static Optional<String> nothingTyped(final String needing, final Consent.OpenAnswer given) {
+        if (given == null || needing == null || !needing.equals(given.chosen())
+            || NullSafe.isNonBlankString(given.typed())) {
+            return Optional.empty();
+        }
+        return Optional.of("'" + needing + "' was chosen, but nothing was typed.");
     }
 
     // What a source type's System/Name tab gave: its own name, or [EventSourceForm#SAME_AS]; empty for nothing.
