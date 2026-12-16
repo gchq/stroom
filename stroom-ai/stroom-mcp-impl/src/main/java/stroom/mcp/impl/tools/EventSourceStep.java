@@ -604,7 +604,8 @@ final class EventSourceStep {
     /// @param candidates The candidate elements.
     /// @return The rows, with a set's own question after its children's where the agent suggested values for it
     /// and its children have questions of their own (suggestions get no question of their own, decided by the user
-    /// 2026-12-14).
+    /// 2026-12-14), a suggestion its child's own question offers already left out (decided by the user 2026-12-16),
+    /// and no such question where none is left.
     static List<EventSourceForm.Row> withSetQuestions(final List<EventSourceForm.Row> rows,
                                                       final EventSourceForm.Proposals proposals,
                                                       final List<EventSourceForm.Required> required,
@@ -620,12 +621,30 @@ final class EventSourceStep {
                     last = i;
                 }
             }
-            if (last >= 0) {
-                rows.add(last + 1, EventSourceForm.setRow(one, candidates, List.of(), true)
-                        .withProposals(proposals.of(one.element())));
+            if (last < 0) {
+                continue;
+            }
+            // A suggestion giving the same answer as an element's own question of the set is dropped (seen in chat
+            // 230: Device's question offered only "Device/HostName: Header 'LoggingHostname'", the Device/HostName
+            // tab's own option; decided by the user 2026-12-16); none left, no question of the set's own.
+            final List<EventSourceForm.Proposal> own = proposals.of(one.element()).stream()
+                    .filter(proposal -> !offeredInSet(rows, one.element(), proposal))
+                    .toList();
+            if (!own.isEmpty()) {
+                rows.add(last + 1, EventSourceForm.setRow(one, candidates, List.of(), true).withProposals(own));
             }
         }
         return rows;
+    }
+
+    // Whether a question of the set for the suggestion's element offers its answer as an option of its own.
+    private static boolean offeredInSet(final List<EventSourceForm.Row> rows,
+                                        final String set,
+                                        final EventSourceForm.Proposal proposal) {
+        return rows.stream()
+                .filter(row -> set.equals(row.set()) && row.element().equals(proposal.element()))
+                .flatMap(row -> row.options().stream())
+                .anyMatch(option -> option.answer() != null && option.answer().equals(proposal.answer()));
     }
 
     /// @param decided What was decided of each optional value, by element.

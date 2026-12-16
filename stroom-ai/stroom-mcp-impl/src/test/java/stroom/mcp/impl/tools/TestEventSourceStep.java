@@ -855,6 +855,77 @@ class TestEventSourceStep {
     }
 
     @Test
+    void theAgentsDeviceSuggestionTheSameAsAHostNameTabsOwnOptionAddsNoDeviceQuestion() {
+        // Seen in chat 230: the Device form had a Device/HostName tab offering header LoggingHostname, and a Device
+        // tab whose only option of its own was the agent's "Device/HostName: Header 'LoggingHostname'". Decided by the
+        // user 2026-12-16: the suggestion giving the same answer as the element's own tab is dropped, and a Device
+        // question left with nothing of its own is not shown.
+        hostnameInEveryPart();
+        world.forms = true;
+
+        draftOfHostnameParts(Map.of("Device", List.of(Map.of("source", "meta:Hostname", "why", "the host header"))));
+
+        final String device = deviceForm();
+        assertThat(device).contains("title=Device/HostName,", "Header 'Hostname'")
+                .doesNotContain("title=Device,", "Device/HostName: Header 'Hostname'");
+    }
+
+    @Test
+    void theAgentsDeviceSuggestionOtherThanTheTabsOwnStillHasADeviceQuestion() {
+        hostnameInEveryPart();
+        world.forms = true;
+
+        draftOfHostnameParts(Map.of("Device", List.of(
+                Map.of("source", "meta:Hostname", "why", "the host header"),
+                Map.of("source", "Office 365", "why", "a cloud service"))));
+
+        final String device = deviceForm();
+        assertThat(device).contains("title=Device/HostName,", "title=Device,", "'Office 365' (suggested)");
+        // The suggestion the same as the tab's own option is still dropped from the Device question.
+        assertThat(device).doesNotContain("Device/HostName: Header 'Hostname'");
+    }
+
+    @Test
+    void everyDeviceQuestionLeftOutIsStillRefusedWhereTheDuplicateSuggestionIsDropped() {
+        hostnameInEveryPart();
+        world.forms = true;
+        world.answers.put("Device/HostName", Consent.LEAVE_OUT);
+
+        draftOfHostnameParts(Map.of("Device", List.of(Map.of("source", "meta:Hostname", "why", "the host header"))));
+
+        assertThat(EventSourceForms.intros(world)).filteredOn(intro -> intro.startsWith("EventSource Device ("))
+                .hasSize(2)
+                .last()
+                .asString()
+                .contains("Device: at least one of its values is required");
+    }
+
+    // Records naming no host, in parts that each carry a Hostname header (stream 11).
+    private void hostnameInEveryPart() {
+        Mockito.when(world.sampleStreamTexts.read(List.of(11L))).thenReturn(new SampleStreamTexts.Texts(
+                Map.of("stream 11", NO_HOST), List.of()));
+        Mockito.when(world.sampleStreamTexts.partHeaders(List.of(11L))).thenReturn(List.of(
+                Map.of("Feed", "WEB", "Hostname", "web01"), Map.of("Feed", "WEB", "Hostname", "web02")));
+        listHeaders(11L);
+    }
+
+    // The draft of stream 11, the Hostname header matched to Device/HostName, with the agent's suggestions given.
+    private void draftOfHostnameParts(final Map<String, Object> proposals) {
+        world.call(tool, Map.of("stream_ids", List.of(11), "build", BUILD, "system_name", "Web shop",
+                "environment", "Prod", "source_name", "Web shop app",
+                EventSourceForm.HEADERS_ARG, Map.of("Hostname", "Device/HostName"),
+                EventSourceForm.PROPOSALS_ARG, proposals));
+    }
+
+    // The first Device form shown: its message and fields.
+    private String deviceForm() {
+        return EventSourceForms.shown(world).lines()
+                .filter(line -> line.startsWith("EventSource Device ("))
+                .findFirst()
+                .orElse("");
+    }
+
+    @Test
     void choicesGivenBeforeAnyFormArePreselectedInTheRequiredFormsNotSettledUnasked() {
         // Seen in Haiku eval 154: the agent's own choices, given with its suggestions before any form, were taken as
         // settled, so the System, Generator and Device forms were never shown and the records' env field never
