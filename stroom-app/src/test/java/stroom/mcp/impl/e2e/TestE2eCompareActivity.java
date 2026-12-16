@@ -462,8 +462,8 @@ class TestE2eCompareActivity extends AbstractE2eTest {
     private Map<String, Object> compare(final DocRef index, final String personField, final String breadthField) {
         return json("compare_activity", args("person", "p1", "person_field", personField, "sources",
                 List.of(index.getUuid()), "breadth_fields", List.of(breadthField), "window_from",
-                WINDOW_FROM.toString(), "window_to", WINDOW_TO.minusDays(1).toString(), "baseline_from", FROM.toString(),
-                "time_zone", ZONE.getId(), "peers", false));
+                WINDOW_FROM.toString(), "window_to", WINDOW_TO.minusDays(1).toString(), "baseline_from",
+                FROM.toString(), "time_zone", ZONE.getId(), "peers", false));
     }
 
     // The profile's events column by date.
