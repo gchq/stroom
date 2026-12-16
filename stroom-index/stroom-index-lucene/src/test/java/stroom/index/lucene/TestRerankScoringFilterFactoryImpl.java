@@ -281,6 +281,31 @@ class TestRerankScoringFilterFactoryImpl {
     }
 
     @Test
+    void testNotEqualsInsideNotIsReranked() {
+        // The two negations cancel, so it finds rows to rank. A plain `!=` does not.
+        final ExpressionOperator expression = ExpressionOperator.builder()
+                .op(Op.OR)
+                .addOperator(ExpressionOperator.builder()
+                        .op(Op.NOT)
+                        .addTerm(VECTOR_FIELD, Condition.NOT_EQUALS, "cats")
+                        .build())
+                .addTerm(VECTOR_FIELD, Condition.NOT_EQUALS, "dogs")
+                .build();
+        final ScoringModel scoringModel = mockScoringModel(Map.of(
+                "cats", Map.of("cat pic", 0.9)));
+
+        final List<Val[]> output = new ArrayList<>();
+        final FieldIndex fieldIndex = fieldIndex(VECTOR_FIELD + VALUE_FIELD_SUFFIX, VECTOR_FIELD + SCORE_FIELD_SUFFIX);
+        final RerankScoringFilter filter = factory.create(INDEX_DOC_REF, expression, fieldIndex, output::add,
+                errorConsumer).orElseThrow();
+        filter.accept(new Val[]{ValString.create("cat pic"), null});
+        filter.close();
+
+        verify(scoringModel, times(1)).scoreAll(anyList(), eq("cats"));
+        verify(scoringModel, times(1)).scoreAll(anyList(), anyString());
+    }
+
+    @Test
     void testMoreTextsThanTheLimitAreNotRerankedAndTheUserIsWarned() {
         final ScoringModel scoringModel = mockScoringModel(Map.of());
         final String[] lines = IntStream.rangeClosed(0, RerankScoringFilterFactoryImpl.MAX_RERANK_TEXTS)

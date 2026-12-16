@@ -18,6 +18,7 @@ package stroom.search.elastic;
 
 import stroom.docref.DocRef;
 import stroom.query.api.datasource.DenseVectorFieldConfig;
+import stroom.query.api.datasource.DenseVectorFieldConfig.VectorSimilarityFunctionType;
 import stroom.query.api.datasource.FieldType;
 import stroom.search.elastic.shared.ElasticDenseVectorSettings;
 import stroom.search.elastic.shared.ElasticIndexDoc;
@@ -111,6 +112,59 @@ class TestElasticVectorSettingsMigrator {
 
         assertThat(migrated.hasLegacyVectorSettings()).isFalse();
         assertThat(migrated.getFieldSettings()).isEmpty();
+    }
+
+    @Test
+    void testMigrate_copiesLegacySimilarityThreshold() {
+        final ElasticIndexDoc migrated = ElasticVectorSettingsMigrator.migrate(
+                legacyDoc().vectorSimilarityThreshold(0.7F).build(), FIELDS);
+
+        assertThat(migrated.hasLegacyVectorSettings()).isFalse();
+        assertThat(migrated.getVectorSimilarityThreshold()).isNull();
+        assertThat(migrated.findFieldSettings("content.vector").getDenseVector().getConfig().getSimilarityThreshold())
+                .isEqualTo(0.7F);
+        assertThat(migrated.findFieldSettings("title.vector").getDenseVector().getConfig().getSimilarityThreshold())
+                .isEqualTo(0.7F);
+    }
+
+    /// Regression test: the threshold was copied onto maximum inner product fields too, where it can't be set,
+    /// so the field's other vector settings could not be changed until it was cleared.
+    @Test
+    void testMigrate_legacySimilarityThresholdIsLeftOffMaximumInnerProductFields() {
+        final ElasticIndexField mipField = ElasticIndexField.builder()
+                .fldName("mip.vector")
+                .fldType(FieldType.DENSE_VECTOR)
+                .denseVectorFieldConfig(DenseVectorFieldConfig.builder()
+                        .vectorSimilarityFunction(VectorSimilarityFunctionType.MAXIMUM_INNER_PRODUCT)
+                        .build())
+                .build();
+
+        final ElasticIndexDoc migrated = ElasticVectorSettingsMigrator.migrate(
+                legacyDoc().vectorSimilarityThreshold(0.7F).build(),
+                List.of(field("content.vector", FieldType.DENSE_VECTOR), mipField));
+
+        assertThat(migrated.findFieldSettings("content.vector").getDenseVector().getConfig().getSimilarityThreshold())
+                .isEqualTo(0.7F);
+        final DenseVectorFieldConfig mipConfig = migrated.findFieldSettings("mip.vector").getDenseVector().getConfig();
+        assertThat(mipConfig.getSimilarityThreshold()).isNull();
+        // Its other legacy settings are still moved
+        assertThat(mipConfig.getEmbeddingModelRef()).isEqualTo(EMBEDDING_MODEL);
+    }
+
+    @Test
+    void testMigrate_legacySimilarityThresholdWithoutModelsIsKept() {
+        // A threshold is only stored when set by a user, so it is moved to the fields even without models
+        final ElasticIndexDoc doc = ElasticIndexDoc.builder()
+                .uuid("uuid")
+                .vectorSimilarityThreshold(0.4F)
+                .build();
+
+        final ElasticIndexDoc migrated = ElasticVectorSettingsMigrator.migrate(doc, FIELDS);
+
+        assertThat(migrated.hasLegacyVectorSettings()).isFalse();
+        final DenseVectorFieldConfig config = migrated.findFieldSettings("content.vector").getDenseVector().getConfig();
+        assertThat(config.getSimilarityThreshold()).isEqualTo(0.4F);
+        assertThat(config.getEmbeddingModelRef()).isNull();
     }
 
     @Test

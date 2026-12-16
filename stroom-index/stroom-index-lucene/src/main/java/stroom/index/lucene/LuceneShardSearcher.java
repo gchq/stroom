@@ -110,7 +110,8 @@ class LuceneShardSearcher implements stroom.index.impl.LuceneShardSearcher {
                 indexFieldCache,
                 dictionaryStore,
                 dateTimeSettings,
-                aiService);
+                aiService)
+                .maxVectorSimilarityChecks(shardConfig.getMaxVectorSimilarityChecks());
         final SearchExpressionQuery searchExpressionQuery = searchExpressionQueryBuilder.buildQuery(expression);
         query = searchExpressionQuery.getQuery();
 

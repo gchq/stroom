@@ -13479,6 +13479,9 @@ components:
         segmentSize:
           type: integer
           format: int32
+        similarityThreshold:
+          type: number
+          format: float
         vectorSimilarityFunction:
           type: string
           enum:
@@ -14362,6 +14365,9 @@ components:
           type: string
         vectorGenerationModelRef:
           $ref: "#/components/schemas/DocRef"
+        vectorSimilarityThreshold:
+          type: number
+          format: float
         version:
           type: string
     ElasticIndexField:
@@ -19545,7 +19551,7 @@ components:
           - "'=', '!='"
           - "'=', '!=', 'between', '>', '>=', '<', '<='"
           - "'=', '!=', 'in', 'in dictionary'"
-          - "'=', 'in dictionary'"
+          - "'=', '!=', 'in dictionary'"
           - "'is', 'in folder'"
           - "'=', '!=', 'in', 'in dictionary'"
           - "'is', 'is not', 'in folder', '=', '!=', 'in', 'in dictionary'"

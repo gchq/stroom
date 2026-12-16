@@ -19,7 +19,10 @@ package stroom.search.elastic;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionTerm;
 import stroom.query.api.ExpressionTerm.Condition;
+import stroom.query.api.datasource.DenseVectorFieldConfig;
+import stroom.query.api.datasource.DenseVectorFieldConfig.VectorSimilarityFunctionType;
 import stroom.query.api.datasource.FieldType;
+import stroom.search.elastic.shared.ElasticDenseVectorSettings;
 import stroom.search.elastic.shared.ElasticIndexDoc;
 import stroom.search.elastic.shared.ElasticIndexField;
 import stroom.search.elastic.shared.ElasticIndexFieldSettings;
@@ -39,7 +42,9 @@ class TestElasticFieldSettingsValidator {
     private static final List<ElasticIndexField> FIELDS = List.of(
             field("host", FieldType.KEYWORD, "keyword", null),
             field("message", FieldType.TEXT, "text", null),
-            field("port", FieldType.KEYWORD, "keyword", Map.of("a", "long", "b", "keyword")));
+            field("port", FieldType.KEYWORD, "keyword", Map.of("a", "long", "b", "keyword")),
+            vectorField("vec", VectorSimilarityFunctionType.COSINE),
+            vectorField("mip", VectorSimilarityFunctionType.MAXIMUM_INNER_PRODUCT));
 
     @Test
     void testValid() {
@@ -136,6 +141,27 @@ class TestElasticFieldSettingsValidator {
                 virtual("Category", group("web", term("Role", "admin"))));
     }
 
+    /// Regression test: a threshold from an import or the REST API was only refused when a search used it.
+    @Test
+    void testSimilarityThresholdOutOfRange() {
+        assertInvalid("Field 'vec' has a similarity threshold that cannot be used. The similarity threshold must "
+                      + "be a number from 0 to 1, or blank for none.",
+                vector("vec", 5F));
+    }
+
+    @Test
+    void testSimilarityThresholdOnMaximumInnerProductField() {
+        assertInvalid("Field 'mip' has a similarity threshold that cannot be used. A similarity threshold cannot "
+                      + "be used with maximum inner product, as its scores are not limited to 0 to 1. Leave the "
+                      + "threshold blank, or use another similarity function.",
+                vector("mip", 0.8F));
+    }
+
+    @Test
+    void testValidSimilarityThresholds() {
+        assertValid(vector("vec", 0.8F), vector("mip", null), vector("unmapped", 1F));
+    }
+
     private static void assertValid(final ElasticIndexFieldSettings... settings) {
         assertThatCode(() -> ElasticFieldSettingsValidator.validate(doc(settings), FIELDS))
                 .doesNotThrowAnyException();
@@ -172,6 +198,27 @@ class TestElasticFieldSettingsValidator {
                 .fldType(type)
                 .nativeType(nativeType)
                 .conflictingTypes(conflictingTypes)
+                .build();
+    }
+
+    private static ElasticIndexField vectorField(final String name,
+                                                 final VectorSimilarityFunctionType similarityFunction) {
+        return ElasticIndexField.builder()
+                .fldName(name)
+                .fldType(FieldType.DENSE_VECTOR)
+                .nativeType("dense_vector")
+                .denseVectorFieldConfig(DenseVectorFieldConfig.builder()
+                        .vectorSimilarityFunction(similarityFunction)
+                        .build())
+                .build();
+    }
+
+    private static ElasticIndexFieldSettings vector(final String name, final Float threshold) {
+        return ElasticIndexFieldSettings.builder(name)
+                .denseVector(new ElasticDenseVectorSettings(
+                        DenseVectorFieldConfig.builder().similarityThreshold(threshold).build(),
+                        null,
+                        null))
                 .build();
     }
 }

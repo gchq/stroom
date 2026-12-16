@@ -82,6 +82,21 @@
                                           Elasticsearch default.">
                     <valuespinner:ValueSpinner ui:field="nearestNeighbourCount" width="100px"/>
                 </form:FormGroup>
+                <form:FormGroup identity="elasticFieldSettingsSimilarityThreshold" label="Similarity threshold"
+                                helpText="The lowest similarity score, from 0 to 1, at which a row counts as similar
+                                          to a search text. Nearest matches scoring below it are dropped, and a vector
+                                          term can only be negated with NOT or != when it is set. Leave blank for
+                                          none. Not used on fields using max_inner_product, whose scores go above 1,
+                                          or holding byte or bit vectors. The score is (1 + similarity) / 2 for
+                                          cosine and dot product, so 0.8 means a cosine of 0.6, and
+                                          1 / (1 + distance squared) for Euclidean. This is not the raw value that
+                                          the similarity option of a knn query takes.">
+                    <g:FlowPanel>
+                        <g:TextBox ui:field="similarityThreshold" width="100px"/>
+                        <g:Label ui:field="similarityThresholdError" styleName="invalid-feedback"
+                                 visible="false"/>
+                    </g:FlowPanel>
+                </form:FormGroup>
                 <form:FormGroup identity="elasticFieldSettingsRerankModel" label="Rerank model"
                                 helpText="Model that scores each hit's relevance to the query text. Leave empty to
                                           skip reranking.">
