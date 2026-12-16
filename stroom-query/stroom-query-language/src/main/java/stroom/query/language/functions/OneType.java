@@ -49,7 +49,7 @@ final class OneType {
 
     /// Finds the one type of the values whose types are known when the expression is compiled.
     ///
-    /// @param function The name of the function, for an error.
+    /// @param function The name of the function, for an error, or `null` for the values of a list.
     /// @param params   The values that the function gives, of which those whose types are known are looked at.
     /// @param zone     Gets the time zone that a date widens to a datetime in.
     /// @return The one type, which knows no type if no value's type is known.
@@ -109,7 +109,7 @@ final class OneType {
     /// Makes values of a row one type, for a function that works them all out. An error among them is the result, as
     /// what is worked out from an error is that error.
     ///
-    /// @param function The name of the function, for an error.
+    /// @param function The name of the function, for an error, or `null` for the values of a list.
     /// @param vals     The values, which are changed to the one type.
     /// @param zone     Gets the time zone that a date widens to a datetime in.
     /// @return An error if one of them is one, or they aren't of one type, otherwise `null`.
@@ -137,6 +137,13 @@ final class OneType {
             }
         }
         return null;
+    }
+
+    /// Gets the one type.
+    ///
+    /// @return The type, or `null` if no value's type is known.
+    Type type() {
+        return type;
     }
 
     /// Makes a value that the function gives fit the one type, widening it if it is narrower.
@@ -210,8 +217,12 @@ final class OneType {
         return type == Type.DATE || type == Type.DATETIME;
     }
 
+    // The function is null for the values of a list
     private static String mixed(final String function, final Type first, final Type second) {
-        return "The values that " + function + "() gives must be of one type, but are " + Casts.lowerArticle(first)
+        final String of = function == null
+                ? "The values of a list"
+                : "The values that " + function + "() gives";
+        return of + " must be of one type, but are " + Casts.lowerArticle(first)
                + " and " + Casts.lowerArticle(kind(second)) + ". Cast one, as in toString(x)";
     }
 }

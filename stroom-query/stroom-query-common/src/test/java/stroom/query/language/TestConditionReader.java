@@ -276,7 +276,7 @@ class TestConditionReader {
             "UserId in ('a,b')     | Text in the values of in can't yet be empty, or have a comma or a space",
             "UserId in ('')        | Text in the values of in can't yet be empty, or have a comma or a space",
             "UserId between 'a,b' and 'c' | Text in a value of between can't yet have a comma",
-            "UserId in 'a'         | the values of in are written in brackets",
+            "UserId in 'a'         | values are written in brackets, as in x in ('a', 'b')",
             "UserId in (concat('a', ', b')) | Text in the values of in can't yet be empty, or have a comma or a space",
             "UserId in (concat('a', ' b'))  | Text in the values of in can't yet be empty, or have a comma or a space",
             "UserId between concat('a', ',') and 'c' | Text in a value of between can't yet have a comma",

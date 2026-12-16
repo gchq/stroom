@@ -207,7 +207,7 @@ class TestFunctionNullsAndErrors {
             if (ValString.class.equals(type)) {
                 samples.addAll(List.of("'a'", "'UTC'", "'yyyy'", "'2024-07-01T00:00:00Z'", "'P1D'", "'10.0.0.1'",
                         "'http://user@host:8080/path?query#fragment'", "'{\"a\": 1}'", "'.'", "'SHA-256'",
-                        "'hh:mm'", "'second'"));
+                        "'hh:mm'", "'second'", "'$.a'"));
             } else if (ValBoolean.class.equals(type)) {
                 samples.add("true");
             } else if (ValDateTime.class.equals(type)) {
@@ -220,6 +220,10 @@ class TestFunctionNullsAndErrors {
                 samples.add("1d");
             } else if (ValIp.class.equals(type)) {
                 samples.add("toIp('10.0.0.1')");
+            } else if (ValList.class.equals(type)) {
+                samples.addAll(List.of("['a', 'b']", "[2]"));
+            } else if (ValJson.class.equals(type)) {
+                samples.add("parseJson('{\"a\": [1]}')");
             } else if (Val.class.equals(type)) {
                 samples.addAll(List.of("2", "'a'", "2024-07-01T00:00:00Z", "1h", "'2024-07-01T00:00:00Z'",
                         "'P1D'", "'10.0.0.1'"));

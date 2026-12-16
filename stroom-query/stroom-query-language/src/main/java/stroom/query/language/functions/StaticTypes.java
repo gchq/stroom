@@ -23,6 +23,7 @@ import java.text.ParseException;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.List;
 
 /// The type that a part of an expression is known to give when the expression is compiled: a constant's own type, a
 /// field's declared type, and the type that a function gives, as its definition says or as it works out from the
@@ -84,6 +85,8 @@ final class StaticTypes {
             // A period of days, which can be used wherever a period of months can, and more.
             case PERIOD -> ValPeriod.create(0, 0, 1);
             case BOOLEAN -> ValBoolean.TRUE;
+            case LIST -> ValList.ofAny(List.of());
+            case JSON -> ValJson.parse("{}");
             default -> null;
         };
     }

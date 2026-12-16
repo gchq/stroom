@@ -115,7 +115,7 @@ inOperator : NOT? (IN | IN_TILDE)
            ;
 
 // A query in brackets, which where makes a join, values in brackets, a dictionary, as `dictionary Words`, or else a
-// list, which is refused until lists are built.
+// list, as in `x in Groups`.
 inValues : LEFT_PAREN query RIGHT_PAREN
          | LEFT_PAREN expression (COMMA expression)* RIGHT_PAREN
          | NAME (name | TEXT | BAD_TEXT)
@@ -137,7 +137,7 @@ unary          : (MINUS | PLUS) unary
                | postfix
                ;
 
-// An index, which is refused until lists and JSON are built.
+// A value picked from a list or JSON, as in `x[0]` or `doc['name']`.
 postfix : primary (LEFT_BRACKET expression RIGHT_BRACKET)* ;
 
 primary : literal                                                    # literalPrimary

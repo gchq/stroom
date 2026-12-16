@@ -141,7 +141,7 @@ is the same as `M`, as in Splunk: `3mon`.
 
 **Lists.** The values are of one type, with the widening of arithmetic, or null. `[]` and `[null]` are lists of
 whatever type is wanted where they are used, and of `any` if none is, as a column of only `null` is. `Groups[0]` is
-the first, and null past the end. `expand Groups` gives a row for each. `length(Groups)` counts them, and
+the first, `Groups[-1]` the last, and null past either end. `expand Groups` gives a row for each. `length(Groups)` counts them, and
 `'admin' in Groups` and `hasValue(Groups, 'admin')` look for one. Where `x` isn't a list, `x in (Groups)` is refused,
 as it is a list of one list, with advice to drop the brackets.
 
@@ -207,7 +207,7 @@ zone.
 | --- | --- | --- |
 | Anything | Its own type | The same value |
 | Anything | Text | As it is [shown](#showing-values) |
-| Text | Anything else | Read, and null if it can't be. `toList()` makes a list of one. |
+| Text | Anything else | Read, and null if it can't be. |
 | Boolean | Long, double, decimal | 1 or 0 |
 | Long, double, decimal | Boolean | 0 is false, and any other number is true |
 | Double, decimal | Long | Fraction dropped towards zero, and null if it doesn't fit |
@@ -1897,6 +1897,20 @@ content can change its meaning, so the branch isn't run against real content unt
      types with a cast of its text suggested. `sum()` and `average()` give an error for a list or JSON, as for an IP address, and `stDev()` and
      `variance()` leave them out, as they do IP addresses and datetimes. Nothing
      makes a list or JSON yet; 7b does.
+   - **How 7b was built**, 2026-12-16: `['a', 'b']` is a list whose values are of one type, with the widening of
+     arithmetic, as the branches of `if()` are; a list of constants is a constant, and a value of a row that doesn't
+     fit is an error for the row. `x[i]` picks from a list by number, from 0, or from -1 for the last, and from
+     JSON by number or by a name in quotes, `doc['user']['name']`, giving JSON; a number past either end, a name
+     that isn't there, a pick from JSON of the wrong shape and JSON's null are null, and a pick from anything
+     else, or of a
+     list by a name, is refused. `x in Groups`, with no brackets, looks in a list as `=` compares, a value of
+     another kind in a list of `any` not being equal, and `x in (Groups)` is refused where `x` isn't a list.
+     `+` joins lists into one of one type. `length()` counts a list or JSON that is one, `hasValue(list, x)` is
+     `x in list`, `isList()` and `isJson()` test the type, `parseJson()` reads text, written text that isn't JSON
+     being refused and `parseJson('null')` null, and `jsonValue(doc, '$.user.name')` picks by a path of `$` and
+     `.name`, `['name']` or `[0]` steps, reading text as JSON first. `toList()` makes a list of a list, of JSON that
+     is one, as JSON, and of any other value, a list of one, and is null for other JSON; `toList(x, 'string')` casts each value as the cast to the type does, a JSON boolean being cast to a
+     number as a boolean is. Lists and JSON have categories of their own in the help.
 8. Sorting and grouping by these rules, and then sort tables.
 9. The checker that fixes what is saved, where the fix is certain.
 

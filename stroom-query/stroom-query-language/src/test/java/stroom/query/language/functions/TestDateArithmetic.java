@@ -509,7 +509,7 @@ class TestDateArithmetic {
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', quoteCharacter = '"', value = {
-            "true() + 1d|'+' takes a number, a string, a date, a datetime, a duration or a period as its 1st "
+            "true() + 1d|'+' takes a number, a string, a date, a datetime, a duration, a period or a list as its 1st "
             + "argument, but is given a boolean",
             "1d + true()|but is given a boolean",
             "true() * 1h|but is given a boolean",

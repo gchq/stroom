@@ -241,17 +241,23 @@ final class ExpressionBuilder extends StroomQLParserBaseVisitor<Param> {
             throw refuse(ctx.inValues().getStart(), "A dictionary is only used in a condition of where, filter or "
                                                     + "having that names a field, as in where Word in dictionary "
                                                     + "Words");
-        } else if (ctx.inValues().LEFT_PAREN() == null) {
-            throw refuse(ctx.inValues().getStart(), "Lists come in stage 7 of types-and-comparisons.md, so the "
-                                                    + "values of in are written in brackets, as in x in ('a', 'b')");
         }
-        final List<Param> params = new ArrayList<>();
-        params.add(left);
-        params.addAll(visitAll(ctx.inValues().expression()));
         final boolean ignoreCase = operator.IN_TILDE() != null || operator.BANG_IN_TILDE() != null;
-        final Param test = function(operator.getStart(), ignoreCase
+        final String name = ignoreCase
                 ? In.TILDE
-                : In.NAME, params);
+                : In.NAME;
+        final Param test;
+        if (ctx.inValues().LEFT_PAREN() == null) {
+            // With no brackets, as in x in Groups, it looks in a list.
+            test = function(operator.getStart(),
+                    List.of(left, visit(ctx.inValues().additive())),
+                    new In(expressionContext, name, true));
+        } else {
+            final List<Param> params = new ArrayList<>();
+            params.add(left);
+            params.addAll(visitAll(ctx.inValues().expression()));
+            test = function(operator.getStart(), name, params);
+        }
         final boolean negated = operator.NOT() != null
                                 || operator.BANG_IN() != null
                                 || operator.BANG_IN_TILDE() != null;
@@ -365,11 +371,13 @@ final class ExpressionBuilder extends StroomQLParserBaseVisitor<Param> {
             throw refuse(ctx.LEFT_BRACKET(0).getSymbol(), "A time zone is not written in brackets after a datetime. "
                                                           + "Write its offset, as in +01:00, or leave it out for the "
                                                           + "time zone of the query");
-        } else if (!ctx.LEFT_BRACKET().isEmpty()) {
-            throw refuse(ctx.LEFT_BRACKET(0).getSymbol(), "Indexes, as in x[0], come with lists and JSON in stage 7 of "
-                                                          + "types-and-comparisons.md");
         }
-        return visit(ctx.primary());
+        // Each pick in brackets is from what is before it, as in doc['groups'][0].
+        Param param = visit(ctx.primary());
+        for (int i = 0; i < ctx.LEFT_BRACKET().size(); i++) {
+            param = function(ctx.LEFT_BRACKET(i).getSymbol(), List.of(param, visit(ctx.expression(i))), new Index());
+        }
+        return param;
     }
 
     @Override
@@ -379,7 +387,12 @@ final class ExpressionBuilder extends StroomQLParserBaseVisitor<Param> {
 
     @Override
     public Param visitListPrimary(final ListPrimaryContext ctx) {
-        throw refuse(ctx.getStart(), "Lists, as in ['a', 'b'], come in stage 7 of types-and-comparisons.md");
+        final ListOf list = new ListOf(expressionContext);
+        function(ctx.getStart(), visitAll(ctx.expression()), list);
+        // A list of constants is a constant, so that what is worked out from it is too.
+        return list.constant() != null
+                ? list.constant()
+                : list;
     }
 
     @Override

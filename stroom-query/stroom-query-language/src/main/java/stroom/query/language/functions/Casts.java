@@ -18,6 +18,8 @@ package stroom.query.language.functions;
 
 import stroom.query.language.types.TextReader;
 
+import com.fasterxml.jackson.databind.JsonNode;
+
 import java.math.BigDecimal;
 import java.net.InetAddress;
 import java.time.DateTimeException;
@@ -25,8 +27,11 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 
 /// The casts of `toString()`, `toBoolean()`, `toLong()`, `toDouble()`, `toDecimal()`, `toDate()`, `toDateTime()`,
 /// `toDuration()`, `toPeriod()` and `toIp()`, as the record of types and comparisons gives them.
@@ -277,6 +282,73 @@ final class Casts {
             case final ValString text -> read(TextReader.readIp(text.toString()), Casts::ip);
             default -> refuse(val, Type.IP);
         };
+    }
+
+    /// Reads JSON from text, and null if the text isn't JSON or is JSON's null. JSON is itself.
+    ///
+    /// @param val The value.
+    /// @return The JSON, null or an error.
+    static Val toJson(final Val val) {
+        return switch (val) {
+            case final ValJson ignored -> val;
+            case final ValString text -> {
+                try {
+                    yield ValJson.parse(text.toString());
+                } catch (final IllegalArgumentException e) {
+                    yield ValNull.INSTANCE;
+                }
+            }
+            default -> refuse(val, Type.JSON);
+        };
+    }
+
+    /// Says why text can't be read as JSON.
+    ///
+    /// @param val The value.
+    /// @return An error that says why, or the JSON.
+    static Val explainJson(final Val val) {
+        try {
+            return ValJson.parse(val.toString());
+        } catch (final IllegalArgumentException e) {
+            return ValErr.create(e.getMessage());
+        }
+    }
+
+    /// Makes a list: a list is itself, JSON that is a list is a list of its values, as JSON, JSON that isn't a list
+    /// is null, and any other value is a list of one. The values are cast to a type if one is named.
+    ///
+    /// @param val  The value.
+    /// @param cast Casts each value to the type that is named, or `null` if none is.
+    /// @return The list, null or an error.
+    static Val toList(final Val val, final UnaryOperator<Val> cast) {
+        final List<Val> values;
+        if (val instanceof final ValList list) {
+            values = list.getValues();
+        } else if (val instanceof final ValJson json) {
+            if (!json.node().isArray()) {
+                return ValNull.INSTANCE;
+            }
+            values = new ArrayList<>(json.node().size());
+            for (final JsonNode node : json.node()) {
+                values.add(ValJson.create(node));
+            }
+        } else if (val.type().isValue()) {
+            values = List.of(val);
+        } else {
+            return val;
+        }
+        if (cast == null) {
+            return ValList.ofAny(values);
+        }
+        final List<Val> castValues = new ArrayList<>(values.size());
+        for (final Val value : values) {
+            final Val castValue = cast.apply(value);
+            if (castValue.type().isError()) {
+                return castValue;
+            }
+            castValues.add(castValue);
+        }
+        return ValList.ofAny(castValues);
     }
 
     /// Gets the error for a cast of a type that can't be cast, which says how to do what was meant where there is a

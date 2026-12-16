@@ -2181,7 +2181,8 @@ class TestExpressionParser extends AbstractExpressionParserTest {
             "true()+1|but is given a boolean",
             "1+true()|but is given a boolean",
             "true()+true()|but is given a boolean",
-            "add(1,2,true())|add() takes a number, a string, a date, a datetime, a duration or a period as its 3rd "
+            "add(1,2,true())|add() takes a number, a string, a date, a datetime, a duration, a period or a list "
+            + "as its 3rd "
             + "argument, but is given a boolean",
             "true()+null()|but is given a boolean",
             "null()+true()|but is given a boolean",

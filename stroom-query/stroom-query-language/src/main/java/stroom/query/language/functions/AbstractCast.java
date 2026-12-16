@@ -48,7 +48,7 @@ abstract class AbstractCast extends AbstractFunction {
             if (caster.type() != null && val.type().isValue()) {
                 if (cast instanceof final ValErr err) {
                     throw new ParseException(err.getMessage(), 0);
-                } else if (cast.type().isNull()) {
+                } else if (cast.type().isNull() && !caster.isReadAsNull(val)) {
                     final String why = caster.whyNot(val);
                     throw new ParseException(why != null
                             ? why
@@ -106,6 +106,14 @@ abstract class AbstractCast extends AbstractFunction {
         /// @return Why, or `null` to say only that it can't be read.
         String whyNot(final Val val) {
             return null;
+        }
+
+        /// Says whether a constant is read as null, as JSON's null is, so is not a mistake.
+        ///
+        /// @param val The constant.
+        /// @return True if null is what it is read as.
+        boolean isReadAsNull(final Val val) {
+            return false;
         }
     }
 
