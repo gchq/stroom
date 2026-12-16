@@ -992,6 +992,46 @@ class TestDraftIndexMappingTool {
     }
 
     @Test
+    void inTheChatADraftWithNothingToActOnFirstShowsThePlanAndAsksItsFormAtOnce() {
+        // Decided by the user 2026-12-16: the draft is put to the user in the same call, its table right above its
+        // form, where nothing in it is the agent's to act on first.
+        final ChatTableUser user = ChatTableUser.suggesting();
+
+        final ToolResult result = user.run(BuildToolCalls.call(DraftIndexMappingTool.NAME, ToolJson.dumps(ordered(
+                        "backend", "lucene", "index_name", "firewall-edge-v1", "events_stream_ids", List.of(1),
+                        "convention", "stroom-flat"))), world.draftTool()::execute, user::context);
+
+        assertThat(result.text()).startsWith("{").doesNotContain("needs_showing");
+        assertThat(BuildToolCalls.json(result.text())).containsEntry("status", "confirmed");
+        // The plan's table right above its own form.
+        assertThat(user.chat()).filteredOn(said -> said.startsWith(ChatTableUser.TABLE)).containsExactly(
+                ChatTableUser.TABLE + "## Index fields planned for 'firewall-edge-v1'");
+        assertThat(user.chat().getLast()).startsWith(ChatTableUser.FORM + "Index plan for 'firewall-edge-v1'");
+        assertThat(user.chat().get(user.chat().size() - 2)).startsWith(ChatTableUser.TABLE);
+        assertThat(world.plans.confirmed(null, world.plans.drafted().get("firewall-edge-v1"))).isTrue();
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void inTheChatADraftWithSomethingToActOnFirstGoesBackToTheAgent() {
+        // A field none of the Events read has: the agent asks the user about it before the plan is put to them.
+        final String source = "EventDetail/Alert/Data[@Name='Ticket']/@Value";
+        final ChatTableUser user = ChatTableUser.suggesting();
+
+        final ToolResult result = user.run(BuildToolCalls.call(DraftIndexMappingTool.NAME, ToolJson.dumps(ordered(
+                "backend", "elasticsearch", "index_name", "ecs-firewall-v1", "events_stream_ids", List.of(1),
+                "convention", "ecs", "without_example", true, "extra_fields", List.of(ordered("name", "acme.ticket",
+                        "type", "keyword", "source", source))))), world.draftTool()::execute, user::context);
+        assertThat(result.text()).startsWith("{");
+        final Map<String, Object> drafted = BuildToolCalls.json(result.text());
+
+        assertThat(drafted).containsEntry("status", "needs_showing").containsKey("fields_not_in_sample");
+        assertThat((List<String>) drafted.get("fields_not_in_sample")).contains("acme.ticket <- " + source);
+        assertThat(user.chat()).noneMatch(said -> said.startsWith(ChatTableUser.TABLE))
+                .noneMatch(said -> said.startsWith(ChatTableUser.FORM + "Index plan"));
+    }
+
+    @Test
     void inTheChatConfirmShowsThePlanWholeRightAboveItsFormInTheSameCall() {
         // Decided by the user 2026-12-16 (seen in chats 220 and 223: the agent given a table to show ended its turn
         // before calling again for its form): however lately the plan was shown, confirm=true shows it whole in the

@@ -354,7 +354,10 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
         try {
             // The plan's fields shown to the user before anything is built from them.
             final boolean shownByChat = context.session() != null && context.session().isChat();
-            final Map<String, Object> result = plans.shown(draft(call, context), shownByChat);
+            final Map<String, Object> drafted = draft(call, context);
+            final Map<String, Object> result = asksAtOnce(call, context, drafted)
+                    ? confirmedAtOnce(call, context, drafted)
+                    : plans.shown(drafted, shownByChat);
             // A client outside Stroom takes only so much of a result; Stroom AI's chat keeps a large result itself,
             // and gives its model the outline in the result's stub.
             final String key = LargeResults.keyOf(stringArg(call, INDEX_NAME_ARG), stringArg(call, PIPELINE_UUID_ARG),
@@ -368,6 +371,32 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
         } catch (final IllegalArgumentException e) {
             return JsonResults.refused(e.getMessage());
         }
+    }
+
+    // In Stroom AI's chat, a plan drafted with nothing in its result for the agent to act on first (IndexPlans
+    // .AGENT_FIRST) is put to the user at once: its table shown and its form asked in this call (decided by the user
+    // 2026-12-16). Not a discovery plan, which has no form, nor a call with changes or confirm.
+    private boolean asksAtOnce(final ToolCall call,
+                               final ToolCallContext context,
+                               final Map<String, Object> drafted) {
+        return context.userQuestions().canShow()
+               && !ToolArgs.flag(call, CONFIRM_ARG)
+               && ToolArgs.raw(call, CHANGES_ARG) == null
+               && !drafted.containsKey(STATUS)
+               && drafted.get("plan") instanceof final Map<?, ?> plan
+               && plan.get("discovery") == null
+               && IndexPlans.agentFirst(drafted).isEmpty();
+    }
+
+    // The draft put to the user at once: what confirm=true gives (the plan shown whole right above its form, and the
+    // user's answer), over the draft's own result.
+    private Map<String, Object> confirmedAtOnce(final ToolCall call,
+                                                final ToolCallContext context,
+                                                final Map<String, Object> drafted) {
+        final Map<String, Object> out = new LinkedHashMap<>(confirm(call, context, required(call, INDEX_NAME_ARG),
+                StartOnboardingTool.streamIds(call, EVENTS_STREAM_IDS_ARG)));
+        drafted.forEach(out::putIfAbsent);
+        return out;
     }
 
     // --------------------------------------------------------------------------------

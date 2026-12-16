@@ -371,7 +371,7 @@ it was shown in its place (`ToolOutputs.forModel`; decided 2026-12-11, chat 220)
 
 A tool that shows a table and then asks a form (catalogue_event_types' sets and roles, draft_translation_mapping's
 Data names table, the EventSource optional values of the draft and the save, draft_index_mapping's plan at
-`confirm=true`, propose_annotation, set_shape_handling, propose_context_lookup) does both in one call in Stroom AI's
+`confirm=true` (and at its draft, where nothing in it is the agent's to act on first), propose_annotation, set_shape_handling, propose_context_lookup) does both in one call in Stroom AI's
 chat while the user is watching it (decided by the user 2026-12-16; seen in chats 220 and 223: Haiku, given the
 `needs_showing` table, told the user "the form is up" and ended its turn): the tool shows the table as it builds it
 in a `SHOWN_TABLE` message (`UserQuestions.show`, `ShownAgain.shownInChat`: rendered as Markdown, as a result's table
@@ -10797,7 +10797,9 @@ value over the example's mapping of the name (`FromExample`).
   put to them again. Where the table was shown long ago (`IndexPlans.SHOWN_FRESH_MS`, 90 s, as catalogue_event_types'
   sets) or the plan changed since, it is shown whole again first (`needs_showing`; shown long ago, the hint says how
   long, `ShownAgain`) and the next call asks the form (in Stroom AI's chat, since 2026-12-16, the plan's table is
-  always shown whole right above the form, in the same call);
+  always shown whole right above the form, in the same call; and the draft call itself does so, asking the form at
+  once, where its result has none of `IndexPlans.AGENT_FIRST`: `problems`, `fields_not_in_sample`, `ecs_check`,
+  `core_fields_mostly_empty`, `data_sources`, `fields_not_in_schema`, `replaced`, `old_events`, `warnings`);
   the call that asked the form, made again with the answer, finds it still in view. Without forms (or where the form
   couldn't be shown: `Consent.takesChatAnswer`) the reply is `status: needs_user`, the agent asks in the chat
   (`Consent.askInChat`) and passes `user_answer`; `true` before it was told to ask is its own wish, not the user's yes.

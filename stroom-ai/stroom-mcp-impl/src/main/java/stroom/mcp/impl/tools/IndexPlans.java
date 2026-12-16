@@ -63,6 +63,12 @@ class IndexPlans {
     /// before the form, as catalogue_event_types does a set (seen there in chat 169: a form asking about a table far
     /// up the chat).
     static final long SHOWN_FRESH_MS = ShownAgain.SHOWN_FRESH_MS;
+    /// What a drafted plan's result says for the agent to act on before the plan is put to the user (decided by the
+    /// user 2026-12-16): the plan's problems, fields no Events read have, a mixed or unknown convention, core fields
+    /// mostly empty, sources that miss the Events' Data, fields the schema has no place for, the old index's fields
+    /// the draft leaves out, a draft from Events their translation no longer writes, and warnings.
+    static final List<String> AGENT_FIRST = List.of("problems", "fields_not_in_sample", "ecs_check",
+            "core_fields_mostly_empty", "data_sources", "fields_not_in_schema", "replaced", "old_events", "warnings");
 
     private final IndexingMemory memory;
     private final KeptMappings keptMappings;
@@ -684,6 +690,18 @@ class IndexPlans {
         }
         memory.showPlan(plan.indexName(), rows, false);
         return withTable(result, changed, shownByChat, false);
+    }
+
+    /// @param result A drafted plan's result.
+    /// @return What of [#AGENT_FIRST] it says (each present and not empty), in that order.
+    static List<String> agentFirst(final Map<String, Object> result) {
+        return AGENT_FIRST.stream()
+                .filter(key -> {
+                    final Object value = result.get(key);
+                    return value != null && !(value instanceof final List<?> list && list.isEmpty())
+                           && !(value instanceof final Map<?, ?> map && map.isEmpty());
+                })
+                .toList();
     }
 
     /// Whether the plan is in view for its confirmation form: the user was shown it as it is now, lately (within
