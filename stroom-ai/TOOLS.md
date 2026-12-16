@@ -8847,7 +8847,11 @@ records hold no object of is left out.
     value`). The names are written from the source type field and kept as the build's
     `system_name` per source type. Not chosen: no such form, one name for all. That form declined (or a blank name
     given twice) keeps System/Name as declined; put aside, the next call shows it alone among the forms left. The
-    typed box still reads `type=name, ...`.
+    typed box still reads `type=name, ...`. The choice is kept as soon as it is made
+    (`event_source_names_each_chosen`), so in Stroom AI's chat, where each form stops the call and the call is made
+    again with its answer, the System form changed by its other answers kept is not shown again with System/Name
+    (since 2026-12-16, seen in chat 230). Each form's `n of m` is kept for the call while it stops for forms
+    (`event_source_numbering`), so a form keeps the numbering first shown as earlier forms drop out.
   * **Form contract** (`Consent.askOpen`, every `chooseOrTypeEach`/`chooseAndTypeEach` caller): each choice is
     `{"type": "string", "title": ..., "description"?: ..., "default": <first option>, "oneOf": [{"const": <label>,
     "title": <label>, "description"?: <reason>, "x-stroom-source"?: "records|header|suggested", "x-stroom-value"?:

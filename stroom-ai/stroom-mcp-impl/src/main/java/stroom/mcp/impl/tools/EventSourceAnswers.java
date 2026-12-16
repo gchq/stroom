@@ -88,6 +88,11 @@ final class EventSourceAnswers {
     /// in the System form and put the form of each one's name aside: the next forms ask the names, not System/Name
     /// again (decided by the user 2026-12-16).
     static final String NAMES_EACH_CHOSEN = "event_source_names_each_chosen";
+    /// The build record's numbering of the EventSource forms of a call stopped for a form (in Stroom AI's chat, made
+    /// again with each form's answer): the call's id (`call`) and its forms in order (`forms`), so each form keeps the
+    /// "n of m" the user first saw (decided by the user 2026-12-16; seen in chat 230, the numbering changed as the
+    /// forms answered dropped out). Forgotten once a call asks every form without stopping.
+    static final String NUMBERING = "event_source_numbering";
     /// An optional value accepted.
     static final String ACCEPTED = "accepted";
     /// An optional value left out.
@@ -98,6 +103,8 @@ final class EventSourceAnswers {
     private static final String DONE = "done";
     private static final String HEADERS = "headers";
     private static final String PARTS = "parts";
+    private static final String CALL = "call";
+    private static final String FORMS = "forms";
 
     private final Consent consent;
     private final Provider<BuildRecords> buildRecords;
@@ -167,13 +174,13 @@ final class EventSourceAnswers {
         final Map<String, List<EventSourceForm.Row>> groups = new LinkedHashMap<>();
         rows.forEach(row -> groups.computeIfAbsent(EventSourceForm.group(row.element()), ignored -> new ArrayList<>())
                 .add(row));
-        int forms = groups.size() + (optional > 0
-                ? 1
-                : 0);
+        final List<String> planned = new ArrayList<>(groups.keySet());
+        if (optional > 0) {
+            planned.add(OPTIONAL);
+        }
+        final Numbering numbering = numbering(call, build, planned);
         final Asking asking = new Asking();
-        int at = 0;
         for (final Map.Entry<String, List<EventSourceForm.Row>> group : groups.entrySet()) {
-            at++;
             if (!asking.shown || asking.cancelled) {
                 asking.left.addAll(group.getValue());
                 if (asking.cancelled) {
@@ -182,8 +189,8 @@ final class EventSourceAnswers {
                 continue;
             }
             final Set<String> before = new LinkedHashSet<>(asking.answers.keySet());
-            final boolean formShown = askGroup(call, context, action, build, group.getKey() + " (" + at + " of "
-                                                                             + forms + ")",
+            final boolean formShown = askGroup(call, context, action, build, group.getKey()
+                                                                             + numbering.of(group.getKey()),
                     group.getValue(), reasons, validator, asking);
             if (asking.shown) {
                 markAsked(build, group.getKey());
@@ -199,13 +206,11 @@ final class EventSourceAnswers {
             keepSubmitted(build, given, asking);
             if (asking.namesEach != null) {
                 // A name for each source type chosen: each one's asked next, a form counted where the System form
-                // was shown (in its place where only the names were left to ask).
-                if (formShown) {
-                    at++;
-                    forms++;
-                }
-                askNamesEach(call, context, action, build, EventSourceForm.NAMES_EACH + " (" + at + " of " + forms
-                                                           + ")", asking);
+                // was shown (in its place where only the names were left to ask); its place kept for the call.
+                numbering.names(group.getKey(), formShown);
+                keepNumbering(call, build, numbering);
+                askNamesEach(call, context, action, build, EventSourceForm.NAMES_EACH
+                                                           + numbering.of(EventSourceForm.NAMES_EACH), asking);
                 if (asking.cancelled) {
                     asking.unanswered.add(EventSourceForm.NAMES_EACH);
                 }
@@ -222,9 +227,11 @@ final class EventSourceAnswers {
             if (table != null) {
                 ShownAgain.shownInChat(call, context, table);
             }
-            optionalAnswer = askOptional(call, context, action, build, EventSourceForm.optionalIntro(forms, forms),
-                    questions, asking);
+            optionalAnswer = askOptional(call, context, action, build, EventSourceForm.optionalIntro(
+                    numbering.at(OPTIONAL), numbering.total()), questions, asking);
         }
+        // Every form answered, declined or put aside in this call: the next call numbers its own.
+        forgetNumbering(build);
         return new Asked(asking.answers, asking.left, asking.shown, asking.declined, asking.perType, optionalAnswer,
                 Set.copyOf(asking.leftOut), asking.refusal(), List.copyOf(asking.unanswered));
     }
@@ -326,8 +333,10 @@ final class EventSourceAnswers {
                 }
                 if (offersEach && row.element().equals(nameRow.element()) && given != null
                     && EventSourceForm.EACH_SOURCE_TYPE.equals(given.chosen())) {
-                    // Each source type's name asked in the next form.
+                    // Each source type's name asked in the next form; the choice kept at once, so the System form
+                    // changed on the call made again (its other answers kept, seen in chat 230) asks the names alone.
                     asking.namesEach = new NamesEach(nameRow, typeRows);
+                    namesEachChosen(build, true);
                     continue;
                 }
                 if (given != null && Consent.LEAVE_OUT.equals(given.chosen())) {
@@ -850,6 +859,44 @@ final class EventSourceAnswers {
         return Optional.of(showing);
     }
 
+    // The forms' numbering for the call: the one kept while the chat makes this call again with each form's answer
+    // ([#NUMBERING]), the forms planned now that it lacks added before the optional values' form; else the forms
+    // planned now. Kept for the call.
+    private Numbering numbering(final ToolCall call, final String build, final List<String> planned) {
+        final Map<String, Object> kept = choice(build, NUMBERING);
+        final List<String> forms = call.id() != null && call.id().equals(JsonValues.text(kept.get(CALL)))
+                ? new ArrayList<>(JsonValues.strings(kept.get(FORMS)))
+                : new ArrayList<>();
+        planned.stream().filter(form -> !forms.contains(form)).forEach(form -> {
+            final int optional = forms.indexOf(OPTIONAL);
+            if (optional >= 0 && !OPTIONAL.equals(form)) {
+                forms.add(optional, form);
+            } else {
+                forms.add(form);
+            }
+        });
+        final Numbering numbering = new Numbering(forms);
+        keepNumbering(call, build, numbering);
+        return numbering;
+    }
+
+    // Keeps the forms' numbering for the call, where it changed.
+    private void keepNumbering(final ToolCall call, final String build, final Numbering numbering) {
+        final Map<String, Object> kept = choice(build, NUMBERING);
+        if (call.id() == null || call.id().equals(JsonValues.text(kept.get(CALL)))
+                                 && numbering.forms().equals(JsonValues.strings(kept.get(FORMS)))) {
+            return;
+        }
+        remember(build, NUMBERING, Map.of(CALL, call.id(), FORMS, List.copyOf(numbering.forms())));
+    }
+
+    // Forgets the forms' numbering kept for a call.
+    private void forgetNumbering(final String build) {
+        if (!choice(build, NUMBERING).isEmpty()) {
+            remember(build, NUMBERING, Map.of());
+        }
+    }
+
     private Object rawChoice(final String build, final String key) {
         if (NullSafe.isBlankString(build)) {
             return null;
@@ -1236,5 +1283,38 @@ final class EventSourceAnswers {
     /// @param words  What the user typed to change, for [OptionalChoice#CHANGE]; else null.
     record OptionalAnswer(OptionalChoice choice, String words) {
 
+    }
+
+
+    // The EventSource forms of one call in order, by group (System, Generator, Device, the names of each source type,
+    // the optional values), each one's "n of m" its place among them.
+    private record Numbering(List<String> forms) {
+
+        // E.g. ` (2 of 3)`.
+        private String of(final String form) {
+            return " (" + at(form) + " of " + total() + ")";
+        }
+
+        private int at(final String form) {
+            return forms.indexOf(form) + 1;
+        }
+
+        private int total() {
+            return forms.size();
+        }
+
+        // The form of each source type's name, where it has no place yet: right after the group's form where that
+        // was shown, else in its place.
+        private void names(final String group, final boolean afterGroup) {
+            if (forms.contains(EventSourceForm.NAMES_EACH)) {
+                return;
+            }
+            final int at = forms.indexOf(group);
+            if (afterGroup) {
+                forms.add(at + 1, EventSourceForm.NAMES_EACH);
+            } else {
+                forms.set(at, EventSourceForm.NAMES_EACH);
+            }
+        }
     }
 }

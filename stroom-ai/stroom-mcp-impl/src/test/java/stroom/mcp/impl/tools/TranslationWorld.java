@@ -169,6 +169,9 @@ final class TranslationWorld {
     final List<String> chat = new ArrayList<>();
     private final Set<String> tablesShown = new HashSet<>();
     private final Set<String> waited = new HashSet<>();
+    /// Where [#waitsForUser], each form's message as the user was first shown it (the call stopping for it), in order:
+    /// a form the chat makes again with its answer is not in it again.
+    final List<String> waitedFor = new ArrayList<>();
     final ChatWorkspace chatWorkspace = Mockito.mock(ChatWorkspace.class);
     private final Map<String, String> files = new LinkedHashMap<>();
     // The user's own workspace (chat USER_CHAT), which outlasts the session: what is kept with their builds.
@@ -305,6 +308,7 @@ final class TranslationWorld {
                                     Map.of(McpElicitations.SENT_INSTEAD, sent.get()));
                         }
                         if (waitsForUser && waited.add(callId)) {
+                            waitedFor.add(intro);
                             throw new AiChatRunManager.WaitingForUserException("Waiting for " + callId);
                         }
                         if (isSeveralQuestions(form)) {

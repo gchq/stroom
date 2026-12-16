@@ -1186,6 +1186,50 @@ class TestDraftTranslationMappingTool {
 
     @Test
     @SuppressWarnings("unchecked")
+    void inStroomsChatTheNamesGivenForEachSourceTypeAreNotFollowedBySystemNameAskedAgain() {
+        // Seen in chat 230 (decided by the user 2026-12-16): each form stops the call, the chat making it again with
+        // the answer; after the form of each source type's name, the System form asked System/Name again, and each
+        // form's "n of m" changed from one call to the next.
+        scopedOverDbAndWeb(List.of(new SourceTypeRows.Row("db", SourceTypeRows.VALUE, "db"),
+                new SourceTypeRows.Row("web", SourceTypeRows.VALUE, "web")));
+        world.forms = true;
+        world.sessionKind = ToolSession.Kind.CHAT;
+        world.sessionId = "42";
+        world.waitsForUser = true;
+        world.answers.put("System/Name", EACH_SOURCE_TYPE);
+        world.answers.put("Type another name for db", "Acme DB");
+        world.answers.put("Type another name for web", "Acme Web");
+        final Map<String, Object> args = Map.of("stream_ids", List.of(7), "build", "acme-v1",
+                EventSourceForm.PROPOSALS_ARG, Map.of());
+
+        Map<String, Object> draft = null;
+        for (int call = 0; call < 10 && draft == null; call++) {
+            try {
+                draft = world.call(tool, args);
+            } catch (final AiChatRunManager.WaitingForUserException e) {
+                // The chat makes the call again once the user has answered.
+            }
+        }
+
+        assertThat(draft).isNotNull();
+        final List<String> forms = world.waitedFor.stream()
+                .filter(EventSourceForms.ANY)
+                .map(intro -> intro.substring(0, intro.indexOf(':')))
+                .toList();
+        // Each form shown once, its "n of m" the same in each call, the total fixed once each was chosen.
+        assertThat(forms).as("the forms in %s", forms).filteredOn(form -> form.startsWith("EventSource System ("))
+                .hasSize(1);
+        assertThat(forms).doesNotHaveDuplicates();
+        final int names = indexOf(forms, NAMES_EACH_FORM);
+        assertThat(names).isPositive();
+        final String total = forms.get(names).substring(forms.get(names).indexOf(" of "));
+        assertThat(forms.subList(names, forms.size())).allSatisfy(form -> assertThat(form).endsWith(total));
+        assertThat(systemNameEntry((Map<String, Object>) draft.get("mapping"))).containsEntry("field", "source")
+                .containsEntry("map", Map.of("db", "Acme DB", "web", "Acme Web"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
     void aNameForEachSourceTypeIsTheDefaultWhereTheAgentSuggestedEachOnesName() {
         // Decided by the user 2026-12-16: pre-selected only where the agent suggested a name for each source type.
         scopedOverDbAndWeb(List.of(new SourceTypeRows.Row("db", SourceTypeRows.VALUE, "db"),
