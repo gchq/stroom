@@ -60,6 +60,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
@@ -609,7 +610,7 @@ class TestIndexShardWriterCacheImpl {
         }
 
         @Test
-        void testClose_databaseUnavailable_isTriedAgainBySweep() throws InterruptedException {
+        void testClose_databaseUnavailable_isTriedAgain() throws InterruptedException {
             volumeType = VolumeType.SHARED;
             final IndexShardWriter writer = open(queuedWriterCache, SHARD);
             final String writerId = writer.getWriterId();
@@ -634,6 +635,47 @@ class TestIndexShardWriterCacheImpl {
             Mockito.verify(indexShardLeases, Mockito.never()).release(anyLong(), any());
             assertThat(open(queuedWriterCache, SHARD)).isSameAs(writers.getLast());
             assertThat(writers).hasSize(2);
+        }
+
+        @Test
+        void testClose_databaseUnavailableBriefly_triedAgainWithinSeconds() throws InterruptedException {
+            final IndexShardWriter writer = open(queuedWriterCache, SHARD);
+            Mockito.when(indexShardDao.closeWriter(anyLong(), any(), any(), any(), anyBoolean()))
+                    .thenThrow(new RuntimeException("no database"))
+                    .thenReturn(Optional.of(Set.of()));
+
+            queuedWriterCache.closeIfCurrent(writer);
+            runQueuedTask();
+
+            // Not left for the sweep, a minute away, as indexing replaces a shard busy for 30 seconds.
+            waitFor(() -> queuedWriterCache.getState(SHARD) == State.CLOSED);
+        }
+
+        @Test
+        void testSweep_manyWritersInUse_closesThoseOverTheLimit() throws InterruptedException {
+            config.set(config(null, null, null, null, null, 1));
+            for (long id = 1; id <= 40; id++) {
+                open(queuedWriterCache, id);
+            }
+            // In use throughout the sweep, changing when each was last used as it sorts them.
+            final AtomicBoolean using = new AtomicBoolean(true);
+            final CompletableFuture<Void> uses = CompletableFuture.runAsync(() -> {
+                while (using.get()) {
+                    for (long id = 1; id <= 40; id++) {
+                        nowMs.incrementAndGet();
+                        queuedWriterCache.withWriter(id, Function.identity());
+                    }
+                }
+            });
+            try {
+                for (int i = 0; i < 20; i++) {
+                    queuedWriterCache.sweep();
+                }
+            } finally {
+                using.set(false);
+            }
+            assertThat(uses).succeedsWithin(HANG_LIMIT);
+            assertThat(queuedTasks).isNotEmpty();
         }
 
         @Test

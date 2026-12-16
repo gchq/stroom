@@ -282,7 +282,9 @@ public class ActiveShards {
                        | DocumentBrokeWriterException
                        | RunStoppedException
                        | IndexRunTrackingException
-                       | NodeStoppingException e) {
+                       | NodeStoppingException
+                       | TaskTerminatedException e) {
+            // Nothing is wrong with the shard, e.g. the task was stopped while waiting for another's open.
             throw e;
         } catch (final ShardBusyException e) {
             // Nothing is wrong with the shard, e.g. another node holds its lease, so it is kept and waited for.

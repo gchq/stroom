@@ -76,6 +76,18 @@ public class StroomConfigurationSourceProvider implements ConfigurationSourcePro
             "visualisationAsset", AppConfig.PROP_NAME_DOCUMENT_ASSET,
             "visualisationAssetDb", AppConfig.PROP_NAME_DOCUMENT_ASSET_DB);
 
+    /**
+     * Config keys that have been removed, as JSON pointers under {@code appConfig}, with what to do
+     * instead. Boot fails when one is present, saying so, rather than with Jackson's bare
+     * unrecognised field.
+     */
+    private static final Map<String, String> REMOVED_APP_CONFIG_KEYS = Map.of(
+            "/index/writer/indexShardWriterCache",
+            "remove it; use 'appConfig.index.writer.maxOpenWriters' in place of its maximumSize and "
+            + "'appConfig.index.writer.idleClose' in place of its expireAfterAccess",
+            "/index/writer/cache",
+            "remove it; nothing used it");
+
     private static final String PATH_CONFIG_JSON_POINTER = APP_CONFIG_JSON_POINTER + "/path";
     private static final String STROOM_HOME_JSON_POINTER = PATH_CONFIG_JSON_POINTER + "/home";
     private static final String STROOM_TEMP_JSON_POINTER = PATH_CONFIG_JSON_POINTER + "/temp";
@@ -151,7 +163,21 @@ public class StroomConfigurationSourceProvider implements ConfigurationSourcePro
                         AppConfig.ROOT_PROPERTY_NAME, entry.getValue()))
                 .sorted()
                 .toList();
+        final List<String> removed = REMOVED_APP_CONFIG_KEYS.entrySet()
+                .stream()
+                .filter(entry -> !appConfigNode.at(entry.getKey()).isMissingNode())
+                .map(entry -> LogUtil.message("'{}{}' has been removed: {}",
+                        AppConfig.ROOT_PROPERTY_NAME, entry.getKey().replace('/', '.'), entry.getValue()))
+                .sorted()
+                .toList();
 
+        if (!removed.isEmpty()) {
+            throw new RuntimeException(LogUtil.message(
+                    "Configuration file {} uses {} config key(s) that have been removed: {}.",
+                    Paths.get(path).toAbsolutePath().normalize(),
+                    removed.size(),
+                    String.join("; ", removed)));
+        }
         if (!problems.isEmpty()) {
             throw new RuntimeException(LogUtil.message(
                     "Configuration file {} uses {} config key(s) that have been renamed. "

@@ -29,6 +29,7 @@ import stroom.index.shared.IndexVolume.VolumeType;
 import stroom.index.shared.IndexVolume.VolumeUseState;
 import stroom.index.shared.LuceneVersionUtil;
 import stroom.node.mock.MockNodeInfo;
+import stroom.task.api.TaskTerminatedException;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -444,6 +445,22 @@ class TestActiveShards {
         activeShards.addDocument(new IndexDocument());
         Mockito.verify(writers, never()).getOrOpenWriter(busyShardId);
         assertThat(indexShardDao.find(FindIndexShardCriteria.matchAll()).size()).isEqualTo(2);
+    }
+
+    @Test
+    void testTaskStoppedWhileWaitingForAnOpen_shardKeptAndNoneMade() {
+        Mockito.when(writers.getOrOpenWriter(anyLong()))
+                .thenThrow(new TaskTerminatedException());
+        final ActiveShards activeShards = createActiveShards();
+
+        assertThatThrownBy(() -> activeShards.addDocument(new IndexDocument()))
+                .isInstanceOf(TaskTerminatedException.class);
+
+        // The shard is fine, so it is neither dropped nor replaced.
+        assertThat(indexShardDao.find(FindIndexShardCriteria.matchAll()).size()).isOne();
+        Mockito.doReturn(myIndexShardWriter).when(writers).getOrOpenWriter(anyLong());
+        activeShards.addDocument(new IndexDocument());
+        assertThat(indexShardDao.find(FindIndexShardCriteria.matchAll()).size()).isOne();
     }
 
     @Test

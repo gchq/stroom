@@ -28,6 +28,7 @@ import com.fasterxml.jackson.annotation.JsonPropertyDescription;
 import com.fasterxml.jackson.annotation.JsonPropertyOrder;
 import io.dropwizard.validation.ValidationMethod;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 
 import java.util.Objects;
@@ -271,7 +272,8 @@ public class IndexWriterConfig extends AbstractConfig implements IsStroomConfig 
 
     /// The most index shard writers that may be open at once on a node.
     ///
-    /// @return The most open writers.
+    /// @return The most open writers, at least one.
+    @Min(1)
     @JsonProperty
     @JsonPropertyDescription("The most index shard writers that may be open at once on this node. When more " +
             "are open, the 'Index Writer Cache Sweep' job closes those that have gone longest without " +
@@ -279,6 +281,22 @@ public class IndexWriterConfig extends AbstractConfig implements IsStroomConfig 
             "Replaces indexShardWriterCache.maximumSize.")
     public int getMaxOpenWriters() {
         return maxOpenWriters;
+    }
+
+    /// Says whether the sweep settings are usable. A writer closed or flushed as soon as it is idle would be
+    /// closed or flushed every minute while in use.
+    ///
+    /// @return True if they are.
+    @SuppressWarnings("unused") // Used by jakarta.validation
+    @JsonIgnore
+    @ValidationMethod(message = "idleFlush, idleClose and maxCommitAge must be longer than zero")
+    @Valid
+    public boolean isValidSweep() {
+        return isPositive(idleFlush) && isPositive(idleClose) && isPositive(maxCommitAge);
+    }
+
+    private static boolean isPositive(final StroomDuration duration) {
+        return duration != null && duration.toMillis() > 0;
     }
 
     @Override

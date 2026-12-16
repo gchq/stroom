@@ -61,6 +61,38 @@ class TestIndexWriterConfig {
                 .isValidShardLease()).isTrue();
     }
 
+    @Test
+    void testSweepSettings_defaultsAreValid() {
+        assertThat(new IndexWriterConfig().isValidSweep()).isTrue();
+    }
+
+    @Test
+    void testSweepSettings_zeroOrNegativeAreInvalid() {
+        assertThat(sweep(StroomDuration.ZERO, null, null).isValidSweep()).isFalse();
+        assertThat(sweep(null, StroomDuration.ZERO, null).isValidSweep()).isFalse();
+        assertThat(sweep(null, null, StroomDuration.ofMinutes(-1)).isValidSweep()).isFalse();
+        assertThat(sweep(StroomDuration.ofSeconds(1), StroomDuration.ofSeconds(1), StroomDuration.ofSeconds(1))
+                .isValidSweep()).isTrue();
+    }
+
+    private static IndexWriterConfig sweep(final StroomDuration idleFlush,
+                                           final StroomDuration idleClose,
+                                           final StroomDuration maxCommitAge) {
+        return new IndexWriterConfig(
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                idleFlush,
+                idleClose,
+                maxCommitAge,
+                null);
+    }
+
     private static IndexWriterConfig create(final StroomDuration leaseDuration,
                                             final StroomDuration renewInterval) {
         return create(leaseDuration, renewInterval, null);

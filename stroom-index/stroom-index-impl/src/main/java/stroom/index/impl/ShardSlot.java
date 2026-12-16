@@ -16,6 +16,7 @@
 
 package stroom.index.impl;
 
+import stroom.index.shared.IndexException;
 import stroom.task.api.TaskTerminatedException;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
@@ -54,7 +55,7 @@ class ShardSlot {
     // Counts the opens, so that those waiting for one can tell whether the one they waited for failed.
     private long openCount;
     private long failedOpen = -1;
-    private RuntimeException openFailure;
+    private Throwable openFailure;
     // A closed writer whose close has still to be recorded.
     private IndexShardWriter unrecordedClose;
     private boolean recording;
@@ -307,8 +308,17 @@ class ShardSlot {
             lifecycle.close(closing);
         } catch (final RuntimeException e) {
             LOGGER.error(() -> LogUtil.message("Error closing the writer of index shard {}", indexShardId), e);
+        } finally {
+            // Even after an Error, or the slot would stay CLOSING with nothing to record and never be usable.
+            lock.lock();
+            try {
+                unrecordedClose = closing;
+                recording = true;
+            } finally {
+                lock.unlock();
+            }
+            record(closing, broken);
         }
-        record(closing, broken);
         return true;
     }
 
@@ -329,6 +339,9 @@ class ShardSlot {
             }
             closed = unrecordedClose;
             broken = state == State.BROKEN;
+            // Under the same lock as the check, so that no two threads record the same close. A second record
+            // would find the writer gone and give up a lease that a new writer may by then hold.
+            recording = true;
         } finally {
             lock.unlock();
         }
@@ -371,11 +384,12 @@ class ShardSlot {
         final long thisOpen = ++openCount;
         state = State.OPENING;
         IndexShardWriter opened = null;
-        RuntimeException failure = null;
+        Throwable failure = null;
         lock.unlock();
         try {
             opened = lifecycle.open(indexShardId);
-        } catch (final RuntimeException e) {
+        } catch (final Throwable e) {
+            // Errors too, or the slot would stay OPENING and every use would wait on it for good.
             failure = e;
         } finally {
             lock.lock();
@@ -385,7 +399,7 @@ class ShardSlot {
             failedOpen = thisOpen;
             openFailure = failure;
             changed.signalAll();
-            throw failure;
+            throw asUnchecked(failure);
         }
         writer = opened;
         state = State.OPEN;
@@ -405,8 +419,17 @@ class ShardSlot {
             throw new TaskTerminatedException();
         }
         if (failedOpen == awaited) {
-            throw openFailure;
+            throw asUnchecked(openFailure);
         }
+    }
+
+    private RuntimeException asUnchecked(final Throwable failure) {
+        if (failure instanceof final RuntimeException runtimeException) {
+            return runtimeException;
+        } else if (failure instanceof final Error error) {
+            throw error;
+        }
+        return new IndexException("Unable to open index shard " + indexShardId, failure);
     }
 
     private void endUse(final boolean activity) {
@@ -424,15 +447,8 @@ class ShardSlot {
         }
     }
 
+    // The caller has set recording, holding the lock, so that only one thread records a close at a time.
     private boolean record(final IndexShardWriter closed, final boolean broken) {
-        lock.lock();
-        try {
-            unrecordedClose = closed;
-            recording = true;
-        } finally {
-            lock.unlock();
-        }
-
         boolean recorded = false;
         try {
             recorded = lifecycle.recordClose(closed);

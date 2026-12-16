@@ -83,6 +83,9 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
     // gives up. Its lease then lapses, so another node can take the shard, and what the writer had is counted
     // as lost. A shard on a local volume has no lease to lapse, so its close is tried until it is recorded.
     private static final Duration CLOSE_RETRY_LIMIT = Duration.ofMinutes(5);
+    // How soon a close that could not be recorded is first tried again, doubling up to the longest wait.
+    private static final long CLOSE_RETRY_FIRST_WAIT_MS = 1_000;
+    private static final long CLOSE_RETRY_LONGEST_WAIT_MS = 60_000;
     // How long shutdown waits for the closes whose recording is being tried again.
     private static final Duration SHUTDOWN_PENDING_CLOSE_WAIT = Duration.ofMinutes(1);
     // The most closed shards to remove replaced commits from in one run.
@@ -113,6 +116,14 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
     private final LongSupplier clock;
     // The open shards that are on shared volumes, which this node holds a lease on while it writes to them.
     private final Set<Long> leasedShards = ConcurrentHashMap.newKeySet();
+    // Tries again soon to record closes the database could not take, as a shard is busy until its close is
+    // recorded, and indexing replaces a shard that stays busy for long. The sweep tries them too.
+    private final ScheduledExecutorService closeRetryExecutor = Executors.newSingleThreadScheduledExecutor(
+            runnable -> {
+                final Thread thread = new Thread(runnable, "Index Shard Close Retry");
+                thread.setDaemon(true);
+                return thread;
+            });
     // What the slots call on to open and close writers. Not exposed, as only a slot may do so.
     private final ShardSlot.WriterLifecycle lifecycle = new ShardSlot.WriterLifecycle() {
         @Override
@@ -442,7 +453,13 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
                 return true;
             }
             final long nowMs = clock.getAsLong();
-            final long failingSinceMs = closeFailingSinceMs.computeIfAbsent(indexShardId, k -> nowMs);
+            final Long earlierFailureMs = closeFailingSinceMs.putIfAbsent(indexShardId, nowMs);
+            final long failingSinceMs = earlierFailureMs == null
+                    ? nowMs
+                    : earlierFailureMs;
+            if (earlierFailureMs == null) {
+                scheduleCloseRetry(indexShardId, CLOSE_RETRY_FIRST_WAIT_MS);
+            }
             if (leased && nowMs - failingSinceMs >= CLOSE_RETRY_LIMIT.toMillis()) {
                 giveUpClose(close);
                 closeFailingSinceMs.remove(indexShardId);
@@ -450,6 +467,25 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
             }
             return false;
         });
+    }
+
+    private void scheduleCloseRetry(final long indexShardId, final long waitMs) {
+        try {
+            closeRetryExecutor.schedule(() -> {
+                try {
+                    final ShardSlot slot = slots.get(indexShardId);
+                    if (slot != null && !slot.retryRecordClose() && slot.hasUnrecordedClose()) {
+                        scheduleCloseRetry(indexShardId, Math.min(waitMs * 2, CLOSE_RETRY_LONGEST_WAIT_MS));
+                    }
+                } catch (final RuntimeException e) {
+                    LOGGER.error(e::getMessage, e);
+                }
+            }, waitMs, TimeUnit.MILLISECONDS);
+        } catch (final RuntimeException e) {
+            // E.g. after shutdown. The sweep, or the next start, deals with it.
+            LOGGER.debug(() -> LogUtil.message("Unable to schedule another try at recording the close of "
+                                               + "index shard {}: {}", indexShardId, LogUtil.exceptionMessage(e)));
+        }
     }
 
     // Returns false if the database could not be reached.
@@ -725,13 +761,16 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
     }
 
     private void closeLeastUsed(final List<ShardSlot> open, final int maxOpenWriters) {
-        final int excess = open.size() - Math.max(0, maxOpenWriters);
+        final int excess = open.size() - maxOpenWriters;
         if (excess > 0) {
             LOGGER.debug("Closing {} writers as more than {} are open", excess, maxOpenWriters);
+            // Sorted on a copy of when each was last used, as uses change it meanwhile, and a sort whose
+            // order changes under it may fail.
             open.stream()
-                    .sorted(Comparator.comparingLong(ShardSlot::getLastUsedMs))
+                    .map(slot -> new LastUse(slot, slot.getLastUsedMs()))
+                    .sorted(Comparator.comparingLong(LastUse::lastUsedMs))
                     .limit(excess)
-                    .forEach(slot -> runInBackground("Closing writer", () -> slot.close(false)));
+                    .forEach(lastUse -> runInBackground("Closing writer", () -> lastUse.slot().close(false)));
         }
     }
 
@@ -856,6 +895,7 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
             LOGGER.logDurationIfDebugEnabled(() -> {
                 try {
                     closeAllAndWait();
+                    closeRetryExecutor.shutdownNow();
                     // Every writer has closed and given up its lease, so there is nothing left to renew.
                     // Renewal must carry on until then or a slow close could lose its lease part way.
                     indexShardLeases.stop();
@@ -1016,6 +1056,15 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
                 LOGGER.error(e::getMessage, e);
             }
         }
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    // A slot, with when it was last used as it was when the sweep looked.
+    private record LastUse(ShardSlot slot, long lastUsedMs) {
+
     }
 
 

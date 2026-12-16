@@ -279,6 +279,49 @@ class TestShardSlot {
     }
 
     @Test
+    void testOpenThrowsError_slotIsNotLeftOpening() {
+        lifecycle.errorOnOpen.set(true);
+        assertThatThrownBy(() -> slot.use(writer -> null))
+                .isInstanceOf(AssertionError.class);
+
+        // Left OPENING, every use would wait for good.
+        assertThat(slot.getState()).isEqualTo(State.CLOSED);
+        lifecycle.errorOnOpen.set(false);
+        slot.use(writer -> null);
+        assertThat(slot.getState()).isEqualTo(State.OPEN);
+    }
+
+    @Test
+    void testCloseThrowsError_closeIsStillRecorded() {
+        slot.use(writer -> null);
+        lifecycle.errorOnClose.set(true);
+
+        assertThatThrownBy(() -> slot.close(false))
+                .isInstanceOf(AssertionError.class);
+
+        assertThat(lifecycle.records.get()).isOne();
+        assertThat(slot.getState()).isEqualTo(State.CLOSED);
+    }
+
+    @Test
+    void testRetryRecordClose_twoThreadsAtOnce_recordedOnce() throws Exception {
+        slot.use(writer -> null);
+        lifecycle.failRecord.set(true);
+        slot.close(false);
+        lifecycle.failRecord.set(false);
+        lifecycle.holdRecord();
+
+        final CompletableFuture<Boolean> first = CompletableFuture.supplyAsync(slot::retryRecordClose);
+        assertThat(lifecycle.recordingNow.await(10, TimeUnit.SECONDS)).isTrue();
+        // Recording a close twice would give up a lease that a new writer may by then hold.
+        assertThat(slot.retryRecordClose()).isFalse();
+
+        lifecycle.releaseRecord();
+        assertThat(first).succeedsWithin(HANG_LIMIT);
+        assertThat(lifecycle.records.get()).isEqualTo(2);
+    }
+
+    @Test
     void testRecordThrows_treatedAsNotRecorded() {
         slot.use(writer -> null);
         lifecycle.throwOnRecord.set(true);
@@ -468,6 +511,10 @@ class TestShardSlot {
         private final AtomicBoolean failRecord = new AtomicBoolean();
         private final AtomicBoolean throwOnRecord = new AtomicBoolean();
         private final AtomicBoolean throwOnClose = new AtomicBoolean();
+        private final AtomicBoolean errorOnOpen = new AtomicBoolean();
+        private final AtomicBoolean errorOnClose = new AtomicBoolean();
+        private final CountDownLatch recordingNow = new CountDownLatch(1);
+        private volatile CountDownLatch recordRelease;
         private final CountDownLatch opening = new CountDownLatch(1);
         private final CountDownLatch closing = new CountDownLatch(1);
         private volatile CountDownLatch openRelease;
@@ -480,6 +527,14 @@ class TestShardSlot {
 
         void releaseOpen() {
             openRelease.countDown();
+        }
+
+        void holdRecord() {
+            recordRelease = new CountDownLatch(1);
+        }
+
+        void releaseRecord() {
+            recordRelease.countDown();
         }
 
         void holdClose() {
@@ -498,6 +553,9 @@ class TestShardSlot {
             if (failOpen.get()) {
                 throw new IllegalStateException("open failed");
             }
+            if (errorOnOpen.get()) {
+                throw new AssertionError("open error");
+            }
             return Mockito.mock(IndexShardWriter.class);
         }
 
@@ -509,12 +567,20 @@ class TestShardSlot {
             if (throwOnClose.get()) {
                 throw new IllegalStateException("close failed");
             }
+            if (errorOnClose.get()) {
+                throw new AssertionError("close error");
+            }
         }
 
         @Override
         public boolean recordClose(final IndexShardWriter writer) {
             records.incrementAndGet();
             lastRecorded = writer;
+            final CountDownLatch release = recordRelease;
+            if (release != null) {
+                recordingNow.countDown();
+                TestShardSlot.await(release);
+            }
             if (throwOnRecord.get()) {
                 throw new IllegalStateException("database down");
             }
