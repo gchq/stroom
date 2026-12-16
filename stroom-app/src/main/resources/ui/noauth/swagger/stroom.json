@@ -23619,6 +23619,9 @@
             "type" : "integer",
             "format" : "int64"
           },
+          "corruptReason" : {
+            "type" : "string"
+          },
           "documentCount" : {
             "type" : "integer",
             "format" : "int32"
