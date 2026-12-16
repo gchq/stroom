@@ -581,6 +581,11 @@ class LuceneIndexShardWriter implements IndexShardWriter {
     }
 
     @Override
+    public boolean isLeaseLost() {
+        return leaseLost || !leaseHeld.getAsBoolean();
+    }
+
+    @Override
     public boolean isLastFlushFailed() {
         return lastFlushFailed;
     }

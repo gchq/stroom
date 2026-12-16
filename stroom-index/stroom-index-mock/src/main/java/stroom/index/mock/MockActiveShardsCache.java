@@ -80,6 +80,12 @@ public class MockActiveShardsCache implements ActiveShardsCache {
     }
 
     @Override
+    public void invalidateIfChanged(final LuceneIndexDoc luceneIndexDoc) {
+        // Rebuilt whether changed or not, which is enough for tests.
+        invalidate(luceneIndexDoc.getUuid());
+    }
+
+    @Override
     public void clear() {
         map.clear();
     }

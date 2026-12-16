@@ -31,6 +31,8 @@ import org.mockito.Mock;
 import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import static org.mockito.ArgumentMatchers.any;
+
 @ExtendWith(MockitoExtension.class)
 class TestIndexConfigCacheEntityEventHandler {
 
@@ -52,7 +54,20 @@ class TestIndexConfigCacheEntityEventHandler {
     }
 
     @Test
-    void testIndexUpdated_shardsInUseChosenAgain() {
+    void testIndexUpdated_shardsInUseChosenAgainIfTheirSettingsChanged() {
+        final LuceneIndexDoc index = LuceneIndexDoc.builder().uuid(INDEX.getUuid()).build();
+        Mockito.when(luceneIndexDocCache.get(INDEX)).thenReturn(index);
+
+        handler.onChange(new EntityEvent(INDEX, EntityAction.UPDATE));
+
+        Mockito.verify(activeShardsCache).invalidateIfChanged(index);
+        Mockito.verify(activeShardsCache, Mockito.never()).invalidate(any());
+    }
+
+    @Test
+    void testIndexUpdatedButUnreadable_shardsInUseChosenAgain() {
+        Mockito.when(luceneIndexDocCache.get(INDEX)).thenThrow(new RuntimeException("no database"));
+
         handler.onChange(new EntityEvent(INDEX, EntityAction.UPDATE));
 
         Mockito.verify(activeShardsCache).invalidate(INDEX.getUuid());

@@ -96,11 +96,15 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
 
     // The shards found corrupt whose closes were given up, with the reasons, until they are marked.
     private final Map<Long, String> corruptShardsToMark = new ConcurrentHashMap<>();
+    // Marks a flush that is queued but has not begun.
+    private static final long FLUSH_QUEUED = Long.MIN_VALUE;
+
     private final NodeInfo nodeInfo;
     private final LuceneIndexDocCache luceneIndexDocCache;
     private final IndexShardDao indexShardDao;
     private final Map<Long, ShardSlot> slots = new ConcurrentHashMap<>();
     // When each flush under way began, from the sweep or a background flush, by shard.
+    // When each flush under way began, or FLUSH_QUEUED for one that has not begun.
     private final Map<Long, Long> flushStartMs = new ConcurrentHashMap<>();
     // Shards whose background flush found a flush already under way, which may have begun before the latest
     // documents, so another follows it.
@@ -300,6 +304,8 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
         return getState(indexShardId);
     }
 
+    /// @param indexShardId The shard.
+    /// @return The state of its slot, which is closed if it has none.
     State getState(final long indexShardId) {
         return NullSafe.getOrElse(slots.get(indexShardId), ShardSlot::getState, State.CLOSED);
     }
@@ -809,17 +815,19 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
         if (slot == null || slot.getState() != State.OPEN) {
             return;
         }
-        if (flushStartMs.putIfAbsent(indexShardId, clock.getAsLong()) != null) {
+        if (flushStartMs.putIfAbsent(indexShardId, FLUSH_QUEUED) != null) {
             // The flush under way may have begun before the latest documents were added, so another follows
             // it. It may have ended just now, before it could see this, so try once more to start one.
             flushAgainShardIds.add(indexShardId);
-            if (flushStartMs.putIfAbsent(indexShardId, clock.getAsLong()) != null) {
+            if (flushStartMs.putIfAbsent(indexShardId, FLUSH_QUEUED) != null) {
                 return;
             }
             flushAgainShardIds.remove(indexShardId);
         }
         final boolean queued = runInBackground("Flushing writer", () -> {
             try {
+                // Timed from now, as it may have waited behind other work, e.g. closes.
+                flushStartMs.put(indexShardId, clock.getAsLong());
                 flush(slot);
             } finally {
                 endFlush(indexShardId);
@@ -948,7 +956,7 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
         final long limitMs = flushTimeout.toMillis();
         final List<Long> slow = flushStartMs.entrySet()
                 .stream()
-                .filter(entry -> nowMs - entry.getValue() >= limitMs)
+                .filter(entry -> entry.getValue() != FLUSH_QUEUED && nowMs - entry.getValue() >= limitMs)
                 .map(Map.Entry::getKey)
                 .sorted()
                 .toList();

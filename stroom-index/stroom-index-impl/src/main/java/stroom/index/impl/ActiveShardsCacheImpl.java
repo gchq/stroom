@@ -31,6 +31,8 @@ import jakarta.inject.Inject;
 import jakarta.inject.Provider;
 import jakarta.inject.Singleton;
 
+import java.util.Objects;
+
 @Singleton
 public class ActiveShardsCacheImpl implements ActiveShardsCache {
 
@@ -78,6 +80,21 @@ public class ActiveShardsCacheImpl implements ActiveShardsCache {
     @Override
     public void invalidate(final String indexUuid) {
         cache.invalidateEntries((indexShardKey, activeShards) -> indexShardKey.getIndexUuid().equals(indexUuid));
+    }
+
+    @Override
+    public void invalidateIfChanged(final LuceneIndexDoc luceneIndexDoc) {
+        cache.invalidateEntries((indexShardKey, activeShards) ->
+                indexShardKey.getIndexUuid().equals(luceneIndexDoc.getUuid())
+                && isChanged(activeShards, luceneIndexDoc));
+    }
+
+    /// @param activeShards   The shards in use for a partition.
+    /// @param luceneIndexDoc The index, as it now is.
+    /// @return True if the settings they were chosen with have changed.
+    static boolean isChanged(final ActiveShards activeShards, final LuceneIndexDoc luceneIndexDoc) {
+        return !Objects.equals(activeShards.getShardsPerPartition(), luceneIndexDoc.getShardsPerPartition())
+               || !Objects.equals(activeShards.getMaxDocsPerShard(), luceneIndexDoc.getMaxDocsPerShard());
     }
 
     @Override

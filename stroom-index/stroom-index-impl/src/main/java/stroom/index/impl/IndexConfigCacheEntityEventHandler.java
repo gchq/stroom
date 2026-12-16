@@ -76,15 +76,31 @@ class IndexConfigCacheEntityEventHandler implements EntityEvent.Handler {
                 }
                 case UPDATE -> {
                     indexStructureCache.remove(docRef);
+                    // First, as what follows may fail.
+                    chooseShardsAgainIfChanged(docRef);
                     updateIndex(event.getDocRef());
-                    // The shards to write to are chosen again with the new settings, e.g. shards per
-                    // partition or the most documents per shard, at once rather than when they expire.
-                    activeShardsCache.invalidate(docRef.getUuid());
                 }
                 default -> LOGGER.warn("Unexpected event action {}", eventAction);
             }
         } else {
             LOGGER.warn("Unexpected document type {}", docRef);
+        }
+    }
+
+    // The shards to write to are chosen again with the new settings, e.g. shards per partition or the most
+    // documents per shard, at once rather than when they expire. A change to anything else, e.g. the index's
+    // description, keeps them, with what they know.
+    private void chooseShardsAgainIfChanged(final DocRef indexRef) {
+        try {
+            final LuceneIndexDoc index = indexStructureCache.get(indexRef);
+            if (index == null) {
+                activeShardsCache.invalidate(indexRef.getUuid());
+            } else {
+                activeShardsCache.invalidateIfChanged(index);
+            }
+        } catch (final RuntimeException e) {
+            LOGGER.debug(e::getMessage, e);
+            activeShardsCache.invalidate(indexRef.getUuid());
         }
     }
 

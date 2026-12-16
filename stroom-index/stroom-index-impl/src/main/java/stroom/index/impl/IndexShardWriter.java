@@ -60,6 +60,12 @@ public interface IndexShardWriter {
         throw new IndexException("This index shard writer can't delete documents");
     }
 
+    /// @return True if the writer has found that its lease on the shard is no longer held, so that it can write
+    /// nothing more. Always false for a shard on a local volume, which has no lease.
+    default boolean isLeaseLost() {
+        return false;
+    }
+
     /// @return True if the last flush failed to commit, e.g. on an error of the disk that left the writer
     /// usable, so that what has been added is still not committed.
     default boolean isLastFlushFailed() {
