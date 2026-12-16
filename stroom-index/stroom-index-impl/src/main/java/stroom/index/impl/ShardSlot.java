@@ -1,0 +1,416 @@
+/*
+ * Copyright 2026 Crown Copyright
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package stroom.index.impl;
+
+import stroom.task.api.TaskTerminatedException;
+import stroom.util.logging.LambdaLogger;
+import stroom.util.logging.LambdaLoggerFactory;
+import stroom.util.logging.LogUtil;
+
+import java.util.Optional;
+import java.util.concurrent.locks.Condition;
+import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Function;
+import java.util.function.LongSupplier;
+
+/// The one owner of a shard's writer on this node (D1). It holds the shard's state, the writer while there is
+/// one, and the number of uses of it under way, all behind one short lock. The slow work, opening the writer,
+/// running a use and closing the writer, is done outside the lock.
+///
+/// A use opens the writer if need be. A close waits for the uses under way, and no new use starts once it
+/// has begun, so a writer is never closed under an add. A close runs once however many ask for it, and the
+/// shard stays [State#CLOSING] until the close has been recorded, as until then it is not known what the
+/// writer had.
+///
+/// Never ask for a close from within a use of the same slot, as the close would wait for that use.
+class ShardSlot {
+
+    private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(ShardSlot.class);
+
+    private final long indexShardId;
+    private final WriterLifecycle lifecycle;
+    private final LongSupplier clock;
+    private final ReentrantLock lock = new ReentrantLock();
+    private final Condition changed = lock.newCondition();
+
+    // All guarded by lock.
+    private State state = State.CLOSED;
+    private IndexShardWriter writer;
+    private int users;
+    // Counts the opens, so that those waiting for one can tell whether the one they waited for failed.
+    private long openCount;
+    private long failedOpen = -1;
+    private RuntimeException openFailure;
+    // A closed writer whose close has still to be recorded.
+    private IndexShardWriter unrecordedClose;
+    private boolean recording;
+    private long lastUsedMs;
+    private long lastFlushedMs;
+
+    /// Creates a slot for a shard, with no writer.
+    ///
+    /// @param indexShardId The id of the shard.
+    /// @param lifecycle    Opens, closes and records the closes of the shard's writers.
+    /// @param clock        Gives the time in epoch milliseconds.
+    ShardSlot(final long indexShardId,
+              final WriterLifecycle lifecycle,
+              final LongSupplier clock) {
+        this.indexShardId = indexShardId;
+        this.lifecycle = lifecycle;
+        this.clock = clock;
+        this.lastUsedMs = clock.getAsLong();
+    }
+
+    /// @return The id of the shard.
+    long getIndexShardId() {
+        return indexShardId;
+    }
+
+    /// @return The state of the shard on this node.
+    State getState() {
+        lock.lock();
+        try {
+            return state;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /// Runs an action with the shard's writer, opening it first if it is closed. The use counts as activity,
+    /// so it keeps the writer from being closed as idle.
+    ///
+    /// @param action What to do with the writer.
+    /// @param <T>    What the action gives.
+    /// @return What the action gave.
+    /// @throws ShardBusyException      If the writer is closing, or its close has still to be recorded.
+    /// @throws ShardBrokenException    If the shard is broken.
+    /// @throws TaskTerminatedException If the task is stopped while waiting for another thread's open.
+    <T> T use(final Function<IndexShardWriter, T> action) {
+        final IndexShardWriter inUse = startUse();
+        try {
+            return action.apply(inUse);
+        } finally {
+            endUse(true);
+        }
+    }
+
+    /// Runs an action with the shard's writer if it is open, without opening it and without counting as
+    /// activity. Used to flush, which must not keep an idle writer open. The writer is not closed meanwhile.
+    ///
+    /// @param action What to do with the writer.
+    /// @param <T>    What the action gives.
+    /// @return What the action gave, or empty if the writer is not open.
+    <T> Optional<T> useIfOpen(final Function<IndexShardWriter, T> action) {
+        final IndexShardWriter inUse;
+        lock.lock();
+        try {
+            if (state != State.OPEN) {
+                return Optional.empty();
+            }
+            users++;
+            inUse = writer;
+        } finally {
+            lock.unlock();
+        }
+        try {
+            return Optional.ofNullable(action.apply(inUse));
+        } finally {
+            endUse(false);
+        }
+    }
+
+    /// Gives the writer for a search to read from, if it is open. A search is not a use (R5): it neither
+    /// keeps the writer open nor holds up its close, and copes with the writer closing under it.
+    ///
+    /// @return The writer, or empty if it is not open.
+    Optional<IndexShardWriter> writerForSearch() {
+        lock.lock();
+        try {
+            return state == State.OPEN
+                    ? Optional.of(writer)
+                    : Optional.empty();
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /// Records that the writer has been flushed, for the sweep to know how old its last commit is.
+    void flushed() {
+        lock.lock();
+        try {
+            lastFlushedMs = clock.getAsLong();
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /// @return When the writer was last used, in epoch milliseconds.
+    long getLastUsedMs() {
+        lock.lock();
+        try {
+            return lastUsedMs;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /// @return When the writer was last flushed or opened, in epoch milliseconds.
+    long getLastFlushedMs() {
+        lock.lock();
+        try {
+            return lastFlushedMs;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /// Closes the writer, once the uses under way have ended, and records the close. Does nothing unless the
+    /// writer is open, so a close asked for twice runs once. If the close can't be recorded the shard stays
+    /// [State#CLOSING] until [#retryRecordClose()] records it.
+    ///
+    /// @param broken True if the shard is to be [State#BROKEN] once closed, e.g. as it is corrupt.
+    /// @return True if this call closed the writer.
+    boolean close(final boolean broken) {
+        final IndexShardWriter closing;
+        lock.lock();
+        try {
+            if (state != State.OPEN) {
+                return false;
+            }
+            state = State.CLOSING;
+            changed.signalAll();
+            // Not interruptible: a close that has begun must end, or the writer would stay open with no owner.
+            while (users > 0) {
+                changed.awaitUninterruptibly();
+            }
+            closing = writer;
+            writer = null;
+        } finally {
+            lock.unlock();
+        }
+
+        LOGGER.debug("Closing the writer of index shard {}", indexShardId);
+        try {
+            lifecycle.close(closing);
+        } catch (final RuntimeException e) {
+            LOGGER.error(() -> LogUtil.message("Error closing the writer of index shard {}", indexShardId), e);
+        }
+        record(closing, broken);
+        return true;
+    }
+
+    /// Tries again to record a close that could not be recorded before. Does nothing if there is none, or if
+    /// another thread is recording it.
+    ///
+    /// @return True if the slot has no close left to record.
+    boolean retryRecordClose() {
+        final IndexShardWriter closed;
+        final boolean broken;
+        lock.lock();
+        try {
+            if (unrecordedClose == null) {
+                return true;
+            }
+            if (recording) {
+                return false;
+            }
+            closed = unrecordedClose;
+            broken = state == State.BROKEN;
+        } finally {
+            lock.unlock();
+        }
+        return record(closed, broken);
+    }
+
+    /// @return True if the writer is closed with nothing left to record and no use under way, so the slot
+    /// can be forgotten.
+    boolean isClosedAndUnused() {
+        lock.lock();
+        try {
+            return state == State.CLOSED && users == 0;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    @Override
+    public String toString() {
+        return "ShardSlot{" + indexShardId + ", " + getState() + "}";
+    }
+
+    private IndexShardWriter startUse() {
+        lock.lock();
+        try {
+            while (true) {
+                switch (state) {
+                    case OPEN -> {
+                        users++;
+                        lastUsedMs = clock.getAsLong();
+                        return writer;
+                    }
+                    case CLOSING -> throw new ShardBusyException("Unable to use index shard " + indexShardId
+                                                                 + " as its writer is closing");
+                    case BROKEN -> throw new ShardBrokenException("Unable to use index shard " + indexShardId
+                                                                  + " as it is broken");
+                    case OPENING -> awaitOpen();
+                    case CLOSED -> open();
+                }
+            }
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    // Called holding the lock, which is let go while the writer opens.
+    private void open() {
+        final long thisOpen = ++openCount;
+        state = State.OPENING;
+        IndexShardWriter opened = null;
+        RuntimeException failure = null;
+        lock.unlock();
+        try {
+            opened = lifecycle.open(indexShardId);
+        } catch (final RuntimeException e) {
+            failure = e;
+        } finally {
+            lock.lock();
+        }
+        if (failure != null) {
+            state = State.CLOSED;
+            failedOpen = thisOpen;
+            openFailure = failure;
+            changed.signalAll();
+            throw failure;
+        }
+        writer = opened;
+        state = State.OPEN;
+        lastFlushedMs = clock.getAsLong();
+        changed.signalAll();
+    }
+
+    // Called holding the lock. Waits for another thread's open to end, and fails as it did.
+    private void awaitOpen() {
+        final long awaited = openCount;
+        try {
+            while (state == State.OPENING) {
+                changed.await();
+            }
+        } catch (final InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new TaskTerminatedException();
+        }
+        if (failedOpen == awaited) {
+            throw openFailure;
+        }
+    }
+
+    private void endUse(final boolean activity) {
+        lock.lock();
+        try {
+            users--;
+            if (activity) {
+                lastUsedMs = clock.getAsLong();
+            }
+            if (users == 0) {
+                changed.signalAll();
+            }
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    private boolean record(final IndexShardWriter closed, final boolean broken) {
+        lock.lock();
+        try {
+            unrecordedClose = closed;
+            recording = true;
+        } finally {
+            lock.unlock();
+        }
+
+        boolean recorded = false;
+        try {
+            recorded = lifecycle.recordClose(closed);
+        } catch (final RuntimeException e) {
+            LOGGER.error(() -> LogUtil.message("Unable to record the close of index shard {}", indexShardId), e);
+        } finally {
+            lock.lock();
+            try {
+                recording = false;
+                if (recorded) {
+                    unrecordedClose = null;
+                }
+                // Broken whether or not the close is recorded, as a broken shard is never opened again.
+                if (broken) {
+                    state = State.BROKEN;
+                } else if (recorded) {
+                    state = State.CLOSED;
+                }
+                changed.signalAll();
+            } finally {
+                lock.unlock();
+            }
+        }
+        if (!recorded) {
+            LOGGER.debug("The close of index shard {} is still to be recorded", indexShardId);
+        }
+        return recorded;
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// The state of a shard on this node (D2).
+    enum State {
+        /// No writer. A use opens one.
+        CLOSED,
+        /// A writer is being opened. Uses wait for it.
+        OPENING,
+        /// The writer is open, and uses go ahead.
+        OPEN,
+        /// The writer is closing, or its close has still to be recorded. Uses are refused as busy.
+        CLOSING,
+        /// The shard is corrupt and is never opened again.
+        BROKEN
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// What a slot needs done to open and close a shard's writer.
+    interface WriterLifecycle {
+
+        /// Opens a writer for the shard, recording it as open.
+        ///
+        /// @param indexShardId The id of the shard.
+        /// @return The writer.
+        IndexShardWriter open(long indexShardId);
+
+        /// Closes the writer itself. The close is recorded afterwards by [#recordClose(IndexShardWriter)].
+        ///
+        /// @param writer The writer to close.
+        void close(IndexShardWriter writer);
+
+        /// Records that the writer has closed, and what it had made safe.
+        ///
+        /// @param writer The closed writer.
+        /// @return False if it could not be recorded for now, e.g. as the database could not be reached.
+        boolean recordClose(IndexShardWriter writer);
+    }
+}

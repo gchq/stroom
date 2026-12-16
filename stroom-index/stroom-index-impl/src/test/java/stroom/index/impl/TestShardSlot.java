@@ -1,0 +1,438 @@
+/*
+ * Copyright 2026 Crown Copyright
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package stroom.index.impl;
+
+import stroom.index.impl.ShardSlot.State;
+import stroom.task.api.TaskTerminatedException;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
+
+import java.time.Duration;
+import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BooleanSupplier;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+class TestShardSlot {
+
+    private static final long SHARD_ID = 42;
+    private static final Duration HANG_LIMIT = Duration.ofSeconds(10);
+
+    private final AtomicLong nowMs = new AtomicLong(1_000);
+    private TestLifecycle lifecycle;
+    private ShardSlot slot;
+
+    @BeforeEach
+    void setUp() {
+        lifecycle = new TestLifecycle();
+        slot = new ShardSlot(SHARD_ID, lifecycle, nowMs::get);
+    }
+
+    @Test
+    void testUse_opensOnceAndKeepsWriter() {
+        final IndexShardWriter first = slot.use(writer -> writer);
+        final IndexShardWriter second = slot.use(writer -> writer);
+
+        assertThat(second).isSameAs(first);
+        assertThat(lifecycle.opens.get()).isOne();
+        assertThat(slot.getState()).isEqualTo(State.OPEN);
+    }
+
+    @Test
+    void testUse_recordsActivity() {
+        slot.use(writer -> null);
+        nowMs.set(5_000);
+        slot.use(writer -> null);
+
+        assertThat(slot.getLastUsedMs()).isEqualTo(5_000);
+    }
+
+    @Test
+    void testUseIfOpen_doesNotOpenOrCountAsActivity() {
+        assertThat(slot.useIfOpen(writer -> "flushed")).isEmpty();
+        assertThat(lifecycle.opens.get()).isZero();
+
+        slot.use(writer -> null);
+        nowMs.set(5_000);
+        assertThat(slot.useIfOpen(writer -> "flushed")).contains("flushed");
+        assertThat(slot.getLastUsedMs()).isEqualTo(1_000);
+    }
+
+    @Test
+    void testWriterForSearch_onlyWhenOpen() {
+        assertThat(slot.writerForSearch()).isEmpty();
+        final IndexShardWriter opened = slot.use(writer -> writer);
+        assertThat(slot.writerForSearch()).contains(opened);
+
+        slot.close(false);
+        assertThat(slot.writerForSearch()).isEmpty();
+    }
+
+    @Test
+    void testOpenFails_slotStaysClosedAndNextUseTriesAgain() {
+        lifecycle.failOpen.set(true);
+        assertThatThrownBy(() -> slot.use(writer -> null))
+                .hasMessage("open failed");
+        assertThat(slot.getState()).isEqualTo(State.CLOSED);
+
+        lifecycle.failOpen.set(false);
+        slot.use(writer -> null);
+        assertThat(slot.getState()).isEqualTo(State.OPEN);
+        assertThat(lifecycle.opens.get()).isEqualTo(2);
+    }
+
+    @Test
+    void testUsesWaitingForAnOpen_shareItsWriter() throws Exception {
+        lifecycle.holdOpen();
+        final CompletableFuture<IndexShardWriter> opener = CompletableFuture.supplyAsync(() ->
+                slot.use(writer -> writer));
+        assertThat(lifecycle.opening.await(10, TimeUnit.SECONDS)).isTrue();
+        final CompletableFuture<IndexShardWriter> waiter = CompletableFuture.supplyAsync(() ->
+                slot.use(writer -> writer));
+        waitFor(() -> slot.getState() == State.OPENING && !waiter.isDone());
+
+        lifecycle.releaseOpen();
+
+        assertThat(opener).succeedsWithin(HANG_LIMIT);
+        assertThat(waiter).succeedsWithin(HANG_LIMIT);
+        assertThat(waiter.get()).isSameAs(opener.get());
+        assertThat(lifecycle.opens.get()).isOne();
+    }
+
+    @Test
+    void testUsesWaitingForAnOpenThatFails_failAsItDid() throws Exception {
+        lifecycle.holdOpen();
+        lifecycle.failOpen.set(true);
+        final CompletableFuture<Object> opener = CompletableFuture.supplyAsync(() -> slot.use(writer -> null));
+        assertThat(lifecycle.opening.await(10, TimeUnit.SECONDS)).isTrue();
+        final CompletableFuture<Object> waiter = CompletableFuture.supplyAsync(() -> slot.use(writer -> null));
+        Thread.sleep(100);
+
+        lifecycle.releaseOpen();
+
+        assertThat(waiter).failsWithin(HANG_LIMIT)
+                .withThrowableOfType(ExecutionException.class)
+                .havingCause()
+                .withMessage("open failed");
+        // Not opened again by the waiter, which would try a failing open once per waiting document.
+        assertThat(lifecycle.opens.get()).isOne();
+        assertThat(opener).failsWithin(HANG_LIMIT);
+    }
+
+    @Test
+    void testInterruptedWhileWaitingForAnOpen_taskTerminated() throws Exception {
+        lifecycle.holdOpen();
+        final CompletableFuture<Object> opener = CompletableFuture.supplyAsync(() -> slot.use(writer -> null));
+        assertThat(lifecycle.opening.await(10, TimeUnit.SECONDS)).isTrue();
+
+        final AtomicBoolean terminated = new AtomicBoolean();
+        final Thread waiter = new Thread(() -> {
+            try {
+                slot.use(writer -> null);
+            } catch (final TaskTerminatedException e) {
+                terminated.set(true);
+            }
+        });
+        waiter.start();
+        waitFor(() -> waiter.getState() == Thread.State.WAITING);
+        waiter.interrupt();
+        waiter.join(HANG_LIMIT.toMillis());
+
+        assertThat(terminated).isTrue();
+        lifecycle.releaseOpen();
+        assertThat(opener).succeedsWithin(HANG_LIMIT);
+    }
+
+    @Test
+    void testClose_waitsForUsesUnderWay() throws Exception {
+        slot.use(writer -> null);
+        final CountDownLatch inUse = new CountDownLatch(1);
+        final CountDownLatch endUse = new CountDownLatch(1);
+        final CompletableFuture<Object> use = CompletableFuture.supplyAsync(() -> slot.use(writer -> {
+            inUse.countDown();
+            await(endUse);
+            return null;
+        }));
+        assertThat(inUse.await(10, TimeUnit.SECONDS)).isTrue();
+
+        final CompletableFuture<Boolean> close = CompletableFuture.supplyAsync(() -> slot.close(false));
+        waitFor(() -> slot.getState() == State.CLOSING);
+        Thread.sleep(100);
+        // The writer must not be closed under the add.
+        assertThat(lifecycle.closes.get()).isZero();
+        assertThat(close).isNotDone();
+
+        endUse.countDown();
+        assertThat(use).succeedsWithin(HANG_LIMIT);
+        assertThat(close).succeedsWithin(HANG_LIMIT);
+        assertThat(close.get()).isTrue();
+        assertThat(lifecycle.closes.get()).isOne();
+        assertThat(slot.getState()).isEqualTo(State.CLOSED);
+    }
+
+    @Test
+    void testUseWhileClosing_refusedAsBusy() throws Exception {
+        slot.use(writer -> null);
+        final CountDownLatch endUse = new CountDownLatch(1);
+        final CountDownLatch inUse = new CountDownLatch(1);
+        final CompletableFuture<Object> use = CompletableFuture.supplyAsync(() -> slot.use(writer -> {
+            inUse.countDown();
+            await(endUse);
+            return null;
+        }));
+        assertThat(inUse.await(10, TimeUnit.SECONDS)).isTrue();
+        final CompletableFuture<Boolean> close = CompletableFuture.supplyAsync(() -> slot.close(false));
+        waitFor(() -> slot.getState() == State.CLOSING);
+
+        assertThatThrownBy(() -> slot.use(writer -> null))
+                .isInstanceOf(ShardBusyException.class);
+        // Nor is a flush started on a writer that is closing.
+        assertThat(slot.useIfOpen(writer -> "flushed")).isEmpty();
+
+        endUse.countDown();
+        assertThat(use).succeedsWithin(HANG_LIMIT);
+        assertThat(close).succeedsWithin(HANG_LIMIT);
+    }
+
+    @Test
+    void testClose_runsOnce() throws Exception {
+        slot.use(writer -> null);
+        lifecycle.holdClose();
+        final CompletableFuture<Boolean> first = CompletableFuture.supplyAsync(() -> slot.close(false));
+        assertThat(lifecycle.closing.await(10, TimeUnit.SECONDS)).isTrue();
+
+        assertThat(slot.close(false)).isFalse();
+
+        lifecycle.releaseClose();
+        assertThat(first).succeedsWithin(HANG_LIMIT);
+        assertThat(slot.close(false)).isFalse();
+        assertThat(lifecycle.closes.get()).isOne();
+        assertThat(lifecycle.records.get()).isOne();
+    }
+
+    @Test
+    void testClose_whenNotOpen_doesNothing() {
+        assertThat(slot.close(false)).isFalse();
+        assertThat(lifecycle.closes.get()).isZero();
+    }
+
+    @Test
+    void testCloseNotRecorded_staysClosingUntilRetrySucceeds() {
+        final IndexShardWriter opened = slot.use(writer -> writer);
+        lifecycle.failRecord.set(true);
+
+        assertThat(slot.close(false)).isTrue();
+        assertThat(slot.getState()).isEqualTo(State.CLOSING);
+        assertThat(slot.isClosedAndUnused()).isFalse();
+        // Not opened again until it is known what the last writer had.
+        assertThatThrownBy(() -> slot.use(writer -> null))
+                .isInstanceOf(ShardBusyException.class);
+
+        assertThat(slot.retryRecordClose()).isFalse();
+        assertThat(slot.getState()).isEqualTo(State.CLOSING);
+
+        lifecycle.failRecord.set(false);
+        assertThat(slot.retryRecordClose()).isTrue();
+        assertThat(slot.getState()).isEqualTo(State.CLOSED);
+        assertThat(slot.isClosedAndUnused()).isTrue();
+        assertThat(lifecycle.lastRecorded).isSameAs(opened);
+
+        // Nothing left to record.
+        assertThat(slot.retryRecordClose()).isTrue();
+        assertThat(lifecycle.records.get()).isEqualTo(3);
+    }
+
+    @Test
+    void testRecordThrows_treatedAsNotRecorded() {
+        slot.use(writer -> null);
+        lifecycle.throwOnRecord.set(true);
+
+        slot.close(false);
+
+        assertThat(slot.getState()).isEqualTo(State.CLOSING);
+    }
+
+    @Test
+    void testCloseThrows_stillRecorded() {
+        slot.use(writer -> null);
+        lifecycle.throwOnClose.set(true);
+
+        slot.close(false);
+
+        assertThat(lifecycle.records.get()).isOne();
+        assertThat(slot.getState()).isEqualTo(State.CLOSED);
+    }
+
+    @Test
+    void testCloseBroken_neverOpenedAgain() {
+        slot.use(writer -> null);
+
+        slot.close(true);
+
+        assertThat(slot.getState()).isEqualTo(State.BROKEN);
+        assertThatThrownBy(() -> slot.use(writer -> null))
+                .isInstanceOf(ShardBrokenException.class);
+        assertThat(lifecycle.opens.get()).isOne();
+        assertThat(slot.isClosedAndUnused()).isFalse();
+    }
+
+    @Test
+    void testCloseBrokenNotRecorded_brokenAndRetried() {
+        slot.use(writer -> null);
+        lifecycle.failRecord.set(true);
+
+        slot.close(true);
+        assertThat(slot.getState()).isEqualTo(State.BROKEN);
+
+        lifecycle.failRecord.set(false);
+        assertThat(slot.retryRecordClose()).isTrue();
+        assertThat(slot.getState()).isEqualTo(State.BROKEN);
+    }
+
+    @Test
+    void testOpen_setsLastFlushedAndFlushedUpdatesIt() {
+        nowMs.set(2_000);
+        slot.use(writer -> null);
+        assertThat(slot.getLastFlushedMs()).isEqualTo(2_000);
+
+        nowMs.set(3_000);
+        slot.flushed();
+        assertThat(slot.getLastFlushedMs()).isEqualTo(3_000);
+    }
+
+    @Test
+    void testUseThrows_useEndsSoCloseIsNotHeldUp() {
+        slot.use(writer -> null);
+        assertThatThrownBy(() -> slot.use(writer -> {
+            throw new IllegalStateException("bad document");
+        })).hasMessage("bad document");
+
+        assertThat(CompletableFuture.supplyAsync(() -> slot.close(false))).succeedsWithin(HANG_LIMIT);
+        assertThat(slot.getState()).isEqualTo(State.CLOSED);
+    }
+
+    @Test
+    void testReopenAfterClose_newWriter() {
+        final IndexShardWriter first = slot.use(writer -> writer);
+        slot.close(false);
+        final IndexShardWriter second = slot.use(writer -> writer);
+
+        assertThat(second).isNotSameAs(first);
+        assertThat(lifecycle.opens.get()).isEqualTo(2);
+    }
+
+    private static void await(final CountDownLatch latch) {
+        try {
+            latch.await();
+        } catch (final InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new RuntimeException(e);
+        }
+    }
+
+    private static void waitFor(final BooleanSupplier condition) {
+        final long giveUpAt = System.currentTimeMillis() + HANG_LIMIT.toMillis();
+        while (!condition.getAsBoolean()) {
+            if (System.currentTimeMillis() > giveUpAt) {
+                throw new AssertionError("Gave up waiting");
+            }
+            try {
+                Thread.sleep(5);
+            } catch (final InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new RuntimeException(e);
+            }
+        }
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    private static class TestLifecycle implements ShardSlot.WriterLifecycle {
+
+        private final AtomicInteger opens = new AtomicInteger();
+        private final AtomicInteger closes = new AtomicInteger();
+        private final AtomicInteger records = new AtomicInteger();
+        private final AtomicBoolean failOpen = new AtomicBoolean();
+        private final AtomicBoolean failRecord = new AtomicBoolean();
+        private final AtomicBoolean throwOnRecord = new AtomicBoolean();
+        private final AtomicBoolean throwOnClose = new AtomicBoolean();
+        private final CountDownLatch opening = new CountDownLatch(1);
+        private final CountDownLatch closing = new CountDownLatch(1);
+        private volatile CountDownLatch openRelease;
+        private volatile CountDownLatch closeRelease;
+        private volatile IndexShardWriter lastRecorded;
+
+        void holdOpen() {
+            openRelease = new CountDownLatch(1);
+        }
+
+        void releaseOpen() {
+            openRelease.countDown();
+        }
+
+        void holdClose() {
+            closeRelease = new CountDownLatch(1);
+        }
+
+        void releaseClose() {
+            closeRelease.countDown();
+        }
+
+        @Override
+        public IndexShardWriter open(final long indexShardId) {
+            opens.incrementAndGet();
+            opening.countDown();
+            Optional.ofNullable(openRelease).ifPresent(TestShardSlot::await);
+            if (failOpen.get()) {
+                throw new IllegalStateException("open failed");
+            }
+            return Mockito.mock(IndexShardWriter.class);
+        }
+
+        @Override
+        public void close(final IndexShardWriter writer) {
+            closes.incrementAndGet();
+            closing.countDown();
+            Optional.ofNullable(closeRelease).ifPresent(TestShardSlot::await);
+            if (throwOnClose.get()) {
+                throw new IllegalStateException("close failed");
+            }
+        }
+
+        @Override
+        public boolean recordClose(final IndexShardWriter writer) {
+            records.incrementAndGet();
+            lastRecorded = writer;
+            if (throwOnRecord.get()) {
+                throw new IllegalStateException("database down");
+            }
+            return !failRecord.get();
+        }
+    }
+}
