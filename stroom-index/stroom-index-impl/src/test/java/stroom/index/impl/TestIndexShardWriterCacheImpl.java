@@ -356,15 +356,19 @@ class TestIndexShardWriterCacheImpl {
     }
 
     @Test
-    void testOpen_unknownLuceneVersion_markedCorrupt() {
+    void testOpen_unknownLuceneVersion_brokenButNotMarkedCorrupt() {
         Mockito.when(indexShardDao.fetch(anyLong())).thenReturn(Optional.of(createShard(VolumeType.SHARED)
                 .copy()
-                .indexVersion("0.0.1")
+                .indexVersion("99.0.1")
                 .build()));
 
-        assertThatThrownBy(() -> open(writerCache, SHARD)).isInstanceOf(ShardCorruptException.class);
+        // E.g. written by a newer node of a cluster being upgraded, which can still write to it.
+        assertThatThrownBy(() -> open(writerCache, SHARD))
+                .isInstanceOf(ShardBrokenException.class)
+                .isNotInstanceOf(ShardCorruptException.class)
+                .hasMessageContaining("99.0.1");
 
-        Mockito.verify(indexShardDao).markCorrupt(eq(SHARD), isNull(), contains("0.0.1"));
+        Mockito.verify(indexShardDao, Mockito.never()).markCorrupt(anyLong(), any(), any());
         Mockito.verify(indexShardLeases, Mockito.never()).claim(anyLong());
         Mockito.verify(luceneProvider, Mockito.never()).createIndexShardWriter(any(), anyInt());
     }
@@ -982,6 +986,27 @@ class TestIndexShardWriterCacheImpl {
 
             // Nothing has been added since, so there is nothing to commit.
             nowMs.addAndGet(new IndexWriterConfig().getIdleFlush().toMillis());
+            queuedWriterCache.sweep();
+            assertNothingQueued();
+        }
+
+        @Test
+        void testSweep_flushFailedToCommit_flushedAgainAtTheNextSweep() throws InterruptedException {
+            final IndexShardWriter writer = open(queuedWriterCache, SHARD);
+            Mockito.when(writer.isLastFlushFailed()).thenReturn(true);
+
+            nowMs.addAndGet(new IndexWriterConfig().getIdleFlush().toMillis());
+            queuedWriterCache.sweep();
+            runQueuedTask();
+
+            // Still not committed, so not left until the writer closes.
+            Mockito.when(writer.isLastFlushFailed()).thenReturn(false);
+            nowMs.addAndGet(60_000);
+            queuedWriterCache.sweep();
+            runQueuedTask();
+            Mockito.verify(writer, Mockito.times(2)).flush();
+
+            nowMs.addAndGet(60_000);
             queuedWriterCache.sweep();
             assertNothingQueued();
         }

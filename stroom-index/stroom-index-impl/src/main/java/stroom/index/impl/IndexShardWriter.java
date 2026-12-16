@@ -60,6 +60,12 @@ public interface IndexShardWriter {
         throw new IndexException("This index shard writer can't delete documents");
     }
 
+    /// @return True if the last flush failed to commit, e.g. on an error of the disk that left the writer
+    /// usable, so that what has been added is still not committed.
+    default boolean isLastFlushFailed() {
+        return false;
+    }
+
     /// Says why the shard itself is unusable, if the writer has found it to be, e.g. as Lucene found its index
     /// corrupt. Such a writer is unusable, and its shard is marked as corrupt when it closes.
     ///

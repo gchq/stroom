@@ -357,6 +357,22 @@ class TestActiveShards {
     }
 
     @Test
+    void testPurgeBeforeWritingMeetsAnIoFailure_taskFailsAndShardKept() {
+        Mockito.when(writers.getOrOpenWriter(anyLong())).thenReturn(myIndexShardWriter);
+        final IndexRunTracker tracker = Mockito.mock(IndexRunTracker.class);
+        final IndexException purgeFailed = new IndexException("Unable to delete the documents",
+                new IOException("read failed"));
+        Mockito.doThrow(purgeFailed).when(tracker).beforeAdd(anyLong(), Mockito.eq(myIndexShardWriter));
+        final ActiveShards activeShards = createActiveShards();
+
+        // Not taken for a lost lease, which would wait, then replace the shard.
+        assertThatThrownBy(() -> activeShards.addDocument(new IndexDocument(), tracker)).isSameAs(purgeFailed);
+
+        Mockito.verify(writers, times(1)).getOrOpenWriter(anyLong());
+        assertThat(indexShardDao.find(FindIndexShardCriteria.matchAll()).size()).isOne();
+    }
+
+    @Test
     void testShardBroken_replaced() {
         final ActiveShards activeShards = createActiveShards();
         final long brokenShardId = indexShardDao.find(FindIndexShardCriteria.matchAll()).getFirst().getId();

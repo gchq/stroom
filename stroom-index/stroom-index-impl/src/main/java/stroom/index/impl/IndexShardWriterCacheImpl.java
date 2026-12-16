@@ -316,6 +316,10 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
                 recordWriterClose(opened.writer(), opened.leased());
             } catch (final RuntimeException e) {
                 LOGGER.error(e::getMessage, e);
+            } finally {
+                // No slot holds this close, so no retry would clear it, and a later close of the shard would
+                // take its failure as its own.
+                closeFailingSinceMs.remove(indexShardId);
             }
             throw stoppingException(indexShardId);
         }
@@ -383,13 +387,10 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
         try {
             LuceneVersionUtil.getLuceneVersion(indexShard.getIndexVersion());
         } catch (final RuntimeException e) {
-            final ShardCorruptException corrupt = new ShardCorruptException("Unable to open index shard "
-                                                                            + indexShardId
-                                                                            + " as its Lucene version, "
-                                                                            + indexShard.getIndexVersion()
-                                                                            + ", is unknown", e);
-            markCorrupt(indexShardId, null, corrupt);
-            throw corrupt;
+            // Not marked as corrupt, as it may have been written by a newer version of Stroom, e.g. on another
+            // node of a cluster being upgraded, which can still write to it.
+            throw new ShardBrokenException("Unable to open index shard " + indexShardId + " as its Lucene "
+                                           + "version, " + indexShard.getIndexVersion() + ", is unknown", e);
         }
         if (!isWritable(indexShard)) {
             throw new ShardBrokenException("Unable to open index shard " + indexShardId + " for writing as its "
@@ -841,7 +842,10 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
             slot.useIfOpen(writer -> {
                 try {
                     writer.flush();
-                    slot.flushed(startMs);
+                    if (!writer.isLastFlushFailed()) {
+                        // Otherwise the sweep tries again, as the documents are still not committed.
+                        slot.flushed(startMs);
+                    }
                 } finally {
                     if (writer.isUnusable()) {
                         unusable.set(writer);

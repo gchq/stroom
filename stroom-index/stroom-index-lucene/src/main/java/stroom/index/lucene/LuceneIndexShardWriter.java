@@ -121,6 +121,8 @@ class LuceneIndexShardWriter implements IndexShardWriter {
     private final AtomicInteger documentCount;
 
     private final long creationTime;
+    // Whether the last flush failed to commit.
+    private volatile boolean lastFlushFailed;
     private volatile int maxDocumentCount;
 
     private final AtomicBoolean open = new AtomicBoolean();
@@ -433,8 +435,10 @@ class LuceneIndexShardWriter implements IndexShardWriter {
                     // Only once committed, as the count includes every document added so far.
                     updateShardInfo(startTime);
                 }
+                lastFlushFailed = false;
             } catch (final IOException | RuntimeException e) {
                 // Nothing is recorded, as the shard holds no more than it did at the last commit.
+                lastFlushFailed = true;
                 LOGGER.error(buildErrorMessage("Error while committing writer.", e), e);
             }
 
@@ -574,6 +578,11 @@ class LuceneIndexShardWriter implements IndexShardWriter {
     @Override
     public boolean isUnusable() {
         return leaseLost || !open.get() || !indexWriter.isOpen();
+    }
+
+    @Override
+    public boolean isLastFlushFailed() {
+        return lastFlushFailed;
     }
 
     @Override

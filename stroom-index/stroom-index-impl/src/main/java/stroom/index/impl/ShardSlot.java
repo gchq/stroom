@@ -456,7 +456,8 @@ class ShardSlot {
             Thread.currentThread().interrupt();
             throw new TaskTerminatedException();
         }
-        if (failedOpen == awaited && !isStopOfOpener(openFailure)) {
+        // Unless another open has succeeded since.
+        if (state != State.OPEN && failedOpen == awaited && !isStopOfOpener(openFailure)) {
             throw asUnchecked(openFailure);
         }
         // Otherwise the caller looks again, and opens the writer itself if it is still closed.
