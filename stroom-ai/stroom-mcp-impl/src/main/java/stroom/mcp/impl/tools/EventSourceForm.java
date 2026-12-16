@@ -40,6 +40,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /// The EventSource values asked in one form at draft time (decided by the user 2026-12-11): each element below
 /// EventSource that a single header or record field can mean, asked once, its row holding every candidate for it
@@ -482,18 +483,17 @@ final class EventSourceForm {
     /// A group's System/Name row as the System form asks it (decided by the user 2026-12-16): [#EACH_SOURCE_TYPE]
     /// first, the default, where the agent suggested each source type's own name; else after the row's names and
     /// before another value, which comes first where the row has no name to offer, so a name for each is never the
-    /// default unsuggested.
+    /// default unsuggested. Its note says what the next form names each source type ([#eachNote]).
     ///
-    /// @param row       The group's System/Name row, its options final.
-    /// @param suggested True where the agent suggested a name for each source type.
+    /// @param row      The group's System/Name row, its options final.
+    /// @param typeRows The rows of each source type's System/Name ([#typeRows]), in the group's order.
     /// @return The row with the option.
-    static Row withEachSourceType(final Row row, final boolean suggested) {
+    static Row withEachSourceType(final Row row, final List<Row> typeRows) {
         final List<Option> options = new ArrayList<>(row.options().stream()
                 .filter(option -> !EACH_SOURCE_TYPE.equals(option.label()) && !OTHER.equals(option.label()))
                 .toList());
-        final Option each = new Option(EACH_SOURCE_TYPE, null, null, "Each source type's name is asked in the next "
-                                                                     + "form.", false);
-        if (suggested) {
+        final Option each = new Option(EACH_SOURCE_TYPE, null, null, eachNote(typeRows), false);
+        if (eachSuggested(typeRows)) {
             options.addFirst(each);
         } else if (options.stream().anyMatch(option -> option.answer() != null)) {
             options.add(each);
@@ -502,6 +502,39 @@ final class EventSourceForm {
             options.add(each);
         }
         return row.withOptions(options);
+    }
+
+    // The note of [#EACH_SOURCE_TYPE] (decided by the user 2026-12-16, seen in chat 225): each source type's suggested
+    // name, in the group's order (`db → 'Acme DB', web → (typed in the next form)`); with none suggested, the source
+    // types the next form names.
+    private static String eachNote(final List<Row> typeRows) {
+        final List<String> types = typeRows.stream().map(EventSourceForm::typeOf).toList();
+        final boolean anySuggested = typeRows.stream()
+                .anyMatch(typeRow -> suggestedName(typeRow).isPresent());
+        if (!anySuggested) {
+            return "Name each of " + joinedWithAnd(types) + " in the next form.";
+        }
+        return typeRows.stream()
+                .map(typeRow -> typeOf(typeRow) + " → " + suggestedName(typeRow)
+                        .map(name -> "'" + cut(name) + "'")
+                        .orElse("(typed in the next form)"))
+                .collect(Collectors.joining(", "));
+    }
+
+    // The name the agent suggested in a source type's System/Name row, if any.
+    private static Optional<String> suggestedName(final Row typeRow) {
+        return typeRow.options().stream()
+                .filter(option -> option.suggested() && option.value() != null)
+                .map(Option::value)
+                .findFirst();
+    }
+
+    // The items as a sentence lists them, e.g. `a, b and c`.
+    private static String joinedWithAnd(final List<String> items) {
+        if (items.size() < 2) {
+            return String.join("", items);
+        }
+        return String.join(", ", items.subList(0, items.size() - 1)) + " and " + items.getLast();
     }
 
     /// The System/Name of each source type of a group, a question each in a form of its own, asked where

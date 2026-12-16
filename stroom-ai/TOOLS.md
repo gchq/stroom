@@ -8774,8 +8774,12 @@ records hold no object of is left out.
     values for (decided by the user 2026-12-14; eval 154 never offered the records' unmapped `env`): the result's
     `event_source_proposals_wanted` lists them (a set's questions by their set, `Device`) and a note says how (`Suggest
     values for System/Name, System/Environment, Generator, Device: draft again with event_source_proposals=... ({} for
-    none); a record field the draft doesn't map may be one. They are offered in the form after the values from the
-    data; the user chooses.`; since 2026-12-15 the note says, straight after the elements, that the server's forms then
+    none). Where the data don't settle an element, give 2-3 alternatives (e.g. Production and Test), each why saying
+    what it rests on (the sample, the feed's name, an existing translation, the records' fields); a record field or
+    header whose value varies per record, mapped or not, as field:<name> or meta:<Header>. They are offered in the form
+    after the values from the data, in your order; the user chooses.`; the alternatives and reasons since 2026-12-16,
+    seen in chat 225, one constant each for System/Name and Environment; the redraft's `next.do` says "2-3
+    alternatives with reasons where the data don't settle one"); since 2026-12-15 the note says, straight after the elements, that the server's forms then
     ask the user them, so never to ask the user these itself, by ask_user or in the chat: seen in chat 222, the agent
     asked them with ask_user and the forms never ran); merged into the `meta_headers` round where that happens. While
     they are wanted, the result's `next` is the redraft (`EventSourceStep.withRedraftNext`): `draft_translation_mapping`
@@ -8788,7 +8792,9 @@ records hold no object of is left out.
     `Record field 'env'` (`x-stroom-source: records`). Checked against the sample and refused with the
     reason: an element not required (nor a child of a required set), a record field no sampled record fills, a
     header no part carries, a placeholder; a field filled in only some records is said with the reason. Offered after
-    the data's options, a plain value labelled `'Production' (suggested)` (`x-stroom-source: suggested`). Kept with
+    the data's options, a plain value labelled `'Production' (suggested)` (`x-stroom-source: suggested`); several for
+    an element are each an option, in the agent's order, each `why` its option's `description` (none capped; one
+    giving the same answer as an option of the data, or the same label, is shown once). Kept with
     the build (`event_source_proposals`), so the save's forms offer them too. A Device suggestion names its element
     (`Device/Name`); a group's System/Name may be each source type's (`"db=Acme DB, web=Acme Web"`): `A name for
     each source type` is then System/Name's default, each name the default of its question in the next form.
@@ -8820,7 +8826,9 @@ records hold no object of is left out.
     name for each source type`, then `Another value`. `A name for each source type` is always offered; it is first,
     the field's `default`, only where the agent suggested each source type's name (`event_source_proposals` or a
     pre-selected `event_source_choices` `type=name, ...`), and where the row has no name to offer `Another value`
-    comes first. No tab per source type in the System form: chosen, the next form, `EventSource System/Name for each
+    comes first. Its `description` lists the names suggested in the group's order (`ExchangeOnline → 'Exchange
+    Online', MicrosoftTeams → 'Microsoft Teams'`; a source type with none `→ (typed in the next form)`), or with none
+    suggested `Name each of ExchangeOnline and MicrosoftTeams in the next form.` (since 2026-12-16, chat 225). No tab per source type in the System form: chosen, the next form, `EventSource System/Name for each
     source type (2 of 4)`, right after the System form and before Generator, asks each source type's name, a question
     each in the group's order (the agent's suggestion first where it gave one, then `Another value`, typed and
     required; no `Same as System/Name`). The names are written from the source type field and kept as the build's

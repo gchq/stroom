@@ -621,11 +621,16 @@ final class EventSourceStep {
     private static String proposalAsk(final List<String> wanting, final boolean group) {
         // Seen in chat 222: asked for its suggestions, the agent asked the user these values itself (ask_user), so
         // the server's forms, with each source type's System/Name, never ran (decided by the user 2026-12-15).
+        // Seen in chat 225: one constant suggested for System/Name and Environment each, where the agent's own forms
+        // had offered alternatives with reasons and per-record fields (decided by the user 2026-12-16).
         return "Suggest values for " + String.join(", ", wanting) + " (the server's forms then ask the user them: "
                + "never ask the user these yourself, by ask_user or in the chat): draft again with "
                + EventSourceForm.PROPOSALS_ARG + "={\"<element>\": [{\"source\": \"<a value, field:<name> or "
-               + "meta:<Header>>\", \"why\": \"<short reason>\"}]} ({} for none); a record field the draft doesn't "
-               + "map may be one. They are offered in the form after the values from the data; the user chooses."
+               + "meta:<Header>>\", \"why\": \"<short reason>\"}]} ({} for none). Where the data don't settle an "
+               + "element, give 2-3 alternatives (e.g. Production and Test), each why saying what it rests on (the "
+               + "sample, the feed's name, an existing translation, the records' fields); a record field or header "
+               + "whose value varies per record, mapped or not, as field:<name> or meta:<Header>. They are offered "
+               + "in the form after the values from the data, in your order; the user chooses."
                + (wanting.contains("Device")
                 ? " For Device, name the element: Device/Name for a device named rather than a host (e.g. a cloud "
                   + "service), Device/HostName for a host."
@@ -666,8 +671,8 @@ final class EventSourceStep {
         if (planNext.get("step") != null) {
             next.put("step", planNext.get("step"));
         }
-        next.put("do", "Suggest values for " + String.join(", ", wanted) + " and draft again with them; never ask "
-                       + "the user these yourself");
+        next.put("do", "Suggest values for " + String.join(", ", wanted) + " (2-3 alternatives with reasons where "
+                       + "the data don't settle one) and draft again with them; never ask the user these yourself");
         next.put("call", redraft);
         final Object planTool = JsonValues.mapOrEmpty(planNext.get("call")).get("tool");
         next.put("then", "The server's EventSource forms ask the user these values"

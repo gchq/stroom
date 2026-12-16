@@ -1139,6 +1139,10 @@ class TestDraftTranslationMappingTool {
         final String system = formShown("EventSource System (1 of");
         assertThat(system).contains("title=System/Name", EACH_SOURCE_TYPE)
                 .doesNotContain("title=db,", "title=web,", "Same as System/Name", "default=" + EACH_SOURCE_TYPE);
+        // No name suggested: the option's note says which source types the next form names (decided by the user
+        // 2026-12-16).
+        assertThat(system).contains("title=" + EACH_SOURCE_TYPE + ", description=Name each of db and web in the next "
+                                    + "form");
         // Not chosen: no form of each source type's name, the one name written for all.
         assertThat(EventSourceForms.intros(world)).noneMatch(intro -> intro.startsWith(NAMES_EACH_FORM));
         assertThat(systemNameEntry((Map<String, Object>) draft.get("mapping"))).containsEntry("value", "Acme");
@@ -1193,6 +1197,9 @@ class TestDraftTranslationMappingTool {
 
         assertThat(formShown("EventSource System (1 of")).contains("default=" + EACH_SOURCE_TYPE)
                 .doesNotContain("title=db,");
+        // The option's note lists the names suggested, in the group's order (decided by the user 2026-12-16).
+        assertThat(formShown("EventSource System (1 of")).contains("title=" + EACH_SOURCE_TYPE + ", description=db "
+                                                                   + "→ 'Acme DB', web → 'Acme Web'");
         assertThat(formShown(NAMES_EACH_FORM)).contains("default='Acme DB' (suggested)",
                 "default='Acme Web' (suggested)").doesNotContain("Same as System/Name");
         assertThat(systemNameEntry((Map<String, Object>) draft.get("mapping")))

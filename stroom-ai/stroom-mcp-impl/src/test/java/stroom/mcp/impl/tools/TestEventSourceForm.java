@@ -816,27 +816,45 @@ class TestEventSourceForm {
         // where the agent suggested a name for each source type.
         final EventSourceForm.Row named = EventSourceForm.groupNameRow("Acme", List.of("db", "web"));
 
-        assertThat(labels(EventSourceForm.withEachSourceType(named, false))).containsExactly(
+        assertThat(labels(EventSourceForm.withEachSourceType(named, unsuggested()))).containsExactly(
                 "'Acme' (the feed's System Name)", EventSourceForm.EACH_SOURCE_TYPE);
-        assertThat(labels(EventSourceForm.withEachSourceType(named, true))).containsExactly(
+        assertThat(labels(EventSourceForm.withEachSourceType(named, suggested()))).containsExactly(
                 EventSourceForm.EACH_SOURCE_TYPE, "'Acme' (the feed's System Name)");
         // Offered once, however often it is put in.
-        assertThat(labels(EventSourceForm.withEachSourceType(EventSourceForm.withEachSourceType(named, false),
-                true))).containsExactly(EventSourceForm.EACH_SOURCE_TYPE, "'Acme' (the feed's System Name)");
+        assertThat(labels(EventSourceForm.withEachSourceType(EventSourceForm.withEachSourceType(named,
+                unsuggested()), suggested()))).containsExactly(EventSourceForm.EACH_SOURCE_TYPE,
+                "'Acme' (the feed's System Name)");
     }
 
     @Test
     void aGroupRowWithNoNameOffersAnotherValueFirstSoANameForEachIsNoDefaultUnsuggested() {
         final EventSourceForm.Row unnamed = EventSourceForm.groupNameRow(null, List.of("db", "web"));
 
-        final EventSourceForm.Row asked = EventSourceForm.withEachSourceType(unnamed, false);
+        final EventSourceForm.Row asked = EventSourceForm.withEachSourceType(unnamed, unsuggested());
 
         assertThat(labels(asked)).containsExactly(EventSourceForm.OTHER, EventSourceForm.EACH_SOURCE_TYPE);
         // A name typed for another value is the group's name.
         assertThat(EventSourceForm.answered(asked, EventSourceForm.OTHER, "Acme"))
                 .isEqualTo(new EventSourceForm.Answer(null, null, "Acme"));
-        assertThat(labels(EventSourceForm.withEachSourceType(unnamed, true)))
+        assertThat(labels(EventSourceForm.withEachSourceType(unnamed, suggested())))
                 .containsExactly(EventSourceForm.EACH_SOURCE_TYPE);
+    }
+
+    @Test
+    void aNameForEachSourceTypesNoteListsTheNamesSuggestedInTheGroupsOrder() {
+        // Seen in chat 225, decided by the user 2026-12-16: the option says which name each source type would get, as
+        // the agent's own forms once did ("ExchangeOnline -> 'Exchange Online', ..."); one with no suggestion is typed
+        // in the next form; with none suggested, the note names the source types the next form asks.
+        final EventSourceForm.Row named = EventSourceForm.groupNameRow("Acme", List.of("db", "web"));
+
+        assertThat(eachNote(EventSourceForm.withEachSourceType(named, suggested())))
+                .isEqualTo("db → 'Acme DB', web → 'Acme Web'");
+        assertThat(eachNote(EventSourceForm.withEachSourceType(named, EventSourceForm.typeRows(List.of("db", "web"),
+                Map.of("web", "Acme Web"))))).isEqualTo("db → (typed in the next form), web → 'Acme Web'");
+        assertThat(eachNote(EventSourceForm.withEachSourceType(named, unsuggested())))
+                .isEqualTo("Name each of db and web in the next form.");
+        assertThat(eachNote(EventSourceForm.withEachSourceType(named, EventSourceForm.typeRows(List.of("app", "db",
+                "web"), Map.of())))).isEqualTo("Name each of app, db and web in the next form.");
     }
 
     @Test
@@ -853,6 +871,22 @@ class TestEventSourceForm {
         assertThat(EventSourceForm.eachSuggested(EventSourceForm.typeRows(List.of("db", "web"), Map.of("db",
                 "Acme DB", "web", "Acme Web")))).isTrue();
         assertThat(EventSourceForm.eachSuggested(List.of())).isFalse();
+    }
+
+    private static List<EventSourceForm.Row> unsuggested() {
+        return EventSourceForm.typeRows(List.of("db", "web"), Map.of());
+    }
+
+    private static List<EventSourceForm.Row> suggested() {
+        return EventSourceForm.typeRows(List.of("db", "web"), Map.of("db", "Acme DB", "web", "Acme Web"));
+    }
+
+    private static String eachNote(final EventSourceForm.Row row) {
+        return row.options().stream()
+                .filter(option -> EventSourceForm.EACH_SOURCE_TYPE.equals(option.label()))
+                .findFirst()
+                .orElseThrow()
+                .why();
     }
 
     private static List<String> labels(final EventSourceForm.Row row) {

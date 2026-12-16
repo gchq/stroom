@@ -265,7 +265,7 @@ final class EventSourceAnswers {
                 .filter(row -> !EventSourceForm.isPerType(row))
                 .filter(row -> !(chosenBefore && row == nameRow))
                 .map(row -> offersEach && row == nameRow
-                        ? EventSourceForm.withEachSourceType(row, EventSourceForm.eachSuggested(typeRows))
+                        ? EventSourceForm.withEachSourceType(row, typeRows)
                         : row)
                 .toList();
         if (chosenBefore) {

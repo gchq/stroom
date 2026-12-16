@@ -587,6 +587,58 @@ class TestEventSourceStep {
     }
 
     @Test
+    void theSuggestionsNoteAsksForAlternativesEachWithWhatItRestsOn() {
+        // Seen in chat 225: System/Name and Environment were each offered one constant, where the agent's own forms
+        // had offered 2-3 alternatives with reasons citing the evidence. Decided by the user 2026-12-16: the note asks
+        // for alternatives where the data don't settle an element, each why saying what it rests on, and for record
+        // fields or headers that vary per record.
+        listHeaders(9L);
+        world.forms = true;
+
+        final Map<String, Object> wanting = world.call(tool, Map.of("stream_ids", List.of(9), "build", BUILD,
+                EventSourceForm.HEADERS_ARG, matching()));
+
+        assertThat(JsonValues.strings(wanting.get("notes"))).anySatisfy(note -> assertThat(note)
+                .startsWith("Suggest values for System/Name")
+                .contains("Where the data don't settle an element, give 2-3 alternatives (e.g. Production and Test), "
+                          + "each why saying what it rests on (the sample, the feed's name, an existing translation, "
+                          + "the records' fields)")
+                .contains("a record field or header whose value varies per record, mapped or not, as field:<name> "
+                          + "or meta:<Header>"));
+        assertThat(String.valueOf(JsonValues.mapOrEmpty(wanting.get("next")).get("do")))
+                .contains("2-3 alternatives with reasons where the data don't settle one");
+    }
+
+    @Test
+    void severalSuggestionsForAnElementAreOfferedInTheirOrderEachWithItsReason() {
+        // Decided by the user 2026-12-16: alternatives are shown as options of their own, in the agent's order, each
+        // with its why as the option's note (a guard: nothing caps or merges them).
+        listHeaders(9L);
+        world.forms = true;
+        world.call(tool, Map.of("stream_ids", List.of(9), "build", BUILD, EventSourceForm.HEADERS_ARG, matching()));
+
+        final Map<String, Object> proposals = new LinkedHashMap<>();
+        proposals.put("System/Environment", List.of(
+                Map.of("source", "Production", "why", "the feed's name ends PROD"),
+                Map.of("source", "Test", "why", "the sample domain is contoso.example"),
+                Map.of("source", "field:env", "why", "the records name it")));
+        world.answers.put("Environment", "'Test' (suggested)");
+        shownThenCalled(Map.of("stream_ids", List.of(9), "build", BUILD, EventSourceForm.HEADERS_ARG, matching(),
+                EventSourceForm.PROPOSALS_ARG, proposals));
+
+        final String shown = EventSourceForms.shown(world);
+        final String environment = shown.substring(shown.indexOf("title=Environment"));
+        final int production = environment.indexOf("title='Production' (suggested), description=the feed's name ends "
+                                                   + "PROD");
+        final int test = environment.indexOf("title='Test' (suggested), description=the sample domain is "
+                                             + "contoso.example");
+        final int field = environment.indexOf("title=Record field 'env', description=the records name it");
+        assertThat(production).isNotNegative();
+        assertThat(test).isGreaterThan(production);
+        assertThat(field).isGreaterThan(test);
+    }
+
+    @Test
     void whileSuggestionsAreWantedTheNoteAndNextPointAtTheRedraftNotTheUser() {
         // Seen in chat 222: asked for its suggestions, the agent asked the user System/Name, Environment, Generator
         // and Device itself (ask_user), so the server's forms never ran. Decided by the user 2026-12-15: the note
