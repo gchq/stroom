@@ -45,6 +45,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.verification.VerificationMode;
 
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
@@ -382,6 +383,54 @@ class TestActiveShards {
         // Added to the same shard by its new writer, and no shard is made.
         Mockito.verify(anotherIndexShardWriter).addDocument(any());
         assertThat(indexShardDao.find(FindIndexShardCriteria.matchAll()).size()).isOne();
+    }
+
+    @Test
+    void testWriterClosingForAWhile_waitedForAndNoShardIsMade() {
+        // The cache still holds the closing writer for a few tries, e.g. as its close is queued.
+        Mockito.doThrow(new WriterClosingException("closing")).when(myIndexShardWriter).addDocument(any());
+        Mockito.when(indexShardWriterCache.getOrOpenWriter(anyLong()))
+                .thenReturn(myIndexShardWriter, myIndexShardWriter, myIndexShardWriter, myIndexShardWriter)
+                .thenReturn(anotherIndexShardWriter);
+        final ActiveShards activeShards = createActiveShards();
+
+        activeShards.addDocument(new IndexDocument());
+
+        // Before #6179 each failed try made a new shard, which stayed in the partition for good.
+        Mockito.verify(anotherIndexShardWriter).addDocument(any());
+        assertThat(indexShardDao.find(FindIndexShardCriteria.matchAll()).size()).isOne();
+    }
+
+    @Test
+    void testLeaseHeldByAnotherNodeForAWhile_waitedForAndNoShardIsMade() {
+        Mockito.when(indexShardWriterCache.getOrOpenWriter(anyLong()))
+                .thenThrow(new ShardBusyException("another node holds the lease"))
+                .thenThrow(new ShardBusyException("another node holds the lease"))
+                .thenReturn(anotherIndexShardWriter);
+        final ActiveShards activeShards = createActiveShards();
+
+        activeShards.addDocument(new IndexDocument());
+
+        Mockito.verify(anotherIndexShardWriter).addDocument(any());
+        assertThat(indexShardDao.find(FindIndexShardCriteria.matchAll()).size()).isOne();
+    }
+
+    @Test
+    void testShardBusyForLongerThanTheWait_newShardIsMade() {
+        final ActiveShards activeShards = new ActiveShards(nodeInfo, indexShardWriterCache, indexShardDao,
+                indexShardCreator, 1, 100, indexShardKey, Duration.ofMillis(300));
+        final long busyShardId = indexShardDao.find(FindIndexShardCriteria.matchAll()).getFirst().getId();
+        Mockito.when(indexShardWriterCache.getOrOpenWriter(anyLong())).thenReturn(anotherIndexShardWriter);
+        Mockito.when(indexShardWriterCache.getOrOpenWriter(busyShardId))
+                .thenThrow(new ShardBusyException("another node holds the lease"));
+        final long startMs = System.currentTimeMillis();
+
+        activeShards.addDocument(new IndexDocument());
+
+        // A shard that stays busy must not stop the partition for good.
+        assertThat(System.currentTimeMillis() - startMs).isGreaterThanOrEqualTo(300);
+        Mockito.verify(anotherIndexShardWriter).addDocument(any());
+        assertThat(indexShardDao.find(FindIndexShardCriteria.matchAll()).size()).isEqualTo(2);
     }
 
     @Test

@@ -240,8 +240,8 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
         LOGGER.debug(() -> "Opening " + indexShardId);
         if (pendingCloses.containsKey(indexShardId)) {
             // Its last writer's close has still to be recorded, so it is not yet known what that writer had.
-            throw new IndexException("Unable to open index shard " + indexShardId
-                                     + " as the close of its last writer has still to be recorded");
+            throw new ShardBusyException("Unable to open index shard " + indexShardId
+                                         + " as the close of its last writer has still to be recorded");
         }
 
         return securityContext.asProcessingUserResult(() -> {
@@ -264,8 +264,8 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
             final boolean leased = isOnSharedVolume(indexShard);
             if (leased) {
                 if (!indexShardLeases.claim(indexShardId)) {
-                    throw new IndexException("Unable to claim the lease on index shard " + indexShardId
-                                             + " as it is not closed or another node holds it");
+                    throw new ShardBusyException("Unable to claim the lease on index shard " + indexShardId
+                                                 + " as it is not closed or another node holds it");
                 }
                 leasedShards.add(indexShardId);
             }
