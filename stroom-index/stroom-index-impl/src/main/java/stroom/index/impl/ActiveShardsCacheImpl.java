@@ -46,7 +46,8 @@ public class ActiveShardsCacheImpl implements ActiveShardsCache {
     private final IndexShardCreator indexShardCreator;
     private final LuceneIndexDocCache luceneIndexDocCache;
     private final SecurityContext securityContext;
-
+    // Outlives the shards in use for each partition, which are made again whenever they are dropped.
+    private final NewShardHistory newShardHistory = new NewShardHistory();
 
     private final LoadingStroomCache<IndexShardKey, ActiveShards> cache;
 
@@ -119,7 +120,11 @@ public class ActiveShardsCacheImpl implements ActiveShardsCache {
                     indexShardCreator,
                     luceneIndexDoc.getShardsPerPartition(),
                     luceneIndexDoc.getMaxDocsPerShard(),
-                    indexShardKey);
+                    indexShardKey,
+                    ActiveShards.DEFAULT_BUSY_SHARD_WAIT,
+                    ActiveShards.DEFAULT_NEW_SHARD_WINDOW,
+                    ActiveShards.DEFAULT_SHARD_LIST_REFRESH,
+                    newShardHistory);
         });
     }
 }

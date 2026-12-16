@@ -99,8 +99,8 @@ public class ActiveShards {
     // not tried for every document.
     private final Map<Long, Long> busyUntilMs = new ConcurrentHashMap<>();
     private final Duration newShardWindow;
-    // When each shard made in the window was made, oldest first. Guarded by this object.
-    private final Deque<Long> newShardTimesMs = new ArrayDeque<>();
+    // When each counted shard of the partition was made, in the window, kept by this node for every partition.
+    private final NewShardHistory newShardHistory;
     // How many shards have left use for no fault, i.e. full or deleted, and have still to be replaced. Their
     // replacements are not counted against the most that may be made. Guarded by this object.
     private int uncountedReplacements;
@@ -138,7 +138,8 @@ public class ActiveShards {
                 indexShardKey,
                 DEFAULT_BUSY_SHARD_WAIT,
                 DEFAULT_NEW_SHARD_WINDOW,
-                DEFAULT_SHARD_LIST_REFRESH);
+                DEFAULT_SHARD_LIST_REFRESH,
+                new NewShardHistory());
     }
 
     /// Creates the shards in use for a partition, with the given wait for busy shards.
@@ -153,6 +154,8 @@ public class ActiveShards {
     /// @param busyShardWait         How long a document waits for busy shards before they are replaced.
     /// @param newShardWindow        The window in which at most `shardsPerPartition` shards are made.
     /// @param shardListRefresh      How often the shards to write to are loaded again.
+    /// @param newShardHistory       When this node made new shards of each partition, which outlives this
+    ///                              object.
     ActiveShards(final NodeInfo nodeInfo,
                  final IndexShardWriterCache indexShardWriterCache,
                  final IndexShardDao indexShardDao,
@@ -162,8 +165,10 @@ public class ActiveShards {
                  final IndexShardKey indexShardKey,
                  final Duration busyShardWait,
                  final Duration newShardWindow,
-                 final Duration shardListRefresh) {
+                 final Duration shardListRefresh,
+                 final NewShardHistory newShardHistory) {
         this.busyShardWait = busyShardWait;
+        this.newShardHistory = newShardHistory;
         this.newShardWindow = newShardWindow;
         this.nodeInfo = nodeInfo;
         this.indexShardWriterCache = indexShardWriterCache;
@@ -178,8 +183,10 @@ public class ActiveShards {
         final List<IndexShard> found = findShards(Set.of());
         indexShards = new ArrayList<>(found.subList(0, Math.min(shardsPerPartition, found.size())));
         loadedMs = System.currentTimeMillis();
-        // The shards the partition starts with are not counted against the most that may be made.
-        ensureShards(false);
+        // The shards a partition starts with are not counted against the most that may be made, unless shards
+        // have been made for it in the window, e.g. as its shards keep breaking and this object is made again,
+        // so that making it again does not let more be made.
+        ensureShards(newShardHistory.count(indexShardKey, System.currentTimeMillis(), newShardWindow) > 0);
     }
 
     public void addDocument(final IndexDocument document) {
@@ -210,7 +217,9 @@ public class ActiveShards {
         Long newShardId = null;
         // The shards that refused the document while their writers stayed usable, in the latest attempt.
         final Map<Long, RuntimeException> refusals = new HashMap<>();
-        lock.lock();
+        // Interruptible, so that a task waiting behind another thread's add, e.g. one opening a shard on a
+        // volume that has stopped answering, can still be stopped.
+        lockInterruptibly();
         try {
             // Taken once the lock is held, so that time spent waiting for it, e.g. behind another thread
             // opening a shard, is not taken from the wait for busy shards.
@@ -252,7 +261,20 @@ public class ActiveShards {
                         indexShardKey, describeRecentFailures()));
             }
         } finally {
-            lock.unlock();
+            // Not held if the task was stopped while waiting to take it back.
+            if (lock.isHeldByCurrentThread()) {
+                lock.unlock();
+            }
+        }
+    }
+
+    private void lockInterruptibly() {
+        try {
+            lock.lockInterruptibly();
+        } catch (final InterruptedException e) {
+            // The task has been stopped.
+            Thread.currentThread().interrupt();
+            throw new TaskTerminatedException();
         }
     }
 
@@ -265,9 +287,8 @@ public class ActiveShards {
             // The task has been stopped.
             Thread.currentThread().interrupt();
             throw new TaskTerminatedException();
-        } finally {
-            lock.lock();
         }
+        lockInterruptibly();
     }
 
     // A field type clash with a shard made for this document, e.g. as other documents of the old type have
@@ -282,8 +303,9 @@ public class ActiveShards {
         }
     }
 
-    // Tries each shard in turn, starting from the next in rotation. Says BUSY if every shard was busy, as only
-    // then is it worth waiting rather than making a new shard. A shard whose writer refuses the document, while
+    // Tries each shard in turn, starting from the next in rotation. Says BUSY if every shard was busy, or busy
+    // or refused the document for a field type clash, as only then is it worth waiting rather than making a
+    // new shard: a busy shard may be the one made for the clash. A shard whose writer refuses the document, while
     // staying usable, is passed over and the refusal kept. A failure of this node rather than of a shard, e.g.
     // a volume or the database, is thrown, so that the task fails and is run again, and no shard is made for
     // it.
@@ -294,16 +316,24 @@ public class ActiveShards {
         final int offset = sequence.getAndIncrement();
         final int rem = Math.abs(offset % indexShards.size());
 
-        boolean onlyBusy = true;
+        boolean anyBusy = false;
+        boolean anyFailed = false;
         for (int n = 0; n < indexShards.size(); n++) {
             final IndexShard indexShard = indexShards.get((rem + n) % indexShards.size());
             final AddOutcome outcome = addDocument(document, tracker, refusals, indexShard);
-            if (outcome == AddOutcome.ADDED) {
-                return AddOutcome.ADDED;
+            switch (outcome) {
+                case ADDED -> {
+                    return AddOutcome.ADDED;
+                }
+                case BUSY -> anyBusy = true;
+                case FAILED -> anyFailed = true;
+                case REFUSED -> {
+                    // Kept in refusals.
+                }
             }
-            onlyBusy &= outcome == AddOutcome.BUSY;
         }
-        return onlyBusy
+        // A shard that left the working set is replaced at once, while a refusal waits for busy shards.
+        return anyBusy && !anyFailed
                 ? AddOutcome.BUSY
                 : AddOutcome.FAILED;
     }
@@ -417,6 +447,15 @@ public class ActiveShards {
         } catch (final RuntimeException e) {
             tracker.addFailed(indexShard.getId(), indexShardWriter.getWriterId());
             final boolean unusable = indexShardWriter.isUnusable();
+            if (isInterrupt(e)) {
+                // The task was stopped while Lucene waited, e.g. for a flush to catch up. Nothing is wrong
+                // with the document or the shard.
+                if (unusable) {
+                    toClose.set(indexShardWriter);
+                }
+                Thread.currentThread().interrupt();
+                throw new TaskTerminatedException();
+            }
             if (unusable) {
                 // Close it or it would be used again for every document.
                 toClose.set(indexShardWriter);
@@ -452,7 +491,7 @@ public class ActiveShards {
                 }
                 // The type of a field has changed since the shard was made, which another shard may take.
                 refusals.put(indexShard.getId(), e);
-                return AddOutcome.FAILED;
+                return AddOutcome.REFUSED;
             }
             if (!indexShardWriter.isBrokenBy(e)) {
                 // Unusable for some other reason, e.g. it has lost its lease. The shard is fine, and is opened
@@ -470,6 +509,18 @@ public class ActiveShards {
 
     // A failure to read or write a file, e.g. of a full or failing disk, which no document or shard is to
     // blame for.
+    // Lucene's ThreadInterruptedException carries the InterruptedException, which also cleared the flag.
+    private static boolean isInterrupt(final Throwable e) {
+        Throwable cause = e;
+        while (cause != null) {
+            if (cause instanceof InterruptedException) {
+                return true;
+            }
+            cause = cause.getCause();
+        }
+        return false;
+    }
+
     private static boolean isIoFailure(final Throwable e) {
         Throwable cause = e;
         while (cause != null) {
@@ -592,6 +643,10 @@ public class ActiveShards {
                     && !clashShardIds.contains(id)) {
                     list.add(indexShard);
                     counted++;
+                    if (!queried.contains(id) && uncountedReplacements > 0) {
+                        // It takes the place of a shard that left for no fault.
+                        uncountedReplacements--;
+                    }
                 }
             }
             LOGGER.debug(() -> LogUtil.message("Reloaded the shards of {}: {}", indexShardKey, idsOf(list)));
@@ -804,19 +859,16 @@ public class ActiveShards {
             uncountedReplacements--;
             return createShard(indexShardKey);
         }
-        final long nowMs = System.currentTimeMillis();
-        while (!newShardTimesMs.isEmpty() && nowMs - newShardTimesMs.peekFirst() >= newShardWindow.toMillis()) {
-            newShardTimesMs.removeFirst();
-        }
-        if (newShardTimesMs.size() >= shardsPerPartition) {
+        if (!newShardHistory.tryRecord(indexShardKey, System.currentTimeMillis(), newShardWindow,
+                shardsPerPartition)) {
             throw new IndexException(LogUtil.message(
                     "Unable to add a document to {} as {} new shards have been made for it in the last {}, the "
                     + "most allowed. {}",
-                    indexShardKey, newShardTimesMs.size(), newShardWindow, describeRecentFailures()));
+                    indexShardKey, shardsPerPartition, newShardWindow,
+                    describeRecentFailures()));
         }
-        final IndexShard indexShard = createShard(indexShardKey);
-        newShardTimesMs.addLast(nowMs);
-        return indexShard;
+        // Counted before it is made, as a shard whose making fails part way may still be left.
+        return createShard(indexShardKey);
     }
 
     private IndexShard createShard(final IndexShardKey indexShardKey) {
@@ -834,6 +886,8 @@ public class ActiveShards {
         ADDED,
         // Nothing is wrong with the shard, which is worth waiting for.
         BUSY,
+        // The shard refused the document as the type of a field has changed since it was made.
+        REFUSED,
         FAILED
     }
 }

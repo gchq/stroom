@@ -218,7 +218,7 @@ class LuceneIndexShardWriter implements IndexShardWriter {
                     LOGGER.error(() ->
                                     buildErrorMessage("Error creating path " + dir, e),
                             e);
-                    throw new IndexException("Unable to create directories for new index in \"" + path + "\"");
+                    throw new IndexException("Unable to create directories for new index in \"" + path + "\"", e);
                 }
             }
 

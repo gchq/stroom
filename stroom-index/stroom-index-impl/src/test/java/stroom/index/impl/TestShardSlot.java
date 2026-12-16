@@ -246,13 +246,79 @@ class TestShardSlot {
             }
         });
         waiter.start();
-        waitFor(() -> waiter.getState() == Thread.State.WAITING);
+        // A wait with a limit.
+        waitFor(() -> waiter.getState() == Thread.State.TIMED_WAITING);
         waiter.interrupt();
         waiter.join(HANG_LIMIT.toMillis());
 
         assertThat(terminated).isTrue();
         lifecycle.releaseOpen();
         assertThat(opener).succeedsWithin(HANG_LIMIT);
+    }
+
+    @Test
+    void testUseWhileAnOpenIsStuck_busyAfterAWhile() throws Exception {
+        lifecycle.holdOpen();
+        final CompletableFuture<Object> opener = CompletableFuture.supplyAsync(() -> slot.use(writer -> null));
+        assertThat(lifecycle.opening.await(10, TimeUnit.SECONDS)).isTrue();
+
+        // E.g. on a volume that has stopped answering, which would otherwise hold up every use of the shard.
+        final long startNs = System.nanoTime();
+        assertThatThrownBy(() -> slot.use(writer -> null)).isInstanceOf(ShardBusyException.class);
+        assertThat(Duration.ofNanos(System.nanoTime() - startNs)).isGreaterThanOrEqualTo(ShardSlot.OPEN_WAIT);
+
+        lifecycle.releaseOpen();
+        assertThat(opener).succeedsWithin(HANG_LIMIT);
+    }
+
+    @Test
+    void testCloseWhileOpening_writerClosedOnceOpen() throws Exception {
+        lifecycle.holdOpen();
+        final CompletableFuture<Object> opener = CompletableFuture.supplyAsync(() -> slot.use(writer -> null));
+        assertThat(lifecycle.opening.await(10, TimeUnit.SECONDS)).isTrue();
+        // E.g. the shard was deleted as it opened.
+        final CompletableFuture<Boolean> close = CompletableFuture.supplyAsync(slot::close);
+        Thread.sleep(100);
+        assertThat(close).isNotDone();
+
+        lifecycle.releaseOpen();
+
+        assertThat(opener).succeedsWithin(HANG_LIMIT);
+        assertThat(close).succeedsWithin(HANG_LIMIT).isEqualTo(true);
+        assertThat(lifecycle.closes.get()).isOne();
+        assertThat(slot.getState()).isEqualTo(State.CLOSED);
+    }
+
+    @Test
+    void testCloseIfIdle_usedSince_leftOpen() {
+        slot.use(writer -> null);
+        final long lastUsedMs = slot.getLastUsedMs();
+        nowMs.addAndGet(1_000);
+        slot.use(writer -> null);
+
+        assertThat(slot.closeIfIdle(lastUsedMs)).isFalse();
+        assertThat(slot.getState()).isEqualTo(State.OPEN);
+
+        assertThat(slot.closeIfIdle(slot.getLastUsedMs())).isTrue();
+        assertThat(slot.getState()).isEqualTo(State.CLOSED);
+    }
+
+    @Test
+    void testCloseIfIdle_inUse_leftOpen() throws Exception {
+        final CountDownLatch inUse = new CountDownLatch(1);
+        final CountDownLatch endUse = new CountDownLatch(1);
+        final CompletableFuture<Object> use = CompletableFuture.supplyAsync(() -> slot.use(writer -> {
+            inUse.countDown();
+            await(endUse);
+            return null;
+        }));
+        assertThat(inUse.await(10, TimeUnit.SECONDS)).isTrue();
+
+        assertThat(slot.closeIfIdle(slot.getLastUsedMs())).isFalse();
+
+        endUse.countDown();
+        assertThat(use).succeedsWithin(HANG_LIMIT);
+        assertThat(slot.getState()).isEqualTo(State.OPEN);
     }
 
     @Test

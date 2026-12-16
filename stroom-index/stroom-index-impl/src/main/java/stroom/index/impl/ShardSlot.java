@@ -23,6 +23,7 @@ import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
 
 import java.nio.channels.ClosedByInterruptException;
+import java.time.Duration;
 import java.util.Optional;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
@@ -42,6 +43,12 @@ import java.util.function.LongSupplier;
 class ShardSlot {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(ShardSlot.class);
+
+    /// How long a use waits for another thread's open before it is refused as busy, so that an open stuck on
+    /// a volume that has stopped answering does not hold up every use of the shard.
+    static final Duration OPEN_WAIT = Duration.ofSeconds(1);
+    /// How long a close asked for while the writer is being opened waits for the open, to close what it opens.
+    static final Duration CLOSE_WAITS_FOR_OPEN = Duration.ofMinutes(1);
 
     private final long indexShardId;
     private final WriterLifecycle lifecycle;
@@ -102,7 +109,8 @@ class ShardSlot {
     /// @param action What to do with the writer.
     /// @param <T>    What the action gives.
     /// @return What the action gave.
-    /// @throws ShardBusyException      If the writer is closing, or its close has still to be recorded.
+    /// @throws ShardBusyException      If the writer is closing, or its close has still to be recorded, or
+    ///                                 another thread's open has not ended within [#OPEN_WAIT].
     /// @throws ShardBrokenException    If the shard is broken.
     /// @throws TaskTerminatedException If the task is stopped while waiting for another thread's open.
     /// @throws SlotRetiredException    If the slot has been retired, so the caller must get a new one.
@@ -293,14 +301,16 @@ class ShardSlot {
         }
     }
 
-    /// Closes the writer, once the uses under way have ended, and records the close. Does nothing unless the
-    /// writer is open, so a close asked for twice runs once. If the close can't be recorded the shard stays
+    /// Closes the writer, once the uses under way have ended, and records the close. A writer being opened is
+    /// waited for, for at most [#CLOSE_WAITS_FOR_OPEN], and then closed, so that e.g. a shard deleted as it
+    /// opens does not keep its writer. Does nothing unless the writer is then open, so a close asked for twice
+    /// runs once. If the close can't be recorded the shard stays
     /// [State#CLOSING] until [#retryRecordClose()] records it. The shard is [State#BROKEN] once closed if the
     /// writer found it unusable, e.g. corrupt, which its close marks in the database too.
     ///
     /// @return True if this call closed the writer.
     boolean close() {
-        return close(null);
+        return close(null, null);
     }
 
     /// Closes the writer as [#close()] does, but only if it is the given one. A caller that found a
@@ -310,15 +320,42 @@ class ShardSlot {
     /// @param expected The writer to close.
     /// @return True if this call closed the writer.
     boolean closeIfCurrent(final IndexShardWriter expected) {
-        return close(expected);
+        return close(expected, null);
     }
 
-    private boolean close(final IndexShardWriter expected) {
+    /// Closes the writer as [#close()] does, but only if it is idle: not in use, and not used since the given
+    /// time, which the caller read with [#getLastUsedMs()] when it judged the writer idle. A writer used since
+    /// is left open, e.g. one that a document arrived for after the sweep found it idle.
+    ///
+    /// @param lastUsedMs When the writer was last used, as the caller found it.
+    /// @return True if this call closed the writer.
+    boolean closeIfIdle(final long lastUsedMs) {
+        return close(null, lastUsedMs);
+    }
+
+    /// Closes the given writer as [#closeIfIdle(long)] does, if it is still the shard's writer, e.g. one opened
+    /// only to commit the shard, which indexing may have started to use meanwhile.
+    ///
+    /// @param expected   The writer to close.
+    /// @param lastUsedMs When the writer was last used, as the caller found it.
+    /// @return True if this call closed the writer.
+    boolean closeIfIdle(final IndexShardWriter expected, final long lastUsedMs) {
+        return close(expected, lastUsedMs);
+    }
+
+    private boolean close(final IndexShardWriter expected, final Long idleSinceMs) {
         final IndexShardWriter closing;
         final boolean closingLeased;
         lock.lock();
         try {
+            if (expected == null && idleSinceMs == null) {
+                awaitOpenToClose();
+            }
             if (state != State.OPEN || (expected != null && writer != expected)) {
+                return false;
+            }
+            if (idleSinceMs != null && (users > 0 || lastUsedMs != idleSinceMs)) {
+                LOGGER.debug("Leaving the writer of index shard {} open as it is in use", indexShardId);
                 return false;
             }
             state = State.CLOSING;
@@ -445,12 +482,20 @@ class ShardSlot {
         changed.signalAll();
     }
 
-    // Called holding the lock. Waits for another thread's open to end, and fails as it did.
+    // Called holding the lock. Waits for another thread's open to end, for at most OPEN_WAIT, and fails as it
+    // did.
     private void awaitOpen() {
         final long awaited = openCount;
+        long remainingNs = OPEN_WAIT.toNanos();
         try {
             while (state == State.OPENING) {
-                changed.await();
+                if (remainingNs <= 0) {
+                    // E.g. an open stuck on a volume that has stopped answering. Busy, so the caller tries
+                    // another shard and in time replaces this one, rather than wait for it with no limit.
+                    throw new ShardBusyException("Unable to use index shard " + indexShardId
+                                                 + " as its writer is still being opened after " + OPEN_WAIT);
+                }
+                remainingNs = changed.awaitNanos(remainingNs);
             }
         } catch (final InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -461,6 +506,27 @@ class ShardSlot {
             throw asUnchecked(openFailure);
         }
         // Otherwise the caller looks again, and opens the writer itself if it is still closed.
+    }
+
+    // Called holding the lock. Waits for an open under way to end, so that the writer it opens is closed. Not
+    // interruptible, as a close that is asked for must happen, but limited, as the open may be stuck.
+    private void awaitOpenToClose() {
+        long remainingNs = CLOSE_WAITS_FOR_OPEN.toNanos();
+        boolean interrupted = false;
+        while (state == State.OPENING && remainingNs > 0) {
+            try {
+                remainingNs = changed.awaitNanos(remainingNs);
+            } catch (final InterruptedException e) {
+                interrupted = true;
+            }
+        }
+        if (interrupted) {
+            Thread.currentThread().interrupt();
+        }
+        if (state == State.OPENING) {
+            LOGGER.warn("Unable to close the writer of index shard {} as it is still being opened after {}",
+                    indexShardId, CLOSE_WAITS_FOR_OPEN);
+        }
     }
 
     // A stop of the opener's own task says nothing about the shard, so the threads waiting for its open try
@@ -562,7 +628,7 @@ class ShardSlot {
     enum State {
         /// No writer. A use opens one.
         CLOSED,
-        /// A writer is being opened. Uses wait for it.
+        /// A writer is being opened. Uses wait for it, for a while.
         OPENING,
         /// The writer is open, and uses go ahead.
         OPEN,

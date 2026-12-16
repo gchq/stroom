@@ -430,13 +430,29 @@ class TestIndexShardWriterCacheImpl {
                 .status(IndexShardStatus.NEW)
                 .build()));
         Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt()))
-                .thenThrow(new RuntimeException("no volume"));
+                .thenThrow(new ShardBrokenException("unreadable index"));
         Mockito.doThrow(new RuntimeException("no database")).when(indexShardDao).logicalDelete(SHARD, INSTANCE_ID);
 
-        assertThatThrownBy(() -> open(writerCache, SHARD)).hasMessage("no volume");
+        assertThatThrownBy(() -> open(writerCache, SHARD)).hasMessage("unreadable index");
 
         // Kept, the lease would leave the shard unusable by any node until this process stopped.
         Mockito.verify(indexShardLeases).release(SHARD, null);
+    }
+
+    @Test
+    void testOpenNewShard_failsForAFaultOfThisNode_keptToTryAgain() {
+        Mockito.when(indexShardDao.fetch(anyLong())).thenReturn(Optional.of(createShard(VolumeType.LOCAL)
+                .copy()
+                .status(IndexShardStatus.NEW)
+                .build()));
+        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt()))
+                .thenThrow(new IndexException("Unable to create directories for new index"));
+
+        assertThatThrownBy(() -> open(writerCache, SHARD)).hasMessageContaining("Unable to create directories");
+
+        // Deleted, it would have another made for every try while the volume can't be written to.
+        Mockito.verify(indexShardDao, Mockito.never()).logicalDelete(anyLong(), any());
+        Mockito.verify(indexShardDao).reset(SHARD);
     }
 
     @Test
@@ -804,7 +820,6 @@ class TestIndexShardWriterCacheImpl {
 
             // No sweep: the open itself queued the close of the least used writer.
             runQueuedTask();
-            runQueuedTask();
             assertThat(queuedWriterCache.getState(1)).isEqualTo(State.CLOSED);
             assertThat(queuedWriterCache.getState(2)).isEqualTo(State.OPEN);
             assertThat(queuedWriterCache.getState(3)).isEqualTo(State.OPEN);
@@ -958,6 +973,92 @@ class TestIndexShardWriterCacheImpl {
 
             Mockito.verify(writer).close();
             assertThat(queuedWriterCache.getState(SHARD)).isEqualTo(State.CLOSED);
+        }
+
+        @Test
+        void testSweep_idleWriterUsedBeforeItsCloseRuns_leftOpen() throws InterruptedException {
+            final IndexShardWriter writer = open(queuedWriterCache, SHARD);
+            nowMs.addAndGet(new IndexWriterConfig().getIdleClose().toMillis());
+            queuedWriterCache.sweep();
+
+            // A document arrives as the sweep runs.
+            nowMs.addAndGet(1);
+            open(queuedWriterCache, SHARD);
+            runQueuedTask();
+
+            Mockito.verify(writer, Mockito.never()).close();
+            assertThat(queuedWriterCache.getState(SHARD)).isEqualTo(State.OPEN);
+        }
+
+        @Test
+        void testOpen_overTheLimit_writerInUseNotClosed() throws Exception {
+            config.set(config(null, null, null, null, null, 1));
+            final CountDownLatch inUse = new CountDownLatch(1);
+            final CountDownLatch endUse = new CountDownLatch(1);
+            final CompletableFuture<Object> use = CompletableFuture.supplyAsync(() ->
+                    queuedWriterCache.withWriter(1, writer -> {
+                        inUse.countDown();
+                        try {
+                            return endUse.await(10, TimeUnit.SECONDS);
+                        } catch (final InterruptedException e) {
+                            throw new RuntimeException(e);
+                        }
+                    }));
+            assertThat(inUse.await(10, TimeUnit.SECONDS)).isTrue();
+            nowMs.addAndGet(1_000);
+            open(queuedWriterCache, 2);
+
+            // Least used, but in use, so the other is closed instead.
+            runQueuedTask();
+            assertThat(queuedWriterCache.getState(1)).isEqualTo(State.OPEN);
+            assertThat(queuedWriterCache.getState(2)).isEqualTo(State.CLOSED);
+
+            endUse.countDown();
+            assertThat(use).succeedsWithin(HANG_LIMIT);
+        }
+
+        @Test
+        void testCommit_usedByIndexingMeanwhile_leftOpen() throws InterruptedException {
+            Mockito.doAnswer(invocation -> {
+                final IndexShardWriter writer = createWriter(invocation.<IndexShard>getArgument(0).getId());
+                Mockito.doAnswer(flush -> {
+                    // A document for the shard arrives while it is committed.
+                    nowMs.addAndGet(1);
+                    open(queuedWriterCache, SHARD);
+                    return null;
+                }).when(writer).flush();
+                return writer;
+            }).when(luceneProvider).createIndexShardWriter(any(), anyInt());
+
+            queuedWriterCache.commit(SHARD);
+
+            Mockito.verify(writers.getFirst(), Mockito.never()).close();
+            assertThat(queuedWriterCache.getState(SHARD)).isEqualTo(State.OPEN);
+        }
+
+        @Test
+        void testDelete_whileOpening_writerClosedOnceOpen() throws Exception {
+            final CountDownLatch opening = new CountDownLatch(1);
+            final CountDownLatch release = new CountDownLatch(1);
+            Mockito.doAnswer(invocation -> {
+                opening.countDown();
+                assertThat(release.await(10, TimeUnit.SECONDS)).isTrue();
+                return createWriter(invocation.<IndexShard>getArgument(0).getId());
+            }).when(luceneProvider).createIndexShardWriter(any(), anyInt());
+            final CompletableFuture<IndexShardWriter> opener = CompletableFuture.supplyAsync(() ->
+                    open(queuedWriterCache, SHARD));
+            assertThat(opening.await(10, TimeUnit.SECONDS)).isTrue();
+            Mockito.when(indexShardDao.logicalDelete(SHARD, INSTANCE_ID)).thenReturn(true);
+
+            assertThat(queuedWriterCache.delete(SHARD)).isTrue();
+            final CompletableFuture<Void> close = CompletableFuture.runAsync(takeQueuedTask());
+            Thread.sleep(100);
+            release.countDown();
+
+            assertThat(opener).succeedsWithin(HANG_LIMIT);
+            assertThat(close).succeedsWithin(HANG_LIMIT);
+            // Left open, it would take documents into the deleted shard.
+            Mockito.verify(writers.getFirst()).close();
         }
 
         @Test
