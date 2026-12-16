@@ -369,6 +369,20 @@ to 64,000 characters and stubbed past that as before, with neither. Stroom AI's 
 result's `table` and a `needs_review` result's `dev_tools`, else `table`, else `show_user`, and the model's copy says
 it was shown in its place (`ToolOutputs.forModel`; decided 2026-12-11, chat 220).
 
+A tool that shows a table and then asks a form (catalogue_event_types' sets and roles, draft_translation_mapping's
+Data names table, the EventSource optional values of the draft and the save, draft_index_mapping's plan at
+`confirm=true`, propose_annotation, set_shape_handling, propose_context_lookup) does both in one call in Stroom AI's
+chat while the user is watching it (decided by the user 2026-12-16; seen in chats 220 and 223: Haiku, given the
+`needs_showing` table, told the user "the form is up" and ended its turn): the tool shows the table as it builds it
+in a `SHOWN_TABLE` message (`UserQuestions.show`, `ShownAgain.shownInChat`: rendered as Markdown, as a result's table
+is, never sent to the model) and asks its form straight after; the model gets no `needs_showing`, only the call's
+result once the user has answered. The table is shown once for the call, by the call's id and the table's digest, so
+the call made again with the form's answer, or asking a form again after a refused answer, doesn't show it twice. The
+first call of propose_annotation, set_shape_handling and propose_context_lookup asks at once, `confirm` or not;
+catalogue_event_types puts every set (and the roles, and the catch-all) to the user in the one call. An MCP client
+(and a chat the user is away from) keeps the two calls: the `needs_showing` table, then the form, shown again first
+past 90 seconds (`ShownAgain`).
+
 ## Choosing between tools that overlap
 
 Several tools cover neighbouring ground. Which does what:
@@ -3817,15 +3831,15 @@ user's comment is never changed, the old text shown beside the new), and changes
 assignee, description and tags (labels and collections, `add_tags`, `remove_tags`). Nothing is deleted. Capped: at
 most 500 rows and 50 columns a table entry and 1,000 events linked a call, the rest said.
 
-* **Approval**: called first, it returns `needs_showing`: the summary (the annotation with its id, title and
+* **Approval** (in Stroom AI's chat, the summary is shown in the chat and the form asked in the first call, since
+  2026-12-16; see Build tools, a table then a form): called first, it returns `needs_showing`: the summary (the annotation with its id, title and
   status, or new; the rows as a table, the first 50 shown; the events to link and those already linked; the comment
   as it will be written) for the agent to show in the chat. Called again with `confirm: true`, the user is asked in
   a short form bound to that summary by its digest (`Consent.reviewId`): Approve, Discard, or changes typed in it
   (`changes_asked`: the agent revises and calls again, the summary shown again with a fresh form; `answered: true`
   where what they typed was a question answered in the chat; in Stroom AI's chat refused until the agent has
-  written to the user since). A summary not right above its form is shown again first (`AnnotationProposals`): in
-  Stroom AI's chat, one with anything said since it was shown; over /mcp, one shown more than 90 seconds before the
-  confirming call started, its hint saying how long had passed (`ShownAgain`). Approval is only ever given in a form: a client that can't show forms, or a chat
+  written to the user since). Over /mcp, a summary shown more than 90 seconds before the confirming call started is
+  shown again first (`AnnotationProposals`), its hint saying how long had passed (`ShownAgain`). Approval is only ever given in a form: a client that can't show forms, or a chat
   the user is away from, changes nothing (`FormsRequired`). Then `done`, with what was written.
 * **Arguments**: `annotation`, `title`, `subject`, `status` (one of Stroom's), `assignee`, `description`, `rows`
   (`path`, and `where`, `select`, `limit` as `table` takes them), `comment`, `edit_comments` (`entry`, `text`),
@@ -5818,7 +5832,8 @@ Records in the build's survey doc that some kinds of event are left untranslated
 reason) or no longer are (`translate`). Called first, it gives back the kinds as a table (`# | Kind of event |
 Records | Share`, status `needs_showing`: Stroom AI's chat shows it itself, another client's agent shows it); called
 again with `confirm: true`, the user confirms in a short plain form that refers to it (asked for by the user: the
-kinds had run together in the form's message, cut short).
+kinds had run together in the form's message, cut short). In Stroom AI's chat the first call shows the table there and
+asks the form at once (2026-12-16).
 Afterwards `survey_feed` marks those kinds and gives their locations `expect: none`, and `step_records` counts such a
 record clean when it produces no Event (and flags it if it does). The translation still needs a drop rule for them,
 so they don't reach the "no mapping matched" warning: the `hint` points to the catalogue (`catalogue_event_types`,
@@ -6424,13 +6439,12 @@ recognised in more than one way or by more than plain `equals` values (2026-12-0
 picks out, then the rest. The summary links the source notes (its Event types part holds every row), says the user
 can ask about any of them in the chat, and the form links the notes too (`every row`); the form names the set
 plainly, "the N event types in the chat, as they are", its confidence aside (2026-12-07).
-Each comes first with `status: needs_showing`: Stroom AI's chat
-shows it itself, as it is, and the agent is told not to repeat it; another client's agent is told to show it whole.
-The next call asks one short plain form, if the summary is still right above it: in Stroom AI's chat, nothing said
-since it was shown (no answer or earlier interim reply, no question or steer, no other form; the hint's first words
-tell the agent to make the call now, before replying); over /mcp, a call starting within 90 seconds of the summary,
-however long its own sample read takes (another client's agent is told to make it in the same turn); or the same
-call made again with the answer. The form is bound to that summary: "Accept all N event types, or type your amendments, or ask about any of them" (drop rules
+In Stroom AI's chat (since 2026-12-16) each is shown in the chat (`SHOWN_TABLE`) right above its form in the same
+call, and the next set, its roles and the catch-all follow in that call too: one `confirm=true` puts the whole
+catalogue to the user, its result given once they have answered. Elsewhere each comes first with `status:
+needs_showing`, the agent told to show it whole, and the next call asks one short plain form, if the summary is still
+right above it: a call starting within 90 seconds of the summary, however long its own sample read takes (the agent
+is told to make it in the same turn), or the same call made again with the answer. The form is bound to that summary: "Accept all N event types, or type your amendments, or ask about any of them" (drop rules
 counted apart: "Accept all 2 event types and 1 drop rule", and listed in the summary's own "Drop rules (not
 translated)" section; a set of one reads as one, "Accept the 1 event type, or type your amendments, or ask about it",
 its detail "the event type in the chat, as it is", since 2026-12-15). A summary not right above its form is shown again first, its hint saying why (`ShownAgain`).
@@ -6682,7 +6696,8 @@ count (counts of 10 or more; `1,444` read as 1444): proposals bringing it are re
   plain form, "Accept all N event types" a bare text box). The set's table holds no roles, and its form only the
   suggested acceptance with the amendments box (a button again). Amendments typed there go back as before, no roles
   form. Accepted (the button, or words accepting it as it is), a set with proposed roles is not confirmed yet: the
-  call returns `needs_showing` with the roles table (marked `roles_shown` in the confirmation: the table's digest,
+  call returns `needs_showing` with the roles table (in Stroom AI's chat, shows it and asks the roles form in the same
+  call) (marked `roles_shown` in the confirmation: the table's digest,
   when, the call asking its form; and `set_accepted`, the set's digest without its roles), and the next
   `confirm=true` asks a form whose only field is "Timeline roles for the event types above?", bound to the accepted
   set and that table. Since 2026-12-08 (a drop-down before) the field suggests its answers, buttons with a box under
@@ -8635,7 +8650,8 @@ text; at each level the object holding at least 3 and over half of the level's f
 `status: needs_showing` and a `table` of a few keys named with each choice (columns in the order of the form's options: for a
 chain Field / Name without 'event' and 'properties' / Name without 'event' / Follows original; for one object Field /
 Name without 'event' / Follows original), the draft stopping there (no mapping: its Data names depend on the answer). The next call with the same
-arguments asks one form: for one object, "The field 'event' contains N of the records' M fields. If 'event' only wraps
+arguments asks one form (in Stroom AI's chat the table is shown there and the form asked in the same call, since
+2026-12-16): for one object, "The field 'event' contains N of the records' M fields. If 'event' only wraps
 the source's own fields, its fields' Data elements are named without 'event', as in the table above. These names are
 also the index's field names, so they are hard to change once the feed is promoted.", prompt "Does the field 'event'
 only wrap the source's own fields?" ("Yes, name them without 'event'" / "No, keep 'event' in their names"); for a
@@ -8734,7 +8750,8 @@ records hold no object of is left out.
     System/Environment, Generator, and the set Device). Every other element found (a matched header, a record field
     the draft writes at it, Organisation, Version, Classification, Device/Location...) is an **optional value**: no
     row; it goes in a Markdown table (`Element | From | Sample values | Filled in`), returned before the forms as
-    `status: needs_showing` with `table`, `hint` and `next` (the same arguments), as the Data names' table is. The
+    `status: needs_showing` with `table`, `hint` and `next` (the same arguments), as the Data names' table is (in
+    Stroom AI's chat, shown there right above the last form, in the same call, since 2026-12-16). The
     last form then asks `Optional values` (description: "The table above lists N EventSource values ..."): `Accept
     all N` / `Leave them all out` / `Change some` (typed). Accepted, a header or value is written and kept; a record
     field alone stays as drafted. Left out, its entries are taken out, now and on every redraft
@@ -10010,8 +10027,8 @@ part's records are matched against that part's own context, as a Context lookup 
 With `outputs` (each `{path, data_name?, from, render: text | fill_template | mask_names, pattern?, values?, mask?,
 mask_field?, name_field?, repeat?, separator?}`) it previews each for two sample records (from as many parts as there
 are) with the Java stand-ins of the generated functions (`FillTemplate.fill`, `MaskNames.named`), as a table for the
-chat (`needs_showing`); a template's pattern left out is the commonest of `%(\d+)`, `\{(\d+)\}` and `\$(\d+)` in
-its entries. Called again with `confirm=true`, the user agrees in a short plain-text form (the key, its match rate,
+chat (`needs_showing`; in Stroom AI's chat shown there, the form asked at once, since 2026-12-16); a template's
+pattern left out is the commonest of `%(\d+)`, `\{(\d+)\}` and `\$(\d+)` in its entries. Called again with `confirm=true`, the user agrees in a short plain-text form (the key, its match rate,
 the outputs' count), and the reply gives `reference_mapping` (for build_reference_xslt: input xml, or json with its
 `json_layout` (`array`, else `lines`) and, for wrapped entries, `record` where Stroom's JSON reader puts them with its
 root map or without; the map's `key_fields`, a value element per output, a mask table copied whole: an XML list's
@@ -10777,7 +10794,8 @@ value over the example's mapping of the name (`FromExample`).
   `create_index_doc` call; amended, `status: amended` with the user's words, for the agent to make as `changes=` and
   put to them again. Where the table was shown long ago (`IndexPlans.SHOWN_FRESH_MS`, 90 s, as catalogue_event_types'
   sets) or the plan changed since, it is shown whole again first (`needs_showing`; shown long ago, the hint says how
-  long, `ShownAgain`) and the next call asks the form;
+  long, `ShownAgain`) and the next call asks the form (in Stroom AI's chat, since 2026-12-16, the plan's table is
+  always shown whole right above the form, in the same call);
   the call that asked the form, made again with the answer, finds it still in view. Without forms (or where the form
   couldn't be shown: `Consent.takesChatAnswer`) the reply is `status: needs_user`, the agent asks in the chat
   (`Consent.askInChat`) and passes `user_answer`; `true` before it was told to ask is its own wish, not the user's yes.
