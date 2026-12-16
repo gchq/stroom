@@ -340,7 +340,8 @@ class SearchExpressionQueryBuilder {
 
     /// @return `true` if the term on a field that is not a vector field limits the rows. `!=` does
     /// not, nor does `= *`, which every row with a value matches, nor a term with nothing to match,
-    /// which is left out of the query.
+    /// which is left out of the query. This goes by how the term is written, so it is a guard against
+    /// the plain cases, not a proof: a pattern such as `.*` that matches every value still counts.
     private static boolean narrowsRows(final ExpressionTerm term) {
         final Condition condition = term.getCondition();
         if (Condition.NOT_EQUALS.equals(condition)) {
@@ -350,6 +351,10 @@ class SearchExpressionQueryBuilder {
             return term.getDocRef() != null;
         }
         final String value = NullSafe.trim(term.getValue());
+        if (Condition.IN.equals(condition)) {
+            // `in` with only commas has no values, so it is left out of the query.
+            return Arrays.stream(value.split(",")).anyMatch(part -> !part.isBlank());
+        }
         return !value.isEmpty() && !"*".equals(value);
     }
 

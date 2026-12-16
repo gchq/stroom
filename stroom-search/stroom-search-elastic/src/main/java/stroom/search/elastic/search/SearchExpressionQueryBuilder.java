@@ -328,7 +328,8 @@ public class SearchExpressionQueryBuilder {
 
     /// @return `true` if the term on a field that is not a vector field limits the rows. `!=` does
     /// not, nor does `= *`, which every row with a value matches, nor a term with nothing to match,
-    /// which is left out of the query.
+    /// which is left out of the query. This goes by how the term is written, so it is a guard against
+    /// the plain cases, not a proof: a pattern such as `.*` that matches every value still counts.
     private static boolean narrowsRows(final ExpressionTerm term) {
         final Condition condition = term.getCondition();
         if (Condition.NOT_EQUALS.equals(condition)) {
@@ -338,6 +339,10 @@ public class SearchExpressionQueryBuilder {
             return term.getDocRef() != null;
         }
         final String value = NullSafe.trim(term.getValue());
+        if (Condition.IN.equals(condition)) {
+            // `in` with only commas has no values, so it is left out of the query.
+            return Arrays.stream(value.split(",")).anyMatch(part -> !part.isBlank());
+        }
         return !value.isEmpty() && !"*".equals(value);
     }
 
@@ -529,10 +534,17 @@ public class SearchExpressionQueryBuilder {
     }
 
     /// Builds the query for a term on a vector field. `=` finds the nearest neighbours of the term's
-    /// text, and `in dictionary` is an OR of that for each line of the dictionary. `= *` and `!= *`
-    /// test whether the field has a value, as on other fields. A term inside a NOT, or with `!=`, is
-    /// otherwise refused, as a vector search finds the nearest matches and cannot find everything
-    /// except them.
+    /// text, and `in dictionary` is an OR of that for each line of the dictionary. With a similarity
+    /// threshold on the index, the nearest neighbours scoring below it are dropped. On a field the
+    /// threshold cannot be used with, such as one of byte vectors, they are kept, with a warning.
+    ///
+    /// A term inside a NOT, or `!=`, is a different search: it checks the similarity of each document
+    /// the rest of the query leaves, and removes those at or above the threshold. Without a threshold
+    /// that can be used on the field it is refused, as a nearest-neighbour search cannot be negated:
+    /// it finds the nearest matches, not a set of documents that everything else is the rest of. It is
+    /// also refused when nothing else in the query narrows the documents, as every one would be checked.
+    ///
+    /// `= *` and `!= *` test whether the field has a value, as on other fields.
     private Query getVectorQuery(final ExpressionTerm term,
                                  final ElasticIndexField indexField,
                                  final String field,
@@ -554,13 +566,12 @@ public class SearchExpressionQueryBuilder {
             return null;
         }
 
-        final Float threshold = indexDoc.getVectorSimilarityThreshold();
         final VectorSimilarityFunctionType similarityFunction = NullSafe.get(
                 indexField.getDenseVectorFieldConfig(),
                 DenseVectorFieldConfig::getVectorSimilarityFunction);
-        checkThreshold(field, threshold, similarityFunction);
         final boolean notEquals = Condition.NOT_EQUALS.equals(condition);
         final boolean negated = underNot || notEquals;
+        final Float threshold = getFieldThreshold(field, similarityFunction, negated);
         if (negated) {
             if (threshold == null) {
                 throw new SearchException("Vector field '" + field + "' cannot be negated without a similarity "
@@ -626,25 +637,45 @@ public class SearchExpressionQueryBuilder {
         return wrapInNested(nestedPaths, query, getKnnQueryName(fieldName));
     }
 
-    /// Refuses a similarity threshold saved on the index that cannot be used on the field, such as
-    /// one that did not come through the index editor, e.g. from an import.
-    private void checkThreshold(final String field,
-                                final Float threshold,
-                                final VectorSimilarityFunctionType similarityFunction) {
+    /// Gives the index's similarity threshold for a vector term on the field. The threshold is set once
+    /// for the whole index, so a field it cannot be used with does not stop the field's nearest matches
+    /// being found: they are kept, with a warning. Only a negated term, which needs the threshold, is
+    /// refused there.
+    ///
+    /// @param field              The field, as the user wrote it.
+    /// @param similarityFunction The field's similarity function, or `null` if it does not hold float
+    ///                           vectors or its mapping could not be read.
+    /// @param negated            `true` if the term is inside a NOT or is `!=`.
+    /// @return The threshold, or `null` if there is none or it is not used on the field.
+    /// @throws SearchException if the saved threshold is not from 0 to 1, such as one that did not come
+    /// through the index editor, e.g. from an import, or if a negated term cannot use it.
+    private Float getFieldThreshold(final String field,
+                                    final VectorSimilarityFunctionType similarityFunction,
+                                    final boolean negated) {
+        final Float threshold = indexDoc.getVectorSimilarityThreshold();
         if (threshold == null) {
-            return;
+            return null;
         }
-        final String problem = DenseVectorFieldConfig.checkSimilarityThreshold(threshold, similarityFunction);
-        if (problem != null) {
+        final String rangeProblem = DenseVectorFieldConfig.checkSimilarityThreshold(threshold, null);
+        if (rangeProblem != null) {
             throw new SearchException("The index's similarity threshold cannot be used with vector field '"
-                                      + field + "'. " + problem);
+                                      + field + "'. " + rangeProblem);
         }
+        final String reason;
         if (similarityFunction == null) {
-            throw new SearchException("The index's similarity threshold cannot be used with vector field '"
-                                      + field + "', as it does not hold float vectors, or its similarity "
-                                      + "function could not be read. Leave the threshold blank to search "
-                                      + "this field.");
+            reason = "it does not hold float vectors, or its similarity function could not be read";
+        } else if (VectorSimilarityFunctionType.MAXIMUM_INNER_PRODUCT.equals(similarityFunction)) {
+            reason = "it uses maximum inner product, whose scores are not limited to 0 to 1";
+        } else {
+            return threshold;
         }
+        if (negated) {
+            throw new SearchException("Vector field '" + field + "' cannot be negated, as " + reason
+                                      + ", so the index's similarity threshold cannot be used with it.");
+        }
+        elasticQueryParams.addWarning("The index's similarity threshold is not used on vector field '" + field
+                                      + "', as " + reason + ". Its nearest matches are not cut.");
+        return null;
     }
 
     /// @return A knn query for the nearest neighbours of the vector among the documents the filter

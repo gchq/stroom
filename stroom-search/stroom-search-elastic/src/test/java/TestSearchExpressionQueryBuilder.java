@@ -516,25 +516,78 @@ public class TestSearchExpressionQueryBuilder {
     }
 
     @Test
-    void testThresholdOnMaximumInnerProductFieldIsRefused() {
-        assertThatThrownBy(() -> buildQuery(ExpressionOperator.builder()
+    void testThresholdIsNotUsedOnMaximumInnerProductField() {
+        // The threshold is set once for the index, so it does not stop this field being searched.
+        final ElasticQueryParams params = buildQuery(ExpressionOperator.builder()
                 .addTerm(MIP_VECTOR_FIELD, Condition.EQUALS, "a")
-                .build(), THRESHOLD))
-                .isInstanceOf(SearchException.class)
-                .hasMessageStartingWith("The index's similarity threshold cannot be used with vector field "
-                                        + "'mvec'. A similarity threshold cannot be used with maximum inner "
-                                        + "product");
+                .build(), THRESHOLD);
+
+        assertThat(getKnnQueries(params.getQuery()))
+                .hasSize(1);
+        assertThat(getSimilarityChecks(params.getQuery()))
+                .isEmpty();
+        assertThat(params.getWarnings())
+                .containsExactly("The index's similarity threshold is not used on vector field 'mvec', as it "
+                                 + "uses maximum inner product, whose scores are not limited to 0 to 1. Its "
+                                 + "nearest matches are not cut.");
     }
 
     @Test
-    void testThresholdOnFieldWithoutFloatVectorsIsRefused() {
-        assertThatThrownBy(() -> buildQuery(ExpressionOperator.builder()
+    void testThresholdIsNotUsedOnFieldWithoutFloatVectors() {
+        final ElasticQueryParams params = buildQuery(ExpressionOperator.builder()
                 .addTerm(BYTE_VECTOR_FIELD, Condition.EQUALS, "a")
+                .build(), THRESHOLD);
+
+        assertThat(getKnnQueries(params.getQuery()))
+                .hasSize(1);
+        assertThat(getSimilarityChecks(params.getQuery()))
+                .isEmpty();
+        assertThat(params.getWarnings())
+                .containsExactly("The index's similarity threshold is not used on vector field 'bvec', as it "
+                                 + "does not hold float vectors, or its similarity function could not be "
+                                 + "read. Its nearest matches are not cut.");
+    }
+
+    @Test
+    void testNegatedTermOnMaximumInnerProductFieldIsRefused() {
+        assertThatThrownBy(() -> buildQuery(ExpressionOperator.builder()
+                .addTerm(FEED_FIELD, Condition.EQUALS, "x")
+                .addOperator(not(MIP_VECTOR_FIELD, "a"))
                 .build(), THRESHOLD))
                 .isInstanceOf(SearchException.class)
-                .hasMessage("The index's similarity threshold cannot be used with vector field 'bvec', as it "
-                            + "does not hold float vectors, or its similarity function could not be read. "
-                            + "Leave the threshold blank to search this field.");
+                .hasMessage("Vector field 'mvec' cannot be negated, as it uses maximum inner product, whose "
+                            + "scores are not limited to 0 to 1, so the index's similarity threshold cannot "
+                            + "be used with it.");
+    }
+
+    @Test
+    void testNegatedTermOnFieldWithoutFloatVectorsIsRefused() {
+        assertThatThrownBy(() -> buildQuery(ExpressionOperator.builder()
+                .addTerm(FEED_FIELD, Condition.EQUALS, "x")
+                .addTerm(BYTE_VECTOR_FIELD, Condition.NOT_EQUALS, "a")
+                .build(), THRESHOLD))
+                .isInstanceOf(SearchException.class)
+                .hasMessage("Vector field 'bvec' cannot be negated, as it does not hold float vectors, or "
+                            + "its similarity function could not be read, so the index's similarity "
+                            + "threshold cannot be used with it.");
+    }
+
+    @Test
+    void testInWithNoValuesDoesNotNarrow() {
+        // It is left out of the query, so it limits nothing.
+        assertThatThrownBy(() -> buildQuery(ExpressionOperator.builder()
+                .addTerm(FEED_FIELD, Condition.IN, " , ,")
+                .addOperator(not(VECTOR_FIELD, "a"))
+                .build(), THRESHOLD))
+                .isInstanceOf(SearchException.class)
+                .hasMessage(NOT_NARROWED_MESSAGE);
+
+        final ElasticQueryParams params = buildQuery(ExpressionOperator.builder()
+                .addTerm(FEED_FIELD, Condition.IN, ",x")
+                .addOperator(not(VECTOR_FIELD, "a"))
+                .build(), THRESHOLD);
+        assertThat(getSimilarityChecks(params.getQuery()))
+                .hasSize(1);
     }
 
     @Test

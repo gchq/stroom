@@ -742,6 +742,24 @@ public class TestSearchExpressionQueryBuilder {
     }
 
     @Test
+    void testInWithNoValuesDoesNotNarrow() {
+        // It is left out of the query, so it limits nothing.
+        assertThatThrownBy(() -> buildQuery(ExpressionOperator.builder()
+                .addTerm(FEED_FIELD, Condition.IN, " , ,")
+                .addOperator(not(THRESHOLD_FIELD, "a"))
+                .build()))
+                .isInstanceOf(SearchException.class)
+                .hasMessage(NOT_NARROWED_MESSAGE);
+
+        final Query query = buildQuery(ExpressionOperator.builder()
+                .addTerm(FEED_FIELD, Condition.IN, ",x")
+                .addOperator(not(THRESHOLD_FIELD, "a"))
+                .build());
+        assertThat(getSimilarityChecks(query))
+                .hasSize(1);
+    }
+
+    @Test
     void testNarrowingOrOfConditionsCounts() {
         final Query query = buildQuery(ExpressionOperator.builder()
                 .addOperator(ExpressionOperator.builder()
