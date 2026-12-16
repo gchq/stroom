@@ -41,8 +41,9 @@ import java.util.Set;
 /// Whether a top-level JSON object only wraps the source's own fields (decided by the user 2026-12-07): the user's to
 /// say, never the model's. Where the draft finds one object holding most of the records' fields
 /// ([DraftMapping#WRAPPER_CANDIDATE]), in a build with forms it first shows a table of some of its keys named both
-/// ways in the chat ([#showing], the draft stopping there), then asks the user in a short form on the next call
-/// ([#ask]), in plain words (decided by the user 2026-12-07); the answer is kept in the build's record
+/// ways ([#showing], the draft stopping there), then asks the user in a short form on the next call ([#ask]), in
+/// plain words (decided by the user 2026-12-07); in Stroom AI's chat the table is shown in the chat and the form asked
+/// in the same call (decided by the user 2026-12-16); the answer is kept in the build's record
 /// ([BuildRecords#rememberDraftChoice], as the old/new list sides are), so a redraft doesn't ask again, not even one
 /// with `user_changed=true` (seen in chat 214: a redraft for the System Names asked it again). Yes keeps the object in
 /// the mapping's `wrapper_fields`, its keys' Data named from below it. Without forms, or a build, the draft's note
@@ -109,11 +110,12 @@ final class WrapperChoice {
         return List.copyOf(out);
     }
 
-    /// The table of the chain's keys named with each choice, for the chat to show before the form asks (decided by
+    /// The table of the chain's keys named with each choice, for the agent to show before the form asks (decided by
     /// the user 2026-12-07): in a build with forms, a draft that finds a chain the user hasn't answered of stops there,
     /// returning the table (`needs_showing`); the next draft call asks the form, if it starts within
     /// [ShownAgain#SHOWN_FRESH_MS] of the table being shown (or is the call that asked it, made again with the
-    /// answer). A later call shows the table again, saying why ([ShownAgain#why]).
+    /// answer). A later call shows the table again, saying why ([ShownAgain#why]). Nothing in Stroom AI's chat, which
+    /// shows the table itself right above the form, in the same call ([#ask]).
     ///
     /// @param call      The call.
     /// @param context   Its context.
@@ -135,7 +137,7 @@ final class WrapperChoice {
                                                  final Set<String> answered,
                                                  final long startedMs) {
         final Map<String, Object> candidate = JsonValues.mapOrEmpty(result.get(DraftMapping.WRAPPER_CANDIDATE));
-        if (!asks(context, build, candidate, answered)) {
+        if (!asks(context, build, candidate, answered) || context.userQuestions().canShow()) {
             return Optional.empty();
         }
         final String table = table(candidate);
@@ -146,11 +148,10 @@ final class WrapperChoice {
                                  && ShownAgain.fresh(at.longValue(), startedMs)))) {
             return Optional.empty();
         }
-        final boolean shownByChat = context.session() != null && context.session().isChat();
         final String again = action + " again with the same arguments";
         final String why = mark != null && mark.get(AT) instanceof final Number at
                 ? ShownAgain.late(at.longValue(), startedMs)
-                        .map(elapsed -> ShownAgain.why(elapsed, ShownAgain.SHOWN_FRESH_MS, again, shownByChat))
+                        .map(elapsed -> ShownAgain.why(elapsed, ShownAgain.SHOWN_FRESH_MS, again))
                         .orElse("")
                 : "";
         final String form = again + ": a short form asks the user " + (chain(candidate).size() == 1
@@ -161,12 +162,9 @@ final class WrapperChoice {
         final Map<String, Object> showing = new LinkedHashMap<>();
         showing.put(STATUS, NEEDS_SHOWING);
         showing.put(TABLE, table);
-        showing.put(HINT, why + (shownByChat
-                ? "The chat shows the user this table itself, as it is: don't repeat, restyle or describe it. Now "
-                  + "call " + form
-                : "Show the table to the user in your reply, as it is, whole (Markdown: don't shorten, restyle or "
-                  + "summarise it), then, in the same turn and without waiting for a reply (the form is what asks "
-                  + "the user), call " + form));
+        showing.put(HINT, why + "Show the table to the user in your reply, as it is, whole (Markdown: don't shorten, "
+                          + "restyle or summarise it), then, in the same turn and without waiting for a reply (the "
+                          + "form is what asks the user), call " + form);
         final Map<String, Object> next = new LinkedHashMap<>();
         next.put("tool", action);
         next.put("arguments", JsonValues.mapOrEmpty(AbstractBuiltInTool.argsMap(call)));
@@ -180,7 +178,8 @@ final class WrapperChoice {
 
     /// Asks the user, in a build with forms, which objects of the chain the draft found only wrap the source's own
     /// fields (whether the one object does, for a chain of one), the answer kept for the build. Asked only once its
-    /// table is in view ([#showing] gave nothing to show).
+    /// table is in view: in Stroom AI's chat, shown there now, right above the form; elsewhere, [#showing] gave
+    /// nothing to show.
     ///
     /// @param call     The call.
     /// @param context  Its context.
@@ -205,12 +204,15 @@ final class WrapperChoice {
         if (!asks(context, build, candidate, answered)) {
             return Optional.empty();
         }
-        // The call asking, kept with the table's mark: the chat makes it again with the answer, however long the
-        // user takes, and the table is in view for it still.
-        final String digest = digest(build, table(candidate));
-        final Map<String, Object> mark = shownMark(records, build, digest);
-        if (mark != null && call.id() != null && !call.id().equals(mark.get(ASKED_BY))) {
-            remember(records, build, SHOWN, mark(digest, ((Number) mark.get(AT)).longValue(), call.id()));
+        final String table = table(candidate);
+        if (!ShownAgain.shownInChat(call, context, table)) {
+            // The call asking, kept with the table's mark: made again with the answer, however long the user takes,
+            // the table is in view for it still.
+            final String digest = digest(build, table);
+            final Map<String, Object> mark = shownMark(records, build, digest);
+            if (mark != null && call.id() != null && !call.id().equals(mark.get(ASKED_BY))) {
+                remember(records, build, SHOWN, mark(digest, ((Number) mark.get(AT)).longValue(), call.id()));
+            }
         }
         // The message refers to the table; the short prompt is the answer's heading, so neither is cut off.
         final List<String> options = options(candidate);

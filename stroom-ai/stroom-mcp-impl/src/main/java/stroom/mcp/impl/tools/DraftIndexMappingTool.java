@@ -494,21 +494,23 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
             }
             return answered(plan, build, given, accept);
         }
-        if (!plans.inViewForForm(plan, call.id())) {
+        if (context.userQuestions().canShow()) {
+            // Stroom AI's chat: the plan's fields shown whole right above its form, both in this call (decided by the
+            // user 2026-12-16: seen in chats 220 and 223, the agent given a table to show ended its turn before its
+            // form).
+            ShownAgain.shownInChat(call, context, plans.showWhole(plan));
+        } else if (!plans.inViewForForm(plan, call.id())) {
             // Shown long ago, or changed since: shown whole again, right before its form.
-            final boolean shownByChat = context.session() != null && context.session().isChat();
             final String confirm = NAME + " index_name=" + indexName + " " + CONFIRM_ARG + "=true";
             final String why = plans.shownAgo(plan)
-                    .map(elapsed -> ShownAgain.why(elapsed, IndexPlans.SHOWN_FRESH_MS, confirm, shownByChat))
+                    .map(elapsed -> ShownAgain.why(elapsed, IndexPlans.SHOWN_FRESH_MS, confirm))
                     .orElse("");
             final Map<String, Object> result = new LinkedHashMap<>();
             result.put(STATUS, "needs_showing");
             result.put("table", plans.showWhole(plan));
-            result.put("hint", why + (shownByChat
-                    ? "The chat shows the user the plan's fields (table) itself, as it is: don't repeat it. "
-                    : "Show the user the plan's fields (table) in your reply, as it is, whole. ")
-                               + "Then, straight away, call " + confirm + " again: the form putting it to them "
-                               + "follows the table.");
+            result.put("hint", why + "Show the user the plan's fields (table) in your reply, as it is, whole. Then, "
+                               + "straight away, call " + confirm + " again: the form putting it to them follows "
+                               + "the table.");
             return result;
         }
         plans.formAskedBy(plan, call.id());

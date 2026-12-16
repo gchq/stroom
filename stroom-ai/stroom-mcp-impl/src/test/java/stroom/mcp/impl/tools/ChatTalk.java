@@ -27,21 +27,18 @@ import java.util.OptionalLong;
 final class ChatTalk implements ChatPlace {
 
     private long latest = 1;
-    private final List<Long> said = new ArrayList<>();
     private final List<Long> replied = new ArrayList<>();
     private final List<Long> fromTheUser = new ArrayList<>();
 
     /// The agent writes to the user: an answer, or an interim reply in an earlier step.
     void agentReplies() {
         latest++;
-        said.add(latest);
         replied.add(latest);
     }
 
     /// The user asks a question, or steers the run.
     void userAsks() {
         latest++;
-        said.add(latest);
         fromTheUser.add(latest);
     }
 
@@ -53,11 +50,6 @@ final class ChatTalk implements ChatPlace {
     @Override
     public OptionalLong now() {
         return OptionalLong.of(latest);
-    }
-
-    @Override
-    public boolean quietSince(final long since, final String callId) {
-        return said.stream().noneMatch(at -> at > since);
     }
 
     @Override

@@ -16,6 +16,7 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.impl.AiChatRunManager;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.draft.DraftMapping;
@@ -513,28 +514,36 @@ class TestDraftTranslationMappingTool {
         assertThat(String.valueOf(marked.get("mapping"))).contains("wrapper_fields=[event]");
     }
 
-    // In Stroom AI's chat the chat shows the table itself: the hint says not to repeat it, and to call again.
+    // In Stroom AI's chat the table is shown in the chat right above the form, in the same call (decided by the user
+    // 2026-12-16: seen in chats 220 and 223, the agent given a table to show ended its turn before its form), and
+    // not shown again when the chat makes the call again with the answer.
     @Test
-    void inStroomsChatTheChatShowsTheTable() {
+    void inStroomsChatTheTableIsShownAboveItsFormInTheSameCall() {
         Mockito.when(world.sampleStreamTexts.read(List.of(7L))).thenReturn(new SampleStreamTexts.Texts(
                 Map.of("stream 7", WRAPPED_AUDIT), List.of()));
         world.world.folder("System/" + BuildWorld.WORKSPACE + "/audit");
         world.forms = true;
         world.sessionKind = ToolSession.Kind.CHAT;
         world.sessionId = "42";
+        world.showsTables = true;
+        world.waitsForUser = true;
         world.answers.put(WRAPPER_MESSAGE, WrapperChoice.no("event"));
 
-        final Map<String, Object> shown = world.call(tool, Map.of("stream_ids", List.of(7), "build", "audit"));
+        Map<String, Object> kept = null;
+        for (int call = 0; call < 10 && kept == null; call++) {
+            try {
+                kept = world.call(tool, Map.of("stream_ids", List.of(7), "build", "audit"));
+            } catch (final AiChatRunManager.WaitingForUserException e) {
+                // The chat makes the call again once the user has answered.
+            }
+        }
 
-        assertThat(shown).containsEntry("status", "needs_showing").containsEntry("table", WRAPPER_TABLE);
-        assertThat(String.valueOf(shown.get("hint"))).startsWith("The chat shows the user this table itself, as it "
-                                                                 + "is: don't repeat, restyle or describe it. Now "
-                                                                 + "call draft_translation_mapping again with the "
-                                                                 + "same arguments");
-        assertThat(world.asked).isEmpty();
-
-        final Map<String, Object> kept = world.call(tool, Map.of("stream_ids", List.of(7), "build", "audit"));
-        assertThat(world.asked).filteredOn(question -> question.startsWith(WRAPPER_MESSAGE)).hasSize(1);
+        assertThat(kept).isNotNull().doesNotContainEntry("status", "needs_showing");
+        final int table = world.chat.indexOf("table: " + WRAPPER_TABLE.lines().findFirst().orElseThrow());
+        assertThat(table).as("the table in %s", world.chat).isNotNegative();
+        assertThat(world.chat.get(table + 1)).startsWith("form: " + WRAPPER_MESSAGE);
+        assertThat(world.chat).filteredOn(said -> said.startsWith("table: ")).hasSize(1);
+        assertThat(world.asked).filteredOn(question -> question.startsWith(WRAPPER_MESSAGE)).hasSize(2);
         assertThat(String.valueOf(kept.get("mapping"))).doesNotContain("wrapper_fields")
                 .contains("eventItemAttachments");
     }

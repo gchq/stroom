@@ -992,6 +992,26 @@ class TestDraftIndexMappingTool {
     }
 
     @Test
+    void inTheChatConfirmShowsThePlanWholeRightAboveItsFormInTheSameCall() {
+        // Decided by the user 2026-12-16 (seen in chats 220 and 223: the agent given a table to show ended its turn
+        // before calling again for its form): however lately the plan was shown, confirm=true shows it whole in the
+        // chat and asks its form at once, the call made again with the answer as the chat makes it.
+        draft(Map.of("convention", "ecs", "without_example", true), agreeing());
+        final ChatTableUser user = ChatTableUser.answering(Map.of());
+
+        final ToolResult result = user.run(BuildToolCalls.call(DraftIndexMappingTool.NAME, ToolJson.dumps(ordered(
+                        "backend", "elasticsearch", "index_name", "firewall-edge-v1", "confirm", true))),
+                world.draftTool()::execute, user::context);
+
+        assertThat(BuildToolCalls.json(result.text())).containsEntry("status", "confirmed");
+        assertThat(user.chat()).hasSize(2);
+        assertThat(user.chat().getFirst()).isEqualTo(ChatTableUser.TABLE
+                                                     + "## Index fields planned for 'firewall-edge-v1'");
+        assertThat(user.forms()).singleElement().asString().startsWith("Index plan for 'firewall-edge-v1'");
+        assertThat(world.plans.confirmed(null, world.plans.drafted().get("firewall-edge-v1"))).isTrue();
+    }
+
+    @Test
     void aPlanShownLongAgoIsShownWholeAgainBeforeItsForm() {
         // The intended behaviour, kept: a plan the user was shown long ago is shown whole again right before its
         // form (as catalogue_event_types does a set, seen there in chat 169).

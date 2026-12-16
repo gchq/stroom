@@ -67,10 +67,12 @@ import java.util.Set;
 /// its events linked (those already linked skipped and counted), a comment, edits to the user's own comments, and
 /// changes to the title, subject, status, assignee, description or tags. Several changes go in one proposal.
 ///
-/// The change is summarised in the chat first (`needs_showing`), then put to the user in a short form bound to that
-/// summary by its digest ([Consent#reviewId]): Approve, Discard (declining), or changes typed in the form for the
-/// agent to revise from, the summary then shown again with a fresh form. A summary shown long ago is shown again
-/// before its form. Nothing is written without the approval, which is only ever given in a form: a client that
+/// The change is summarised first, then put to the user in a short form bound to that summary by its digest
+/// ([Consent#reviewId]): Approve, Discard (declining), or changes typed in the form for the agent to revise from, the
+/// summary then shown again with a fresh form. In Stroom AI's chat the summary is shown in the chat and the form asked
+/// in the same call, whether or not it is called with confirm (decided by the user 2026-12-16); elsewhere the first
+/// call gives it back (`needs_showing`) and the call with confirm asks the form, a summary shown long ago shown
+/// again before it. Nothing is written without the approval, which is only ever given in a form: a client that
 /// can't show forms changes nothing ([FormsRequired]), as for every other change in Stroom.
 ///
 /// Stroom's own checks apply (the Annotations permission, Edit on the annotation changed), refused with Stroom's
@@ -193,7 +195,8 @@ class ProposeAnnotationTool extends AbstractBuiltInTool {
                              + "read_annotation): rows of a table the chat has, their events linked, a comment, "
                              + "edits to the user's own comments, and changes to its fields, in one proposal. "
                              + "Called first, it gives back a summary for the user; called again with confirm=true, "
-                             + "the user approves it in a short form (or types changes: revise and call again). "
+                             + "the user approves it in a short form (Stroom AI's chat shows the summary and asks at "
+                             + "once), or types changes: revise and call again. "
                              + "Nothing is written without their approval. Never deletes.")
                 .parameters(ObjectSchema.builder()
                         .addIntegerProperty(ANNOTATION_ARG, "An existing annotation's id; omit for a new one.")
@@ -255,7 +258,10 @@ class ProposeAnnotationTool extends AbstractBuiltInTool {
             }
             proposals.forget(context.session(), digest);
         }
-        if (!isTrue(argsMap(call).get(CONFIRM_ARG))) {
+        // Stroom AI's chat shows the summary itself, right above its form, both in this call (decided by the user
+        // 2026-12-16: seen in chats 220 and 223, the agent given a table to show ended its turn before its form).
+        final boolean inChat = context.userQuestions().canShow();
+        if (!inChat && !isTrue(argsMap(call).get(CONFIRM_ARG))) {
             final Map<String, Object> result = showing(context, shown, "");
             proposals.shown(context, digest);
             return result;
@@ -265,9 +271,10 @@ class ProposeAnnotationTool extends AbstractBuiltInTool {
             // client that can't show forms, or a chat the user is away from, changes nothing.
             throw new ToolRefusal(FormsRequired.cannotAsk(context.session(), NAME, proposal.what()));
         }
-        if (!proposals.freshlyShown(context, digest, call.id(), startedMs)) {
-            // Not right above its form (in the chat, something said since; over /mcp, shown long ago), or not this
-            // one: shown again right before its form, marked as shown as late as can be.
+        if (inChat) {
+            ShownAgain.shownInChat(call, context, shown);
+        } else if (!proposals.freshlyShown(context, digest, call.id(), startedMs)) {
+            // Shown long ago, or not this one: shown again right before its form, marked as shown as late as can be.
             final String why = proposals.whyShownAgain(context, digest, call.id(), startedMs, CONFIRM_SAID)
                     .orElse("The summary is shown again, as the one the form would ask about isn't in view. ");
             final Map<String, Object> result = showing(context, shown, why);
@@ -321,10 +328,10 @@ class ProposeAnnotationTool extends AbstractBuiltInTool {
         final Map<String, Object> result = new LinkedHashMap<>();
         result.put("status", NEEDS_SHOWING);
         result.put("table", shown);
-        // The call first in the chat (decided by the user 2026-12-11, as for the catalogue's sets).
+        // In Stroom AI's chat only while the user is away from it (no form can be asked then).
         result.put("hint", context.session() != null && context.session().isChat()
-                ? ShownAgain.callNow(CONFIRM_SAID) + why + "The chat shows the user this summary itself, as it is: "
-                  + "don't repeat or restyle it. The form asks them to approve it, discard it or type changes."
+                ? why + "The chat shows the user this summary itself, as it is: don't repeat or restyle it. Then "
+                  + form
                 : why + "Show the user this summary in your reply, as it is, whole, then, in the same turn and without "
                   + "waiting for a reply (the form is what asks the user), " + form);
         return result;

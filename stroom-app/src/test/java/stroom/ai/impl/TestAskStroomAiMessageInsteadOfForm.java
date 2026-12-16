@@ -223,8 +223,8 @@ class TestAskStroomAiMessageInsteadOfForm extends AbstractAiIntegrationTest {
         final String amended = JsonUtil.writeValueAsString(Map.of("build", build, "proposals", List.of(Map.of(
                 "op", "change", "type_id", "Authenticate-Logoff", "title", "Session timeout", "description",
                 "A session timed out"))), false);
+        // One call shows the set and asks its form (decided by the user 2026-12-16).
         model.callTool(CATALOGUE, confirm)
-                .callTool(CATALOGUE, confirm)
                 .callTool(CATALOGUE, amended)
                 .answer("Changed: the logouts are session timeouts. Confirm the event types in the form.");
 
@@ -261,12 +261,10 @@ class TestAskStroomAiMessageInsteadOfForm extends AbstractAiIntegrationTest {
         final String confirm = JsonUtil.writeValueAsString(Map.of("build", build, "confirm", true), false);
         final String explain = JsonUtil.writeValueAsString(Map.of("build", build, "explain",
                 List.of("Authenticate-Logon")), false);
-        // Shown, its form put aside by the question, explained, then put to the user again (once more in case the
-        // table has to be shown again first); every record catalogued, the catch-all stands with no form.
+        // Shown with its form in one call (decided by the user 2026-12-16), the form put aside by the question,
+        // explained, then put to the user again; every record catalogued, the catch-all stands with no form.
         model.callTool(CATALOGUE, confirm)
-                .callTool(CATALOGUE, confirm)
                 .callTool(CATALOGUE, explain)
-                .callTool(CATALOGUE, confirm)
                 .callTool(CATALOGUE, confirm)
                 .answer("A logon record has action=login. Both event types are confirmed.");
 

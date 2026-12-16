@@ -25,7 +25,6 @@ import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -38,78 +37,45 @@ class TestStoredChatPlaces {
     private final ChatPlace place = places().forChat(CHAT);
 
     @Test
-    void nothingSaidSinceIsQuiet() {
-        call("table", "r1");
-        final long shown = place.now().orElseThrow();
-        result();
-        call("form", "r2");
-
-        assertThat(place.quietSince(shown, "form")).isTrue();
-        assertThat(place.repliedSince(shown)).isFalse();
-    }
-
-    @Test
-    void theInterimReplyOfTheCallsOwnStepIsNoInterruption() {
-        call("table", "r1");
-        final long shown = place.now().orElseThrow();
-        result();
-        store(AiMessageType.INTERIM_RESPONSE, "Now the form.");
-        call("form", "r2");
-
-        assertThat(place.quietSince(shown, "form")).isTrue();
-        // Still written to the user, right above the form.
-        assertThat(place.repliedSince(shown)).isTrue();
-    }
-
-    @Test
-    void theInterimReplyOfTheCallsOwnStepIsNoInterruptionForItsSecondCall() {
-        call("table", "r1");
-        final long shown = place.now().orElseThrow();
-        result();
-        store(AiMessageType.INTERIM_RESPONSE, "Checking, then the form.");
-        call("check", "r2");
-        result();
-        call("form", "r2");
-
-        assertThat(place.quietSince(shown, "form")).isTrue();
-    }
-
-    @Test
-    void anInterimReplyOfAnEarlierStepIsSaidBetween() {
-        call("table", "r1");
-        final long shown = place.now().orElseThrow();
-        result();
-        store(AiMessageType.INTERIM_RESPONSE, "Let me look at something else.");
-        call("read", "r2");
-        result();
-        call("form", "r3");
-
-        assertThat(place.quietSince(shown, "form")).isFalse();
-    }
-
-    @Test
-    void otherCallsWithNothingSaidAreQuiet() {
-        call("table", "r1");
-        final long shown = place.now().orElseThrow();
+    void nothingWrittenSinceIsNoReply() {
+        call("form", "r1");
+        final long answered = place.now().orElseThrow();
         result();
         call("read", "r2");
-        result();
-        call("form", "r3");
 
-        assertThat(place.quietSince(shown, "form")).isTrue();
+        assertThat(place.repliedSince(answered)).isFalse();
     }
 
     @Test
-    void anAnswerAndANewQuestionAreSaidBetween() {
-        call("table", "r1");
-        final long shown = place.now().orElseThrow();
+    void anInterimReplyIsAReply() {
+        call("form", "r1");
+        final long answered = place.now().orElseThrow();
+        result();
+        store(AiMessageType.INTERIM_RESPONSE, "Here is what that event type means.");
+        call("form", "r2");
+
+        assertThat(place.repliedSince(answered)).isTrue();
+    }
+
+    @Test
+    void anAnswerIsAReply() {
+        call("form", "r1");
+        final long answered = place.now().orElseThrow();
         result();
         store(AiMessageType.AI_RESPONSE, "The form will ask you.");
-        store(AiMessageType.USER_MESSAGE, "show the form");
-        call("form", "r2");
 
-        assertThat(place.quietSince(shown, "form")).isFalse();
-        assertThat(place.repliedSince(shown)).isTrue();
+        assertThat(place.repliedSince(answered)).isTrue();
+    }
+
+    @Test
+    void aTableShownAboveAFormIsNoReply() {
+        call("form", "r1");
+        final long answered = place.now().orElseThrow();
+        store(AiMessageType.SHOWN_TABLE, "{}");
+        store(AiMessageType.ELICITATION, "{}");
+
+        assertThat(place.repliedSince(answered)).isFalse();
+        assertThat(place.userSpokeSince(answered)).isFalse();
     }
 
     @Test
@@ -126,38 +92,8 @@ class TestStoredChatPlaces {
     }
 
     @Test
-    void aSteerOrAnotherFormIsSaidBetween() {
-        call("table", "r1");
-        final long shown = place.now().orElseThrow();
-        result();
-        store(AiMessageType.QUEUED_STEER_MESSAGE, "wait");
-        call("form", "r2");
-        assertThat(place.quietSince(shown, "form")).isFalse();
-
-        messages.clear();
-        call("table", "r1");
-        final long shownAgain = place.now().orElseThrow();
-        store(AiMessageType.ELICITATION, "{}");
-        result();
-        call("form", "r2");
-        assertThat(place.quietSince(shownAgain, "form")).isFalse();
-    }
-
-    @Test
-    void aTableAndItsFormInOneStepAreQuiet() {
-        store(AiMessageType.INTERIM_RESPONSE, "The set, then its form.");
-        call("table", "r1");
-        final long shown = place.now().orElseThrow();
-        result();
-        call("form", "r1");
-
-        assertThat(place.quietSince(shown, "form")).isTrue();
-    }
-
-    @Test
-    void noPlaceIsNeverQuiet() {
+    void noPlaceHasNoReply() {
         assertThat(ChatPlace.NONE.now()).isEmpty();
-        assertThat(ChatPlace.NONE.quietSince(0, "form")).isFalse();
         assertThat(ChatPlace.NONE.repliedSince(0)).isFalse();
     }
 
@@ -181,10 +117,6 @@ class TestStoredChatPlaces {
                 .map(message -> new AiChatMessage(message.getId(), CHAT, 0L, message.getMessageType(), null, null, 1,
                         null))
                 .toList());
-        Mockito.when(aiDao.getMessagesById(Mockito.eq(CHAT), Mockito.any())).thenAnswer(invocation -> {
-            final Collection<Integer> ids = invocation.getArgument(1);
-            return messages.stream().filter(message -> ids.contains(message.getId())).toList();
-        });
         return new StoredChatPlaces(aiDao);
     }
 }

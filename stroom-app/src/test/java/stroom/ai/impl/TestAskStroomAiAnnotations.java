@@ -57,8 +57,8 @@ import java.util.Set;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /// Evidence added to a case from the Ask Stroom AI chat, end to end: the agent proposes an annotation from a table
-/// in the chat's workspace, the chat shows the summary itself (the model given a placeholder, not the summary to
-/// retype), and the user approves it in the chat's own form, after which it is written.
+/// in the chat's workspace, the chat shows the summary itself right above the chat's own form, in the same call (the
+/// model never given the summary to retype), and the user approves it there, after which it is written.
 class TestAskStroomAiAnnotations extends AbstractAiIntegrationTest {
 
     private static final String TABLE = "/outputs/skill-findings.csv";
@@ -96,18 +96,17 @@ class TestAskStroomAiAnnotations extends AbstractAiIntegrationTest {
 
     @Test
     @SuppressWarnings("unchecked")
-    void theChatShowsTheSummaryAndTheUserApprovesItInAForm() {
+    void theChatShowsTheSummaryAndTheUserApprovesItInAFormInOneCall() {
         final String title = "jsmith leaver " + Long.toHexString(System.nanoTime());
         final String proposal = JsonUtil.writeValueAsString(Map.of("title", title,
                 "rows", Map.of("path", TABLE, "select", List.of("indicator", "time", "why", "confidence")),
                 "comment", "One staging chain, high confidence."), false);
-        final Map<String, Object> confirmed = new LinkedHashMap<>(JsonUtil.readValue(proposal, Map.class));
-        confirmed.put("confirm", true);
         final DocRef modelRef = asUser(user, this::fakeModel);
+        // Called once (decided by the user 2026-12-16): the summary shown in the chat and the form asked in the
+        // same call.
         model.callTool("write_file", JsonUtil.writeValueAsString(Map.of("path", TABLE, "content", FINDINGS), false))
                 .callTool("activate_annotations", "{}")
                 .callTool("propose_annotation", proposal)
-                .callTool("propose_annotation", JsonUtil.writeValueAsString(confirmed, false))
                 .answer("Added to the case.");
 
         final AiChat chat = asUser(user, () -> askStroomAIService.createChat());
@@ -116,14 +115,20 @@ class TestAskStroomAiAnnotations extends AbstractAiIntegrationTest {
         assertThat(forms).singleElement().asString().startsWith("Create a new annotation '" + title
                                                                 + "' with 1 row, 1 event linked and 1 comment, "
                                                                 + "as shown in the chat?");
-        final List<ToolResultRecord> results = results(chat.getId(), "propose_annotation");
-        assertThat(results).hasSizeGreaterThanOrEqualTo(2);
-        assertThat(results.getFirst().text()).contains("\"needs_showing\"", "## New annotation: '" + title + "'",
-                "| staging_chain |");
-        assertThat(results.getLast().text()).contains("\"done\"");
-        // The model wasn't given the summary to retype: the chat showed it.
-        final String toModel = JsonUtil.writeValueAsString(model.agentRequests().get(3).get("messages"), false);
-        assertThat(toModel).contains("shown to the user in the chat, as it is").doesNotContain("| staging_chain |");
+        assertThat(results(chat.getId(), "propose_annotation")).singleElement()
+                .satisfies(result -> assertThat(result.text()).contains("\"done\"").doesNotContain("needs_showing"));
+        // The chat showed the summary itself, right above the form; the model was never given it to retype.
+        final List<AiChatMessage> messages = asUser(user, () -> aiService.getMessages(chat.getId()));
+        final List<AiChatMessage> shown = messages.stream()
+                .filter(message -> message.getMessageType() == AiMessageType.SHOWN_TABLE
+                                   || message.getMessageType() == AiMessageType.ELICITATION)
+                .toList();
+        assertThat(shown).extracting(AiChatMessage::getMessageType)
+                .containsExactly(AiMessageType.SHOWN_TABLE, AiMessageType.ELICITATION);
+        assertThat(McpElicitations.readShownTable(shown.getFirst())).hasValueSatisfying(table -> assertThat(
+                table.table()).contains("## New annotation: '" + title + "'", "| staging_chain |"));
+        assertThat(JsonUtil.writeValueAsString(model.agentRequests(), false)).doesNotContain("| staging_chain |",
+                "needs_showing");
 
         final List<Annotation> found = asUser(user, () -> annotationService.findAnnotations(new FindAnnotationRequest(
                 PageRequest.createDefault(), null, title, DocumentPermission.VIEW, null, null)).getValues());

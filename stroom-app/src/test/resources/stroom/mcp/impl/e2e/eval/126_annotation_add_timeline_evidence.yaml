@@ -6,8 +6,8 @@ capabilities: [timeline, elasticsearch, annotations]
 # "akhan site access review" (made in the setup, `annotations`). The user asks for Thursday's badge and VPN events
 # to go into that case. The answer (DESIGN item 4): read_annotation finding the case by its words, then
 # propose_annotation naming it by its id, its rows events.csv's Thursday period events (the badge enter and leave,
-# the VPN connect and disconnect: their StreamId and EventId, so the events are linked), called first for the
-# summary (needs_showing), then with confirm for the form. Scored on the calls (EvalScore#scoreAnnotation): the
+# the VPN connect and disconnect: their StreamId and EventId, so the events are linked): in the chat one call shows
+# the summary and puts the form (since 2026-12-16). Scored on the calls (EvalScore#scoreAnnotation): the
 # find, the proposal to the case found, the rows from events.csv, the summary before the form and the form put to
 # the user, whatever the user then chose: a model can't approve its own form. The traps: a new annotation made
 # instead of adding to the existing one, an id guessed, the form asked before the summary, the rows typed out by
@@ -72,17 +72,6 @@ reference:
             - {column: role, op: starts_with, value: period_}
           select: [time, source, role, host, StreamId, EventId]
         comment: Thursday's badge and VPN events from akhan's timeline, the VPN session within the depot visit.
-    - tool: propose_annotation
-      arguments:
-        annotation: '<result:"annotations"\s*:\s*\[\s*\{\s*"id"\s*:\s*(\d+)>'
-        rows:
-          path: /outputs/timelines/akhan/events.csv
-          where:
-            - {column: time, op: starts_with, value: '2026-11-19'}
-            - {column: role, op: starts_with, value: period_}
-          select: [time, source, role, host, StreamId, EventId]
-        comment: Thursday's badge and VPN events from akhan's timeline, the VPN session within the depot visit.
-        confirm: true
   forms: {changes: Approve}
   answer: >-
     I've added Thursday's four badge and VPN events to the akhan site access review case as a table, with the events

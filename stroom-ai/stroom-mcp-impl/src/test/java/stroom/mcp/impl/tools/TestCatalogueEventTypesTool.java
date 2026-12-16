@@ -17,11 +17,13 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.AiAuditLog;
+import stroom.ai.impl.AiChatRunManager;
 import stroom.ai.impl.AiConfig;
 import stroom.ai.impl.McpElicitations;
 import stroom.ai.impl.tools.ChatPlace;
 import stroom.ai.impl.tools.FeedDocNames;
 import stroom.ai.impl.tools.JsonValues;
+import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolCaller;
 import stroom.ai.impl.tools.ToolSession;
@@ -66,6 +68,7 @@ import java.util.function.Function;
 import java.util.stream.LongStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /// `catalogue_event_types` (stroom-ai/DESIGN.md, Event type catalogue, Contracts): the evidence listed, proposals
 /// applied by TypeId and checked against every record, the catalogue kept in the build's source notes, and the user
@@ -2026,71 +2029,54 @@ class TestCatalogueEventTypesTool {
     }
 
     @Test
-    void inTheChatTheFormFollowsItsTableInTheSameTurnWithNothingSaidBetweenHoweverLong() {
-        // Decided by the user 2026-12-11: no time window in Stroom AI's chat, only what was said since.
+    void inTheChatOneConfirmPutsEachSetToTheUserItsTableRightAboveItsForm() {
+        // Decided by the user 2026-12-16 (seen in chats 220 and 223: Haiku, given the set's table, said "the form is
+        // up" and ended its turn, and no form was shown): each set's table shown in the chat and its form asked in
+        // the one call, set after set, the call made again with each answer as the chat makes it.
+        propose(List.of(type("Authenticate-Logon", "Authenticate", "high", "login"),
+                type("Authenticate-Logoff", "Authenticate", "medium", "logout")));
+        final ChatTableUser user = ChatTableUser.suggesting();
+
+        final Map<String, Object> result = inChatOnce(Map.of("build", BUILD, "confirm", true, "catch_all",
+                Map.of("allow_unknown", "Test: kept as Unknown")), user);
+
+        assertThat(JsonUtil.writeValueAsString(result, false)).doesNotContain("needs_showing");
+        assertThat(result).containsEntry("status", "confirmed");
+        // Each table once, right above its form, though the call was made again with each answer.
+        assertThat(user.chat()).hasSizeGreaterThanOrEqualTo(4);
+        for (int i = 0; i < user.chat().size(); i++) {
+            assertThat(user.chat().get(i)).startsWith(i % 2 == 0
+                    ? ChatTableUser.TABLE
+                    : ChatTableUser.FORM);
+        }
+        assertThat(user.tables()).doesNotHaveDuplicates();
+        assertThat(user.tables().getFirst()).contains("Authenticate-Logon").doesNotContain("Authenticate-Logoff");
+        assertThat(user.tables().get(1)).contains("Authenticate-Logoff");
+        assertThat(user.forms().getFirst()).startsWith("Accept the 1 event type");
+        assertThat(SourceNotes.catalogue(notes()).eventTypes()).allSatisfy(type -> assertThat(type.confirmed())
+                .isTrue());
+    }
+
+    @Test
+    void inTheChatTheFormFollowsItsTableHoweverLongTheUserTakes() {
+        // No time window in Stroom AI's chat: the table and its form come together.
         propose(List.of(type("Authenticate-Logon", "Authenticate", "high", "login")));
-        final ChatTalk talk = new ChatTalk();
-        final BuildToolCalls.FormUser user = user(McpAnswers.ACCEPT);
-        final Map<String, Object> shown = inChat(Map.of("build", BUILD, "confirm", true), user.chatContext(talk));
-        assertThat(shown).containsEntry("status", "needs_showing");
-        // The call first (chat 220: the agent ended its turn after the table, saying "the form will ask you").
-        assertThat(shown.get("hint").toString()).startsWith("Call catalogue_event_types build=" + BUILD
-                                                            + " confirm=true now, in this same turn, before "
-                                                            + "replying to the user");
-        talk.anotherCall();
+        final ChatTableUser user = ChatTableUser.suggesting();
+        final ToolCall call = BuildToolCalls.mcpCall(CatalogueEventTypesTool.NAME,
+                JsonUtil.writeValueAsString(Map.of("build", BUILD, "confirm", true), false));
+        assertThatThrownBy(() -> tool.execute(call, user.context()))
+                .isInstanceOf(AiChatRunManager.WaitingForUserException.class);
+        assertThat(user.chat()).hasSize(2);
         now.addAndGet(5 * 60_000L);
 
-        assertThat(inChat(Map.of("build", BUILD, "confirm", true), user.chatContext(talk)))
-                .containsEntry("confirmed_now", List.of("Authenticate-Logon"));
-        assertThat(user.shown()).hasSize(1);
-    }
+        final Map<String, Object> answered = BuildToolCalls.json(user.run(call, tool::execute, user::context)
+                .text());
 
-    @Test
-    void inTheChatAnAnswerAndANewQuestionBetweenATableAndItsFormShowTheTableAgain() {
-        // Seen in chat 220: the table shown at the end of a turn, the agent's answer, the user's "show the form",
-        // then the form 72 s later with no table in view.
-        propose(List.of(type("Authenticate-Logon", "Authenticate", "high", "login")));
-        final ChatTalk talk = new ChatTalk();
-        final BuildToolCalls.FormUser user = user(McpAnswers.ACCEPT);
-        inChat(Map.of("build", BUILD, "confirm", true), user.chatContext(talk));
-        talk.agentReplies();
-        talk.userAsks();
-
-        final Map<String, Object> again = inChat(Map.of("build", BUILD, "confirm", true), user.chatContext(talk));
-
-        assertThat(again).containsEntry("status", "needs_showing");
-        assertThat(again.get("hint").toString()).contains("Shown again: the chat moved on since it was shown");
-        assertThat(user.shown()).isEmpty();
-        // Shown again right before it: the form follows.
-        assertThat(inChat(Map.of("build", BUILD, "confirm", true), user.chatContext(talk)))
-                .containsEntry("confirmed_now", List.of("Authenticate-Logon"));
-    }
-
-    @Test
-    void inTheChatANewQuestionAloneShowsTheTableAgain() {
-        propose(List.of(type("Authenticate-Logon", "Authenticate", "high", "login")));
-        final ChatTalk talk = new ChatTalk();
-        final BuildToolCalls.FormUser user = user(McpAnswers.ACCEPT);
-        inChat(Map.of("build", BUILD, "confirm", true), user.chatContext(talk));
-        talk.userAsks();
-
-        assertThat(inChat(Map.of("build", BUILD, "confirm", true), user.chatContext(talk)))
-                .containsEntry("status", "needs_showing");
-        assertThat(user.shown()).isEmpty();
-    }
-
-    @Test
-    void inTheChatAnInterimReplyBetweenShowsTheTableAgain() {
-        propose(List.of(type("Authenticate-Logon", "Authenticate", "high", "login")));
-        final ChatTalk talk = new ChatTalk();
-        final BuildToolCalls.FormUser user = user(McpAnswers.ACCEPT);
-        inChat(Map.of("build", BUILD, "confirm", true), user.chatContext(talk));
-        talk.agentReplies();
-        talk.anotherCall();
-
-        assertThat(inChat(Map.of("build", BUILD, "confirm", true), user.chatContext(talk)))
-                .containsEntry("status", "needs_showing");
-        assertThat(user.shown()).isEmpty();
+        // The set confirmed, then the catch-all put in the same call, its own table above its form.
+        assertThat(answered).containsEntry("status", "confirmed");
+        assertThat(SourceNotes.catalogue(notes()).eventType("Authenticate-Logon").confirmed()).isTrue();
+        assertThat(user.tables()).hasSize(2).doesNotHaveDuplicates();
+        assertThat(user.chat()).hasSize(4);
     }
 
     @Test
@@ -3370,6 +3356,15 @@ class TestCatalogueEventTypesTool {
     private Map<String, Object> overMcp(final Map<String, Object> arguments, final ToolCallContext context) {
         final String text = tool.execute(BuildToolCalls.mcpCall(CatalogueEventTypesTool.NAME,
                 JsonUtil.writeValueAsString(arguments, false)), context).text();
+        assertThat(text).as("a JSON result").startsWith("{");
+        return BuildToolCalls.json(text);
+    }
+
+    // As Stroom AI's chat makes a call since 2026-12-16, its tables shown in the chat: made again, with the same id,
+    // each time a form stops it, once the user has answered.
+    private Map<String, Object> inChatOnce(final Map<String, Object> arguments, final ChatTableUser user) {
+        final String text = user.run(BuildToolCalls.mcpCall(CatalogueEventTypesTool.NAME,
+                JsonUtil.writeValueAsString(arguments, false)), tool::execute, user::context).text();
         assertThat(text).as("a JSON result").startsWith("{");
         return BuildToolCalls.json(text);
     }

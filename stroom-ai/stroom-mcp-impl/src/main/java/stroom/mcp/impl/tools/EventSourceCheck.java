@@ -102,8 +102,9 @@ final class EventSourceCheck {
     /// never drafted again with its proposal, so no form was shown, and it asked the user Environment and the Device
     /// itself): the draft's own form, its rows worked out as the draft's ([EventSourceForm#plan]), any header not
     /// matched to an element offered on each row (no proposal of the agent's is asked for here). The optional values
-    /// are asked as the draft asks them (decided by the user 2026-12-15): their table shown in the chat first (the
-    /// save stopping there, `needs_showing`, to be called again), then a last form after the required ones; those
+    /// are asked as the draft asks them (decided by the user 2026-12-15): their table shown first (the save stopping
+    /// there, `needs_showing`, to be called again; in Stroom AI's chat shown there right above the last form, in this
+    /// call, since 2026-12-16), then a last form after the required ones; those
     /// decided before, or declined, are not asked again; without forms the table goes in a warning for the chat.
     /// Elements a site's shared template writes are not asked, as the draft doesn't ask them. The answers are kept
     /// with the build as the draft keeps them and written into the mapping; the save goes on (no redraft). The
@@ -271,7 +272,7 @@ final class EventSourceCheck {
                     rows, Map.of(), both(both(EventSourceStep.validator(eachNamed), validator), sourcesAsFallbacks),
                     askOptional && asksAgent
                             ? optional.size()
-                            : 0);
+                            : 0, table);
             answers.preselected(build, placed, asked.answers().keySet());
             asked.declined().forEach(row -> notAsked.add(row.element()));
             if (!asked.unanswered().isEmpty()) {

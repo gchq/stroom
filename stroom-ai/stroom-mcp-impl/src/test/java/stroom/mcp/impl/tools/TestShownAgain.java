@@ -16,12 +16,17 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolCaller;
 import stroom.ai.impl.tools.ToolSession;
+import stroom.ai.impl.tools.UserQuestions;
 
+import io.modelcontextprotocol.spec.McpSchema.ElicitResult;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -30,39 +35,62 @@ class TestShownAgain {
 
     @Test
     void theReasonGivesTheTimePassedAndTheCallToMake() {
-        assertThat(ShownAgain.why(250_000L, 90_000L, "tool confirm=true", false))
+        assertThat(ShownAgain.why(250_000L, 90_000L, "tool confirm=true"))
                 .isEqualTo("Shown again: 4 min 10 s passed since it was shown, more than 90 s; show it and call tool "
                            + "confirm=true straight after, in the same turn. ");
     }
 
     @Test
-    void inTheChatTheReasonLeavesTheShowingToTheChatAndSaysToCallNow() {
-        // Seen twice in chat 220: the agent ended its turn after the table (decided by the user 2026-12-11).
-        assertThat(ShownAgain.why(250_000L, 90_000L, "tool confirm=true", true))
-                .isEqualTo("Shown again: 4 min 10 s passed since it was shown, more than 90 s; call tool "
-                           + "confirm=true now, in this same turn, before replying. ");
+    void aChatThatShowsTablesShowsOneByItsCallAndDigestAndAnMcpClientShowsNone() {
+        final List<String> shown = new ArrayList<>();
+        final UserQuestions chatUser = new UserQuestions() {
+            @Override
+            public boolean canAsk() {
+                return true;
+            }
+
+            @Override
+            public ElicitResult ask(final String toolName,
+                                    final String callId,
+                                    final String intro,
+                                    final Map<String, Object> form) {
+                throw new AssertionError("Not asked");
+            }
+
+            @Override
+            public boolean canShow() {
+                return true;
+            }
+
+            @Override
+            public boolean show(final String toolName,
+                                final String callId,
+                                final String key,
+                                final String markdown) {
+                shown.add(toolName + " " + callId + " " + key + " " + markdown);
+                return true;
+            }
+        };
+        final ToolCallContext chat = ToolCallContext.builder(ToolSession.chat(1)).userQuestions(chatUser).build();
+        final ToolCall call = new ToolCall("c1", "tool", "{}");
+
+        assertThat(ShownAgain.shownInChat(call, chat, "| a |")).isTrue();
+        assertThat(shown).containsExactly("tool c1 table-" + Consent.reviewId("| a |") + " | a |");
+
+        final ToolCallContext mcp = ToolCallContext.builder(new ToolSession(ToolSession.Kind.MCP, "s",
+                new ToolCaller(ToolCaller.Kind.EXTERNAL_CLIENT, "A test client"))).build();
+        assertThat(ShownAgain.shownInChat(call, mcp, "| a |")).isFalse();
     }
 
     @Test
-    void aChatThatKnowsWhereItStandsDecidesByWhatWasSaidAndAnMcpClientByTime() {
+    void aMarkKnowsWhereTheChatStoodAndAnMcpClientHasNone() {
         final ChatTalk talk = new ChatTalk();
         final ToolCallContext chat = ToolCallContext.builder(ToolSession.chat(1)).chatPlace(talk).build();
-        final Map<String, Object> mark = ShownAgain.placeOf(chat);
-        assertThat(mark).containsEntry(ShownAgain.CHAT, "1").containsKey(ShownAgain.PLACE);
-
-        assertThat(ShownAgain.quietInChat(chat, mark.get(ShownAgain.CHAT), mark.get(ShownAgain.PLACE), "c"))
-                .contains(true);
-        // Shown in another chat, or with no place (over /mcp): not right above the form.
-        assertThat(ShownAgain.quietInChat(chat, "2", mark.get(ShownAgain.PLACE), "c")).contains(false);
-        assertThat(ShownAgain.quietInChat(chat, null, null, "c")).contains(false);
-        talk.userAsks();
-        assertThat(ShownAgain.quietInChat(chat, mark.get(ShownAgain.CHAT), mark.get(ShownAgain.PLACE), "c"))
-                .contains(false);
+        assertThat(ShownAgain.placeOf(chat)).containsEntry(ShownAgain.CHAT, "1").containsKey(ShownAgain.PLACE);
 
         final ToolCallContext mcp = ToolCallContext.builder(new ToolSession(ToolSession.Kind.MCP, "s",
                 new ToolCaller(ToolCaller.Kind.EXTERNAL_CLIENT, "A test client"))).build();
         assertThat(ShownAgain.placeOf(mcp)).isEmpty();
-        assertThat(ShownAgain.quietInChat(mcp, null, null, "c")).isEmpty();
         assertThat(ShownAgain.notRepliedInChat(mcp, null, null)).isFalse();
     }
 

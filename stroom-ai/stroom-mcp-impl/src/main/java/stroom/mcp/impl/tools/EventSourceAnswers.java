@@ -125,7 +125,7 @@ final class EventSourceAnswers {
               final List<EventSourceForm.Row> rows,
               final Map<String, String> reasons,
               final Validator validator) {
-        return ask(call, context, action, build, rows, reasons, validator, 0);
+        return ask(call, context, action, build, rows, reasons, validator, 0, null);
     }
 
     /// As [#ask(ToolCall, ToolCallContext, String, String, List, Map, Validator)], one form a group (decided by the
@@ -143,6 +143,8 @@ final class EventSourceAnswers {
     /// @param reasons   Why an earlier answer to a row was refused, by element.
     /// @param validator Checks an answer.
     /// @param optional  How many optional values the table shows: 0 for no such form.
+    /// @param table     The optional values' table, or null: in Stroom AI's chat, shown there right above their form,
+    ///                  in this call (decided by the user 2026-12-16); elsewhere [#showing] gave it back first.
     /// @return The answers (each by the element it is written at), the rows left unanswered or declined, the names
     /// typed for each source type, and what the user said of the optional values.
     @SuppressWarnings("checkstyle:ParameterNumber")
@@ -153,7 +155,8 @@ final class EventSourceAnswers {
               final List<EventSourceForm.Row> rows,
               final Map<String, String> reasons,
               final Validator validator,
-              final int optional) {
+              final int optional,
+              final String table) {
         final Map<String, List<EventSourceForm.Row>> groups = new LinkedHashMap<>();
         rows.forEach(row -> groups.computeIfAbsent(EventSourceForm.group(row.element()), ignored -> new ArrayList<>())
                 .add(row));
@@ -195,6 +198,9 @@ final class EventSourceAnswers {
                     "Optional values", EventSourceForm.optionalOptions(optional), EventSourceForm.CHANGE_SOME,
                     EventSourceForm.CHANGE_TITLE, Map.of(), List.of(), EventSourceForm.optionalDescription(optional),
                     null));
+            if (table != null) {
+                ShownAgain.shownInChat(call, context, table);
+            }
             try {
                 final Optional<Map<String, Consent.OpenAnswer>> form = consent.chooseAndTypeEach(call, context,
                         action, EventSourceForm.optionalIntro(forms, forms), questions, 1);
@@ -612,9 +618,10 @@ final class EventSourceAnswers {
         }
     }
 
-    /// The optional values' table for the chat, where the form can't be asked yet: shown, or shown longer ago than
-    /// it stays in view (decided by the user 2026-12-14, as the Data names' table is shown, [WrapperChoice#showing]).
-    /// The draft and the save show it alike, each naming itself as the call to make again.
+    /// The optional values' table for the agent to show, where the form can't be asked yet: shown, or shown longer
+    /// ago than it stays in view (decided by the user 2026-12-14, as the Data names' table is shown,
+    /// [WrapperChoice#showing]). The draft and the save show it alike, each naming itself as the call to make again.
+    /// Nothing in Stroom AI's chat, which shows the table itself right above its form, in the same call ([#ask]).
     ///
     /// @param call      The call.
     /// @param context   Its context.
@@ -630,14 +637,15 @@ final class EventSourceAnswers {
                                           final String table,
                                           final long startedMs,
                                           final String tool) {
+        if (context.userQuestions().canShow()) {
+            return Optional.empty();
+        }
         final String digest = Consent.reviewId(build + "\n" + table);
         final Map<String, Object> mark = choice(build, SHOWN);
         final boolean same = digest.equals(mark.get(DIGEST)) && mark.get(AT) instanceof Number;
         if (same) {
             final boolean inView = Objects.equals(call.id(), mark.get(ASKED_BY))
-                                   || ShownAgain.quietInChat(context, mark.get(ShownAgain.CHAT),
-                    mark.get(ShownAgain.PLACE), call.id()).orElseGet(() ->
-                    ShownAgain.fresh(((Number) mark.get(AT)).longValue(), startedMs));
+                                   || ShownAgain.fresh(((Number) mark.get(AT)).longValue(), startedMs);
             if (inView) {
                 // The call asking the form, kept with the mark: made again with the answer, the table is in view.
                 final Map<String, Object> asking = new LinkedHashMap<>(mark);
@@ -648,30 +656,26 @@ final class EventSourceAnswers {
                 return Optional.empty();
             }
         }
-        final boolean shownByChat = context.session() != null && context.session().isChat();
         final String again = tool + " again with the same arguments";
         final String why = same
                 ? ShownAgain.late(((Number) mark.get(AT)).longValue(), startedMs)
-                .map(elapsed -> ShownAgain.why(elapsed, ShownAgain.SHOWN_FRESH_MS, again, shownByChat))
-                .orElse(ShownAgain.movedOn())
+                .map(elapsed -> ShownAgain.why(elapsed, ShownAgain.SHOWN_FRESH_MS, again))
+                .orElse("")
                 : "";
         final String form = again + ": a short form asks the user the required EventSource values and whether to "
                             + "accept these.";
         final Map<String, Object> showing = new LinkedHashMap<>();
         showing.put("status", "needs_showing");
         showing.put("table", table);
-        showing.put("hint", why + (shownByChat
-                ? "The chat shows the user this table itself, as it is: don't repeat, restyle or describe it. "
-                  + ShownAgain.callNow(form)
-                : "Show the table to the user in your reply, as it is, whole (Markdown: don't shorten, restyle or "
-                  + "summarise it), then, in the same turn and without waiting for a reply (the form is what asks "
-                  + "the user), call " + form));
+        showing.put("hint", why + "Show the table to the user in your reply, as it is, whole (Markdown: don't "
+                            + "shorten, restyle or summarise it), then, in the same turn and without waiting for a "
+                            + "reply (the form is what asks the user), call " + form);
         final Map<String, Object> next = new LinkedHashMap<>();
         next.put("tool", tool);
         next.put("arguments", JsonValues.mapOrEmpty(AbstractBuiltInTool.argsMap(call)));
         next.put("then", "asks the user in a short form");
         showing.put("next", next);
-        final Map<String, Object> marked = new LinkedHashMap<>(ShownAgain.placeOf(context));
+        final Map<String, Object> marked = new LinkedHashMap<>();
         marked.put(DIGEST, digest);
         // Marked as late as can be, right before the result goes back.
         marked.put(AT, System.currentTimeMillis());

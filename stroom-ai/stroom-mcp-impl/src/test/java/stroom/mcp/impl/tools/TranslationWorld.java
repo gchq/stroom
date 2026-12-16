@@ -158,6 +158,13 @@ final class TranslationWorld {
     // As in the chat: a form's first asking stops the call (the run waits for the user), and the same call, made
     // again, gets the answer.
     boolean waitsForUser;
+    // As Stroom AI's chat since 2026-12-16: a table a tool shows is put in the chat above the form it asks next, once
+    // for the call (by its id and the table's key).
+    boolean showsTables;
+    /// What the chat showed, in order, where it shows tables: `table: ` and a table's first line, `form: ` and a
+    /// form's message.
+    final List<String> chat = new ArrayList<>();
+    private final Set<String> tablesShown = new HashSet<>();
     private final Set<String> waited = new HashSet<>();
     final ChatWorkspace chatWorkspace = Mockito.mock(ChatWorkspace.class);
     private final Map<String, String> files = new LinkedHashMap<>();
@@ -248,12 +255,32 @@ final class TranslationWorld {
                     }
 
                     @Override
+                    public boolean canShow() {
+                        return forms && showsTables;
+                    }
+
+                    @Override
+                    public boolean show(final String toolName,
+                                        final String callId,
+                                        final String key,
+                                        final String markdown) {
+                        if (!canShow()) {
+                            return false;
+                        }
+                        if (tablesShown.add(UserQuestions.formCallId(callId, key))) {
+                            chat.add("table: " + markdown.lines().findFirst().orElse(""));
+                        }
+                        return true;
+                    }
+
+                    @Override
                     public ElicitResult ask(final String toolName,
                                             final String callId,
                                             final String intro,
                                             final Map<String, Object> form) {
                         asked.add(intro);
                         formsShown.add(form);
+                        chat.add("form: " + intro);
                         // As the chat refuses them, so no test passes on a form the user would never see.
                         if (form.get("properties") instanceof final Map<?, ?> fields
                             && fields.size() > ElicitationSchema.MAX_FIELDS) {

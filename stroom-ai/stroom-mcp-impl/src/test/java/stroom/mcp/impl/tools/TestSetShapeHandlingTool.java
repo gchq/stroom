@@ -105,6 +105,28 @@ class TestSetShapeHandlingTool {
     }
 
     @Test
+    void inStroomsChatTheFirstCallShowsTheTableAndAsksTheFormAtOnce() {
+        // Decided by the user 2026-12-16 (seen in chats 220 and 223: the agent given a table to show ended its turn
+        // before calling again for its form): the table shown in the chat, the form right after, in one call.
+        final String uuid = survey();
+        final ChatTableUser user = ChatTableUser.answering(Map.of("value", true));
+
+        final Map<String, Object> done = json(user.run(BuildToolCalls.call(SetShapeHandlingTool.NAME,
+                "{\"build\": \"acme-v1\", \"feed\": \"ACME\", \"kinds\": [\"org.jgroups\"], \"handling\": "
+                + "\"drop\", \"reason\": \"cluster housekeeping\"}"), tool::execute, user::context));
+
+        assertThat(done).doesNotContainEntry("status", "needs_showing").containsEntry("handling", "drop");
+        // The table once, right above its form, though the call was made again with the answer.
+        assertThat(user.chat()).containsExactly(
+                ChatTableUser.TABLE + "## Leave untranslated (no Events): kinds of event in 'ACME'",
+                ChatTableUser.FORM + user.forms().getFirst());
+        assertThat(user.forms().getFirst()).startsWith("Leave untranslated (no Events): 1 kind(s) of event in "
+                                                       + "feed 'ACME'");
+        assertThat(user.tables().getFirst()).contains("| # | Kind of event | Records | Share |", "org.jgroups");
+        assertThat(SurveyDoc.dropped(SurveyDoc.readState(world.body(uuid)))).hasSize(1);
+    }
+
+    @Test
     void translatingKindsAgainUndoesTheDrop() {
         survey();
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true));

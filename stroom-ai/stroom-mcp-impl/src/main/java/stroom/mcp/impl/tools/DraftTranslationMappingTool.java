@@ -540,9 +540,9 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
         final BuildRecords records = build == null
                 ? null
                 : buildRecords.get();
-        // The table of the wrapper chain's keys named with each choice is shown in the chat first, the draft
-        // stopping there (its Data names depend on the answer); the next call asks the form (decided by the user
-        // 2026-12-07).
+        // The table of the wrapper chain's keys named with each choice is shown first, the draft stopping there (its
+        // Data names depend on the answer), the next call asking the form (decided by the user 2026-12-07); in Stroom
+        // AI's chat, shown there right above the form, in this call (decided by the user 2026-12-16).
         final Optional<Map<String, Object>> wrapperTable = WrapperChoice.showing(call, context, NAME, records, build,
                 first, wrappersAnswered, startedMs);
         if (wrapperTable.isPresent()) {

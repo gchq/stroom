@@ -16,8 +16,10 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.impl.AiChatRunManager;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolCall;
+import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.draft.DraftMapping;
 import stroom.ai.impl.tools.generation.TranslationMapping;
 import stroom.ai.impl.tools.generation.XsltGenerator;
@@ -104,6 +106,40 @@ class TestEventSourceStep {
         assertThat(world.asked).noneMatch(EventSourceForms.ANY);
         assertThat(JsonValues.strings(draft.get("notes"))).noneSatisfy(note -> assertThat(note)
                 .startsWith("Ask the user for EventSource/System/Name"));
+    }
+
+    @Test
+    void inStroomsChatTheOptionalValuesTableIsShownRightAboveTheirFormInTheSameCall() {
+        // Decided by the user 2026-12-16 (seen in chats 220 and 223: the agent given a table to show ended its turn
+        // before calling again for its form): no needs_showing in the chat, the table right above the last form,
+        // shown once though the chat makes the call again with each form's answer.
+        world.forms = true;
+        world.sessionKind = ToolSession.Kind.CHAT;
+        world.sessionId = "42";
+        world.showsTables = true;
+        world.waitsForUser = true;
+        world.answers.put("Type another name", "Web shop");
+        listHeaders();
+        final Map<String, Object> args = Map.of("stream_ids", List.of(7), "build", BUILD,
+                EventSourceForm.HEADERS_ARG, matching(), EventSourceForm.PROPOSALS_ARG, Map.of());
+
+        Map<String, Object> draft = null;
+        for (int call = 0; call < 10 && draft == null; call++) {
+            try {
+                draft = world.call(tool, args);
+            } catch (final AiChatRunManager.WaitingForUserException e) {
+                // The chat makes the call again once the user has answered.
+            }
+        }
+
+        assertThat(draft).isNotNull().doesNotContainEntry("status", "needs_showing");
+        assertThat(world.chat).filteredOn(said -> said.startsWith("table: ")).containsExactly(
+                "table: Optional EventSource values found (the schema doesn't require them):");
+        final int table = world.chat.indexOf("table: Optional EventSource values found (the schema doesn't require "
+                                             + "them):");
+        assertThat(world.chat.get(table + 1)).startsWith("form: EventSource optional values (");
+        assertThat(world.world.records().draftChoice(BUILD, EventSourceAnswers.OPTIONAL_DECIDED).orElseThrow())
+                .isEqualTo(Map.of("System/Classification/Text", EventSourceAnswers.ACCEPTED));
     }
 
     @Test

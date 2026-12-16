@@ -16,6 +16,7 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 
 import java.util.ArrayList;
@@ -26,21 +27,23 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalLong;
 
-/// Why a table the user was shown is shown again, as it is, before its confirmation form. Said in the result
-/// (decided with the user 2026-12-07: an explanation, no fallback; seen in an external /mcp onboarding, where the
+/// A table shown to the user before its form. In Stroom AI's chat, while the user is watching it, the tool shows
+/// the table in the chat itself and asks the form straight after, in the same call ([#shownInChat]; decided by the
+/// user 2026-12-16: seen in chats 220 and 223, the agent given the table in a `needs_showing` result told the user
+/// "the form is up" and ended its turn before calling again for the form, so no form was ever shown). Elsewhere (a
+/// client over /mcp, whose agent shows the table) the table comes back in the result, and the form follows on the
+/// next call if it starts within [#SHOWN_FRESH_MS] of the table being shown; past it, the table is shown again
+/// first, saying why ([#why]; decided with the user 2026-12-07: seen in an external /mcp onboarding, where the
 /// agent took the same table shown again and again for forms not round-tripping in its client).
-///
-/// In Stroom AI's chat, a form follows its table only when the table was shown earlier in the same turn with
-/// nothing said between: no answer or interim reply, no question or steer from the user, no other form (decided by
-/// the user 2026-12-11; seen in chat 220: the table shown, the agent's answer, the user's next question, then the
-/// form 72 s later with no table in view). No time window there. A client over /mcp, whose conversation Stroom can't
-/// read, has the time window ([#SHOWN_FRESH_MS]) from the call's start.
 final class ShownAgain {
 
-    /// The key of a mark's chat: the session the table was shown in.
+    /// The key of a mark's chat: the session a form was answered in.
     static final String CHAT = "chat";
-    /// The key of a mark's place in that chat ([stroom.ai.impl.tools.ChatPlace#now()]).
+    /// The key of a mark's place in that chat ([stroom.ai.impl.tools.ChatPlace#now()]): where a form was answered.
     static final String PLACE = "place";
+
+    /// The key a table shown in the chat is told apart by, before its digest.
+    static final String TABLE_KEY = "table";
 
     /// How long a table shown stays in view for the form that follows it: past it, the table is shown again first.
     static final long SHOWN_FRESH_MS = 90_000;
@@ -71,32 +74,27 @@ final class ShownAgain {
                 : Optional.empty();
     }
 
-    /// @param elapsedMs   The time from the table's showing to the confirming call's start, in milliseconds.
-    /// @param freshMs     The most that time may be for the form to follow, in milliseconds.
-    /// @param confirm     The confirming call to make again, e.g. `catalogue_event_types build=X confirm=true`.
-    /// @param shownByChat Whether Stroom AI's chat shows the table itself (its hint then says what to call).
+    /// @param elapsedMs The time from the table's showing to the confirming call's start, in milliseconds.
+    /// @param freshMs   The most that time may be for the form to follow, in milliseconds.
+    /// @param confirm   The confirming call to make again, e.g. `catalogue_event_types build=X confirm=true`.
     /// @return One sentence, ending in a space, saying why the table is shown again, e.g. `Shown again: 4 min 10 s
     /// passed since it was shown, more than 90 s; show it and call X straight after, in the same turn. `
-    static String why(final long elapsedMs, final long freshMs, final String confirm, final boolean shownByChat) {
-        final String why = "Shown again: " + duration(elapsedMs) + " passed since it was shown, more than "
-                           + freshMs / MS_A_SECOND + " s";
-        return shownByChat
-                ? why + "; call " + confirm + " now, in this same turn, before replying. "
-                : why + "; show it and call " + confirm + " straight after, in the same turn. ";
+    static String why(final long elapsedMs, final long freshMs, final String confirm) {
+        return "Shown again: " + duration(elapsedMs) + " passed since it was shown, more than "
+               + freshMs / MS_A_SECOND + " s; show it and call " + confirm + " straight after, in the same turn. ";
     }
 
-    /// @return Why a table is shown again in Stroom AI's chat: something was said between it and its form.
-    static String movedOn() {
-        return "Shown again: the chat moved on since it was shown (a reply, a message or another form came between "
-               + "it and its form). ";
-    }
-
-    /// @param confirm The confirming call, e.g. `catalogue_event_types build=X confirm=true`.
-    /// @return The first words of a chat table's hint: call the form now, before any reply (seen twice in chat 220:
-    /// the agent ended its turn after the table, saying "the form will ask you", and the user had nothing to answer).
-    static String callNow(final String confirm) {
-        return "Call " + confirm + " now, in this same turn, before replying to the user: they can't answer until "
-               + "its form is up. ";
+    /// Shows a table in Stroom AI's chat, as it is, right above the form the call asks next, once for the call (the
+    /// chat making the call again with the form's answer, or the call asking the form again, doesn't show it twice).
+    ///
+    /// @param call    The call asking the form.
+    /// @param context Its context.
+    /// @param table   The table, as the tool built it.
+    /// @return True if the chat shows it now, so the form is to be asked in this call; false where nothing can be
+    /// shown (a client over /mcp, or a chat the user is away from), so the table goes back in the result.
+    static boolean shownInChat(final ToolCall call, final ToolCallContext context, final String table) {
+        return context.userQuestions().show(call.name(), call.id(), TABLE_KEY + "-" + Consent.reviewId(table),
+                table);
     }
 
     /// @param context The call's context.
@@ -110,25 +108,6 @@ final class ShownAgain {
             out.put(PLACE, place.getAsLong());
         }
         return out;
-    }
-
-    /// @param context The confirming call's context.
-    /// @param chat    The session a table was shown in, from its mark, or null.
-    /// @param place   Where that chat stood when it was shown, from its mark, or null.
-    /// @param callId  The confirming call's id, or null.
-    /// @return Empty where the call's chat place isn't known (a client over /mcp: the time window decides); else
-    /// true if the table was shown in this chat with nothing said since, but what the agent wrote alongside this
-    /// call, and false otherwise (another chat, a table shown over /mcp, or something said between).
-    static Optional<Boolean> quietInChat(final ToolCallContext context,
-                                         final Object chat,
-                                         final Object place,
-                                         final String callId) {
-        if (context.chatPlace().now().isEmpty() || context.session() == null) {
-            return Optional.empty();
-        }
-        return Optional.of(Objects.equals(context.session().id(), chat)
-                           && place instanceof final Number at
-                           && context.chatPlace().quietSince(at.longValue(), callId));
     }
 
     /// @param context The call's context.

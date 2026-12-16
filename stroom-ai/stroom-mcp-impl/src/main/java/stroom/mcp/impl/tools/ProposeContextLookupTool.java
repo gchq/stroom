@@ -109,7 +109,8 @@ class ProposeContextLookupTool extends AbstractBuiltInTool {
                              + "the key (up to 3 entry fields whose values pick out one entry for most records, and "
                              + "the record fields matching them) with its match rate, and previews the outputs you "
                              + "propose (text, fill_template, mask_names) for sample records, as a table for the "
-                             + "user. Then call again with confirm=true: the user agrees in a short form, and the "
+                             + "user. Then call again with confirm=true: the user agrees in a short form (Stroom AI's "
+                             + "chat shows the table and asks at once), and the "
                              + "reply gives the context loader's mapping (build_reference_xslt), the mapping "
                              + "entries (build_translation_xslt) and the reference (stream_type 'Context').")
                 .parameters(ObjectSchema.builder()
@@ -239,9 +240,12 @@ class ProposeContextLookupTool extends AbstractBuiltInTool {
         }
         final List<Map<String, Object>> previews = previews(parts, key, outputs);
         result.put("previews", previews);
-        if (!confirming(call)) {
+        // Stroom AI's chat shows the table itself, right above the form, both in this call (decided by the user
+        // 2026-12-16); elsewhere the first call gives it back, the agent to show it before confirm=true.
+        final String table = table(key, previews);
+        if (!ShownAgain.shownInChat(call, context, table) && !confirming(call)) {
             result.put("status", NEEDS_SHOWING);
-            result.put("table", table(key, previews));
+            result.put("table", table);
             result.put("hint", (context.session().isChat()
                     ? "The chat shows the user this table itself: don't repeat it. "
                     : "Show the table to the user in your reply, as it is. ")

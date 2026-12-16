@@ -143,8 +143,9 @@ final class EventSourceStep {
     }
 
     /// Settles the draft's EventSource values: asks the form, or says what is left to ask. The form asks only the
-    /// required elements (decided by the user 2026-12-14); the others found are shown in a table in the chat first
-    /// (the draft stopping there, `needs_showing`) and put to the user in one question of the form. The agent is first
+    /// required elements (decided by the user 2026-12-14); the others found are shown in a table first (the draft
+    /// stopping there, `needs_showing`; in Stroom AI's chat shown there right above the last form, in this call, since
+    /// 2026-12-16) and put to the user in one question of the form. The agent is first
     /// asked, once a build, for its suggestions for every required element asked ([EventSourceForm#PROPOSALS_ARG]),
     /// even one the data offer values for (decided by the user 2026-12-14), in the same round as the headers to match
     /// where they are listed; the data's options come first in each row.
@@ -381,7 +382,7 @@ final class EventSourceStep {
                     build, rows, Map.of(), EventSourceCheck.both(validator(eachNamed), sourcesAsFallbacks),
                     askOptional && asksAgent
                             ? optional.size()
-                            : 0);
+                            : 0, table);
             asked.declined().forEach(row -> notAsked.add(row.element()));
             left.addAll(asked.left());
             if (asked.left().stream().anyMatch(row -> EventSourceForm.SYSTEM_NAME.equals(row.element()))) {

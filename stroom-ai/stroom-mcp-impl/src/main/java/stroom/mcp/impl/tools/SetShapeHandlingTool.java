@@ -98,8 +98,8 @@ class SetShapeHandlingTool extends AbstractBuiltInTool {
                 .name(NAME)
                 .description("Record, in the build's survey doc, that some kinds of event are left untranslated on "
                              + "purpose (or no longer are). Called first, it gives back a table of those kinds for "
-                             + "the user; called again with confirm=true, the user confirms in a short form: "
-                             + "dropping records means they never "
+                             + "the user; called again with confirm=true, the user confirms in a short form (Stroom "
+                             + "AI's chat shows the table and asks at once): dropping records means they never "
                              + "reach Events. Afterwards survey_feed marks those kinds and gives their locations "
                              + "expect='none', and step_records counts such a record as clean when it produces no "
                              + "Event (and flags it if it produces one). Translate them with a drop rule in the "
@@ -161,10 +161,12 @@ class SetShapeHandlingTool extends AbstractBuiltInTool {
         final String verb = DROP.equals(handling)
                 ? "Leave untranslated (no Events)"
                 : "Translate again";
-        if (!confirming(call)) {
-            // The kinds as a table for the chat, the form after it short and plain (asked for by the user: seen, the
-            // kinds run together in the form's message and cut short).
-            return plan.withNext(context, build, shown(verb, feed, signatures, counts, context.session().isChat()));
+        // The kinds as a table, the form after it short and plain (asked for by the user: seen, the kinds run
+        // together in the form's message and cut short). Stroom AI's chat shows the table itself, right above the
+        // form, both in this call (decided by the user 2026-12-16); elsewhere the first call gives it back.
+        final Map<String, Object> shown = shown(verb, feed, signatures, counts, context.session().isChat());
+        if (!ShownAgain.shownInChat(call, context, String.valueOf(shown.get("table"))) && !confirming(call)) {
+            return plan.withNext(context, build, shown);
         }
         final Map<String, Object> details = new LinkedHashMap<>();
         details.put("feed", feed);

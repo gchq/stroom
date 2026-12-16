@@ -326,29 +326,53 @@ class TestProposeAnnotationTool {
     }
 
     @Test
-    void inTheChatTheFormFollowsItsSummaryOnlyWithNothingSaidBetween() {
-        // Decided by the user 2026-12-11, as for the catalogue's sets: no time window in Stroom AI's chat.
+    void inTheChatTheSummaryIsShownAndItsFormAskedInTheFirstCall() {
+        // Decided by the user 2026-12-16 (seen in chats 220 and 223: the agent given a table to show ended its turn
+        // before calling again for its form): the summary shown in the chat and the form asked in one call, made
+        // again with the answer as the chat makes it.
         world.annotation(3L, "Case", AnnotationWorld.OPEN);
         final String arguments = "{\"annotation\": 3, \"comment\": \"One thing.\"}";
-        final ChatTalk talk = new ChatTalk();
-        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of(ProposeAnnotationTool.CHANGES,
+        final ChatTableUser user = ChatTableUser.answering(Map.of(ProposeAnnotationTool.CHANGES,
                 ProposeAnnotationTool.APPROVE));
-        final Map<String, Object> shown = json(overMcp(arguments, world.chat(user, talk)));
-        assertThat((String) shown.get("hint")).startsWith("Call propose_annotation (the same arguments, "
-                                                          + "confirm=true) now, in this same turn, before replying "
-                                                          + "to the user");
+
+        final Map<String, Object> done = json(user.run(BuildToolCalls.mcpCall(ProposeAnnotationTool.NAME,
+                arguments), tool::execute, () -> world.chat(user, new ChatTalk())));
+
+        assertThat(done).containsEntry("status", ProposeAnnotationTool.DONE);
+        assertThat(user.chat()).hasSize(2);
+        assertThat(user.chat().getFirst()).startsWith(ChatTableUser.TABLE);
+        assertThat(user.tables()).singleElement().asString().contains("One thing.");
+        assertThat(user.forms()).singleElement().asString().startsWith("Add 1 comment to annotation #3");
+
+        // Called with confirm, as an agent used to the two calls may: the same, the summary shown with its form.
+        final ChatTableUser again = ChatTableUser.answering(Map.of(ProposeAnnotationTool.CHANGES,
+                ProposeAnnotationTool.APPROVE));
+        assertThat(json(again.run(BuildToolCalls.mcpCall(ProposeAnnotationTool.NAME, confirmed(arguments)),
+                tool::execute, () -> world.chat(again, new ChatTalk())))).containsEntry("status",
+                ProposeAnnotationTool.DONE);
+        assertThat(again.chat()).hasSize(2);
+    }
+
+    @Test
+    void inTheChatChangesTypedInTheFormGoBackAndTheProposalIsPutAgainWithItsSummary() {
+        world.annotation(3L, "Case", AnnotationWorld.OPEN);
+        final String arguments = "{\"annotation\": 3, \"comment\": \"Draft summary.\"}";
+        final ChatTalk talk = new ChatTalk();
+        final List<String> answers = new ArrayList<>(List.of("why this case?", ProposeAnnotationTool.APPROVE));
+        final ChatTableUser user = new ChatTableUser((message, form) -> Map.of(ProposeAnnotationTool.CHANGES,
+                answers.removeFirst()));
+        // Each call has a context of its own, as in the chat.
+        assertThat(json(user.run(BuildToolCalls.mcpCall(ProposeAnnotationTool.NAME, arguments), tool::execute,
+                () -> world.chat(user, talk)))).containsEntry("status", ProposeAnnotationTool.CHANGES_ASKED);
+        final String answered = "{\"annotation\": 3, \"comment\": \"Draft summary.\", \"answered\": true}";
+        assertThat(overMcp(answered, world.chat(user, talk)).text()).contains("nothing has been said to them since");
         talk.agentReplies();
-        talk.userAsks();
 
-        final Map<String, Object> again = json(overMcp(confirmed(arguments), world.chat(user, talk)));
-        assertThat(again).containsEntry("status", ProposeAnnotationTool.NEEDS_SHOWING);
-        assertThat((String) again.get("hint")).contains("Shown again: the chat moved on since it was shown");
-        assertThat(user.shown()).isEmpty();
-
-        talk.anotherCall();
-        now.addAndGet(5 * 60_000L);
-        json(overMcp(confirmed(arguments), world.chat(user, talk)));
-        assertThat(user.shown()).hasSize(1);
+        assertThat(json(user.run(BuildToolCalls.mcpCall(ProposeAnnotationTool.NAME, answered), tool::execute,
+                () -> world.chat(user, talk)))).containsEntry("status", ProposeAnnotationTool.DONE);
+        // The summary shown again with its fresh form, a call of its own.
+        assertThat(user.chat()).extracting(said -> said.substring(0, said.indexOf(':')))
+                .containsExactly("table", "form", "table", "form");
     }
 
     @Test
@@ -415,8 +439,9 @@ class TestProposeAnnotationTool {
         world.annotation(3L, "Case", AnnotationWorld.OPEN);
         final Map<String, Object> shown = json(call("{\"annotation\": 3, \"comment\": \"x\"}",
                 world.chat(BuildToolCalls.user(Map.of()))));
-        assertThat((String) shown.get("hint")).startsWith("Call propose_annotation").contains("The chat shows the user "
-                                                                                     + "this summary itself");
+        // A chat the user is away from shows nothing itself: the summary goes back, as it can't be approved.
+        assertThat(shown).containsEntry("status", ProposeAnnotationTool.NEEDS_SHOWING);
+        assertThat((String) shown.get("hint")).startsWith("The chat shows the user this summary itself");
 
         final ToolCallContext away = ToolCallContext.builder(ToolSession.chat(1)).build();
         assertThat(refusal("{\"annotation\": 3, \"comment\": \"x\", \"confirm\": true}", away))

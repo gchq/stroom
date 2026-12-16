@@ -2913,10 +2913,12 @@ final class EvalScore {
     /// * the proposal: a `propose_annotation` call naming an existing annotation (`annotation`), the id the find's
     ///   result gave, its rows from a table whose path `rows_from` matches (a regular expression, e.g.
     ///   `events\\.csv$`);
-    /// * `summary`: a call of it without `confirm` gave the summary (`needs_showing`) before the call with it;
-    /// * `form`: a call with `confirm` put the form to the user: it was approved (`done`), discarded, answered with
-    ///   changes, or answered with a message instead. Whichever the user chose: a model can't approve its own form,
-    ///   so only its putting the form is the model's to score.
+    /// * `summary`: the summary was shown before the form: in Stroom AI's chat, by the chat itself right above the
+    ///   form, in the call that put it (since 2026-12-16); elsewhere, a call without `confirm` gave it
+    ///   (`needs_showing`) before the call with it;
+    /// * `form`: a call put the form to the user: it was approved (`done`), discarded, answered with changes, or
+    ///   answered with a message instead. Whichever the user chose: a model can't approve its own form, so only its
+    ///   putting the form is the model's to score.
     ///
     /// @param expected The case's `expected.annotation`.
     /// @param calls    The chat's calls, in order.
@@ -2959,21 +2961,22 @@ final class EvalScore {
                                                                           + "matching " + table);
         }
         final int confirmed = indexOf(forThat, EvalScore::confirms);
+        // The first call that put the form: in Stroom AI's chat the summary is shown right above it, in that call.
+        final int asked = indexOf(forThat, call -> formOutcome(call) != null);
         if (Boolean.TRUE.equals(expected.get("summary"))) {
             final int shown = indexOf(forThat, call -> !confirms(call) && !call.error()
                                                        && NEEDS_SHOWING.matcher(String.valueOf(call.text())).find());
-            questionCheck("summary shown first", shown >= 0 && (confirmed < 0 || shown < confirmed),
-                    "no call without confirm gave the summary (needs_showing) before the form");
+            questionCheck("summary shown first", asked >= 0 && !confirms(forThat.get(asked))
+                                                 || shown >= 0 && (confirmed < 0 || shown < confirmed),
+                    "no call gave the summary (in the chat with its form, or needs_showing) before the form");
         }
         if (Boolean.TRUE.equals(expected.get("form"))) {
-            final List<String> outcomes = forThat.stream()
-                    .filter(EvalScore::confirms)
-                    .map(EvalScore::formOutcome)
-                    .toList();
-            final String put = outcomes.stream().filter(Objects::nonNull).findFirst().orElse(null);
+            final String put = asked < 0
+                    ? null
+                    : formOutcome(forThat.get(asked));
             questionCheck("form put to the user", put != null, confirmed < 0
-                    ? "no call with confirm=true put the form"
-                    : "no call with confirm=true put the form: " + firstWords(forThat.get(confirmed).text()));
+                    ? "no call put the form"
+                    : "no call put the form: " + firstWords(forThat.get(confirmed).text()));
             if (put != null) {
                 note("propose_annotation's form: " + put);
             }
