@@ -102,7 +102,7 @@ class TestPromoteBuildTool {
     // An unchanged XSLT working copy, only discarded.
     private static final String PLAIN_XSLT = "<xsl:stylesheet>plain-v1</xsl:stylesheet>";
     // The last option of where a role goes.
-    private static final String OTHER = "another folder (type it)";
+    private static final String OTHER = "Another folder (type it)";
 
     private final DocumentationWorld docs = new DocumentationWorld();
     private final BuildWorld world = docs.world;
@@ -526,6 +526,8 @@ class TestPromoteBuildTool {
                 + "are)", OTHER);
         assertThat(String.valueOf(user.schemas().getFirst()) + user.intros().getFirst())
                 .doesNotContain("holding the feed's folder").doesNotContain("root");
+        // Chat 232: the form said where documents go, never that it was for the promotion.
+        assertThat(user.intros().getFirst()).startsWith("Promoting build '").contains("once it is promoted");
         // Refused and asked again, saying why; never recorded nor laid out.
         assertThat(user.intros().get(1)).startsWith("Not a folder: Events: 'feed's location' is no folder path");
         assertThat(String.valueOf(shown.get("layout")))

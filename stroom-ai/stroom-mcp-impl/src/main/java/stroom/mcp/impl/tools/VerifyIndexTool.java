@@ -316,7 +316,7 @@ class VerifyIndexTool extends AbstractBuiltInTool {
     public ToolResult execute(final ToolCall call, final ToolCallContext context) {
         try {
             final Map<String, Object> result = verify(call, context);
-            return JsonResults.of(result);
+            return UserActionEntries.withActions(JsonResults.of(result), result);
         } catch (final ToolRefusal e) {
             return JsonResults.refused(e);
         } catch (final ToolTimeoutException e) {
@@ -327,6 +327,11 @@ class VerifyIndexTool extends AbstractBuiltInTool {
         } catch (final RuntimeException e) {
             return JsonResults.refused(StreamSummaries.reason(e));
         }
+    }
+
+    // The user's step opening the build's verification dashboard.
+    private static Map<String, Object> openDashboard(final ToolCallContext context, final DocRef dashboardRef) {
+        return UserActionEntries.openDocument(context.links(), dashboardRef, "check the indexed events");
     }
 
     private Map<String, Object> verify(final ToolCall call, final ToolCallContext context) {
@@ -467,6 +472,7 @@ class VerifyIndexTool extends AbstractBuiltInTool {
             shown.putAll(design);
             final Map<String, Object> result = new LinkedHashMap<>();
             result.put("dashboard", shown);
+            UserActionEntries.withEntries(result, List.of(openDashboard(context, dashboardRef)));
             result.put("checks_skipped", "as the user asked");
             result.put("hint", "Give the user the dashboard's link. Verification was skipped at their request: "
                                + "nothing is marked verified, so promotion waits for verify_index with the checks "
@@ -498,6 +504,10 @@ class VerifyIndexTool extends AbstractBuiltInTool {
         shown.putAll(design);
         final Map<String, Object> result = new LinkedHashMap<>();
         result.put("dashboard", shown);
+        if (Boolean.TRUE.equals(dashboard.get("saved"))) {
+            // Among the user's steps (seen in chat 232: the dashboard was made, but not offered to open).
+            UserActionEntries.withEntries(result, List.of(openDashboard(context, dashboardRef)));
+        }
         ignoredName(call, name).ifPresent(note -> result.put("dashboard_name_ignored", note));
         result.putAll(searchedResult);
         if (coverageProvider != null) {

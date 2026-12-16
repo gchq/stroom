@@ -192,6 +192,12 @@ class TestVerifyIndexTool {
         final Map<?, ?> dashboard = (Map<?, ?>) verified.get("dashboard");
         assertThat(dashboard.get("saved")).isEqualTo(true);
         assertThat((String) dashboard.get("link")).contains("docType=Dashboard");
+        // Among the user's steps (chat 232: made, but not offered to open).
+        assertThat((List<?>) verified.get("user_actions")).singleElement().satisfies(step -> {
+            final Map<?, ?> open = (Map<?, ?>) step;
+            assertThat(open.get("action")).isEqualTo("open_document");
+            assertThat(String.valueOf(open.get("summary"))).startsWith("Open Dashboard 'ACME-ES-VERIFY'");
+        });
         assertThat(verified.get("passed")).isEqualTo(true);
         final DashboardDoc made = (DashboardDoc) world.world.docs.get(String.valueOf(dashboard.get("uuid")));
         final TableComponentSettings table = (TableComponentSettings) made.getDashboardConfig().getComponents()

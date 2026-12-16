@@ -404,11 +404,15 @@ class ProposeIndexTemplateTool extends AbstractBuiltInTool {
             filled.note().ifPresent(notes::add);
         }
         final String link = context.links().documentTarget(new DocRef(PipelineDoc.TYPE, pipelineUuid));
-        final Optional<String> exampleAnswer = example == null && !withoutExample
+        // A template shown for review with no example was built from the plan (one to paste builds none), so the call
+        // after the review isn't asked again whether the user has one (seen in chat 232).
+        final boolean reviewedFromPlan = example == null && reviewed != null;
+        final Optional<String> exampleAnswer = example == null && !withoutExample && !reviewedFromPlan
                 ? askForExample(call, context)
                 : Optional.empty();
         // The user has none (said in the form): built from the plan, and they confirm it as shown.
-        final boolean fromPlan = withoutExample || exampleAnswer.filter(NO_EXAMPLE::equals).isPresent();
+        final boolean fromPlan = withoutExample || reviewedFromPlan
+                                 || exampleAnswer.filter(NO_EXAMPLE::equals).isPresent();
         if (example == null && !fromPlan) {
             // No template to commit yet: one handed out now would be applied to the cluster without the user's
             // conventions, and without being agreed here, so indexing would still be refused.

@@ -403,9 +403,10 @@ class TemplateReviews {
         final String reviewId = Consent.reviewId(devTools);
         final String ask = context.session() != null && context.session().isChat()
                 ? "End your turn with an ask_user form asking whether the cluster admin has committed it, with the "
-                  + "options 'Committed, check it' and 'Not yet'."
+                  + "options 'Committed, check it' (first and recommended: the user may well commit it themselves) "
+                  + "and 'Not yet'."
                 : "End your turn asking the user whether the cluster admin has committed it ('Committed, check it' "
-                  + "or 'Not yet').";
+                  + "(recommended) or 'Not yet').";
         result.put("hint", "The user agreed this index template; it is kept with the pipeline. Its request "
                            + "(dev_tools) is shown for the cluster admin to copy (user_actions), never a button. "
                            + ask + " On 'Committed, check it': check_index_template with reviewed='" + reviewId

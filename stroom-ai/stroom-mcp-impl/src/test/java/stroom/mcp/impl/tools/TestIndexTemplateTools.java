@@ -187,6 +187,30 @@ class TestIndexTemplateTools {
     }
 
     @Test
+    void testTheCallAfterTheReviewOfATemplateBuiltWithoutAnExampleDoesNotAskForOneAgain() {
+        // Chat 232: the user said they had no example, the template built from the plan was shown, and the call
+        // after the review (the same arguments plus reviewed) asked them again whether they had an example.
+        final FieldPlan plan = FieldPlan.of("elasticsearch", "whatever", "@timestamp", List.of(
+                PlannedField.of("StreamId", "id", "@StreamId"), PlannedField.of("EventId", "id", "@EventId"),
+                PlannedField.of("@timestamp", "date", "EventTime/TimeCreated"),
+                PlannedField.of("user.name", "keyword", "EventSource/User/Id")));
+        final ProposeIndexTemplateTool tool = proposeTool();
+        tool.setConsent(world.feeds.consent);
+        final BuildToolCalls.FormUser none = BuildToolCalls.user(Map.of("choice",
+                ProposeIndexTemplateTool.NO_EXAMPLE));
+        final Map<String, Object> shown = run(tool, ProposeIndexTemplateTool.NAME, with(args("plan",
+                plan.toJson()), "pipeline_uuid", "p1"), none);
+        assertThat(shown).containsEntry("status", "needs_review");
+
+        final BuildToolCalls.FormUser confirming = BuildToolCalls.user(Map.of("value", true));
+        final Map<String, Object> agreed = run(tool, ProposeIndexTemplateTool.NAME, with(with(args("plan",
+                plan.toJson()), "pipeline_uuid", "p1"), "reviewed", shown.get("review_id")), confirming);
+
+        assertThat(confirming.shown()).noneMatch(form -> form.startsWith(ProposeIndexTemplateTool.EXAMPLE_QUESTION));
+        assertThat(agreed).containsEntry("agreed", true).containsEntry("dev_tools", shown.get("dev_tools"));
+    }
+
+    @Test
     void testABuildWithNoFeedYetIsRefusedBeforeTheExampleFormAndAPlanTemplateStillBuilt() {
         // Decided by the user 2026-12-06: the example is kept in a doc named for the build's feed, so with no feed
         // yet the user is never asked for one to paste; refused first, as record_source_notes is. Without an
@@ -657,8 +681,9 @@ class TestIndexTemplateTools {
         assertThat(agreed.get("from_example")).isNotNull();
         assertThat(agreed).containsEntry("agreed", true);
         // Decided by the user (2026-12-01): the turn ends asking, in a form, whether it is committed; on
-        // "Committed, check it" check_index_template reads the cluster.
-        assertThat(String.valueOf(agreed.get("hint"))).contains("'Committed, check it' or 'Not yet'")
+        // "Committed, check it" check_index_template reads the cluster. That one first and recommended (chat 232: the
+        // user may well commit it themselves).
+        assertThat(String.valueOf(agreed.get("hint"))).contains("'Committed, check it' (recommended) or 'Not yet'")
                 .contains("check_index_template with reviewed='" + shown.get("review_id") + "'")
                 .contains("events_stream_ids=[")
                 .contains("never a button")

@@ -51,7 +51,7 @@ class PromotionRoleRoots {
     private static final String SETTLED = "settled";
 
     // The last option of where a role goes: a folder the user types.
-    private static final String OTHER_FOLDER = "another folder (type it)";
+    private static final String OTHER_FOLDER = "Another folder (type it)";
     // The most times the form of where each role goes is asked in a call, while an answer is no folder.
     private static final int MAX_ROLE_ASKS = 3;
 
@@ -272,8 +272,9 @@ class PromotionRoleRoots {
         if (questions.isEmpty()) {
             return Map.of();
         }
-        final String asked = "Where the build's documents of each role go: choose a folder for each (the first is "
-                             + "proposed), or '" + OTHER_FOLDER + "' and type its path.";
+        final String asked = "Promoting build '" + build + "': where its documents of each role go once it is "
+                             + "promoted. Choose a folder for each (the first is proposed), or '" + OTHER_FOLDER
+                             + "' and type its path.";
         String intro = dropped.isEmpty()
                 ? asked
                 : String.join(" ", dropped) + " " + asked;
