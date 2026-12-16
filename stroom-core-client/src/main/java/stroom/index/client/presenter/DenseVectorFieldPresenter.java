@@ -83,7 +83,7 @@ public class DenseVectorFieldPresenter extends MyPresenterWidget<DenseVectorFiel
     ///                 hidden and not used.
     /// @return The settings.
     /// @throws ValidationException if `validate` is `true` and the similarity threshold is not a number
-    ///                             from 0 to 1 or blank.
+    ///                             from 0 to 1 or blank, or is set for maximum inner product.
     public DenseVectorFieldConfig write(final boolean validate) {
         Float similarityThreshold = null;
         try {
@@ -92,6 +92,15 @@ public class DenseVectorFieldPresenter extends MyPresenterWidget<DenseVectorFiel
             if (validate) {
                 throw new ValidationException(e.getMessage());
             }
+        }
+        final String problem = DenseVectorFieldConfig.checkSimilarityThreshold(
+                similarityThreshold,
+                getView().getVectorSimilarityFunctionType().getValue());
+        if (problem != null) {
+            if (validate) {
+                throw new ValidationException(problem);
+            }
+            similarityThreshold = null;
         }
         return DenseVectorFieldConfig.builder()
                 .embeddingModelRef(embeddingModelPresenter.getSelectedEntityReference())
@@ -137,8 +146,10 @@ public class DenseVectorFieldPresenter extends MyPresenterWidget<DenseVectorFiel
 
         void setNearestNeighbourCount(int nearestNeighbourCount);
 
+        /// @return The similarity threshold as typed, which may be blank or not a number.
         String getSimilarityThreshold();
 
+        /// @param similarityThreshold The similarity threshold to show, or an empty string for none.
         void setSimilarityThreshold(String similarityThreshold);
 
         void setRerankModelView(View view);

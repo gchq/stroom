@@ -39,6 +39,9 @@ public class DenseVectorFieldConfig {
     private static final int DEFAULT_RERANK_BATCH_SIZE = 50;
     private static final String SIMILARITY_THRESHOLD_MESSAGE =
             "The similarity threshold must be a number from 0 to 1, or blank for none.";
+    private static final String MAXIMUM_INNER_PRODUCT_MESSAGE =
+            "A similarity threshold cannot be used with maximum inner product, as its scores are not "
+            + "limited to 0 to 1. Leave the threshold blank, or use another similarity function.";
 
     @JsonProperty
     private final DocRef embeddingModelRef;
@@ -105,16 +108,42 @@ public class DenseVectorFieldConfig {
         if (NullSafe.isBlankString(text)) {
             return null;
         }
-        final float threshold;
+        // Checked as a double, so the browser, which does not round to float precision, and the server
+        // refuse the same values.
+        final double threshold;
         try {
-            threshold = Float.parseFloat(text.trim());
+            threshold = Double.parseDouble(text.trim());
         } catch (final NumberFormatException e) {
             throw new IllegalArgumentException(SIMILARITY_THRESHOLD_MESSAGE);
         }
-        if (!(threshold >= 0F && threshold <= 1F)) {
+        if (!isValidSimilarityThreshold(threshold)) {
             throw new IllegalArgumentException(SIMILARITY_THRESHOLD_MESSAGE);
         }
-        return threshold;
+        return (float) threshold;
+    }
+
+    /// Checks a similarity threshold that has been saved, as it may not have come through a settings box.
+    ///
+    /// @param threshold The threshold, or `null` for none.
+    /// @param similarityFunction The field's similarity function, or `null` if it is not known.
+    /// @return Why the threshold cannot be used, or `null` if it can be, or if there is none.
+    public static String checkSimilarityThreshold(final Float threshold,
+                                                  final VectorSimilarityFunctionType similarityFunction) {
+        if (threshold == null) {
+            return null;
+        }
+        if (!isValidSimilarityThreshold(threshold)) {
+            return SIMILARITY_THRESHOLD_MESSAGE;
+        }
+        if (VectorSimilarityFunctionType.MAXIMUM_INNER_PRODUCT.equals(similarityFunction)) {
+            return MAXIMUM_INNER_PRODUCT_MESSAGE;
+        }
+        return null;
+    }
+
+    private static boolean isValidSimilarityThreshold(final double threshold) {
+        // NaN fails both comparisons.
+        return threshold >= 0 && threshold <= 1;
     }
 
     public DocRef getEmbeddingModelRef() {

@@ -234,7 +234,9 @@ public class ElasticIndexSettingsViewImpl extends ViewWithUiHandlers<ElasticInde
 
     @UiHandler("vectorSimilarityThreshold")
     public void onVectorSimilarityThresholdValueChange(final ValueChangeEvent<String> e) {
-        fireChange();
+        if (getUiHandlers() != null) {
+            getUiHandlers().onVectorSimilarityThresholdChange();
+        }
     }
 
     @UiHandler("testConnection")

@@ -59,7 +59,7 @@ This field can be referenced in dashboard expressions, e.g. $\{BaseField.score\}
         </form:FormGroup>
         <form:FormGroup identity="elasticIndexSettingsVectorSimilarityThreshold" label="Vector similarity threshold">
             <g:TextBox ui:field="vectorSimilarityThreshold" width="80px"
-                       title="The lowest similarity score, from 0 to 1, at which a row counts as similar to a search text. Nearest matches scoring below it are dropped, and a vector term can only be negated with NOT or != when it is set. Leave blank for none."/>
+                       title="The lowest similarity score, from 0 to 1, at which a row counts as similar to a search text. Nearest matches scoring below it are dropped, and a vector term can only be negated with NOT or != when it is set. Leave blank for none. Not available for vector fields using max_inner_product, whose scores go above 1."/>
         </form:FormGroup>
 
         <b:Button ui:field="testConnection" text="Test Connection" width="200px" addStyleNames="allow-focus"/>

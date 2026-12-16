@@ -16,6 +16,7 @@
 
 package stroom.query.api.datasource;
 
+import stroom.query.api.datasource.DenseVectorFieldConfig.VectorSimilarityFunctionType;
 import stroom.util.json.JsonUtil;
 
 import org.junit.jupiter.api.Test;
@@ -88,8 +89,35 @@ class TestDenseVectorFieldConfig {
                 .isEqualTo(1F);
     }
 
+    @Test
+    void testSavedThresholdInRangeCanBeUsed() {
+        assertThat(DenseVectorFieldConfig.checkSimilarityThreshold(0.8F, VectorSimilarityFunctionType.COSINE))
+                .isNull();
+        assertThat(DenseVectorFieldConfig.checkSimilarityThreshold(0.8F, null))
+                .isNull();
+        assertThat(DenseVectorFieldConfig.checkSimilarityThreshold(null,
+                VectorSimilarityFunctionType.MAXIMUM_INNER_PRODUCT))
+                .isNull();
+    }
+
     @ParameterizedTest
-    @ValueSource(strings = {"-0.1", "1.01", "80", "high", "NaN", "Infinity"})
+    @ValueSource(floats = {-0.1F, 1.01F, 80F, Float.NaN})
+    void testSavedThresholdOutsideZeroToOneCannotBeUsed(final float threshold) {
+        // A saved value may have come from an import or the API, not the settings box.
+        assertThat(DenseVectorFieldConfig.checkSimilarityThreshold(threshold, VectorSimilarityFunctionType.COSINE))
+                .isEqualTo("The similarity threshold must be a number from 0 to 1, or blank for none.");
+    }
+
+    @Test
+    void testThresholdCannotBeUsedWithMaximumInnerProduct() {
+        // Maximum inner product scores go above 1, so a threshold from 0 to 1 would let most rows through.
+        assertThat(DenseVectorFieldConfig.checkSimilarityThreshold(0.8F,
+                VectorSimilarityFunctionType.MAXIMUM_INNER_PRODUCT))
+                .startsWith("A similarity threshold cannot be used with maximum inner product");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"-0.1", "1.01", "1.00000001", "80", "high", "NaN", "Infinity"})
     void testSimilarityThresholdOutsideZeroToOneIsRefused(final String text) {
         assertThatThrownBy(() -> DenseVectorFieldConfig.parseSimilarityThreshold(text))
                 .isInstanceOf(IllegalArgumentException.class)
