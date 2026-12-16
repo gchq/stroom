@@ -159,8 +159,19 @@ class DynamicIndexingFilter extends AbstractFieldFilter {
 
     @Override
     public void endProcessing() {
-        flushFields();
-        super.endProcessing();
+        try {
+            flushFields();
+            endIndexRun();
+        } finally {
+            super.endProcessing();
+        }
+    }
+
+    private void endIndexRun() {
+        if (indexRun != null) {
+            indexRun.end();
+            indexRun = null;
+        }
     }
 
     private void flushFields() {

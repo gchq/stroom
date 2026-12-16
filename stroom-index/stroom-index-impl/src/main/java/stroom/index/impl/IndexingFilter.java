@@ -165,6 +165,22 @@ class IndexingFilter extends AbstractXMLFilter {
         }
     }
 
+    @Override
+    public void endProcessing() {
+        try {
+            endIndexRun();
+        } finally {
+            super.endProcessing();
+        }
+    }
+
+    private void endIndexRun() {
+        if (indexRun != null) {
+            indexRun.end();
+            indexRun = null;
+        }
+    }
+
     /**
      * Sets the locator to use when reporting errors.
      *

@@ -35,6 +35,8 @@ import stroom.index.impl.Indexer;
 import stroom.index.impl.LuceneIndexDocCache;
 import stroom.index.impl.LuceneIndexDocCacheImpl;
 import stroom.index.shared.LuceneIndexDoc;
+import stroom.processor.api.RunIndexing;
+import stroom.processor.shared.ProcessorTask;
 import stroom.query.common.v2.IndexFieldCache;
 import stroom.query.common.v2.IndexFieldProvider;
 import stroom.query.common.v2.IndexFieldProviders;
@@ -60,7 +62,17 @@ public class MockIndexModule extends AbstractModule {
         bind(IndexFieldService.class).to(MockIndexFieldService.class);
         bind(Indexer.class).to(MockIndexer.class);
         // No record is kept of what runs of processor tasks write.
-        bind(IndexRunTrackerFactory.class).toInstance((task, runIndexing) -> IndexRunTracker.NONE);
+        bind(IndexRunTrackerFactory.class).toInstance(new IndexRunTrackerFactory() {
+            @Override
+            public IndexRunTracker create(final ProcessorTask task, final RunIndexing runIndexing) {
+                return IndexRunTracker.NONE;
+            }
+
+            @Override
+            public IndexRunTracker createUntracked() {
+                return IndexRunTracker.NONE;
+            }
+        });
 
         GuiceUtil.buildMultiBinder(binder(), ImportExportActionHandler.class)
                 .addBinding(IndexStoreImpl.class);

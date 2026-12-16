@@ -59,7 +59,7 @@ import org.apache.lucene.search.BooleanQuery;
 import org.apache.lucene.search.Query;
 import org.apache.lucene.store.Directory;
 import org.apache.lucene.store.LockObtainFailedException;
-import org.apache.lucene.store.NIOFSDirectory;
+import org.apache.lucene.util.IOSupplier;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -256,7 +256,7 @@ class LuceneIndexShardWriter implements IndexShardWriter {
             // Create lucene directory object.
             // Lucene will refuse to change any file of the shard once the lease on it is no longer held.
             directory = new LeaseCheckedDirectory(
-                    new NIOFSDirectory(dir, LuceneLockFactory.get()),
+                    new UninterruptibleFSDirectory(dir, LuceneLockFactory.get()),
                     () -> !leaseLost && leaseHeld.getAsBoolean());
 
             // IndexWriter to use for adding data to the index.
@@ -353,7 +353,7 @@ class LuceneIndexShardWriter implements IndexShardWriter {
                 }
 
                 final Instant startTime = Instant.now();
-                indexWriter.addDocument(document);
+                withoutPendingInterrupt(() -> indexWriter.addDocument(document));
 
                 if (!slowIndexWriteWarningThreshold.isZero()) {
                     final Duration duration = Duration.between(startTime, Instant.now());
@@ -395,7 +395,7 @@ class LuceneIndexShardWriter implements IndexShardWriter {
             LOGGER.debug(() -> "Starting flush " + this);
 
             try {
-                if (commit("commit")) {
+                if (withoutPendingInterrupt(() -> commit("commit"))) {
                     // Only once committed, as the count includes every document added so far.
                     updateShardInfo(startTime);
                 }
@@ -495,11 +495,26 @@ class LuceneIndexShardWriter implements IndexShardWriter {
                     .add(LongPoint.newExactQuery(IndexConstants.INTERNAL_STREAM_ID, streamId), Occur.FILTER)
                     .add(LongPoint.newExactQuery(IndexConstants.INTERNAL_TASK_ID, taskId), Occur.FILTER)
                     .build();
-            indexWriter.deleteDocuments(query);
+            withoutPendingInterrupt(() -> indexWriter.deleteDocuments(query));
             documentsDeleted = true;
         } catch (final IOException | RuntimeException e) {
             throw new IndexException("Unable to delete the documents of processor task " + taskId
                                      + " from index shard " + indexShardId + ": " + e.getMessage(), e);
+        }
+    }
+
+    // Runs a call to Lucene with no interrupt pending, giving any back afterwards. The writer's files are safe
+    // from interrupts, but Lucene also waits in some calls, e.g. when adds stall behind a flush, and an
+    // interrupt that is already pending would stop the wait with an error. One that arrives during the call
+    // can still stop a wait, which fails the call but leaves the writer open.
+    private static <T> T withoutPendingInterrupt(final IOSupplier<T> call) throws IOException {
+        final boolean interrupted = Thread.interrupted();
+        try {
+            return call.get();
+        } finally {
+            if (interrupted) {
+                Thread.currentThread().interrupt();
+            }
         }
     }
 

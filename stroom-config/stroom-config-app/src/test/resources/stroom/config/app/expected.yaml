@@ -786,6 +786,7 @@ appConfig:
       #ssl.trustmanager.algorithm=\n#transaction.timeout.ms=\n#transactional.id=\n"
   lifecycle:
     enabled: true
+    taskShutdownWait: "PT1M"
   lmdbLibrary:
     providedJffiLibraryPath: null
     providedSystemLibraryPath: null

@@ -16,6 +16,7 @@
 
 package stroom.task.impl;
 
+import stroom.lifecycle.impl.LifecycleConfig;
 import stroom.node.api.NodeInfo;
 import stroom.query.common.v2.ExpressionPredicateFactory;
 import stroom.security.api.SecurityContext;
@@ -27,9 +28,11 @@ import stroom.task.api.TerminationCause;
 import stroom.task.shared.FindTaskCriteria;
 import stroom.util.servlet.SessionIdProvider;
 import stroom.util.shared.UserRef;
+import stroom.util.time.StroomDuration;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.Mockito;
@@ -54,6 +57,9 @@ class TestTaskManagerImpl {
     @Mock
     private ExpressionPredicateFactory expressionPredicateFactory;
 
+    // Short, so that the test of a task that never stops is quick.
+    private static final StroomDuration TASK_SHUTDOWN_WAIT = StroomDuration.ofMillis(1500);
+
     private final TaskRegistry taskRegistry = new TaskRegistry();
     private TaskManagerImpl taskManager;
     private TaskContextImpl taskContext;
@@ -73,7 +79,8 @@ class TestTaskManagerImpl {
                 securityContext,
                 new ExecutorProviderImpl(),
                 taskRegistry,
-                expressionPredicateFactory);
+                expressionPredicateFactory,
+                () -> new LifecycleConfig(null, TASK_SHUTDOWN_WAIT));
         taskContext = new TaskContextImpl(TaskIdFactory.create(), "test", () -> "someone", false);
         taskRegistry.put(taskContext.getTaskId(), taskContext);
     }
@@ -86,6 +93,20 @@ class TestTaskManagerImpl {
         taskManager.shutdown();
 
         assertThat(taskContext.getTerminationCause()).contains(TerminationCause.NODE_STOPPING);
+    }
+
+    @Test
+    @Timeout(30)
+    void shutdownGivesUpOnTasksThatDoNotStop() {
+        // The task ignores being terminated, as one stuck in IO would, so it never leaves the registry.
+        final long startMs = System.currentTimeMillis();
+
+        taskManager.shutdown();
+
+        assertThat(System.currentTimeMillis() - startMs)
+                .isGreaterThanOrEqualTo(TASK_SHUTDOWN_WAIT.toMillis());
+        assertThat(taskContext.getTerminationCause()).contains(TerminationCause.NODE_STOPPING);
+        assertThat(taskRegistry.list()).containsExactly(taskContext);
     }
 
     @Test

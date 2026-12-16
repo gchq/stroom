@@ -1,0 +1,355 @@
+/*
+ * Copyright 2026 Crown Copyright
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package stroom.index.lucene;
+
+import org.apache.lucene.store.BufferedIndexInput;
+import org.apache.lucene.store.FSDirectory;
+import org.apache.lucene.store.IOContext;
+import org.apache.lucene.store.IndexInput;
+import org.apache.lucene.store.IndexOutput;
+import org.apache.lucene.store.LockFactory;
+import org.apache.lucene.store.OutputStreamIndexOutput;
+import org.apache.lucene.util.Constants;
+import org.apache.lucene.util.IOUtils;
+
+import java.io.Closeable;
+import java.io.EOFException;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.io.RandomAccessFile;
+import java.nio.ByteBuffer;
+import java.nio.channels.ClosedByInterruptException;
+import java.nio.channels.ClosedChannelException;
+import java.nio.channels.FileChannel;
+import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.util.concurrent.atomic.AtomicLong;
+
+/// A file system directory whose files an interrupt can't break.
+///
+/// Lucene's own directories read, write and sync through NIO channels, and Java closes a channel when the
+/// thread using it is interrupted. Stroom interrupts a task's thread to stop the task, so an interrupt during
+/// an add that writes a segment, or during a commit, would close Lucene's writer and lose every document not
+/// yet committed, from every task writing to the shard. A search that is stopped would likewise close a file
+/// that the writer and other searches share.
+///
+/// This directory avoids that:
+/// - **Writes** go through a [FileOutputStream], which an interrupt doesn't affect.
+/// - **Files are synced** through their [java.io.FileDescriptor], which an interrupt doesn't affect.
+/// - **The directory is synced** through a channel, as Java offers no other way. The sync is retried if an
+///   interrupt stops it, and the interrupt is kept for the caller.
+/// - **Reads** use a positional channel, as Lucene's [org.apache.lucene.store.NIOFSDirectory] does, so that
+///   many threads can read one file at once. If an interrupt closes the channel it is opened again, and every
+///   read that it stopped is retried. A file that has been deleted since it was first opened can't be opened
+///   again, so a read of one fails as it would have before.
+///
+/// Renames and deletes are already safe, as they don't use channels.
+class UninterruptibleFSDirectory extends FSDirectory {
+
+    private static final int OUTPUT_BUFFER_SIZE = 8192;
+
+    private final AtomicLong nextTempFileCounter = new AtomicLong();
+
+    /// @param path        The directory's path.
+    /// @param lockFactory Makes the directory's locks.
+    /// @throws IOException If the path can't be resolved.
+    UninterruptibleFSDirectory(final Path path, final LockFactory lockFactory) throws IOException {
+        super(path, lockFactory);
+    }
+
+    @Override
+    public IndexInput openInput(final String name, final IOContext context) throws IOException {
+        ensureOpen();
+        ensureCanRead(name);
+        final Path path = getDirectory().resolve(name);
+        final ReopeningChannel channel = new ReopeningChannel(path);
+        boolean success = false;
+        try {
+            final IndexInput indexInput = new ChannelIndexInput(
+                    "ChannelIndexInput(path=\"" + path + "\")", channel, context);
+            success = true;
+            return indexInput;
+        } finally {
+            if (!success) {
+                IOUtils.closeWhileHandlingException(channel);
+            }
+        }
+    }
+
+    @Override
+    public IndexOutput createOutput(final String name, final IOContext context) throws IOException {
+        ensureOpen();
+        deletePendingFilesIfAny();
+        return newOutput(name);
+    }
+
+    @Override
+    public IndexOutput createTempOutput(final String prefix,
+                                        final String suffix,
+                                        final IOContext context) throws IOException {
+        ensureOpen();
+        deletePendingFilesIfAny();
+        while (true) {
+            final String name = getTempFileName(prefix, suffix, nextTempFileCounter.getAndIncrement());
+            if (!getPendingDeletions().contains(name)) {
+                try {
+                    return newOutput(name);
+                } catch (final FileAlreadyExistsException e) {
+                    // Try the next name, as Lucene's own directories do.
+                }
+            }
+        }
+    }
+
+    @Override
+    protected void fsync(final String name) throws IOException {
+        final File file = getDirectory().resolve(name).toFile();
+        if (!file.exists()) {
+            // Opening the file to sync it would make it.
+            throw new NoSuchFileException(file.toString());
+        }
+        try (final RandomAccessFile randomAccessFile = new RandomAccessFile(file, "rw")) {
+            randomAccessFile.getFD().sync();
+        }
+    }
+
+    @Override
+    public void syncMetaData() throws IOException {
+        ensureOpen();
+        if (!Constants.WINDOWS) {
+            // Windows can't open a directory to sync it, and Lucene's own directories skip it there too.
+            syncDirectory(getDirectory());
+        }
+        deletePendingFilesIfAny();
+    }
+
+    // Makes the file, failing if it exists, and returns an output that writes to it.
+    private IndexOutput newOutput(final String name) throws IOException {
+        final File file = getDirectory().resolve(name).toFile();
+        // File.createNewFile() makes the file atomically, as Lucene's CREATE_NEW does, without a channel.
+        if (!file.createNewFile()) {
+            throw new FileAlreadyExistsException(file.toString());
+        }
+        final OutputStream outputStream = new FileOutputStream(file);
+        return new OutputStreamIndexOutput(
+                "OutputStreamIndexOutput(path=\"" + file + "\")", name, outputStream, OUTPUT_BUFFER_SIZE);
+    }
+
+    private void deletePendingFilesIfAny() throws IOException {
+        // Files are only left pending on Windows, where an open file can't be deleted.
+        if (!getPendingDeletions().isEmpty()) {
+            deletePendingFiles();
+        }
+    }
+
+    // Syncs a directory, trying again for as long as interrupts stop it.
+    static void syncDirectory(final Path path) throws IOException {
+        // A pending interrupt would stop the sync at once, so it is cleared and given back afterwards.
+        boolean interrupted = Thread.interrupted();
+        try {
+            while (true) {
+                try (final FileChannel channel = FileChannel.open(path, StandardOpenOption.READ)) {
+                    channel.force(true);
+                    return;
+                } catch (final ClosedByInterruptException e) {
+                    // The channel is closed, and the interrupt is still set, so clear it and try again.
+                    interrupted |= Thread.interrupted();
+                }
+            }
+        } finally {
+            if (interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        }
+    }
+
+    /// A read-only channel that opens itself again if an interrupt closes it.
+    static final class ReopeningChannel implements Closeable {
+
+        private final Path path;
+        private volatile FileChannel channel;
+        private volatile boolean closed;
+
+        ReopeningChannel(final Path path) throws IOException {
+            this.path = path;
+            this.channel = FileChannel.open(path, StandardOpenOption.READ);
+        }
+
+        long size() throws IOException {
+            return run(FileChannel::size);
+        }
+
+        int read(final ByteBuffer buffer, final long position) throws IOException {
+            final int start = buffer.position();
+            return run(fileChannel -> {
+                // A read stopped by an interrupt can have filled part of the buffer before it was stopped.
+                buffer.position(start);
+                return fileChannel.read(buffer, position);
+            });
+        }
+
+        // Runs the operation, opening the channel again and retrying if another thread's interrupt, or this
+        // thread's, closed it. This thread's interrupt is given back once the operation is done.
+        private <T> T run(final ChannelOperation<T> operation) throws IOException {
+            boolean interrupted = false;
+            try {
+                while (true) {
+                    final FileChannel current = channel;
+                    try {
+                        return operation.apply(current);
+                    } catch (final ClosedChannelException e) {
+                        if (closed) {
+                            throw e;
+                        }
+                        // An interrupt of this thread leaves it set, which would stop the next try too.
+                        interrupted |= Thread.interrupted();
+                        reopen(current);
+                    }
+                }
+            } finally {
+                if (interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        }
+
+        private synchronized void reopen(final FileChannel failed) throws IOException {
+            if (closed) {
+                throw new ClosedChannelException();
+            }
+            // Another reader may have opened it again already.
+            if (channel == failed) {
+                if (!Files.exists(path)) {
+                    throw new NoSuchFileException(path + " was deleted after an interrupt closed it");
+                }
+                channel = FileChannel.open(path, StandardOpenOption.READ);
+            }
+        }
+
+        @Override
+        public synchronized void close() throws IOException {
+            closed = true;
+            channel.close();
+        }
+    }
+
+    /// An input that reads a file, or a slice of one, through a [ReopeningChannel].
+    static final class ChannelIndexInput extends BufferedIndexInput {
+
+        // The most read in one go, as with Lucene's own inputs, so that the JDK doesn't use a big temporary
+        // direct buffer.
+        private static final int CHUNK_SIZE = 16384;
+
+        private final ReopeningChannel channel;
+        private final long off;
+        private final long end;
+        private boolean isClone;
+
+        ChannelIndexInput(final String resourceDesc,
+                          final ReopeningChannel channel,
+                          final IOContext context) throws IOException {
+            super(resourceDesc, context);
+            this.channel = channel;
+            this.off = 0L;
+            this.end = channel.size();
+        }
+
+        private ChannelIndexInput(final String resourceDesc,
+                                  final ReopeningChannel channel,
+                                  final long off,
+                                  final long length,
+                                  final int bufferSize) {
+            super(resourceDesc, bufferSize);
+            this.channel = channel;
+            this.off = off;
+            this.end = off + length;
+            this.isClone = true;
+        }
+
+        @Override
+        public void close() throws IOException {
+            if (!isClone) {
+                channel.close();
+            }
+        }
+
+        @Override
+        public ChannelIndexInput clone() {
+            final ChannelIndexInput clone = (ChannelIndexInput) super.clone();
+            clone.isClone = true;
+            return clone;
+        }
+
+        @Override
+        public IndexInput slice(final String sliceDescription, final long offset, final long length) {
+            if (offset < 0 || length < 0 || offset + length > this.length()) {
+                throw new IllegalArgumentException("slice() " + sliceDescription + " out of bounds: offset="
+                                                   + offset + ",length=" + length + ",fileLength="
+                                                   + this.length() + ": " + this);
+            }
+            return new ChannelIndexInput(
+                    getFullSliceDescription(sliceDescription), channel, off + offset, length, getBufferSize());
+        }
+
+        @Override
+        public long length() {
+            return end - off;
+        }
+
+        @Override
+        protected void readInternal(final ByteBuffer buffer) throws IOException {
+            long position = getFilePointer() + off;
+            if (position + buffer.remaining() > end) {
+                throw new EOFException("read past EOF: " + this);
+            }
+            try {
+                int remaining = buffer.remaining();
+                while (remaining > 0) {
+                    final int toRead = Math.min(CHUNK_SIZE, remaining);
+                    buffer.limit(buffer.position() + toRead);
+                    final int read = channel.read(buffer, position);
+                    if (read < 0) {
+                        throw new EOFException("read past EOF: " + this + " buffer: " + buffer + " chunkLen: "
+                                               + toRead + " end: " + end);
+                    }
+                    position += read;
+                    remaining -= read;
+                }
+            } catch (final IOException e) {
+                throw new IOException(e.getMessage() + ": " + this, e);
+            }
+        }
+
+        @Override
+        protected void seekInternal(final long position) throws IOException {
+            if (position > length()) {
+                throw new EOFException("read past EOF: pos=" + position + " vs length=" + length() + ": " + this);
+            }
+        }
+    }
+
+    @FunctionalInterface
+    private interface ChannelOperation<T> {
+
+        T apply(FileChannel channel) throws IOException;
+    }
+}
