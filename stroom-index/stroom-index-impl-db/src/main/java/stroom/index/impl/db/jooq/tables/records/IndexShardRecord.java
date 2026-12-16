@@ -270,6 +270,20 @@ public class IndexShardRecord extends UpdatableRecordImpl<IndexShardRecord> {
         return (String) get(17);
     }
 
+    /**
+     * Setter for <code>stroom.index_shard.corrupt_reason</code>.
+     */
+    public void setCorruptReason(String value) {
+        set(18, value);
+    }
+
+    /**
+     * Getter for <code>stroom.index_shard.corrupt_reason</code>.
+     */
+    public String getCorruptReason() {
+        return (String) get(18);
+    }
+
     // -------------------------------------------------------------------------
     // Primary key information
     // -------------------------------------------------------------------------
@@ -293,7 +307,7 @@ public class IndexShardRecord extends UpdatableRecordImpl<IndexShardRecord> {
     /**
      * Create a detached, initialised IndexShardRecord
      */
-    public IndexShardRecord(Long id, String nodeName, Integer fkVolumeId, String indexUuid, Integer commitDocumentCount, Long commitDurationMs, Long commitMs, Integer documentCount, Long fileSize, Byte status, String indexVersion, String partitionName, Long partitionFromMs, Long partitionToMs, String leaseInstanceId, Long leaseExpiryMs, Long pruneCommitsAfterMs, String writerId) {
+    public IndexShardRecord(Long id, String nodeName, Integer fkVolumeId, String indexUuid, Integer commitDocumentCount, Long commitDurationMs, Long commitMs, Integer documentCount, Long fileSize, Byte status, String indexVersion, String partitionName, Long partitionFromMs, Long partitionToMs, String leaseInstanceId, Long leaseExpiryMs, Long pruneCommitsAfterMs, String writerId, String corruptReason) {
         super(IndexShard.INDEX_SHARD);
 
         setId(id);
@@ -314,6 +328,7 @@ public class IndexShardRecord extends UpdatableRecordImpl<IndexShardRecord> {
         setLeaseExpiryMs(leaseExpiryMs);
         setPruneCommitsAfterMs(pruneCommitsAfterMs);
         setWriterId(writerId);
+        setCorruptReason(corruptReason);
         resetTouchedOnNotNull();
     }
 }

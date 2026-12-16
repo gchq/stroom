@@ -60,6 +60,14 @@ public interface IndexShardWriter {
         throw new IndexException("This index shard writer can't delete documents");
     }
 
+    /// Says why the shard itself is unusable, if the writer has found it to be, e.g. as Lucene found its index
+    /// corrupt. Such a writer is unusable, and its shard is marked as corrupt when it closes.
+    ///
+    /// @return The reason, or null if the writer has found nothing wrong with the shard.
+    default String getCorruptReason() {
+        return null;
+    }
+
     /// Gives the writer something to tell about each commit it makes while it is open.
     ///
     /// @param commitListener What to tell.

@@ -45,6 +45,8 @@ import org.mockito.Mock;
 import org.mockito.Mockito;
 import org.mockito.MockitoAnnotations;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -75,6 +77,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 
@@ -113,7 +116,7 @@ class TestIndexShardWriterCacheImpl {
         Mockito.when(indexShardDao.fetch(anyLong())).thenReturn(Optional.of(createShard(VolumeType.SHARED)));
         Mockito.when(indexShardDao.setStatus(anyLong(), any())).thenReturn(true);
         Mockito.when(indexShardDao.markOpen(anyLong(), any())).thenReturn(true);
-        Mockito.when(indexShardDao.closeWriter(anyLong(), any(), any(), any(), anyBoolean()))
+        Mockito.when(indexShardDao.closeWriter(anyLong(), any(), any(), any(), anyBoolean(), any()))
                 .thenReturn(Optional.of(Set.of()));
         Mockito.when(luceneIndexDocCache.get(any())).thenReturn(LuceneIndexDoc
                 .builder()
@@ -265,6 +268,86 @@ class TestIndexShardWriterCacheImpl {
         // Not claimed, opened or marked as opening.
         Mockito.verify(indexShardLeases, Mockito.never()).claim(anyLong());
         Mockito.verify(luceneProvider, Mockito.never()).createIndexShardWriter(any(), anyInt());
+    }
+
+    @Test
+    void testOpen_corruptIndex_markedCorruptAndNotOpenedAgain() {
+        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt()))
+                .thenThrow(new ShardCorruptException("checksum failed"));
+
+        assertThatThrownBy(() -> open(writerCache, SHARD)).isInstanceOf(ShardCorruptException.class);
+
+        // Marked in the same update that gives up the lease, so no other node claims it meanwhile.
+        Mockito.verify(indexShardDao).markCorrupt(SHARD, INSTANCE_ID, "checksum failed");
+        Mockito.verify(indexShardLeases).forget(SHARD);
+        Mockito.verify(indexShardLeases, Mockito.never()).release(anyLong(), any());
+        Mockito.verify(indexShardDao, Mockito.never()).reset(anyLong());
+        assertThat(writerCache.getState(SHARD)).isEqualTo(State.BROKEN);
+        // Not tried again for every document.
+        assertThatThrownBy(() -> open(writerCache, SHARD)).isInstanceOf(ShardBrokenException.class);
+        Mockito.verify(luceneProvider, Mockito.times(1)).createIndexShardWriter(any(), anyInt());
+    }
+
+    @Test
+    void testOpen_failureOutsideTheShard_notMarkedCorrupt() {
+        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt()))
+                .thenThrow(new UncheckedIOException(new IOException("disk failing")));
+
+        assertThatThrownBy(() -> open(writerCache, SHARD)).isInstanceOf(UncheckedIOException.class);
+
+        // E.g. a failing disk, which would otherwise mark every shard on it as corrupt.
+        Mockito.verify(indexShardDao, Mockito.never()).markCorrupt(anyLong(), any(), any());
+        Mockito.verify(indexShardLeases).release(SHARD, null);
+        assertThat(writerCache.getState(SHARD)).isEqualTo(State.CLOSED);
+    }
+
+    @Test
+    void testOpen_unknownLuceneVersion_markedCorrupt() {
+        Mockito.when(indexShardDao.fetch(anyLong())).thenReturn(Optional.of(createShard(VolumeType.SHARED)
+                .copy()
+                .indexVersion("0.0.1")
+                .build()));
+
+        assertThatThrownBy(() -> open(writerCache, SHARD)).isInstanceOf(ShardCorruptException.class);
+
+        Mockito.verify(indexShardDao).markCorrupt(eq(SHARD), isNull(), contains("0.0.1"));
+        Mockito.verify(indexShardLeases, Mockito.never()).claim(anyLong());
+        Mockito.verify(luceneProvider, Mockito.never()).createIndexShardWriter(any(), anyInt());
+    }
+
+    @Test
+    void testOpen_shardMarkedCorrupt_brokenWithoutBeingMarkedAgain() {
+        Mockito.when(indexShardDao.fetch(anyLong())).thenReturn(Optional.of(createShard(VolumeType.SHARED)
+                .copy()
+                .status(IndexShardStatus.CORRUPT)
+                .build()));
+
+        assertThatThrownBy(() -> open(writerCache, SHARD))
+                .isInstanceOf(ShardBrokenException.class)
+                .isNotInstanceOf(ShardCorruptException.class);
+
+        Mockito.verify(indexShardDao, Mockito.never()).markCorrupt(anyLong(), any(), any());
+        Mockito.verify(indexShardLeases, Mockito.never()).claim(anyLong());
+    }
+
+    @Test
+    void testClose_writerFoundTheShardCorrupt_recordedAsCorruptAndForgotten() {
+        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt())).thenReturn(firstWriter);
+        Mockito.when(firstWriter.getWriterId()).thenReturn("writer");
+        open(writerCache, SHARD);
+        // E.g. Lucene found a segment corrupt as it merged.
+        Mockito.when(firstWriter.getCorruptReason()).thenReturn("checksum failed");
+
+        writerCache.closeIfCurrent(firstWriter);
+
+        Mockito.verify(indexShardDao).closeWriter(
+                eq(SHARD), eq("writer"), eq(INSTANCE_ID), any(), anyBoolean(), eq("checksum failed"));
+        assertThat(writerCache.getState(SHARD)).isEqualTo(State.BROKEN);
+        assertThatThrownBy(() -> open(writerCache, SHARD)).isInstanceOf(ShardBrokenException.class);
+
+        // The database keeps it from being opened again, so the slot need not be held for good.
+        writerCache.sweep();
+        assertThat(writerCache.hasSlot(SHARD)).isFalse();
     }
 
     @Test
@@ -583,13 +666,13 @@ class TestIndexShardWriterCacheImpl {
             final IndexShardWriter writer = open(queuedWriterCache, SHARD);
             final String writerId = writer.getWriterId();
             Mockito.when(writer.isClosedCleanly()).thenReturn(true);
-            Mockito.when(indexShardDao.closeWriter(eq(SHARD), eq(writerId), any(), any(), eq(true)))
+            Mockito.when(indexShardDao.closeWriter(eq(SHARD), eq(writerId), any(), any(), eq(true), isNull()))
                     .thenReturn(Optional.of(Set.of(7L)));
 
             queuedWriterCache.closeIfCurrent(writer);
             runQueuedTask();
 
-            Mockito.verify(indexShardDao).closeWriter(SHARD, writerId, null, null, true);
+            Mockito.verify(indexShardDao).closeWriter(SHARD, writerId, null, null, true, null);
             Mockito.verify(commitRecorder).closed(Set.of(7L));
             Mockito.verify(indexShardDao, Mockito.never()).reset(anyLong());
         }
@@ -598,13 +681,13 @@ class TestIndexShardWriterCacheImpl {
         void testClose_shardTakenOverMeanwhile_leaseIsGivenUpAsBefore() throws InterruptedException {
             volumeType = VolumeType.SHARED;
             final IndexShardWriter writer = open(queuedWriterCache, SHARD);
-            Mockito.when(indexShardDao.closeWriter(anyLong(), any(), any(), any(), anyBoolean()))
+            Mockito.when(indexShardDao.closeWriter(anyLong(), any(), any(), any(), anyBoolean(), any()))
                     .thenReturn(Optional.empty());
 
             queuedWriterCache.closeIfCurrent(writer);
             runQueuedTask();
 
-            Mockito.verify(indexShardDao).closeWriter(SHARD, writer.getWriterId(), INSTANCE_ID, null, false);
+            Mockito.verify(indexShardDao).closeWriter(SHARD, writer.getWriterId(), INSTANCE_ID, null, false, null);
             Mockito.verify(indexShardLeases).release(SHARD, null);
             Mockito.verify(commitRecorder, Mockito.never()).closed(any());
         }
@@ -614,7 +697,7 @@ class TestIndexShardWriterCacheImpl {
             volumeType = VolumeType.SHARED;
             final IndexShardWriter writer = open(queuedWriterCache, SHARD);
             final String writerId = writer.getWriterId();
-            Mockito.when(indexShardDao.closeWriter(anyLong(), any(), any(), any(), anyBoolean()))
+            Mockito.when(indexShardDao.closeWriter(anyLong(), any(), any(), any(), anyBoolean(), any()))
                     .thenThrow(new RuntimeException("no database"))
                     .thenReturn(Optional.of(Set.of()));
 
@@ -629,7 +712,7 @@ class TestIndexShardWriterCacheImpl {
             queuedWriterCache.sweep();
 
             Mockito.verify(indexShardDao, Mockito.times(2))
-                    .closeWriter(SHARD, writerId, INSTANCE_ID, null, false);
+                    .closeWriter(SHARD, writerId, INSTANCE_ID, null, false, null);
             // The lease was given up by the close, in the same transaction.
             Mockito.verify(indexShardLeases).forget(SHARD);
             Mockito.verify(indexShardLeases, Mockito.never()).release(anyLong(), any());
@@ -640,7 +723,7 @@ class TestIndexShardWriterCacheImpl {
         @Test
         void testClose_databaseUnavailableBriefly_triedAgainWithinSeconds() throws InterruptedException {
             final IndexShardWriter writer = open(queuedWriterCache, SHARD);
-            Mockito.when(indexShardDao.closeWriter(anyLong(), any(), any(), any(), anyBoolean()))
+            Mockito.when(indexShardDao.closeWriter(anyLong(), any(), any(), any(), anyBoolean(), any()))
                     .thenThrow(new RuntimeException("no database"))
                     .thenReturn(Optional.of(Set.of()));
 
@@ -741,7 +824,7 @@ class TestIndexShardWriterCacheImpl {
         void testClose_databaseUnavailableForLong_sharedShardGivenUpSoItsLeaseLapses() throws InterruptedException {
             volumeType = VolumeType.SHARED;
             final IndexShardWriter writer = open(queuedWriterCache, SHARD);
-            Mockito.when(indexShardDao.closeWriter(anyLong(), any(), any(), any(), anyBoolean()))
+            Mockito.when(indexShardDao.closeWriter(anyLong(), any(), any(), any(), anyBoolean(), any()))
                     .thenThrow(new RuntimeException("no database"));
             queuedWriterCache.closeIfCurrent(writer);
             runQueuedTask();
@@ -761,7 +844,7 @@ class TestIndexShardWriterCacheImpl {
         @Test
         void testClose_databaseUnavailableForLong_localShardIsNeverGivenUp() throws InterruptedException {
             final IndexShardWriter writer = open(queuedWriterCache, SHARD);
-            Mockito.when(indexShardDao.closeWriter(anyLong(), any(), any(), any(), anyBoolean()))
+            Mockito.when(indexShardDao.closeWriter(anyLong(), any(), any(), any(), anyBoolean(), any()))
                     .thenThrow(new RuntimeException("no database"));
             queuedWriterCache.closeIfCurrent(writer);
             runQueuedTask();
@@ -881,7 +964,7 @@ class TestIndexShardWriterCacheImpl {
         }
 
         private void verifyClosedInDatabase() {
-            Mockito.verify(indexShardDao).closeWriter(eq(SHARD), any(), isNull(), any(), anyBoolean());
+            Mockito.verify(indexShardDao).closeWriter(eq(SHARD), any(), isNull(), any(), anyBoolean(), any());
         }
 
         private IndexShardWriter createWriter(final long indexShardId) {

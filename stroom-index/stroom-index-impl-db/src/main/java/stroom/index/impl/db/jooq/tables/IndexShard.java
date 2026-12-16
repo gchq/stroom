@@ -146,6 +146,11 @@ public class IndexShard extends TableImpl<IndexShardRecord> {
      */
     public final TableField<IndexShardRecord, String> WRITER_ID = createField(DSL.name("writer_id"), SQLDataType.VARCHAR(255), this, "");
 
+    /**
+     * The column <code>stroom.index_shard.corrupt_reason</code>.
+     */
+    public final TableField<IndexShardRecord, String> CORRUPT_REASON = createField(DSL.name("corrupt_reason"), SQLDataType.VARCHAR(1000), this, "");
+
     private IndexShard(Name alias, Table<IndexShardRecord> aliased) {
         this(alias, aliased, (Field<?>[]) null, null);
     }

@@ -27,4 +27,12 @@ public class ShardBrokenException extends IndexException {
     public ShardBrokenException(final String message) {
         super(message);
     }
+
+    /// Creates the exception.
+    ///
+    /// @param message What happened.
+    /// @param cause   What found it.
+    public ShardBrokenException(final String message, final Throwable cause) {
+        super(message, cause);
+    }
 }

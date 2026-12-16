@@ -21,6 +21,7 @@ import stroom.index.impl.IndexDocument;
 import stroom.index.impl.IndexShardDao;
 import stroom.index.impl.IndexShardUtil;
 import stroom.index.impl.IndexShardWriter;
+import stroom.index.impl.ShardCorruptException;
 import stroom.index.shared.IndexConstants;
 import stroom.index.shared.IndexException;
 import stroom.index.shared.IndexShard;
@@ -59,6 +60,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mockito;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -68,6 +70,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -728,9 +731,53 @@ class TestIndexShardIO extends StroomUnitTest {
         final IndexShard indexShard = createShardOn(VolumeType.LOCAL).copy().documentCount(1).build();
         Files.createDirectories(IndexShardUtil.getIndexPath(indexShard, pathCreator));
 
+        // Its documents have gone, which no node can put right.
         assertThatThrownBy(() -> createWriter(indexShard))
-                .isInstanceOf(IndexException.class)
+                .isInstanceOf(ShardCorruptException.class)
                 .hasMessageContaining("Unable to find any index shard data");
+    }
+
+    @Test
+    void testOpen_missingDirectoryOfAShardWithDocuments_isCorrupt() throws IOException {
+        final IndexShard indexShard = createShardOn(VolumeType.LOCAL).copy().documentCount(1).build();
+
+        assertThatThrownBy(() -> createWriter(indexShard)).isInstanceOf(ShardCorruptException.class);
+    }
+
+    @Test
+    void testOpen_volumeMissing_notCorrupt() throws IOException {
+        final IndexShard indexShard = createShardOn(VolumeType.LOCAL).copy().documentCount(1).build();
+        Files.delete(Path.of(indexShard.getVolume().getPath()));
+
+        // E.g. a volume that is not mounted, which is no fault of the shard's.
+        assertThatThrownBy(() -> createWriter(indexShard)).isNotInstanceOf(ShardCorruptException.class);
+    }
+
+    @Test
+    void testOpen_corruptIndex_isCorrupt() throws IOException {
+        final IndexShard indexShard = createShardOn(VolumeType.LOCAL);
+        final IndexShardWriter writer = createWriter(indexShard);
+        writer.addDocument(buildDocument(1));
+        writer.close();
+        final Path dir = IndexShardUtil.getIndexPath(indexShard, pathCreator);
+        try (final Stream<Path> files = Files.list(dir)) {
+            for (final Path file : files.filter(f -> f.getFileName().toString().startsWith("segments_")).toList()) {
+                Files.write(file, "not a segments file".getBytes(StandardCharsets.UTF_8));
+            }
+        }
+
+        assertThatThrownBy(() -> createWriter(indexShard))
+                .isInstanceOf(ShardCorruptException.class)
+                .hasMessageContaining(String.valueOf(indexShard.getId()));
+    }
+
+    @Test
+    void testGetCorruptReason_noneForAHealthyWriter() throws IOException {
+        final IndexShardWriter writer = createWriter(createShardOn(VolumeType.LOCAL));
+        writer.addDocument(buildDocument(1));
+
+        assertThat(writer.getCorruptReason()).isNull();
+        writer.close();
     }
 
     private IndexShard createShardOn(final VolumeType volumeType) throws IOException {

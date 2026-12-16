@@ -237,7 +237,11 @@ class ShardSlot {
     boolean retire() {
         lock.lock();
         try {
-            if (state == State.CLOSED && users == 0) {
+            // A broken slot too, once its close is recorded: the shard is marked in the database, which keeps
+            // a new slot from opening it, and the map need not hold it for good.
+            final boolean ended = state == State.CLOSED
+                                  || (state == State.BROKEN && unrecordedClose == null && !recording);
+            if (ended && users == 0) {
                 retired = true;
             }
             return retired;
@@ -291,25 +295,25 @@ class ShardSlot {
 
     /// Closes the writer, once the uses under way have ended, and records the close. Does nothing unless the
     /// writer is open, so a close asked for twice runs once. If the close can't be recorded the shard stays
-    /// [State#CLOSING] until [#retryRecordClose()] records it.
+    /// [State#CLOSING] until [#retryRecordClose()] records it. The shard is [State#BROKEN] once closed if the
+    /// writer found it unusable, e.g. corrupt, which its close marks in the database too.
     ///
-    /// @param broken True if the shard is to be [State#BROKEN] once closed, e.g. as it is corrupt.
     /// @return True if this call closed the writer.
-    boolean close(final boolean broken) {
-        return close(null, broken);
+    boolean close() {
+        return close(null);
     }
 
-    /// Closes the writer as [#close(boolean)] does, but only if it is the given one. A caller that found a
+    /// Closes the writer as [#close()] does, but only if it is the given one. A caller that found a
     /// writer unusable may have had it for some time, and the shard may since have been opened again, in which
     /// case the new writer is left alone.
     ///
     /// @param expected The writer to close.
     /// @return True if this call closed the writer.
     boolean closeIfCurrent(final IndexShardWriter expected) {
-        return close(expected, false);
+        return close(expected);
     }
 
-    private boolean close(final IndexShardWriter expected, final boolean broken) {
+    private boolean close(final IndexShardWriter expected) {
         final IndexShardWriter closing;
         final boolean closingLeased;
         lock.lock();
@@ -344,7 +348,8 @@ class ShardSlot {
             } finally {
                 lock.unlock();
             }
-            record(closing, closingLeased, broken);
+            // Broken if the writer found the shard itself unusable, e.g. corrupt, as it was used or closed.
+            record(closing, closingLeased, isCorrupt(closing));
         }
         return true;
     }
@@ -424,7 +429,10 @@ class ShardSlot {
             lock.lock();
         }
         if (failure != null) {
-            state = State.CLOSED;
+            // A shard found unusable at open, e.g. corrupt, is never opened again.
+            state = failure instanceof ShardBrokenException
+                    ? State.BROKEN
+                    : State.CLOSED;
             failedOpen = thisOpen;
             openFailure = failure;
             changed.signalAll();
@@ -490,6 +498,15 @@ class ShardSlot {
             }
         } finally {
             lock.unlock();
+        }
+    }
+
+    private boolean isCorrupt(final IndexShardWriter closed) {
+        try {
+            return closed.getCorruptReason() != null;
+        } catch (final RuntimeException e) {
+            LOGGER.debug(e::getMessage, e);
+            return false;
         }
     }
 

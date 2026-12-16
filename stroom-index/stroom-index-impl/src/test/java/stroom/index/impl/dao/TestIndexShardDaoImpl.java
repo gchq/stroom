@@ -354,6 +354,73 @@ class TestIndexShardDaoImpl {
     }
 
     @Test
+    void testMarkCorrupt_reasonKeptAndLeaseGivenUp() {
+        final IndexShard indexShard = createClosedShard(VolumeType.SHARED, "node1");
+        indexShardDao.claimLease(indexShard.getId(), "node1", PROCESS_A, LEASE_MS);
+
+        assertThat(indexShardDao.markCorrupt(indexShard.getId(), PROCESS_A, "checksum failed")).isTrue();
+
+        final IndexShard corrupt = indexShardDao.fetch(indexShard.getId()).orElseThrow();
+        assertThat(corrupt.getStatus()).isEqualTo(IndexShardStatus.CORRUPT);
+        assertThat(corrupt.getCorruptReason()).isEqualTo("checksum failed");
+        assertThat(indexShardDao.findLeasedShardIds(PROCESS_A)).isEmpty();
+        // Not opened again by another node.
+        assertThat(indexShardDao.claimLease(indexShard.getId(), "node2", PROCESS_B, LEASE_MS)).isFalse();
+    }
+
+    @Test
+    void testMarkCorrupt_notWhileAnotherProcessHoldsTheLeaseOrOnceDeleted() {
+        final IndexShard leased = createClosedShard(VolumeType.SHARED, "node1");
+        indexShardDao.claimLease(leased.getId(), "node2", PROCESS_B, LEASE_MS);
+        final IndexShard deleted = createClosedShard(VolumeType.LOCAL, "node1");
+        indexShardDao.logicalDelete(deleted.getId(), PROCESS_A);
+
+        assertThat(indexShardDao.markCorrupt(leased.getId(), PROCESS_A, "corrupt")).isFalse();
+        assertThat(indexShardDao.markCorrupt(leased.getId(), null, "corrupt")).isFalse();
+        assertThat(indexShardDao.markCorrupt(deleted.getId(), null, "corrupt")).isFalse();
+        assertThat(indexShardDao.fetch(deleted.getId()).orElseThrow().getStatus())
+                .isEqualTo(IndexShardStatus.DELETED);
+    }
+
+    @Test
+    void testMarkCorrupt_longReasonIsCutToFit() {
+        final IndexShard indexShard = createClosedShard(VolumeType.LOCAL, "node1");
+
+        assertThat(indexShardDao.markCorrupt(indexShard.getId(), null, "x".repeat(5_000))).isTrue();
+
+        final String reason = indexShardDao.fetch(indexShard.getId()).orElseThrow().getCorruptReason();
+        assertThat(reason).hasSize(1_000).endsWith("...");
+    }
+
+    @Test
+    void testCloseWriter_corrupt_markedCorruptWithTheReason() {
+        final IndexShard indexShard = createClosedShard(VolumeType.SHARED, "node1");
+        indexShardDao.claimLease(indexShard.getId(), "node1", PROCESS_A, LEASE_MS);
+        indexShardDao.markOpen(indexShard.getId(), "writer");
+
+        assertThat(indexShardDao.closeWriter(indexShard.getId(), "writer", PROCESS_A, null, false, "bad segment"))
+                .isPresent();
+
+        final IndexShard corrupt = indexShardDao.fetch(indexShard.getId()).orElseThrow();
+        assertThat(corrupt.getStatus()).isEqualTo(IndexShardStatus.CORRUPT);
+        assertThat(corrupt.getCorruptReason()).isEqualTo("bad segment");
+        assertThat(indexShardDao.findLeasedShardIds(PROCESS_A)).isEmpty();
+    }
+
+    @Test
+    void testCloseWriter_notCorrupt_closedWithNoReason() {
+        final IndexShard indexShard = createClosedShard(VolumeType.LOCAL, "node1");
+        indexShardDao.setStatus(indexShard.getId(), IndexShardStatus.OPENING);
+        indexShardDao.markOpen(indexShard.getId(), "writer");
+
+        assertThat(indexShardDao.closeWriter(indexShard.getId(), "writer", null, null, true, null)).isPresent();
+
+        final IndexShard closed = indexShardDao.fetch(indexShard.getId()).orElseThrow();
+        assertThat(closed.getStatus()).isEqualTo(IndexShardStatus.CLOSED);
+        assertThat(closed.getCorruptReason()).isNull();
+    }
+
+    @Test
     void testReleaseLease_expiredLeaseCanStillBeGivenUpByItsHolder() {
         final IndexShard indexShard = createClosedShard(VolumeType.SHARED, "node1");
         indexShardDao.claimLease(indexShard.getId(), "node1", PROCESS_A, -1_000);

@@ -111,13 +111,25 @@ public interface IndexShardDao {
     /// @param pruneCommitsDelayMs How long from now the shard's replaced commits must be kept for, or null if
     ///                            the writer left none behind.
     /// @param clean               True if the writer closed cleanly, so its rows and purges were committed.
+    /// @param corruptReason       Why the writer found the shard unusable, which marks the shard as corrupt
+    ///                            rather than closed, or null if it found nothing wrong.
     /// @return The ids of the tasks whose *written* rows were marked *committed*, which may now be complete,
     /// or empty if the shard no longer had that writer, so nothing was done.
     Optional<Set<Long>> closeWriter(long id,
                                     String writerId,
                                     String leaseInstanceId,
                                     Long pruneCommitsDelayMs,
-                                    boolean clean);
+                                    boolean clean,
+                                    String corruptReason);
+
+    /// Marks a shard that could not be opened as corrupt, with the reason, and gives up any lease on it, in
+    /// one update. Nothing is done if the shard has been deleted, or another process holds its lease.
+    ///
+    /// @param id              The database ID of the shard.
+    /// @param leaseInstanceId The process that holds the lease, or null if the shard has none.
+    /// @param reason          Why the shard is unusable. Cut to the column's length if longer.
+    /// @return True if the shard has been marked as corrupt.
+    boolean markCorrupt(long id, String leaseInstanceId, String reason);
 
     /// Claims the lease on a shard on a shared volume and marks the shard as opening, in one update, so
     /// that of two nodes that try to open a shard for writing only one can succeed.

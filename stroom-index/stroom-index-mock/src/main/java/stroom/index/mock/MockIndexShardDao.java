@@ -153,7 +153,8 @@ public class MockIndexShardDao implements IndexShardDao {
                                                         final String writerId,
                                                         final String leaseInstanceId,
                                                         final Long pruneCommitsDelayMs,
-                                                        final boolean clean) {
+                                                        final boolean clean,
+                                                        final String corruptReason) {
         if (!writerId.equals(writers.get(id)) || !Objects.equals(leaseInstanceId, leases.get(id))) {
             return Optional.empty();
         }
@@ -164,10 +165,27 @@ public class MockIndexShardDao implements IndexShardDao {
             && (IndexShardStatus.OPENING.equals(indexShard.getStatus())
                 || IndexShardStatus.OPEN.equals(indexShard.getStatus())
                 || IndexShardStatus.CLOSING.equals(indexShard.getStatus()))) {
-            map.put(id, indexShard.copy().status(IndexShardStatus.CLOSED).build());
+            map.put(id, corruptReason == null
+                    ? indexShard.copy().status(IndexShardStatus.CLOSED).build()
+                    : indexShard.copy().status(IndexShardStatus.CORRUPT).corruptReason(corruptReason).build());
         }
         // No record is kept of what tasks have written.
         return Optional.of(Set.of());
+    }
+
+    @Override
+    public synchronized boolean markCorrupt(final long id, final String leaseInstanceId, final String reason) {
+        final IndexShard indexShard = map.get(id);
+        final String lease = leases.get(id);
+        if (indexShard == null
+            || IndexShardStatus.DELETED.equals(indexShard.getStatus())
+            || (lease != null && !lease.equals(leaseInstanceId))) {
+            return false;
+        }
+        writers.remove(id);
+        leases.remove(id);
+        map.put(id, indexShard.copy().status(IndexShardStatus.CORRUPT).corruptReason(reason).build());
+        return true;
     }
 
     @Override

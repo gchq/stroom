@@ -227,7 +227,7 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
     void dropWriterOfLostLease(final long indexShardId) {
         final ShardSlot slot = slots.get(indexShardId);
         if (slot != null && !indexShardLeases.isHeld(indexShardId)) {
-            slot.close(false);
+            slot.close();
         }
     }
 
@@ -364,10 +364,40 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
         }
     }
 
-    private static void checkWritable(final IndexShard indexShard) {
+    // A shard that can never be written to is broken, rather than a failure of this node, so that it is not
+    // tried again and again.
+    private void checkUsable(final IndexShard indexShard) {
+        final long indexShardId = indexShard.getId();
+        if (IndexShardStatus.CORRUPT.equals(indexShard.getStatus())) {
+            throw new ShardBrokenException("Unable to open index shard " + indexShardId
+                                           + " for writing as it is marked as corrupt");
+        }
+        try {
+            LuceneVersionUtil.getLuceneVersion(indexShard.getIndexVersion());
+        } catch (final RuntimeException e) {
+            final ShardCorruptException corrupt = new ShardCorruptException("Unable to open index shard "
+                                                                            + indexShardId
+                                                                            + " as its Lucene version, "
+                                                                            + indexShard.getIndexVersion()
+                                                                            + ", is unknown", e);
+            markCorrupt(indexShardId, null, corrupt);
+            throw corrupt;
+        }
         if (!isWritable(indexShard)) {
-            throw new IndexException("Unable to open index shard " + indexShard.getId() + " for writing as its "
-                                     + "Lucene version, " + indexShard.getIndexVersion() + ", is only read");
+            throw new ShardBrokenException("Unable to open index shard " + indexShardId + " for writing as its "
+                                           + "Lucene version, " + indexShard.getIndexVersion() + ", is only read");
+        }
+    }
+
+    // Marks a shard found unusable at open as corrupt, giving up the lease this process holds on it, if any.
+    private void markCorrupt(final long indexShardId,
+                             final String leaseInstanceId,
+                             final ShardCorruptException corrupt) {
+        LOGGER.error(() -> LogUtil.message("Marking index shard {} as corrupt: {}",
+                indexShardId, corrupt.getMessage()), corrupt);
+        if (!indexShardDao.markCorrupt(indexShardId, leaseInstanceId, corrupt.getMessage())) {
+            LOGGER.warn("Unable to mark index shard {} as corrupt, as it has been deleted or another process "
+                        + "holds its lease", indexShardId);
         }
     }
 
@@ -381,7 +411,7 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
 
             // Get the index fields.
             final IndexShard indexShard = optional.get();
-            checkWritable(indexShard);
+            checkUsable(indexShard);
             final LuceneIndexDoc luceneIndexDoc = luceneIndexDocCache.get(new DocRef(LuceneIndexDoc.TYPE,
                     indexShard.getIndexUuid()));
 
@@ -453,14 +483,24 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
                         LOGGER.error(() -> "Unable to delete new index shard (" + e2.getMessage() + ")", e2);
                     }
 
-                } else {
+                } else if (e instanceof final ShardCorruptException corrupt) {
                     try {
-                        // Something went wrong so set the shard state back to closed.
-                        LOGGER.error(() -> "Error opening index shard " + indexShardId, e);
-                        resetOrRelease(indexShardId, null, leased);
+                        markCorrupt(indexShardId, leased
+                                ? indexShardLeases.getInstanceId()
+                                : null, corrupt);
+                        if (leased) {
+                            // Given up in the same update.
+                            indexShardLeases.forget(indexShardId);
+                        }
                     } catch (final RuntimeException e2) {
-                        LOGGER.error(() -> "Unable to reset index shard (" + e2.getMessage() + ")", e2);
+                        LOGGER.error(() -> "Unable to mark index shard " + indexShardId + " as corrupt ("
+                                           + e2.getMessage() + ")", e2);
+                        resetOrReleaseQuietly(indexShardId, leased);
                     }
+                } else {
+                    // Something went wrong so set the shard state back to closed.
+                    LOGGER.error(() -> "Error opening index shard " + indexShardId, e);
+                    resetOrReleaseQuietly(indexShardId, leased);
                 }
 
                 throw e;
@@ -506,7 +546,8 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
                             ? indexShardLeases.getInstanceId()
                             : null,
                     getPruneCommitsDelayMs(indexShardWriter),
-                    indexShardWriter.isClosedCleanly());
+                    indexShardWriter.isClosedCleanly(),
+                    indexShardWriter.getCorruptReason());
             if (tryCloseInDatabase(close)) {
                 closeFailingSinceMs.remove(indexShardId);
                 return true;
@@ -557,7 +598,8 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
                     close.writerId(),
                     close.leaseInstanceId(),
                     close.pruneCommitsDelayMs(),
-                    close.clean());
+                    close.clean(),
+                    close.corruptReason());
         } catch (final RuntimeException e) {
             LOGGER.error(() -> LogUtil.message("Unable to record the close of index shard {}. Will try again: {}",
                     indexShardId, LogUtil.exceptionMessage(e)), e);
@@ -565,6 +607,10 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
         }
 
         if (result.isPresent()) {
+            if (close.corruptReason() != null) {
+                LOGGER.error(() -> LogUtil.message("Marked index shard {} as corrupt: {}",
+                        indexShardId, close.corruptReason()));
+            }
             if (close.leased()) {
                 indexShardLeases.forget(indexShardId);
             }
@@ -598,6 +644,14 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
 
     // Marks a shard as closed. A shard on a local volume is simply reset. One on a shared volume has its
     // lease given up in the same update, and only if this process still holds it.
+    private void resetOrReleaseQuietly(final long indexShardId, final boolean leased) {
+        try {
+            resetOrRelease(indexShardId, null, leased);
+        } catch (final RuntimeException e) {
+            LOGGER.error(() -> "Unable to reset index shard (" + e.getMessage() + ")", e);
+        }
+    }
+
     private void resetOrRelease(final long indexShardId, final Long pruneCommitsDelayMs, final boolean leased) {
         if (leased) {
             indexShardLeases.release(indexShardId, pruneCommitsDelayMs);
@@ -787,7 +841,7 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
                 final long idleMs = nowMs - slot.getLastUsedMs();
                 if (idleMs >= idleCloseMs) {
                     LOGGER.debug("Closing index shard {} as it has been idle for {}ms", indexShardId, idleMs);
-                    runInBackground("Closing writer", () -> slot.close(false));
+                    runInBackground("Closing writer", () -> slot.close());
                 } else {
                     open.add(slot);
                     if (slot.hasUnflushedUse()
@@ -795,7 +849,7 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
                         flushInBackground(indexShardId);
                     }
                 }
-            } else if (slot.getState() == State.CLOSED) {
+            } else if (slot.getState() == State.CLOSED || slot.getState() == State.BROKEN) {
                 slots.computeIfPresent(indexShardId, (k, v) -> v == slot && slot.retire()
                         ? null
                         : v);
@@ -819,7 +873,7 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
                     .map(slot -> new LastUse(slot, slot.getLastUsedMs()))
                     .sorted(Comparator.comparingLong(LastUse::lastUsedMs))
                     .limit(excess)
-                    .forEach(lastUse -> runInBackground("Closing writer", () -> lastUse.slot().close(false)));
+                    .forEach(lastUse -> runInBackground("Closing writer", () -> lastUse.slot().close()));
         }
     }
 
@@ -852,7 +906,7 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
             LOGGER.debug("Deleted {}", indexShardId);
             final ShardSlot slot = slots.get(indexShardId);
             if (slot != null) {
-                runInBackground("Closing writer", () -> slot.close(false));
+                runInBackground("Closing writer", () -> slot.close());
             }
             return true;
         } else if (indexShardDao.isLeased(indexShardId)) {
@@ -962,7 +1016,7 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
     private void closeAllAndWait() {
         // Close every writer. One being opened is closed by its open, which sees that this node is
         // stopping.
-        slots.values().forEach(slot -> runInBackground("Closing writer", () -> slot.close(false)));
+        slots.values().forEach(slot -> runInBackground("Closing writer", () -> slot.close()));
 
         // Report on closing progress. Closes whose recording is being tried again are waited for only
         // a while, as the database may be down for longer.
@@ -1041,7 +1095,7 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
                 // not have seen that the node is stopping, so it is asked to close again.
                 slots.values().forEach(slot -> {
                     if (slot.getState() == State.OPEN) {
-                        runInBackground("Closing writer", () -> slot.close(false));
+                        runInBackground("Closing writer", () -> slot.close());
                     }
                 });
                 // The sweep no longer runs, so the closes that could not be recorded are tried again here.
@@ -1133,7 +1187,8 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
                                 boolean leased,
                                 String leaseInstanceId,
                                 Long pruneCommitsDelayMs,
-                                boolean clean) {
+                                boolean clean,
+                                String corruptReason) {
 
     }
 }

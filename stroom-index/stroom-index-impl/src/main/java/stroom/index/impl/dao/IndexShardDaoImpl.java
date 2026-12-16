@@ -93,6 +93,7 @@ class IndexShardDaoImpl implements IndexShardDao {
 
     // The database's clock, so that lease times do not depend on the clocks of the nodes agreeing.
     private static final Field<Long> DB_TIME_MS = DbTime.NOW_MS;
+    private static final int CORRUPT_REASON_LENGTH = INDEX_SHARD.CORRUPT_REASON.getDataType().length();
 
     private static final Function<Record, IndexShard> RECORD_TO_INDEX_SHARD_MAPPER = record -> IndexShard
             .builder()
@@ -110,6 +111,7 @@ class IndexShardDaoImpl implements IndexShardDao {
             .indexVersion(record.get(INDEX_SHARD.INDEX_VERSION))
             .nodeName(record.get(INDEX_SHARD.NODE_NAME))
             .indexUuid(record.get(INDEX_SHARD.INDEX_UUID))
+            .corruptReason(record.get(INDEX_SHARD.CORRUPT_REASON))
             .build();
 
     private static final BiFunction<IndexShard, IndexShardRecord, IndexShardRecord> INDEX_SHARD_TO_RECORD_MAPPER =
@@ -356,6 +358,32 @@ class IndexShardDaoImpl implements IndexShardDao {
     }
 
     @Override
+    public boolean markCorrupt(final long id, final String leaseInstanceId, final String reason) {
+        final Condition leaseCondition = leaseInstanceId == null
+                ? INDEX_SHARD.LEASE_INSTANCE_ID.isNull()
+                : INDEX_SHARD.LEASE_INSTANCE_ID.isNull().or(INDEX_SHARD.LEASE_INSTANCE_ID.eq(leaseInstanceId));
+        return JooqUtil.contextResult(indexDbConnProvider, context -> context
+                .update(INDEX_SHARD)
+                .set(INDEX_SHARD.STATUS, IndexShardStatus.CORRUPT.getPrimitiveValue())
+                .set(INDEX_SHARD.CORRUPT_REASON, toCorruptReason(reason))
+                .setNull(INDEX_SHARD.WRITER_ID)
+                .setNull(INDEX_SHARD.LEASE_INSTANCE_ID)
+                .setNull(INDEX_SHARD.LEASE_EXPIRY_MS)
+                .where(INDEX_SHARD.ID.eq(id))
+                .and(INDEX_SHARD.STATUS.ne(IndexShardStatus.DELETED.getPrimitiveValue()))
+                .and(leaseCondition)
+                .execute()) > 0;
+    }
+
+    // Cut to fit the column, as a reason too long to store would stop the shard being marked at all.
+    private static String toCorruptReason(final String reason) {
+        final String text = Objects.requireNonNullElse(reason, "Unknown");
+        return text.length() <= CORRUPT_REASON_LENGTH
+                ? text
+                : text.substring(0, CORRUPT_REASON_LENGTH - 3) + "...";
+    }
+
+    @Override
     public boolean logicalDelete(final long id, final String instanceId) {
         return JooqUtil.contextResult(indexDbConnProvider, context -> context
                 .update(INDEX_SHARD)
@@ -382,7 +410,8 @@ class IndexShardDaoImpl implements IndexShardDao {
                                            final String writerId,
                                            final String leaseInstanceId,
                                            final Long pruneCommitsDelayMs,
-                                           final boolean clean) {
+                                           final boolean clean,
+                                           final String corruptReason) {
         Objects.requireNonNull(writerId);
         final Field<Long> pruneCommitsAfterMs = pruneCommitsDelayMs == null
                 ? INDEX_SHARD.PRUNE_COMMITS_AFTER_MS
@@ -434,7 +463,12 @@ class IndexShardDaoImpl implements IndexShardDao {
             }
 
             context.update(INDEX_SHARD)
-                    .set(INDEX_SHARD.STATUS, closedIfOpen())
+                    .set(INDEX_SHARD.STATUS, corruptReason == null
+                            ? closedIfOpen()
+                            : DSL.val(IndexShardStatus.CORRUPT.getPrimitiveValue()))
+                    .set(INDEX_SHARD.CORRUPT_REASON, corruptReason == null
+                            ? INDEX_SHARD.CORRUPT_REASON
+                            : DSL.val(toCorruptReason(corruptReason)))
                     .setNull(INDEX_SHARD.WRITER_ID)
                     .setNull(INDEX_SHARD.LEASE_INSTANCE_ID)
                     .setNull(INDEX_SHARD.LEASE_EXPIRY_MS)

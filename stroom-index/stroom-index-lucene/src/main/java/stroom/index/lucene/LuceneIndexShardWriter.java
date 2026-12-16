@@ -22,6 +22,7 @@ import stroom.index.impl.IndexShardCommitListener;
 import stroom.index.impl.IndexShardDao;
 import stroom.index.impl.IndexShardUtil;
 import stroom.index.impl.IndexShardWriter;
+import stroom.index.impl.ShardCorruptException;
 import stroom.index.impl.ShardFullException;
 import stroom.index.impl.UncheckedLockObtainException;
 import stroom.index.lucene.analyser.AnalyzerFactory;
@@ -47,7 +48,10 @@ import org.apache.lucene.analysis.miscellaneous.PerFieldAnalyzerWrapper;
 import org.apache.lucene.document.Document;
 import org.apache.lucene.document.Field;
 import org.apache.lucene.document.LongPoint;
+import org.apache.lucene.index.CorruptIndexException;
 import org.apache.lucene.index.DirectoryReader;
+import org.apache.lucene.index.IndexFormatTooNewException;
+import org.apache.lucene.index.IndexFormatTooOldException;
 import org.apache.lucene.index.IndexNotFoundException;
 import org.apache.lucene.index.IndexWriter;
 import org.apache.lucene.index.IndexWriterConfig;
@@ -189,7 +193,7 @@ class LuceneIndexShardWriter implements IndexShardWriter {
                 // The directory of a shard that nothing has been committed to can be empty, e.g. if its node
                 // died as it was being created, in which case there is nothing to find.
                 if (count == 0 && indexShard.getDocumentCount() > 0) {
-                    throw new IndexException("Unable to find any index shard data in directory: " + path);
+                    throw new ShardCorruptException("Unable to find any index shard data in directory: " + path);
                 }
 
             } else {
@@ -197,7 +201,7 @@ class LuceneIndexShardWriter implements IndexShardWriter {
                 LOGGER.debug(() ->
                         dir + " doesn't exist, doc count: " + indexShard.getDocumentCount() + " " + this);
                 if (indexShard.getDocumentCount() > 0) {
-                    throw new IndexException("Unable to find any index shard data in directory: " + path);
+                    throw new ShardCorruptException("Unable to find any index shard data in directory: " + path);
                 }
 
                 // Try and make all required directories.
@@ -286,8 +290,30 @@ class LuceneIndexShardWriter implements IndexShardWriter {
         } catch (final LockObtainFailedException e) {
             throw new UncheckedLockObtainException(e);
         } catch (final IOException e) {
+            final Throwable corruption = findCorruption(e);
+            if (corruption != null) {
+                // Lucene found the index itself to be unusable, which no node can put right.
+                throw new ShardCorruptException("Unable to open index shard " + indexShard.getId() + ": "
+                                                + corruption.getMessage(), e);
+            }
+            // E.g. a disk that is failing, which is no fault of the shard's.
             throw new UncheckedIOException(e);
         }
+    }
+
+    // The exception that says an index is corrupt, or of a format Lucene can't read, if it is that or one of
+    // its causes. Other IO exceptions, e.g. of a failing disk, are no fault of the index.
+    private static Throwable findCorruption(final Throwable e) {
+        Throwable cause = e;
+        while (cause != null) {
+            if (cause instanceof CorruptIndexException
+                || cause instanceof IndexFormatTooOldException
+                || cause instanceof IndexFormatTooNewException) {
+                return cause;
+            }
+            cause = cause.getCause();
+        }
+        return null;
     }
 
     @Override
@@ -528,6 +554,17 @@ class LuceneIndexShardWriter implements IndexShardWriter {
     @Override
     public boolean isUnusable() {
         return leaseLost || !open.get() || !indexWriter.isOpen();
+    }
+
+    @Override
+    public String getCorruptReason() {
+        final IndexWriter writer = indexWriter;
+        final Throwable corruption = writer == null
+                ? null
+                : findCorruption(writer.getTragicException());
+        return corruption == null
+                ? null
+                : corruption.getMessage();
     }
 
     @Override
