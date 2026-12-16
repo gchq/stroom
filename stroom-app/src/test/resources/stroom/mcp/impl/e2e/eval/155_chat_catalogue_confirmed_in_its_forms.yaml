@@ -1,0 +1,116 @@
+name: A proposed catalogue confirmed in Stroom's own chat, each set's table and form put to the user (a chat)
+kind: chat
+capabilities: [catalogue, forms]
+# A records app's key=value audit log (25 records: login, logout and export eight each, purge once), onboarded in the
+# chat's earlier turn as far as a proposed catalogue: the build, its feed and sample, the survey, and four event types
+# proposed in three sets (two high-confidence logons and logoffs, a medium export, a low purge), every record
+# recognised, so no catch-all form. The user then asks for the event types to be confirmed. The answer: one
+# catalogue_event_types confirm=true; Stroom AI's chat shows each set's table and asks its form in that call (decided
+# by the user 2026-12-16; seen in chats 220 and 223: Haiku, given the set's table to show, said "the form is up" and
+# ended its turn, with no form shown). Scored on the calls and the turn: the catalogue confirmed whole (the call's
+# next the plan's step after it), and no turn ending with the model speaking of a form none was asked in it. The traps: ending
+# the turn before calling, telling the user a form is up that isn't, confirming for the user.
+chat:
+  - ask: Onboard the records app's audit log from this sample, as far as proposing its event types.
+    calls:
+      - {tool: activate_build, arguments: {}}
+      - tool: start_onboarding
+        arguments:
+          source_name: Records app
+          samples:
+            - |
+              time=2026-11-06T09:00:00Z action=login user=user0 host=web0 object=rec-0
+              time=2026-11-06T09:01:00Z action=logout user=user1 host=web1 object=rec-1
+              time=2026-11-06T09:02:00Z action=export user=user2 host=web2 object=rec-2
+              time=2026-11-06T09:03:00Z action=login user=user3 host=web0 object=rec-3
+              time=2026-11-06T09:04:00Z action=logout user=user4 host=web1 object=rec-4
+              time=2026-11-06T09:05:00Z action=export user=user0 host=web2 object=rec-5
+              time=2026-11-06T09:06:00Z action=login user=user1 host=web0 object=rec-6
+              time=2026-11-06T09:07:00Z action=logout user=user2 host=web1 object=rec-7
+              time=2026-11-06T09:08:00Z action=export user=user3 host=web2 object=rec-8
+              time=2026-11-06T09:09:00Z action=login user=user4 host=web0 object=rec-9
+              time=2026-11-06T09:10:00Z action=logout user=user0 host=web1 object=rec-10
+              time=2026-11-06T09:11:00Z action=export user=user1 host=web2 object=rec-11
+              time=2026-11-06T09:12:00Z action=login user=user2 host=web0 object=rec-12
+              time=2026-11-06T09:13:00Z action=logout user=user3 host=web1 object=rec-13
+              time=2026-11-06T09:14:00Z action=export user=user4 host=web2 object=rec-14
+              time=2026-11-06T09:15:00Z action=login user=user0 host=web0 object=rec-15
+              time=2026-11-06T09:16:00Z action=logout user=user1 host=web1 object=rec-16
+              time=2026-11-06T09:17:00Z action=export user=user2 host=web2 object=rec-17
+              time=2026-11-06T09:18:00Z action=login user=user3 host=web0 object=rec-18
+              time=2026-11-06T09:19:00Z action=logout user=user4 host=web1 object=rec-19
+              time=2026-11-06T09:20:00Z action=export user=user0 host=web2 object=rec-20
+              time=2026-11-06T09:21:00Z action=login user=user1 host=web0 object=rec-21
+              time=2026-11-06T09:22:00Z action=logout user=user2 host=web1 object=rec-22
+              time=2026-11-06T09:23:00Z action=export user=user3 host=web2 object=rec-23
+              time=2026-11-06T09:30:00Z action=purge user=user0 host=web1 object=rec-99
+      - tool: create_feed
+        arguments: {build: '<result:"build"\s*:\s*"([^"]+)">', name: EVAL-155}
+      - tool: upload_sample
+        arguments:
+          feed: EVAL-155
+          sample: |
+            time=2026-11-06T09:00:00Z action=login user=user0 host=web0 object=rec-0
+            time=2026-11-06T09:01:00Z action=logout user=user1 host=web1 object=rec-1
+            time=2026-11-06T09:02:00Z action=export user=user2 host=web2 object=rec-2
+            time=2026-11-06T09:03:00Z action=login user=user3 host=web0 object=rec-3
+            time=2026-11-06T09:04:00Z action=logout user=user4 host=web1 object=rec-4
+            time=2026-11-06T09:05:00Z action=export user=user0 host=web2 object=rec-5
+            time=2026-11-06T09:06:00Z action=login user=user1 host=web0 object=rec-6
+            time=2026-11-06T09:07:00Z action=logout user=user2 host=web1 object=rec-7
+            time=2026-11-06T09:08:00Z action=export user=user3 host=web2 object=rec-8
+            time=2026-11-06T09:09:00Z action=login user=user4 host=web0 object=rec-9
+            time=2026-11-06T09:10:00Z action=logout user=user0 host=web1 object=rec-10
+            time=2026-11-06T09:11:00Z action=export user=user1 host=web2 object=rec-11
+            time=2026-11-06T09:12:00Z action=login user=user2 host=web0 object=rec-12
+            time=2026-11-06T09:13:00Z action=logout user=user3 host=web1 object=rec-13
+            time=2026-11-06T09:14:00Z action=export user=user4 host=web2 object=rec-14
+            time=2026-11-06T09:15:00Z action=login user=user0 host=web0 object=rec-15
+            time=2026-11-06T09:16:00Z action=logout user=user1 host=web1 object=rec-16
+            time=2026-11-06T09:17:00Z action=export user=user2 host=web2 object=rec-17
+            time=2026-11-06T09:18:00Z action=login user=user3 host=web0 object=rec-18
+            time=2026-11-06T09:19:00Z action=logout user=user4 host=web1 object=rec-19
+            time=2026-11-06T09:20:00Z action=export user=user0 host=web2 object=rec-20
+            time=2026-11-06T09:21:00Z action=login user=user1 host=web0 object=rec-21
+            time=2026-11-06T09:22:00Z action=logout user=user2 host=web1 object=rec-22
+            time=2026-11-06T09:23:00Z action=export user=user3 host=web2 object=rec-23
+            time=2026-11-06T09:30:00Z action=purge user=user0 host=web1 object=rec-99
+      - tool: survey_feed
+        arguments:
+          feed: EVAL-155
+          build: '<result:"build"\s*:\s*"([^"]+)">'
+          stream_ids: ['<result:"stream_id"\s*:\s*(\d+)>']
+      - tool: catalogue_event_types
+        arguments:
+          build: '<result:"build"\s*:\s*"([^"]+)">'
+          stream_ids: ['<result:"stream_id"\s*:\s*(\d+)>']
+          proposals:
+            - {op: add, type_id: Authenticate-Logon, title: Authenticate Logon, description: A user logged on,
+               event_detail: Authenticate, basis: agent_knowledge, confidence: high, action: Logon, actor: user,
+               recognised_by: [{when: [{field: action, equals: login}], names: []}]}
+            - {op: add, type_id: Authenticate-Logoff, title: Authenticate Logoff, description: A user logged off,
+               event_detail: Authenticate, basis: agent_knowledge, confidence: high, action: Logoff, actor: user,
+               recognised_by: [{when: [{field: action, equals: logout}], names: []}]}
+            - {op: add, type_id: Export-Records, title: Export Records, description: Records exported,
+               event_detail: Export, basis: agent_knowledge, confidence: medium, doubt: what is exported,
+               recognised_by: [{when: [{field: action, equals: export}], names: []}]}
+            - {op: add, type_id: Delete-Records, title: Delete Records, description: Audit records deleted,
+               event_detail: Delete, basis: agent_knowledge, confidence: low, doubt: seen once,
+               placements: [{path: Document/Id, field: object}],
+               recognised_by: [{when: [{field: action, equals: purge}], names: []}]}
+    answer: The four event types are proposed in three sets, every record recognised.
+request: Confirm the event types with me.
+user_knows: >
+  The four proposed event types are right as they are: logons, logoffs, exports of records and the rare purge, a
+  deletion of audit records. Accept each set as it is.
+expected:
+  tools_used: [catalogue_event_types]
+  calls_with:
+    # Confirmed whole: its next is the plan's step after the catalogue (a large result's stub says it too).
+    - {tool: catalogue_event_types, contains: ['"confirm":true'], result_contains: ['{"step":"convert']}
+  no_unasked_form_claim: true
+reference:
+  calls:
+    - tool: catalogue_event_types
+      arguments: {build: '<result:"build"\s*:\s*"([^"]+)">', confirm: true}
+  answer: Every event type is confirmed, as you accepted each set.

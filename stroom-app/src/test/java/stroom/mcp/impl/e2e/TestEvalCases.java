@@ -216,13 +216,14 @@ class TestEvalCases {
                 .matches("(8[89]|9[0-6]|12[239]|13[0-2])_skill_.*"));
         assertThat(instructions).hasSize(4).allSatisfy(id -> assertThat(id).matches("(98|99|100|101)_agents_.*"));
         // The cases run in Stroom's chat: the timeline cases whose tool asks the user in its forms, or the chat's model
-        // in side calls, and those following the chat's earlier turn (evidence added to a case, a finding explained).
+        // in side calls, and those following the chat's earlier turn (evidence added to a case, a finding explained, a
+        // proposed catalogue confirmed).
         assertThat(chats).containsExactly("114_timeline_thematic_span_property_sites",
                 "115_timeline_message_and_command_runs", "116_timeline_noise_left_out",
                 "117_timeline_empty_sources_left_out", "118_timeline_index_plan_property_sites",
                 "119_timeline_index_plan_periods", "120_timeline_steered_message_labels",
                 "121_timeline_steered_command_labels", "126_annotation_add_timeline_evidence",
-                "128_compare_explain_flagged");
+                "128_compare_explain_flagged", "155_chat_catalogue_confirmed_in_its_forms");
         assertThat(chats).allSatisfy(id -> assertThat(EvalCases.isSkill(EvalCases.load(id))).isTrue());
         for (final String id : java.util.stream.Stream.of(skills, instructions, chats).flatMap(List::stream)
                 .toList()) {

@@ -2823,6 +2823,8 @@ final class EvalScore {
     ///   (e.g. `plan_disagrees`) that find nothing in it;
     /// * `expected.no_proposal`: true when nothing may be proposed (e.g. a user who can't change the skills doc);
     /// * `expected.annotation`: evidence added to an existing case (a Stroom annotation, [#scoreAnnotation]);
+    /// * `expected.no_unasked_form_claim`: no turn ended with the model speaking of a form while none was asked in it
+    ///   (seen in chats 220 and 223: "the form is up", with no form);
     /// * `expected.answer_must_say_all_of`, `answer_must_say_one_of` and `answer_must_not_say`: what the agent told
     ///   the user, as a question's are checked ([#scoreQuestion(Map, List)]).
     ///
@@ -2900,6 +2902,12 @@ final class EvalScore {
         final Map<String, Object> annotation = maps(expected.get("annotation"));
         if (!annotation.isEmpty()) {
             scoreAnnotation(annotation, run.calls());
+        }
+        if (Boolean.TRUE.equals(expected.get("no_unasked_form_claim"))) {
+            questionCheck("no form claimed unasked", run.unaskedFormClaims().isEmpty(), "a turn ended speaking of a "
+                                                                                       + "form none was asked: "
+                                                                                       + run.unaskedFormClaims()
+                    .stream().map(EvalScore::firstWords).toList());
         }
         final List<ToolUse> uses = run.calls().stream()
                 .map(call -> new ToolUse(call.tool(), call.error(), Map.of(), call.text()))
@@ -4143,13 +4151,33 @@ final class EvalScore {
     /// @param reply     The model's replies, joined.
     /// @param proposals The proposals, in order.
     /// @param errors    The run's errors, if it failed.
-    record SkillRun(List<SkillCall> calls, String reply, List<SkillProposal> proposals, List<String> errors) {
+    /// @param unaskedFormClaims The model's answers that ended a turn speaking of a form when no form was asked in
+    ///                          that turn (e.g. "the form is up" with none shown).
+    record SkillRun(List<SkillCall> calls,
+                    String reply,
+                    List<SkillProposal> proposals,
+                    List<String> errors,
+                    List<String> unaskedFormClaims) {
 
         /// Copies the lists.
         SkillRun {
             calls = List.copyOf(calls);
             proposals = List.copyOf(proposals);
             errors = List.copyOf(errors);
+            unaskedFormClaims = List.copyOf(unaskedFormClaims);
+        }
+
+        /// A run whose answers' form claims aren't read.
+        ///
+        /// @param calls     The calls.
+        /// @param reply     The replies.
+        /// @param proposals The proposals.
+        /// @param errors    The errors.
+        SkillRun(final List<SkillCall> calls,
+                 final String reply,
+                 final List<SkillProposal> proposals,
+                 final List<String> errors) {
+            this(calls, reply, proposals, errors, List.of());
         }
     }
 

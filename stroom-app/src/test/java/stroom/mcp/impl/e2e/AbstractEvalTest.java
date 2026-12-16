@@ -37,6 +37,7 @@ import stroom.ai.impl.workspace.SessionWorkspace;
 import stroom.ai.impl.workspace.WorkspacePath;
 import stroom.ai.shared.AiChat;
 import stroom.ai.shared.AiChatMessage;
+import stroom.ai.shared.AiMessageType;
 import stroom.ai.shared.AiToolAccess;
 import stroom.ai.shared.AiUserActionResult;
 import stroom.annotation.impl.AnnotationService;
@@ -224,6 +225,8 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
     // A skill case's placeholders in a scripted call's arguments: a folder's skills doc, and a value from a result.
     private static final Pattern SKILLS_PLACEHOLDER = Pattern.compile("<SKILLS (\\S+)>");
     private static final Pattern RESULT_PLACEHOLDER = Pattern.compile("<result:(.+)>");
+    // A form spoken of in an answer.
+    private static final Pattern FORM_WORD = Pattern.compile("(?i)\\bforms?\\b");
 
     // The calls that save a translation XSLT ([#scoreBuildChecks]).
     private static final Set<String> TRANSLATION_SAVES = Set.of("build_translation_xslt", "save_xslt",
@@ -1257,7 +1260,7 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
             }
         }
         score.scoreSkill(evalCase, new EvalScore.SkillRun(calls, String.join("\n\n", EvalChat.replies(messages)),
-                proposals, EvalChat.errors(messages)));
+                proposals, EvalChat.errors(messages), unaskedFormClaims(messages)));
         // A skill's findings file, as the chat's workspace holds it.
         score.scoreFindingsFile(evalCase, calls, path -> chatFile(setup, path));
         // A table call's Markdown table read as a question's is, so its rows are scored as an answer.
@@ -1312,6 +1315,25 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
         return stripped.startsWith("System/") || "System".equals(stripped)
                 ? stripped
                 : "System/" + stripped;
+    }
+
+    // The model's answers that ended a turn speaking of a form when none was asked in that turn.
+    static List<String> unaskedFormClaims(final List<AiChatMessage> messages) {
+        final List<String> out = new ArrayList<>();
+        boolean asked = false;
+        for (final AiChatMessage message : messages) {
+            if (message.getMessageType() == AiMessageType.USER_MESSAGE) {
+                asked = false;
+            } else if (message.getMessageType() == AiMessageType.ELICITATION) {
+                asked = true;
+            } else if (message.getMessageType() == AiMessageType.AI_RESPONSE) {
+                if (!asked && FORM_WORD.matcher(NullSafe.string(message.getMessage())).find()) {
+                    out.add(message.getMessage());
+                }
+                asked = false;
+            }
+        }
+        return out;
     }
 
     // A turn of the chat on the scripted model: the question asked, the turn's calls made in order with their

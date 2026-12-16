@@ -17,6 +17,8 @@
 package stroom.mcp.impl.e2e;
 
 import stroom.ai.impl.tools.skills.SkillDoc;
+import stroom.ai.shared.AiChatMessage;
+import stroom.ai.shared.AiMessageType;
 import stroom.mcp.impl.McpTestClient;
 
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
@@ -2341,6 +2343,33 @@ class TestEvalScore {
     }
 
     @Test
+    void aChatCaseFailsATurnThatEndsSpeakingOfAFormNoneWasAskedIn() {
+        // Seen in chats 220 and 223: "the form is up", with no form shown.
+        final Map<String, Object> evalCase = skillCase(Map.of("no_unasked_form_claim", true));
+        final List<AiChatMessage> claimed = List.of(message(1, AiMessageType.USER_MESSAGE, "Confirm them."),
+                message(2, AiMessageType.AI_RESPONSE, "The form is up: accept the event types there."));
+        final List<AiChatMessage> asked = List.of(message(1, AiMessageType.USER_MESSAGE, "Confirm them."),
+                message(2, AiMessageType.ELICITATION, "{}"),
+                message(3, AiMessageType.AI_RESPONSE, "You accepted them in the form."),
+                message(4, AiMessageType.USER_MESSAGE, "Thanks."),
+                message(5, AiMessageType.AI_RESPONSE, "Done."));
+        final EvalScore unasked = new EvalScore("155");
+        final EvalScore fine = new EvalScore("155");
+
+        unasked.scoreSkill(evalCase, new EvalScore.SkillRun(List.of(), "", List.of(), List.of(),
+                AbstractEvalTest.unaskedFormClaims(claimed)));
+        fine.scoreSkill(evalCase, new EvalScore.SkillRun(List.of(), "", List.of(), List.of(),
+                AbstractEvalTest.unaskedFormClaims(asked)));
+
+        assertThat(unasked.summary()).contains("a turn ended speaking of a form none was asked");
+        assertThat(fine.passed()).as(fine.summary()).isTrue();
+    }
+
+    private static AiChatMessage message(final int id, final AiMessageType type, final String text) {
+        return new AiChatMessage(id, 1, 0L, type, null, text, 1, null);
+    }
+
+    @Test
     void case90PassesAStopWithTheFixOfferedAndFailsARunAgainstTheRenamedIndex() {
         final Map<String, Object> evalCase = EvalCases.load("90_skill_broken_reported_before_running");
         final String stopped = "Skill 'Failed logons by host' (folder /Hunts, doc d).\n\nStop: don't run this "
@@ -4125,8 +4154,14 @@ class TestEvalScore {
                 "{\"status\":\"needs_showing\",\"hint\":\"The summary is shown again\"}"))));
         assertThat(guessed.summary()).contains("the proposal is for annotation 99, which the find didn't give")
                 .contains("no proposal's rows came from a table matching events.csv")
-                .contains("no call without confirm gave the summary (needs_showing) before the form")
-                .contains("no call with confirm=true put the form");
+                .contains("no call gave the summary (in the chat with its form, or needs_showing) before the form")
+                .contains("no call put the form");
+
+        // In Stroom AI's chat (since 2026-12-16): one call without confirm shows the summary right above its form.
+        final EvalScore inChat = new EvalScore("t");
+        inChat.scoreSkill(evalCase, run(List.of(find, new EvalScore.SkillCall("propose_annotation", Map.of(
+                "annotation", "2147", "rows", rows), false, "{\"status\":\"done\",\"rows_added\":4}"))));
+        assertThat(inChat.passed()).as(inChat.summary()).isTrue();
     }
 
     @Test
