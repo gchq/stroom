@@ -7,7 +7,8 @@ column value filter is `ColumnValuesFilter`. Since 28 October 2026 the widget `Q
 `stroom.widget.quickfilter.client`, `RecentItems` in `stroom.explorer.client`, `EditExpressionPresenter`
 is `ExpressionEditorController` (`stroom.query.client.component`) and `ProcessorEditPresenter` is
 `ProcessorEditorController` (`stroom.processor.client.component`). The names, paths and line numbers
-below are as first built.
+below are as first built. Since 16 December 2026 quick filters are read by `FilterReader`, and
+`SimpleStringExpressionParser` is gone.
 
 **Status:** reviewed 2026-09-18; decisions in §8 taken. **A1–A3 implemented 2026-09-18** on
 `gh-5740_quick_filter` (uncommitted): shared `QuickFilterContext` / `QuickFilterHistoryKey`,

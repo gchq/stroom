@@ -1856,6 +1856,15 @@ content can change its meaning, so the branch isn't run against real content unt
      their kind and name, as a mapped field and the virtual field of its name are two rows.
      As before, words that a space parts must all match, each in any of the default fields; `or`, `not`, brackets,
      names and match types are now read as in every other quick filter.
+   - **How 6e was built**, 2026-12-16: `SimpleStringExpressionParser`, with its own tokenising of a quick filter on
+     StroomQL's `Tokeniser`, which StroomQL keeps, `StringPredicateFactory`, `ValPredicateFactory`, `FilterFieldMapper`
+     and `FilterFieldMappers` are gone, with their tests and the cases of the old parser, as `FilterReader` and
+     `filters.md` cover what they did. `FieldProvider` is a class of its own in `stroom.query.language.filter`. The
+     word boundary match type, `?`, which was the one part of `StringPredicateFactory` still used, is
+     `WordBoundaryPredicateFactory`, with its cases. The fuzzy matcher and the match comparator, which nothing used,
+     went with it. `?` now finds each word typed at the first word of the text where it fits, reading the text once,
+     where its regular expression tried every way of skipping words before failing, which took minutes for a few
+     hundred characters; otherwise nothing that a user sees changes.
 7. Lists and JSON, with the fields of sources that have more than one value. Elasticsearch joins the values of a
    field with more than one into one text, even of a field of numbers, which is an error for the row where an
    expression uses it as a number; such a field should give a list.

@@ -25,7 +25,6 @@ import stroom.query.api.datasource.FieldType;
 import stroom.query.api.datasource.QueryField;
 import stroom.query.api.token.TokenException;
 import stroom.query.api.token.TokenType;
-import stroom.query.language.filter.SimpleStringExpressionParser.FieldProvider;
 import stroom.query.language.grammar.FilterLexer;
 import stroom.query.language.grammar.FilterParser;
 import stroom.query.language.grammar.FilterParser.DisjunctionContext;

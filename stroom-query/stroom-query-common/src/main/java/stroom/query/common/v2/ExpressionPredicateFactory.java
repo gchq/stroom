@@ -29,8 +29,8 @@ import stroom.query.api.datasource.QueryField;
 import stroom.query.api.token.TokenException;
 import stroom.query.common.v2.TypedFieldKeys.KeyType;
 import stroom.query.common.v2.TypedFieldKeys.TermKeys;
+import stroom.query.language.filter.FieldProvider;
 import stroom.query.language.filter.FilterReader;
-import stroom.query.language.filter.SimpleStringExpressionParser.FieldProvider;
 import stroom.query.language.filter.SingleFieldProvider;
 import stroom.query.language.functions.HasPattern;
 import stroom.query.language.functions.Val;
@@ -2727,7 +2727,7 @@ public class ExpressionPredicateFactory {
         private static <T> Optional<ScoringPredicate<T>> create(final ExpressionTerm term,
                                                                 final Function<T, String> extractionFunction) {
             return ifValue(term, () -> {
-                final Predicate<String> predicate = StringPredicateFactory.createWordBoundaryPredicate(term.getValue());
+                final Predicate<String> predicate = WordBoundaryPredicateFactory.create(term.getValue());
                 return new StringWordBoundary<>(term, extractionFunction, predicate);
             });
         }

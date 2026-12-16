@@ -20,7 +20,6 @@ import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionOperator.Op;
 import stroom.query.api.datasource.QueryField;
 import stroom.query.api.token.TokenException;
-import stroom.query.language.filter.SimpleStringExpressionParser.FieldProvider;
 import stroom.util.shared.NullSafe;
 
 import java.util.List;

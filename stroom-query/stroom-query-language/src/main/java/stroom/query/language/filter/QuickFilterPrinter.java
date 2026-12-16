@@ -22,7 +22,6 @@ import stroom.query.api.ExpressionOperator.Op;
 import stroom.query.api.ExpressionTerm;
 import stroom.query.api.ExpressionTerm.Condition;
 import stroom.query.api.datasource.QueryField;
-import stroom.query.language.filter.SimpleStringExpressionParser.FieldProvider;
 import stroom.util.shared.NullSafe;
 
 import java.util.List;

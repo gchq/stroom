@@ -37,8 +37,8 @@ import stroom.query.common.v2.ExpressionPredicateFactory.ValueFunctionFactory;
 import stroom.query.language.cases.SourceCases;
 import stroom.query.language.cases.SourceCases.SourceCase;
 import stroom.query.language.cases.SourceCases.SourceRow;
+import stroom.query.language.filter.FieldProvider;
 import stroom.query.language.filter.FieldProviderImpl;
-import stroom.query.language.filter.SimpleStringExpressionParser.FieldProvider;
 import stroom.query.language.filter.SingleFieldProvider;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValDateTime;
@@ -743,23 +743,6 @@ class TestExpressionPredicateFactory {
         ));
     }
 
-    @TestFactory
-    List<DynamicTest> comparatorTestFactory() {
-        return new ArrayList<>(List.of(
-                makeComparatorTest("1",
-                        "catmat",
-                        List.of(
-                                "catmat",
-                                "the catmat",
-                                "cat mat",
-                                "the cat mat",
-                                "the cat the mat",
-                                "the cat on the mat",
-                                "the cat sat on the mat"
-                        ))
-        ));
-    }
-
     @Test
     void testWildcardReplacement() {
         testWildcardReplacement("this*", "this.*");
@@ -1080,7 +1063,7 @@ class TestExpressionPredicateFactory {
         assertThat(actualMatches)
                 .containsExactlyInAnyOrderElementsOf(expectedMatches);
 
-        final String negatedInput = StringPredicateFactory.NOT_OPERATOR_STR + userInput;
+        final String negatedInput = "!" + userInput;
 
         LOGGER.info("Testing negated input [{}]", negatedInput);
         final List<String> actualNegatedMatches = filterAndSortStrings(
@@ -1119,7 +1102,7 @@ class TestExpressionPredicateFactory {
         assertThat(actualMatches)
                 .containsExactlyInAnyOrderElementsOf(expectedMatches);
 
-        final String negatedInput = StringPredicateFactory.NOT_OPERATOR_STR + userInput;
+        final String negatedInput = "!" + userInput;
 
         LOGGER.info("Testing negated input [{}]", negatedInput);
         final List<String> actualNegatedMatches = filterAndSortDates(
@@ -1146,33 +1129,12 @@ class TestExpressionPredicateFactory {
                 Optional.of(Comparator.naturalOrder()));
     }
 
-    private void doComparatorTest(final String userInput,
-                                  final List<String> expectedOrderedValues) {
-
-        LOGGER.info("Testing input [{}]", userInput);
-
-        final Comparator<String> comparator = StringPredicateFactory.createMatchComparator(userInput);
-        final List<String> actualOrderedValues = expectedOrderedValues.stream()
-                .sorted(comparator)
-                .collect(Collectors.toList());
-
-        assertThat(actualOrderedValues)
-                .isEqualTo(expectedOrderedValues);
-    }
-
     private DynamicTest makeStringMatchTest(final String testName,
                                             final String userInput,
                                             final List<String> expectedMatches,
                                             final List<String> expectedNonMatches) {
         return DynamicTest.dynamicTest(testName, () ->
                 doStringMatchTest(userInput, expectedMatches, expectedNonMatches));
-    }
-
-    private DynamicTest makeComparatorTest(final String testName,
-                                           final String userInput,
-                                           final List<String> expectedOrderedValues) {
-        return DynamicTest.dynamicTest(testName, () ->
-                doComparatorTest(userInput, expectedOrderedValues));
     }
 
     // A quick filter compares a field of text as text, so what looks like a date or a number is put in the order of
@@ -1307,42 +1269,6 @@ class TestExpressionPredicateFactory {
 
         assertThat(predicate).accepts("http://a.com", "http://b.com").rejects("http://c.com");
     }
-
-//    public static void main(String[] args) {
-//
-//        List<String> classNames;
-//        try (ScanResult result = new ClassGraph()
-//                .enableClasspath()
-//                .enableNonSystemModules()
-//                .acceptPackages("stroom")
-//                .enableClassInfo()
-//                .ignoreClassVisibility()
-//                .scan()) {
-//
-//            classNames = result.getAllClasses().stream()
-//                    .map(ClassInfo::getName)
-//                    .collect(Collectors.toList());
-//        }
-//
-//        final Scanner scanner = new Scanner(System.in);
-//        do {
-//            System.out.println("Enter your search term:");
-//            final String userInput = scanner.nextLine();
-//            final Predicate<String> fuzzyMatchPredicate = StringPredicateFactory.createFuzzyMatchPredicate(userInput);
-//            final Comparator<String> comparator = StringPredicateFactory.createMatchComparator(userInput);
-//
-//            final List<String> fullList = classNames.stream()
-//                    .filter(fuzzyMatchPredicate)
-//                    .sorted(comparator)
-//                    .collect(Collectors.toList());
-//
-//            final String outputStr = fullList.stream()
-//                    .limit(20)
-//                    .collect(Collectors.joining("\n"));
-//
-//            System.out.println("Results [" + fullList.size() + "]:\n" + outputStr);
-//        } while (scanner.hasNext());
-//    }
 
 
     @Test

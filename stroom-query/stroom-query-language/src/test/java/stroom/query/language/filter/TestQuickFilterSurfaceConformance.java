@@ -7,7 +7,6 @@ import stroom.query.api.datasource.ConditionSet;
 import stroom.query.api.datasource.FieldType;
 import stroom.query.api.datasource.QueryField;
 import stroom.query.api.token.TokenException;
-import stroom.query.language.filter.SimpleStringExpressionParser.FieldProvider;
 
 import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.Test;
@@ -32,7 +31,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class TestQuickFilterSurfaceConformance {
 
     /**
-     * Every sigil {@code SimpleStringExpressionParser} recognises, plus the bare case.
+     * Every match type {@code FilterReader} recognises, plus the bare case.
      */
     private static final List<String> INPUTS = List.of(
             "abc", "=abc", "^abc", "$abc", ">abc", ">=abc", "<abc", "<=abc",

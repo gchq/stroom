@@ -41,7 +41,7 @@ import stroom.query.common.v2.OpenGroupsImpl;
 import stroom.query.common.v2.RowValueFilter;
 import stroom.query.common.v2.SimpleMapper;
 import stroom.query.common.v2.ValueFunctionFactoriesImpl;
-import stroom.query.language.filter.SimpleStringExpressionParser.FieldProvider;
+import stroom.query.language.filter.FieldProvider;
 import stroom.query.language.filter.SingleFieldProvider;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.Values;

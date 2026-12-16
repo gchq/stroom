@@ -23,7 +23,6 @@ import stroom.query.api.ExpressionTerm.Condition;
 import stroom.query.api.datasource.ConditionSet;
 import stroom.query.api.datasource.FieldType;
 import stroom.query.api.datasource.QueryField;
-import stroom.query.language.filter.SimpleStringExpressionParser.FieldProvider;
 
 import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.Test;

@@ -25,9 +25,9 @@ import stroom.query.api.datasource.FieldType;
 import stroom.query.api.datasource.QueryField;
 import stroom.query.api.datasource.QuickFilterFields;
 import stroom.query.api.token.TokenException;
+import stroom.query.language.filter.FieldProvider;
 import stroom.query.language.filter.FieldProviderImpl;
 import stroom.query.language.filter.FilterReader;
-import stroom.query.language.filter.SimpleStringExpressionParser.FieldProvider;
 import stroom.query.language.filter.SingleFieldProvider;
 import stroom.util.ConsoleColour;
 import stroom.util.shared.NullSafe;
@@ -297,67 +297,6 @@ class TestQuickFilterPredicateFactory {
                         POJO_1_NOT_MY_TYPE),
                 List.of(POJO_1_BAD_NAME));
     }
-//
-//    @TestFactory
-//    List<DynamicTest> testParseMatchTokens() {
-//
-//        return List.of(
-//                makeTokenTest("\"",
-//                        List.of(
-//                        ),
-//                        List.of()),
-//                makeTokenTest("a\\\"bc", // escaped dbl quote '\"'
-//                        List.of(
-//                                MatchToken.of("a\"bc") // 'a"bc'
-//                        ),
-//                        List.of()),
-//                makeTokenTest("\"abc", // un-matched dbl quote, should not parse
-//                        List.of(
-//                        ),
-//                        List.of()),
-//                makeTokenTest(" a b c ",
-//                        List.of(
-//                                MatchToken.of("a"),
-//                                MatchToken.of("b"),
-//                                MatchToken.of("c")
-//                        ),
-//                        List.of()),
-//                makeTokenTest(" \"a b c\"  \"d e f\" ",
-//                        List.of(
-//                                MatchToken.of("a b c"),
-//                                MatchToken.of("d e f")
-//                        ),
-//                        List.of()),
-//                makeTokenTest("foo:bar",
-//                        List.of(
-//                                MatchToken.of("foo", "bar")
-//                        ),
-//                        List.of("foo")),
-//                makeTokenTest("foo:", // Ignore empty qualified token
-//                        List.of(
-////                                MatchToken.of("foo", "")
-//                        ),
-//                        List.of("foo")),
-//                makeTokenTest("colour:red size:big",
-//                        List.of(
-//                                MatchToken.of("colour", "red"),
-//                                MatchToken.of("size", "big")
-//                        ),
-//                        List.of("colour", "size")),
-//                makeTokenTest("\"colour:red\"        \"size:big\"",
-//                        List.of(
-//                                MatchToken.of("colour", "red"),
-//                                MatchToken.of("size", "big")
-//                        ),
-//                        List.of("colour", "size")),
-//                makeTokenTest("\"colour:red\"        big",
-//                        List.of(
-//                                MatchToken.of("colour", "red"),
-//                                MatchToken.of("big")
-//                        ),
-//                        List.of("colour"))
-//        );
-//    }
 
     @Test
     void testFilterStream_string_contains() {
@@ -557,7 +496,7 @@ class TestQuickFilterPredicateFactory {
 
     // --------------------------------------------------------------------------------
     // A term the user writes with no sigil takes its condition from the field it resolved
-    // against, rather than always being CONTAINS. See SimpleStringExpressionParser.defaultCondition.
+    // against, rather than always being CONTAINS. See FilterReader.term.
 
     private static final FieldProvider NARROW_FIELD_PROVIDER = new FieldProviderImpl(
             List.of(QueryField.builder()
@@ -703,22 +642,6 @@ class TestQuickFilterPredicateFactory {
 
         Assertions.assertThat(expression).isEqualTo(expectedQualifiedInput);
     }
-
-//    private DynamicTest makeTokenTest(final String input,
-//                                      final List<MatchToken> expectedTokens,
-//                                      final List<String> validQualifiers) {
-//        final FilterFieldMappers<String> fieldMappers = FilterFieldMappers.of(validQualifiers.stream()
-//                .map(str ->
-//                        FilterFieldMapper.of(FilterFieldDefinition.qualifiedField(str), Function.identity()))
-//                .collect(Collectors.toList()));
-//        return DynamicTest.dynamicTest("[" + input + "]", () -> {
-//            final List<MatchToken> matchTokens = QuickFilterPredicateFactory.extractMatchTokens(input, fieldMappers);
-//
-//            LOGGER.info("Result: {}", matchTokens);
-//            Assertions.assertThat(matchTokens)
-//                    .containsExactlyElementsOf(expectedTokens);
-//        });
-//    }
 
     private void doTest(final String input,
                         final List<Pojo> shouldMatch,
