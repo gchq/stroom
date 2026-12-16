@@ -567,7 +567,7 @@ final class EventSourceStep {
             final EventSourceForm.Proposal first = new EventSourceForm.Proposal(element, answer, null,
                     answer.field() == null && answer.header() == null);
             final EventSourceForm.Required set = required.stream()
-                    .filter(one -> !one.isLeaf() && element.startsWith(one.element() + "/"))
+                    .filter(one -> EventSourceForm.isChild(one, element))
                     .findFirst()
                     .orElse(null);
             int at = indexOf(rows, element);

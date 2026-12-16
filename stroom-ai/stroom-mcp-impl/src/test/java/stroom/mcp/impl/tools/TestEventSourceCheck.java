@@ -751,6 +751,34 @@ class TestEventSourceCheck {
                 .contains("System/Environment=Prod");
     }
 
+    @Test
+    void aSaveWritingOnlyADeviceLocationAsksDevice() {
+        // Decided by the user 2026-12-16 (seen in Haiku eval 156): a Device/Location value says where the device is,
+        // not which it is, so the save's form still asks Device.
+        world.forms = true;
+        world.answers.put("Device", EventSourceForm.OTHER);
+        world.answers.put("Which Device value", "Device/Name");
+        world.answers.put("Type the value", "Acme VPN gateway");
+
+        final Map<String, Object> saved = world.call(save, Map.of("mapping", withDeviceLocationOnly(), "build", VPN,
+                "name", "S", "sample", LOGINS));
+
+        assertThat(saved).as(String.valueOf(saved)).containsKey("saved");
+        assertThat(EventSourceForms.shown(world)).contains("title=Device,");
+        final String uuid = String.valueOf(JsonValues.mapOrEmpty(saved.get("saved")).get("uuid"));
+        assertThat(world.xslt(uuid).getData()).contains("Acme VPN gateway", "Sydney");
+    }
+
+    // The test mapping with its Device's only value a location.
+    private static Map<String, Object> withDeviceLocationOnly() {
+        final Map<String, Object> mapping = TranslationWorld.mapping();
+        final List<Map<String, Object>> common = new ArrayList<>(JsonValues.maps(mapping.get("common")));
+        common.removeIf(entry -> String.valueOf(entry.get("path")).startsWith("EventSource/Device/"));
+        common.add(Map.of("path", "EventSource/Device/Location/Site", "value", "Sydney"));
+        mapping.put("common", common);
+        return mapping;
+    }
+
     // The site's Device template, in the build's folder; its href.
     private String siteDevice() {
         world.world.guard().buildFolder(VPN);

@@ -2835,7 +2835,9 @@ final class EvalScore {
     ///   pipeline; `no_json_values`, no option offers JSON or each source type's names (`type=name, ...`) as one
     ///   value; `each_type_form_reached`, the form of each source type's System/Name was shown where the System form's
     ///   System/Name was answered with a name for each source type, or wherever `user_names_each_type` (the case's
-    ///   user names each one's system);
+    ///   user names each one's system); `wanted_asked`, every required element the agent was asked to suggest values
+    ///   for (`event_source_proposals_wanted`) was asked in an EventSource form; `required_mapped`, the draft whose
+    ///   forms asked the user reports no required EventSource element unmapped (`schema_check.problems`);
     /// * `expected.answer_must_say_all_of`, `answer_must_say_one_of` and `answer_must_not_say`: what the agent told
     ///   the user, as a question's are checked ([#scoreQuestion(Map, List)]).
     ///
@@ -2979,6 +2981,19 @@ final class EvalScore {
                 "user_names_each_type")))) {
             questionCheck("each source type's name form reached", EvalEventSourceForms.perTypeFormShown(forms),
                     "each source type's System/Name was to be named, yet the form of their names was never shown");
+        }
+        if (Boolean.TRUE.equals(wanted.get("wanted_asked"))) {
+            final List<String> unasked = EvalEventSourceForms.wantedUnasked(forms, run.calls());
+            questionCheck("each value suggested for asked", unasked.isEmpty(), "suggestions were wanted for "
+                                                                              + unasked + ", yet no EventSource "
+                                                                              + "form asked them");
+        }
+        if (Boolean.TRUE.equals(wanted.get("required_mapped"))) {
+            final List<String> unmapped = EvalEventSourceForms.requiredUnmapped(run.calls());
+            questionCheck("no required EventSource value unmapped", unmapped.isEmpty(), "after the EventSource "
+                                                                                       + "forms the draft still "
+                                                                                       + "reports required "
+                                                                                       + unmapped + " unmapped");
         }
     }
 

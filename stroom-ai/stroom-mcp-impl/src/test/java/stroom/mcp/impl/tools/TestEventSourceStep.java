@@ -900,6 +900,31 @@ class TestEventSourceStep {
                 .contains("Device: at least one of its values is required");
     }
 
+    @Test
+    void aHeaderMatchedToADeviceLocationStillAsksTheDeviceForm() {
+        // Seen in Haiku eval 156 (2026-12-16): the Location header matched to Device/Location/Site, no Device value
+        // that identifies the device in the data, and the agent's Device suggestions given, yet no Device form was
+        // shown and the draft still reported Device as required. Decided by the user 2026-12-16: a Device value
+        // other than the set's own children (a Location's, a Classification's) never counts as its value.
+        Mockito.when(world.sampleStreamTexts.read(List.of(12L))).thenReturn(new SampleStreamTexts.Texts(
+                Map.of("stream 12", NO_HOST), List.of()));
+        Mockito.when(world.sampleStreamTexts.partHeaders(List.of(12L))).thenReturn(List.of(
+                Map.of("Feed", "WEB", "Location", "Sydney"), Map.of("Feed", "WEB", "Location", "Sydney")));
+        listHeaders(12L);
+        world.forms = true;
+
+        final Map<String, Object> args = Map.of("stream_ids", List.of(12), "build", BUILD, "system_name", "Web shop",
+                "environment", "Prod", "source_name", "Web shop app",
+                EventSourceForm.HEADERS_ARG, Map.of("Location", "Device/Location/Site"),
+                EventSourceForm.PROPOSALS_ARG, Map.of("Device", List.of(
+                        Map.of("source", "Office 365", "why", "a cloud service with no host"))));
+        // The optional values' table (the Location header's) shown first, then the forms.
+        assertThat(world.call(tool, args)).containsEntry("status", "needs_showing");
+        world.call(tool, args);
+
+        assertThat(deviceForm()).contains("title=Device,", "'Office 365' (suggested)");
+    }
+
     // Records naming no host, in parts that each carry a Hostname header (stream 11).
     private void hostnameInEveryPart() {
         Mockito.when(world.sampleStreamTexts.read(List.of(11L))).thenReturn(new SampleStreamTexts.Texts(

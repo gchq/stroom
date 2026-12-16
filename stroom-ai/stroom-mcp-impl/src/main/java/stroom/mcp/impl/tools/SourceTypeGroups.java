@@ -2501,8 +2501,9 @@ class SourceTypeGroups {
 
     // The common module's mapping with the user's EventSource answers (kept with the build) written in place of its
     // placeholders, each said in the notes and in written: the module writes it for every group importing it. An
-    // answer to a required element's row (Device's, Device/HostName) takes the place of the placeholders anywhere
-    // below that element. The Generator is left to the feed's own where the user gave one (written as it always was).
+    // answer to a required element's row (Device's, Device/HostName) takes the place of the placeholders at any of
+    // that element's children that fill it. The Generator is left to the feed's own where the user gave one (written
+    // as it always was).
     private static TranslationMapping withAnswers(final TranslationMapping module,
                                                   final Map<String, EventSourceForm.Answer> answers,
                                                   final List<EventSourceForm.Required> required,
@@ -2523,10 +2524,10 @@ class SourceTypeGroups {
             final EventSourceForm.Required one = required.stream()
                     .filter(each -> each.row().equals(element))
                     .findFirst()
-                    .orElse(new EventSourceForm.Required(element, element));
+                    .orElse(new EventSourceForm.Required(element, element, List.of()));
             final boolean removed = entries.removeIf(entry -> {
                 final String at = EventSourceForm.element(JsonValues.text(entry.get("path")));
-                return (at.equals(one.element()) || !one.isLeaf() && at.startsWith(one.element() + "/"))
+                return (at.equals(one.element()) || EventSourceForm.isChild(one, at))
                        && (EventSourceForm.isPlaceholder(entry.get("value"))
                            || EventSourceForm.isPlaceholder(entry.get("default")));
             });

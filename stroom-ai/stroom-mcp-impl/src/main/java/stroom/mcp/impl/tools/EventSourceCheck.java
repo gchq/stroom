@@ -451,8 +451,7 @@ final class EventSourceCheck {
             final Map<String, EventSourceForm.Answer> kept,
             final EventSourceForm.Required one) {
         return kept.entrySet().stream()
-                .filter(entry -> entry.getKey().equals(one.row()) || !one.isLeaf()
-                                                                      && entry.getKey().startsWith(one.element() + "/"))
+                .filter(entry -> entry.getKey().equals(one.row()) || EventSourceForm.isChild(one, entry.getKey()))
                 .findFirst();
     }
 
@@ -608,7 +607,7 @@ final class EventSourceCheck {
         held.forEach((element, answer) -> {
             final boolean askedHere = recordOnly.contains(element) || unfilled.stream()
                     .anyMatch(one -> one.element().equals(element) || one.row().equals(element)
-                                     || !one.isLeaf() && element.startsWith(one.element() + "/"));
+                                     || EventSourceForm.isChild(one, element));
             if (askedHere || keptBefore.containsKey(element) || answers.wasPreselected(build, element)) {
                 preselected.put(element, answer);
             }

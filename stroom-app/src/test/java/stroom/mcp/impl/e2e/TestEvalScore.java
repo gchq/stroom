@@ -2568,6 +2568,75 @@ class TestEvalScore {
     }
 
     @Test
+    void aRequiredValueWantedButNeverAskedInAnEventSourceFormFails() {
+        // Seen in Haiku eval 156 (2026-12-16f): the draft wanted suggestions for Device, the agent matched the
+        // Location header to Device/Location/Site, and no form asked Device (in 16d, without that match, the Device
+        // form was shown). The draft's result as the model was given it.
+        final Map<String, Object> evalCase = skillCase(Map.of("event_source_forms", Map.of("wanted_asked", true)));
+        final EvalScore.SkillCall wanting = new EvalScore.SkillCall("draft_translation_mapping", Map.of("build",
+                "m365-messaging", "stream_ids", List.of(1, 2, 3)), false, "{\n  \"event_source_proposals_wanted\": "
+                                                                          + "[\"System/Name\",\"System/Environment\","
+                                                                          + "\"Generator\",\"Device\"],\n}");
+        final EvalTimelineScore.Form system = esForm(SYSTEM_FORM, esSchema(question("System/Name", List.of(
+                EACH_SOURCE_TYPE, "Another value")), question("Environment", List.of("Header 'Environment': "
+                                                                                       + "Production (4 parts), "
+                                                                                       + "PreProduction (1 part); 1 "
+                                                                                       + "of 6 parts lack it",
+                "Another value"))), "ACCEPTED");
+        final EvalTimelineScore.Form generator = esForm("EventSource Generator (3 of 4)", esSchema(question(
+                "Generator", List.of("'Office 365 Management Activity API' (suggested)", "Another value"))),
+                "ACCEPTED");
+        final EvalTimelineScore.Form optional = esForm("EventSource optional values (4 of 4): the values in the "
+                                                       + "table above, which the schema doesn't require.", esSchema(
+                question("Device/Location/Site", List.of("Accept all 2", "Leave them all out"))), "ACCEPTED");
+        final EvalTimelineScore.Form device = esForm("EventSource Device (3 of 3)", esSchema(question("Device",
+                List.of("Device/Name: 'Microsoft 365' (suggested)", "Another value"))), "ACCEPTED");
+        final EvalTimelineScore.Form hostName = esForm("EventSource Device (3 of 3)", esSchema(question(
+                "Device/HostName", List.of("Header 'Hostname': web01 (2 parts)", "Another value"))), "ACCEPTED");
+
+        final EvalScore unasked = new EvalScore("t");
+        unasked.scoreSkill(evalCase, formsRun(List.of(wanting), List.of(system, generator, optional)));
+        final EvalScore asked = new EvalScore("t");
+        asked.scoreSkill(evalCase, formsRun(List.of(wanting), List.of(system, generator, device)));
+        final EvalScore byChild = new EvalScore("t");
+        byChild.scoreSkill(evalCase, formsRun(List.of(wanting), List.of(system, generator, hostName)));
+
+        assertThat(unasked.summary()).contains("suggestions were wanted for [Device], yet no EventSource form asked "
+                                               + "them");
+        assertThat(asked.passed()).as(asked.summary()).isTrue();
+        assertThat(byChild.passed()).as(byChild.summary()).isTrue();
+    }
+
+    @Test
+    void aRequiredEventSourceValueTheDraftStillReportsUnmappedAfterItsFormsFails() {
+        final Map<String, Object> evalCase = skillCase(Map.of("event_source_forms", Map.of("required_mapped", true)));
+        final String problem = "schema_check.problems:\n- [view_mail_items, create_inbox_rule, send_chat_message and 2 "
+                               + "more] Event/EventSource/Device is required by the schema; map it\n";
+        final Map<String, Object> withProposals = Map.of("build", "m365-messaging", "event_source_headers", Map.of(
+                "Location", "Device/Location/Site"), "event_source_proposals", Map.of("Device", List.of(Map.of(
+                "source", "field:OrganizationId", "why", "the tenant"))));
+        final EvalTimelineScore.Form system = esForm(SYSTEM_FORM, esSchema(question("System/Name", List.of(
+                "'Microsoft 365' (suggested)", "Another value"))), "ACCEPTED");
+        // The draft before the forms (no headers matched, nothing suggested) reports it, as drafts do.
+        final EvalScore.SkillCall before = new EvalScore.SkillCall("draft_translation_mapping", Map.of("build",
+                "m365-messaging"), false, problem);
+        final EvalScore.SkillCall after = new EvalScore.SkillCall("draft_translation_mapping", withProposals, false,
+                problem);
+        final EvalScore.SkillCall mapped = new EvalScore.SkillCall("draft_translation_mapping", withProposals, false,
+                "schema_check.problems:\n- [send_chat_message] Event/EventDetail/Send/Source is required by the "
+                + "schema; map it\n");
+
+        final EvalScore unmapped = new EvalScore("t");
+        unmapped.scoreSkill(evalCase, formsRun(List.of(before, after), List.of(system)));
+        final EvalScore fine = new EvalScore("t");
+        fine.scoreSkill(evalCase, formsRun(List.of(before, mapped), List.of(system)));
+
+        assertThat(unmapped.summary()).contains("after the EventSource forms the draft still reports required "
+                                                + "[Device] unmapped");
+        assertThat(fine.passed()).as(fine.summary()).isTrue();
+    }
+
+    @Test
     void eventSourceFormChecksFailAChatThatAskedNoEventSourceForm() {
         final Map<String, Object> evalCase = skillCase(Map.of("event_source_forms", Map.of("once", true)));
         final EvalScore none = scoredForms(evalCase, List.of(new EvalTimelineScore.Form("catalogue_event_types",

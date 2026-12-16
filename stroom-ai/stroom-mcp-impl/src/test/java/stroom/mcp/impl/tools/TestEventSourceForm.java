@@ -97,10 +97,11 @@ class TestEventSourceForm {
         // Decided by the user 2026-12-12: read from the build's schema, never a list. Device requires none of its
         // children, so any one will do: asked in its first candidate's row.
         assertThat(EventSourceForm.required(SCHEMA)).containsExactly(
-                new EventSourceForm.Required("System/Name", "System/Name"),
-                new EventSourceForm.Required("System/Environment", "System/Environment"),
-                new EventSourceForm.Required("Generator", "Generator"),
-                new EventSourceForm.Required("Device", "Device/HostName"));
+                new EventSourceForm.Required("System/Name", "System/Name", List.of()),
+                new EventSourceForm.Required("System/Environment", "System/Environment", List.of()),
+                new EventSourceForm.Required("Generator", "Generator", List.of()),
+                new EventSourceForm.Required("Device", "Device/HostName", List.of("Device/HostName",
+                        "Device/IPAddress", "Device/MACAddress", "Device/Name", "Device/Id")));
         assertThat(EventSourceForm.required(null)).isEmpty();
     }
 
@@ -122,6 +123,43 @@ class TestEventSourceForm {
         mapping.put("shared", List.of(Map.of("href", "site.xsl", "template", "system", "at",
                 "EventSource/System")));
         assertThat(EventSourceForm.unfilled(mapping, required)).isEmpty();
+    }
+
+    @Test
+    void aDeviceLocationOrClassificationNeverFillsDevice() {
+        // Seen in Haiku eval 156 (2026-12-16): a header matched to Device/Location/Site counted as Device's value,
+        // so Device was never asked. Decided by the user 2026-12-16: only a value that identifies the device (one of
+        // the set's own children, read from the schema) fills it.
+        final List<EventSourceForm.Required> required = EventSourceForm.required(SCHEMA);
+        final Map<String, Object> mapping = new LinkedHashMap<>();
+        mapping.put("common", List.of(Map.of("path", "EventSource/System/Name", "value", "S"),
+                Map.of("path", "EventSource/System/Environment", "value", "Prod"),
+                Map.of("path", "EventSource/Generator", "value", "g"),
+                Map.of("path", "EventSource/Device/Location/Site", "value", "Sydney"),
+                Map.of("path", "EventSource/Device/Classification/Text", "value", "OFFICIAL")));
+        mapping.put("events", List.of());
+
+        assertThat(EventSourceForm.unfilled(mapping, required)).extracting(EventSourceForm.Required::element)
+                .containsExactly("Device");
+
+        // A shared template called at a location writes no Device value either.
+        mapping.put("shared", List.of(Map.of("href", "site.xsl", "template", "site", "at",
+                "EventSource/Device/Location")));
+        assertThat(EventSourceForm.unfilled(mapping, required)).extracting(EventSourceForm.Required::element)
+                .containsExactly("Device");
+    }
+
+    @Test
+    void aHeaderMatchedToADeviceLocationLeavesDeviceAsked() {
+        final Map<String, String> matched = Map.of("Environment", "System/Environment", "Hostname",
+                "Device/Location/Site");
+
+        final EventSourceForm.Plan plan = EventSourceForm.plan(mapping(), CANDIDATES, HEADERS, matched, Map.of(),
+                Map.of(), Set.of(), List.of(), EventSourceForm.required(SCHEMA), EventSourceForm.SampleFill.NONE);
+
+        // Device asked in its own question, the location an optional value.
+        assertThat(plan.rows()).extracting(EventSourceForm.Row::element).contains("Device");
+        assertThat(plan.optional()).extracting(EventSourceForm.Extra::element).contains("Device/Location/Site");
     }
 
     @Test

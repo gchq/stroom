@@ -175,7 +175,9 @@ final class EventSourceForm {
 
     /// The EventSource elements the build's schema requires a value at, each with the row it is asked in: a required
     /// leaf (e.g. `System/Name`) in a row of its own; a required element none of whose children is required (e.g.
-    /// `Device`, any one of whose values will do) in the row of its first candidate child (`Device/HostName`).
+    /// `Device`, any one of whose values will do) in the row of its first candidate child (`Device/HostName`), its
+    /// candidate leaf children (`Device/HostName`, `Device/IPAddress`, ...) the values that fill it: never one deeper
+    /// (`Device/Location/Site`), which says where the device is, not which it is (decided by the user 2026-12-16).
     ///
     /// @param schema The build's event-logging schema, or null where it can't be read.
     /// @return The required elements a row can ask, in the schema's order; none where there is no schema.
@@ -206,7 +208,7 @@ final class EventSourceForm {
             final String path = at + child.name();
             if (schema.isLeaf(child.decl())) {
                 if (candidates.contains(path)) {
-                    out.add(new Required(path, path));
+                    out.add(new Required(path, path, List.of()));
                 }
                 continue;
             }
@@ -216,10 +218,13 @@ final class EventSourceForm {
                 requiredBelow(schema, child.decl(), path + "/", candidates, out);
             }
             if (!anyRequired || out.size() == before) {
-                candidates.stream()
-                        .filter(candidate -> candidate.startsWith(path + "/"))
-                        .findFirst()
-                        .ifPresent(row -> out.add(new Required(path, row)));
+                final List<String> children = candidates.stream()
+                        .filter(candidate -> candidate.startsWith(path + "/")
+                                             && candidate.indexOf('/', path.length() + 1) < 0)
+                        .toList();
+                if (!children.isEmpty()) {
+                    out.add(new Required(path, children.getFirst(), children));
+                }
             }
         }
     }
@@ -248,8 +253,7 @@ final class EventSourceForm {
         final List<String> sharedAt = sharedAt(mapping);
         final List<Required> out = new ArrayList<>();
         for (final Required one : required) {
-            if (sharedAt.stream().anyMatch(at -> writesAt(at, one.element())
-                                                 || !one.isLeaf() && at.startsWith(one.element() + "/"))) {
+            if (sharedAt.stream().anyMatch(at -> writesAt(at, one.element()) || isChild(one, at))) {
                 continue;
             }
             final List<Map<String, Object>> commonAt = at(common, one);
@@ -399,7 +403,7 @@ final class EventSourceForm {
         return entries.stream()
                 .filter(entry -> {
                     final String element = element(JsonValues.text(entry.get("path")));
-                    return element.equals(one.element()) || !one.isLeaf() && element.startsWith(one.element() + "/");
+                    return element.equals(one.element()) || isChild(one, element);
                 })
                 .toList();
     }
@@ -1010,10 +1014,8 @@ final class EventSourceForm {
                      final SampleFill fill,
                      final Set<String> forced) {
         final List<Map<String, Object>> common = JsonValues.maps(mapping.get("common"));
-        final boolean deviceMatched = matched.values().stream().anyMatch(element -> element.startsWith(DEVICE));
-        final boolean deviceMapped = common.stream()
-                .anyMatch(entry -> element(JsonValues.text(entry.get("path"))).startsWith(DEVICE))
-                                     || kept.keySet().stream().anyMatch(element -> element.startsWith(DEVICE));
+        // The rows of the sets (Device) none of whose children is mapped, matched to a header or kept: asked.
+        final Set<String> setsUnheld = setRowsUnheld(candidates, required, common, matched, kept);
         final List<Row> rows = new ArrayList<>();
         final Map<String, Row> byElement = new LinkedHashMap<>();
         final Map<String, List<String>> single = new LinkedHashMap<>();
@@ -1063,7 +1065,7 @@ final class EventSourceForm {
                                      && NullSafe.isBlankString(givenValue)
                                   || SYSTEM_NAME.equals(element) && NullSafe.isNonBlankString(givenValue)
                                   || forced.contains(element)
-                                  || HOST_NAME.equals(element) && !deviceMapped && !deviceMatched;
+                                  || setsUnheld.contains(element);
             final boolean child = required.stream().anyMatch(one -> isChild(one, element));
             if (child && (!sources.isEmpty() || !theirs.isEmpty())) {
                 // A child of a set at least one of whose children will do (Device): its own question where the set
@@ -1166,6 +1168,35 @@ final class EventSourceForm {
         return new Plan(List.copyOf(rows), settled, List.copyOf(fromRecords), List.copyOf(optional));
     }
 
+    // The rows of the required elements any one of whose children will do (Device) none of whose children the mapping
+    // writes, a header is matched to or an answer is kept for: a value deeper below the set (Device/Location/Site)
+    // is not one of them (decided by the user 2026-12-16; seen in Haiku eval 156, where a header matched to
+    // Device/Location/Site left Device unasked). Where there is no schema to tell, Device's direct children.
+    private static Set<String> setRowsUnheld(final List<String> candidates,
+                                             final List<Required> required,
+                                             final List<Map<String, Object>> common,
+                                             final Map<String, String> matched,
+                                             final Map<String, Answer> kept) {
+        final List<Required> sets = required.isEmpty()
+                ? List.of(new Required(DEVICE_ROW, HOST_NAME, candidates.stream()
+                        .filter(element -> element.startsWith(DEVICE) && element.indexOf('/', DEVICE.length()) < 0)
+                        .toList()))
+                : required.stream().filter(one -> !one.isLeaf()).toList();
+        final Set<String> out = new LinkedHashSet<>();
+        for (final Required one : sets) {
+            final boolean held = matched.values().stream().anyMatch(element -> isChild(one, element))
+                                 || common.stream().anyMatch(entry -> {
+                                     final String at = element(JsonValues.text(entry.get("path")));
+                                     return at.equals(one.element()) || isChild(one, at);
+                                 })
+                                 || kept.keySet().stream().anyMatch(element -> isChild(one, element));
+            if (!held) {
+                out.add(one.row());
+            }
+        }
+        return out;
+    }
+
     // True where the answer reads a record field alone (written as drafted).
     private static boolean isField(final Answer answer) {
         return answer.field() != null && answer.header() == null && answer.value() == null;
@@ -1255,11 +1286,13 @@ final class EventSourceForm {
         return required.stream().anyMatch(one -> one.element().equals(element) || isChild(one, element));
     }
 
-    // True where the element is a direct leaf child of a required element any one of whose children will do (e.g.
-    // Device/Name of Device); a deeper one (Device/Location/Site) is not its row's.
-    private static boolean isChild(final Required one, final String element) {
-        return !one.isLeaf() && element.startsWith(one.element() + "/")
-               && element.indexOf('/', one.element().length() + 1) < 0;
+    /// @param one     A required element.
+    /// @param element An element below EventSource.
+    /// @return True where the element is one of the children that fill a required element any one of whose children
+    /// will do (e.g. Device/Name of Device); a deeper one (Device/Location/Site) never fills it (decided by the user
+    /// 2026-12-16, seen in Haiku eval 156).
+    static boolean isChild(final Required one, final String element) {
+        return one.children().contains(element);
     }
 
     /// @param required   The required elements ([#required]).
@@ -1290,8 +1323,7 @@ final class EventSourceForm {
                                         final int parts,
                                         final SampleFill fill) {
         final Required one = required.stream()
-                .filter(each -> each.element().equals(element)
-                                || !each.isLeaf() && element.startsWith(each.element() + "/"))
+                .filter(each -> each.element().equals(element) || isChild(each, element))
                 .findFirst()
                 .orElse(null);
         if (one == null || asked.contains(one.element()) || sources.isEmpty() && theirs.isEmpty()) {
@@ -1302,7 +1334,7 @@ final class EventSourceForm {
         if (!one.isLeaf()) {
             common.forEach(entry -> {
                 final String at = element(JsonValues.text(entry.get("path")));
-                if (at.startsWith(one.element() + "/") && !at.equals(element)) {
+                if (isChild(one, at) && !at.equals(element)) {
                     others.addAll(inputs(entry));
                 }
             });
@@ -2464,10 +2496,16 @@ final class EventSourceForm {
 
     /// An EventSource element the schema requires a value at.
     ///
-    /// @param element The element below EventSource, e.g. `System/Name` or `Device`.
-    /// @param row     The element its row asks: itself, or for an element any one of whose children will do, its
-    ///                first candidate child.
-    record Required(String element, String row) {
+    /// @param element  The element below EventSource, e.g. `System/Name` or `Device`.
+    /// @param row      The element its row asks: itself, or for an element any one of whose children will do, its
+    ///                 first candidate child.
+    /// @param children For an element any one of whose children will do, those children that fill it (the candidate
+    ///                 leaves directly below it, read from the schema); none for a leaf.
+    record Required(String element, String row, List<String> children) {
+
+        Required {
+            children = List.copyOf(children);
+        }
 
         /// @return True where it is asked in its own row (a leaf).
         boolean isLeaf() {

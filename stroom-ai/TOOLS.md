@@ -8752,7 +8752,10 @@ records hold no object of is left out.
 * **EventSource forms, from 2026-12-14** (decided by the user; replaces the one form above where they differ; see
   DESIGN.md "EventSource values: required only, a form per group"):
   * **Only the required elements are asked** (`EventSourceForm.required(schema)`; 4.1: System/Name,
-    System/Environment, Generator, and the set Device). Every other element found (a matched header, a record field
+    System/Environment, Generator, and the set Device; only the set's own children, its candidate leaves read from
+    the schema (4.1: HostName, IPAddress, MACAddress, Name, Id), fill Device: a value at Device/Location/... or
+    Device/Classification/Text, mapped, matched to a header or kept, never does, so Device is still asked, decided by
+    the user 2026-12-16). Every other element found (a matched header, a record field
     the draft writes at it, Organisation, Version, Classification, Device/Location...) is an **optional value**: no
     row; it goes in a Markdown table (`Element | From | Sample values | Filled in`), returned before the forms as
     `status: needs_showing` with `table`, `hint` and `next` (the same arguments), as the Data names' table is (in

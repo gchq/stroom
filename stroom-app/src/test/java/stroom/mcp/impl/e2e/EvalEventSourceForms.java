@@ -59,6 +59,16 @@ final class EvalEventSourceForms {
     private static final Pattern NAMES_LIST = Pattern.compile(
             "^[^=,\\s]+\\s*=\\s*[^=,]+(?:,\\s*[^=,\\s]+\\s*=\\s*[^=,]+)+$");
     private static final String GENERATOR = "Generator";
+    private static final String DRAFT = "draft_translation_mapping";
+    // The form of the values the schema doesn't require: its questions ask no required element.
+    private static final String OPTIONAL_FORM = PREFIX + "optional values";
+    // The elements a draft asked the agent to suggest values for, as its result gives them.
+    private static final Pattern WANTED = Pattern.compile("\"event_source_proposals_wanted\"\\s*:\\s*\\[([^\\]]*)]");
+    private static final Pattern QUOTED = Pattern.compile("\"([^\"]*)\"");
+    // A required EventSource element the draft's schema check finds unmapped, e.g.
+    // "[view_mail_items, ...] Event/EventSource/Device is required by the schema; map it".
+    private static final Pattern REQUIRED_UNMAPPED = Pattern.compile(
+            "\\bEventSource/([A-Za-z/]+) is required by the schema(?! beside)");
     private static final Set<String> ANSWERED = Set.of("ACCEPTED", "DECLINED");
 
     private EvalEventSourceForms() {
@@ -271,6 +281,77 @@ final class EvalEventSourceForms {
     /// @return Whether the form of each source type's System/Name was shown.
     static boolean perTypeFormShown(final List<EvalTimelineScore.Form> forms) {
         return eventSourceForms(forms).stream().anyMatch(form -> form.message().startsWith(PER_TYPE_FORM));
+    }
+
+    /// The required EventSource elements the agent was asked to suggest values for (an accepted draft's
+    /// `event_source_proposals_wanted`) that no EventSource form asked (seen in Haiku eval 156, 2026-12-16: Device
+    /// was wanted, then a header matched to Device/Location/Site left it unasked). An element is asked by a question
+    /// titled with it, whole or its last part (`Environment`), or with one of its direct children (a Device set's
+    /// `Device/HostName`); the optional values' form asks none.
+    ///
+    /// @param forms The chat's forms.
+    /// @param calls The chat's calls.
+    /// @return Each such element, in the order first wanted.
+    static List<String> wantedUnasked(final List<EvalTimelineScore.Form> forms,
+                                      final List<EvalScore.SkillCall> calls) {
+        final Set<String> wanted = new LinkedHashSet<>();
+        for (final EvalScore.SkillCall call : calls) {
+            if (!DRAFT.equals(call.tool()) || call.error() || call.text() == null) {
+                continue;
+            }
+            final Matcher list = WANTED.matcher(call.text());
+            while (list.find()) {
+                final Matcher item = QUOTED.matcher(list.group(1));
+                while (item.find()) {
+                    // A list cut short ends with "(N more in the saved file ...)": no element.
+                    if (!item.group(1).startsWith("(")) {
+                        wanted.add(item.group(1));
+                    }
+                }
+            }
+        }
+        final Set<String> titles = new LinkedHashSet<>();
+        for (final EvalTimelineScore.Form form : eventSourceForms(forms)) {
+            if (!form.message().startsWith(OPTIONAL_FORM)) {
+                titles.addAll(questions(form).keySet());
+            }
+        }
+        return wanted.stream()
+                .filter(element -> titles.stream().noneMatch(title -> asks(title, element)))
+                .toList();
+    }
+
+    /// The required EventSource elements the draft's schema check still finds unmapped after the EventSource forms:
+    /// read from the last accepted draft call given `event_source_headers` or `event_source_proposals` (the call
+    /// whose forms ask the user), its result's `schema_check.problems` (`Event/EventSource/<X> is required by the
+    /// schema`).
+    ///
+    /// @param calls The chat's calls.
+    /// @return Each such element, e.g. `Device`; none where no such call was made.
+    static List<String> requiredUnmapped(final List<EvalScore.SkillCall> calls) {
+        final EvalScore.SkillCall last = calls.stream()
+                .filter(call -> DRAFT.equals(call.tool()) && !call.error() && call.text() != null)
+                .filter(call -> call.arguments().get("event_source_headers") != null
+                                || call.arguments().get("event_source_proposals") != null)
+                .reduce((first, second) -> second)
+                .orElse(null);
+        if (last == null) {
+            return List.of();
+        }
+        final Set<String> out = new LinkedHashSet<>();
+        final Matcher unmapped = REQUIRED_UNMAPPED.matcher(last.text());
+        while (unmapped.find()) {
+            out.add(unmapped.group(1));
+        }
+        return List.copyOf(out);
+    }
+
+    // Whether a question so titled asks the element: titled with it, whole or its last part, or with one of its
+    // direct children (a deeper one, Device/Location/Site, is no Device value).
+    private static boolean asks(final String title, final String element) {
+        return title.equals(element)
+               || element.endsWith("/" + title)
+               || title.startsWith(element + "/") && title.indexOf('/', element.length() + 1) < 0;
     }
 
     // An option's value: its label without the element a Device option names, whose it is, and its quotes.

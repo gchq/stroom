@@ -114,6 +114,11 @@ expected:
     # The form of each source type's System/Name is reached: the user names each one's system.
     each_type_form_reached: true
     user_names_each_type: true
+    # Each required element the agent was asked to suggest values for is asked in a form (Haiku run of 2026-12-16:
+    # Device was wanted, the Location header matched to Device/Location/Site, and no form asked Device).
+    wanted_asked: true
+    # The draft whose forms asked the user reports no required EventSource element unmapped.
+    required_mapped: true
   no_unasked_form_claim: true
 reference:
   calls:
