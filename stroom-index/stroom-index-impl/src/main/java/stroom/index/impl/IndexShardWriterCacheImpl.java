@@ -90,7 +90,7 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
     private final Map<Long, IndexShardWriter> openShards = new ConcurrentHashMap<>();
     // The writers removed from the cache whose closes are queued but have not yet run.
     private final Set<IndexShardWriter> queuedCloses = ConcurrentHashMap.newKeySet();
-    // The shards with a flush that flushAll() started and that has not ended yet.
+    // The shards with a flush, from flushAll() or a background flush, that has not ended yet.
     private final Set<Long> flushingShardIds = ConcurrentHashMap.newKeySet();
     // Shards whose background flush found a flush already under way, which may have begun before the latest
     // documents, so another follows it.
@@ -195,7 +195,7 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
      */
     private IndexShardWriter open(final long indexShardId) {
         if (stopping) {
-            throw new IndexException("Unable to open index shard " + indexShardId + " as this node is stopping");
+            throw stoppingException(indexShardId);
         }
         final AtomicReference<RuntimeException> failure = new AtomicReference<>();
         final IndexShardWriter writer = openShards.compute(indexShardId, (k, v) -> {
@@ -203,7 +203,14 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
                 closeWriter(v);
             }
             try {
-                return openWriter(indexShardId);
+                final IndexShardWriter opened = openWriter(indexShardId);
+                if (stopping) {
+                    // Shutdown began while it was being opened, and may already have closed every writer it
+                    // knows of, so this one must not be left open.
+                    closeWriter(opened);
+                    throw stoppingException(indexShardId);
+                }
+                return opened;
             } catch (final RuntimeException e) {
                 // The old writer has been closed, so it must not stay in the map to be closed again
                 // later, when the shard may be another node's.
@@ -215,6 +222,10 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
             throw failure.get();
         }
         return writer;
+    }
+
+    private static NodeStoppingException stoppingException(final long indexShardId) {
+        return new NodeStoppingException("Unable to open index shard " + indexShardId + " as this node is stopping");
     }
 
     // Shards of older Lucene versions, e.g. 5.5.3, are only read. Nothing writes, purges or prunes them, as
@@ -637,10 +648,17 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
                 final CountDownLatch countDownLatch = new CountDownLatch(openWritersIdSet.size());
                 openWritersIdSet.forEach(indexShardId -> {
                     if (!flushingShardIds.add(indexShardId)) {
-                        // A flush is still running, from an earlier run or the end of a pipeline run, so don't
-                        // queue another behind it.
-                        LOGGER.warn("Not flushing index shard {} as a flush of it is still running",
+                        // A flush is still running, from an earlier run or the end of a pipeline run. It may have
+                        // begun before the latest documents, so another follows it once it ends. If it is stuck,
+                        // the wait below says so.
+                        LOGGER.debug("Index shard {} will be flushed again once its flush under way ends",
                                 indexShardId);
+                        flushAgainShardIds.add(indexShardId);
+                        if (flushingShardIds.add(indexShardId)) {
+                            // It ended just now, before it could see the request.
+                            flushAgainShardIds.remove(indexShardId);
+                            endFlush(indexShardId);
+                        }
                         countDownLatch.countDown();
                     } else {
                         pendingShardIds.add(indexShardId);
@@ -693,10 +711,16 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
         }
     }
 
-    /// Whether a flush of the shard started by {@link #flushAll()} has not ended yet.
+    /// Whether a flush of the shard, from [#flushAll()] or a background flush, has not ended yet.
     ///
     /// @param indexShardId The id of the index shard.
     /// @return True if the shard has a flush that is running or queued.
+    boolean isStopping() {
+        return stopping;
+    }
+
+    /// @param indexShardId The id of the index shard.
+    /// @return True if a flush of it is running or queued.
     boolean isFlushing(final long indexShardId) {
         return flushingShardIds.contains(indexShardId);
     }

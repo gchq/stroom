@@ -431,6 +431,25 @@ class TestActiveShards {
         assertThat(System.currentTimeMillis() - startMs).isGreaterThanOrEqualTo(300);
         Mockito.verify(anotherIndexShardWriter).addDocument(any());
         assertThat(indexShardDao.find(FindIndexShardCriteria.matchAll()).size()).isEqualTo(2);
+
+        // It is replaced, rather than tried again for every later document.
+        Mockito.clearInvocations(indexShardWriterCache);
+        activeShards.addDocument(new IndexDocument());
+        Mockito.verify(indexShardWriterCache, never()).getOrOpenWriter(busyShardId);
+        assertThat(indexShardDao.find(FindIndexShardCriteria.matchAll()).size()).isEqualTo(2);
+    }
+
+    @Test
+    void testNodeStopping_noShardIsMade() {
+        Mockito.when(indexShardWriterCache.getOrOpenWriter(anyLong()))
+                .thenThrow(new NodeStoppingException("stopping"));
+        final ActiveShards activeShards = createActiveShards();
+
+        assertThatThrownBy(() -> activeShards.addDocument(new IndexDocument()))
+                .isInstanceOf(NodeStoppingException.class);
+
+        // Before, each try made a new shard, which also failed to open.
+        assertThat(indexShardDao.find(FindIndexShardCriteria.matchAll()).size()).isOne();
     }
 
     @Test

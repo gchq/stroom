@@ -57,6 +57,7 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -908,7 +909,7 @@ class TestIndexShardWriterCacheImpl {
         }
 
         @Test
-        void testFlushAll_skipsShardStillFlushingFromEarlierRun() {
+        void testFlushAll_shardStillFlushingFromEarlierRun_flushedAgainOnceItEnds() {
             indexWriterConfig = configWithFlushTimeout(StroomDuration.ofMillis(200));
             final BlockingWriter stuckWriter = new BlockingWriter(1);
             final CountingWriter goodWriter = new CountingWriter(2);
@@ -930,10 +931,10 @@ class TestIndexShardWriterCacheImpl {
                 stuckWriter.release.countDown();
             }
 
-            // Once the earlier flush ends fully, the shard is flushed again.
+            // Once the earlier flush ends, the shard is flushed again, as it may have begun before the latest
+            // documents.
+            waitFor(() -> stuckWriter.flushCount.get() == 2);
             waitFor(() -> !isFlushing(stuckWriter));
-            indexWriterConfig = configWithFlushTimeout(StroomDuration.ZERO);
-            assertThat(flushAllAsync()).succeedsWithin(HANG_LIMIT);
             assertThat(stuckWriter.flushCount.get())
                     .isEqualTo(2);
         }
@@ -979,6 +980,35 @@ class TestIndexShardWriterCacheImpl {
             waitFor(() -> !isFlushing(stuckWriter));
             assertThat(stuckWriter.flushCount.get())
                     .isEqualTo(2);
+        }
+
+        @Test
+        void testShutdownWhileOpening_writerIsClosed() throws InterruptedException {
+            final CountDownLatch opening = new CountDownLatch(1);
+            final CountDownLatch carryOn = new CountDownLatch(1);
+            writerFactory = indexShardId -> {
+                opening.countDown();
+                try {
+                    // Stand in for a slow lease claim or Lucene open.
+                    carryOn.await();
+                } catch (final InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                return new CountingWriter(indexShardId);
+            };
+            final CompletableFuture<IndexShardWriter> open = CompletableFuture.supplyAsync(() ->
+                    indexShardWriterCache.getOrOpenWriter(1));
+            assertThat(opening.await(10, TimeUnit.SECONDS)).isTrue();
+
+            final CompletableFuture<Void> shutdown = shutdownAsync();
+            waitFor(() -> isStopping());
+            carryOn.countDown();
+
+            // A writer opened after shutdown began would be left open with its lease no longer renewed.
+            assertThat(open).failsWithin(HANG_LIMIT)
+                    .withThrowableOfType(ExecutionException.class)
+                    .withCauseInstanceOf(NodeStoppingException.class);
+            assertThat(shutdown).succeedsWithin(HANG_LIMIT);
         }
 
         @Test
@@ -1127,6 +1157,10 @@ class TestIndexShardWriterCacheImpl {
         private CompletableFuture<Void> shutdownAsync() {
             // Run on its own thread so a hang fails the assertion instead of the whole test run.
             return CompletableFuture.runAsync(indexShardWriterCache::shutdown);
+        }
+
+        private boolean isStopping() {
+            return indexShardWriterCache.isStopping();
         }
 
         private boolean isFlushing(final IndexShardWriter indexShardWriter) {

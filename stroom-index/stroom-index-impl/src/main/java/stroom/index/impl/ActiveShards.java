@@ -26,6 +26,7 @@ import stroom.index.shared.IndexVolume.VolumeUseState;
 import stroom.index.shared.LuceneVersion;
 import stroom.index.shared.LuceneVersionUtil;
 import stroom.node.api.NodeInfo;
+import stroom.task.api.TaskTerminatedException;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
@@ -60,7 +61,7 @@ public class ActiveShards {
 
     private static final int MAX_ATTEMPTS = 10;
 
-    /// How long a document waits for busy shards before a new shard is made for it.
+    /// How long a document waits for busy shards before they are replaced.
     static final Duration DEFAULT_BUSY_SHARD_WAIT = Duration.ofSeconds(30);
     // How long to wait between tries while every shard is busy, and how long a busy shard is passed over.
     private static final Duration BUSY_RETRY_INTERVAL = Duration.ofMillis(100);
@@ -97,7 +98,16 @@ public class ActiveShards {
                 DEFAULT_BUSY_SHARD_WAIT);
     }
 
-    /// @param busyShardWait How long a document waits for busy shards before a new shard is made for it.
+    /// Creates the shards in use for a partition, with the given wait for busy shards.
+    ///
+    /// @param nodeInfo              This node.
+    /// @param indexShardWriterCache Opens the shards' writers.
+    /// @param indexShardDao         Finds the partition's shards.
+    /// @param indexShardCreator     Makes new shards.
+    /// @param shardsPerPartition    How many shards the partition is written to at once.
+    /// @param maxDocsPerShard       How many documents a shard can hold.
+    /// @param indexShardKey         The index and partition.
+    /// @param busyShardWait         How long a document waits for busy shards before they are replaced.
     ActiveShards(final NodeInfo nodeInfo,
                  final IndexShardWriterCache indexShardWriterCache,
                  final IndexShardDao indexShardDao,
@@ -160,6 +170,11 @@ public class ActiveShards {
                     // Every shard is busy, e.g. as its writer is closing or another node holds its lease. A new
                     // shard would stay in the partition for good, so wait for one of them instead.
                     waitForBusyShards();
+                } else if (outcome == AddOutcome.BUSY) {
+                    // Still busy after the wait. The busy shards are taken out of use, and new ones take their
+                    // places, so that a shard another node holds is not tried for ever.
+                    removeBusyShards();
+                    attempt++;
                 } else if (!success) {
                     throwIfNewShardRefused(newShardId, refusals);
                     // If we weren't successful then try adding a shard. A shard that refused the document as it
@@ -196,8 +211,9 @@ public class ActiveShards {
         try {
             Thread.sleep(BUSY_RETRY_INTERVAL.toMillis());
         } catch (final InterruptedException e) {
+            // The task has been stopped.
             Thread.currentThread().interrupt();
-            throw new IndexException("Interrupted while waiting for a busy shard of " + indexShardKey, e);
+            throw new TaskTerminatedException();
         } finally {
             lock.lock();
         }
@@ -320,7 +336,8 @@ public class ActiveShards {
         } catch (final DocumentRefusedException
                        | DocumentBrokeWriterException
                        | RunStoppedException
-                       | IndexRunTrackingException e) {
+                       | IndexRunTrackingException
+                       | NodeStoppingException e) {
             throw e;
         } catch (final ShardBusyException e) {
             // Nothing is wrong with the shard, e.g. another node holds its lease, so it is kept and waited for.
@@ -409,6 +426,18 @@ public class ActiveShards {
         final List<IndexShard> list = new ArrayList<>(indexShards);
         list.remove(indexShard);
         indexShards = list;
+        busyUntilMs.remove(indexShard.getId());
+    }
+
+    private synchronized void removeBusyShards() {
+        for (final IndexShard indexShard : indexShards) {
+            if (busyUntilMs.containsKey(indexShard.getId())) {
+                LOGGER.info(() -> LogUtil.message("Index shard {} of {} has been busy for longer than {}, so it "
+                                                  + "is no longer used", indexShard.getId(), indexShardKey,
+                        busyShardWait));
+                removeActiveShard(indexShard);
+            }
+        }
     }
 
     /**
