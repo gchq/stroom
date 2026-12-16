@@ -79,15 +79,17 @@ import jakarta.inject.Provider;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.NavigableMap;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.SortedSet;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.concurrent.Executor;
 
 @SuppressWarnings("unused")
@@ -543,14 +545,15 @@ public class ElasticSearchProvider implements SearchProvider, ElasticIndexServic
 
             return o1.compareToIgnoreCase(o2);
         });
-        final Set<String> mixedVectorFields = new HashSet<>();
+        // Case-insensitive, as the field names are.
+        final SortedSet<String> mixedVectorFields = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
         for (final TypeMapping typeMapping : typeMappings) {
             if (typeMapping != null && typeMapping.properties() != null) {
                 typeMapping.properties().forEach((fieldName, property) ->
                         registerField(fieldName, property, mappings, mixedVectorFields));
             }
         }
-        return new FlattenedMappings(mappings, Set.copyOf(mixedVectorFields));
+        return new FlattenedMappings(mappings, Collections.unmodifiableSortedSet(mixedVectorFields));
     }
 
     /**
@@ -567,7 +570,8 @@ public class ElasticSearchProvider implements SearchProvider, ElasticIndexServic
      * @param property          the field's mapping property
      * @param out               the accumulating map of field name to field mapping
      * @param mixedVectorFields collects the vector fields that another index maps with a different
-     *                          similarity function or element type, so their vectors score differently
+     *                          similarity function or element type, or not as a vector, so their vectors
+     *                          score differently
      */
     private static void registerField(final String fullName,
                                       final Property property,
@@ -580,11 +584,15 @@ public class ElasticSearchProvider implements SearchProvider, ElasticIndexServic
             out.put(fullName, FieldMapping.of(fm -> fm
                     .fullName(fullName)
                     .mapping(leafName(fullName), property)));
-        } else if (property.isDenseVector()) {
+        } else {
             final DenseVectorProperty first = getDenseVectorProperty(existing);
-            if (first != null
-                && !Objects.equals(getVectorSimilarityFunction(first),
-                    getVectorSimilarityFunction(property.denseVector()))) {
+            final boolean vectorInOnlyOne = (first != null) != property.isDenseVector();
+            // A field that is a vector in one index and not in another, such as an alias or a float,
+            // has no one similarity function either.
+            if (vectorInOnlyOne
+                || (first != null
+                    && !Objects.equals(getVectorSimilarityFunction(first),
+                    getVectorSimilarityFunction(property.denseVector())))) {
                 mixedVectorFields.add(fullName);
             }
         }

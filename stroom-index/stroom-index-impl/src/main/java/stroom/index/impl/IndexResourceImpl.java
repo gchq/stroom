@@ -39,6 +39,7 @@ import stroom.util.jersey.UriBuilderUtil;
 import stroom.util.jersey.WebTargetFactory;
 import stroom.util.rest.RestUtil;
 import stroom.util.shared.EntityServiceException;
+import stroom.util.shared.NullSafe;
 import stroom.util.shared.ResourcePaths;
 import stroom.util.shared.ResultPage;
 
@@ -61,6 +62,8 @@ import java.util.function.Supplier;
 
 @AutoLogged
 class IndexResourceImpl implements IndexResource {
+
+    private static final String NO_EDIT_MESSAGE = "No index given, or no permission to edit it";
 
     private final Provider<IndexStore> indexStoreProvider;
     private final Provider<IndexShardService> indexShardServiceProvider;
@@ -178,8 +181,8 @@ class IndexResourceImpl implements IndexResource {
         final StroomEventLoggingService eventLoggingService = stroomEventLoggingServiceProvider.get();
         return logFieldChange(
                 "addField",
-                "Adding field " + addField.getIndexField().getFldName() + " to index "
-                + addField.getIndexDocRef(),
+                "Adding field " + NullSafe.get(addField.getIndexField(), IndexFieldImpl::getFldName)
+                + " to index " + addField.getIndexDocRef(),
                 CreateEventAction.builder()
                         .withObjects(eventLoggingService.convert(addField))
                         .build(),
@@ -233,7 +236,7 @@ class IndexResourceImpl implements IndexResource {
                     final Boolean changed = change.get();
                     return Boolean.TRUE.equals(changed)
                             ? ComplexLoggedOutcome.success(changed, action)
-                            : ComplexLoggedOutcome.failure(changed, action, "No permission to edit the index");
+                            : ComplexLoggedOutcome.failure(changed, action, NO_EDIT_MESSAGE);
                 })
                 .getResultAndLog();
     }

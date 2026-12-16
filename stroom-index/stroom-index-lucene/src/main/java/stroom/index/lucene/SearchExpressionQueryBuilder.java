@@ -19,7 +19,6 @@ package stroom.index.lucene;
 import stroom.ai.api.AiService;
 import stroom.dictionary.api.WordListProvider;
 import stroom.docref.DocRef;
-import stroom.index.impl.IndexShardSearchConfig;
 import stroom.index.lucene.analyser.AnalyzerFactory;
 import stroom.openai.shared.OpenAIModelDoc;
 import stroom.query.api.DateTimeSettings;
@@ -109,8 +108,9 @@ class SearchExpressionQueryBuilder {
     // is refused when this is 0.
     private int narrowingDepth;
     // The most vector similarity checks the query may make, and the count of those made, shared by
-    // the shards the query searches. Made new for each query.
-    private long maxVectorSimilarityChecks = IndexShardSearchConfig.DEFAULT_MAX_VECTOR_SIMILARITY_CHECKS;
+    // the shards the query searches. Made new for each query. No most unless a shard search sets one,
+    // as a query matched against one event at a time, as by an analytic rule, is used for many events.
+    private long maxVectorSimilarityChecks = Long.MAX_VALUE;
     private AtomicLong vectorSimilarityChecks = new AtomicLong();
 
     SearchExpressionQueryBuilder(final DocRef indexDocRef,
@@ -128,7 +128,8 @@ class SearchExpressionQueryBuilder {
     /// Sets the most vector similarity checks a query built from now on may make, counting each row
     /// checked once for each text. A search that makes more stops with an error.
     ///
-    /// @param maxVectorSimilarityChecks The most checks, from the shard search config.
+    /// @param maxVectorSimilarityChecks The most checks, from the shard search config. Without this
+    ///                                  there is no most.
     /// @return This builder.
     SearchExpressionQueryBuilder maxVectorSimilarityChecks(final long maxVectorSimilarityChecks) {
         this.maxVectorSimilarityChecks = maxVectorSimilarityChecks;
@@ -402,9 +403,10 @@ class SearchExpressionQueryBuilder {
     /// Builds a NOT: everything except the documents that match any of the children. The match all
     /// clause keeps the query whole on its own, so it gives the same rows inside another NOT or an
     /// OR. A Lucene query of only NOT clauses matches nothing.
-    /// Builds a NOT of its children. A child that is itself a negation, such as `!=` or a NOT of one
-    /// item, is added as the query it negates, as the two negations cancel. A vector search then stays
-    /// a scoring clause, so its rows keep their scores.
+    ///
+    /// A child that is itself a negation, such as `!=` or a NOT of one item, is added as the query it
+    /// negates, as the two negations cancel. A vector search then stays a scoring clause, so its rows
+    /// keep their scores.
     private Query not(final List<Query> childQueries) {
         final Builder builder = new Builder();
         builder.add(new MatchAllDocsQuery(), Occur.MUST);
@@ -427,6 +429,7 @@ class SearchExpressionQueryBuilder {
             return null;
         }
         Query negated = null;
+        boolean matchesAll = false;
         for (final BooleanClause clause : booleanQuery.clauses()) {
             if (Occur.MUST_NOT.equals(clause.occur())) {
                 if (negated != null) {
@@ -436,9 +439,14 @@ class SearchExpressionQueryBuilder {
             } else if (!(clause.query() instanceof MatchAllDocsQuery)
                        || Occur.FILTER.equals(clause.occur())) {
                 return null;
+            } else {
+                matchesAll = true;
             }
         }
-        return negated;
+        // Without a match all clause, a query of only a NOT clause matches nothing, so is no negation.
+        return matchesAll
+                ? negated
+                : null;
     }
 
     /// @return `true` if the item is, or holds, an enabled term on a vector field that is not
@@ -989,10 +997,10 @@ class SearchExpressionQueryBuilder {
     /// @return A query for the nearest neighbours of the vector among the rows the filter keeps,
     /// without those scoring below the threshold if there is one.
     private Query nearestNeighbours(final String fieldName,
-                                           final float[] queryVector,
-                                           final DenseVectorFieldConfig denseVectorFieldConfig,
-                                           final Query filter,
-                                           final Float threshold) {
+                                    final float[] queryVector,
+                                    final DenseVectorFieldConfig denseVectorFieldConfig,
+                                    final Query filter,
+                                    final Float threshold) {
         // The filter is applied while finding the nearest neighbours, not after.
         final Query knnQuery = new KnnFloatVectorQuery(fieldName,
                 queryVector,

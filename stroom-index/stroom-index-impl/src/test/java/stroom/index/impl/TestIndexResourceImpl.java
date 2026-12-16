@@ -118,7 +118,7 @@ class TestIndexResourceImpl {
         assertThat(update.getOutcome().isSuccess())
                 .isFalse();
         assertThat(update.getOutcome().getDescription())
-                .isEqualTo("No permission to edit the index");
+                .isEqualTo("No index given, or no permission to edit it");
     }
 
     @Test
@@ -134,6 +134,17 @@ class TestIndexResourceImpl {
                 .satisfies(create -> assertThat(create.getObjects())
                         .extracting(BaseObject::getName)
                         .containsExactly("text threshold 0.8"));
+    }
+
+    @Test
+    void testAddingWithNoFieldIsLoggedAsAFailure() {
+        final AddField addField = new AddField(INDEX, null);
+
+        assertThat(indexResource.addField(addField))
+                .isFalse();
+
+        assertThat(((CreateEventAction) singleEventAction()).getOutcome().isSuccess())
+                .isFalse();
     }
 
     @Test

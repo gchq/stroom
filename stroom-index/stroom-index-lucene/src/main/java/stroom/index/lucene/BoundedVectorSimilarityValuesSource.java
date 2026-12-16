@@ -87,7 +87,9 @@ final class BoundedVectorSimilarityValuesSource extends DoubleValuesSource {
 
     @Override
     public boolean isCacheable(final LeafReaderContext ctx) {
-        return true;
+        // Caching would work out the score of every row in the segment, not only of the rows the rest
+        // of the query keeps, which is the work a negated vector term must avoid.
+        return false;
     }
 
     @Override

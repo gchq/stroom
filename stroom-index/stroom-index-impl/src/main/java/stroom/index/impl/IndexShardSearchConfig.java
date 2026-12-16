@@ -25,6 +25,7 @@ import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonPropertyDescription;
 import com.fasterxml.jackson.annotation.JsonPropertyOrder;
+import jakarta.validation.constraints.Min;
 
 import java.util.Objects;
 
@@ -80,6 +81,7 @@ public class IndexShardSearchConfig extends AbstractConfig implements IsStroomCo
                              + "rest of the query leaves, once for each of its texts, and so does a vector "
                              + "term with a similarity threshold for its nearest matches. A search that makes "
                              + "more checks than this is stopped, with a message to narrow it.")
+    @Min(1)
     public long getMaxVectorSimilarityChecks() {
         return maxVectorSimilarityChecks;
     }

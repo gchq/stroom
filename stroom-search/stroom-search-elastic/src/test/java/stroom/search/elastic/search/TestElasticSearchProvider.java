@@ -126,6 +126,32 @@ class TestElasticSearchProvider {
                 .containsExactly("vec");
     }
 
+    @Test
+    void testFieldThatIsAVectorInOnlyOneIndexIsMixed() {
+        final TypeMapping vector = TypeMapping.of(t -> t.properties("vec", Property.of(p -> p.denseVector(d -> d))));
+        final TypeMapping number = TypeMapping.of(t -> t.properties("vec", Property.of(p -> p.float_(f -> f))));
+
+        assertThat(ElasticSearchProvider.flattenMappings(List.of(vector, number)).mixedVectorFields())
+                .containsExactly("vec");
+        assertThat(ElasticSearchProvider.flattenMappings(List.of(number, vector)).mixedVectorFields())
+                .containsExactly("vec");
+    }
+
+    @Test
+    void testMixedFieldIsFoundWhateverTheCaseOfItsName() {
+        final TypeMapping first = TypeMapping.of(t -> t.properties("Vec", Property.of(p -> p.denseVector(d -> d
+                .similarity(DenseVectorSimilarity.Cosine)))));
+        final TypeMapping second = TypeMapping.of(t -> t.properties("vec", Property.of(p -> p.denseVector(d -> d
+                .similarity(DenseVectorSimilarity.L2Norm)))));
+
+        final ElasticSearchProvider.FlattenedMappings flattened =
+                ElasticSearchProvider.flattenMappings(List.of(first, second));
+        assertThat(flattened.fields())
+                .containsOnlyKeys("Vec");
+        assertThat(flattened.mixedVectorFields())
+                .contains("Vec");
+    }
+
     private static TypeMapping indexMapping(final DenseVectorSimilarity similarity) {
         return TypeMapping.of(t -> t
                 .properties("feed", Property.of(p -> p.keyword(k -> k)))

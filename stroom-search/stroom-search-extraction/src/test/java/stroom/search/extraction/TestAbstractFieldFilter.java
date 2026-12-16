@@ -20,6 +20,7 @@ import stroom.pipeline.LocationFactoryProxy;
 import stroom.pipeline.errorhandler.ErrorReceiverProxy;
 import stroom.query.api.datasource.DenseVectorFieldConfig;
 import stroom.query.api.datasource.DenseVectorFieldConfig.VectorSimilarityFunctionType;
+import stroom.util.shared.Severity;
 
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -91,11 +92,91 @@ class TestAbstractFieldFilter {
                         .isNull());
     }
 
+    @Test
+    void testBlankAndPaddedSettingsAreRead() throws Exception {
+        final ErrorReceiverProxy errorReceiver = Mockito.mock(ErrorReceiverProxy.class);
+        final List<FieldValue> fieldValues = parse("""
+                <records>
+                  <document>
+                    <field>
+                      <name>text</name>
+                      <type>DenseVector</type>
+                      <denseVector>
+                        <vectorSimilarityFunction>
+                          dot_product
+                        </vectorSimilarityFunction>
+                        <segmentSize>
+                          50
+                        </segmentSize>
+                        <nearestNeighbourCount> 7 </nearestNeighbourCount>
+                        <similarityThreshold></similarityThreshold>
+                        <rerankScoreMinimum>  </rerankScoreMinimum>
+                      </denseVector>
+                      <value>some text</value>
+                    </field>
+                  </document>
+                </records>""", errorReceiver);
+
+        assertThat(fieldValues)
+                .singleElement()
+                .satisfies(fieldValue -> {
+                    final DenseVectorFieldConfig config = fieldValue.field().getDenseVectorFieldConfig();
+                    assertThat(config.getVectorSimilarityFunction())
+                            .isEqualTo(VectorSimilarityFunctionType.DOT_PRODUCT);
+                    assertThat(config.getSegmentSize())
+                            .isEqualTo(50);
+                    assertThat(config.getNearestNeighbourCount())
+                            .isEqualTo(7);
+                    assertThat(config.getSimilarityThreshold())
+                            .isNull();
+                    // Left blank, so it keeps its default.
+                    assertThat(config.getRerankScoreMinimum())
+                            .isEqualTo(DenseVectorFieldConfig.builder().build().getRerankScoreMinimum());
+                });
+        Mockito.verifyNoInteractions(errorReceiver);
+    }
+
+    @Test
+    void testInvalidSettingIsReportedAndLeftUnset() throws Exception {
+        final ErrorReceiverProxy errorReceiver = Mockito.mock(ErrorReceiverProxy.class);
+        final List<FieldValue> fieldValues = parse("""
+                <records>
+                  <document>
+                    <field>
+                      <name>text</name>
+                      <type>DenseVector</type>
+                      <denseVector>
+                        <similarityThreshold>high</similarityThreshold>
+                      </denseVector>
+                      <value>some text</value>
+                    </field>
+                  </document>
+                </records>""", errorReceiver);
+
+        assertThat(fieldValues)
+                .singleElement()
+                .satisfies(fieldValue -> assertThat(fieldValue.field()
+                        .getDenseVectorFieldConfig()
+                        .getSimilarityThreshold())
+                        .isNull());
+        Mockito.verify(errorReceiver).log(
+                Mockito.eq(Severity.ERROR),
+                Mockito.any(),
+                Mockito.any(),
+                Mockito.eq("Invalid dense vector setting similarityThreshold 'high'"),
+                Mockito.any(NumberFormatException.class));
+    }
+
     private static List<FieldValue> parse(final String xml) throws Exception {
+        return parse(xml, Mockito.mock(ErrorReceiverProxy.class));
+    }
+
+    private static List<FieldValue> parse(final String xml,
+                                          final ErrorReceiverProxy errorReceiver) throws Exception {
         final List<FieldValue> fieldValues = new ArrayList<>();
         final AbstractFieldFilter filter = new AbstractFieldFilter(
                 Mockito.mock(LocationFactoryProxy.class),
-                Mockito.mock(ErrorReceiverProxy.class)) {
+                errorReceiver) {
             @Override
             protected void processFields(final List<FieldValue> values) {
                 fieldValues.addAll(values);
