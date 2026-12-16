@@ -465,7 +465,7 @@ class IndexShardDaoImpl implements IndexShardDao {
             context.update(INDEX_SHARD)
                     .set(INDEX_SHARD.STATUS, corruptReason == null
                             ? closedIfOpen()
-                            : DSL.val(IndexShardStatus.CORRUPT.getPrimitiveValue()))
+                            : corruptUnlessDeleted())
                     .set(INDEX_SHARD.CORRUPT_REASON, corruptReason == null
                             ? INDEX_SHARD.CORRUPT_REASON
                             : DSL.val(toCorruptReason(corruptReason)))
@@ -564,6 +564,13 @@ class IndexShardDaoImpl implements IndexShardDao {
 
     // The status of a shard whose writer has gone. A shard that has been deleted or marked corrupt while
     // open keeps that status.
+    // A shard deleted while its writer was open stays deleted, so that its files are removed.
+    private static Field<Byte> corruptUnlessDeleted() {
+        return DSL
+                .when(INDEX_SHARD.STATUS.eq(IndexShardStatus.DELETED.getPrimitiveValue()), INDEX_SHARD.STATUS)
+                .otherwise(IndexShardStatus.CORRUPT.getPrimitiveValue());
+    }
+
     private static Field<Byte> closedIfOpen() {
         return DSL
                 .when(isOpen(), IndexShardStatus.CLOSED.getPrimitiveValue())

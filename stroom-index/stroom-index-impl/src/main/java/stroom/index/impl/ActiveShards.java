@@ -309,15 +309,16 @@ public class ActiveShards {
             // The shard can take nothing more, so another takes its place.
             LOGGER.debug(e::getMessage, e);
             recordFailure(indexShard, e);
-            removeActiveShard(indexShard);
-            if (e instanceof ShardFullException || e instanceof ShardDeletedException) {
-                synchronized (this) {
-                    // No fault, so the shard that takes its place is not counted against the most that may
-                    // be made.
-                    uncountedReplacements++;
-                }
-            }
+            // No fault if full or deleted, so the shard that takes its place is not counted against the most
+            // that may be made.
+            removeActiveShard(indexShard, e instanceof ShardFullException || e instanceof ShardDeletedException);
             return AddOutcome.FAILED;
+        } catch (final ShardOfAnotherNodeException e) {
+            // This node can never write to it, so it is no longer tried. The shard itself is fine, so the one
+            // that takes its place is not counted. The task fails, as it would for any failure of this node.
+            LOGGER.debug(e::getMessage, e);
+            removeActiveShard(indexShard, true);
+            throw e;
         } catch (final RuntimeException e) {
             // A failure of this node, e.g. a volume that can't be read or a database that can't be reached,
             // which every shard would meet. The shard is kept.
@@ -370,7 +371,25 @@ public class ActiveShards {
 
         } catch (final RuntimeException e) {
             tracker.addFailed(indexShard.getId(), indexShardWriter.getWriterId());
-            if (!indexShardWriter.isUnusable()) {
+            final boolean unusable = indexShardWriter.isUnusable();
+            if (unusable) {
+                // Close it or it would be used again for every document.
+                toClose.set(indexShardWriter);
+                final String corruptReason = indexShardWriter.getCorruptReason();
+                if (corruptReason != null) {
+                    // The shard itself is unusable. Closing the writer marks it as corrupt, and another shard
+                    // takes its place.
+                    throw new ShardCorruptException("Index shard " + indexShard.getId() + " is corrupt: "
+                                                    + corruptReason, e);
+                }
+            }
+            if (isIoFailure(e)) {
+                // E.g. a disk that is failing or full, which is no fault of the shard's or the document's. The
+                // shard is kept and the task fails, to be run again.
+                LOGGER.error(e::getMessage, e);
+                throw e;
+            }
+            if (!unusable) {
                 // Lucene refused the document and its writer is fine.
                 LOGGER.debug(e::getMessage, e);
                 if (!indexShardWriter.isFieldTypeClash(e)) {
@@ -382,27 +401,12 @@ public class ActiveShards {
                 refusals.put(indexShard.getId(), e);
                 return AddOutcome.FAILED;
             }
-            // Close it or it would be used again for every document.
-            toClose.set(indexShardWriter);
-            final String corruptReason = indexShardWriter.getCorruptReason();
-            if (corruptReason != null) {
-                // The shard itself is unusable. Closing the writer marks it as corrupt, and another shard takes
-                // its place.
-                throw new ShardCorruptException("Index shard " + indexShard.getId() + " is corrupt: "
-                                                + corruptReason, e);
-            }
             if (!indexShardWriter.isBrokenBy(e)) {
                 // Unusable for some other reason, e.g. it has lost its lease. The shard is fine, and is opened
                 // again.
                 LOGGER.debug(e::getMessage, e);
                 markBusy(indexShard);
                 return AddOutcome.BUSY;
-            }
-            if (isIoFailure(e)) {
-                // E.g. a disk that is failing or full, which is no fault of the shard's or the document's. The
-                // shard is kept and the task fails, to be run again.
-                LOGGER.error(e::getMessage, e);
-                throw e;
             }
             // The document itself broke the writer. It would break every other writer it was tried in, so it
             // is not tried again. The shard itself may be fine, so it is kept and opened again.
@@ -486,14 +490,23 @@ public class ActiveShards {
     private synchronized List<IndexShard> ensureShards(final boolean counted) {
         LOGGER.debug(() -> LogUtil.message(
                 "ensureShards, indexShards size before: {}", NullSafe.size(indexShards)));
-        List<IndexShard> list = indexShards;
-        if (list.size() < shardsPerPartition) {
-            list = new ArrayList<>(list);
-            for (int i = list.size(); i < shardsPerPartition; i++) {
+        final List<IndexShard> list = new ArrayList<>(indexShards);
+        try {
+            while (list.size() < shardsPerPartition) {
                 list.add(createNewShard(indexShardKey, counted));
             }
+        } catch (final RuntimeException e) {
+            if (list.isEmpty()) {
+                throw e;
+            }
+            // E.g. the most shards that may be made have been, while there are shards that can still take
+            // documents.
+            LOGGER.debug(() -> LogUtil.message("Going on with {} shards of {}: {}",
+                    list.size(), indexShardKey, LogUtil.exceptionMessage(e)));
+        } finally {
+            // Including those made before a failure, which would otherwise never be used.
+            indexShards = list;
         }
-        indexShards = list;
         LOGGER.debug(() -> LogUtil.message(
                 "ensureShards, indexShards size after: {}", NullSafe.size(indexShards)));
         return list;
@@ -508,11 +521,16 @@ public class ActiveShards {
         return indexShard.getId();
     }
 
-    private synchronized void removeActiveShard(final IndexShard indexShard) {
+    // Takes a shard out of use. A shard that left for no fault is replaced without counting against the most
+    // that may be made, once only however many threads find it so.
+    private synchronized void removeActiveShard(final IndexShard indexShard, final boolean uncounted) {
         final List<IndexShard> list = new ArrayList<>(indexShards);
-        list.remove(indexShard);
+        final boolean removed = list.remove(indexShard);
         indexShards = list;
         busyUntilMs.remove(indexShard.getId());
+        if (removed && uncounted) {
+            uncountedReplacements++;
+        }
     }
 
     private synchronized void removeBusyShards() {
@@ -521,7 +539,7 @@ public class ActiveShards {
                 LOGGER.info(() -> LogUtil.message("Index shard {} of {} has been busy for longer than {}, so it "
                                                   + "is no longer used", indexShard.getId(), indexShardKey,
                         busyShardWait));
-                removeActiveShard(indexShard);
+                removeActiveShard(indexShard, false);
             }
         }
     }

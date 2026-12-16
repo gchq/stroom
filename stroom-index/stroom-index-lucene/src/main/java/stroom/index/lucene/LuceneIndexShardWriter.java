@@ -22,6 +22,7 @@ import stroom.index.impl.IndexShardCommitListener;
 import stroom.index.impl.IndexShardDao;
 import stroom.index.impl.IndexShardUtil;
 import stroom.index.impl.IndexShardWriter;
+import stroom.index.impl.ShardBrokenException;
 import stroom.index.impl.ShardCorruptException;
 import stroom.index.impl.ShardFullException;
 import stroom.index.impl.UncheckedLockObtainException;
@@ -193,7 +194,9 @@ class LuceneIndexShardWriter implements IndexShardWriter {
                 // The directory of a shard that nothing has been committed to can be empty, e.g. if its node
                 // died as it was being created, in which case there is nothing to find.
                 if (count == 0 && indexShard.getDocumentCount() > 0) {
-                    throw new ShardCorruptException("Unable to find any index shard data in directory: " + path);
+                    // Not marked as corrupt, as the volume may only be missing for a while, e.g. while it is
+                    // mounted again.
+                    throw new ShardBrokenException("Unable to find any index shard data in directory: " + path);
                 }
 
             } else {
@@ -201,7 +204,9 @@ class LuceneIndexShardWriter implements IndexShardWriter {
                 LOGGER.debug(() ->
                         dir + " doesn't exist, doc count: " + indexShard.getDocumentCount() + " " + this);
                 if (indexShard.getDocumentCount() > 0) {
-                    throw new ShardCorruptException("Unable to find any index shard data in directory: " + path);
+                    // Not marked as corrupt, as the volume may only be missing for a while, e.g. while it is
+                    // mounted again.
+                    throw new ShardBrokenException("Unable to find any index shard data in directory: " + path);
                 }
 
                 // Try and make all required directories.
@@ -290,6 +295,12 @@ class LuceneIndexShardWriter implements IndexShardWriter {
         } catch (final LockObtainFailedException e) {
             throw new UncheckedLockObtainException(e);
         } catch (final IOException e) {
+            if (hasCause(e, IndexFormatTooNewException.class)) {
+                // Written by a newer version of Stroom, e.g. on another node of a cluster being upgraded, which
+                // can read it.
+                throw new ShardBrokenException("Unable to open index shard " + indexShard.getId()
+                                               + " as it was written by a newer version: " + e.getMessage(), e);
+            }
             final Throwable corruption = findCorruption(e);
             if (corruption != null) {
                 // Lucene found the index itself to be unusable, which no node can put right.
@@ -301,19 +312,28 @@ class LuceneIndexShardWriter implements IndexShardWriter {
         }
     }
 
-    // The exception that says an index is corrupt, or of a format Lucene can't read, if it is that or one of
-    // its causes. Other IO exceptions, e.g. of a failing disk, are no fault of the index.
+    // The exception that says an index is corrupt, or of a format too old for Lucene to read, if it is that or
+    // one of its causes. Other IO exceptions, e.g. of a failing disk, are no fault of the index.
     private static Throwable findCorruption(final Throwable e) {
         Throwable cause = e;
         while (cause != null) {
-            if (cause instanceof CorruptIndexException
-                || cause instanceof IndexFormatTooOldException
-                || cause instanceof IndexFormatTooNewException) {
+            if (cause instanceof CorruptIndexException || cause instanceof IndexFormatTooOldException) {
                 return cause;
             }
             cause = cause.getCause();
         }
         return null;
+    }
+
+    private static boolean hasCause(final Throwable e, final Class<? extends Throwable> type) {
+        Throwable cause = e;
+        while (cause != null) {
+            if (type.isInstance(cause)) {
+                return true;
+            }
+            cause = cause.getCause();
+        }
+        return false;
     }
 
     @Override
@@ -571,7 +591,11 @@ class LuceneIndexShardWriter implements IndexShardWriter {
     public boolean isBrokenBy(final Throwable e) {
         // Lucene throws the exception that broke its writer from the call that broke it. Later calls throw an
         // exception of their own that only has it as the cause.
-        return e != null && e == indexWriter.getTragicException();
+        // An IO exception is thrown wrapped.
+        final Throwable thrown = e instanceof UncheckedIOException
+                ? e.getCause()
+                : e;
+        return thrown != null && thrown == indexWriter.getTragicException();
     }
 
     @Override

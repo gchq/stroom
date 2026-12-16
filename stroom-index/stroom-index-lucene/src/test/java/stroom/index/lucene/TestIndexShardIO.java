@@ -21,6 +21,7 @@ import stroom.index.impl.IndexDocument;
 import stroom.index.impl.IndexShardDao;
 import stroom.index.impl.IndexShardUtil;
 import stroom.index.impl.IndexShardWriter;
+import stroom.index.impl.ShardBrokenException;
 import stroom.index.impl.ShardCorruptException;
 import stroom.index.shared.IndexConstants;
 import stroom.index.shared.IndexException;
@@ -731,17 +732,21 @@ class TestIndexShardIO extends StroomUnitTest {
         final IndexShard indexShard = createShardOn(VolumeType.LOCAL).copy().documentCount(1).build();
         Files.createDirectories(IndexShardUtil.getIndexPath(indexShard, pathCreator));
 
-        // Its documents have gone, which no node can put right.
+        // Its documents have gone, so it is not written to, but it is not marked as corrupt, as the volume may
+        // only be missing for a while, e.g. a mount point while it is mounted again.
         assertThatThrownBy(() -> createWriter(indexShard))
-                .isInstanceOf(ShardCorruptException.class)
+                .isInstanceOf(ShardBrokenException.class)
+                .isNotInstanceOf(ShardCorruptException.class)
                 .hasMessageContaining("Unable to find any index shard data");
     }
 
     @Test
-    void testOpen_missingDirectoryOfAShardWithDocuments_isCorrupt() throws IOException {
+    void testOpen_missingDirectoryOfAShardWithDocuments_brokenNotCorrupt() throws IOException {
         final IndexShard indexShard = createShardOn(VolumeType.LOCAL).copy().documentCount(1).build();
 
-        assertThatThrownBy(() -> createWriter(indexShard)).isInstanceOf(ShardCorruptException.class);
+        assertThatThrownBy(() -> createWriter(indexShard))
+                .isInstanceOf(ShardBrokenException.class)
+                .isNotInstanceOf(ShardCorruptException.class);
     }
 
     @Test

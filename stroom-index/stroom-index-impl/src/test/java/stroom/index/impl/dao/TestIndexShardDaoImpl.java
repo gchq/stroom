@@ -408,6 +408,21 @@ class TestIndexShardDaoImpl {
     }
 
     @Test
+    void testCloseWriter_corruptAfterDeletion_staysDeleted() {
+        final IndexShard indexShard = createClosedShard(VolumeType.LOCAL, "node1");
+        indexShardDao.setStatus(indexShard.getId(), IndexShardStatus.OPENING);
+        indexShardDao.markOpen(indexShard.getId(), "writer");
+        indexShardDao.logicalDelete(indexShard.getId(), PROCESS_A);
+
+        assertThat(indexShardDao.closeWriter(indexShard.getId(), "writer", null, null, false, "bad segment"))
+                .isPresent();
+
+        // So that its files are still removed.
+        assertThat(indexShardDao.fetch(indexShard.getId()).orElseThrow().getStatus())
+                .isEqualTo(IndexShardStatus.DELETED);
+    }
+
+    @Test
     void testCloseWriter_notCorrupt_closedWithNoReason() {
         final IndexShard indexShard = createClosedShard(VolumeType.LOCAL, "node1");
         indexShardDao.setStatus(indexShard.getId(), IndexShardStatus.OPENING);

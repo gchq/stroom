@@ -453,10 +453,11 @@ class TestIndexShardWriterImpl extends AbstractCoreIntegrationTest {
                 .build(), ValString.create("12345")));
 
         final List<IndexVolume> volumeList = indexVolumeDao.getAll();
-        // The first shard is made, then replaced once it is found corrupt.
+        // The first shard is made, then replaced once its data is found to be missing.
         for (int j = 0; j < 2; j++) {
-            // Flush.
-            indexShardManager.performAction(FindIndexShardCriteria.matchAll(), IndexShardAction.FLUSH);
+            // Close, so that the missing data is found when the shard is opened again. Deleting the files from
+            // under an open writer is a failure of the disk, which fails the task and keeps the shard.
+            indexShardWriterCache.closeAll();
 
             // Delete every shard file.
             for (final IndexVolume indexVolume : volumeList) {
@@ -471,9 +472,9 @@ class TestIndexShardWriterImpl extends AbstractCoreIntegrationTest {
             assertThat(indexShardDao.find(FindIndexShardCriteria.matchAll()).size()).isEqualTo(j + 1);
         }
 
-        // Found corrupt again so soon, no more shards are made for the partition, as one is written to at once,
+        // Found broken again so soon, no more shards are made for the partition, as one is written to at once,
         // and the document fails saying why.
-        indexShardManager.performAction(FindIndexShardCriteria.matchAll(), IndexShardAction.FLUSH);
+        indexShardWriterCache.closeAll();
         for (final IndexVolume indexVolume : volumeList) {
             FileUtil.deleteContents(Paths.get(indexVolume.getPath()));
         }
@@ -481,10 +482,11 @@ class TestIndexShardWriterImpl extends AbstractCoreIntegrationTest {
                 .isInstanceOf(IndexException.class)
                 .hasMessageContaining("Unable to find any index shard data");
         assertThat(indexShardDao.find(FindIndexShardCriteria.matchAll()).size()).isEqualTo(2);
+        // Not marked as corrupt, as the volume may only be missing for a while.
         final Selection<IndexShardStatus> corrupt = Selection.selectNone();
         corrupt.add(IndexShardStatus.CORRUPT);
         assertThat(indexShardDao.find(FindIndexShardCriteria.builder().indexShardStatusSet(corrupt).build())
-                .size()).isEqualTo(2);
+                .size()).isZero();
     }
 
     private void checkDocCount(final int expected, final IndexShardWriter indexShardWriter) {

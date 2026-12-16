@@ -897,6 +897,31 @@ class TestIndexShardWriterCacheImpl {
         }
 
         @Test
+        void testClose_corruptShardGivenUp_markedLaterAndNotOpenedMeanwhile() throws InterruptedException {
+            volumeType = VolumeType.SHARED;
+            final IndexShardWriter writer = open(queuedWriterCache, SHARD);
+            Mockito.when(writer.getCorruptReason()).thenReturn("checksum failed");
+            Mockito.when(indexShardDao.closeWriter(anyLong(), any(), any(), any(), anyBoolean(), any()))
+                    .thenThrow(new RuntimeException("no database"));
+            Mockito.when(indexShardDao.markCorrupt(anyLong(), any(), any()))
+                    .thenThrow(new RuntimeException("no database"))
+                    .thenReturn(true);
+            queuedWriterCache.closeIfCurrent(writer);
+            runQueuedTask();
+            nowMs.addAndGet(Duration.ofMinutes(6).toMillis());
+            queuedWriterCache.sweep();
+            Mockito.verify(indexShardLeases).forget(SHARD);
+
+            // Known here to be corrupt, so not opened again before it is marked.
+            assertThatThrownBy(() -> open(queuedWriterCache, SHARD)).isInstanceOf(ShardBrokenException.class);
+
+            queuedWriterCache.sweep();
+            Mockito.verify(indexShardDao, Mockito.times(2)).markCorrupt(SHARD, INSTANCE_ID, "checksum failed");
+            queuedWriterCache.sweep();
+            Mockito.verify(indexShardDao, Mockito.times(2)).markCorrupt(anyLong(), any(), any());
+        }
+
+        @Test
         void testClose_databaseUnavailableForLong_localShardIsNeverGivenUp() throws InterruptedException {
             final IndexShardWriter writer = open(queuedWriterCache, SHARD);
             Mockito.when(indexShardDao.closeWriter(anyLong(), any(), any(), any(), anyBoolean(), any()))

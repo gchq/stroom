@@ -94,6 +94,8 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
     // The most closed shards to remove replaced commits from in one run.
     private static final int PRUNE_BATCH_SIZE = 100;
 
+    // The shards found corrupt whose closes were given up, with the reasons, until they are marked.
+    private final Map<Long, String> corruptShardsToMark = new ConcurrentHashMap<>();
     private final NodeInfo nodeInfo;
     private final LuceneIndexDocCache luceneIndexDocCache;
     private final IndexShardDao indexShardDao;
@@ -373,6 +375,11 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
             throw new ShardBrokenException("Unable to open index shard " + indexShardId
                                            + " for writing as it is marked as corrupt");
         }
+        final String corruptReason = corruptShardsToMark.get(indexShardId);
+        if (corruptReason != null) {
+            throw new ShardBrokenException("Unable to open index shard " + indexShardId
+                                           + " for writing as it was found to be corrupt: " + corruptReason);
+        }
         try {
             LuceneVersionUtil.getLuceneVersion(indexShard.getIndexVersion());
         } catch (final RuntimeException e) {
@@ -395,9 +402,10 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
     private void checkReachable(final IndexShard indexShard) {
         final String thisNodeName = nodeInfo.getThisNodeName();
         if (!isOnSharedVolume(indexShard) && !Objects.equals(thisNodeName, indexShard.getNodeName())) {
-            throw new IndexException("Unable to open index shard " + indexShard.getId() + " on node "
-                                     + thisNodeName + " as it is on a local volume of node "
-                                     + indexShard.getNodeName());
+            throw new ShardOfAnotherNodeException("Unable to open index shard " + indexShard.getId()
+                                                  + " on node " + thisNodeName
+                                                  + " as it is on a local volume of node "
+                                                  + indexShard.getNodeName());
         }
     }
 
@@ -652,8 +660,35 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
     private void giveUpClose(final PendingClose close) {
         LOGGER.error(() -> LogUtil.message("Gave up recording the close of index shard {}. What its writer " +
                                            "had not committed before will be indexed again.", close.indexShardId()));
+        if (close.corruptReason() != null) {
+            // Marked by the sweep once the database can be reached, and not opened here meanwhile.
+            corruptShardsToMark.put(close.indexShardId(), close.corruptReason());
+        }
         // No longer renewed, so the lease lapses, the shard is taken and its rows are found to be lost.
         indexShardLeases.forget(close.indexShardId());
+    }
+
+    // Marks the corrupt shards whose closes could not be recorded. A shard is marked once its lease is this
+    // process's or no one's, e.g. once the lease has lapsed. Another process holding it finds the corruption
+    // itself.
+    private void markGivenUpCorruptShards() {
+        corruptShardsToMark.forEach((indexShardId, reason) -> {
+            try {
+                if (indexShardDao.markCorrupt(indexShardId, indexShardLeases.getInstanceId(), reason)) {
+                    LOGGER.error(() -> LogUtil.message("Marked index shard {} as corrupt: {}", indexShardId, reason));
+                    corruptShardsToMark.remove(indexShardId);
+                } else if (indexShardDao.fetch(indexShardId)
+                        .map(IndexShard::getStatus)
+                        .filter(status -> status != IndexShardStatus.DELETED && status != IndexShardStatus.CORRUPT)
+                        .isEmpty()) {
+                    // Gone, or already marked, e.g. by the process that held it.
+                    corruptShardsToMark.remove(indexShardId);
+                }
+            } catch (final RuntimeException e) {
+                LOGGER.debug(() -> LogUtil.message("Unable to mark index shard {} as corrupt yet: {}",
+                        indexShardId, LogUtil.exceptionMessage(e)));
+            }
+        });
     }
 
     private static boolean isOnSharedVolume(final IndexShard indexShard) {
@@ -875,6 +910,7 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
         });
 
         closeLeastUsed(open, config.getMaxOpenWriters());
+        markGivenUpCorruptShards();
         warnOfSlowFlushes(config.getFlushTimeout(), nowMs);
         LOGGER.logDurationIfDebugEnabled(
                 (Runnable) this::pruneReplacedCommits,
