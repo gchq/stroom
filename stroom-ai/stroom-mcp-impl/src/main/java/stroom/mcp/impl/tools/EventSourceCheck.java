@@ -273,7 +273,7 @@ final class EventSourceCheck {
                     askOptional && asksAgent
                             ? optional.size()
                             : 0, table);
-            answers.preselected(build, placed, asked.answers().keySet());
+            answers.preselected(build, placed, asked.answered());
             asked.declined().forEach(row -> notAsked.add(row.element()));
             if (!asked.unanswered().isEmpty()) {
                 // A form put aside by a message in the chat: nothing saved, the next save shows the forms left.
@@ -299,8 +299,7 @@ final class EventSourceCheck {
                     answered.put(answer.getKey(), answer.getValue());
                 }
             }
-            final Optional<Map<String, String>> each = asked.namesEach(asked.answers().getOrDefault(
-                    EventSourceForm.SYSTEM_NAME, kept.get(EventSourceForm.SYSTEM_NAME)));
+            final Optional<Map<String, String>> each = asked.namesEach();
             if (each.isPresent()) {
                 namesEach = each.get();
                 answered.remove(EventSourceForm.SYSTEM_NAME);
@@ -386,7 +385,7 @@ final class EventSourceCheck {
         return new Finished(TranslationMapping.parse(json), null);
     }
 
-    // The suggestions with a group's System/Name pre-selected as each source type's suggested in their tabs, the
+    // The suggestions with a group's System/Name pre-selected as each source type's suggested in their form, the
     // choice then taken out of those pre-selected (as the draft does).
     private static EventSourceForm.Proposals withNamesEach(final EventSourceForm.Proposals suggested,
                                                            final Map<String, EventSourceForm.Answer> preselected,
@@ -692,7 +691,7 @@ final class EventSourceCheck {
             });
             final EventSourceAnswers.Asked asked = answers.ask(call, context, BuildTranslationXsltTool.NAME, build,
                     rows, askedAgain, checks);
-            answers.preselected(build, placed, asked.answers().keySet());
+            answers.preselected(build, placed, asked.answered());
             if (!asked.unanswered().isEmpty()) {
                 // A form put aside by a message in the chat: the answers of the forms submitted are kept already.
                 throw new ToolRefusal("Nothing was saved. " + EventSourceForm.putAside(asked.unanswered(),
@@ -714,8 +713,7 @@ final class EventSourceCheck {
                         : new ToolRefusal("Nothing was saved: the schema requires a value the user hasn't given. "
                                           + EventSourceForm.chatNote(asked.left()));
             }
-            final Optional<Map<String, String>> typedEach = asked.namesEach(asked.answers().getOrDefault(
-                    EventSourceForm.SYSTEM_NAME, kept.get(EventSourceForm.SYSTEM_NAME)));
+            final Optional<Map<String, String>> typedEach = asked.namesEach();
             if (typedEach.isPresent()) {
                 namesEach = typedEach.get();
                 namesToApply = true;

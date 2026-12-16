@@ -703,8 +703,8 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
         if (NullSafe.isNonBlankString(system.environment())) {
             given.put(EventSourceForm.ENVIRONMENT, system.environment());
         }
-        // A group's one name given (the agent's word) is suggested in the group's row, each source type's tab still
-        // beside it (decided by the user 2026-12-14).
+        // A group's one name given (the agent's word) is suggested in the group's row, a name for each source type
+        // still offered after it (decided by the user 2026-12-14, 2026-12-16).
         final SourceTypeScope eachNamed = bySourceType.isEmpty() && SourceTypeSystemNames.canNameEach(groupScope)
                 ? groupScope
                 : null;

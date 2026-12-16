@@ -85,6 +85,10 @@ class TestDraftTranslationMappingTool {
             """;
     // The wrapper form's message's start, and the table shown before it.
     private static final String WRAPPER_MESSAGE = "The field 'event' contains";
+    // A group's System/Name option naming each source type, and the form asking each one's name (decided by the
+    // user 2026-12-16).
+    private static final String EACH_SOURCE_TYPE = "A name for each source type";
+    private static final String NAMES_EACH_FORM = "EventSource System/Name for each source type";
     private static final String WRAPPER_TABLE = """
             Data element names for the fields inside 'event':
 
@@ -1121,72 +1125,190 @@ class TestDraftTranslationMappingTool {
 
     @Test
     @SuppressWarnings("unchecked")
-    void aGroupOfSourceTypesNotYetNamedIsAskedOneNameAndEachSourceTypesOwnInTheSystemForm() {
-        // Decided by the user 2026-12-14: System/Name and a tab each source type, 'Same as System/Name' first.
+    void aGroupsSystemFormOffersANameForEachSourceTypeAndNoTabOfEach() {
+        // Decided by the user 2026-12-16 (chat 225): the System form asks System/Name alone, offering a name for each
+        // source type (not the default, the agent suggesting none); no tab per source type beside it.
         scopedOverDbAndWeb(List.of(new SourceTypeRows.Row("db", SourceTypeRows.VALUE, "db"),
                 new SourceTypeRows.Row("web", SourceTypeRows.VALUE, "web")));
         world.forms = true;
         world.answers.put("Type the group's name", "Acme");
+
+        final Map<String, Object> draft = world.call(tool, Map.of("stream_ids", List.of(7), "build", "acme-v1",
+                EventSourceForm.PROPOSALS_ARG, Map.of()));
+
+        final String system = formShown("EventSource System (1 of");
+        assertThat(system).contains("title=System/Name", EACH_SOURCE_TYPE)
+                .doesNotContain("title=db,", "title=web,", "Same as System/Name", "default=" + EACH_SOURCE_TYPE);
+        // Not chosen: no form of each source type's name, the one name written for all.
+        assertThat(EventSourceForms.intros(world)).noneMatch(intro -> intro.startsWith(NAMES_EACH_FORM));
+        assertThat(systemNameEntry((Map<String, Object>) draft.get("mapping"))).containsEntry("value", "Acme");
+        assertThat(world.world.records().system("acme-v1").orElseThrow()).containsEntry("system_name", "Acme");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void aNameForEachSourceTypeChosenAsksEachInAFormOfItsOwnRightAfterTheSystemForm() {
+        // Decided by the user 2026-12-16: a tab each source type, in the group's order, its suggestion (none here)
+        // then another value; no 'Same as System/Name'.
+        scopedOverDbAndWeb(List.of(new SourceTypeRows.Row("db", SourceTypeRows.VALUE, "db"),
+                new SourceTypeRows.Row("web", SourceTypeRows.VALUE, "web")));
+        world.forms = true;
+        world.answers.put("System/Name", EACH_SOURCE_TYPE);
+        world.answers.put("Type another name for db", "Acme DB");
         world.answers.put("Type another name for web", "Acme Web");
 
         final Map<String, Object> draft = world.call(tool, Map.of("stream_ids", List.of(7), "build", "acme-v1",
                 EventSourceForm.PROPOSALS_ARG, Map.of()));
 
-        final String shown = EventSourceForms.shown(world);
-        assertThat(shown).contains("title=System/Name", "title=db,", "title=web,", EventSourceForm.SAME_AS);
-        // The db tab left as the same: the group's name.
+        final List<String> intros = EventSourceForms.intros(world);
+        final int system = indexOf(intros, "EventSource System (1 of");
+        assertThat(system).isNotNegative();
+        assertThat(intros.get(system + 1)).startsWith(NAMES_EACH_FORM);
+        final String names = formShown(NAMES_EACH_FORM);
+        assertThat(names).contains("title=db,", "title=web,", "default=" + EventSourceForm.OTHER)
+                .doesNotContain("Same as System/Name", "title=System/Name,");
+        assertThat(names.indexOf("title=db,")).isLessThan(names.indexOf("title=web,"));
         assertThat(systemNameEntry((Map<String, Object>) draft.get("mapping"))).containsEntry("field", "source")
-                .containsEntry("map", Map.of("db", "Acme", "web", "Acme Web"));
-        assertThat(ToolJson.dumps(draft.get("notes"))).doesNotContain("each source type's own");
+                .containsEntry("map", Map.of("db", "Acme DB", "web", "Acme Web"));
         // Kept as the build's System/Name per source type, as system_name keeps it: a redraft writes it so, unasked.
         world.asked.clear();
         world.formsShown.clear();
         final Map<String, Object> again = world.call(tool, Map.of("stream_ids", List.of(7), "build", "acme-v1"));
         assertThat(systemNameEntry((Map<String, Object>) again.get("mapping")))
-                .containsEntry("map", Map.of("db", "Acme", "web", "Acme Web"));
-        assertThat(String.valueOf(world.formsShown)).doesNotContain("title=System/Name,");
+                .containsEntry("map", Map.of("db", "Acme DB", "web", "Acme Web"));
+        assertThat(String.valueOf(world.formsShown)).doesNotContain("title=System/Name,", "title=db,");
     }
 
     @Test
-    void aSourceTypesTabWithAnotherNameChosenAndNoneTypedIsAskedAgainAtOnce() {
+    @SuppressWarnings("unchecked")
+    void aNameForEachSourceTypeIsTheDefaultWhereTheAgentSuggestedEachOnesName() {
+        // Decided by the user 2026-12-16: pre-selected only where the agent suggested a name for each source type.
+        scopedOverDbAndWeb(List.of(new SourceTypeRows.Row("db", SourceTypeRows.VALUE, "db"),
+                new SourceTypeRows.Row("web", SourceTypeRows.VALUE, "web")));
+        world.forms = true;
+
+        final Map<String, Object> draft = world.call(tool, Map.of("stream_ids", List.of(7), "build", "acme-v1",
+                EventSourceForm.PROPOSALS_ARG, Map.of("System/Name", List.of(Map.of("source",
+                        "db=Acme DB, web=Acme Web", "why", "the products' names")))));
+
+        assertThat(formShown("EventSource System (1 of")).contains("default=" + EACH_SOURCE_TYPE)
+                .doesNotContain("title=db,");
+        assertThat(formShown(NAMES_EACH_FORM)).contains("default='Acme DB' (suggested)",
+                "default='Acme Web' (suggested)").doesNotContain("Same as System/Name");
+        assertThat(systemNameEntry((Map<String, Object>) draft.get("mapping")))
+                .containsEntry("map", Map.of("db", "Acme DB", "web", "Acme Web"));
+    }
+
+    @Test
+    void aNameForEachSourceTypeIsTheDefaultWhereTheAgentsChoicePreselectedNamesEach() {
+        scopedOverDbAndWeb(List.of(new SourceTypeRows.Row("db", SourceTypeRows.VALUE, "db"),
+                new SourceTypeRows.Row("web", SourceTypeRows.VALUE, "web")));
+        world.forms = true;
+
+        world.call(tool, Map.of("stream_ids", List.of(7), "build", "acme-v1", EventSourceForm.PROPOSALS_ARG, Map.of(),
+                EventSourceForm.CHOICES_ARG, Map.of("System/Name", "db=Acme DB, web=Acme Web")));
+
+        assertThat(formShown("EventSource System (1 of")).contains("default=" + EACH_SOURCE_TYPE);
+        assertThat(formShown(NAMES_EACH_FORM)).contains("default='Acme DB' (suggested)");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void aGroupsSystemNameTheAgentPassesIsSuggestedANameForEachSourceTypeAfterIt() {
+        // Decided by the user 2026-12-14: the agent's system_name settles nothing unasked; the group's row proposes
+        // it, a name for each source type offered after it (decided by the user 2026-12-16).
+        scopedOverDbAndWeb(List.of(new SourceTypeRows.Row("db", SourceTypeRows.VALUE, "db"),
+                new SourceTypeRows.Row("web", SourceTypeRows.VALUE, "web")));
+        world.forms = true;
+
+        final Map<String, Object> draft = world.call(tool, Map.of("stream_ids", List.of(7), "build", "acme-v1",
+                "system_name", "Acme", EventSourceForm.PROPOSALS_ARG, Map.of()));
+
+        final String system = formShown("EventSource System (1 of");
+        assertThat(system).contains("title=System/Name", "default='Acme' (suggested)", EACH_SOURCE_TYPE)
+                .doesNotContain("title=db,", "title=web,");
+        assertThat(system.indexOf("const='Acme' (suggested)")).isLessThan(system.indexOf(EACH_SOURCE_TYPE));
+        assertThat(system.indexOf(EACH_SOURCE_TYPE)).isLessThan(system.indexOf("const=" + EventSourceForm.OTHER));
+        assertThat(EventSourceForms.intros(world)).noneMatch(intro -> intro.startsWith(NAMES_EACH_FORM));
+        assertThat(systemNameEntry((Map<String, Object>) draft.get("mapping"))).containsEntry("value", "Acme");
+    }
+
+    @Test
+    void aSourceTypesNameWithAnotherValueChosenAndNoneTypedIsAskedAgainAtOnceThenSystemNameDeclined() {
         // Decided by the user 2026-12-16: refused with the reason in the same call, not dropped unsaid.
         scopedOverDbAndWeb(List.of(new SourceTypeRows.Row("db", SourceTypeRows.VALUE, "db"),
                 new SourceTypeRows.Row("web", SourceTypeRows.VALUE, "web")));
         world.forms = true;
         world.chatPlace = new ChatTalk();
-        world.answers.put("Type the group's name", "Acme");
+        world.answers.put("System/Name", EACH_SOURCE_TYPE);
+        world.answers.put("Type another name for db", "Acme DB");
         world.answers.put("web", EventSourceForm.OTHER);
 
         final Map<String, Object> refused = world.call(tool, Map.of("stream_ids", List.of(7), "build", "acme-v1",
                 EventSourceForm.PROPOSALS_ARG, Map.of()));
 
-        assertThat(EventSourceForms.intros(world)).filteredOn(intro -> intro.startsWith("EventSource System"))
+        assertThat(EventSourceForms.intros(world)).filteredOn(intro -> intro.startsWith(NAMES_EACH_FORM))
                 .hasSize(2)
                 .last()
                 .asString()
-                .contains("Asked again:", "System/Name for web: '" + EventSourceForm.OTHER + "' was chosen, but "
-                                          + "nothing was typed.");
+                .contains("Asked again:", "web: '" + EventSourceForm.OTHER + "' was chosen, but nothing was typed.");
         assertThat(String.valueOf(refused.get("error"))).contains("refused again");
+        // System/Name kept as declined: not asked again until the user says something new.
+        world.asked.clear();
+        world.formsShown.clear();
+        final Map<String, Object> next = world.call(tool, Map.of("stream_ids", List.of(7), "build", "acme-v1"));
+        assertThat(String.valueOf(world.formsShown)).doesNotContain("title=System/Name,", "title=web,");
+        assertThat(ToolJson.dumps(next.get("notes"))).contains("The user declined to give System/Name");
+    }
+
+    @Test
+    void theFormOfEachSourceTypesNameDeclinedDeclinesSystemNameTheNextFormsStillShown() {
+        scopedOverDbAndWeb(List.of(new SourceTypeRows.Row("db", SourceTypeRows.VALUE, "db"),
+                new SourceTypeRows.Row("web", SourceTypeRows.VALUE, "web")));
+        world.forms = true;
+        world.answers.put("System/Name", EACH_SOURCE_TYPE);
+        world.declined.add(NAMES_EACH_FORM);
+
+        final Map<String, Object> draft = world.call(tool, Map.of("stream_ids", List.of(7), "build", "acme-v1",
+                EventSourceForm.PROPOSALS_ARG, Map.of()));
+
+        final List<String> intros = EventSourceForms.intros(world);
+        assertThat(intros.get(indexOf(intros, NAMES_EACH_FORM) + 1)).startsWith("EventSource Device");
+        assertThat(ToolJson.dumps(draft.get("notes"))).contains("The user declined to give System/Name");
+        assertThat(world.world.records().system("acme-v1").map(system -> system.get("system_name")).orElse(null))
+                .isNull();
     }
 
     @Test
     @SuppressWarnings("unchecked")
-    void aGroupsSystemNameTheAgentPassesIsSuggestedWithEachSourceTypesTabBesideIt() {
-        // Decided by the user 2026-12-14: the agent's system_name settles nothing unasked; the group's row proposes
-        // it, and each source type's tab is still the same as it or a name of its own.
+    void theFormOfEachSourceTypesNamePutAsideIsTheOnlyOneShownAgainWithTheFormsAfterIt() {
+        // Decided by the user 2026-12-16: the forms left include each source type's name where a name for each was
+        // chosen and the names weren't given.
         scopedOverDbAndWeb(List.of(new SourceTypeRows.Row("db", SourceTypeRows.VALUE, "db"),
                 new SourceTypeRows.Row("web", SourceTypeRows.VALUE, "web")));
         world.forms = true;
+        world.answers.put("System/Name", EACH_SOURCE_TYPE);
+        world.sentInstead.put(NAMES_EACH_FORM, "Which names do the products use?");
+        final Map<String, Object> args = Map.of("stream_ids", List.of(7), "build", "acme-v1",
+                EventSourceForm.PROPOSALS_ARG, Map.of());
+
+        final Map<String, Object> aside = world.call(tool, args);
+
+        assertThat(ToolJson.dumps(aside.get("notes"))).contains("still unanswered: System/Name for each source type");
+        assertThat(EventSourceForms.intros(world)).noneMatch(intro -> intro.startsWith("EventSource Device"));
+
+        // Called again with the same arguments: the System form isn't, its System/Name chosen; each name is asked.
+        world.sentInstead.clear();
+        world.asked.clear();
+        world.formsShown.clear();
+        world.answers.put("Type another name for db", "Acme DB");
         world.answers.put("Type another name for web", "Acme Web");
-
-        final Map<String, Object> draft = world.call(tool, Map.of("stream_ids", List.of(7), "build", "acme-v1",
-                "system_name", "Acme", EventSourceForm.PROPOSALS_ARG, Map.of()));
-
-        final String shown = EventSourceForms.shown(world);
-        assertThat(shown).contains("title=System/Name", "default='Acme' (suggested)", "title=db,", "title=web,",
-                EventSourceForm.SAME_AS);
-        assertThat(systemNameEntry((Map<String, Object>) draft.get("mapping"))).containsEntry("field", "source")
-                .containsEntry("map", Map.of("db", "Acme", "web", "Acme Web"));
+        final Map<String, Object> again = world.call(tool, args);
+        final List<String> intros = EventSourceForms.intros(world);
+        assertThat(intros).noneMatch(intro -> intro.startsWith("EventSource System ("));
+        assertThat(intros.getFirst()).startsWith(NAMES_EACH_FORM + " (1 of");
+        assertThat(systemNameEntry((Map<String, Object>) again.get("mapping")))
+                .containsEntry("map", Map.of("db", "Acme DB", "web", "Acme Web"));
     }
 
     @Test
@@ -1295,6 +1417,24 @@ class TestDraftTranslationMappingTool {
         final String survey = world.inBuild("acme-v1", DocumentationDoc.TYPE, SurveyDoc.docName("ACME")).getUuid();
         world.world.docs.put(survey, DocumentationDoc.builder().uuid(survey).name(SurveyDoc.docName("ACME"))
                 .version("v0").data(SurveyDoc.render(state)).build());
+    }
+
+    // The first EventSource form shown whose message starts so: its message and fields.
+    private String formShown(final String intro) {
+        return EventSourceForms.shown(world).lines()
+                .filter(line -> line.startsWith(intro))
+                .findFirst()
+                .orElse("");
+    }
+
+    // The index of the first message starting so, or -1.
+    private static int indexOf(final List<String> intros, final String start) {
+        for (int i = 0; i < intros.size(); i++) {
+            if (intros.get(i).startsWith(start)) {
+                return i;
+            }
+        }
+        return -1;
     }
 
     // The mapping's common EventSource/System/Name entry.

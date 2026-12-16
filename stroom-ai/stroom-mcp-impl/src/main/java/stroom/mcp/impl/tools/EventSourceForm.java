@@ -72,9 +72,12 @@ final class EventSourceForm {
                                 + "is read from each part's metadata, so parts may differ.";
     /// The option taking the typed value.
     static final String OTHER = "Another value";
-    /// The first option of a source type's System/Name tab: the group's System/Name.
-    static final String SAME_AS = "Same as System/Name";
-    // How a source type's System/Name tab's element starts.
+    /// The option of a group's System/Name naming each of its source types, in a form of its own after the System
+    /// form ([#namesEachIntro], decided by the user 2026-12-16).
+    static final String EACH_SOURCE_TYPE = "A name for each source type";
+    /// The form of each source type's System/Name, as its message and a form put aside name it.
+    static final String NAMES_EACH = "System/Name for each source type";
+    // How a source type's System/Name question's element starts.
     private static final String PER_TYPE = "System/Name for ";
     /// The form's question of the optional values shown in the chat's table (decided by the user 2026-12-14).
     static final String OPTIONAL_TITLE = "Optional values (the table above)";
@@ -444,7 +447,8 @@ final class EventSourceForm {
     }
 
     /// The System/Name row of a build whose scope is a group of several source types: one name, the feed's System Name
-    /// proposed; each source type's own is asked beside it, a tab each ([#typeRows]).
+    /// proposed; [#EACH_SOURCE_TYPE] is offered with it when it is asked ([#withEachSourceType]), each source type's
+    /// own then asked in a form of its own ([#typeRows]).
     ///
     /// @param proposed    The feed's System Name, or null.
     /// @param sourceTypes The group's source types.
@@ -454,7 +458,7 @@ final class EventSourceForm {
     }
 
     /// As [#groupNameRow(String, List)], the name the draft was given (the agent's) first, as suggested (decided by the
-    /// user 2026-12-14): the form's default, each source type's tab still the same as it or a name of its own.
+    /// user 2026-12-14): the form's default, unless the agent suggested each source type's own name.
     ///
     /// @param drafted     The row the plan asks System/Name in ([#plan]), whose suggested name is offered first, or
     ///                    null.
@@ -475,9 +479,34 @@ final class EventSourceForm {
         return new Row(SYSTEM_NAME, List.copyOf(options), "Type the group's name");
     }
 
-    /// The System/Name tab of each source type of a group (decided by the user 2026-12-14, in the System form beside
-    /// System/Name): `Same as System/Name` first, unless the agent suggested the source type's own name, then that
-    /// name, then another value, typed.
+    /// A group's System/Name row as the System form asks it (decided by the user 2026-12-16): [#EACH_SOURCE_TYPE]
+    /// first, the default, where the agent suggested each source type's own name; else after the row's names and
+    /// before another value, which comes first where the row has no name to offer, so a name for each is never the
+    /// default unsuggested.
+    ///
+    /// @param row       The group's System/Name row, its options final.
+    /// @param suggested True where the agent suggested a name for each source type.
+    /// @return The row with the option.
+    static Row withEachSourceType(final Row row, final boolean suggested) {
+        final List<Option> options = new ArrayList<>(row.options().stream()
+                .filter(option -> !EACH_SOURCE_TYPE.equals(option.label()) && !OTHER.equals(option.label()))
+                .toList());
+        final Option each = new Option(EACH_SOURCE_TYPE, null, null, "Each source type's name is asked in the next "
+                                                                     + "form.", false);
+        if (suggested) {
+            options.addFirst(each);
+        } else if (options.stream().anyMatch(option -> option.answer() != null)) {
+            options.add(each);
+        } else {
+            options.add(new Option(OTHER, null));
+            options.add(each);
+        }
+        return row.withOptions(options);
+    }
+
+    /// The System/Name of each source type of a group, a question each in a form of its own, asked where
+    /// [#EACH_SOURCE_TYPE] was chosen (decided by the user 2026-12-16): the agent's suggested name first, where it
+    /// suggested one, then another value, typed.
     ///
     /// @param sourceTypes The group's source types, in order.
     /// @param suggested   The agent's suggested name of each, by source type.
@@ -485,28 +514,29 @@ final class EventSourceForm {
     static List<Row> typeRows(final List<String> sourceTypes, final Map<String, String> suggested) {
         final List<Row> out = new ArrayList<>();
         for (final String type : sourceTypes) {
-            final List<Option> options = new ArrayList<>();
             final String name = suggested.get(type);
-            final Option same = new Option(SAME_AS, null);
-            if (NullSafe.isNonBlankString(name)) {
-                options.add(new Option("'" + cut(name) + "'" + SUGGESTED, new Answer(null, null, name.strip()), null,
-                        null, true));
-            }
-            options.add(NullSafe.isNonBlankString(name)
-                    ? 1
-                    : 0, same);
-            out.add(new Row(PER_TYPE + type, List.copyOf(options), ANOTHER_NAME + " for " + type));
+            final List<Option> options = NullSafe.isNonBlankString(name)
+                    ? List.of(new Option("'" + cut(name) + "'" + SUGGESTED, new Answer(null, null, name.strip()),
+                    null, null, true))
+                    : List.of();
+            out.add(new Row(PER_TYPE + type, options, ANOTHER_NAME + " for " + type));
         }
         return out;
     }
 
+    /// @param rows The rows of each source type's System/Name ([#typeRows]).
+    /// @return True where the agent suggested a name for every one.
+    static boolean eachSuggested(final List<Row> rows) {
+        return !rows.isEmpty() && rows.stream().allMatch(row -> row.options().stream().anyMatch(Option::suggested));
+    }
+
     /// @param row A row of the form.
-    /// @return True where it is a source type's System/Name tab ([#typeRows]).
+    /// @return True where it is a source type's System/Name question ([#typeRows]).
     static boolean isPerType(final Row row) {
         return row.element().startsWith(PER_TYPE);
     }
 
-    /// @param row A source type's System/Name tab.
+    /// @param row A source type's System/Name question.
     /// @return Its source type.
     static String typeOf(final Row row) {
         return row.element().substring(PER_TYPE.length());
@@ -525,6 +555,13 @@ final class EventSourceForm {
     /// @return A group's form's message.
     static String intro(final String heading) {
         return "EventSource " + heading + ": " + INTRO;
+    }
+
+    /// @param heading The form and where it is, e.g. `System/Name for each source type (2 of 4)`.
+    /// @return The message of the form of each source type's System/Name.
+    static String namesEachIntro(final String heading) {
+        return "EventSource " + heading + ": the name of the system written in each source type's events. Choose the "
+               + "suggested name, or type another.";
     }
 
     /// @param at    Which form it is.
@@ -1401,8 +1438,8 @@ final class EventSourceForm {
             default -> "The value written to EventSource/" + row.element() + " in every event.";
         };
         if (isPerType(row)) {
-            return "The System/Name written in the events of the " + typeOf(row) + " source type: the same as "
-                   + "System/Name, or a name of its own.";
+            return "The name of the system written to EventSource/System/Name in the events of the " + typeOf(row)
+                   + " source type.";
         }
         final String basis;
         if (row.hasOwnOption()) {

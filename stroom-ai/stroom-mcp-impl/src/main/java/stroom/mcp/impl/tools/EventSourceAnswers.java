@@ -84,6 +84,10 @@ final class EventSourceAnswers {
     /// The build record's agent's [EventSourceForm#CHOICES_ARG] pre-selected in a form shown and not answered there:
     /// each element's answer, as the argument gives it.
     static final String PRESELECTED = "event_source_preselected";
+    /// The build record's mark that the user chose a name for each source type ([EventSourceForm#EACH_SOURCE_TYPE])
+    /// in the System form and put the form of each one's name aside: the next forms ask the names, not System/Name
+    /// again (decided by the user 2026-12-16).
+    static final String NAMES_EACH_CHOSEN = "event_source_names_each_chosen";
     /// An optional value accepted.
     static final String ACCEPTED = "accepted";
     /// An optional value left out.
@@ -131,9 +135,12 @@ final class EventSourceAnswers {
     /// As [#ask(ToolCall, ToolCallContext, String, String, List, Map, Validator)], one form a group (decided by the
     /// user 2026-12-14): the rows of each element directly below EventSource (System, Generator, Device), in the
     /// rows' order, one after another in the call, then a last form of the optional values shown in the chat's table
-    /// (accept all, leave them all out, or change some, typed). A declined form leaves only its group unanswered (kept
-    /// as declined) and the next forms are still shown; an answer refused is asked again once in its group's form,
-    /// refused again its rows are kept as declined and the call is refused once every form was shown.
+    /// (accept all, leave them all out, or change some, typed). A group's System/Name, given rows of each source
+    /// type's ([EventSourceForm#typeRows]), offers [EventSourceForm#EACH_SOURCE_TYPE]; chosen, each source type's name
+    /// is asked in a form of its own right after the System form (decided by the user 2026-12-16). A declined form
+    /// leaves only its group unanswered (kept as declined) and the next forms are still shown; an answer refused is
+    /// asked again once in its group's form, refused again its rows are kept as declined and the call is refused once
+    /// every form was shown.
     ///
     /// @param call      The call asking.
     /// @param context   Its context.
@@ -160,7 +167,7 @@ final class EventSourceAnswers {
         final Map<String, List<EventSourceForm.Row>> groups = new LinkedHashMap<>();
         rows.forEach(row -> groups.computeIfAbsent(EventSourceForm.group(row.element()), ignored -> new ArrayList<>())
                 .add(row));
-        final int forms = groups.size() + (optional > 0
+        int forms = groups.size() + (optional > 0
                 ? 1
                 : 0);
         final Asking asking = new Asking();
@@ -175,7 +182,8 @@ final class EventSourceAnswers {
                 continue;
             }
             final Set<String> before = new LinkedHashSet<>(asking.answers.keySet());
-            askGroup(call, context, action, build, group.getKey() + " (" + at + " of " + forms + ")",
+            final boolean formShown = askGroup(call, context, action, build, group.getKey() + " (" + at + " of "
+                                                                             + forms + ")",
                     group.getValue(), reasons, validator, asking);
             if (asking.shown) {
                 markAsked(build, group.getKey());
@@ -189,6 +197,19 @@ final class EventSourceAnswers {
             final Map<String, EventSourceForm.Answer> given = new LinkedHashMap<>(asking.answers);
             given.keySet().removeAll(before);
             keepSubmitted(build, given, asking);
+            if (asking.namesEach != null) {
+                // A name for each source type chosen: each one's asked next, a form counted where the System form
+                // was shown (in its place where only the names were left to ask).
+                if (formShown) {
+                    at++;
+                    forms++;
+                }
+                askNamesEach(call, context, action, build, EventSourceForm.NAMES_EACH + " (" + at + " of " + forms
+                                                           + ")", asking);
+                if (asking.cancelled) {
+                    asking.unanswered.add(EventSourceForm.NAMES_EACH);
+                }
+            }
         }
         OptionalAnswer optionalAnswer = null;
         if (optional > 0 && asking.cancelled) {
@@ -208,41 +229,51 @@ final class EventSourceAnswers {
                 Set.copyOf(asking.leftOut), asking.refusal(), List.copyOf(asking.unanswered));
     }
 
-    // A group's answers kept with the build as soon as its form is submitted, with what it left out, and each source
-    // type's System/Name where its tabs gave one of their own.
+    // A group's answers kept with the build as soon as its form is submitted, with what it left out.
     private void keepSubmitted(final String build,
                                final Map<String, EventSourceForm.Answer> given,
                                final Asking asking) {
-        final Map<String, EventSourceForm.Answer> keeping = new LinkedHashMap<>(given);
-        if (!asking.perType.isEmpty() && !asking.perTypeKept) {
-            final EventSourceForm.Answer name = asking.answers.getOrDefault(EventSourceForm.SYSTEM_NAME,
-                    kept(build).get(EventSourceForm.SYSTEM_NAME));
-            final Optional<Map<String, String>> each = Asked.namesEach(asking.perType, name);
-            if (each.isPresent()) {
-                keeping.remove(EventSourceForm.SYSTEM_NAME);
-                keepNamesEach(build, each.get());
-            }
-            asking.perTypeKept = true;
-        }
-        keep(build, keeping);
+        keep(build, given);
         if (!asking.leftOut.isEmpty()) {
             decideOptional(build, asking.leftOut.stream().collect(LinkedHashMap::new, (map, element) ->
                     map.put(element, LEFT_OUT), Map::putAll));
         }
     }
 
-    // One group's form, its answers added to what the forms gave.
-    @SuppressWarnings("checkstyle:ParameterNumber")
-    private void askGroup(final ToolCall call,
-                          final ToolCallContext context,
-                          final String action,
-                          final String build,
-                          final String heading,
-                          final List<EventSourceForm.Row> rows,
-                          final Map<String, String> reasons,
-                          final Validator validator,
-                          final Asking asking) {
-        List<EventSourceForm.Row> askingNow = rows;
+    // One group's form, its answers added to what the forms gave: a group's System/Name offering a name for each
+    // source type where rows of each one's are among the rows (their form asked after it, [#askNamesEach]), or, where
+    // the user chose that before and put the names' form aside ([#NAMES_EACH_CHOSEN]), not asked again. True where
+    // the form was shown.
+    @SuppressWarnings({"checkstyle:ParameterNumber", "checkstyle:MethodLength"})
+    private boolean askGroup(final ToolCall call,
+                             final ToolCallContext context,
+                             final String action,
+                             final String build,
+                             final String heading,
+                             final List<EventSourceForm.Row> rows,
+                             final Map<String, String> reasons,
+                             final Validator validator,
+                             final Asking asking) {
+        final List<EventSourceForm.Row> typeRows = rows.stream().filter(EventSourceForm::isPerType).toList();
+        final EventSourceForm.Row nameRow = rows.stream()
+                .filter(row -> EventSourceForm.SYSTEM_NAME.equals(row.element()))
+                .findFirst()
+                .orElse(null);
+        final boolean offersEach = !typeRows.isEmpty() && nameRow != null;
+        final boolean chosenBefore = offersEach && Boolean.TRUE.equals(rawChoice(build, NAMES_EACH_CHOSEN));
+        List<EventSourceForm.Row> askingNow = rows.stream()
+                .filter(row -> !EventSourceForm.isPerType(row))
+                .filter(row -> !(chosenBefore && row == nameRow))
+                .map(row -> offersEach && row == nameRow
+                        ? EventSourceForm.withEachSourceType(row, EventSourceForm.eachSuggested(typeRows))
+                        : row)
+                .toList();
+        if (chosenBefore) {
+            asking.namesEach = new NamesEach(nameRow, typeRows);
+        }
+        if (askingNow.isEmpty()) {
+            return false;
+        }
         final Map<String, String> earlier = new LinkedHashMap<>();
         NullSafe.map(reasons).forEach((element, why) -> {
             if (rows.stream().anyMatch(row -> row.element().equals(element))) {
@@ -263,17 +294,24 @@ final class EventSourceAnswers {
             } catch (final Consent.Declined e) {
                 declined(build, context, askingNow.stream().map(EventSourceForm.Row::element).toList(), null);
                 asking.declined.addAll(askingNow);
-                return;
+                asking.namesEach = null;
+                return true;
             } catch (final Consent.Cancelled e) {
                 // Put aside (a message in the chat): not declined, so asked again on the next call.
                 asking.cancelled = true;
                 asking.left.addAll(askingNow);
-                return;
+                asking.namesEach = null;
+                return true;
             }
             if (form.isEmpty()) {
                 asking.left.addAll(askingNow);
+                if (offersEach) {
+                    // No form: each source type's name may be given in the chat with System/Name.
+                    asking.left.addAll(typeRows);
+                }
                 asking.shown = false;
-                return;
+                asking.namesEach = null;
+                return false;
             }
             final Map<String, String> refused = new LinkedHashMap<>();
             final Set<String> leftOut = new LinkedHashSet<>();
@@ -286,8 +324,10 @@ final class EventSourceAnswers {
                     refused.put(row.element(), row.element() + ": " + blank.get());
                     continue;
                 }
-                if (EventSourceForm.isPerType(row)) {
-                    perType(row, given).ifPresent(name -> asking.perType.put(EventSourceForm.typeOf(row), name));
+                if (offersEach && row.element().equals(nameRow.element()) && given != null
+                    && EventSourceForm.EACH_SOURCE_TYPE.equals(given.chosen())) {
+                    // Each source type's name asked in the next form.
+                    asking.namesEach = new NamesEach(nameRow, typeRows);
                     continue;
                 }
                 if (given != null && Consent.LEAVE_OUT.equals(given.chosen())) {
@@ -325,7 +365,7 @@ final class EventSourceAnswers {
             });
             leftOut.stream().filter(element -> !refused.containsKey(element)).forEach(asking.leftOut::add);
             if (refused.isEmpty()) {
-                return;
+                return true;
             }
             if (round > 1) {
                 // Refused again: kept as declined, the call refused once every form was shown.
@@ -333,11 +373,98 @@ final class EventSourceAnswers {
                 asking.refused.addAll(refused.values());
                 asking.declined.addAll(askingNow.stream().filter(row -> refused.containsKey(row.element()))
                         .toList());
-                return;
+                return true;
             }
             askingNow = askingNow.stream().filter(row -> refused.containsKey(row.element())).toList();
             refusedBefore = refused;
             round++;
+        }
+        return true;
+    }
+
+    // The form of each source type's System/Name, asked where a name for each was chosen in the System form (decided
+    // by the user 2026-12-16): a question each, the agent's suggestion or another value, typed. Every name given, they
+    // are kept as the build's System/Name per source type. Declined (or a blank name given twice), System/Name is kept
+    // as declined, as declining its row is; put aside, the choice is kept so the next call asks the names alone.
+    private void askNamesEach(final ToolCall call,
+                              final ToolCallContext context,
+                              final String action,
+                              final String build,
+                              final String heading,
+                              final Asking asking) {
+        final NamesEach each = asking.namesEach;
+        asking.namesEach = null;
+        List<EventSourceForm.Row> askingNow = each.typeRows();
+        final Map<String, String> names = new LinkedHashMap<>();
+        String refusedBefore = null;
+        for (int round = 1; ; round++) {
+            final Map<String, Consent.OpenQuestion> questions = new LinkedHashMap<>();
+            askingNow.forEach(row -> questions.put(row.element(), question(row)));
+            final String intro = EventSourceForm.namesEachIntro(heading);
+            final Optional<Map<String, Consent.OpenAnswer>> form;
+            try {
+                form = consent.chooseAndTypeEach(call, context, action, refusedBefore == null
+                        ? intro
+                        : intro + " Asked again: " + refusedBefore, questions, round);
+            } catch (final Consent.Declined e) {
+                namesEachChosen(build, false);
+                declined(build, context, List.of(EventSourceForm.SYSTEM_NAME), null);
+                asking.declined.add(each.nameRow());
+                return;
+            } catch (final Consent.Cancelled e) {
+                namesEachChosen(build, true);
+                asking.cancelled = true;
+                asking.left.add(each.nameRow());
+                asking.left.addAll(each.typeRows());
+                return;
+            }
+            if (form.isEmpty()) {
+                asking.left.add(each.nameRow());
+                asking.left.addAll(each.typeRows());
+                asking.shown = false;
+                return;
+            }
+            final Map<String, String> refused = new LinkedHashMap<>();
+            for (final EventSourceForm.Row row : askingNow) {
+                final Consent.OpenAnswer given = form.get().get(row.element());
+                final Optional<String> blank = nothingTyped(row.other(), given);
+                final Optional<String> name = blank.isPresent()
+                        ? Optional.empty()
+                        : nameGiven(row, given);
+                if (name.isPresent()) {
+                    names.put(EventSourceForm.typeOf(row), name.get());
+                } else {
+                    refused.put(row.element(), row.element() + ": " + blank.orElse("no name was given."));
+                }
+            }
+            if (refused.isEmpty()) {
+                // In the group's order, whichever round gave each.
+                final Map<String, String> ordered = new LinkedHashMap<>();
+                each.typeRows().forEach(row -> ordered.put(EventSourceForm.typeOf(row),
+                        names.get(EventSourceForm.typeOf(row))));
+                asking.perType.putAll(ordered);
+                namesEachChosen(build, false);
+                keepNamesEach(build, ordered);
+                return;
+            }
+            final String why = String.join(" ", refused.values());
+            if (round > 1) {
+                // Refused again: System/Name kept as declined, the call refused once every form was shown.
+                namesEachChosen(build, false);
+                declined(build, context, List.of(EventSourceForm.SYSTEM_NAME), why);
+                asking.refused.add(why);
+                asking.declined.add(each.nameRow());
+                return;
+            }
+            askingNow = askingNow.stream().filter(row -> refused.containsKey(row.element())).toList();
+            refusedBefore = why;
+        }
+    }
+
+    // Keeps (or forgets) that a name for each source type was chosen with its names still to give.
+    private void namesEachChosen(final String build, final boolean chosen) {
+        if (chosen || Boolean.TRUE.equals(rawChoice(build, NAMES_EACH_CHOSEN))) {
+            remember(build, NAMES_EACH_CHOSEN, chosen);
         }
     }
 
@@ -393,21 +520,14 @@ final class EventSourceAnswers {
         return Optional.of("'" + needing + "' was chosen, but nothing was typed.");
     }
 
-    // What a source type's System/Name tab gave: its own name, or [EventSourceForm#SAME_AS]; empty for nothing.
-    private static Optional<String> perType(final EventSourceForm.Row row, final Consent.OpenAnswer given) {
-        if (given == null) {
-            return Optional.empty();
-        }
-        if (NullSafe.isNonBlankString(given.typed())) {
-            return Optional.of(given.typed().strip());
-        }
-        if (EventSourceForm.SAME_AS.equals(given.chosen())) {
-            return Optional.of(EventSourceForm.SAME_AS);
-        }
-        return row.options().stream()
-                .filter(option -> option.label().equals(given.chosen()) && option.answer() != null)
-                .map(option -> option.answer().value())
-                .findFirst();
+    // The name a source type's System/Name question gave: the suggestion chosen, or the name typed; empty for none.
+    private static Optional<String> nameGiven(final EventSourceForm.Row row, final Consent.OpenAnswer given) {
+        final EventSourceForm.Answer answer = given == null
+                ? null
+                : EventSourceForm.answered(row, given.chosen(), given.typed());
+        return answer == null || NullSafe.isBlankString(answer.value())
+                ? Optional.empty()
+                : Optional.of(answer.value().strip());
     }
 
     // A row as the form asks it: a short tab label, the fuller question, each option's note, the options whose typed
@@ -826,6 +946,9 @@ final class EventSourceAnswers {
         final Map<String, EventSourceForm.Answer> all = new LinkedHashMap<>(kept(build));
         all.putAll(answers);
         remember(build, EventSourceForm.KEPT_KEY, EventSourceForm.toKept(all));
+        if (answers.containsKey(EventSourceForm.SYSTEM_NAME)) {
+            namesEachChosen(build, false);
+        }
         final Map<String, Object> fallbacks = new LinkedHashMap<>(choice(build, FALLBACKS));
         final Map<String, Object> before = new LinkedHashMap<>(fallbacks);
         answers.forEach((element, answer) -> {
@@ -874,6 +997,7 @@ final class EventSourceAnswers {
         }
         rememberSystem(build, ToolJson.dumpsSortedKeys(names), (String) system(build).get("environment"));
         undecline(build, Set.of(EventSourceForm.SYSTEM_NAME));
+        namesEachChosen(build, false);
     }
 
     /// @param answer An answer to System/Name.
@@ -1026,7 +1150,8 @@ final class EventSourceAnswers {
     /// @param left     The rows left unanswered in a form shown, or not shown (no form could be).
     /// @param shown    False where a form couldn't be shown (the agent asks in the chat).
     /// @param declined The rows of the forms the user declined, or whose answer was refused twice.
-    /// @param perType  What each source type's System/Name tab gave: its own name or [EventSourceForm#SAME_AS].
+    /// @param perType  Each source type's System/Name given in the form of each one's name, by source type, in the
+    ///                 group's order; none where a name for each source type wasn't chosen, or not every name given.
     /// @param optional What the user said of the optional values, or null where nothing.
     /// @param leftOut  The questions of a set the user left out ([Consent#LEAVE_OUT]), by element.
     /// @param refusal    The call's refusal where an answer was refused twice, or null.
@@ -1047,35 +1172,21 @@ final class EventSourceAnswers {
             return !declined.isEmpty();
         }
 
-        /// @param systemName The System/Name answered or kept, or null.
-        /// @return Each source type's System/Name where a tab gave one of its own (`Same as System/Name` being the
-        /// System/Name's value); empty where every one is the same as System/Name, or that has no plain value.
-        Optional<Map<String, String>> namesEach(final EventSourceForm.Answer systemName) {
-            return namesEach(perType, systemName);
+        /// @return Each source type's System/Name, where a name for each was chosen and every one given; else empty.
+        Optional<Map<String, String>> namesEach() {
+            return perType.isEmpty()
+                    ? Optional.empty()
+                    : Optional.of(perType);
         }
 
-        /// @param perType    What each source type's System/Name tab gave.
-        /// @param systemName The System/Name answered or kept, or null.
-        /// @return As [#namesEach(EventSourceForm.Answer)].
-        static Optional<Map<String, String>> namesEach(final Map<String, String> perType,
-                                                       final EventSourceForm.Answer systemName) {
-            if (perType.isEmpty() || perType.values().stream().allMatch(EventSourceForm.SAME_AS::equals)) {
-                return Optional.empty();
+        /// @return The elements the user answered: those of [#answers], and System/Name where each source type's
+        /// name was given.
+        Set<String> answered() {
+            final Set<String> out = new LinkedHashSet<>(answers.keySet());
+            if (!perType.isEmpty()) {
+                out.add(EventSourceForm.SYSTEM_NAME);
             }
-            final String same = systemName != null && systemName.field() == null && systemName.header() == null
-                    ? systemName.value()
-                    : null;
-            final Map<String, String> out = new LinkedHashMap<>();
-            for (final Map.Entry<String, String> one : perType.entrySet()) {
-                final String name = EventSourceForm.SAME_AS.equals(one.getValue())
-                        ? same
-                        : one.getValue();
-                if (NullSafe.isBlankString(name)) {
-                    return Optional.empty();
-                }
-                out.put(one.getKey(), name);
-            }
-            return Optional.of(out);
+            return out;
         }
     }
 
@@ -1092,7 +1203,8 @@ final class EventSourceAnswers {
         private final List<String> unanswered = new ArrayList<>();
         private boolean shown = true;
         private boolean cancelled;
-        private boolean perTypeKept;
+        // A name for each source type chosen in the System form, the form of each one's name still to ask; else null.
+        private NamesEach namesEach;
 
         private String refusal() {
             return refused.isEmpty()
@@ -1101,6 +1213,12 @@ final class EventSourceAnswers {
                       + " Not asked again until the user says something new; their answer in the chat goes in "
                       + EventSourceForm.CHOICES_ARG + ".";
         }
+    }
+
+
+    // A group's System/Name row and the rows of each of its source types' name, asked in a form of their own.
+    private record NamesEach(EventSourceForm.Row nameRow, List<EventSourceForm.Row> typeRows) {
+
     }
 
 

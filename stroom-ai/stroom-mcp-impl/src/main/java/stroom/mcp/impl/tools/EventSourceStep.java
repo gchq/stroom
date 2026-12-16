@@ -251,7 +251,8 @@ final class EventSourceStep {
             suggested = EventSourceForm.proposals(answers.proposalsKept(build), required, candidates, headers, fill,
                     eachNamed, false);
         }
-        // A group's System/Name chosen as each source type's, pre-selected: suggested in each source type's tab.
+        // A group's System/Name chosen as each source type's, pre-selected: each one's suggested in the form of their
+        // names, a name for each source type the System form's default.
         EventSourceForm.Proposals withNames = suggested;
         if (eachNamed != null && preselected.containsKey(EventSourceForm.SYSTEM_NAME)) {
             final Optional<Map<String, String>> names = EventSourceAnswers.namesEach(preselected.get(
@@ -392,9 +393,8 @@ final class EventSourceStep {
             }
             unanswered.addAll(asked.unanswered());
             refusal = asked.refusal();
-            answers.preselected(build, placed, asked.answers().keySet());
-            final Optional<Map<String, String>> each = asked.namesEach(asked.answers().getOrDefault(
-                    EventSourceForm.SYSTEM_NAME, kept.get(EventSourceForm.SYSTEM_NAME)));
+            answers.preselected(build, placed, asked.answered());
+            final Optional<Map<String, String>> each = asked.namesEach();
             for (final Map.Entry<String, EventSourceForm.Answer> answer : asked.answers().entrySet()) {
                 final Optional<Map<String, String>> typed = EventSourceForm.SYSTEM_NAME.equals(answer.getKey())
                         ? EventSourceAnswers.namesEach(answer.getValue(), eachNamed)
@@ -407,8 +407,8 @@ final class EventSourceStep {
                 }
             }
             if (each.isPresent()) {
-                // A source type's own System/Name: each written from the source type field (decided by the user
-                // 2026-12-14, the tabs replacing the typed type=name box).
+                // A name for each source type chosen, and each given in their form: each written from the source type
+                // field (decided by the user 2026-12-16).
                 namesEach = each.get();
             }
             if (!asked.leftOut().isEmpty()) {
@@ -497,7 +497,7 @@ final class EventSourceStep {
                     .orElse(null), types)
                     : row;
             rows.add(asked.withProposals(proposals.of(row.element())));
-            // Each source type's own System/Name beside it, a tab each.
+            // Each source type's own System/Name, asked in a form of its own where a name for each is chosen.
             rows.addAll(EventSourceForm.typeRows(types, proposals.namesEach()));
         }
         return withSetQuestions(rows, proposals, required, candidates);
@@ -554,7 +554,7 @@ final class EventSourceStep {
         return placed;
     }
 
-    // The index of the row asking the element (not a source type's tab), or -1.
+    // The index of the row asking the element (not a source type's own System/Name), or -1.
     private static int indexOf(final List<EventSourceForm.Row> rows, final String element) {
         for (int i = 0; i < rows.size(); i++) {
             if (!EventSourceForm.isPerType(rows.get(i)) && rows.get(i).element().equals(element)) {

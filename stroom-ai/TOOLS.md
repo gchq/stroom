@@ -8574,8 +8574,8 @@ shallowest path the schema has for it outside EventDetail where no other is as s
   Event without control characters (`HeldText.clean`; user, 2026-11-22);
   build_translation_xslt puts them on the group's registry rows (`system_name`) when it saves the group, so the
   draft stays read-only. Unnamed, System/Name is a row of the EventSource form (2026-12-12, replacing the offer in
-  the System/Name note; from 2026-12-14 a tab per source type beside it, below): one name for the group, the feed's
-  System Name proposed, or each source type's typed as `type=name, ...` (`SourceTypeSystemNames.typed`, checked as `system_name` is; refused, asked again once with the
+  the System/Name note; from 2026-12-16 `A name for each source type`, each then asked in a form of its own, below): one
+  name for the group, the feed's System Name proposed, or each source type's typed as `type=name, ...` (`SourceTypeSystemNames.typed`, checked as `system_name` is; refused, asked again once with the
   reason), kept as the build's `system_name` per source type; without forms, the note's row says the same and
   `event_source_choices={"System/Name": "db=Acme DB, web=Acme Web"}` takes it;
   `event_source_headers` (the agent's proposal of which EventSource element each stream meta header of
@@ -8790,8 +8790,8 @@ records hold no object of is left out.
     header no part carries, a placeholder; a field filled in only some records is said with the reason. Offered after
     the data's options, a plain value labelled `'Production' (suggested)` (`x-stroom-source: suggested`). Kept with
     the build (`event_source_proposals`), so the save's forms offer them too. A Device suggestion names its element
-    (`Device/Name`); a group's System/Name may be each source type's (`"db=Acme DB, web=Acme Web"`), the default of
-    each source type's tab.
+    (`Device/Name`); a group's System/Name may be each source type's (`"db=Acme DB, web=Acme Web"`): `A name for
+    each source type` is then System/Name's default, each name the default of its question in the next form.
   * **Sets at least one of whose values is needed** (a required element none of whose children is required, found
     from the schema; 4.1's Device): a question per child the data fill well (a record field or header filling more
     than half the sample), titled by the child (`Device/HostName`), its own fallback asked as before, with `Leave this
@@ -8815,12 +8815,18 @@ records hold no object of is left out.
     the same way. The user's answer is kept (`event_source`) and a later draft given the same name asks nothing (a
     feed's answer the same as it stays settled too); another is refused unless `user_changed`, then asked again as
     suggested. An object (per variant or source type) is as before.
-  * **System/Name of a group of several source types**: the System form holds System/Name (one name; the draft's
-    `system_name` suggested first, the feed's proposed) and a tab per source type: `Same as System/Name` (the default, unless the agent suggested the source
-    type's own name, which is then first), the suggestion, another value. All the same: one name; else each source
-    type's (a `Same as` one taking System/Name's value), written from the source type field and kept as the build's
-    `system_name` per source type. Replaces the `A name for each source type` option and its typed `type=name` box
-    (the typed box still reads `type=name, ...`).
+  * **System/Name of a group of several source types** (decided by the user 2026-12-16): the System form's
+    System/Name offers the group's names (the draft's `system_name` suggested first, the feed's proposed), then `A
+    name for each source type`, then `Another value`. `A name for each source type` is always offered; it is first,
+    the field's `default`, only where the agent suggested each source type's name (`event_source_proposals` or a
+    pre-selected `event_source_choices` `type=name, ...`), and where the row has no name to offer `Another value`
+    comes first. No tab per source type in the System form: chosen, the next form, `EventSource System/Name for each
+    source type (2 of 4)`, right after the System form and before Generator, asks each source type's name, a question
+    each in the group's order (the agent's suggestion first where it gave one, then `Another value`, typed and
+    required; no `Same as System/Name`). The names are written from the source type field and kept as the build's
+    `system_name` per source type. Not chosen: no such form, one name for all. That form declined (or a blank name
+    given twice) keeps System/Name as declined; put aside, the next call shows it alone among the forms left. The
+    typed box still reads `type=name, ...`.
   * **Form contract** (`Consent.askOpen`, every `chooseOrTypeEach`/`chooseAndTypeEach` caller): each choice is
     `{"type": "string", "title": ..., "description"?: ..., "default": <first option>, "oneOf": [{"const": <label>,
     "title": <label>, "description"?: <reason>, "x-stroom-source"?: "records|header|suggested", "x-stroom-value"?:

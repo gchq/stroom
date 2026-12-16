@@ -35,6 +35,9 @@ import stroom.ai.impl.tools.generation.TranslationMapping;
 import stroom.ai.impl.tools.generation.XsltGenerator;
 import stroom.ai.impl.tools.sample.FeedSampling.SurveyRecord;
 import stroom.ai.impl.tools.sample.SourceTypeRegistry;
+import stroom.ai.impl.tools.sample.SourceTypeRows;
+import stroom.ai.impl.tools.sample.SourceTypeScope;
+import stroom.ai.impl.tools.sample.SurveyDoc;
 import stroom.ai.impl.tools.sample.ToolJson;
 import stroom.ai.impl.tools.validation.XsltVersionHistory;
 import stroom.docref.DocRef;
@@ -991,6 +994,57 @@ class TestSourceTypeGroups {
     }
 
     @Test
+    void aGroupsSaveAsksEachSourceTypesNameInAFormOfItsOwnWhereANameForEachIsChosen() {
+        // Decided by the user 2026-12-16 (chat 225): the save's System form offers a name for each source type, no
+        // tab of each beside it; chosen, each one's name is asked in the next form, and written on its registry row.
+        // The registry names no system: the group's System/Name is asked.
+        written.add(withState(registry().doc().text(), state -> state.remove("system_name")));
+        scoped("PEGA app", List.of("PegaSecurityEvent", "PegaDB"));
+        surveyScopedOver(List.of("PegaSecurityEvent", "PegaDB"));
+        world.forms = true;
+        world.answers.put("Source type group 'PEGA app'", "Into the same feed (PEGA)");
+        world.answers.put("System/Name", "A name for each source type");
+        world.answers.put("Type another name for PegaDB", "PEGA DB");
+        world.answers.put("Type another name for PegaSecurityEvent", "PEGA Security");
+        final Map<String, Object> mapping = withoutSystemName(security());
+
+        final Map<String, Object> saved = world.call(tool, args(mapping, "PEGA app",
+                List.of("PegaSecurityEvent", "PegaDB")));
+
+        assertThat(saved.get("problems")).as("%s %s", saved, EventSourceForms.shown(world)).isEqualTo(List.of());
+        final List<String> forms = EventSourceForms.shown(world).lines().toList();
+        assertThat(forms).as("%s", world.asked).filteredOn(form -> form.startsWith("EventSource System ("))
+                .singleElement().asString().contains("title=System/Name", "A name for each source type")
+                .doesNotContain("title=PegaDB,", "title=PegaSecurityEvent,", "Same as System/Name");
+        assertThat(forms).filteredOn(form -> form.startsWith("EventSource System/Name for each source type"))
+                .singleElement().asString().contains("title=PegaDB,", "title=PegaSecurityEvent,")
+                .doesNotContain("Same as System/Name");
+        assertThat(rowNamed(written.getLast(), "PegaSecurityEvent")).containsEntry("system_name", "PEGA Security");
+        assertThat(rowNamed(written.getLast(), "PegaDB")).containsEntry("system_name", "PEGA DB");
+    }
+
+    @Test
+    void aGroupsSaveWithOneNameChosenAsksNoNameOfEachSourceType() {
+        // The registry names no system: the group's System/Name is asked.
+        written.add(withState(registry().doc().text(), state -> state.remove("system_name")));
+        scoped("PEGA app", List.of("PegaSecurityEvent", "PegaDB"));
+        surveyScopedOver(List.of("PegaSecurityEvent", "PegaDB"));
+        world.forms = true;
+        world.answers.put("Source type group 'PEGA app'", "Into the same feed (PEGA)");
+        world.answers.put("Type the group's name", "PEGA platform");
+        final Map<String, Object> mapping = withoutSystemName(security());
+
+        final Map<String, Object> saved = world.call(tool, args(mapping, "PEGA app",
+                List.of("PegaSecurityEvent", "PegaDB")));
+
+        assertThat(saved.get("problems")).as("%s %s", saved, EventSourceForms.shown(world)).isEqualTo(List.of());
+        assertThat(EventSourceForms.intros(world)).noneMatch(intro -> intro.startsWith(
+                "EventSource System/Name for each source type"));
+        assertThat(EventSourceForms.shown(world)).contains("A name for each source type")
+                .doesNotContain("title=PegaDB,");
+    }
+
+    @Test
     void aFirstGroupsPlaceholderGeneratorTakesTheFeedsKeptOne() {
         written.add(withState(registry().doc().text(), state -> state.put(FeedGenerators.REGISTRY_KEY,
                 Map.of("value", "PEGA audit trail", "by", "user"))));
@@ -1163,6 +1217,15 @@ class TestSourceTypeGroups {
         assertThat(generated.problems()).isEmpty();
         world.world.docs.put(uuid, doc.copy().data(generated.xslt()).description(KeptMapping.withMapping(
                 doc.getDescription(), kept.kind(), payload)).build());
+    }
+
+    // The mapping with no System/Name entry: nothing writes it.
+    private static Map<String, Object> withoutSystemName(final Map<String, Object> mapping) {
+        final Map<String, Object> out = new LinkedHashMap<>(mapping);
+        out.put("common", JsonValues.maps(mapping.get("common")).stream()
+                .filter(entry -> !"EventSource/System/Name".equals(entry.get("path")))
+                .toList());
+        return out;
     }
 
     // The mapping without its Device: left to the feed's common module.
@@ -2122,6 +2185,20 @@ class TestSourceTypeGroups {
         world.world.docs.put(uuid, DocumentationDoc.builder().uuid(uuid).name("PEGA - Source notes").version("v0")
                 .data("# PEGA source notes\n\n" + SourceNotes.block(GroupCatalogues.stored(block)) + "\n")
                 .build());
+    }
+
+    // The build's survey, its scope over the source types given, each told by its own value of 'sourcetype', so
+    // each can be named its own (SourceTypeSystemNames.canNameEach).
+    private void surveyScopedOver(final List<String> sourceTypes) {
+        final Map<String, Object> state = SurveyDoc.merge(null, Map.of("feed", "PEGA", "format", "json lines",
+                "streams_read", List.of(1L)), Map.of(), 2, "now");
+        state.put("source_types", Map.of("field", "sourcetype", "scope", Map.of("build", BUILD, "source_types",
+                sourceTypes, "rows", SourceTypeScope.kept(sourceTypes.stream()
+                        .map(type -> new SourceTypeRows.Row(type, SourceTypeRows.VALUE, type))
+                        .toList()))));
+        final String survey = world.inBuild(BUILD, DocumentationDoc.TYPE, SurveyDoc.docName("PEGA")).getUuid();
+        world.world.docs.put(survey, DocumentationDoc.builder().uuid(survey).name(SurveyDoc.docName("PEGA"))
+                .version("v0").data(SurveyDoc.render(state)).build());
     }
 
     // The build's scope recorded in its registry, as record_source_types records it: its group and source types.

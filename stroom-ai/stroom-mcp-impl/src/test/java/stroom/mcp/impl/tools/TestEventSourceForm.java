@@ -810,6 +810,55 @@ class TestEventSourceForm {
         return mapping;
     }
 
+    @Test
+    void aNameForEachSourceTypeComesAfterTheGroupsNamesUnlessTheAgentSuggestedEachOnes() {
+        // Decided by the user 2026-12-16: offered after the names and before another value; first, the default, only
+        // where the agent suggested a name for each source type.
+        final EventSourceForm.Row named = EventSourceForm.groupNameRow("Acme", List.of("db", "web"));
+
+        assertThat(labels(EventSourceForm.withEachSourceType(named, false))).containsExactly(
+                "'Acme' (the feed's System Name)", EventSourceForm.EACH_SOURCE_TYPE);
+        assertThat(labels(EventSourceForm.withEachSourceType(named, true))).containsExactly(
+                EventSourceForm.EACH_SOURCE_TYPE, "'Acme' (the feed's System Name)");
+        // Offered once, however often it is put in.
+        assertThat(labels(EventSourceForm.withEachSourceType(EventSourceForm.withEachSourceType(named, false),
+                true))).containsExactly(EventSourceForm.EACH_SOURCE_TYPE, "'Acme' (the feed's System Name)");
+    }
+
+    @Test
+    void aGroupRowWithNoNameOffersAnotherValueFirstSoANameForEachIsNoDefaultUnsuggested() {
+        final EventSourceForm.Row unnamed = EventSourceForm.groupNameRow(null, List.of("db", "web"));
+
+        final EventSourceForm.Row asked = EventSourceForm.withEachSourceType(unnamed, false);
+
+        assertThat(labels(asked)).containsExactly(EventSourceForm.OTHER, EventSourceForm.EACH_SOURCE_TYPE);
+        // A name typed for another value is the group's name.
+        assertThat(EventSourceForm.answered(asked, EventSourceForm.OTHER, "Acme"))
+                .isEqualTo(new EventSourceForm.Answer(null, null, "Acme"));
+        assertThat(labels(EventSourceForm.withEachSourceType(unnamed, true)))
+                .containsExactly(EventSourceForm.EACH_SOURCE_TYPE);
+    }
+
+    @Test
+    void eachSourceTypesNameIsItsSuggestionThenAnotherValueNeverTheSameAsSystemName() {
+        final List<EventSourceForm.Row> rows = EventSourceForm.typeRows(List.of("db", "web"), Map.of("db",
+                "Acme DB"));
+
+        assertThat(rows).extracting(EventSourceForm::title).containsExactly("db", "web");
+        assertThat(labels(rows.getFirst())).containsExactly("'Acme DB' (suggested)");
+        assertThat(labels(rows.getLast())).isEmpty();
+        assertThat(rows).allSatisfy(row -> assertThat(row.other()).isEqualTo(EventSourceForm.OTHER));
+        assertThat(rows.getLast().typedTitle()).isEqualTo("Type another name for web");
+        assertThat(EventSourceForm.eachSuggested(rows)).isFalse();
+        assertThat(EventSourceForm.eachSuggested(EventSourceForm.typeRows(List.of("db", "web"), Map.of("db",
+                "Acme DB", "web", "Acme Web")))).isTrue();
+        assertThat(EventSourceForm.eachSuggested(List.of())).isFalse();
+    }
+
+    private static List<String> labels(final EventSourceForm.Row row) {
+        return row.options().stream().map(EventSourceForm.Option::label).toList();
+    }
+
     private static List<Map<String, String>> parts() {
         final List<Map<String, String>> parts = new ArrayList<>();
         for (int i = 0; i < 15; i++) {
