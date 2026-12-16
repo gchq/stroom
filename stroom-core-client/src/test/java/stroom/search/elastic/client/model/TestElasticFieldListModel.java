@@ -35,6 +35,7 @@ import java.util.Map;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 class TestElasticFieldListModel {
 
@@ -236,8 +237,42 @@ class TestElasticFieldListModel {
     }
 
     @Test
+    void testAllRowsIncludeMultiFieldsOfCollapsedFields() {
+        final List<ElasticFieldRow> rows = model.buildAllRows();
+
+        assertThat(names(rows)).contains("title", "title.keyword");
+    }
+
+    @Test
+    void testNameFilterKeepsOnlyMatchingNames() {
+        final List<ElasticFieldRow> rows = model.buildRows(
+                Set.of(ElasticFieldListModel.matchKey(Kind.MAPPED, "title")),
+                List.of(),
+                SortColumn.NAME,
+                true,
+                Set.of());
+
+        assertThat(names(rows)).containsExactly("title");
+        assertThat(rows.get(0).getExpander().isExpanded()).isFalse();
+    }
+
+    @Test
+    void testNameFilterTellsAVirtualFieldFromTheMappedFieldOfItsName() {
+        final List<ElasticFieldRow> rows = model.buildRows(
+                Set.of(ElasticFieldListModel.matchKey(Kind.MAPPED, "host")),
+                List.of(),
+                SortColumn.NAME,
+                true,
+                Set.of());
+
+        assertThat(rows).extracting(ElasticFieldRow::getName, ElasticFieldRow::getKind)
+                .containsExactly(tuple("host", Kind.MAPPED));
+    }
+
+    @Test
     void testNameFilterOnMultiFieldKeepsParentExpanded() {
-        final List<ElasticFieldRow> rows = model.buildRows("KEYWORD",
+        final List<ElasticFieldRow> rows = model.buildRows(
+                Set.of(ElasticFieldListModel.matchKey(Kind.MAPPED, "title.keyword")),
                 List.of(),
                 SortColumn.NAME,
                 true,
@@ -448,7 +483,7 @@ class TestElasticFieldListModel {
     }
 
     private List<ElasticFieldRow> buildRows(final Set<String> expanded) {
-        return model.buildRows("", null, SortColumn.NAME, true, new HashSet<>(expanded));
+        return model.buildRows(null, null, SortColumn.NAME, true, new HashSet<>(expanded));
     }
 
     private static ElasticFieldRow find(final List<ElasticFieldRow> rows, final String name, final Kind kind) {

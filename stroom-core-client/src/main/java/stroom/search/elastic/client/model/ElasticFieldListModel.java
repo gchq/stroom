@@ -359,22 +359,22 @@ public class ElasticFieldListModel {
     /// are only included when that field is expanded. When a filter is set, only matching rows are included, along
     /// with the parent of any matching multi-field, which is then shown expanded.
     ///
-    /// @param nameFilter    text the field name must contain, ignoring case, or `null` for no name filter
+    /// @param matchingKeys  the [#matchKey(ElasticFieldRow)] of each row that the name filter matches, or `null` for
+    ///                      no name filter
     /// @param typeFilter    the [ElasticFieldRow#getFilterType()] values to include, or empty for all types
     /// @param sortColumn    the column to sort on
     /// @param ascending     `true` to sort in ascending order
     /// @param expandedNames the names of the fields whose multi-fields are shown
     /// @return the rows to show
-    public List<ElasticFieldRow> buildRows(final String nameFilter,
+    public List<ElasticFieldRow> buildRows(final Set<String> matchingKeys,
                                            final Collection<String> typeFilter,
                                            final SortColumn sortColumn,
                                            final boolean ascending,
                                            final Set<String> expandedNames) {
-        final String normalisedNameFilter = NullSafe.trim(nameFilter).toLowerCase();
         final Set<String> types = typeFilter == null
                 ? Set.of()
                 : Set.copyOf(typeFilter);
-        final boolean filtering = !normalisedNameFilter.isEmpty() || !types.isEmpty();
+        final boolean filtering = matchingKeys != null || !types.isEmpty();
         final Comparator<ElasticFieldRow> comparator = createComparator(sortColumn, ascending);
 
         final Map<String, List<ElasticIndexField>> childrenByParent = getChildrenByParent();
@@ -389,14 +389,14 @@ public class ElasticFieldListModel {
                     final ElasticFieldRow childRow = createRow(child.getFldName(),
                             Kind.MAPPED,
                             new Expander(1, false, true));
-                    if (!filtering || matches(childRow, normalisedNameFilter, types)) {
+                    if (!filtering || matches(childRow, matchingKeys, types)) {
                         children.add(childRow);
                     }
                 }
             }
             children.sort(comparator);
 
-            final boolean parentMatches = !filtering || matches(topLevelRow, normalisedNameFilter, types);
+            final boolean parentMatches = !filtering || matches(topLevelRow, matchingKeys, types);
             if (parentMatches || !children.isEmpty()) {
                 final boolean leaf = children.isEmpty();
                 final boolean expanded = !leaf
@@ -405,6 +405,42 @@ public class ElasticFieldListModel {
                 rows.add(withExpander(topLevelRow, new Expander(0, expanded, leaf)));
                 if (expanded) {
                     rows.addAll(children);
+                }
+            }
+        }
+        return rows;
+    }
+
+    /// What tells a row from the others for the name filter: its kind and name, as a mapped field and the virtual
+    /// field of the same name are two rows.
+    ///
+    /// @param row the row
+    /// @return the key
+    public static String matchKey(final ElasticFieldRow row) {
+        return matchKey(row.getKind(), row.getName());
+    }
+
+    /// What tells a row from the others for the name filter.
+    ///
+    /// @param kind the row's kind
+    /// @param name the row's name
+    /// @return the key
+    public static String matchKey(final Kind kind, final String name) {
+        return kind + ":" + name;
+    }
+
+    /// Gives every row that may be shown, each field and each of its multi-fields, in no order, for the name
+    /// filter to choose from.
+    ///
+    /// @return the rows
+    public List<ElasticFieldRow> buildAllRows() {
+        final Map<String, List<ElasticIndexField>> childrenByParent = getChildrenByParent();
+        final List<ElasticFieldRow> rows = new ArrayList<>();
+        for (final ElasticFieldRow topLevelRow : createTopLevelRows()) {
+            rows.add(topLevelRow);
+            if (topLevelRow.getKind() == Kind.MAPPED) {
+                for (final ElasticIndexField child : NullSafe.list(childrenByParent.get(topLevelRow.getName()))) {
+                    rows.add(createRow(child.getFldName(), Kind.MAPPED, new Expander(1, false, true)));
                 }
             }
         }
@@ -556,9 +592,9 @@ public class ElasticFieldListModel {
     }
 
     private static boolean matches(final ElasticFieldRow row,
-                                   final String normalisedNameFilter,
+                                   final Set<String> matchingKeys,
                                    final Set<String> types) {
-        if (!normalisedNameFilter.isEmpty() && !row.getName().toLowerCase().contains(normalisedNameFilter)) {
+        if (matchingKeys != null && !matchingKeys.contains(matchKey(row))) {
             return false;
         }
         return types.isEmpty() || (row.getFilterType() != null && types.contains(row.getFilterType()));

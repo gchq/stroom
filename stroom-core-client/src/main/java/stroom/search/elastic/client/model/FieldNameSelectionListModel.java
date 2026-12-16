@@ -16,21 +16,38 @@
 
 package stroom.search.elastic.client.model;
 
+import stroom.quickfilter.client.TextFilter;
 import stroom.util.shared.NullSafe;
 import stroom.util.shared.PageRequest;
 import stroom.util.shared.ResultPage;
+import stroom.util.shared.Severity;
+import stroom.util.shared.TokenError;
 import stroom.widget.selection.client.SimpleSelectionItemWrapper;
 import stroom.widget.selection.client.SimpleSelectionListModel;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.function.Consumer;
 
 /// A drop-down list of field names that is always filterable and paged, so it stays usable for indexes with many
-/// fields. Typing in the filter keeps the names that contain the text, ignoring case, with names that start with
-/// it listed first. The 'None' item, if set, is listed first while there is no filter.
+/// fields. Typing in the filter keeps the names that its name filter matches, which is a quick filter that the
+/// server reads, or, with none set, the names that contain the text, ignoring case, with names that start with it
+/// listed first. The 'None' item, if set, is listed first while there is no filter.
 public class FieldNameSelectionListModel extends SimpleSelectionListModel<String> {
+
+    private TextFilter nameFilter;
+    // Counts the requests of the name filter, so a reply to text that has since changed, or been cleared, is dropped
+    private int nameFilterRequest;
+
+    /// Sets what says which names match the text typed in the filter.
+    ///
+    /// @param nameFilter What filters the names, or null for a plain contains.
+    public void setNameFilter(final TextFilter nameFilter) {
+        this.nameFilter = nameFilter;
+    }
 
     @Override
     public void onRangeChange(final SimpleSelectionItemWrapper<String> parent,
@@ -38,6 +55,33 @@ public class FieldNameSelectionListModel extends SimpleSelectionListModel<String
                               final boolean filterChange,
                               final PageRequest pageRequest,
                               final Consumer<ResultPage<SimpleSelectionItemWrapper<String>>> consumer) {
+        final int request = ++nameFilterRequest;
+        if (nameFilter != null && !NullSafe.isBlankString(filter)) {
+            final List<String> names = new ArrayList<>();
+            for (final SimpleSelectionItemWrapper<String> item : NullSafe.list(items)) {
+                if (item.getItem() != null) {
+                    names.add(item.getLabel());
+                }
+            }
+            nameFilter.filter(filter, names, (matchingNames, error) -> {
+                if (request != nameFilterRequest) {
+                    return;
+                }
+                final Set<String> matching = new HashSet<>(matchingNames);
+                final List<SimpleSelectionItemWrapper<String>> matches = new ArrayList<>();
+                for (final SimpleSelectionItemWrapper<String> item : NullSafe.list(items)) {
+                    if (item.getItem() != null && matching.contains(item.getLabel())) {
+                        matches.add(item);
+                    }
+                }
+                final ResultPage<SimpleSelectionItemWrapper<String>> page = ResultPage.createPageLimitedList(
+                        matches, toPageRequest(pageRequest, filterChange, matches.size()));
+                consumer.accept(error == null
+                        ? page
+                        : page.copy().filterError(new TokenError(null, null, error, Severity.ERROR)).build());
+            });
+            return;
+        }
         final List<SimpleSelectionItemWrapper<String>> matches = findMatches(items, filter);
         consumer.accept(ResultPage.createPageLimitedList(matches, toPageRequest(pageRequest, filterChange,
                 matches.size())));

@@ -21,6 +21,7 @@ import stroom.dispatch.client.DefaultErrorHandler;
 import stroom.dispatch.client.RestFactory;
 import stroom.docref.DocRef;
 import stroom.document.client.editor.HasSavedDocument;
+import stroom.quickfilter.client.QuickFilterRows;
 import stroom.search.elastic.client.component.ElasticIndexFieldList.FieldAction;
 import stroom.search.elastic.client.model.ElasticFieldListModel;
 import stroom.search.elastic.client.model.ElasticFieldListModel.SortColumn;
@@ -71,6 +72,11 @@ public class ElasticIndexFieldListController extends Controller implements HasSa
     private static final String ALL_TYPES = "All types";
 
     private final ElasticIndexFieldList view;
+    // The fields of the name filter
+    private static final String NAME_FIELD = "name";
+    private static final String TYPE_FIELD = "type";
+
+    private final QuickFilterRows quickFilterRows;
     private final RestFactory restFactory;
     private final ElasticFieldInfoController info;
     private final ElasticFieldSettingsController settings;
@@ -86,6 +92,8 @@ public class ElasticIndexFieldListController extends Controller implements HasSa
     private ElasticIndexDoc document;
     private Supplier<ElasticIndexDoc> currentDocSupplier;
     private String nameFilter = "";
+    // The keys of the rows that the name filter matches, as the server reads it, or null for no name filter
+    private Set<String> matchingKeys;
     private List<String> typeFilter = new ArrayList<>();
     private SortColumn sortColumn = SortColumn.NAME;
     private boolean sortAscending = true;
@@ -102,6 +110,7 @@ public class ElasticIndexFieldListController extends Controller implements HasSa
     /// @param settingsProvider    Makes the Settings panel.
     /// @param nameDialogProvider  Makes the dialog naming a virtual field.
     /// @param typeChooserProvider Makes the type filter's chooser.
+    /// @param quickFilterRows     Filters the fields by the name filter, as the server reads it.
     @Inject
     public ElasticIndexFieldListController(final EventBus eventBus,
                                            final ElasticIndexFieldList view,
@@ -109,8 +118,10 @@ public class ElasticIndexFieldListController extends Controller implements HasSa
                                            final Provider<ElasticFieldInfoController> infoProvider,
                                            final Provider<ElasticFieldSettingsController> settingsProvider,
                                            final Provider<ElasticVirtualFieldNameController> nameDialogProvider,
-                                           final Provider<MultiChooserController<String>> typeChooserProvider) {
+                                           final Provider<MultiChooserController<String>> typeChooserProvider,
+                                           final QuickFilterRows quickFilterRows) {
         super(eventBus);
+        this.quickFilterRows = quickFilterRows;
         this.view = view;
         this.restFactory = restFactory;
         this.nameDialogProvider = nameDialogProvider;
@@ -123,7 +134,7 @@ public class ElasticIndexFieldListController extends Controller implements HasSa
         settingsLayer = new ControllerLayer(settings);
         settings.setModel(model);
         settings.setOnChange(fieldName -> {
-            refreshRows();
+            refreshFilteredRows();
             updateActions();
             markChanged();
         });
@@ -150,7 +161,7 @@ public class ElasticIndexFieldListController extends Controller implements HasSa
         });
         view.setOnNameFilterChange(text -> {
             nameFilter = text;
-            refreshRows();
+            filterNames();
         });
         view.setOnOpenTypeFilter(this::openTypeFilter);
         view.setTypeFilterText(ALL_TYPES);
@@ -181,7 +192,7 @@ public class ElasticIndexFieldListController extends Controller implements HasSa
         model.setMandatoryFieldNames(document.getMandatoryFieldNames());
         info.setIndex(docRef);
         settings.setIndex(docRef);
-        refreshRows();
+        refreshFilteredRows();
         showSelectedField();
         updateActions();
     }
@@ -254,8 +265,43 @@ public class ElasticIndexFieldListController extends Controller implements HasSa
         }
     }
 
+    // Shows the rows, asking the server again which the name filter matches where one is set, as the fields, a type
+    // or a name may have changed
+    private void refreshFilteredRows() {
+        if (NullSafe.isBlankString(nameFilter)) {
+            refreshRows();
+        } else {
+            filterNames();
+        }
+    }
+
+    // Asks the server which fields the name filter matches, by name and type, and shows them
+    private void filterNames() {
+        filterNames(null);
+    }
+
+    // As filterNames(), then runs what follows, if any, once the rows are shown
+    private void filterNames(final Runnable andThen) {
+        quickFilterRows.filter(this,
+                nameFilter,
+                List.of(NAME_FIELD),
+                List.of(NAME_FIELD, TYPE_FIELD),
+                model.buildAllRows(),
+                row -> QuickFilterRows.fields(NAME_FIELD, row.getName(), TYPE_FIELD, row.getTypeLabel()),
+                (matches, error) -> {
+                    matchingKeys = NullSafe.isBlankString(nameFilter)
+                            ? null
+                            : matches.stream().map(ElasticFieldListModel::matchKey).collect(Collectors.toSet());
+                    view.setNameFilterError(error);
+                    refreshRows();
+                    if (andThen != null) {
+                        andThen.run();
+                    }
+                });
+    }
+
     private List<ElasticFieldRow> refreshRows() {
-        final List<ElasticFieldRow> rows = model.buildRows(nameFilter,
+        final List<ElasticFieldRow> rows = model.buildRows(matchingKeys,
                 typeFilter,
                 sortColumn,
                 sortAscending,
@@ -346,17 +392,22 @@ public class ElasticIndexFieldListController extends Controller implements HasSa
     private void revealVirtualField(final String name) {
         selectedName = name;
         selectedKind = Kind.VIRTUAL;
-        List<ElasticFieldRow> rows = refreshRows();
-        if (!rows.contains(getSelectedRow())) {
-            nameFilter = "";
-            typeFilter = new ArrayList<>();
-            view.clearNameFilter();
-            view.setTypeFilterText(ALL_TYPES);
-            rows = refreshRows();
-        }
-        showSelectedField();
-        updateActions();
-        view.scrollToRow(rows.indexOf(getSelectedRow()));
+        // The name filter is asked again first, as the field is new to it
+        filterNames(() -> {
+            if (!refreshRows().contains(getSelectedRow())) {
+                nameFilter = "";
+                typeFilter = new ArrayList<>();
+                view.clearNameFilter();
+                view.setTypeFilterText(ALL_TYPES);
+                // With no text this answers at once, clearing the matches and any mistake, and a reply to the
+                // text before is dropped
+                filterNames();
+            }
+            final List<ElasticFieldRow> rows = refreshRows();
+            showSelectedField();
+            updateActions();
+            view.scrollToRow(rows.indexOf(getSelectedRow()));
+        });
     }
 
     private void removeSelected() {
@@ -384,7 +435,7 @@ public class ElasticIndexFieldListController extends Controller implements HasSa
             selectedName = null;
             selectedKind = null;
         }
-        refreshRows();
+        refreshFilteredRows();
         showSelectedField();
         updateActions();
         markChanged();
@@ -403,7 +454,7 @@ public class ElasticIndexFieldListController extends Controller implements HasSa
                     .onSuccess(fields -> {
                         final List<ElasticIndexField> fieldList = NullSafe.list(fields);
                         model.setFields(fieldList);
-                        refreshRows();
+                        refreshFilteredRows();
                         showSelectedField();
                         updateActions();
                     })

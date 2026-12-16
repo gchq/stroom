@@ -10946,6 +10946,36 @@
         "tags" : [ "Queries" ]
       }
     },
+    "/quickFilter/v1/filter" : {
+      "post" : {
+        "operationId" : "filterQuickFilterRows",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/QuickFilterRowsRequest"
+              }
+            }
+          },
+          "description" : "request",
+          "required" : true
+        },
+        "responses" : {
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/QuickFilterRowsResult"
+                }
+              }
+            },
+            "description" : "default response"
+          }
+        },
+        "summary" : "Say which of the rows of a list match the text of its quick filter",
+        "tags" : [ "Quick Filter" ]
+      }
+    },
     "/quickFilterHistory/v1/clear" : {
       "post" : {
         "operationId" : "clearQuickFilterHistory",
@@ -27275,6 +27305,53 @@
           },
           "dataSourceUuid" : {
             "type" : "string"
+          }
+        }
+      },
+      "QuickFilterRowsRequest" : {
+        "type" : "object",
+        "properties" : {
+          "defaultFields" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "fields" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "filter" : {
+            "type" : "string"
+          },
+          "rows" : {
+            "type" : "array",
+            "items" : {
+              "type" : "object",
+              "additionalProperties" : {
+                "type" : "array",
+                "items" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "QuickFilterRowsResult" : {
+        "type" : "object",
+        "properties" : {
+          "filterError" : {
+            "$ref" : "#/components/schemas/TokenError"
+          },
+          "matches" : {
+            "type" : "array",
+            "items" : {
+              "type" : "integer",
+              "format" : "int32"
+            }
           }
         }
       },

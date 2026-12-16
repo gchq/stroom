@@ -1773,6 +1773,14 @@ content can change its meaning, so the branch isn't run against real content unt
      list input, aren't quick filters: they keep a plain contains that ignores case, in the browser, as a typeahead
      does. `+abc`, which isn't a match type of this record, is no longer one, so it contains `+abc`. The filter rules
      set aside on 2026-11-25 are read for what they had, as the code they changed has moved on since.
+   - **Decided for 6d**, 2026-12-16: the lists that filter in the browser send the text, their fields and their
+     rows to one endpoint, `quickFilter/v1/filter`, which reads the text as any quick filter is read and gives back
+     which rows match, or the mistake, said at the box. They are the fields of an Elasticsearch index, by name and
+     type; the dashboard table's column chooser, whose counts, custom and annotation columns the server adds to those
+     of the data source, so the two parts agree; the members of a floor map's cluster and of a group, by name, id,
+     type, area and group; the known tags of the tags dialog, whose box still types a new tag as it is; and the names
+     of text fields of Elasticsearch's rerank. The other pickers keep a plain contains. The workbench's stories fake
+     the server's filters with a plain contains, as no story types the grammar, which is tested in the JVM.
    - **How 6a was built**, 2026-12-16: `FilterLexer.g4` and `FilterParser.g4`, in `stroom-query-language`, with the
      entry rules `quickFilter` and `columnFilter`. A term is everything up to a space or a bracket, so `12:30`,
      `http://host` and `O'Brien` are one term each, other than a quoted value, which the lexer takes with the name,
@@ -1827,6 +1835,27 @@ content can change its meaning, so the branch isn't run against real content unt
      formatting rule of each value in the list is worked out on its row as the table's are. Include and exclude of a
      column that totals are ignored, with a warning that points to the box and `having`, as the browser can't yet
      tell such a column in the settings.
+   - **How 6d was built**, 2026-12-16: `QuickFilterResource` (`POST /quickFilter/v1/filter`) takes the text, the
+     default fields, every field that a term may name and the rows, each the texts of its fields by name, and gives
+     back the indexes of the rows that match, in order, or the mistake. It reads the text by `FilterReader` and
+     `ExpressionPredicateFactory`, every field being text that may have several values, so `area:=lobby` finds a
+     member in two areas; with nothing typed every row matches, and the browser asks nothing. `QuickFilterRows`, in
+     the browser, sends a list's rows and passes on the reply to the last text only; `TextFilter` filters a list of
+     texts, for a component, which makes no requests of its own. The fields of an Elasticsearch index are filtered by
+     `name` and `type` and keep their tree: a multi-field that matches shows its parent, open. The rerank's text
+     field names are filtered by `name`; the dashboard table's column chooser sends the names of the counts, custom
+     and annotation columns that it adds, so they are read as the data source's fields are; the known tags by `tag`,
+     where nothing typed lists them all, and Enter still adds what is typed as a tag; a floor map's cluster by
+     `name`, `id`, `type`, `area` and `group`, after its Area and Group lists; and a group's members by `name`,
+     `type` and `id`, hiding rows but keeping their ticks. Each box is marked invalid with its mistake as its title,
+     and the column chooser's with the mistake that its own columns' filter finds, as the data source's fields are
+     read by the same grammar but say none. The two boxes that aren't quick filter widgets, the tags and the
+     members, wait 300 ms after typing stops and ask nothing for a key that doesn't change the text. A reply to
+     text that has since changed or been cleared is dropped, and a request that fails shows every row with why at
+     the box rather than an alert. The fields of an Elasticsearch index are filtered again when they change, by
+     their kind and name, as a mapped field and the virtual field of its name are two rows.
+     As before, words that a space parts must all match, each in any of the default fields; `or`, `not`, brackets,
+     names and match types are now read as in every other quick filter.
 7. Lists and JSON, with the fields of sources that have more than one value. Elasticsearch joins the values of a
    field with more than one into one text, even of a field of numbers, which is an error for the row where an
    expression uses it as a number; such a field should give a list.

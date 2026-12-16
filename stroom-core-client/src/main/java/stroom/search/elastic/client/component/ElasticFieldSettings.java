@@ -17,6 +17,7 @@
 package stroom.search.elastic.client.component;
 
 import stroom.explorer.client.component.DocSelectionController;
+import stroom.quickfilter.client.TextFilter;
 import stroom.search.elastic.client.model.FieldNameSelectionListModel;
 import stroom.search.elastic.shared.ElasticVirtualFieldGroup;
 import stroom.util.client.DataGridUtil;
@@ -132,6 +133,13 @@ public class ElasticFieldSettings extends Component {
         editGroup.setOnClick(() -> onGroupAction.accept(GroupAction.EDIT));
         removeGroup.setOnClick(() -> onGroupAction.accept(GroupAction.REMOVE));
         updateGroupButtons();
+    }
+
+    /// Sets what says which of the rerank text field's names match the text typed in its filter.
+    ///
+    /// @param nameFilter What filters the names.
+    public void setRerankTextFieldFilter(final TextFilter nameFilter) {
+        rerankTextFieldModel.setNameFilter(nameFilter);
     }
 
     /// @return The embedding model's picker, for the controller to attach to.

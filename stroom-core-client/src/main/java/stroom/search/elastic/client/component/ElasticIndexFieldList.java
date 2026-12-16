@@ -355,6 +355,13 @@ public class ElasticIndexFieldList extends Component {
         return typeFilter.getButtonElement();
     }
 
+    /// Shows the mistake in the name filter, as the server found it, or that there is none.
+    ///
+    /// @param filterError The mistake, or null for none.
+    public void setNameFilterError(final String filterError) {
+        nameFilter.setFilterError(filterError);
+    }
+
     /// Clears the name filter, without the filter change callback being told.
     public void clearNameFilter() {
         nameFilter.setText("", false);

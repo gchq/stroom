@@ -29,6 +29,7 @@ import stroom.query.client.DataSourceClient;
 import stroom.query.client.ExactResultPageBuilder;
 import stroom.query.client.UniqueUtil;
 import stroom.query.client.model.DynamicColumnSelectionListModel.ColumnSelectionItem;
+import stroom.quickfilter.client.QuickFilterRows;
 import stroom.security.client.api.ClientSecurityContext;
 import stroom.security.shared.AppPermission;
 import stroom.svg.shared.SvgImage;
@@ -36,6 +37,8 @@ import stroom.util.shared.NullSafe;
 import stroom.util.shared.PageRequest;
 import stroom.util.shared.PageResponse;
 import stroom.util.shared.ResultPage;
+import stroom.util.shared.Severity;
+import stroom.util.shared.TokenError;
 import stroom.widget.selection.client.SelectionItem;
 import stroom.widget.selection.client.SelectionListModel;
 import stroom.widget.task.client.DefaultTaskMonitorFactory;
@@ -45,11 +48,13 @@ import com.google.gwt.event.shared.GwtEvent;
 import com.google.gwt.event.shared.HasHandlers;
 import com.google.web.bindery.event.shared.EventBus;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.Locale;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import javax.inject.Inject;
 
@@ -57,10 +62,13 @@ public class DynamicColumnSelectionListModel
         implements SelectionListModel<Column, ColumnSelectionItem>, HasHandlers {
 
     private static final String NONE_TITLE = "[ none ]";
+    // The one field of the filter of the columns that the browser adds
+    private static final String NAME_FIELD = "name";
 
     private final EventBus eventBus;
     private final DataSourceClient dataSourceClient;
     private final ClientSecurityContext clientSecurityContext;
+    private final QuickFilterRows quickFilterRows;
     private DocRef dataSourceRef;
     private FindFieldCriteria lastCriteria;
     private TaskMonitorFactory taskMonitorFactory = new DefaultTaskMonitorFactory(this);
@@ -68,10 +76,12 @@ public class DynamicColumnSelectionListModel
     @Inject
     public DynamicColumnSelectionListModel(final EventBus eventBus,
                                            final DataSourceClient dataSourceClient,
-                                           final ClientSecurityContext clientSecurityContext) {
+                                           final ClientSecurityContext clientSecurityContext,
+                                           final QuickFilterRows quickFilterRows) {
         this.eventBus = eventBus;
         this.dataSourceClient = dataSourceClient;
         this.clientSecurityContext = clientSecurityContext;
+        this.quickFilterRows = quickFilterRows;
     }
 
     @Override
@@ -95,9 +105,42 @@ public class DynamicColumnSelectionListModel
             dataSourceClient.findFields(findFieldInfoCriteria, response -> {
                 // Only update if the request is still current.
                 if (findFieldInfoCriteria == lastCriteria) {
-                    final ResultPage<ColumnSelectionItem> resultPage =
-                            createResults(filter, parentPath, pageRequest, response);
-                    consumer.accept(resultPage);
+                    if (NullSafe.isBlankString(filter) || "Data Source.".equals(parentPath)) {
+                        // The data source's group shows only its fields, which the server has filtered
+                        consumer.accept(createResults(item -> true, parentPath, pageRequest, response));
+                    } else {
+                        // The columns that the browser adds are filtered by the server too, by name, as the data
+                        // source's fields are, so the two parts read the filter alike
+                        final List<ColumnSelectionItem> added = new ArrayList<>();
+                        added.addAll(getCounts(item -> true, PageRequest.unlimited()).getValues());
+                        added.addAll(getCustom(item -> true, PageRequest.unlimited()).getValues());
+                        added.addAll(getAnnotations(item -> true, PageRequest.unlimited()).getValues());
+                        quickFilterRows.filter(null,
+                                filter,
+                                List.of(NAME_FIELD),
+                                List.of(NAME_FIELD),
+                                added,
+                                item -> QuickFilterRows.fields(NAME_FIELD, item.getLabel()),
+                                (matches, error) -> {
+                                    if (findFieldInfoCriteria == lastCriteria) {
+                                        final Set<String> labels = matches.stream()
+                                                .map(ColumnSelectionItem::getLabel)
+                                                .collect(Collectors.toSet());
+                                        final ResultPage<ColumnSelectionItem> page = createResults(
+                                                item -> labels.contains(item.getLabel()),
+                                                parentPath,
+                                                pageRequest,
+                                                response);
+                                        // The data source's fields are read by the same grammar, so have the
+                                        // same mistake, which is said at the box
+                                        consumer.accept(error == null
+                                                ? page
+                                                : page.copy()
+                                                        .filterError(new TokenError(null, null, error, Severity.ERROR))
+                                                        .build());
+                                    }
+                                });
+                    }
                 }
             }, taskMonitorFactory);
         }
@@ -115,30 +158,31 @@ public class DynamicColumnSelectionListModel
         return parentPath;
     }
 
-    private ResultPage<ColumnSelectionItem> createResults(final String filter,
+    // The results, of the columns that the browser adds that are kept, and the data source's fields
+    private ResultPage<ColumnSelectionItem> createResults(final Predicate<ColumnSelectionItem> kept,
                                                           final String parentPath,
                                                           final PageRequest pageRequest,
                                                           final ResultPage<QueryField> response) {
-        final ResultPage<ColumnSelectionItem> counts = getCounts(filter, pageRequest);
-        final ResultPage<ColumnSelectionItem> custom = getCustom(filter, pageRequest);
-        final ResultPage<ColumnSelectionItem> annotations = getAnnotations(filter, pageRequest);
+        final ResultPage<ColumnSelectionItem> counts = getCounts(kept, pageRequest);
+        final ResultPage<ColumnSelectionItem> custom = getCustom(kept, pageRequest);
+        final ResultPage<ColumnSelectionItem> annotations = getAnnotations(kept, pageRequest);
 
         ResultPage<ColumnSelectionItem> resultPage = null;
         if (NullSafe.isBlankString(parentPath)) {
             final ExactResultPageBuilder<ColumnSelectionItem> builder = new ExactResultPageBuilder<>(pageRequest);
-            add(filter, new ColumnSelectionItem(
+            add(kept, new ColumnSelectionItem(
                     null,
                     "Annotations",
                     !annotations.isEmpty()), builder);
-            add(filter, new ColumnSelectionItem(
+            add(kept, new ColumnSelectionItem(
                     null,
                     "Counts",
                     !counts.isEmpty()), builder);
-            add(filter, new ColumnSelectionItem(
+            add(kept, new ColumnSelectionItem(
                     null,
                     "Custom",
                     !custom.isEmpty()), builder);
-            add(filter, new ColumnSelectionItem(
+            add(kept, new ColumnSelectionItem(
                     null,
                     "Data Source",
                     !response.getValues().isEmpty()), builder);
@@ -168,7 +212,7 @@ public class DynamicColumnSelectionListModel
         return resultPage;
     }
 
-    private ResultPage<ColumnSelectionItem> getCounts(final String filter,
+    private ResultPage<ColumnSelectionItem> getCounts(final Predicate<ColumnSelectionItem> kept,
                                                       final PageRequest pageRequest) {
         final ExactResultPageBuilder<ColumnSelectionItem> builder = new ExactResultPageBuilder<>(pageRequest);
         final Column count = Column.builder()
@@ -177,29 +221,29 @@ public class DynamicColumnSelectionListModel
                 .format(Format.NUMBER)
                 .expression("count()")
                 .build();
-        add(filter, ColumnSelectionItem.create(count), builder);
+        add(kept, ColumnSelectionItem.create(count), builder);
         final Column countGroups = Column.builder()
                 .id(UniqueUtil.generateUUID())
                 .name("Count Groups")
                 .format(Format.NUMBER)
                 .expression("countGroups()")
                 .build();
-        add(filter, ColumnSelectionItem.create(countGroups), builder);
+        add(kept, ColumnSelectionItem.create(countGroups), builder);
         return builder.build();
     }
 
-    private ResultPage<ColumnSelectionItem> getCustom(final String filter,
+    private ResultPage<ColumnSelectionItem> getCustom(final Predicate<ColumnSelectionItem> kept,
                                                       final PageRequest pageRequest) {
         final ExactResultPageBuilder<ColumnSelectionItem> builder = new ExactResultPageBuilder<>(pageRequest);
         final Column custom = Column.builder()
                 .id(UniqueUtil.generateUUID())
                 .name("Custom")
                 .build();
-        add(filter, ColumnSelectionItem.create(custom), builder);
+        add(kept, ColumnSelectionItem.create(custom), builder);
         return builder.build();
     }
 
-    private ResultPage<ColumnSelectionItem> getAnnotations(final String filter,
+    private ResultPage<ColumnSelectionItem> getAnnotations(final Predicate<ColumnSelectionItem> kept,
                                                            final PageRequest pageRequest) {
         final ExactResultPageBuilder<ColumnSelectionItem> builder = new ExactResultPageBuilder<>(pageRequest);
         if (dataSourceRef != null &&
@@ -210,23 +254,18 @@ public class DynamicColumnSelectionListModel
                 "ElasticIndex".equals(dataSourceRef.getType())) {
                 AnnotationDecorationFields.DECORATION_FIELDS.forEach(field -> {
                     final ColumnSelectionItem columnSelectionItem = ColumnSelectionItem.create(field);
-                    add(filter, columnSelectionItem, builder);
+                    add(kept, columnSelectionItem, builder);
                 });
             }
         }
         return builder.build();
     }
 
-    private void add(final String filter,
+    // A group is always added, and a column if it is kept
+    private void add(final Predicate<ColumnSelectionItem> kept,
                      final ColumnSelectionItem item,
                      final ExactResultPageBuilder<ColumnSelectionItem> resultPageBuilder) {
-        if (item.isHasChildren()) {
-            resultPageBuilder.add(item);
-        } else if (NullSafe.isNonBlankString(filter)) {
-            if (item.getLabel().toLowerCase().contains(filter.toLowerCase(Locale.ROOT))) {
-                resultPageBuilder.add(item);
-            }
-        } else {
+        if (item.isHasChildren() || kept.test(item)) {
             resultPageBuilder.add(item);
         }
     }

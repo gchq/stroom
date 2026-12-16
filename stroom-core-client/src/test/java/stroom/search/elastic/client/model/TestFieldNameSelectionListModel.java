@@ -26,6 +26,7 @@ import org.junit.jupiter.api.Test;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BiConsumer;
 import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -56,6 +57,48 @@ class TestFieldNameSelectionListModel {
         // 'None' is never a match for typed text
         assertThat(labels(page("MESS", false, 0, 100).getValues()))
                 .containsExactly("Message", "message.keyword", "event.message");
+    }
+
+    @Test
+    void testNameFilter_keepsTheNamesItGivesBackAndItsMistake() {
+        model.addItems(List.of("message", "host.name", "event.message"));
+        final List<String> given = new ArrayList<>();
+        model.setNameFilter((filter, names, onResult) -> {
+            given.addAll(names);
+            onResult.accept(List.of("event.message"), "A mistake");
+        });
+
+        final ResultPage<SimpleSelectionItemWrapper<String>> page = page("name:=event.message", true, 0, 100);
+
+        // 'None' is never given to the filter
+        assertThat(given).containsExactly("message", "host.name", "event.message");
+        assertThat(labels(page.getValues())).containsExactly("event.message");
+        assertThat(page.getFilterError().getText()).isEqualTo("A mistake");
+    }
+
+    @Test
+    void testNameFilter_replyToTextSinceClearedIsDropped() {
+        model.addItems(List.of("message", "host.name"));
+        final List<BiConsumer<List<String>, String>> pending = new ArrayList<>();
+        model.setNameFilter((filter, names, onResult) -> pending.add(onResult));
+        final List<ResultPage<SimpleSelectionItemWrapper<String>>> pages = new ArrayList<>();
+
+        model.onRangeChange(null, "host", true, new PageRequest(0, 100), pages::add);
+        model.onRangeChange(null, "", true, new PageRequest(0, 100), pages::add);
+        pending.get(0).accept(List.of("host.name"), "A mistake");
+
+        assertThat(pages).hasSize(1);
+        assertThat(labels(pages.get(0).getValues())).containsExactly(NONE, "message", "host.name");
+    }
+
+    @Test
+    void testNameFilter_notAskedWithNothingTyped() {
+        model.addItems(List.of("message"));
+        model.setNameFilter((filter, names, onResult) -> {
+            throw new AssertionError("Not to be asked");
+        });
+
+        assertThat(labels(page(" ", false, 0, 100).getValues())).containsExactly(NONE, "message");
     }
 
     @Test

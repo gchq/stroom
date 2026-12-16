@@ -406,6 +406,13 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
   **Review dashboards and queries whose column filters relied on plain text finding part of a number**, using `=`
   with wildcards, such as `=*5*`, where they did.
 
+* The filters of lists that are filtered in the browser read what is typed as the other quick filters do: the fields
+  of an Elasticsearch index (`name:`, `type:`), the text field names of its rerank, the dashboard table's column
+  chooser, the known tags of the tags dialog (`tag:`), and the members of a floor map's cluster (`name:`, `id:`,
+  `type:`, `area:`, `group:`) and of a group (`name:`, `type:`, `id:`). Where these took the whole text as one value
+  to contain, `a b` now finds what contains both, `or` and `not` are words of the filter, and a mistake is said at
+  the box.
+
 ## [v7.14]
 
 * Wildcard values for Elasticsearch `keyword` fields are now matched **case-sensitively**, so `Admin*` no

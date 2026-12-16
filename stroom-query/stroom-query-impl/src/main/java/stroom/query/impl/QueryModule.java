@@ -52,6 +52,7 @@ public class QueryModule extends AbstractModule {
                 .bind(QueryResourceImpl.class)
                 .bind(QueryCsvResourceImpl.class)
                 .bind(ExpressionResourceImpl.class)
-                .bind(ResultStoreResourceImpl.class);
+                .bind(ResultStoreResourceImpl.class)
+                .bind(QuickFilterResourceImpl.class);
     }
 }
