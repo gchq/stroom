@@ -55,8 +55,7 @@ public interface IndexShardWriter {
     ///
     /// @param streamId The id of the stream the task indexed.
     /// @param taskId   The id of the task.
-    /// @throws IndexException          If the writer can't delete, e.g. as it has lost its lease.
-    /// @throws WriterClosingException If the writer is closed or closing, which leaves the shard fine.
+    /// @throws IndexException If the writer can't delete, e.g. as it has lost its lease or is closed.
     default void deleteTaskDocuments(final long streamId, final long taskId) throws IndexException {
         throw new IndexException("This index shard writer can't delete documents");
     }

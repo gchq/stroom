@@ -21,7 +21,6 @@ import stroom.index.impl.IndexDocument;
 import stroom.index.impl.IndexShardDao;
 import stroom.index.impl.IndexShardUtil;
 import stroom.index.impl.IndexShardWriter;
-import stroom.index.impl.WriterClosingException;
 import stroom.index.shared.IndexConstants;
 import stroom.index.shared.IndexException;
 import stroom.index.shared.IndexShard;
@@ -532,7 +531,8 @@ class TestIndexShardIO extends StroomUnitTest {
         writer.close();
 
         assertThatThrownBy(() -> writer.deleteTaskDocuments(STREAM, 1))
-                .isInstanceOf(WriterClosingException.class);
+                .isInstanceOf(IndexException.class)
+                .hasMessageContaining("closed");
     }
 
     @Test

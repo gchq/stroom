@@ -316,11 +316,6 @@ public class ActiveShards {
         // know about. The tracker puts back what it saved if this fails.
         try {
             beforeAdd(tracker, indexShard, indexShardWriter);
-        } catch (final WriterClosingException e) {
-            // The purge before writing found the writer closing. The next attempt opens the shard again.
-            LOGGER.debug(e::getMessage, e);
-            markBusy(indexShard);
-            return AddOutcome.BUSY;
         } catch (final RunStoppedException | DocumentRefusedException e) {
             throw e;
         } catch (final IndexException e) {
@@ -334,13 +329,6 @@ public class ActiveShards {
             indexShardWriter.addDocument(document);
             tracker.added(indexShard.getId(), indexShardWriter.getWriterId());
             return AddOutcome.ADDED;
-
-        } catch (final WriterClosingException e) {
-            // The shard is fine. Its writer is being closed, so a later attempt opens it again.
-            LOGGER.debug(e::getMessage, e);
-            tracker.addFailed(indexShard.getId(), indexShardWriter.getWriterId());
-            markBusy(indexShard);
-            return AddOutcome.BUSY;
 
         } catch (final IndexException | UncheckedIOException e) {
             LOGGER.trace(e::getMessage, e);
@@ -405,7 +393,7 @@ public class ActiveShards {
                                   final IndexShardWriter indexShardWriter) {
         try {
             tracker.beforeAdd(indexShard.getId(), indexShardWriter);
-        } catch (final WriterClosingException | IndexException e) {
+        } catch (final IndexException e) {
             // Includes a stop of the run.
             throw e;
         } catch (final RuntimeException e) {

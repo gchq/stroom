@@ -327,23 +327,6 @@ class TestActiveShards {
     }
 
     @Test
-    void testPurgeBeforeWritingFindsTheWriterClosing_documentGoesToTheShardsNewWriter() {
-        Mockito.when(writers.getOrOpenWriter(anyLong()))
-                .thenReturn(myIndexShardWriter)
-                .thenReturn(anotherIndexShardWriter);
-        final IndexRunTracker tracker = Mockito.mock(IndexRunTracker.class);
-        Mockito.doThrow(new WriterClosingException("closing"))
-                .when(tracker).beforeAdd(anyLong(), Mockito.eq(myIndexShardWriter));
-        final ActiveShards activeShards = createActiveShards();
-
-        activeShards.addDocument(new IndexDocument(), tracker);
-
-        Mockito.verify(myIndexShardWriter, never()).addDocument(any());
-        Mockito.verify(anotherIndexShardWriter).addDocument(any());
-        assertThat(indexShardDao.find(FindIndexShardCriteria.matchAll()).size()).isOne();
-    }
-
-    @Test
     void testPurgeBeforeWritingFindsTheLeaseLost_shardIsTakenOutOfUse() {
         Mockito.when(writers.getOrOpenWriter(anyLong()))
                 .thenReturn(myIndexShardWriter)
@@ -376,37 +359,6 @@ class TestActiveShards {
 
         Mockito.verify(anotherIndexShardWriter).addDocument(any());
         assertThat(indexShardDao.find(FindIndexShardCriteria.matchAll()).size()).isEqualTo(2);
-    }
-
-    @Test
-    void testWriterClosing_shardStaysInUse() {
-        Mockito.doThrow(new WriterClosingException("closing")).when(myIndexShardWriter).addDocument(any());
-        Mockito.when(writers.getOrOpenWriter(anyLong()))
-                .thenReturn(myIndexShardWriter)
-                .thenReturn(anotherIndexShardWriter);
-        final ActiveShards activeShards = createActiveShards();
-
-        activeShards.addDocument(new IndexDocument());
-
-        // Added to the same shard by its new writer, and no shard is made.
-        Mockito.verify(anotherIndexShardWriter).addDocument(any());
-        assertThat(indexShardDao.find(FindIndexShardCriteria.matchAll()).size()).isOne();
-    }
-
-    @Test
-    void testWriterClosingForAWhile_waitedForAndNoShardIsMade() {
-        // The cache still holds the closing writer for a few tries, e.g. as its close is queued.
-        Mockito.doThrow(new WriterClosingException("closing")).when(myIndexShardWriter).addDocument(any());
-        Mockito.when(writers.getOrOpenWriter(anyLong()))
-                .thenReturn(myIndexShardWriter, myIndexShardWriter, myIndexShardWriter, myIndexShardWriter)
-                .thenReturn(anotherIndexShardWriter);
-        final ActiveShards activeShards = createActiveShards();
-
-        activeShards.addDocument(new IndexDocument());
-
-        // Before #6179 each failed try made a new shard, which stayed in the partition for good.
-        Mockito.verify(anotherIndexShardWriter).addDocument(any());
-        assertThat(indexShardDao.find(FindIndexShardCriteria.matchAll()).size()).isOne();
     }
 
     @Test

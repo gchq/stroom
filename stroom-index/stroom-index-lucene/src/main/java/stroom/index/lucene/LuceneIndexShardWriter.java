@@ -22,10 +22,8 @@ import stroom.index.impl.IndexShardCommitListener;
 import stroom.index.impl.IndexShardDao;
 import stroom.index.impl.IndexShardUtil;
 import stroom.index.impl.IndexShardWriter;
-import stroom.index.impl.IndexShardWriterCloseUtil;
 import stroom.index.impl.ShardFullException;
 import stroom.index.impl.UncheckedLockObtainException;
-import stroom.index.impl.WriterClosingException;
 import stroom.index.lucene.analyser.AnalyzerFactory;
 import stroom.index.shared.IndexConstants;
 import stroom.index.shared.IndexException;
@@ -130,8 +128,6 @@ class LuceneIndexShardWriter implements IndexShardWriter {
     private volatile String writerId;
     // Told about each commit made while open. Null if nothing is to be told.
     private volatile IndexShardCommitListener commitListener;
-    // Set as a close begins, after which no document can be added.
-    private volatile boolean closing;
     // Set once a close has committed everything it was given while the lease was held.
     private volatile boolean closedCleanly;
     // Set when documents have been deleted since the last commit, after which the document count is read again.
@@ -139,7 +135,6 @@ class LuceneIndexShardWriter implements IndexShardWriter {
     // Set once this writer has found that the lease is no longer held. It then never writes again, even if
     // a late renewal makes the lease look held once more.
     private volatile boolean leaseLost;
-    private final AtomicInteger adding = new AtomicInteger();
     private final FieldFactory fieldFactory;
 
     /**
@@ -337,12 +332,7 @@ class LuceneIndexShardWriter implements IndexShardWriter {
             throw new IndexException("Unable to add to index shard " + indexShardId
                                      + " as this node no longer holds the lease on it");
         }
-        adding.incrementAndGet();
         try {
-            if (closing) {
-                throw new WriterClosingException("Unable to add to index shard " + indexShardId
-                                                 + " as its writer is closing");
-            }
             // An Exception might be thrown here if the index
             // has been deleted. If this happens log the error
             // and return false so that the pool can return a
@@ -377,9 +367,6 @@ class LuceneIndexShardWriter implements IndexShardWriter {
             }
         } catch (final IOException e) {
             throw new UncheckedIOException(e);
-
-        } finally {
-            adding.decrementAndGet();
         }
     }
 
@@ -486,10 +473,9 @@ class LuceneIndexShardWriter implements IndexShardWriter {
             throw new IndexException("Unable to delete documents from index shard " + indexShardId
                                      + " as this node no longer holds the lease on it");
         }
-        if (!open.get() || closing) {
-            // The shard is fine, so it is opened again by whoever tries next.
-            throw new WriterClosingException("Unable to delete documents from index shard " + indexShardId
-                                             + " as its writer is closing");
+        if (!open.get()) {
+            throw new IndexException("Unable to delete documents from index shard " + indexShardId
+                                     + " as its writer is closed");
         }
         try {
             final Query query = new BooleanQuery.Builder()
@@ -574,12 +560,9 @@ class LuceneIndexShardWriter implements IndexShardWriter {
             boolean interrupted = false;
             try {
                 // Perform close.
-                // Nothing can be added from now on, so a commit made once the adds under way have finished
-                // holds everything this writer was given.
-                closing = true;
-                // Wait for us to stop adding docs, as Lucene must not close while docs are being added.
-                // This clears any interrupt, which would make the close fail and lose documents.
-                interrupted = IndexShardWriterCloseUtil.waitForAddsToFinish(adding, this);
+                // No document is being added, as the writer's shard slot closes it only once every use has
+                // ended. Any interrupt is cleared, as it would make the close fail and lose documents.
+                interrupted = Thread.interrupted();
 
                 try {
                     // Commit in two steps as when flushing, with the lease checked again after the slow
