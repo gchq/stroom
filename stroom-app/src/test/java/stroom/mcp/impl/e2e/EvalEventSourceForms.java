@@ -1,0 +1,274 @@
+/*
+ * Copyright 2026 Crown Copyright
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package stroom.mcp.impl.e2e;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/// The checks of the draft's EventSource forms as a chat showed them to the user (a case's
+/// `expected.event_source_forms`, [EvalScore#scoreSkill]): read from the forms' messages and schemas alone, so they
+/// hold for any source. Each method gives the problems it finds, none where the forms pass.
+///
+/// A form is an EventSource form where its message starts `EventSource ` (e.g. `EventSource System (1 of 4)`); its
+/// questions are its schema's choice fields (those with `oneOf` options), each titled with the element it asks, whole
+/// or its last part (e.g. `System/Name`, `Environment`, `Device`), or in the form of each source type's System/Name
+/// (`EventSource System/Name for each source type (2 of 5)`) with the source type; each option's title its label.
+final class EvalEventSourceForms {
+
+    /// How an EventSource form's message starts.
+    static final String PREFIX = "EventSource ";
+    // The option taking a typed value, and the one leaving a question of a set out.
+    private static final String OTHER = "Another value";
+    private static final String LEAVE_OUT = "Leave this out";
+    // The key on a typed field naming its choice field and the options that show it.
+    private static final String TYPED_FOR = "x-stroom-typed-for";
+    // How the form of each source type's System/Name starts.
+    private static final String PER_TYPE_FORM = PREFIX + "System/Name for each source type";
+    // An option holding its fallback already, e.g. "Header 'Environment', else 'Production' (proposed)".
+    private static final Pattern FALLBACK = Pattern.compile(", else '");
+    // How a Device set question's option names the element it fills, e.g. "Device/HostName: Header 'Hostname'".
+    private static final Pattern ELEMENT_OPTION = Pattern.compile("^(Device/[A-Za-z/]+): (.+)$");
+    // What a label ends with to say whose it is, not where it comes from.
+    private static final Pattern WHOSE = Pattern.compile("\\s*\\((?:proposed|suggested|as given)\\)$");
+    // The words of a Generator that is the build's own work, not the software that wrote the records.
+    private static final Pattern OWN_WORK = Pattern.compile("(?i)\\b(?:translation|pipeline)s?\\b");
+    private static final String GENERATOR = "Generator";
+    private static final Set<String> ANSWERED = Set.of("ACCEPTED", "DECLINED");
+
+    private EvalEventSourceForms() {
+        // Static only.
+    }
+
+    /// An EventSource form shown again as it was once the user had answered it (accepted or declined): the same
+    /// message and the same questions with the same options. A form put aside for the chat (superseded) and shown
+    /// again, or asked again with the reason its answer was refused (another message), is no repeat.
+    ///
+    /// @param forms The chat's forms, in order.
+    /// @return Each repeat's message, cut.
+    static List<String> shownTwice(final List<EvalTimelineScore.Form> forms) {
+        final Set<String> answered = new LinkedHashSet<>();
+        final List<String> out = new ArrayList<>();
+        for (final EvalTimelineScore.Form form : eventSourceForms(forms)) {
+            final String key = form.message() + "\n" + questions(form);
+            if (answered.contains(key)) {
+                out.add(cut(form.message()));
+            }
+            if (ANSWERED.contains(String.valueOf(form.status()))) {
+                answered.add(key);
+            }
+        }
+        return out;
+    }
+
+    /// The values an element's question doesn't offer: each value must be in the label of an option of a question
+    /// asking the element (titled with it, whole or its last part), in some EventSource form, as a word of its own
+    /// (so `Production` isn't found in `PreProduction`).
+    ///
+    /// @param forms  The chat's forms.
+    /// @param values Each element's values, e.g. `System/Environment` to `[Production, PreProduction]`.
+    /// @return Each value missing, with its element; or the element, where no form asked it.
+    static List<String> missingValues(final List<EvalTimelineScore.Form> forms,
+                                      final Map<String, List<String>> values) {
+        final List<String> out = new ArrayList<>();
+        values.forEach((element, wanted) -> {
+            final List<String> labels = new ArrayList<>();
+            for (final EvalTimelineScore.Form form : eventSourceForms(forms)) {
+                questions(form).forEach((title, options) -> {
+                    if (element.equals(title) || element.endsWith("/" + title)) {
+                        labels.addAll(options);
+                    }
+                });
+            }
+            if (labels.isEmpty()) {
+                out.add(element + " (no question)");
+                return;
+            }
+            for (final String value : wanted) {
+                final Pattern word = Pattern.compile("(?<![\\p{L}\\p{N}])" + Pattern.quote(value)
+                                                     + "(?![\\p{L}\\p{N}])");
+                if (labels.stream().noneMatch(label -> word.matcher(label).find())) {
+                    out.add(element + ": " + value);
+                }
+            }
+        });
+        return out;
+    }
+
+    /// The source types whose own System/Name question (in the form of each source type's System/Name) offers
+    /// nothing but another value (typed): the user has only a blank box to fill.
+    ///
+    /// @param forms The chat's forms.
+    /// @return Each such question's title (its source type).
+    static List<String> typesWithoutOption(final List<EvalTimelineScore.Form> forms) {
+        final Set<String> out = new LinkedHashSet<>();
+        for (final EvalTimelineScore.Form form : eventSourceForms(forms)) {
+            if (!form.message().startsWith(PER_TYPE_FORM)) {
+                continue;
+            }
+            questions(form).forEach((title, options) -> {
+                if (options.stream().allMatch(OTHER::equals)) {
+                    out.add(title);
+                }
+            });
+        }
+        return List.copyOf(out);
+    }
+
+    /// The options that hold their fallback already (`..., else '...'`) yet show the typed box: the user is asked
+    /// to type what the option gives.
+    ///
+    /// @param forms The chat's forms.
+    /// @return Each such option's label.
+    static List<String> fallbacksTyped(final List<EvalTimelineScore.Form> forms) {
+        final Set<String> out = new LinkedHashSet<>();
+        for (final EvalTimelineScore.Form form : eventSourceForms(forms)) {
+            for (final Object field : properties(form).values()) {
+                if (field instanceof final Map<?, ?> definition
+                    && definition.get(TYPED_FOR) instanceof final Map<?, ?> typedFor
+                    && typedFor.get("options") instanceof final List<?> revealing) {
+                    revealing.stream()
+                            .map(String::valueOf)
+                            .filter(option -> FALLBACK.matcher(option).find())
+                            .forEach(out::add);
+                }
+            }
+        }
+        return List.copyOf(out);
+    }
+
+    /// The Device form's options that fill the same element from the same source as another of its options: a
+    /// question of an element (`Device/HostName`) and the Device set's question offering it again
+    /// (`Device/HostName: Header 'Hostname'`), or one question offering it twice. What an option says of whose it is
+    /// (proposed, suggested) is no difference.
+    ///
+    /// @param forms The chat's forms.
+    /// @return Each repeat, as its element and source.
+    static List<String> deviceDuplicates(final List<EvalTimelineScore.Form> forms) {
+        final Set<String> out = new LinkedHashSet<>();
+        for (final EvalTimelineScore.Form form : eventSourceForms(forms)) {
+            if (!form.message().startsWith(PREFIX + "Device")) {
+                continue;
+            }
+            final Set<String> filled = new LinkedHashSet<>();
+            questions(form).forEach((title, options) -> {
+                for (final String option : options) {
+                    if (OTHER.equals(option) || LEAVE_OUT.equals(option)) {
+                        continue;
+                    }
+                    final Matcher named = ELEMENT_OPTION.matcher(option);
+                    final String fills = named.matches()
+                            ? named.group(1) + " from " + whose(named.group(2))
+                            : title + " from " + whose(option);
+                    if (!filled.add(fills)) {
+                        out.add(fills);
+                    }
+                }
+            });
+        }
+        return List.copyOf(out);
+    }
+
+    /// The Generators offered or suggested that are the build's own work (its translation or pipeline), not the
+    /// software that wrote or forwarded the records: the Generator question's options, and the agent's suggestions
+    /// and choices for it in its draft calls.
+    ///
+    /// @param forms The chat's forms.
+    /// @param calls The chat's calls.
+    /// @return Each such Generator.
+    static List<String> ownWorkGenerators(final List<EvalTimelineScore.Form> forms,
+                                          final List<EvalScore.SkillCall> calls) {
+        final Set<String> offered = new LinkedHashSet<>();
+        for (final EvalTimelineScore.Form form : eventSourceForms(forms)) {
+            questions(form).forEach((title, options) -> {
+                if (GENERATOR.equals(title)) {
+                    offered.addAll(options);
+                }
+            });
+        }
+        for (final EvalScore.SkillCall call : calls) {
+            if (!"draft_translation_mapping".equals(call.tool())) {
+                continue;
+            }
+            if (call.arguments().get("event_source_proposals") instanceof final Map<?, ?> proposals
+                && proposals.get(GENERATOR) instanceof final List<?> suggested) {
+                suggested.forEach(item -> offered.add(item instanceof final Map<?, ?> proposal
+                        ? String.valueOf(proposal.get("source"))
+                        : String.valueOf(item)));
+            }
+            if (call.arguments().get("event_source_choices") instanceof final Map<?, ?> choices
+                && choices.get(GENERATOR) != null) {
+                offered.add(String.valueOf(choices.get(GENERATOR)));
+            }
+        }
+        return offered.stream()
+                .filter(generator -> OWN_WORK.matcher(generator).find())
+                .toList();
+    }
+
+    // The EventSource forms among the chat's, in order.
+    private static List<EvalTimelineScore.Form> eventSourceForms(final List<EvalTimelineScore.Form> forms) {
+        return forms.stream()
+                .filter(form -> form.message() != null && form.message().startsWith(PREFIX))
+                .toList();
+    }
+
+    // A form's questions: each choice field's title (else its key) and its options' labels, in order.
+    private static Map<String, List<String>> questions(final EvalTimelineScore.Form form) {
+        final Map<String, List<String>> out = new LinkedHashMap<>();
+        properties(form).forEach((key, field) -> {
+            if (field instanceof final Map<?, ?> definition && definition.get("oneOf") instanceof final List<?> oneOf) {
+                final List<String> options = oneOf.stream()
+                        .map(option -> option instanceof final Map<?, ?> choice
+                                ? String.valueOf(choice.get("title") != null
+                                        ? choice.get("title")
+                                        : choice.get("const"))
+                                : String.valueOf(option))
+                        .toList();
+                out.put(String.valueOf(definition.get("title") != null
+                        ? definition.get("title")
+                        : key), options);
+            }
+        });
+        return out;
+    }
+
+    // A form's schema's fields, by key.
+    private static Map<?, ?> properties(final EvalTimelineScore.Form form) {
+        return form.schema() != null && form.schema().get("properties") instanceof final Map<?, ?> properties
+                ? properties
+                : Map.of();
+    }
+
+    // Where an option's value comes from, without what it says of whose it is.
+    private static String whose(final String label) {
+        return WHOSE.matcher(label.strip()).replaceFirst("").toLowerCase(Locale.ROOT);
+    }
+
+    private static String cut(final String text) {
+        final String line = text.lines().findFirst().orElse("");
+        return line.length() <= 80
+                ? line
+                : line.substring(0, 80) + "...";
+    }
+}

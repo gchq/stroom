@@ -225,6 +225,7 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
     // A skill case's placeholders in a scripted call's arguments: a folder's skills doc, and a value from a result.
     private static final Pattern SKILLS_PLACEHOLDER = Pattern.compile("<SKILLS (\\S+)>");
     private static final Pattern RESULT_PLACEHOLDER = Pattern.compile("<result:(.+)>");
+    private static final String STORED_STREAMS = "<STORED_STREAMS>";
     // A form spoken of in an answer.
     private static final Pattern FORM_WORD = Pattern.compile("(?i)\\bforms?\\b");
 
@@ -1025,7 +1026,10 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
     /// Events XML), Use on its models, and View only on the skills docs and their folders); a chat of theirs on a
     /// scripted model ([FakeModelServer]); and the case's earlier turns (`chat`, each an `ask`, the `calls` the
     /// scripted model makes, its `answer`, and with `apply: true` the user applying the turn's proposal and saving
-    /// it), asked in that chat, so the turn the case scores has them as its history, as a user's chat would.
+    /// it), asked in that chat, so the turn the case scores has them as its history, as a user's chat would. A turn's
+    /// `store_streams` (a feed's name, e.g. one its calls made) has the case's `streams` stored in that feed once the
+    /// turn is done, as a user's data arrives at a feed made for it; a later call's `<STORED_STREAMS>` argument is
+    /// their ids.
     ///
     /// @param evalCase The case.
     /// @return What the setup left; [SkillSetup#close] it once the case is done.
@@ -1063,9 +1067,16 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
         final FakeModelServer scripted = startModelServer().answeringSideRequests(sideAnswers(evalCase));
         final EvalChat chats = injector.getInstance(EvalChat.class);
         final SkillSetup setup = new SkillSetup(data, user, chats, scripted, chats.model(admin, user,
-                "Eval scripted model", scripted.baseUrl()), chats.create(user), new LinkedHashMap<>());
+                "Eval scripted model", scripted.baseUrl()), chats.create(user), new LinkedHashMap<>(),
+                new ArrayList<>());
         for (final Map<String, Object> turn : EvalCases.maps(evalCase.get("chat"))) {
             final List<AiChatMessage> messages = scriptedTurn(setup, (String) turn.get("ask"), turn);
+            for (final EvalChat.Call call : EvalChat.calls(messages)) {
+                dump("setup " + call.tool() + " " + call.argumentsJson(), call.text());
+            }
+            if (turn.get("store_streams") instanceof final String feed) {
+                setup.stored().addAll(uploadData(evalCase, feed, List.of()));
+            }
             if (Boolean.TRUE.equals(turn.get("apply"))) {
                 final List<EvalChat.Proposal> proposals = EvalChat.proposals(messages);
                 if (proposals.isEmpty()) {
@@ -1244,6 +1255,11 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
                     final EvalScore score,
                     final SkillSetup setup,
                     final List<AiChatMessage> messages) {
+        final List<EvalTimelineScore.Form> forms = EvalChat.forms(messages).stream()
+                .map(form -> new EvalTimelineScore.Form(form.tool(), form.message(), form.schema(), form.status(),
+                        form.content()))
+                .toList();
+        forms.forEach(form -> dump("form " + form.tool() + " " + form.status(), form));
         final List<EvalScore.SkillCall> calls = new ArrayList<>();
         for (final EvalChat.Call call : EvalChat.calls(messages)) {
             dump(call.tool() + " " + call.argumentsJson(), call.text());
@@ -1260,7 +1276,7 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
             }
         }
         score.scoreSkill(evalCase, new EvalScore.SkillRun(calls, String.join("\n\n", EvalChat.replies(messages)),
-                proposals, EvalChat.errors(messages), unaskedFormClaims(messages)));
+                proposals, EvalChat.errors(messages), unaskedFormClaims(messages), forms));
         // A skill's findings file, as the chat's workspace holds it.
         score.scoreFindingsFile(evalCase, calls, path -> chatFile(setup, path));
         // A table call's Markdown table read as a question's is, so its rows are scored as an answer.
@@ -1268,10 +1284,6 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
                 .map(call -> "table".equals(call.tool()) && !call.error()
                         ? tableUse(call.arguments(), call.text())
                         : new EvalScore.ToolUse(call.tool(), call.error(), Map.of(), call.text()))
-                .toList();
-        final List<EvalTimelineScore.Form> forms = EvalChat.forms(messages).stream()
-                .map(form -> new EvalTimelineScore.Form(form.tool(), form.message(), form.schema(), form.status(),
-                        form.content()))
                 .toList();
         score.scoreTimeline(evalCase, new EvalTimelineScore.Run(uses, path -> chatFile(setup, path),
                 setup.baseline()::get, forms));
@@ -1354,7 +1366,7 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
                 final List<EvalChat.Call> made = EvalChat.calls(setup.chats().messages(setup.user(),
                         setup.chat().getId()));
                 return FakeModelServer.Reply.called((String) call.get("tool"), JsonUtil.writeValueAsString(
-                        resolved(call.get("arguments"), made), false));
+                        resolved(call.get("arguments"), made, setup.stored()), false));
             } catch (final RuntimeException | AssertionError e) {
                 failed.add(call.get("tool") + ": " + e.getMessage());
                 calls.clear();
@@ -1377,17 +1389,31 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
         return messages;
     }
 
-    // A form answered from a scripted turn's answers: the fields it has, each with its answer or what it proposes.
+    // A form answered from a scripted turn's answers: the fields it has, each with its answer (by its name, else its
+    // title, e.g. an EventSource question's element) or what it proposes; a required field with neither as a user
+    // agreeing answers it (McpTestClient.agree: yes, the first choice or suggestion).
     private static Map<String, String> scriptedForm(final EvalChat.Form form, final Map<String, String> answers) {
         final Map<String, String> content = new LinkedHashMap<>();
         if (form.schema() != null && form.schema().get("properties") instanceof final Map<?, ?> fields) {
+            final Map<String, Object> agreed = McpTestClient.agree(new ElicitFormRequest(form.message(),
+                    form.schema(), null)).content();
+            final List<String> required = form.schema().get("required") instanceof final List<?> list
+                    ? list.stream().map(String::valueOf).toList()
+                    : List.of();
             for (final Map.Entry<?, ?> field : fields.entrySet()) {
                 final String name = String.valueOf(field.getKey());
+                final Object title = field.getValue() instanceof final Map<?, ?> definition
+                        ? definition.get("title")
+                        : null;
                 if (answers.containsKey(name)) {
                     content.put(name, answers.get(name));
+                } else if (title != null && answers.containsKey(String.valueOf(title))) {
+                    content.put(name, answers.get(String.valueOf(title)));
                 } else if (field.getValue() instanceof final Map<?, ?> definition
                            && definition.get("default") != null) {
                     content.put(name, formValue(definition.get("default")));
+                } else if (required.contains(name) && agreed.get(name) != null) {
+                    content.put(name, formValue(agreed.get(name)));
                 }
             }
         }
@@ -1408,18 +1434,22 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
     }
 
     // An argument with its placeholders worked out: <SKILLS /Hunts>, a folder's skills doc's UUID;
-    // <result:regex>, the expression's first group in the latest result that matches it.
-    private Object resolved(final Object value, final List<EvalChat.Call> made) {
+    // <result:regex>, the expression's first group in the latest result that matches it; <STORED_STREAMS>, the ids
+    // of the streams the setup stored.
+    private Object resolved(final Object value, final List<EvalChat.Call> made, final List<Long> stored) {
         if (value instanceof final Map<?, ?> map) {
             final Map<String, Object> out = new LinkedHashMap<>();
-            map.forEach((key, item) -> out.put(String.valueOf(key), resolved(item, made)));
+            map.forEach((key, item) -> out.put(String.valueOf(key), resolved(item, made, stored)));
             return out;
         }
         if (value instanceof final List<?> list) {
-            return list.stream().map(item -> resolved(item, made)).toList();
+            return list.stream().map(item -> resolved(item, made, stored)).toList();
         }
         if (!(value instanceof final String text)) {
             return value;
+        }
+        if (STORED_STREAMS.equals(text)) {
+            return List.copyOf(stored);
         }
         final Matcher skills = SKILLS_PLACEHOLDER.matcher(text);
         if (skills.matches()) {
@@ -3982,13 +4012,15 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
     /// @param scriptedModel The model doc of the scripted model.
     /// @param chat          The chat, holding the setup's turns.
     /// @param baseline      A timeline case's tables as the setup's turns left them, by path ([EvalTimelineScore]).
+    /// @param stored        The streams the setup's turns stored (a turn's `store_streams`), in order.
     record SkillSetup(QuestionData data,
                       UserRef user,
                       EvalChat chats,
                       FakeModelServer scripted,
                       DocRef scriptedModel,
                       AiChat chat,
-                      Map<String, String> baseline) implements AutoCloseable {
+                      Map<String, String> baseline,
+                      List<Long> stored) implements AutoCloseable {
 
         /// Stops the scripted model and removes the data Stroom doesn't remove between cases.
         @Override

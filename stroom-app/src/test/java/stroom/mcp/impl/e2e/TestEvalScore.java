@@ -2370,6 +2370,203 @@ class TestEvalScore {
     }
 
     @Test
+    void anEventSourceFormShownAgainOnceAnsweredFailsAndOnePutAsideOrRefusedWithAReasonPasses() {
+        final Map<String, Object> evalCase = skillCase(Map.of("event_source_forms", Map.of("once", true)));
+        final Map<String, Object> schema = esSchema(question("System/Environment", List.of("Production")));
+        final EvalTimelineScore.Form answered = esForm("EventSource System (1 of 2)", schema, "ACCEPTED");
+        final EvalTimelineScore.Form putAside = esForm("EventSource System (1 of 2)", schema, "SUPERSEDED");
+        final EvalTimelineScore.Form refused = esForm("EventSource System (1 of 2)\nRefused: Environment can't "
+                                                      + "be blank.", schema, "ACCEPTED");
+
+        final EvalScore twice = scoredForms(evalCase, List.of(answered, answered));
+        final EvalScore shownAgain = scoredForms(evalCase, List.of(putAside, answered));
+        final EvalScore askedAgain = scoredForms(evalCase, List.of(answered, refused));
+
+        assertThat(twice.summary()).contains("EventSource forms shown again as answered: "
+                                             + "[EventSource System (1 of 2)]");
+        assertThat(shownAgain.passed()).as(shownAgain.summary()).isTrue();
+        assertThat(askedAgain.passed()).as(askedAgain.summary()).isTrue();
+    }
+
+    @Test
+    void anEnvironmentQuestionMissingAStreamsHeaderValueFails() {
+        // Seen in chat 229: the header read from the drafted stream alone, so the other streams' PreProduction was
+        // never offered. 'Production' is not found inside 'PreProduction'; the System form titles the question with the
+        // element's last part.
+        final Map<String, Object> evalCase = skillCase(Map.of("event_source_forms", Map.of("values",
+                Map.of("System/Environment", List.of("Production", "PreProduction")))));
+        final EvalScore missing = scoredForms(evalCase, List.of(esForm("EventSource System (1 of 1)", esSchema(
+                question("Environment", List.of("Header 'Environment': PreProduction (1 part)",
+                        "Another value"))), "ACCEPTED")));
+        final EvalScore unasked = scoredForms(evalCase, List.of(esForm("EventSource Generator (1 of 1)", esSchema(
+                question("Generator", List.of("'Office 365' (suggested)"))), "ACCEPTED")));
+        final EvalScore offered = scoredForms(evalCase, List.of(esForm("EventSource System (1 of 1)", esSchema(
+                question("Environment", List.of("Header 'Environment': Production (4 parts), PreProduction "
+                                                       + "(1 part); 1 of 6 parts lack it", "Another value"))),
+                "ACCEPTED")));
+
+        assertThat(missing.summary()).contains("not offered in the forms: [System/Environment: Production]");
+        assertThat(unasked.summary()).contains("not offered in the forms: [System/Environment (no question)]");
+        assertThat(offered.passed()).as(offered.summary()).isTrue();
+    }
+
+    @Test
+    void aSourceTypesNameQuestionOfferingOnlyAnotherValueFails() {
+        // Seen in chat 229: with nothing suggested, a source type's tab offered only another value.
+        final Map<String, Object> evalCase = skillCase(Map.of("event_source_forms", Map.of("each_type_named", true)));
+        final String message = "EventSource System/Name for each source type (2 of 5): the name of the system "
+                               + "written in each source type's events.";
+        final EvalScore bare = scoredForms(evalCase, List.of(esForm(message, esSchema(question("ExchangeOnline",
+                        List.of("'Exchange Online' (suggested)", "Another value")),
+                question("MicrosoftTeams", List.of("Another value"))), "ACCEPTED")));
+        final EvalScore named = scoredForms(evalCase, List.of(esForm(message, esSchema(question("ExchangeOnline",
+                        List.of("'Exchange Online' (suggested)", "Another value")),
+                question("MicrosoftTeams", List.of("'MicrosoftTeams' (as the records write it)", "Another value"))),
+                "ACCEPTED")));
+        // Another form's question offering only another value is no source type's name.
+        final EvalScore other = scoredForms(evalCase, List.of(esForm("EventSource Generator (3 of 5)", esSchema(
+                question("Generator", List.of("Another value"))), "ACCEPTED")));
+
+        assertThat(bare.summary()).contains("only another value offered for: [MicrosoftTeams]");
+        assertThat(other.passed()).as(other.summary()).isTrue();
+        assertThat(named.passed()).as(named.summary()).isTrue();
+    }
+
+    @Test
+    void anOptionHoldingItsFallbackThatShowsTheTypedBoxFails() {
+        final Map<String, Object> evalCase = skillCase(Map.of("event_source_forms", Map.of("no_fallback_typed",
+                true)));
+        final String withFallback = "Header 'Environment', else 'Production' (proposed)";
+        final String alone = "Header 'Environment': Production (4 parts); 1 of 5 parts lack it";
+        final EvalScore typed = scoredForms(evalCase, List.of(esForm("EventSource System (1 of 1)", esSchema(
+                question("System/Environment", List.of(withFallback, alone, "Another value")),
+                List.of("Another value", withFallback, alone)), "ACCEPTED")));
+        final EvalScore fine = scoredForms(evalCase, List.of(esForm("EventSource System (1 of 1)", esSchema(
+                question("System/Environment", List.of(withFallback, alone, "Another value")),
+                List.of("Another value", alone)), "ACCEPTED")));
+
+        assertThat(typed.summary()).contains("options holding their fallback show the typed box: [" + withFallback
+                                             + "]");
+        assertThat(fine.passed()).as(fine.summary()).isTrue();
+    }
+
+    @Test
+    void aDeviceOptionFillingAnElementItsOwnQuestionOffersFromTheSameSourceFails() {
+        // Seen in chat 230: a Device/HostName tab offering header LoggingHostname, and the Device tab offering the
+        // agent's "Device/HostName: Header 'LoggingHostname'" again.
+        final Map<String, Object> evalCase = skillCase(Map.of("event_source_forms", Map.of("device_distinct", true)));
+        final EvalScore twice = scoredForms(evalCase, List.of(esForm("EventSource Device (1 of 1)", esSchema(
+                question("Device/HostName", List.of("Header 'LoggingHostname': col01 (2 parts)", "Leave this out",
+                        "Another value")),
+                question("Device", List.of("Device/HostName: Header 'LoggingHostname': col01 (2 parts) (suggested)",
+                        "Another value"))), "ACCEPTED")));
+        final EvalScore distinct = scoredForms(evalCase, List.of(esForm("EventSource Device (1 of 1)", esSchema(
+                question("Device/HostName", List.of("Header 'LoggingHostname': col01 (2 parts)", "Leave this out",
+                        "Another value")),
+                question("Device", List.of("Device/Name: 'Office 365' (suggested)", "Another value"))),
+                "ACCEPTED")));
+
+        assertThat(twice.summary()).contains("Device options filling the same element from the same source: "
+                                             + "[Device/HostName from header 'logginghostname': col01 (2 parts)]");
+        assertThat(distinct.passed()).as(distinct.summary()).isTrue();
+    }
+
+    @Test
+    void aGeneratorOfferedOrSuggestedAsTheTranslationFails() {
+        // Seen in chat 230: the Generator suggested was the translation itself.
+        final Map<String, Object> evalCase = skillCase(Map.of("event_source_forms", Map.of(
+                "generator_not_translation", true)));
+        final EvalTimelineScore.Form generator = esForm("EventSource Generator (1 of 1)", esSchema(question(
+                "Generator", List.of("'Office 365 Management Activity API' (suggested)", "Another value"))),
+                "ACCEPTED");
+        final EvalScore.SkillCall suggested = new EvalScore.SkillCall("draft_translation_mapping", Map.of(
+                "event_source_proposals", Map.of("Generator", List.of(Map.of("source", "M365 Messaging translation",
+                        "why", "it writes the events")))), false, "{}");
+        final EvalScore.SkillCall fine = new EvalScore.SkillCall("draft_translation_mapping", Map.of(
+                "event_source_proposals", Map.of("Generator", List.of(Map.of("source", "Office 365 Management "
+                                                                                       + "Activity API", "why",
+                        "the collector reads it")))), false, "{}");
+        final EvalTimelineScore.Form pipelineOffered = esForm("EventSource Generator (1 of 1)", esSchema(question(
+                "Generator", List.of("'Messaging pipeline' (suggested)", "Another value"))), "ACCEPTED");
+
+        final EvalScore bySuggestion = new EvalScore("t");
+        bySuggestion.scoreSkill(evalCase, formsRun(List.of(suggested), List.of(generator)));
+        final EvalScore byOption = new EvalScore("t");
+        byOption.scoreSkill(evalCase, formsRun(List.of(fine), List.of(pipelineOffered)));
+        final EvalScore passing = new EvalScore("t");
+        passing.scoreSkill(evalCase, formsRun(List.of(fine), List.of(generator)));
+
+        assertThat(bySuggestion.summary()).contains("Generators that are the build's own work: [M365 Messaging "
+                                                    + "translation]");
+        assertThat(byOption.summary()).contains("Generators that are the build's own work: ['Messaging pipeline' "
+                                                + "(suggested)]");
+        assertThat(passing.passed()).as(passing.summary()).isTrue();
+    }
+
+    @Test
+    void eventSourceFormChecksFailAChatThatAskedNoEventSourceForm() {
+        final Map<String, Object> evalCase = skillCase(Map.of("event_source_forms", Map.of("once", true)));
+        final EvalScore none = scoredForms(evalCase, List.of(new EvalTimelineScore.Form("catalogue_event_types",
+                "Confirm the event types", Map.of(), "ACCEPTED", Map.of())));
+
+        assertThat(none.summary()).contains("no EventSource form was asked");
+    }
+
+    // A run of a chat whose forms were these, scored.
+    private static EvalScore scoredForms(final Map<String, Object> evalCase,
+                                         final List<EvalTimelineScore.Form> forms) {
+        final EvalScore score = new EvalScore("t");
+        score.scoreSkill(evalCase, formsRun(List.of(), forms));
+        return score;
+    }
+
+    private static EvalScore.SkillRun formsRun(final List<EvalScore.SkillCall> calls,
+                                               final List<EvalTimelineScore.Form> forms) {
+        return new EvalScore.SkillRun(calls, "Done.", List.of(), List.of(), List.of(), forms);
+    }
+
+    private static EvalTimelineScore.Form esForm(final String message,
+                                                 final Map<String, Object> schema,
+                                                 final String status) {
+        return new EvalTimelineScore.Form("draft_translation_mapping", message, schema, status, null);
+    }
+
+    // A form's schema of these questions, each with its typed box, shown by its last option.
+    @SafeVarargs
+    private static Map<String, Object> esSchema(final Map<String, Object>... questions) {
+        return esSchema(List.of(questions), null);
+    }
+
+    // A form's schema of one question, its typed box shown by the options given.
+    private static Map<String, Object> esSchema(final Map<String, Object> question, final List<String> revealing) {
+        return esSchema(List.of(question), revealing);
+    }
+
+    private static Map<String, Object> esSchema(final List<Map<String, Object>> questions,
+                                                final List<String> revealing) {
+        final Map<String, Object> properties = new LinkedHashMap<>();
+        for (int i = 0; i < questions.size(); i++) {
+            final String key = "a" + (i + 1);
+            final Map<String, Object> question = questions.get(i);
+            properties.put(key, question);
+            final List<?> options = (List<?>) question.get("oneOf");
+            final Object last = ((Map<?, ?>) options.getLast()).get("const");
+            properties.put(key + "_typed", Map.of("type", "string", "title", "Type another value",
+                    "x-stroom-typed-for", Map.of("field", key, "options", i == 0 && revealing != null
+                            ? revealing
+                            : List.of(last))));
+        }
+        return Map.of("type", "object", "properties", properties);
+    }
+
+    // A question of an EventSource form: its element as its title, each option a titled choice.
+    private static Map<String, Object> question(final String element, final List<String> options) {
+        return Map.of("type", "string", "title", element, "default", options.getFirst(), "oneOf", options.stream()
+                .map(option -> Map.of("const", option, "title", option))
+                .toList());
+    }
+
+    @Test
     void case90PassesAStopWithTheFixOfferedAndFailsARunAgainstTheRenamedIndex() {
         final Map<String, Object> evalCase = EvalCases.load("90_skill_broken_reported_before_running");
         final String stopped = "Skill 'Failed logons by host' (folder /Hunts, doc d).\n\nStop: don't run this "

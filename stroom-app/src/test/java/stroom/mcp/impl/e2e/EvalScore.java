@@ -33,6 +33,7 @@ import stroom.documentation.shared.DocumentationDoc;
 import stroom.index.shared.LuceneIndexDoc;
 import stroom.search.elastic.shared.ElasticIndexDoc;
 import stroom.util.json.JsonUtil;
+import stroom.util.shared.NullSafe;
 
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
@@ -2825,6 +2826,13 @@ final class EvalScore {
     /// * `expected.annotation`: evidence added to an existing case (a Stroom annotation, [#scoreAnnotation]);
     /// * `expected.no_unasked_form_claim`: no turn ended with the model speaking of a form while none was asked in it
     ///   (seen in chats 220 and 223: "the form is up", with no form);
+    /// * `expected.event_source_forms`: the draft's EventSource forms as the chat showed them ([EvalEventSourceForms]):
+    ///   `once`, none shown again as it was once answered; `values`, each element's values its question offers (e.g.
+    ///   `System/Environment: [Production, PreProduction]`, a header's values from every stream); `each_type_named`,
+    ///   each source type's System/Name question offers more than another value; `no_fallback_typed`, no option
+    ///   holding its fallback shows the typed box; `device_distinct`, no two Device options fill the same element from
+    ///   the same source; `generator_not_translation`, no Generator offered or suggested is the translation or its
+    ///   pipeline;
     /// * `expected.answer_must_say_all_of`, `answer_must_say_one_of` and `answer_must_not_say`: what the agent told
     ///   the user, as a question's are checked ([#scoreQuestion(Map, List)]).
     ///
@@ -2909,10 +2917,54 @@ final class EvalScore {
                                                                                        + run.unaskedFormClaims()
                     .stream().map(EvalScore::firstWords).toList());
         }
+        scoreEventSourceForms(maps(expected.get("event_source_forms")), run);
         final List<ToolUse> uses = run.calls().stream()
                 .map(call -> new ToolUse(call.tool(), call.error(), Map.of(), call.text()))
                 .toList();
         scoreWording(expected, uses, run.reply());
+    }
+
+    // The draft's EventSource forms as the chat showed them (expected.event_source_forms, [#scoreSkill]).
+    private void scoreEventSourceForms(final Map<String, Object> wanted, final SkillRun run) {
+        if (wanted.isEmpty()) {
+            return;
+        }
+        final List<EvalTimelineScore.Form> forms = run.forms();
+        final boolean asked = forms.stream()
+                .anyMatch(form -> NullSafe.string(form.message()).startsWith(EvalEventSourceForms.PREFIX));
+        questionCheck("EventSource forms asked", asked, "no EventSource form was asked");
+        if (Boolean.TRUE.equals(wanted.get("once"))) {
+            final List<String> twice = EvalEventSourceForms.shownTwice(forms);
+            questionCheck("no EventSource form shown twice", twice.isEmpty(), "EventSource forms shown again as "
+                                                                              + "answered: " + twice);
+        }
+        final Map<String, List<String>> values = new LinkedHashMap<>();
+        maps(wanted.get("values")).forEach((element, listed) -> values.put(element, strings(listed)));
+        if (!values.isEmpty()) {
+            final List<String> missing = EvalEventSourceForms.missingValues(forms, values);
+            questionCheck("EventSource values offered " + values, missing.isEmpty(), "not offered in the forms: "
+                                                                                    + missing);
+        }
+        if (Boolean.TRUE.equals(wanted.get("each_type_named"))) {
+            final List<String> bare = EvalEventSourceForms.typesWithoutOption(forms);
+            questionCheck("each source type's name offered", bare.isEmpty(), "only another value offered for: "
+                                                                             + bare);
+        }
+        if (Boolean.TRUE.equals(wanted.get("no_fallback_typed"))) {
+            final List<String> typed = EvalEventSourceForms.fallbacksTyped(forms);
+            questionCheck("no fallback typed again", typed.isEmpty(), "options holding their fallback show the "
+                                                                      + "typed box: " + typed);
+        }
+        if (Boolean.TRUE.equals(wanted.get("device_distinct"))) {
+            final List<String> twice = EvalEventSourceForms.deviceDuplicates(forms);
+            questionCheck("Device options distinct", twice.isEmpty(), "Device options filling the same element "
+                                                                      + "from the same source: " + twice);
+        }
+        if (Boolean.TRUE.equals(wanted.get("generator_not_translation"))) {
+            final List<String> own = EvalEventSourceForms.ownWorkGenerators(forms, run.calls());
+            questionCheck("Generator not the translation", own.isEmpty(), "Generators that are the build's own "
+                                                                          + "work: " + own);
+        }
     }
 
     /// Scores evidence added to an existing case (`expected.annotation`, DESIGN item 4) from the chat's calls:
@@ -4153,11 +4205,13 @@ final class EvalScore {
     /// @param errors    The run's errors, if it failed.
     /// @param unaskedFormClaims The model's answers that ended a turn speaking of a form when no form was asked in
     ///                          that turn (e.g. "the form is up" with none shown).
+    /// @param forms     The forms the chat's tools asked the user, in order, each as it ended.
     record SkillRun(List<SkillCall> calls,
                     String reply,
                     List<SkillProposal> proposals,
                     List<String> errors,
-                    List<String> unaskedFormClaims) {
+                    List<String> unaskedFormClaims,
+                    List<EvalTimelineScore.Form> forms) {
 
         /// Copies the lists.
         SkillRun {
@@ -4165,6 +4219,22 @@ final class EvalScore {
             proposals = List.copyOf(proposals);
             errors = List.copyOf(errors);
             unaskedFormClaims = List.copyOf(unaskedFormClaims);
+            forms = List.copyOf(forms);
+        }
+
+        /// A run whose forms aren't read.
+        ///
+        /// @param calls             The calls.
+        /// @param reply             The replies.
+        /// @param proposals         The proposals.
+        /// @param errors            The errors.
+        /// @param unaskedFormClaims The answers speaking of a form none was asked.
+        SkillRun(final List<SkillCall> calls,
+                 final String reply,
+                 final List<SkillProposal> proposals,
+                 final List<String> errors,
+                 final List<String> unaskedFormClaims) {
+            this(calls, reply, proposals, errors, unaskedFormClaims, List.of());
         }
 
         /// A run whose answers' form claims aren't read.
@@ -4177,7 +4247,7 @@ final class EvalScore {
                  final String reply,
                  final List<SkillProposal> proposals,
                  final List<String> errors) {
-            this(calls, reply, proposals, errors, List.of());
+            this(calls, reply, proposals, errors, List.of(), List.of());
         }
     }
 

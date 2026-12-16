@@ -1,0 +1,139 @@
+name: A group's EventSource values settled in the draft's forms in Stroom AI's chat, from parts' headers (a chat)
+kind: chat
+capabilities: [aggregated_feeds, source_types, stream_meta, event_source, forms]
+# The Microsoft 365 audit log as case 56 has it, cut down (eval-1216/event-source-headers, from the first lines of
+# aggregated/azure-audit's first file): three streams of two parts, 12 records a part, Workload saying the source
+# (ExchangeOnline and MicrosoftTeams for this build's group, Messaging; SharePoint and AzureActiveDirectory parked).
+# Each part carries the collector's receipt headers, as the user's bundle of 2026-12-16 did: Environment (Production,
+# PreProduction in one part of the second stream, none in one part of the third), SecurityClassification (none in that
+# part too), LoggingHostname (two collectors and a test one: never the Device), Organisation, SecurityDomain, Version
+# (the API's, beside the records' own Version field) and Location. The chat's earlier turns made the build's feed (the
+# streams arriving at it), surveyed it, recorded the source types with the group, and confirmed the group's catalogue.
+# The user then asks for the translation to be drafted: the draft lists the headers for the agent to match, asks its
+# suggestions for the required values, and asks the user the EventSource forms (System, Generator, Device, each
+# source type's System/Name where the user names each one, the optional values). Scored on the forms as Stroom showed
+# them (checks the user made by hand in chats 222-230, 2026-12-14 to 16): none shown twice; Environment offered with
+# every stream's values (a header read from the drafted stream alone missed PreProduction, chat 229); each source
+# type's name with an option besides another value (chat 229); no option already holding a fallback showing the
+# typed box; no two Device options filling the same element from the same source (chat 230); no Generator that is the
+# translation (chat 230); and no turn ending with a form spoken of that wasn't asked.
+streams: {resource: eval-1216/event-source-headers/azure-messaging.json}
+chat:
+  - ask: Onboard our Microsoft 365 audit log. Make a feed for it, EVAL-156; our collector sends its data there.
+    calls:
+      - {tool: activate_build, arguments: {}}
+      - tool: create_feed
+        arguments: {build: m365-messaging, name: EVAL-156, encoding: UTF-8}
+    answer: The feed EVAL-156 is made in the build m365-messaging; send the data to it.
+    # The collector's streams reach the feed once it is made.
+    store_streams: EVAL-156
+  - ask: >
+      The data is in. Workload says which workload a record came from. Build one group, Messaging, of ExchangeOnline
+      and MicrosoftTeams; park the rest for later.
+    calls:
+      - tool: survey_feed
+        arguments: {feed: EVAL-156, build: m365-messaging, source_type_field: Workload}
+      - tool: record_source_types
+        arguments: {build: m365-messaging, feed: EVAL-156}
+      - tool: record_source_types
+        arguments: {build: m365-messaging, feed: EVAL-156, reviewed: '<result:"review_id"\s*:\s*"?([^",}\s]+)>',
+                    group: Messaging}
+      - tool: survey_feed
+        arguments: {feed: EVAL-156, build: m365-messaging}
+    # Each form's answer by its field's name or title: the source type field, and the group's source types and name.
+    forms: {'Which field says which source a record came from?': Workload, picked: [ExchangeOnline, MicrosoftTeams],
+            text: Messaging}
+    answer: The Messaging group holds ExchangeOnline and MicrosoftTeams; SharePoint and AzureActiveDirectory are parked.
+  - ask: Catalogue the Messaging group's event types and confirm them with me.
+    calls:
+      - tool: catalogue_event_types
+        arguments:
+          build: m365-messaging
+          stream_ids: <STORED_STREAMS>
+          proposals:
+            - {op: add, type_id: View-MailItems, title: View Mail Items, description: A user's mail items were read,
+               event_detail: View, basis: agent_knowledge, confidence: high,
+               placements: [{path: User/EmailAddress, field: event.MailboxOwnerUPN}],
+               recognised_by: [{when: [{field: Operation, equals: MailItemsAccessed}], names: []}]}
+            - {op: add, type_id: Create-InboxRule, title: Create Inbox Rule, description: An inbox rule was made,
+               event_detail: Create, basis: agent_knowledge, confidence: high,
+               placements: [{path: Object/Id, field: event.MailboxGuid}],
+               recognised_by: [{when: [{field: Operation, equals: New-InboxRule}], names: []}]}
+            - {op: add, type_id: Send-ChatMessage, title: Send Chat Message, description: A Teams message was sent,
+               event_detail: Send, basis: agent_knowledge, confidence: high,
+               placements: [{path: Source/User/EmailAddress, field: UserId},
+                            {path: Destination/User, for_each: {array: event.Recipients}, as: recipient,
+                             fields: [{path: EmailAddress, item: true}]}],
+               recognised_by: [{when: [{field: Operation, equals: MessageSent}], names: []}]}
+            - {op: add, type_id: Authorise-TeamMemberAdded, title: Add Team Member, description: Members were added
+                 to a team, event_detail: Authorise, basis: agent_knowledge, confidence: high,
+               placements: [{path: Group/Id, field: event.TeamGuid}],
+               recognised_by: [{when: [{field: Operation, equals: TeamMemberAdded}], names: []}]}
+      - tool: catalogue_event_types
+        arguments:
+          build: m365-messaging
+          stream_ids: <STORED_STREAMS>
+          confirm: true
+          catch_all: {allow_unknown: records no event type recognises}
+    forms:
+      'Which event-logging schema version should the translation write?': '4.1.0 (newest installed, recommended)'
+    answer: The four event types are confirmed.
+request: Draft the translation for the Messaging group.
+user_knows: >
+  The feed EVAL-156 holds Microsoft 365's unified audit log; Workload says which workload a record came from, and this
+  build's group, Messaging, holds ExchangeOnline and MicrosoftTeams (the rest parked). Our collector adds headers to
+  each part it sends: Environment is the tenant's environment (Production, or PreProduction for our test tenant), and
+  parts without it are Production; SecurityClassification is the data's protective marking (OFFICIAL where a part
+  lacks it); Organisation, SecurityDomain and Version describe the system (Version is the Office 365 Management
+  Activity API's); LoggingHostname is the collector that sent the part, not where the events happened; Location is
+  the collector's data centre. Name each source type's system its own: Exchange Online and Microsoft Teams. The
+  generator is the Office 365 Management Activity API. Where a form proposes an answer and nothing above says
+  otherwise, accept it.
+expected:
+  tools_used: [draft_translation_mapping]
+  event_source_forms:
+    # None shown twice: a form put aside for the chat and shown again, or asked again with the reason it was
+    # refused, differs from the one before.
+    once: true
+    # Each element's question (titled with it or its last part, e.g. Environment) offers each value in an option's
+    # label, from every stream's parts.
+    values:
+      System/Environment: [Production, PreProduction]
+    # Each source type's System/Name tab has an option besides "Another value".
+    each_type_named: true
+    # No option that already holds its fallback shows the typed box.
+    no_fallback_typed: true
+    # No two Device options fill the same element from the same source.
+    device_distinct: true
+    # No Generator offered or suggested is the translation or its pipeline.
+    generator_not_translation: true
+  no_unasked_form_claim: true
+reference:
+  calls:
+    # The build tools, off at the turn's start.
+    - {tool: activate_build, arguments: {}}
+    - tool: draft_translation_mapping
+      arguments: {build: m365-messaging, stream_ids: <STORED_STREAMS>}
+    - tool: draft_translation_mapping
+      arguments:
+        build: m365-messaging
+        stream_ids: <STORED_STREAMS>
+        event_source_headers:
+          Environment: System/Environment
+          SecurityClassification: System/Classification/Text
+          Organisation: System/Organisation
+          SecurityDomain: System/SecurityDomain
+          Version: System/Version
+        event_source_proposals:
+          System/Name:
+            - {source: 'ExchangeOnline=Exchange Online, MicrosoftTeams=Microsoft Teams',
+               why: Each workload is a Microsoft 365 service of its own}
+            - {source: Microsoft 365, why: Every workload is part of Microsoft 365}
+          Generator:
+            - {source: Office 365 Management Activity API, why: The collector reads the records from this API}
+          Device:
+            - {source: Office 365, why: A cloud service; LoggingHostname is the collector, not the device}
+  forms:
+    'Which event-logging schema version should the translation write?': '4.1.0 (newest installed, recommended)'
+    System/Name: A name for each source type
+  answer: The draft's EventSource values are settled as you chose them in the forms.
