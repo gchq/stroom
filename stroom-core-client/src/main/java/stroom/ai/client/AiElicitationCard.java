@@ -714,7 +714,8 @@ final class AiElicitationCard {
     }
 
     // The box to type a value in that belongs to a choice: under its options, hidden unless the chosen option
-    // calls for it. A single question's options as buttons send the value typed with a Send button under it.
+    // calls for it. A single question's options as buttons send the value typed with a Send button on a row of its
+    // own under it.
     private static void appendTypedBox(final HtmlBuilder page,
                                        final AiFormPages.Question question,
                                        final boolean sendButton) {
@@ -733,11 +734,14 @@ final class AiElicitationCard {
                     new Attribute(FIELD_ATTRIBUTE, typed.getName()),
                     new Attribute(KIND_ATTRIBUTE, TEXT));
             if (sendButton) {
-                box.div(actions -> actions.elem("Send", BUTTON,
-                                Attribute.className("allow-focus ai-question-send"),
-                                new Attribute("title", "Send this answer (Enter)"),
-                                new Attribute(TYPED_SEND_ATTRIBUTE, "true")),
-                        Attribute.className("ai-form-typed-actions"));
+                // On a row of its own as Back and Next are, styled as Next with its right arrow (decided by the
+                // user, 2026-12-16, from chat 230: it sat at the far right).
+                box.div(nav -> nav.elem(button -> {
+                    button.span("Send");
+                    appendNavIcon(button, SvgImage.ARROW_RIGHT);
+                }, BUTTON, Attribute.className("allow-focus ai-form-nav-button ai-form-nav-button--next"),
+                        new Attribute("title", "Send this answer (Enter)"),
+                        new Attribute(TYPED_SEND_ATTRIBUTE, "true")), Attribute.className(NAV_CLASS));
             }
         }, Attribute.className(TYPED_CLASS + (shown
                 ? ""

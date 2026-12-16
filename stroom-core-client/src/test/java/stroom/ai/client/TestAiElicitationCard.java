@@ -373,8 +373,14 @@ class TestAiElicitationCard {
                 .doesNotContain("data-question-option=\"acme\" data-reveals-typed")
                 .contains("<div class=\"ai-form-typed ai-form-typed--hidden\">")
                 .contains("data-form-field=\"a1_typed\" data-form-kind=\"text\"></textarea>"
-                          + "<div class=\"ai-form-typed-actions\"><button class=\"allow-focus ai-question-send\" "
-                          + "title=\"Send this answer (Enter)\" data-form-typed-send=\"true\">Send</button></div>");
+                          + "<div class=\"" + AiElicitationCard.NAV_CLASS + "\"><button class=\"allow-focus "
+                          + "ai-form-nav-button ai-form-nav-button--next\" title=\"Send this answer (Enter)\" "
+                          + AiElicitationCard.TYPED_SEND_ATTRIBUTE + "=\"true\"><span>Send</span><span "
+                          + "class=\"svg-image svg-image__arrow-right ai-form-nav-icon\" aria-hidden=\"true\"><svg")
+                .contains("</svg> \n</span></button></div></div>")
+                // Decided by the user (2026-12-16, chat 230): on a row of its own as Back and Next are, styled as Next,
+                // not at the far right; no Next of its own, so the presenter takes it as a Send.
+                .doesNotContain("ai-form-typed-actions", "ai-question-send", AiElicitationCard.NEXT_ATTRIBUTE);
 
         // Proposed by the server: chosen, with its box shown, ready to send.
         final AiElicitationForm.Field proposingOwn = TestAiFormPages.choice("a1", "System/Name", true, "other",
