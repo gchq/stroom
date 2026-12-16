@@ -53,8 +53,8 @@ class TestE2eStepRecordsCarriesOn extends AbstractE2eTest {
     // Stroom's capture starts at the part asked for (gh-6149), so the record is deep within its part: the capture
     // still reads every record before it in the part.
     private static final int PARTS = 3;
-    private static final int RECORDS_A_PART = 30_000;
-    private static final int DEEP_RECORD = 20_000;
+    private static final int RECORDS_A_PART = 100_000;
+    private static final int DEEP_RECORD = 99_000;
     private static final String HEADER = "time,user,host,ip,result\n";
     // The stepping a call has: the session's time limit for a call less the margin kept for the work after it.
     private static final Duration CALL_TIME = Duration.ofSeconds(1);
