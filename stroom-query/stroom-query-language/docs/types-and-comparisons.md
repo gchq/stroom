@@ -1749,11 +1749,47 @@ content can change its meaning, so the branch isn't run against real content unt
      `ScheduleTimeZones` (in `stroom-job-api`), which `AnalyticScheduleTimeZones` gives from the rule or report as
      last saved, as the schedule's user. Dates in a zone that `DateUtil` writes have the offset as ISO 8601 writes
      it, `+01:00`, as table cells do, other than in file names, `+0100`. The time of a detection (`DetectTime`)
-     stays UTC. Left as it was: a rule's or report's query run in its editor is in the viewer's zone, not the
-     rule's, so its `day()` can group rows otherwise than the rule does.
+     stays UTC. The schedule's user is run as only where the current user may run a schedule as them, as saving
+     checks, so asking for a schedule's times can't run as another user or show their zone. Left as it was: a
+     rule's or report's query run in its editor is in the viewer's zone, not the rule's, so its `day()` can group
+     rows otherwise than the rule does; and the schedule picker reads the zone the rule was last saved with, not one
+     chosen since.
 6. The grammars of quick filters and column filters, `RowValueFilter`, `ValPredicateFactory`, include and exclude, and
    the quick filters that match in the browser, moved to the server. Those whose rows are only in the browser send
    them or are given them. The old tokeniser and `SimpleStringExpressionParser` go.
+
+   - **Decided for 6**, 2026-12-16: built in five tasks. 6a the grammar of quick filters and column filters, in
+     `stroom-query-language`, the rules of a term and its match types shared and the column filter's entry rule
+     having no names of fields, with mistakes said in the words of this record and where they are; 6b the quick
+     filters of the server, those that the database works out and those that Stroom does, with typed fields, the
+     precedence of this record, the same result from either, the advanced quick filter's reading and writing, and
+     the help; 6c column filters, the box, the ticks, the formats, include and exclude, and conditional formatting
+     rules; 6d the lists that filter in the browser; 6e the old tokeniser, `SimpleStringExpressionParser`,
+     `StringPredicateFactory` and `FilterFieldMapper` go. The quick filter of 6d is for lists of things that Stroom
+     holds, such as the fields of an Elasticsearch index, the lists of names of fields, the dynamic columns, the tags
+     of nodes and the members of a floor map's cluster, which send their rows to the server where only the browser
+     has them. Pickers, such as the popup of a selection box, key bindings, keyboard shortcuts and the words of a
+     list input, aren't quick filters: they keep a plain contains that ignores case, in the browser, as a typeahead
+     does. `+abc`, which isn't a match type of this record, is no longer one, so it contains `+abc`. The filter rules
+     set aside on 2026-11-25 are read for what they had, as the code they changed has moved on since.
+   - **How 6a was built**, 2026-12-16: `FilterLexer.g4` and `FilterParser.g4`, in `stroom-query-language`, with the
+     entry rules `quickFilter` and `columnFilter`. A term is everything up to a space or a bracket, so `12:30`,
+     `http://host` and `O'Brien` are one term each, other than a quoted value, which the lexer takes with the name,
+     `!` and match type before it, so `type:"a b"` and `!="a b"` are one term. `and`, `or` and `not` ignore case and
+     are only words alone, so `android` is a term. `FilterReader` reads the text of each term: a name that is one of
+     the list's, ignoring case, else part of the value; `!`, where something follows it; the longest match type; and
+     the value, whose quotes are kept where they don't start it, so `O'Brien's` and `say"hi"` are as typed. A value
+     that starts with a quote and doesn't end with it is refused, as is a term, word or bracket straight after a
+     closing quote. A regular expression of `/` or `=/` keeps its groups, `/(a|b)`, where its brackets close as many
+     as they open. A match type other than `=` and `==` needs a value. `\` makes the next character part of the
+     value, other than in a regular expression, which keeps its own escapes, and before `*`, `?` and `\` in a value
+     that is matched by `=` or `==`, typed or because the field can't contain, which keeps it for the wildcards. A
+     term with no name where the list has no default fields is left out, as before. It reads to the expression
+     of terms that `SimpleStringExpressionParser` gives, with the same conditions, a term with no name being of each
+     default field, under `or`; so 6b can move each list to it, where it changes only the precedence, `+`, quotes and
+     what is said of a mistake. Mistakes are said where they are: a word with no term after or before it, a bracket
+     that isn't closed or closes nothing, brackets with nothing between them, and a match type that a named field
+     can't do. Nothing uses it yet. The cases are in `filters.md`, and `CaseTable.CURRENT_STAGE` is 6.
 7. Lists and JSON, with the fields of sources that have more than one value. Elasticsearch joins the values of a
    field with more than one into one text, even of a field of numbers, which is an error for the row where an
    expression uses it as a number; such a field should give a list.

@@ -74,8 +74,6 @@ public class ScheduleBoxController extends Controller {
         return this;
     }
 
-    /// @param scheduleRestriction What the schedule may be, e.g. whether it may run more often
-    ///                            than once a minute.
     /// The document that the schedule is of, such as an analytic rule, so that the picker shows its times in the
     /// document's time zone.
     ///
@@ -86,6 +84,8 @@ public class ScheduleBoxController extends Controller {
         this.runAsUserSupplier = runAsUserSupplier;
     }
 
+    /// @param scheduleRestriction What the schedule may be, e.g. whether it may run more often
+    ///                            than once a minute.
     public void setScheduleRestriction(final ScheduleRestriction scheduleRestriction) {
         this.scheduleRestriction = scheduleRestriction;
     }

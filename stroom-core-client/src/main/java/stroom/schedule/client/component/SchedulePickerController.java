@@ -80,8 +80,6 @@ public class SchedulePickerController extends Controller {
         view.setOnCalculate(this::calcTimes);
     }
 
-    /// @param scheduleRestriction What OK accepts, e.g. whether a schedule may run more often than
-    ///                            once a minute.
     /// The document that the schedule is of, such as an analytic rule, so that its times are shown in its time zone.
     ///
     /// @param owningDoc The document, or null for a schedule read in UTC.
@@ -91,6 +89,8 @@ public class SchedulePickerController extends Controller {
         this.runAsUser = runAsUser;
     }
 
+    /// @param scheduleRestriction What OK accepts, e.g. whether a schedule may run more often than
+    ///                            once a minute.
     public void setScheduleRestriction(final ScheduleRestriction scheduleRestriction) {
         this.scheduleRestriction = scheduleRestriction;
     }
