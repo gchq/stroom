@@ -54,11 +54,13 @@ class TestEventSourceForm {
                         EventSourceForm.HOST_NAME, "System/Organisation"), headers, Map.of(), Map.of(), Map.of(),
                 Set.of(), headers.headers(), List.of(), EventSourceForm.SampleFill.NONE);
 
-        // Only the Environment, the user's to give, is a row; the header offered after the typed value.
+        // Only the Environment, the user's to give, is a row; the header offered after another value, typed, its
+        // default (decided by the user 2026-12-16: no "No header" option, which recorded nothing chosen).
         assertThat(plan.rows()).singleElement().satisfies(row -> {
             assertThat(row.element()).isEqualTo(EventSourceForm.ENVIRONMENT);
             assertThat(row.options()).extracting(EventSourceForm.Option::label)
-                    .containsExactly(EventSourceForm.NO_HEADER, "Header 'Environment': Prod (1 part)");
+                    .containsExactly(EventSourceForm.OTHER, "Header 'Environment': Prod (1 part)")
+                    .noneMatch(label -> label.startsWith("No header"));
             // A value the save proposes goes first, in the typed value's place.
             assertThat(EventSourceForm.withProposal(row, "Production").options())
                     .extracting(EventSourceForm.Option::label)

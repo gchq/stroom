@@ -115,10 +115,10 @@ class TestEventSourceCheck {
         assertThat(world.asked).filteredOn(EventSourceForms.FIRST).hasSize(1);
         final String shown = EventSourceForms.shown(world);
         // The draft's rows, each header no element was matched to offered on them; a row with no option of its own
-        // proposes the typed value, never a header.
+        // proposes another value, typed, never a header.
         assertThat(shown).contains("title=Environment,", "title=Generator,",
                 "Header 'Environment': Production (1 part), Test (1 part)", "Header 'Generator': logstash (2 parts)",
-                EventSourceForm.NO_HEADER).doesNotContain("title=Device,");
+                "default=" + EventSourceForm.OTHER).doesNotContain("title=Device,", "No header");
         final String uuid = String.valueOf(JsonValues.mapOrEmpty(saved.get("saved")).get("uuid"));
         assertThat(world.xslt(uuid).getData()).contains("stroom:meta('Environment')", "stroom:meta('Generator')");
         // Kept as the draft keeps them, and the step finished: the next save asks nothing.
@@ -284,18 +284,23 @@ class TestEventSourceCheck {
     }
 
     @Test
-    void aRequiredValueLeftBlankInTheSavesFormIsRefusedOnceNotAskedTwiceInTheCall() {
-        // The user takes the Environment row's first option, the typed value, and types nothing.
+    void aRequiredValueLeftBlankInTheDraftStepsFormIsAskedAgainAtOnceThenRefused() {
+        // The user takes the Environment row's first option, another value (no "No header" option since the user
+        // decided 2026-12-16), and types nothing: refused with the reason in the same call, asked again once.
         final Map<String, Object> mapping = headersAnswered();
         world.forms = true;
+        world.chatPlace = new ChatTalk();
+        world.answers.put("Environment", EventSourceForm.OTHER);
 
         final String refused = String.valueOf(world.call(save, Map.of("mapping", mapping, "build", BUILD, "name",
                 "W", "sample", RECORDS)).get("error"));
 
-        assertThat(refused).isEqualTo("Nothing was saved: the user gave no value for System/Environment in the "
-                                      + "EventSource form, and the schema requires one; their answer in the chat "
-                                      + "goes in " + EventSourceForm.CHOICES_ARG + ".");
-        assertThat(world.asked).filteredOn(EventSourceForms.FIRST).hasSize(1);
+        assertThat(refused).startsWith("The user's answer was refused again: System/Environment: '"
+                                       + EventSourceForm.OTHER + "' was chosen, but nothing was typed.");
+        assertThat(world.asked).filteredOn(EventSourceForms.FIRST).hasSize(2)
+                .last()
+                .asString()
+                .contains("Asked again: System/Environment: '" + EventSourceForm.OTHER + "' was chosen");
     }
 
     @Test

@@ -72,9 +72,6 @@ final class EventSourceForm {
                                 + "is read from each part's metadata, so parts may differ.";
     /// The option taking the typed value.
     static final String OTHER = "Another value";
-    /// The first option of a row offering only headers no element was matched to (at the save): the typed value, so
-    /// a header is never taken unchosen.
-    static final String NO_HEADER = "No header (type the value)";
     /// The first option of a source type's System/Name tab: the group's System/Name.
     static final String SAME_AS = "Same as System/Name";
     // How a source type's System/Name tab's element starts.
@@ -442,7 +439,7 @@ final class EventSourceForm {
         }
         final List<Option> options = new ArrayList<>();
         options.add(new Option("'" + cut(proposed) + "'" + PROPOSED, new Answer(null, null, proposed.strip())));
-        row.options().stream().filter(option -> !NO_HEADER.equals(option.label())).forEach(options::add);
+        row.options().stream().filter(option -> !OTHER.equals(option.label())).forEach(options::add);
         return row.withOptions(options);
     }
 
@@ -1333,7 +1330,10 @@ final class EventSourceForm {
                 continue;
             }
             if (options.isEmpty()) {
-                options.add(new Option(NO_HEADER, null));
+                // A row offering only headers no element was matched to (at the save): another value, typed, its
+                // first option, so a header is never taken unchosen (decided by the user 2026-12-16, in place of a
+                // "No header" option that showed no typed box).
+                options.add(new Option(OTHER, null));
             }
             final boolean lacks = header.parts() < parts;
             lacking = lacking || lacks;

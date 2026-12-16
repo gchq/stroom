@@ -9420,7 +9420,7 @@ rows' pipeline), `output_feed`, `registry` (`uuid`, `name`, `translated`) and `g
   the save first asks the draft's own form, its rows worked out as the draft's (System/Name, Environment,
   Generator, a Device/HostName where nothing fills the Device, an element with several candidates; never an element
   a site's shared template writes, as at the draft), each header not matched to an element offered on every
-  row after the row's own options (a row with none starts with `No header (type the value below)`, so a header is
+  row after the row's own options (a row with none starts with `Another value`, its typed box, so a header is
   never taken unchosen; the save's own proposal, the feed's System Name for a group's Generator or System/Name,
   goes first in its place); no proposal of the agent's is asked for. The optional values are asked as the draft
   asks them (2026-12-15): the same table (`needs_showing`, nothing saved, `next` naming build_translation_xslt
