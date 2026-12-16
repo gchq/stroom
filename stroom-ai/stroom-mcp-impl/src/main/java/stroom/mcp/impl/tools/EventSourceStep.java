@@ -681,6 +681,12 @@ final class EventSourceStep {
                + "sample, the feed's name, an existing translation, the records' fields); a record field or header "
                + "whose value varies per record, mapped or not, as field:<name> or meta:<Header>. They are offered "
                + "in the form after the values from the data, in your order; the user chooses."
+               // Seen in chat 230: the Generator suggested was the translation itself (decided by the user
+               // 2026-12-16).
+               + (wanting.contains(EventSourceForm.GENERATOR)
+                ? " Generator is the software that wrote or forwarded the records (an agent, collector or API), "
+                  + "never this translation, its pipeline or Stroom; a header naming such software may be one."
+                : "")
                + (wanting.contains("Device")
                 ? " For Device, name the element: Device/Name for a device named rather than a host (e.g. a cloud "
                   + "service), Device/HostName for a host."

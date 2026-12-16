@@ -645,6 +645,24 @@ class TestEventSourceStep {
     }
 
     @Test
+    void theSuggestionsNoteSaysWhatGeneratorIsWhereItIsWanted() {
+        // Seen in chat 230: Haiku suggested the Generator "Azure Audit Translation" ("Name of this translation"), the
+        // agent told nowhere what Generator is. Decided by the user 2026-12-16: one short line where it is wanted.
+        listHeaders(9L);
+        world.forms = true;
+
+        final Map<String, Object> wanting = world.call(tool, Map.of("stream_ids", List.of(9), "build", BUILD,
+                EventSourceForm.HEADERS_ARG, matching()));
+
+        assertThat(JsonValues.strings(wanting.get(EventSourceStep.WANTED_KEY))).contains("Generator");
+        assertThat(JsonValues.strings(wanting.get("notes"))).anySatisfy(note -> assertThat(note)
+                .startsWith("Suggest values for")
+                .contains("Generator is the software that wrote or forwarded the records (an agent, collector or "
+                          + "API), never this translation, its pipeline or Stroom; a header naming such software "
+                          + "may be one."));
+    }
+
+    @Test
     void severalSuggestionsForAnElementAreOfferedInTheirOrderEachWithItsReason() {
         // Decided by the user 2026-12-16: alternatives are shown as options of their own, in the agent's order, each
         // with its why as the option's note (a guard: nothing caps or merges them).

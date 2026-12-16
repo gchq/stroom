@@ -8780,7 +8780,10 @@ records hold no object of is left out.
     none). Where the data don't settle an element, give 2-3 alternatives (e.g. Production and Test), each why saying
     what it rests on (the sample, the feed's name, an existing translation, the records' fields); a record field or
     header whose value varies per record, mapped or not, as field:<name> or meta:<Header>. They are offered in the form
-    after the values from the data, in your order; the user chooses.`; the alternatives and reasons since 2026-12-16,
+    after the values from the data, in your order; the user chooses.`, where Generator is wanted `Generator is the
+    software that wrote or forwarded the records (an agent, collector or API), never this translation, its pipeline or
+    Stroom; a header naming such software may be one.` (since 2026-12-16, seen in chat 230, where Haiku suggested the
+    translation's own name); the alternatives and reasons since 2026-12-16,
     seen in chat 225, one constant each for System/Name and Environment; the redraft's `next.do` says "2-3
     alternatives with reasons where the data don't settle one"; for a group of several source types asked
     System/Name, the note, `next.do` and the `event_source_proposals` placeholder in `next.call` each name its
