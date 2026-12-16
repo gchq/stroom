@@ -70,7 +70,9 @@ class TestStoredChatCompatibility {
             AiMessageType.QUERY_DATA,
             AiMessageType.TABLE_DATA,
             // Added after the fixture was made (2026-11-23): never shown or sent to the model.
-            AiMessageType.SKILLS_OFFERED);
+            AiMessageType.SKILLS_OFFERED,
+            // Added after the fixture was made (2026-12-16): shown, never sent to the model.
+            AiMessageType.SHOWN_TABLE);
 
     private final AiService aiService = Mockito.mock(AiService.class);
     private final AiDao aiDao = Mockito.mock(AiDao.class);

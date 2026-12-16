@@ -120,7 +120,13 @@ public enum AiMessageType implements HasPrimitiveValue {
      * ({@code {"offered":["name", ...]}}), so how skills are used can be read from the chats later. Never shown in
      * the conversation or sent to the model.
      */
-    SKILLS_OFFERED(26);
+    SKILLS_OFFERED(26),
+    /**
+     * A table a tool showed the user in the chat right before the form it then asked in the same call, as JSON
+     * ({@code {"kind":..,"tool":..,"id":..,"table":..}}, see {@code ShownTableRecord}): shown as Markdown, as what
+     * the agent says is; never sent to the model, which is given the call's result once the user has answered.
+     */
+    SHOWN_TABLE(27);
 
     /**
      * @return True if this is a message the user sent to steer a run that the run has yet to pick up.

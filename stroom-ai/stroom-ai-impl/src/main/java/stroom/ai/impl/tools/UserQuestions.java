@@ -63,6 +63,34 @@ public interface UserQuestions {
     /// @throws ToolRefusal if the form can never be shown (e.g. it is too large), so the user isn't asked.
     ElicitResult ask(String toolName, String callId, String intro, Map<String, Object> form);
 
+    /// @return True if [#show] shows the user anything now: in Stroom AI's chat, while the user is watching it.
+    /// Where it does, a tool shows its table and asks its form in one call; elsewhere it gives the table in its
+    /// result, for the agent to show before calling again for the form.
+    default boolean canShow() {
+        return false;
+    }
+
+    /// Shows the user something in their chat as it is (a table, as Markdown), right above the form the call asks
+    /// next ([#ask]), so the two always arrive together in one call (decided by the user 2026-12-16: seen in chats
+    /// 220 and 223, the agent given the table in a result ended its turn before calling again for its form). Shown
+    /// once for the call: the chat making the call again with a form's answer, or the call asking a form again,
+    /// doesn't show it again.
+    ///
+    /// Only Stroom AI's chat, while the user is watching it, shows anything; elsewhere (e.g. an MCP client, whose
+    /// agent shows a table itself) nothing is shown and false is given, and the tool gives the table in its result
+    /// instead.
+    ///
+    /// @param toolName The tool showing it.
+    /// @param callId   The id of the tool call showing it, or null if it has none.
+    /// @param key      What tells it apart from anything else the call shows, the same each time the call shows it,
+    ///                 e.g. `table-1a2b3c`.
+    /// @param markdown What is shown.
+    /// @return True if it is in the chat now (shown, or shown already by this call); false if nothing can be shown
+    /// here, so the tool's result is to carry it.
+    default boolean show(final String toolName, final String callId, final String key, final String markdown) {
+        return false;
+    }
+
     /// @return The stop [#ask] asked of the run, to wait for the user's answer, if it did: the run is to stop even if
     /// the tool that asked gave a result instead, e.g. from a catch-all that took the stop for a failure.
     default Optional<AiChatRunManager.WaitingForUserException> waitingForUser() {

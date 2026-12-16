@@ -2808,6 +2808,7 @@ public class AskStroomAIService {
                         break;
                     case AI_RESPONSE:
                     case INTERIM_RESPONSE:
+                    case SHOWN_TABLE:
                         label = "**AI**";
                         break;
                     case ERROR:
@@ -2854,6 +2855,9 @@ public class AskStroomAIService {
                     final String body;
                     if (msg.getMessageType() == AiMessageType.ELICITATION) {
                         body = AiFormExport.body(msg.getMessage());
+                    } else if (msg.getMessageType() == AiMessageType.SHOWN_TABLE) {
+                        // The table a tool showed above its form, as the chat shows it.
+                        body = McpElicitations.readShownTable(msg).map(ShownTableRecord::table).orElse("");
                     } else if (AiActivityExport.isActivity(msg.getMessageType())) {
                         body = AiActivityExport.body(msg);
                     } else if (msg.getMessageType() == AiMessageType.AI_RESPONSE

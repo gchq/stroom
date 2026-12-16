@@ -189,6 +189,28 @@ public class McpElicitations {
         throw waitForAnswers(chatId);
     }
 
+    /// Shows the user a table in the chat, as it is, right above the form the tool call asks next (a SHOWN_TABLE
+    /// message, which the chat shows as Markdown and never sends to the model, the table as the tool built it, as a
+    /// result's table to show is): once for the call, so the call made again with a form's answer, or asking a form
+    /// again, doesn't show it twice.
+    ///
+    /// @param chatId The chat.
+    /// @param tool   The tool showing it.
+    /// @param id     What tells it apart within the turn ([UserQuestions#formCallId] of the call's id and the
+    ///               table's key), or null for a call with no id (shown each time asked: the caller keeps it once).
+    /// @param table  The table, as Markdown.
+    /// @return True if it was shown now; false if it was shown already in this turn.
+    public boolean showTable(final int chatId, final String tool, final String id, final String table) {
+        if (id != null && currentTurn(chatId).stream()
+                .filter(message -> message.getMessageType() == AiMessageType.SHOWN_TABLE)
+                .anyMatch(message -> readShownTable(message).map(record -> id.equals(record.id())).orElse(false))) {
+            return false;
+        }
+        aiDao.storeMessage(chatId, AiMessageType.SHOWN_TABLE, JsonUtil.writeValueAsString(
+                new ShownTableRecord(ShownTableRecord.KIND, tool, id, table), false));
+        return true;
+    }
+
     // The message with each document link its tool wrote checked by its UUID; no names are linked by guessing
     // (seen: the index a form was to create linked to the feed of its name). Checked for size before, as the
     // server sent it.
@@ -614,6 +636,17 @@ public class McpElicitations {
         try {
             return Optional.ofNullable(JsonUtil.readValue(message.getMessage(), ElicitationRecord.class))
                     .filter(record -> ElicitationRecord.KIND.equals(record.kind()));
+        } catch (final RuntimeException e) {
+            return Optional.empty();
+        }
+    }
+
+    /// @param message A SHOWN_TABLE message.
+    /// @return The table it holds, if it is one.
+    public static Optional<ShownTableRecord> readShownTable(final AiChatMessage message) {
+        try {
+            return Optional.ofNullable(JsonUtil.readValue(message.getMessage(), ShownTableRecord.class))
+                    .filter(record -> ShownTableRecord.KIND.equals(record.kind()));
         } catch (final RuntimeException e) {
             return Optional.empty();
         }

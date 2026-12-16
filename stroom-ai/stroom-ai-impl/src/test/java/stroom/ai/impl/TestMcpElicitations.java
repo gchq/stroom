@@ -17,6 +17,7 @@
 package stroom.ai.impl;
 
 import stroom.ai.impl.tools.ToolRefusal;
+import stroom.ai.impl.tools.UserQuestions;
 import stroom.ai.shared.AiChatMessage;
 import stroom.ai.shared.AiChatRun;
 import stroom.ai.shared.AiChatRunStatus;
@@ -349,6 +350,51 @@ class TestMcpElicitations {
         assertThat(messages.values()).extracting(AiChatMessage::getMessageType).containsOnly(AiMessageType.WARNING);
         assertThat(messages.values()).extracting(AiChatMessage::getMessage).singleElement().asString()
                 .contains("couldn't be shown");
+    }
+
+    @Test
+    void aTableShownAboveAFormIsShownOnceForItsCallAndRightAboveTheForm() {
+        final McpElicitations elicitations = elicitations(StroomDuration.ofMinutes(1), 1);
+        question();
+        final String id = UserQuestions.formCallId("c1", "table-1a2b");
+
+        assertThat(elicitations.showTable(CHAT_ID, "catalogue_event_types", id, "| a |\n|---|\n| 1 |")).isTrue();
+        assertThatThrownBy(() -> elicitations.askUser(CHAT_ID, "catalogue_event_types",
+                UserQuestions.formCallId("c1", "confirmation-1"), "Accept them?", FORM))
+                .isInstanceOf(AiChatRunManager.WaitingForUserException.class);
+        // The call made again with the answer, or asking the form again, doesn't show the table twice.
+        assertThat(elicitations.showTable(CHAT_ID, "catalogue_event_types", id, "| a |\n|---|\n| 1 |")).isFalse();
+
+        final List<AiChatMessage> shown = messages.values().stream()
+                .filter(message -> message.getMessageType() != AiMessageType.USER_MESSAGE)
+                .sorted(Comparator.comparingInt(AiChatMessage::getId))
+                .toList();
+        assertThat(shown).extracting(AiChatMessage::getMessageType)
+                .containsExactly(AiMessageType.SHOWN_TABLE, AiMessageType.ELICITATION);
+        assertThat(McpElicitations.readShownTable(shown.getFirst())).hasValueSatisfying(table -> {
+            assertThat(table.tool()).isEqualTo("catalogue_event_types");
+            assertThat(table.id()).isEqualTo(id);
+            assertThat(table.table()).isEqualTo("| a |\n|---|\n| 1 |");
+        });
+    }
+
+    @Test
+    void aTableIsShownAgainForAnotherCallOrInALaterTurn() {
+        final McpElicitations elicitations = elicitations(StroomDuration.ofMinutes(1), 1);
+        question();
+        assertThat(elicitations.showTable(CHAT_ID, "tool", UserQuestions.formCallId("c1", "table-1"), "T")).isTrue();
+        // Another call: the agent put the same set to the user again.
+        assertThat(elicitations.showTable(CHAT_ID, "tool", UserQuestions.formCallId("c2", "table-1"), "T")).isTrue();
+        // Another table of the same call.
+        assertThat(elicitations.showTable(CHAT_ID, "tool", UserQuestions.formCallId("c2", "table-2"), "U")).isTrue();
+
+        // A later turn whose provider numbers its calls afresh.
+        question();
+        assertThat(elicitations.showTable(CHAT_ID, "tool", UserQuestions.formCallId("c1", "table-1"), "T")).isTrue();
+        // A call with no id is shown each time asked (its caller keeps it once).
+        assertThat(elicitations.showTable(CHAT_ID, "tool", null, "T")).isTrue();
+        assertThat(messages.values()).filteredOn(message -> message.getMessageType() == AiMessageType.SHOWN_TABLE)
+                .hasSize(5);
     }
 
     @Test

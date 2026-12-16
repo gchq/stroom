@@ -22,9 +22,11 @@ import stroom.ai.impl.McpElicitations;
 import io.modelcontextprotocol.spec.McpSchema.ElicitResult;
 import jakarta.inject.Provider;
 
+import java.util.HashSet;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 
 /// Asks the user of a Stroom AI chat questions as a form in the chat ([McpElicitations]), as long as they are
 /// watching it: while they are away (an unattended run) nothing is asked.
@@ -36,6 +38,8 @@ public final class ChatUserQuestions implements UserQuestions {
     private final Provider<McpElicitations> elicitationsProvider;
     private final Provider<AiChatRunManager> runManagerProvider;
     private volatile AiChatRunManager.WaitingForUserException waitingForUser;
+    // What a call with no id showed already: it waits for its forms' answers, so is never made again.
+    private final Set<String> shownWithoutId = new HashSet<>();
 
     /// @param chatId               The chat.
     /// @param elicitationsProvider Shows forms in the chat and waits for the answers.
@@ -77,6 +81,37 @@ public final class ChatUserQuestions implements UserQuestions {
             waitingForUser = e;
             throw e;
         }
+    }
+
+    /// Shows the user a table in the chat as it is, right above the form the call asks next, once for the call (see
+    /// [McpElicitations#showTable]); nothing while the user is away from the chat (an unattended run), where no form
+    /// can follow it either.
+    ///
+    /// @param toolName The tool showing it.
+    /// @param callId   The id of the tool call showing it, or null if it has none.
+    /// @param key      What tells it apart from anything else the call shows.
+    /// @param markdown The table.
+    /// @return True if it is in the chat now; false while the user is away.
+    @Override
+    public boolean canShow() {
+        return canAsk();
+    }
+
+    @Override
+    public boolean show(final String toolName, final String callId, final String key, final String markdown) {
+        if (!canShow()) {
+            return false;
+        }
+        if (callId == null) {
+            synchronized (shownWithoutId) {
+                if (shownWithoutId.add(key)) {
+                    elicitationsProvider.get().showTable(chatId, toolName, null, markdown);
+                }
+            }
+            return true;
+        }
+        elicitationsProvider.get().showTable(chatId, toolName, UserQuestions.formCallId(callId, key), markdown);
+        return true;
     }
 
     @Override

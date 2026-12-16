@@ -5393,6 +5393,7 @@ public class AskStroomAiPresenter
             removeLiveAnswer();
         }
         if (msg.getMessageType() == AiMessageType.INTERIM_RESPONSE
+            || msg.getMessageType() == AiMessageType.SHOWN_TABLE
             || msg.getMessageType() == AiMessageType.ELICITATION
             || msg.getMessageType() == AiMessageType.APPROVAL_REQUEST
             || msg.getMessageType() == AiMessageType.AI_RESPONSE
@@ -5814,6 +5815,13 @@ public class AskStroomAiPresenter
                 break;
             case ELICITATION:
                 appendElicitationCard(hb, msg, timeMs, nowMs);
+                break;
+            case SHOWN_TABLE:
+                // A table a tool showed right above the form it asks, shown as a result's table to show is (see
+                // appendShownTable).
+                appendMessageHtml(hb, "ai-message ai-message--assistant",
+                        NullSafe.string(AiToolMessages.getString(msg.getMessage(), AiToolMessages.TABLE)),
+                        timeMs, nowMs, true, 0, false);
                 break;
             case WARNING:
                 appendMessageHtml(hb, "ai-message ai-message--warning", msg.getMessage(),
