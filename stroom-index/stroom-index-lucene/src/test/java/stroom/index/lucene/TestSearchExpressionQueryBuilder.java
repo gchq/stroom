@@ -30,6 +30,7 @@ import stroom.query.api.ExpressionTerm;
 import stroom.query.api.ExpressionTerm.Condition;
 import stroom.query.api.datasource.AnalyzerType;
 import stroom.query.api.datasource.DenseVectorFieldConfig;
+import stroom.query.api.datasource.DenseVectorFieldConfig.VectorSimilarityFunctionType;
 import stroom.query.api.datasource.FieldType;
 import stroom.query.common.v2.MockIndexFieldCache;
 import stroom.search.impl.SearchException;
@@ -40,14 +41,27 @@ import dev.langchain4j.data.embedding.Embedding;
 import dev.langchain4j.data.segment.TextSegment;
 import dev.langchain4j.model.embedding.EmbeddingModel;
 import dev.langchain4j.model.output.Response;
+import org.apache.lucene.document.Document;
+import org.apache.lucene.document.Field.Store;
+import org.apache.lucene.document.KnnFloatVectorField;
+import org.apache.lucene.document.StringField;
+import org.apache.lucene.index.DirectoryReader;
+import org.apache.lucene.index.IndexWriter;
+import org.apache.lucene.index.IndexWriterConfig;
+import org.apache.lucene.index.StoredFields;
+import org.apache.lucene.index.VectorSimilarityFunction;
+import org.apache.lucene.queries.function.FunctionMatchQuery;
 import org.apache.lucene.search.BooleanClause;
 import org.apache.lucene.search.BooleanClause.Occur;
 import org.apache.lucene.search.BooleanQuery;
+import org.apache.lucene.search.IndexSearcher;
 import org.apache.lucene.search.KnnFloatVectorQuery;
 import org.apache.lucene.search.MatchAllDocsQuery;
 import org.apache.lucene.search.MatchNoDocsQuery;
 import org.apache.lucene.search.Query;
 import org.apache.lucene.search.QueryVisitor;
+import org.apache.lucene.search.ScoreDoc;
+import org.apache.lucene.store.ByteBuffersDirectory;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -75,8 +89,20 @@ public class TestSearchExpressionQueryBuilder {
     private static final String TYPE_FIELD = "type";
     private static final DocRef BLANK_DICTIONARY = new DocRef(DictionaryDoc.TYPE, "blank", "blank");
     private static final DocRef DICTIONARY = new DocRef(DictionaryDoc.TYPE, "dictionary", "dictionary");
-    private static final String NEGATED_MESSAGE = "Vector field 'vec' cannot be negated. A vector search finds "
-                                                  + "the nearest matches; it cannot find everything except them.";
+    // A vector field with a similarity threshold, which can be negated.
+    private static final String THRESHOLD_FIELD = "tvec";
+    // A vector field using maximum inner product, with a threshold saved, as from an import.
+    private static final String INNER_PRODUCT_FIELD = "mvec";
+    // A vector field with a threshold outside 0 to 1 saved, as from an import.
+    private static final String BAD_THRESHOLD_FIELD = "bvec";
+    private static final float THRESHOLD = 0.8F;
+    private static final String NEGATED_MESSAGE = "Vector field 'vec' cannot be negated without a similarity "
+                                                  + "threshold. Set one on the field to exclude rows similar to "
+                                                  + "the text.";
+    private static final String NOT_NARROWED_MESSAGE = "Vector field 'tvec' cannot be negated in a search that "
+                                                       + "nothing else narrows, as the similarity of every row "
+                                                       + "would be checked. AND it with another condition, such "
+                                                       + "as a feed, or set a time range.";
     private static final String AND_MESSAGE = "Two vector terms cannot be ANDed together. Each finds its own "
                                               + "nearest matches, so they rarely share any. Join them with OR, "
                                               + "or put both texts in one term.";
@@ -567,6 +593,338 @@ public class TestSearchExpressionQueryBuilder {
                             + "Use '=', or 'in dictionary' to search for several texts.");
     }
 
+    @Test
+    void testNotOnVectorTermWithThresholdRemovesSimilarRows() {
+        final Query query = buildQuery(ExpressionOperator.builder()
+                .addTerm(FEED_FIELD, Condition.EQUALS, "x")
+                .addOperator(not(THRESHOLD_FIELD, "a"))
+                .build());
+
+        // An exact check, not a nearest-neighbour search.
+        assertThat(getKnnQueries(query))
+                .isEmpty();
+        assertThat(getSimilarityChecks(query))
+                .hasSize(1);
+        assertThat(((BooleanQuery) query).clauses())
+                .anyMatch(clause -> Occur.MUST_NOT.equals(clause.occur())
+                                    && clause.query() instanceof FunctionMatchQuery);
+    }
+
+    @Test
+    void testNotEqualsOnVectorTermWithThresholdRemovesSimilarRows() {
+        final Query query = buildQuery(ExpressionOperator.builder()
+                .addTerm(FEED_FIELD, Condition.EQUALS, "x")
+                .addTerm(THRESHOLD_FIELD, Condition.NOT_EQUALS, "a")
+                .build());
+
+        assertThat(getKnnQueries(query))
+                .isEmpty();
+        assertThat(getSimilarityChecks(query))
+                .hasSize(1);
+    }
+
+    @Test
+    void testNegatedDictionaryChecksEachLine() {
+        final Query query = buildQuery(ExpressionOperator.builder()
+                .addTerm(FEED_FIELD, Condition.EQUALS, "x")
+                .addOperator(ExpressionOperator.builder()
+                        .op(Op.NOT)
+                        .addDocRefTerm(THRESHOLD_FIELD, Condition.IN_DICTIONARY, DICTIONARY)
+                        .build())
+                .build());
+
+        assertThat(getSimilarityChecks(query))
+                .hasSize(2);
+    }
+
+    @Test
+    void testNegatedVectorTermWithNothingToNarrowIsRefused() {
+        assertThatThrownBy(() -> buildQuery(ExpressionOperator.builder()
+                .addOperator(not(THRESHOLD_FIELD, "a"))
+                .build()))
+                .isInstanceOf(SearchException.class)
+                .hasMessage(NOT_NARROWED_MESSAGE);
+        assertThatThrownBy(() -> buildQuery(ExpressionOperator.builder()
+                .addTerm(THRESHOLD_FIELD, Condition.NOT_EQUALS, "a")
+                .build()))
+                .isInstanceOf(SearchException.class)
+                .hasMessage(NOT_NARROWED_MESSAGE);
+    }
+
+    @Test
+    void testNegatedVectorTermBesideOnlyNegatedConditionsIsRefused() {
+        // `!=` and NOT keep every other row, so they do not narrow the rows to check.
+        assertThatThrownBy(() -> buildQuery(ExpressionOperator.builder()
+                .addTerm(FEED_FIELD, Condition.NOT_EQUALS, "x")
+                .addOperator(ExpressionOperator.builder()
+                        .op(Op.NOT)
+                        .addTerm(STATUS_FIELD, Condition.EQUALS, "y")
+                        .build())
+                .addOperator(not(THRESHOLD_FIELD, "a"))
+                .build()))
+                .isInstanceOf(SearchException.class)
+                .hasMessage(NOT_NARROWED_MESSAGE);
+    }
+
+    @Test
+    void testNegatedVectorTermInOrWithAnUnnarrowedBranchIsRefused() {
+        // The OR matches every row that is not similar, whatever the feed.
+        assertThatThrownBy(() -> buildQuery(ExpressionOperator.builder()
+                .addOperator(ExpressionOperator.builder()
+                        .op(Op.OR)
+                        .addTerm(FEED_FIELD, Condition.EQUALS, "x")
+                        .addOperator(not(THRESHOLD_FIELD, "a"))
+                        .build())
+                .build()))
+                .isInstanceOf(SearchException.class)
+                .hasMessage(NOT_NARROWED_MESSAGE);
+    }
+
+    @Test
+    void testTimeRangeAroundTheExpressionNarrows() {
+        // The dashboard time range is ANDed around the whole expression as date conditions.
+        final Query query = buildQuery(ExpressionOperator.builder()
+                .addTerm(TYPE_FIELD, Condition.EQUALS, "event")
+                .addOperator(ExpressionOperator.builder()
+                        .addOperator(not(THRESHOLD_FIELD, "a"))
+                        .build())
+                .build());
+
+        assertThat(getSimilarityChecks(query))
+                .hasSize(1);
+    }
+
+    @Test
+    void testNarrowingOrOfConditionsCounts() {
+        final Query query = buildQuery(ExpressionOperator.builder()
+                .addOperator(ExpressionOperator.builder()
+                        .op(Op.OR)
+                        .addTerm(FEED_FIELD, Condition.EQUALS, "x")
+                        .addTerm(FEED_FIELD, Condition.EQUALS, "y")
+                        .build())
+                .addOperator(not(THRESHOLD_FIELD, "a"))
+                .build());
+
+        assertThat(getSimilarityChecks(query))
+                .hasSize(1);
+    }
+
+    @Test
+    void testNegatedTermBesideNearestNeighbourSearchFiltersIt() {
+        // A negated term is an exact check, so it is not a second nearest-neighbour search in the AND,
+        // and the nearest neighbours are found among the rows it keeps.
+        final Query query = buildQuery(ExpressionOperator.builder()
+                .addTerm(FEED_FIELD, Condition.EQUALS, "x")
+                .addTerm(VECTOR_FIELD, Condition.EQUALS, "b")
+                .addOperator(not(THRESHOLD_FIELD, "a"))
+                .build());
+
+        final List<KnnFloatVectorQuery> knnQueries = getKnnQueries(query);
+        assertThat(knnQueries)
+                .singleElement()
+                .extracting(KnnFloatVectorQuery::getField)
+                .isEqualTo(VECTOR_FIELD);
+        assertThat(getSimilarityChecks(knnQueries.getFirst().getFilter()))
+                .hasSize(1);
+    }
+
+    @Test
+    void testPositiveVectorTermWithThresholdDropsWeakMatches() {
+        final Query query = buildQuery(ExpressionOperator.builder()
+                .addTerm(THRESHOLD_FIELD, Condition.EQUALS, "a")
+                .build());
+
+        assertThat(query)
+                .isInstanceOf(BooleanQuery.class);
+        assertThat(((BooleanQuery) query).clauses())
+                .extracting(BooleanClause::occur)
+                .containsExactlyInAnyOrder(Occur.MUST, Occur.FILTER);
+        assertThat(getKnnQueries(query))
+                .hasSize(1);
+        assertThat(getSimilarityChecks(query))
+                .hasSize(1);
+    }
+
+    @Test
+    void testPositiveVectorTermWithThresholdNeedsNoNarrowing() {
+        assertThat(getKnnQueries(buildQuery(ExpressionOperator.builder()
+                .addTerm(THRESHOLD_FIELD, Condition.EQUALS, "a")
+                .build())))
+                .hasSize(1);
+    }
+
+    @Test
+    void testThresholdWithMaximumInnerProductIsRefused() {
+        assertThatThrownBy(() -> buildQuery(ExpressionOperator.builder()
+                .addTerm(INNER_PRODUCT_FIELD, Condition.EQUALS, "a")
+                .build()))
+                .isInstanceOf(SearchException.class)
+                .hasMessageStartingWith("Vector field 'mvec' has a similarity threshold that cannot be used. "
+                                        + "A similarity threshold cannot be used with maximum inner product");
+    }
+
+    @Test
+    void testSavedThresholdOutsideZeroToOneIsRefused() {
+        assertThatThrownBy(() -> buildQuery(ExpressionOperator.builder()
+                .addTerm(FEED_FIELD, Condition.EQUALS, "x")
+                .addOperator(not(BAD_THRESHOLD_FIELD, "a"))
+                .build()))
+                .isInstanceOf(SearchException.class)
+                .hasMessage("Vector field 'bvec' has a similarity threshold that cannot be used. "
+                            + "The similarity threshold must be a number from 0 to 1, or blank for none.");
+    }
+
+    @Test
+    void testNegatedTermRemovesExactlyTheRowsAtOrAboveTheThreshold() throws IOException {
+        // Scores against "a" = [1, 0] with dot product: (1 + dot) / 2.
+        try (final ByteBuffersDirectory directory = new ByteBuffersDirectory()) {
+            index(directory,
+                    row("same", "x", 1F, 0F),        // 1.0
+                    row("at", "x", 0.6F, 0.8F),      // 0.8, exactly the threshold
+                    row("below", "x", 0F, 1F),       // 0.5
+                    row("none", "x", null, null),    // no vector
+                    row("other", "y", 0F, 1F));      // another feed
+
+            final Query query = buildQuery(ExpressionOperator.builder()
+                    .addTerm(FEED_FIELD, Condition.EQUALS, "x")
+                    .addOperator(not(THRESHOLD_FIELD, "a"))
+                    .build());
+
+            assertThat(search(directory, query))
+                    .containsExactlyInAnyOrder("below", "none");
+        }
+    }
+
+    @Test
+    void testPositiveTermKeepsNearestRowsAtOrAboveTheThreshold() throws IOException {
+        try (final ByteBuffersDirectory directory = new ByteBuffersDirectory()) {
+            index(directory,
+                    row("same", "x", 1F, 0F),
+                    row("at", "x", 0.6F, 0.8F),
+                    row("below", "x", 0F, 1F),
+                    row("none", "x", null, null));
+
+            final Query query = buildQuery(ExpressionOperator.builder()
+                    .addTerm(THRESHOLD_FIELD, Condition.EQUALS, "a")
+                    .build());
+
+            assertThat(search(directory, query))
+                    .containsExactlyInAnyOrder("same", "at");
+        }
+    }
+
+    @Test
+    void testNotEqualsGivesTheSameRowsAsNot() throws IOException {
+        try (final ByteBuffersDirectory directory = new ByteBuffersDirectory()) {
+            index(directory,
+                    row("same", "x", 1F, 0F),
+                    row("below", "x", 0F, 1F),
+                    row("none", "x", null, null));
+
+            final Query query = buildQuery(ExpressionOperator.builder()
+                    .addTerm(FEED_FIELD, Condition.EQUALS, "x")
+                    .addTerm(THRESHOLD_FIELD, Condition.NOT_EQUALS, "a")
+                    .build());
+
+            assertThat(search(directory, query))
+                    .containsExactlyInAnyOrder("below", "none");
+        }
+    }
+
+    @Test
+    void testNegatedTermKeepsRowsInASegmentWithNoVectors() throws IOException {
+        try (final ByteBuffersDirectory directory = new ByteBuffersDirectory()) {
+            // Each call writes its own segment, and the first has no vector field at all.
+            index(directory, row("none", "x", null, null));
+            index(directory, row("same", "x", 1F, 0F), row("below", "x", 0F, 1F));
+
+            final Query query = buildQuery(ExpressionOperator.builder()
+                    .addTerm(FEED_FIELD, Condition.EQUALS, "x")
+                    .addOperator(not(THRESHOLD_FIELD, "a"))
+                    .build());
+
+            assertThat(search(directory, query))
+                    .containsExactlyInAnyOrder("below", "none");
+        }
+    }
+
+    private static ExpressionOperator not(final String field, final String text) {
+        return ExpressionOperator.builder()
+                .op(Op.NOT)
+                .addTerm(field, Condition.EQUALS, text)
+                .build();
+    }
+
+    private static LuceneIndexField vectorField(final String name,
+                                                final VectorSimilarityFunctionType function,
+                                                final float threshold) {
+        return LuceneIndexField.builder()
+                .fldName(name)
+                .fldType(FieldType.DENSE_VECTOR)
+                .indexed(true)
+                .denseVectorFieldConfig(DenseVectorFieldConfig.builder()
+                        .embeddingModelRef(new DocRef("OpenAIModel", "model"))
+                        .vectorSimilarityFunction(function)
+                        .similarityThreshold(threshold)
+                        .build())
+                .build();
+    }
+
+    private static List<FunctionMatchQuery> getSimilarityChecks(final Query query) {
+        final List<FunctionMatchQuery> checks = new ArrayList<>();
+        query.visit(new QueryVisitor() {
+            @Override
+            public QueryVisitor getSubVisitor(final Occur occur, final Query parent) {
+                // Visit the clauses a NOT removes too.
+                return this;
+            }
+
+            @Override
+            public void visitLeaf(final Query leaf) {
+                if (leaf instanceof final FunctionMatchQuery check) {
+                    checks.add(check);
+                }
+            }
+        });
+        return checks;
+    }
+
+    private static Document row(final String id,
+                                final String feed,
+                                final Float x,
+                                final Float y) {
+        final Document document = new Document();
+        document.add(new StringField("id", id, Store.YES));
+        document.add(new StringField(FEED_FIELD, feed, Store.NO));
+        if (x != null) {
+            document.add(new KnnFloatVectorField(THRESHOLD_FIELD, new float[]{x, y},
+                    VectorSimilarityFunction.DOT_PRODUCT));
+        }
+        return document;
+    }
+
+    private static void index(final ByteBuffersDirectory directory,
+                              final Document... rows) throws IOException {
+        try (final IndexWriter writer = new IndexWriter(directory, new IndexWriterConfig())) {
+            for (final Document row : rows) {
+                writer.addDocument(row);
+            }
+        }
+    }
+
+    private static List<String> search(final ByteBuffersDirectory directory,
+                                       final Query query) throws IOException {
+        try (final DirectoryReader reader = DirectoryReader.open(directory)) {
+            final IndexSearcher searcher = new IndexSearcher(reader);
+            final List<String> ids = new ArrayList<>();
+            final StoredFields storedFields = searcher.storedFields();
+            for (final ScoreDoc scoreDoc : searcher.search(query, 100).scoreDocs) {
+                ids.add(storedFields.document(scoreDoc.doc).get("id"));
+            }
+            return ids;
+        }
+    }
+
     @BeforeEach
     void setUp() {
         when(embeddingModel.embed(Mockito.anyString())).thenAnswer((final InvocationOnMock invocation) ->
@@ -601,6 +959,12 @@ public class TestSearchExpressionQueryBuilder {
                         .embeddingModelRef(new DocRef("OpenAIModel", "model"))
                         .build())
                 .build());
+        indexFieldCache.put(THRESHOLD_FIELD, vectorField(THRESHOLD_FIELD, VectorSimilarityFunctionType.DOT_PRODUCT,
+                THRESHOLD));
+        indexFieldCache.put(INNER_PRODUCT_FIELD, vectorField(INNER_PRODUCT_FIELD,
+                VectorSimilarityFunctionType.MAXIMUM_INNER_PRODUCT, THRESHOLD));
+        indexFieldCache.put(BAD_THRESHOLD_FIELD, vectorField(BAD_THRESHOLD_FIELD,
+                VectorSimilarityFunctionType.DOT_PRODUCT, 80F));
 
         final AiService aiService = Mockito.mock(AiService.class);
         when(aiService.getEmbeddingModel(any())).thenReturn(embeddingModel);
