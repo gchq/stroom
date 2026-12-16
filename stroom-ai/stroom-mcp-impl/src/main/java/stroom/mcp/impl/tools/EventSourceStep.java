@@ -25,6 +25,7 @@ import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.draft.DraftMapping;
 import stroom.ai.impl.tools.sample.SourceTypeScope;
+import stroom.ai.impl.tools.sample.SurveyDoc;
 import stroom.ai.impl.tools.sample.ToolJson;
 import stroom.ai.impl.tools.validation.EventSchema;
 import stroom.util.logging.LambdaLogger;
@@ -134,9 +135,36 @@ final class EventSourceStep {
 
     // The sample parts' headers the agent matches: the build's source type field left out, which names the source
     // type, never an EventSource value (decided by the user 2026-12-15); kept where the build's survey can't be read.
+    // Read from the streams drafted, then every other stream the build's survey read (decided by the user 2026-12-16;
+    // seen in chat 229: drafted from one of five surveyed streams, the others' header values were missed), the
+    // parts' meta only, at most PartAttributes.MOST_PARTS parts in all.
     private EventSourceHeaders.Headers headersOf(final String build, final List<Long> streamIds) {
-        return EventSourceHeaders.of(sampleStreamTexts.partHeaders(streamIds))
-                .without(builds.sourceTypeHeader(build).orElse(null));
+        final List<Map<String, String>> parts = new ArrayList<>(NullSafe.list(sampleStreamTexts.partHeaders(
+                streamIds)));
+        final List<Long> surveyed = surveyedStreams(build).stream()
+                .filter(stream -> !streamIds.contains(stream))
+                .toList();
+        if (!surveyed.isEmpty() && parts.size() < PartAttributes.MOST_PARTS) {
+            final List<Map<String, String>> more = NullSafe.list(sampleStreamTexts.partHeaders(surveyed));
+            parts.addAll(more.subList(0, Math.min(more.size(), PartAttributes.MOST_PARTS - parts.size())));
+        }
+        return EventSourceHeaders.of(parts).without(builds.sourceTypeHeader(build).orElse(null));
+    }
+
+    // The streams the build's surveys read, in order; none without a build or where they can't be read.
+    private List<Long> surveyedStreams(final String build) {
+        if (NullSafe.isBlankString(build)) {
+            return List.of();
+        }
+        try {
+            final Set<Long> streams = new LinkedHashSet<>();
+            builds.surveyStatesInBuild(build).forEach(state -> streams.addAll(SurveyDoc.streams(state)));
+            return List.copyOf(streams);
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("Build {}'s surveyed streams can't be read: {}", build,
+                    e.getMessage()));
+            return List.of();
+        }
     }
 
     // What the agent is asked for the headers: its proposal, the candidates and how to match.

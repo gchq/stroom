@@ -8709,7 +8709,10 @@ records hold no object of is left out.
   rules and 50 Data fields (`more_rules`, `more_data`), then `writes` dropped and rules cut, the rest saved to `/outputs/draft_translation_mapping/<build>.json`
   ([LargeResults](#build-tools)).
 * **EventSource values** (decided by the user 2026-12-11; `EventSourceHeaders`, `EventSourceForm`): the sample
-  streams' parts' meta headers, Stroom's own receipt headers skipped (`StandardHeaderArguments`) and the build's
+  streams' parts' meta headers (the streams drafted, then every other stream the build's survey read,
+  `streams_read`, the parts' meta only, at most 200 parts in all; since 2026-12-16, seen in chat 229, where a draft
+  of one of five surveyed streams missed the others' header values; the mapping is still drafted from `stream_ids`
+  only, and the save's forms offer the headers the draft listed), Stroom's own receipt headers skipped (`StandardHeaderArguments`) and the build's
   source type field where it is a header (`meta:<Header>`, 2026-12-15; at the save's hold too), are returned as
   `meta_headers` (`name`, `values` with each one's `parts`, `parts`, `of`) until the agent proposes what each fills
   (`event_source_headers`); the hint says "Device is the device where the event happened: a header naming another

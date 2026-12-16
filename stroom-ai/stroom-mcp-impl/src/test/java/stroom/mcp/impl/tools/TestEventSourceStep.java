@@ -23,6 +23,8 @@ import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.draft.DraftMapping;
 import stroom.ai.impl.tools.generation.TranslationMapping;
 import stroom.ai.impl.tools.generation.XsltGenerator;
+import stroom.ai.impl.tools.sample.SurveyDoc;
+import stroom.documentation.shared.DocumentationDoc;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -253,6 +255,39 @@ class TestEventSourceStep {
 
         assertThat(JsonValues.maps(draft.get("meta_headers"))).extracting(header -> header.get("name"))
                 .containsExactly("Environment", "Generator", "Hostname");
+    }
+
+    @Test
+    void theHeadersAreListedFromEveryStreamTheBuildsSurveyReadNotOnlyThoseDrafted() {
+        // Seen in chat 229, decided by the user 2026-12-16: the draft was given the fewest surveyed streams covering
+        // every kind (one of five), so meta_headers missed the other streams' header values.
+        final String survey = world.inBuild(BUILD, DocumentationDoc.TYPE, SurveyDoc.docName("WEB")).getUuid();
+        final Map<String, Object> state = Map.of("feed", "WEB", "format", "json lines", "streams_read", List.of(7, 8),
+                "surveys", List.of(), "shapes", Map.of());
+        world.world.docs.put(survey, ((DocumentationDoc) world.world.docs.get(survey)).copy()
+                .data(SurveyDoc.render(state)).build());
+        Mockito.when(world.sampleStreamTexts.partHeaders(List.of(8L))).thenReturn(List.of(Map.of("Feed", "WEB",
+                "Environment", "Staging", "Generator", "logstash")));
+        world.forms = true;
+
+        final Map<String, Object> draft = world.call(tool, Map.of("stream_ids", List.of(7), "build", BUILD));
+
+        final Map<String, Object> environment = JsonValues.maps(draft.get("meta_headers")).stream()
+                .filter(header -> "Environment".equals(header.get("name")))
+                .findFirst()
+                .orElseThrow();
+        assertThat(JsonValues.maps(environment.get("values"))).extracting(value -> value.get("value"))
+                .containsExactly("Production", "Test", "Staging");
+        assertThat(environment).containsEntry("parts", 3).containsEntry("of", 3);
+        // The records are still read from the streams drafted only.
+        Mockito.verify(world.sampleStreamTexts, Mockito.never()).read(List.of(8L));
+
+        // The Environment row's header option counts the other stream's part too.
+        world.answers.put("Environment", "Header 'Environment'");
+        shownThenCalled(Map.of("stream_ids", List.of(7), "build", BUILD, EventSourceForm.HEADERS_ARG, matching(),
+                EventSourceForm.PROPOSALS_ARG, Map.of()));
+        assertThat(EventSourceForms.shown(world)).contains("Header 'Environment': Production (1 part), Test (1 part), "
+                                                           + "Staging (1 part)");
     }
 
     @Test
