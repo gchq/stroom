@@ -136,6 +136,10 @@ public abstract class AbstractFieldFilter extends AbstractXMLFilter {
                 } else if ("rerankScoreMinimum".equalsIgnoreCase(localName)) {
                     denseVectorFieldConfigBuilder
                             .rerankScoreMinimum(Float.parseFloat(content.toString()));
+                } else if ("similarityThreshold".equalsIgnoreCase(localName)) {
+                    // A value outside 0 to 1 is refused when a search uses it, as for a field from the editor.
+                    denseVectorFieldConfigBuilder
+                            .similarityThreshold(Float.parseFloat(content.toString()));
                 }
             }
 

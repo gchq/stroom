@@ -516,10 +516,26 @@ public class TestSearchExpressionQueryBuilder {
                         .build())
                 .build());
 
-        assertThat(getKnnQueries(params.getQuery()))
+        // The search is a scoring clause, so its hits keep their scores and matched queries.
+        assertThat(getScoringKnnQueries(params.getQuery()))
                 .hasSize(1);
         assertThat(params.getKnnFieldQueries())
                 .containsOnlyKeys(VECTOR_FIELD);
+    }
+
+    @Test
+    void testNotOfSeveralItemsIsKeptAsANegation() {
+        final ElasticQueryParams params = buildQuery(ExpressionOperator.builder()
+                .op(Op.NOT)
+                .addOperator(ExpressionOperator.builder()
+                        .op(Op.NOT)
+                        .addTerm(FEED_FIELD, Condition.EQUALS, "x")
+                        .addTerm(FEED_FIELD, Condition.EQUALS, "y")
+                        .build())
+                .build());
+
+        assertThat(describe(params.getQuery()))
+                .isEqualTo("bool:must_not[bool:must_not[term:feed=x,term:feed=y]]");
     }
 
     @Test
@@ -532,9 +548,12 @@ public class TestSearchExpressionQueryBuilder {
                         .build())
                 .build());
 
-        // Negated by `!=` and again by the NOT, so it finds the nearest neighbours.
+        // Negated by `!=` and again by the NOT, so it finds the nearest neighbours, in a scoring clause
+        // so that Elasticsearch names it in each hit's matched queries for reranking.
         assertThat(describe(params.getQuery().bool().must().get(1)))
-                .isEqualTo("bool:must_not[bool:must_not[knn:vec]]");
+                .isEqualTo("bool:must[knn:vec]");
+        assertThat(getScoringKnnQueries(params.getQuery()))
+                .hasSize(1);
         assertThat(getKnnQueries(params.getQuery()))
                 .singleElement()
                 .extracting(knn -> knn.filter().stream().map(this::describe).toList())
@@ -599,8 +618,9 @@ public class TestSearchExpressionQueryBuilder {
                 .isEmpty();
         assertThat(params.getWarnings())
                 .containsExactly("The index's similarity threshold is not used on vector field 'bvec', as it "
-                                 + "does not hold float vectors, or its similarity function could not be "
-                                 + "read. Its nearest matches are not cut.");
+                                 + "does not hold float vectors, its similarity function could not be read, "
+                                 + "or the indices the index name matches score it differently. Its nearest "
+                                 + "matches are not cut.");
     }
 
     @Test
@@ -622,9 +642,10 @@ public class TestSearchExpressionQueryBuilder {
                 .addTerm(BYTE_VECTOR_FIELD, Condition.NOT_EQUALS, "a")
                 .build(), THRESHOLD))
                 .isInstanceOf(SearchException.class)
-                .hasMessage("Vector field 'bvec' cannot be negated, as it does not hold float vectors, or "
-                            + "its similarity function could not be read, so the index's similarity "
-                            + "threshold cannot be used with it.");
+                .hasMessage("Vector field 'bvec' cannot be negated, as it does not hold float vectors, its "
+                            + "similarity function could not be read, or the indices the index name matches "
+                            + "score it differently, so the index's similarity threshold cannot be used with "
+                            + "it.");
     }
 
     @Test
@@ -1118,6 +1139,22 @@ public class TestSearchExpressionQueryBuilder {
             final BoolQuery bool = query.bool();
             for (final List<Query> clauses : List.of(bool.must(), bool.should(), bool.mustNot(), bool.filter())) {
                 clauses.forEach(clause -> knnQueries.addAll(getKnnQueries(clause)));
+            }
+        }
+        return knnQueries;
+    }
+
+    /// @return The vector searches in the clauses that score, so not those a NOT removes or a filter.
+    private List<KnnQuery> getScoringKnnQueries(final Query query) {
+        final List<KnnQuery> knnQueries = new ArrayList<>();
+        if (query.isKnn()) {
+            knnQueries.add(query.knn());
+        } else if (query.isNested()) {
+            knnQueries.addAll(getScoringKnnQueries(query.nested().query()));
+        } else if (query.isBool()) {
+            final BoolQuery bool = query.bool();
+            for (final List<Query> clauses : List.of(bool.must(), bool.should())) {
+                clauses.forEach(clause -> knnQueries.addAll(getScoringKnnQueries(clause)));
             }
         }
         return knnQueries;

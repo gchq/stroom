@@ -24,9 +24,12 @@ import co.elastic.clients.elasticsearch._types.mapping.DenseVectorProperty;
 import co.elastic.clients.elasticsearch._types.mapping.DenseVectorSimilarity;
 import co.elastic.clients.elasticsearch._types.mapping.FieldMapping;
 import co.elastic.clients.elasticsearch._types.mapping.Property;
+import co.elastic.clients.elasticsearch._types.mapping.TypeMapping;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -82,6 +85,57 @@ class TestElasticSearchProvider {
                 .isNull();
         assertThat(ElasticSearchProvider.getDenseVectorFieldConfig(null))
                 .isNull();
+    }
+
+    @Test
+    void testVectorFieldScoredDifferentlyByMatchedIndicesHasNoSimilarityFunction() {
+        // An index pattern matching an old index of cosine vectors and a new one of dot product vectors.
+        final ElasticSearchProvider.FlattenedMappings flattened = ElasticSearchProvider.flattenMappings(List.of(
+                indexMapping(DenseVectorSimilarity.Cosine),
+                indexMapping(DenseVectorSimilarity.DotProduct)));
+
+        assertThat(flattened.mixedVectorFields())
+                .containsExactly("doc.vec");
+        assertThat(ElasticSearchProvider.getDenseVectorFieldConfig(flattened.fields().get("doc.vec"), true)
+                .getVectorSimilarityFunction())
+                .isNull();
+        // The first index's mapping is still kept, so the field can be searched.
+        assertThat(flattened.fields())
+                .containsKeys("doc", "doc.vec", "feed");
+    }
+
+    @Test
+    void testVectorFieldScoredAlikeByMatchedIndicesIsNotMixed() {
+        // No similarity on float vectors is cosine, so these score alike.
+        final ElasticSearchProvider.FlattenedMappings flattened = ElasticSearchProvider.flattenMappings(List.of(
+                indexMapping(DenseVectorSimilarity.Cosine),
+                indexMapping(null)));
+
+        assertThat(flattened.mixedVectorFields())
+                .isEmpty();
+    }
+
+    @Test
+    void testVectorFieldsOfDifferentElementTypesAreMixed() {
+        final TypeMapping floats = TypeMapping.of(t -> t.properties("vec", Property.of(p -> p.denseVector(d -> d
+                .elementType(DenseVectorElementType.Float)))));
+        final TypeMapping bytes = TypeMapping.of(t -> t.properties("vec", Property.of(p -> p.denseVector(d -> d
+                .elementType(DenseVectorElementType.Byte)))));
+
+        assertThat(ElasticSearchProvider.flattenMappings(List.of(floats, bytes)).mixedVectorFields())
+                .containsExactly("vec");
+    }
+
+    private static TypeMapping indexMapping(final DenseVectorSimilarity similarity) {
+        return TypeMapping.of(t -> t
+                .properties("feed", Property.of(p -> p.keyword(k -> k)))
+                .properties("doc", Property.of(p -> p.nested(n -> n
+                        .properties("vec", Property.of(v -> v.denseVector(d -> {
+                            if (similarity != null) {
+                                d.similarity(similarity);
+                            }
+                            return d;
+                        })))))));
     }
 
     private static FieldMapping vectorMapping(final DenseVectorProperty property) {

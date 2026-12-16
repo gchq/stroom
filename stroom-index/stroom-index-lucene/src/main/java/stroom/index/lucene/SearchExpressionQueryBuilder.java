@@ -19,6 +19,7 @@ package stroom.index.lucene;
 import stroom.ai.api.AiService;
 import stroom.dictionary.api.WordListProvider;
 import stroom.docref.DocRef;
+import stroom.index.impl.IndexShardSearchConfig;
 import stroom.index.lucene.analyser.AnalyzerFactory;
 import stroom.openai.shared.OpenAIModelDoc;
 import stroom.query.api.DateTimeSettings;
@@ -70,6 +71,7 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.regex.Pattern;
 
 /**
@@ -106,6 +108,10 @@ class SearchExpressionQueryBuilder {
     // than a vector term. A negated vector term checks every row the rest of the query leaves, so it
     // is refused when this is 0.
     private int narrowingDepth;
+    // The most vector similarity checks the query may make, and the count of those made, shared by
+    // the shards the query searches. Made new for each query.
+    private long maxVectorSimilarityChecks = IndexShardSearchConfig.DEFAULT_MAX_VECTOR_SIMILARITY_CHECKS;
+    private AtomicLong vectorSimilarityChecks = new AtomicLong();
 
     SearchExpressionQueryBuilder(final DocRef indexDocRef,
                                  final IndexFieldCache indexFieldCache,
@@ -119,9 +125,20 @@ class SearchExpressionQueryBuilder {
         this.aiService = aiService;
     }
 
+    /// Sets the most vector similarity checks a query built from now on may make, counting each row
+    /// checked once for each text. A search that makes more stops with an error.
+    ///
+    /// @param maxVectorSimilarityChecks The most checks, from the shard search config.
+    /// @return This builder.
+    SearchExpressionQueryBuilder maxVectorSimilarityChecks(final long maxVectorSimilarityChecks) {
+        this.maxVectorSimilarityChecks = maxVectorSimilarityChecks;
+        return this;
+    }
+
     public SearchExpressionQuery buildQuery(final ExpressionOperator expression) {
         vectorTextCount = 0;
         narrowingDepth = 0;
+        vectorSimilarityChecks = new AtomicLong();
         Set<String> terms = Collections.emptySet();
         Query query = null;
         if (expression != null) {
@@ -385,13 +402,43 @@ class SearchExpressionQueryBuilder {
     /// Builds a NOT: everything except the documents that match any of the children. The match all
     /// clause keeps the query whole on its own, so it gives the same rows inside another NOT or an
     /// OR. A Lucene query of only NOT clauses matches nothing.
+    /// Builds a NOT of its children. A child that is itself a negation, such as `!=` or a NOT of one
+    /// item, is added as the query it negates, as the two negations cancel. A vector search then stays
+    /// a scoring clause, so its rows keep their scores.
     private Query not(final List<Query> childQueries) {
         final Builder builder = new Builder();
         builder.add(new MatchAllDocsQuery(), Occur.MUST);
         for (final Query child : childQueries) {
-            builder.add(child, Occur.MUST_NOT);
+            final Query negated = getNegatedQuery(child);
+            if (negated != null) {
+                builder.add(negated, Occur.MUST);
+            } else {
+                builder.add(child, Occur.MUST_NOT);
+            }
         }
         return builder.build();
+    }
+
+    /// @return The one query that the query negates, if it is a [BooleanQuery] that only matches every
+    /// row except those of one query, as [#negate(Query)] and a NOT of one item make. `null` if not.
+    private static Query getNegatedQuery(final Query query) {
+        if (!(query instanceof final BooleanQuery booleanQuery)
+            || booleanQuery.getMinimumNumberShouldMatch() != 0) {
+            return null;
+        }
+        Query negated = null;
+        for (final BooleanClause clause : booleanQuery.clauses()) {
+            if (Occur.MUST_NOT.equals(clause.occur())) {
+                if (negated != null) {
+                    return null;
+                }
+                negated = clause.query();
+            } else if (!(clause.query() instanceof MatchAllDocsQuery)
+                       || Occur.FILTER.equals(clause.occur())) {
+                return null;
+            }
+        }
+        return negated;
     }
 
     /// @return `true` if the item is, or holds, an enabled term on a vector field that is not
@@ -941,7 +988,7 @@ class SearchExpressionQueryBuilder {
 
     /// @return A query for the nearest neighbours of the vector among the rows the filter keeps,
     /// without those scoring below the threshold if there is one.
-    private static Query nearestNeighbours(final String fieldName,
+    private Query nearestNeighbours(final String fieldName,
                                            final float[] queryVector,
                                            final DenseVectorFieldConfig denseVectorFieldConfig,
                                            final Query filter,
@@ -965,17 +1012,28 @@ class SearchExpressionQueryBuilder {
     /// vector. The score is the 0 to 1 score of the field's similarity function, from the vectors at
     /// full precision even if the index holds them quantised. Rows without a vector do not match.
     /// The score is worked out for each row the rest of the query asks about, so it is meant for a
-    /// NOT, or as a filter on other matches.
-    static Query similarAtOrAbove(final String fieldName,
-                                  final float[] queryVector,
-                                  final float threshold) {
+    /// NOT, or as a filter on other matches. Each check counts towards the query's most checks.
+    private Query similarAtOrAbove(final String fieldName,
+                                   final float[] queryVector,
+                                   final float threshold) {
         // Both sides are floats widened to doubles, so a score equal to the threshold matches.
         final double minimum = threshold;
         // Working out the score reads the whole vector, so other checks on the row should run first.
         final float matchCost = Math.max(SIMILARITY_MATCH_COST_PER_DIMENSION * queryVector.length, 100F);
+        final AtomicLong checks = vectorSimilarityChecks;
+        final long maxChecks = maxVectorSimilarityChecks;
         return new FunctionMatchQuery(
                 new BoundedVectorSimilarityValuesSource(queryVector, fieldName),
-                score -> score >= minimum,
+                score -> {
+                    if (checks.incrementAndGet() > maxChecks) {
+                        throw new SearchException("The search checked the similarity of more than " + maxChecks
+                                                  + " rows to vector texts, the most one search may check "
+                                                  + "(stroom.search.shard.maxVectorSimilarityChecks). Narrow "
+                                                  + "it with another condition, such as a shorter time range "
+                                                  + "or fewer texts.");
+                    }
+                    return score >= minimum;
+                },
                 matchCost);
     }
 

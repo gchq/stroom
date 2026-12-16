@@ -21,6 +21,7 @@ import stroom.dictionary.api.WordListProvider;
 import stroom.dictionary.shared.DictionaryDoc;
 import stroom.dictionary.shared.WordList;
 import stroom.docref.DocRef;
+import stroom.index.impl.IndexShardSearchConfig;
 import stroom.index.lucene.SearchExpressionQueryBuilder.SearchExpressionQuery;
 import stroom.index.shared.LuceneIndexField;
 import stroom.query.api.DateTimeSettings;
@@ -336,6 +337,88 @@ public class TestSearchExpressionQueryBuilder {
             assertThat(search(directory, notNotEquals))
                     .containsExactlyInAnyOrder("same", "at")
                     .containsExactlyInAnyOrderElementsOf(search(directory, equals));
+        }
+    }
+
+    @Test
+    void testNegationsThatCancelKeepTheNearestNeighbourSearchScoring() {
+        // A visitor that, like Lucene's own, skips the clauses a NOT removes, as they give no score.
+        final Query doubleNot = buildQuery(ExpressionOperator.builder()
+                .op(Op.NOT)
+                .addOperator(not(VECTOR_FIELD, "a"))
+                .build());
+        final Query notNotEquals = buildQuery(ExpressionOperator.builder()
+                .addTerm(FEED_FIELD, Condition.EQUALS, "x")
+                .addOperator(ExpressionOperator.builder()
+                        .op(Op.NOT)
+                        .addTerm(VECTOR_FIELD, Condition.NOT_EQUALS, "a")
+                        .build())
+                .build());
+
+        assertThat(getScoringKnnQueries(doubleNot))
+                .hasSize(1);
+        assertThat(getScoringKnnQueries(notNotEquals))
+                .hasSize(1);
+    }
+
+    @Test
+    void testNotEqualsInsideNotRanksTheNearestRowsFirst() throws IOException {
+        try (final ByteBuffersDirectory directory = new ByteBuffersDirectory()) {
+            index(directory,
+                    row("below", "x", 0.6F, 0.8F),
+                    row("same", "x", 1F, 0F),
+                    row("far", "x", 0F, 1F));
+
+            final Query query = buildQuery(ExpressionOperator.builder()
+                    .addTerm(FEED_FIELD, Condition.EQUALS, "x")
+                    .addOperator(ExpressionOperator.builder()
+                            .op(Op.NOT)
+                            .addTerm(THRESHOLD_FIELD, Condition.NOT_EQUALS, "a")
+                            .build())
+                    .build());
+
+            // Without scores the rows would come back in the order they were indexed.
+            assertThat(search(directory, query))
+                    .containsExactly("same", "below");
+        }
+    }
+
+    @Test
+    void testNegationsThatDoNotCancelAreKeptAsNegations() {
+        // A NOT of two items is not one negation, so its child stays removed.
+        final Query query = buildQuery(ExpressionOperator.builder()
+                .op(Op.NOT)
+                .addOperator(ExpressionOperator.builder()
+                        .op(Op.NOT)
+                        .addTerm(FEED_FIELD, Condition.EQUALS, "x")
+                        .addTerm(STATUS_FIELD, Condition.EQUALS, "y")
+                        .build())
+                .build());
+
+        assertThat(query.toString())
+                .isEqualTo("+*:* -(+*:* -feed:x -status:y)");
+    }
+
+    @Test
+    void testSimilarityChecksOverTheMostAreStopped() throws IOException {
+        try (final ByteBuffersDirectory directory = new ByteBuffersDirectory()) {
+            index(directory,
+                    row("same", "x", 1F, 0F),
+                    row("at", "x", 0.6F, 0.8F),
+                    row("below", "x", 0F, 1F));
+            final ExpressionOperator expression = ExpressionOperator.builder()
+                    .addTerm(FEED_FIELD, Condition.EQUALS, "x")
+                    .addOperator(not(THRESHOLD_FIELD, "a"))
+                    .build();
+
+            assertThat(search(directory, buildQuery(expression, 3)))
+                    .containsExactly("below");
+            assertThatThrownBy(() -> search(directory, buildQuery(expression, 2)))
+                    .isInstanceOf(SearchException.class)
+                    .hasMessage("The search checked the similarity of more than 2 rows to vector texts, the "
+                                + "most one search may check (stroom.search.shard.maxVectorSimilarityChecks). "
+                                + "Narrow it with another condition, such as a shorter time range or fewer "
+                                + "texts.");
         }
     }
 
@@ -1099,6 +1182,11 @@ public class TestSearchExpressionQueryBuilder {
     }
 
     private Query buildQuery(final ExpressionOperator expression) {
+        return buildQuery(expression, IndexShardSearchConfig.DEFAULT_MAX_VECTOR_SIMILARITY_CHECKS);
+    }
+
+    private Query buildQuery(final ExpressionOperator expression,
+                             final long maxVectorSimilarityChecks) {
         final MockIndexFieldCache indexFieldCache = new MockIndexFieldCache();
         for (final String field : List.of(FEED_FIELD, STATUS_FIELD, TYPE_FIELD)) {
             indexFieldCache.put(field, LuceneIndexField.createField(field, AnalyzerType.KEYWORD));
@@ -1128,8 +1216,22 @@ public class TestSearchExpressionQueryBuilder {
                 wordListProvider,
                 DateTimeSettings.builder().build().withoutReferenceTime(),
                 aiService)
+                .maxVectorSimilarityChecks(maxVectorSimilarityChecks)
                 .buildQuery(expression)
                 .getQuery();
+    }
+
+    private static List<KnnFloatVectorQuery> getScoringKnnQueries(final Query query) {
+        final List<KnnFloatVectorQuery> knnQueries = new ArrayList<>();
+        query.visit(new QueryVisitor() {
+            @Override
+            public void visitLeaf(final Query leaf) {
+                if (leaf instanceof final KnnFloatVectorQuery knnQuery) {
+                    knnQueries.add(knnQuery);
+                }
+            }
+        });
+        return knnQueries;
     }
 
     private List<KnnFloatVectorQuery> getKnnQueries(final Query query) {

@@ -17,6 +17,8 @@
 package stroom.index.impl;
 
 import stroom.docref.DocRef;
+import stroom.event.logging.api.StroomEventLoggingService;
+import stroom.event.logging.api.StroomEventLoggingUtil;
 import stroom.event.logging.rs.api.AutoLogged;
 import stroom.event.logging.rs.api.AutoLogged.OperationType;
 import stroom.index.impl.IndexShardManager.IndexShardAction;
@@ -40,6 +42,11 @@ import stroom.util.shared.EntityServiceException;
 import stroom.util.shared.ResourcePaths;
 import stroom.util.shared.ResultPage;
 
+import event.logging.ComplexLoggedOutcome;
+import event.logging.CreateEventAction;
+import event.logging.DeleteEventAction;
+import event.logging.EventAction;
+import event.logging.UpdateEventAction;
 import jakarta.inject.Inject;
 import jakarta.inject.Provider;
 import jakarta.ws.rs.NotFoundException;
@@ -49,6 +56,8 @@ import jakarta.ws.rs.client.WebTarget;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.core.Response.Status;
+
+import java.util.function.Supplier;
 
 @AutoLogged
 class IndexResourceImpl implements IndexResource {
@@ -60,6 +69,7 @@ class IndexResourceImpl implements IndexResource {
     private final Provider<NodeService> nodeServiceProvider;
     private final Provider<NodeInfo> nodeInfoProvider;
     private final Provider<WebTargetFactory> webTargetFactoryProvider;
+    private final Provider<StroomEventLoggingService> stroomEventLoggingServiceProvider;
 
     @Inject
     IndexResourceImpl(final Provider<IndexStore> indexStoreProvider,
@@ -68,7 +78,8 @@ class IndexResourceImpl implements IndexResource {
                       final Provider<IndexFieldService> indexFieldServiceProvider,
                       final Provider<NodeService> nodeServiceProvider,
                       final Provider<NodeInfo> nodeInfoProvider,
-                      final Provider<WebTargetFactory> webTargetFactoryProvider) {
+                      final Provider<WebTargetFactory> webTargetFactoryProvider,
+                      final Provider<StroomEventLoggingService> stroomEventLoggingServiceProvider) {
         this.indexStoreProvider = indexStoreProvider;
         this.indexShardServiceProvider = indexShardServiceProvider;
         this.indexShardManagerProvider = indexShardManagerProvider;
@@ -76,6 +87,7 @@ class IndexResourceImpl implements IndexResource {
         this.nodeServiceProvider = nodeServiceProvider;
         this.nodeInfoProvider = nodeInfoProvider;
         this.webTargetFactoryProvider = webTargetFactoryProvider;
+        this.stroomEventLoggingServiceProvider = stroomEventLoggingServiceProvider;
     }
 
     @Override
@@ -160,21 +172,69 @@ class IndexResourceImpl implements IndexResource {
                 resultPage.getPageResponse());
     }
 
-    @AutoLogged(OperationType.UNLOGGED)
+    @AutoLogged(OperationType.MANUALLY_LOGGED)
     @Override
     public Boolean addField(final AddField addField) {
-        return indexFieldServiceProvider.get().addField(addField);
+        final StroomEventLoggingService eventLoggingService = stroomEventLoggingServiceProvider.get();
+        return logFieldChange(
+                "addField",
+                "Adding field " + addField.getIndexField().getFldName() + " to index "
+                + addField.getIndexDocRef(),
+                CreateEventAction.builder()
+                        .withObjects(eventLoggingService.convert(addField))
+                        .build(),
+                () -> indexFieldServiceProvider.get().addField(addField));
     }
 
-    @AutoLogged(OperationType.UNLOGGED)
+    @AutoLogged(OperationType.MANUALLY_LOGGED)
     @Override
     public Boolean updateField(final UpdateField updateField) {
-        return indexFieldServiceProvider.get().updateField(updateField);
+        final StroomEventLoggingService eventLoggingService = stroomEventLoggingServiceProvider.get();
+        final IndexFieldService indexFieldService = indexFieldServiceProvider.get();
+        // The field as it was, so the change to its settings, such as a similarity threshold, is recorded.
+        final IndexField before = indexFieldService.getIndexField(
+                updateField.getIndexDocRef(), updateField.getFieldName());
+        final UpdateField beforeUpdate = new UpdateField(
+                updateField.getIndexDocRef(),
+                updateField.getFieldName(),
+                before == null
+                        ? null
+                        : new IndexFieldImpl.Builder(before).build());
+        return logFieldChange(
+                "updateField",
+                "Updating field " + updateField.getFieldName() + " in index " + updateField.getIndexDocRef(),
+                eventLoggingService.buildUpdateEventAction(beforeUpdate, updateField),
+                () -> indexFieldService.updateField(updateField));
     }
 
-    @AutoLogged(OperationType.UNLOGGED)
+    @AutoLogged(OperationType.MANUALLY_LOGGED)
     @Override
     public Boolean deleteField(final DeleteField deleteField) {
-        return indexFieldServiceProvider.get().deleteField(deleteField);
+        final StroomEventLoggingService eventLoggingService = stroomEventLoggingServiceProvider.get();
+        return logFieldChange(
+                "deleteField",
+                "Deleting field " + deleteField.getFieldName() + " from index " + deleteField.getIndexDocRef(),
+                DeleteEventAction.builder()
+                        .withObjects(eventLoggingService.convert(deleteField))
+                        .build(),
+                () -> indexFieldServiceProvider.get().deleteField(deleteField));
+    }
+
+    /// Makes a change to an index's fields and logs it, as a failure if the user may not edit the index.
+    private <T extends EventAction> Boolean logFieldChange(final String method,
+                                                           final String description,
+                                                           final T eventAction,
+                                                           final Supplier<Boolean> change) {
+        return stroomEventLoggingServiceProvider.get().loggedWorkBuilder()
+                .withTypeId(StroomEventLoggingUtil.buildTypeId(this, method))
+                .withDescription(description)
+                .withDefaultEventAction(eventAction)
+                .withComplexLoggedResult(action -> {
+                    final Boolean changed = change.get();
+                    return Boolean.TRUE.equals(changed)
+                            ? ComplexLoggedOutcome.success(changed, action)
+                            : ComplexLoggedOutcome.failure(changed, action, "No permission to edit the index");
+                })
+                .getResultAndLog();
     }
 }

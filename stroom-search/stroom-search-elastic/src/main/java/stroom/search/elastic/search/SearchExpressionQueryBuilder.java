@@ -173,7 +173,7 @@ public class SearchExpressionQueryBuilder {
                     } else if (op.equals(Op.OR)) {
                         innerChildQueries.forEach(boolQueryBuilder::should);
                     } else if (op.equals(Op.NOT)) {
-                        innerChildQueries.forEach(boolQueryBuilder::mustNot);
+                        innerChildQueries.forEach(child -> addNegated(boolQueryBuilder, child));
                     }
                     return boolQueryBuilder.build()._toQuery();
                 }
@@ -658,7 +658,8 @@ public class SearchExpressionQueryBuilder {
     ///
     /// @param field              The field, as the user wrote it.
     /// @param similarityFunction The field's similarity function, or `null` if it does not hold float
-    ///                           vectors or its mapping could not be read.
+    ///                           vectors, its mapping could not be read, or the indices the index name
+    ///                           matches map it differently.
     /// @param negated            `true` if the term is inside a NOT or is `!=`.
     /// @return The threshold, or `null` if there is none or it is not used on the field.
     /// @throws SearchException if the saved threshold is not from 0 to 1, such as one that did not come
@@ -677,7 +678,8 @@ public class SearchExpressionQueryBuilder {
         }
         final String reason;
         if (similarityFunction == null) {
-            reason = "it does not hold float vectors, or its similarity function could not be read";
+            reason = "it does not hold float vectors, its similarity function could not be read, or the indices "
+                     + "the index name matches score it differently";
         } else if (VectorSimilarityFunctionType.MAXIMUM_INNER_PRODUCT.equals(similarityFunction)) {
             reason = "it uses maximum inner product, whose scores are not limited to 0 to 1";
         } else {
@@ -944,6 +946,38 @@ public class SearchExpressionQueryBuilder {
             default -> throw new SearchException("Unexpected condition '" + condition.getDisplayValue() + "' for " +
                                                  indexField.getFldType().getDisplayValue() + " field type");
         }
+    }
+
+    /// Adds a child of a NOT to the NOT's query. A child that is itself a negation, such as `!=` or a
+    /// NOT of one item, is added as the query it negates, as the two negations cancel. A vector search
+    /// then stays a positive clause, where Elasticsearch reports it in each hit's matched queries for
+    /// reranking.
+    private static void addNegated(final BoolQuery.Builder not,
+                                   final Query child) {
+        final Query negated = getNegatedQuery(child);
+        if (negated != null) {
+            not.must(negated);
+        } else {
+            not.mustNot(child);
+        }
+    }
+
+    /// @return The one query that the query negates, if it is a `bool` query that only negates it, as
+    /// [#negate(Query)] and a NOT of one item make. `null` if it is not.
+    private static Query getNegatedQuery(final Query query) {
+        if (!query.isBool()) {
+            return null;
+        }
+        final BoolQuery bool = query.bool();
+        final boolean onlyNegates = bool.mustNot().size() == 1
+                                    && bool.must().isEmpty()
+                                    && bool.filter().isEmpty()
+                                    && bool.minimumShouldMatch() == null
+                                    && bool.queryName() == null
+                                    && bool.should().stream().allMatch(Query::isMatchAll);
+        return onlyNegates
+                ? bool.mustNot().getFirst()
+                : null;
     }
 
     private Query negate(final Query query) {
