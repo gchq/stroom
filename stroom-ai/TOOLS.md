@@ -8821,6 +8821,12 @@ records hold no object of is left out.
     (`Device/Name`); one given for `Device` naming none goes to `Device/Name` where it is a plain value, to
     `Device/HostName` where it is `field:` or `meta:` (decided by the user 2026-12-16); a group's System/Name may be each source type's (`"db=Acme DB, web=Acme Web"`): `A name for
     each source type` is then System/Name's default, each name the default of its question in the next form.
+  * **Values standardised** (decided by the user 2026-12-17): `event_source_standard={"<element>": {"<written as>":
+    ["<value read>"]}}`, the variants of one value the agent saw in a header or few-valued record field (at most 10
+    distinct values in the sample); a variant the sample never holds there, an empty group, a variant in two groups
+    is refused. Offered in the same forms: an option reading such a source twice, `..., 'Contoso Limited' written as
+    'Contoso Ltd'` then `..., as read`; the optional values' table gains a `Written as` column. Written as a map
+    with `keep_unmapped`: a value not listed is written as read. The suggestions note names it in one sentence.
   * **Sets at least one of whose values is needed** (a required element none of whose children is required, found
     from the schema; 4.1's Device): a question per child the data fill well (a record field or header filling more
     than half the sample), titled by the child (`Device/HostName`), its own fallback asked as before, with `Leave this
