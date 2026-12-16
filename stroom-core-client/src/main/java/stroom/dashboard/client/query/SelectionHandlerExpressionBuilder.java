@@ -78,7 +78,8 @@ public class SelectionHandlerExpressionBuilder {
                                 replacements.put(key, "${" + "component." + componentId + ".selection." + key + "}");
                             }
                         }
-                        final String replaced = ParamUtil.replaceParameters(value, replacements::get);
+                        // gh-6256 This is a term value so must not have quotes added around keys with spaces
+                        final String replaced = ParamUtil.replaceTermValueParameters(value, replacements::get, false);
                         final ExpressionTerm expressionTerm = ExpressionTerm.builder()
                                 .enabled(term.enabled())
                                 .field(term.getField())
