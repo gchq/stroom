@@ -39,7 +39,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /// step_records on a record deep in a large multi-part stream, through the real tools on a real Stroom, with a call's
 /// time for stepping too short for Stroom's capture to reach it in one call (seen 2026-12-03: SAP SM20 records in
-/// part 29 of a large stream, each call made again capturing the stream from part 0 and cut at the same place).
+/// part 29 of a large stream, each call made again capturing the stream from part 0 and cut at the same place). The
+/// capture now starts at the part asked for (gh-6149), so the record here is deep within the last part.
 ///
 /// The first call is cut before the capture reaches the record, and says where the capture had got to; the stepping
 /// session is kept, so the capture goes on after the call returns, and the calls made again carry on from where it
@@ -49,8 +50,11 @@ class TestE2eStepRecordsCarriesOn extends AbstractE2eTest {
 
     private static final String BUILD = "e2e-carries-on";
     private static final String FEED = "E2E-CARRIES-ON";
-    private static final int PARTS = 30;
-    private static final int RECORDS_A_PART = 10_000;
+    // Stroom's capture starts at the part asked for (gh-6149), so the record is deep within its part: the capture
+    // still reads every record before it in the part.
+    private static final int PARTS = 3;
+    private static final int RECORDS_A_PART = 30_000;
+    private static final int DEEP_RECORD = 20_000;
     private static final String HEADER = "time,user,host,ip,result\n";
     // The stepping a call has: the session's time limit for a call less the margin kept for the work after it.
     private static final Duration CALL_TIME = Duration.ofSeconds(1);
@@ -77,7 +81,7 @@ class TestE2eStepRecordsCarriesOn extends AbstractE2eTest {
                 "template_uuid", templateUuid("translation", "Event Data (Text)"), "set_properties", List.of(
                         docProperty("dsParser", "textConverter", converter, "TextConverter"),
                         docProperty("translationFilter", "xslt", xslt, "XSLT")))));
-        final Map<String, Object> deep = Map.of("stream", stream, "part", PARTS - 1, "record", 100);
+        final Map<String, Object> deep = Map.of("stream", stream, "part", PARTS - 1, "record", DEEP_RECORD);
         withCallTimeLimit(CALL_TIME);
 
         final Map<String, Object> first = json("step_records", args("pipeline_uuid", pipelineUuid,
@@ -87,7 +91,7 @@ class TestE2eStepRecordsCarriesOn extends AbstractE2eTest {
                 .satisfies(result -> assertThat(number(result.get("records_stepped"))).isZero());
         final Map<String, Object> notReached = list(first, "records_not_reached").getFirst();
         assertThat(number(notReached.get("part"))).isEqualTo(PARTS - 1);
-        assertThat(number(notReached.get("record"))).isEqualTo(100);
+        assertThat(number(notReached.get("record"))).isEqualTo(DEEP_RECORD);
         assertThat(String.valueOf(first.get("hint"))).startsWith("No record was stepped")
                 .contains("the stepping session is kept");
 
@@ -111,14 +115,14 @@ class TestE2eStepRecordsCarriesOn extends AbstractE2eTest {
         // The session is kept after a walk that found its record too (seen 2026-12-04: the next record captured the
         // stream again from part 0), so the next record is stepped in one call.
         final Map<String, Object> next = json("step_records", args("pipeline_uuid", pipelineUuid,
-                "locations", List.of(Map.of("stream", stream, "part", PARTS - 1, "record", 101))));
+                "locations", List.of(Map.of("stream", stream, "part", PARTS - 1, "record", DEEP_RECORD + 1))));
         dump("step_records, the next record", next);
         assertThat(next).as("the next record, in one call: %s", next).doesNotContainKey("records_not_reached");
         assertThat(number(next.get("records_stepped"))).isEqualTo(1);
 
         // And across a code edit: Stroom reprocesses the record with the new code from the capture it has.
         final Map<String, Object> edited = json("step_pipeline", args("pipeline_uuid", pipelineUuid,
-                "stream_id", stream, "part", PARTS - 1, "record", 101,
+                "stream_id", stream, "part", PARTS - 1, "record", DEEP_RECORD + 1,
                 "draft_code", Map.of("translationFilter", CSV_XSLT.replace("<Generator>e2e-translation</Generator>",
                         "<Generator>e2e-edited</Generator>"))));
         dump("step_pipeline, the next record with edited code", edited);

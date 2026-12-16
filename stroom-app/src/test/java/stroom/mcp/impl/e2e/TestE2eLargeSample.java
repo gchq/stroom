@@ -84,12 +84,14 @@ class TestE2eLargeSample extends AbstractE2eTest {
         assertThat(profile.get("format")).as("profiled from a bounded read").isIn("delimited", "csv");
         final Map<String, Object> draft = metered("draft_translation_mapping", args("stream_ids", List.of(raw),
                 "source_name", "Acme VPN gateway", "system_name", "Acme VPN", "environment", "Eval"));
-        // As the agent does with the draft's notes: the gateway column is the device (the draft could not tell; the
-        // EventSource form's Device row, left unanswered here, is said in the notes).
-        assertThat(strings(draft, "notes")).anySatisfy(note ->
-                assertThat(note).contains("Device: nothing in the records or headers"));
+        // The draft could not tell the device, so the EventSource form asked it; the user agreeing types a value
+        // (Stroom's form never sends a required box blank, decided by the user 2026-12-16). As the agent does on the
+        // user's word: the gateway column is the device, in place of the value typed.
+        assertThat(formMessages()).anySatisfy(message -> assertThat(message).startsWith("EventSource Device"));
         final Map<String, Object> mapping = new LinkedHashMap<>(map(draft, "mapping"));
         final List<Object> common = new ArrayList<>(list(mapping, "common"));
+        assertThat(common.removeIf(entry ->
+                "EventSource/Device/HostName".equals(((Map<?, ?>) entry).get("path")))).isTrue();
         common.add(Map.of("path", "EventSource/Device/HostName", "field", "gateway"));
         mapping.put("common", common);
         json("save_text_converter", args("build", BUILD, "name", FEED, "converter_type", "DATA_SPLITTER",
