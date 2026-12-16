@@ -536,7 +536,7 @@ final class EventSourceAnswers {
         return Optional.of("'" + needing + "' was chosen, but nothing was typed.");
     }
 
-    // Why an answer is refused where it chose an option whose fallback is needed ([EventSourceForm.Row#fallbacksNeeded])
+    // Why an answer is refused where it chose an option whose fallback is needed (EventSourceForm.Row#fallbacksNeeded)
     // with none typed, e.g. `System/Environment: 'Header 'Environment': ...' leaves 1 part without a value: type one
     // for them.`; else empty.
     private static Optional<String> fallbackMissing(final EventSourceForm.Row row, final Consent.OpenAnswer given) {

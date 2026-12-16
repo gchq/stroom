@@ -895,8 +895,9 @@ final class EventSourceForm {
                 : why + " (" + seen + ")";
     }
 
-    // What a suggestion's source, with no fallback of its own, leaves without a value: a header missing from some parts,
-    // or a record field (and those tried after it) empty in some sampled records; null where none, or it can't be told.
+    // What a suggestion's source, with no fallback of its own, leaves without a value: a header missing from some
+    // parts, or a record field (and those tried after it) empty in some sampled records; null where none, or it can't
+    // be told.
     private static String lacking(final Answer answer,
                                   final EventSourceHeaders.Headers headers,
                                   final SampleFill fill) {
