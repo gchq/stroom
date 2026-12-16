@@ -194,7 +194,7 @@ public final class IndexEditorStories {
                             .toBeInTheDocument();
                     play.click(play.within(play.getByText("2023-12").closest(StroomDom.GRID_ROW))
                             .querySelector(".icon-cell"));
-                    final Play corruptInfo = play.within(screen.findByText("/data/index/2").closest("table"));
+                    final Play corruptInfo = play.within(screen.findByText("/data/index/2", ".info-table *").closest("table"));
                     play.expect(corruptInfo.getByText("Corrupt Reason")).toBeInTheDocument();
                     play.expect(corruptInfo.getByText("checksum failed (hardware problem?)"))
                             .toBeInTheDocument();
