@@ -482,6 +482,21 @@ final class AiElicitationCard {
                 new Attribute(NEXT_ATTRIBUTE, "true"));
     }
 
+    /// Adds a paged form's Submit button beside the Review page's Back: styled as the Next button, with a tick
+    /// before its text (decided by the user, 2026-12-16: it had the approval buttons' style, unlike Back and Next).
+    ///
+    /// @param nav        The Review page's row of Back and Next buttons.
+    /// @param attributes The button's own attributes: the form it sends, its action, and whether it is disabled.
+    static void appendSubmitButton(final HtmlBuilder nav, final List<Attribute> attributes) {
+        final List<Attribute> all = new ArrayList<>();
+        all.add(Attribute.className("allow-focus ai-form-nav-button ai-form-nav-button--next " + SUBMIT_CLASS));
+        all.addAll(attributes);
+        nav.elem(button -> {
+            appendNavIcon(button, SvgImage.OK);
+            button.span("Submit");
+        }, BUTTON, all.toArray(new Attribute[0]));
+    }
+
     private static void appendNavIcon(final HtmlBuilder button, final SvgImage image) {
         button.span(icon -> icon.appendTrustedString(image.getSvg()),
                 Attribute.className("svg-image " + image.getClassName() + " " + NAV_ICON_CLASS),

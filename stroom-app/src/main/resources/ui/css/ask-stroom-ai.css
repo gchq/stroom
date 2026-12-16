@@ -1922,10 +1922,16 @@
     cursor: pointer;
 }
 
-.ai-form-nav-button:hover,
+.ai-form-nav-button:hover:not(:disabled),
 .ai-form-nav-button:focus-visible {
     background: var(--curve-tab__background-color--hover);
     border-color: var(--blue-300);
+}
+
+/* Submit, until every question that must be answered is. */
+.ai-form-nav-button:disabled {
+    opacity: 0.5;
+    cursor: default;
 }
 
 .ai-form-nav-button--next {

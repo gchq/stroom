@@ -2415,14 +2415,12 @@ public class AskStroomAiPresenter
             final boolean canSubmit = AiFormPages.canSubmit(AiFormPages.questions(fields),
                     AiFormPages.initialAnswers(AiFormPages.questions(fields)));
             final List<Attribute> attributes = new ArrayList<>(List.of(
-                    Attribute.className("allow-focus ai-approval-button ai-approval-button--approve "
-                                        + AiElicitationCard.SUBMIT_CLASS),
                     new Attribute(ELICITATION_ATTRIBUTE, formId),
                     new Attribute(ELICITATION_ACTION_ATTRIBUTE, "ACCEPT")));
             if (!canSubmit) {
                 attributes.add(new Attribute("disabled", "disabled"));
             }
-            nav.elem("Submit", BUTTON, attributes.toArray(new Attribute[0]));
+            AiElicitationCard.appendSubmitButton(nav, attributes);
         };
         hb.div(card -> {
             if (pending && questions) {

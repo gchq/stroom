@@ -17,6 +17,7 @@
 package stroom.ai.client;
 
 import stroom.widget.util.client.HtmlBuilder;
+import stroom.widget.util.client.HtmlBuilder.Attribute;
 
 import org.junit.jupiter.api.Test;
 
@@ -220,6 +221,23 @@ class TestAiElicitationCard {
         // Each page's Next, and Back on each page after the first and on Review.
         assertThat(count(html, "svg-image__arrow-right")).isEqualTo(2);
         assertThat(count(html, "svg-image__arrow-left")).isEqualTo(2);
+    }
+
+    @Test
+    void submitIsANavButtonWithATickBeforeItsText() {
+        final HtmlBuilder nav = new HtmlBuilder();
+        AiElicitationCard.appendSubmitButton(nav, List.of(new Attribute("data-elicitation", "7"),
+                new Attribute("disabled", "disabled")));
+        final String html = nav.toSafeHtml().asString();
+
+        // Decided by the user (2026-12-16): styled as Back and Next, not as the approval buttons, with a tick at
+        // its left.
+        assertThat(html).startsWith("<button class=\"allow-focus ai-form-nav-button ai-form-nav-button--next "
+                                    + AiElicitationCard.SUBMIT_CLASS + "\" data-elicitation=\"7\" "
+                                    + "disabled=\"disabled\"><span class=\"svg-image svg-image__ok "
+                                    + "ai-form-nav-icon\" aria-hidden=\"true\"><svg")
+                .endsWith("<span>Submit</span></button>")
+                .doesNotContain("ai-approval-button");
     }
 
     @Test
