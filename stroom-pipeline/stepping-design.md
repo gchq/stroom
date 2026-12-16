@@ -301,9 +301,14 @@ There is no invalidation logic to get wrong. A chunk is valid because its key sa
 ```
 
 Each `.dat` is a purpose-built segmented file: records appended in order, with an **in-memory offset index**
-(`endOffsets`) giving O(1) random access by record index. The index — not a delimiter — is what defines a
-record's bytes, which matters: a partial write is invisible, because the index is only extended after the
-write succeeds.
+(`extents`, keyed by record index) giving O(1) random access by record index. The index — not a delimiter — is
+what defines a record's bytes, which matters: a partial write is invisible, because the index is only extended
+after the write succeeds.
+
+The file's lowest and highest record index are kept as records are appended, so they are O(1) too. They are the
+true bounds of what is held, gaps included, never base + count; the index only grows (eviction drops whole
+files), so they can't go stale. Finding them by scanning the index on every append made capturing a part
+quadratic in its records, as `putRecord` asks `isContiguouslyWritten` of each file it appends to (gh-6259).
 
 > **Base-index awareness.** Record indices are **per part**, and the base differs by detector: SAX detectors
 > are 0-based, reader/text detectors are 1-based. `ElementSegmentFile` tracks `baseRecordIndex`
@@ -639,6 +644,7 @@ on clean shutdown.
 | `TestStagePlanner` / `TestReprocessPlanner` | Reuse planning: span-aware coverage demands, the truncated-store trap, the satisfied third state. |
 | `TestPersistedFilterEvaluator` / `TestSteppingGraphBuilder` | Read-time filter semantics over captured IO; the steppable graph's nearest-steppable-ancestor links. |
 | `TestElementSegmentFileSparse` / `TestElementSegmentFileInterrupts` | File-level pins the store's monitor hides: gap reads, out-of-band extents, interrupt-killed channels reopening without data loss. |
+| `TestElementSegmentFile` | The lowest and highest record held, for records written in any order, and that a record's capture doesn't slow with the records already held (gh-6259: a scan per append made a part's capture quadratic). |
 | `TestStepDataStoreManager` / `TestSteppingControllerTermination` / `TestCapturedElementData` / serializer tests / `TestEventListSerializer` / `TestEventReplayFidelity` | Store lifecycle and formats: orphan cleanup, controller stop-at-record, the captured-form round trips, and byte-identical SAX replay. |
 | `TestSteppingSession` | Lazy launch, cross-stream nav, the stale-scan race, the BACKWARD-ahead-of-sweep bug, close/cap behaviour, and the narrow abandonment rule (a downstream edit keeps the running capture; a parser edit does not) with the wait handle it makes possible. Also that a completed materialisation with no match re-plans in its own stream rather than crossing - the rule that keeps a windowed scan in-stream. |
 | `TestElementFingerprinter` | Sensitivity and stability — a wrong fingerprint serves stale IO or never reuses. |
