@@ -29,7 +29,8 @@ import java.util.concurrent.ConcurrentHashMap;
 ///
 /// No task waits for what such a run writes to be committed, and nothing would put it back if a writer later
 /// closed without committing, so its documents could be lost without trace. It therefore commits the shards
-/// it wrote to when the run ends.
+/// it wrote to when the run ends. The commits run in the background, so that the end of the run, e.g. a step,
+/// never waits behind a slow commit.
 class UntrackedIndexRunTracker implements IndexRunTracker {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(UntrackedIndexRunTracker.class);
@@ -62,15 +63,15 @@ class UntrackedIndexRunTracker implements IndexRunTracker {
         return !writtenShardIds.isEmpty();
     }
 
-    /// Commits every shard the run wrote to. A shard whose writer has closed since was committed by the close.
-    /// A failure to commit one shard is logged, and the others are still committed.
+    /// Starts a commit of every shard the run wrote to. A shard whose writer has closed since was committed by
+    /// the close, and one with a flush already under way is left to it. A failure is logged.
     @Override
     public void end() {
         final List<Long> shardIds = new ArrayList<>(writtenShardIds);
         writtenShardIds.clear();
         for (final Long shardId : shardIds) {
             try {
-                indexShardWriterCache.flush(shardId);
+                indexShardWriterCache.flushInBackground(shardId);
             } catch (final RuntimeException e) {
                 LOGGER.error(() -> LogUtil.message(
                         "Unable to commit index shard {} at the end of a run with no processor task: {}",

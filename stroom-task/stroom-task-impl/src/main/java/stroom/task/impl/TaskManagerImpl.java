@@ -147,14 +147,16 @@ class TaskManagerImpl implements TaskManager {
                 if (waiting) {
                     final Duration remaining = wait.minusMillis(System.currentTimeMillis() - startMs);
                     if (remaining.isNegative() || remaining.isZero()) {
-                        LOGGER.warn("Gave up after {} waiting for {} tasks to stop, which are left running: {}",
+                        LOGGER.warn(() -> LogUtil.message(
+                                "Gave up after {} waiting for {} tasks to stop, which are left running: {}",
                                 wait,
                                 currentCount,
-                                describeTasks());
+                                describeTasks()));
                         waiting = false;
                     } else {
                         // Output some debug to list the tasks that are executing and queued.
-                        LOGGER.info("Waiting for {} tasks to complete. {}", currentCount, describeTasks());
+                        LOGGER.info(() -> LogUtil.message(
+                                "Waiting for {} tasks to complete. {}", currentCount, describeTasks()));
 
                         // Wait up to 1 second.
                         Thread.sleep(remaining.compareTo(POLL_INTERVAL) < 0

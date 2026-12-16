@@ -772,6 +772,8 @@ class TestIndexShardWriterCacheImpl {
                 return null;
             }).when(cache).forEach(any());
             Mockito.when(cache.keySet()).thenAnswer(invocation -> Set.copyOf(writers.keySet()));
+            Mockito.when(cache.containsKey(any())).thenAnswer(invocation ->
+                    writers.containsKey(invocation.<Long>getArgument(0)));
             Mockito.when(cache.getIfPresent(any())).thenAnswer(invocation ->
                     Optional.ofNullable(writers.get(invocation.<Long>getArgument(0))));
             Mockito.when(indexShardDao.fetch(anyLong())).thenAnswer(invocation ->
@@ -896,6 +898,37 @@ class TestIndexShardWriterCacheImpl {
             assertThat(flushAllAsync()).succeedsWithin(HANG_LIMIT);
             assertThat(stuckWriter.flushCount.get())
                     .isEqualTo(2);
+        }
+
+        @Test
+        void testFlushInBackground_doesNotWaitAndIsNotQueuedTwice() {
+            final BlockingWriter stuckWriter = new BlockingWriter(1);
+            addWriters(stuckWriter);
+
+            try {
+                // A step that ends must not wait behind a slow commit.
+                assertThat(CompletableFuture.runAsync(() -> indexShardWriterCache.flushInBackground(1)))
+                        .succeedsWithin(HANG_LIMIT);
+                waitFor(() -> stuckWriter.flushCount.get() == 1);
+                assertThat(isFlushing(stuckWriter)).isTrue();
+
+                // Another is not queued behind the one under way.
+                indexShardWriterCache.flushInBackground(1);
+            } finally {
+                stuckWriter.release.countDown();
+            }
+
+            waitFor(() -> !isFlushing(stuckWriter));
+            assertThat(stuckWriter.flushCount.get())
+                    .isEqualTo(1);
+        }
+
+        @Test
+        void testFlushInBackground_noWriter_doesNothing() {
+            indexShardWriterCache.flushInBackground(1);
+
+            assertThat(isFlushing(new CountingWriter(1))).isFalse();
+            assertThat(writers).isEmpty();
         }
 
         @Test

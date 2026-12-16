@@ -41,8 +41,8 @@ class TestUntrackedIndexRunTracker {
 
         tracker.end();
 
-        Mockito.verify(indexShardWriterCache).flush(1);
-        Mockito.verify(indexShardWriterCache).flush(2);
+        Mockito.verify(indexShardWriterCache).flushInBackground(1);
+        Mockito.verify(indexShardWriterCache).flushInBackground(2);
         Mockito.verifyNoMoreInteractions(indexShardWriterCache);
     }
 
@@ -60,12 +60,12 @@ class TestUntrackedIndexRunTracker {
     void testEnd_oneShardFails_othersStillCommitted() {
         tracker.added(1, "writer1");
         tracker.added(2, "writer2");
-        Mockito.doThrow(new RuntimeException("disk full")).when(indexShardWriterCache).flush(1);
+        Mockito.doThrow(new RuntimeException("disk full")).when(indexShardWriterCache).flushInBackground(1);
 
         tracker.end();
 
-        Mockito.verify(indexShardWriterCache).flush(1);
-        Mockito.verify(indexShardWriterCache).flush(2);
+        Mockito.verify(indexShardWriterCache).flushInBackground(1);
+        Mockito.verify(indexShardWriterCache).flushInBackground(2);
     }
 
     @Test
@@ -76,6 +76,6 @@ class TestUntrackedIndexRunTracker {
         tracker.end();
         tracker.end();
 
-        Mockito.verify(indexShardWriterCache, Mockito.times(1)).flush(1);
+        Mockito.verify(indexShardWriterCache, Mockito.times(1)).flushInBackground(1);
     }
 }

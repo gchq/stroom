@@ -67,6 +67,12 @@ public class MockIndexShardWriterCache implements IndexShardWriterCache {
     }
 
     @Override
+    public void flushInBackground(final long indexShardId) {
+        // Tests want to see the commit at once.
+        flush(indexShardId);
+    }
+
+    @Override
     public void sweep() {
     }
 

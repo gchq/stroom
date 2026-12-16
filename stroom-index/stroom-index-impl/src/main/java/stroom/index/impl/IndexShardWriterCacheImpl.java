@@ -568,6 +568,23 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
         });
     }
 
+    @Override
+    public void flushInBackground(final long indexShardId) {
+        if (cache.containsKey(indexShardId) && flushingShardIds.add(indexShardId)) {
+            try {
+                flush(indexShardId, executor).whenComplete((result, throwable) -> {
+                    if (throwable != null) {
+                        LOGGER.error(throwable::getMessage, throwable);
+                    }
+                    flushingShardIds.remove(indexShardId);
+                });
+            } catch (final RuntimeException e) {
+                LOGGER.error(e::getMessage, e);
+                flushingShardIds.remove(indexShardId);
+            }
+        }
+    }
+
     private void flush(final IndexShardWriter indexShardWriter) {
         try {
             indexShardWriter.flush();

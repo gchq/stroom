@@ -16,6 +16,9 @@
 
 package stroom.index.lucene;
 
+import stroom.util.logging.LambdaLogger;
+import stroom.util.logging.LambdaLoggerFactory;
+
 import org.apache.lucene.store.BufferedIndexInput;
 import org.apache.lucene.store.FSDirectory;
 import org.apache.lucene.store.IOContext;
@@ -64,6 +67,8 @@ import java.util.concurrent.atomic.AtomicLong;
 ///
 /// Renames and deletes are already safe, as they don't use channels.
 class UninterruptibleFSDirectory extends FSDirectory {
+
+    private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(UninterruptibleFSDirectory.class);
 
     private static final int OUTPUT_BUFFER_SIZE = 8192;
 
@@ -161,14 +166,24 @@ class UninterruptibleFSDirectory extends FSDirectory {
         }
     }
 
-    // Syncs a directory, trying again for as long as interrupts stop it.
+    /// Syncs a directory, trying again for as long as interrupts stop it. As in Lucene's own directories, a
+    /// failure to sync is ignored, as some file systems, e.g. some network mounts, can't sync a directory.
+    ///
+    /// @param path The directory.
+    /// @throws IOException If the directory can't be opened.
     static void syncDirectory(final Path path) throws IOException {
         // A pending interrupt would stop the sync at once, so it is cleared and given back afterwards.
         boolean interrupted = Thread.interrupted();
         try {
             while (true) {
                 try (final FileChannel channel = FileChannel.open(path, StandardOpenOption.READ)) {
-                    channel.force(true);
+                    try {
+                        channel.force(true);
+                    } catch (final ClosedByInterruptException e) {
+                        throw e;
+                    } catch (final IOException e) {
+                        LOGGER.debug(() -> "Unable to sync directory " + path + ": " + e.getMessage(), e);
+                    }
                     return;
                 } catch (final ClosedByInterruptException e) {
                     // The channel is closed, and the interrupt is still set, so clear it and try again.
@@ -189,15 +204,25 @@ class UninterruptibleFSDirectory extends FSDirectory {
         private volatile FileChannel channel;
         private volatile boolean closed;
 
+        /// @param path The file to read.
+        /// @throws IOException If the file can't be opened.
         ReopeningChannel(final Path path) throws IOException {
             this.path = path;
             this.channel = FileChannel.open(path, StandardOpenOption.READ);
         }
 
+        /// @return The size of the file.
+        /// @throws IOException If the size can't be read.
         long size() throws IOException {
             return run(FileChannel::size);
         }
 
+        /// Reads from the file into the buffer, as [FileChannel#read(ByteBuffer, long)] does.
+        ///
+        /// @param buffer   Where to read to.
+        /// @param position Where in the file to read from.
+        /// @return The number of bytes read, or -1 at the end of the file.
+        /// @throws IOException If the file can't be read, or was deleted after an interrupt closed it.
         int read(final ByteBuffer buffer, final long position) throws IOException {
             final int start = buffer.position();
             return run(fileChannel -> {

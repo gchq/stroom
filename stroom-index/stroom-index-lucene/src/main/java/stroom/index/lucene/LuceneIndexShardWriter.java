@@ -370,7 +370,8 @@ class LuceneIndexShardWriter implements IndexShardWriter {
                                 + " stroom.index.writer.slowIndexWriteWarningThreshold)");
                     }
                 }
-            } catch (final RuntimeException e) {
+            } catch (final IOException | RuntimeException e) {
+                // Nothing was added.
                 documentCount.decrementAndGet();
                 throw e;
             }

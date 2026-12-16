@@ -26,6 +26,12 @@ public interface IndexShardWriterCache {
 
     void flush(long indexShardId);
 
+    /// Commits a shard's writer, if this node has one open, in the background without waiting. Does nothing
+    /// if a flush of the shard is already running or queued.
+    ///
+    /// @param indexShardId The id of the shard.
+    void flushInBackground(long indexShardId);
+
     void flushAll();
 
     /// Marks a shard as deleted and closes any writer this node has for it. A shard another node is writing
