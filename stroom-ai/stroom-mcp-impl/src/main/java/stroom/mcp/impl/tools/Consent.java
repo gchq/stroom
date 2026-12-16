@@ -642,13 +642,14 @@ public class Consent {
             final Map<String, Object> typedFor = new LinkedHashMap<>();
             typedFor.put("field", fieldKey);
             typedFor.put("options", List.copyOf(revealing));
-            // Where some take optional text (a fallback, blank for none), those that need it.
+            // Where others beside it show the box (a fallback, optional unless needed), those that need text, listed
+            // even where every one does (decided by the user 2026-12-16).
             final List<String> needing = revealing.stream()
                     .filter(option -> option.equals(question.other())
                                       || question.notes().get(option) != null
                                          && question.notes().get(option).needsText())
                     .toList();
-            if (needing.size() < revealing.size()) {
+            if (revealing.size() > 1) {
                 typedFor.put("required_for", needing);
             }
             typed.put(TYPED_FOR, typedFor);

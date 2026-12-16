@@ -418,7 +418,7 @@ final class EventSourceForm {
     /// @param proposed A value to propose (not the user's), or null.
     /// @return The row.
     static Row rowFor(final String element, final String proposed) {
-        return row(element, List.of(), List.of(), List.of(), 0, null, proposed, null);
+        return row(element, List.of(), List.of(), List.of(), 0, null, proposed, null, false);
     }
 
     /// The row a save asks for a required element with no value: as [#rowFor(String, String)]; for a set at least one
@@ -809,7 +809,8 @@ final class EventSourceForm {
                             ? unnamedAt(owner, answer)
                             : element;
                     byRow.computeIfAbsent(row, ignored -> new ArrayList<>()).add(new Proposal(at, answer,
-                            joined(why, seen), answer.field() == null && answer.header() == null));
+                            joined(why, seen), answer.field() == null && answer.header() == null,
+                            lacking(answer, headers, fill)));
                 } catch (final ToolRefusal e) {
                     if (checked) {
                         throw new ToolRefusal(PROPOSALS_ARG + " for " + element + ": " + e.getMessage());
@@ -892,6 +893,45 @@ final class EventSourceForm {
         return NullSafe.isBlankString(why)
                 ? seen
                 : why + " (" + seen + ")";
+    }
+
+    // What a suggestion's source, with no fallback of its own, leaves without a value: a header missing from some parts,
+    // or a record field (and those tried after it) empty in some sampled records; null where none, or it can't be told.
+    private static String lacking(final Answer answer,
+                                  final EventSourceHeaders.Headers headers,
+                                  final SampleFill fill) {
+        if (answer.value() != null) {
+            return null;
+        }
+        if (answer.header() != null) {
+            return answer.field() != null
+                    ? null
+                    : headers.named(answer.header())
+                            .filter(header -> header.parts() < headers.parts())
+                            .map(header -> partsLacking(headers.parts() - header.parts()))
+                            .orElse(null);
+        }
+        if (answer.field() == null) {
+            return null;
+        }
+        final List<String> fields = new ArrayList<>(List.of(answer.field()));
+        fields.addAll(answer.orFields());
+        return valuesOf(fill, fields)
+                .filter(values -> values.contains(null))
+                .map(values -> recordsLacking((int) values.stream().filter(Objects::isNull).count(), values.size()))
+                .orElse(null);
+    }
+
+    // What a header missing from some parts leaves without a value.
+    private static String partsLacking(final int parts) {
+        return "leaves " + parts + " part" + (parts == 1
+                ? ""
+                : "s") + " without a value";
+    }
+
+    // What a record field empty in some sampled records leaves without a value.
+    private static String recordsLacking(final int empty, final int sampled) {
+        return "leaves " + empty + " of " + sampled + " sampled records without a value";
     }
 
     // What the sample shows of a proposal's sources: a field's fill, where it isn't every record; refused where a
@@ -1081,7 +1121,8 @@ final class EventSourceForm {
                 // A child of a set at least one of whose children will do (Device): its own question where the set
                 // is asked and the data fill it well (decided by the user 2026-12-14).
                 childRows.put(element, new ChildRow(row(element, sources, theirs, offered, headers.parts(), givenValue,
-                        drafted, fallback), filled(sources, theirs, headers.parts(), fill)));
+                        drafted, fallback, isRequired(required, element)), filled(sources, theirs, headers.parts(),
+                        fill)));
             }
             if (!asked) {
                 if (sources.size() == 1) {
@@ -1094,7 +1135,7 @@ final class EventSourceForm {
             }
             askedElements.add(element);
             byElement.put(element, row(element, sources, theirs, offered, headers.parts(), givenValue, drafted,
-                    fallback));
+                    fallback, isRequired(required, element)));
         }
         if (required.isEmpty()) {
             // No schema to tell what is required: every row asked, as before 2026-12-14.
@@ -1357,6 +1398,7 @@ final class EventSourceForm {
                     : headerFallback(one, theirs, parts);
         }
         final List<Option> proposals = new ArrayList<>();
+        final Map<List<String>, String> empties = new LinkedHashMap<>();
         String why = null;
         for (final List<String> source : sources) {
             final Optional<List<String>> values = valuesOf(fill, source);
@@ -1372,6 +1414,7 @@ final class EventSourceForm {
             if (empty.isEmpty()) {
                 continue;
             }
+            empties.put(source, recordsLacking(empty.size(), values.get().size()));
             if (why == null) {
                 why = quotedFields(source) + (source.size() == 1
                         ? " is"
@@ -1385,7 +1428,7 @@ final class EventSourceForm {
                     : headerFallback(one, theirs, parts);
         }
         theirs.forEach(header -> sameValue(header).ifPresent(proposals::add));
-        return new Fallback(one.element(), why, proposals);
+        return new Fallback(one.element(), why, proposals, empties);
     }
 
     // The fallback of a row whose record fields are always filled, or can't be told, but that reads a header.
@@ -1400,7 +1443,7 @@ final class EventSourceForm {
                 .orElse("a header can be missing from a part");
         final List<Option> proposals = new ArrayList<>();
         theirs.forEach(header -> sameValue(header).ifPresent(proposals::add));
-        return new Fallback(one.element(), why, proposals);
+        return new Fallback(one.element(), why, proposals, Map.of());
     }
 
     // The fallback proposed for a source empty in the records given: another source of the row filled in every one
@@ -1485,7 +1528,9 @@ final class EventSourceForm {
 
     // A row's options, the proposal first: the fallbacks proposed, a record field (or the fields tried in turn) else
     // the header, each alone, the user's value, the draft's own value (not the user's), the headers offered (after
-    // the typed value where the row has no option of its own), then another value.
+    // the typed value where the row has no option of its own), then another value. For a required value, an option
+    // whose source some parts or sampled records lack, with no fallback of its own, says so (Option#lacking): its
+    // fallback must be typed.
     @SuppressWarnings("checkstyle:ParameterNumber")
     private static Row row(final String element,
                            final List<List<String>> sources,
@@ -1494,7 +1539,8 @@ final class EventSourceForm {
                            final int parts,
                            final String givenValue,
                            final String drafted,
-                           final Fallback asked) {
+                           final Fallback asked,
+                           final boolean required) {
         final String fallback = NullSafe.isBlankString(givenValue)
                 ? null
                 : givenValue;
@@ -1507,24 +1553,28 @@ final class EventSourceForm {
             for (final List<String> source : sources) {
                 final EventSourceHeaders.Header header = theirs.getFirst();
                 final boolean lacks = header.parts() < parts;
+                // Empty only where the field is and the header is missing: said by the parts lacking the header.
+                final boolean empty = required && lacks && fallback == null && asked != null
+                                      && asked.empties().containsKey(source);
                 options.add(new Option(sourceLabel(source) + ", else header '" + header.name() + "'"
                                        + elseValue(lacks, fallback), new Answer(source.getFirst(), header.name(),
                         lacks
                                 ? fallback
-                                : null, source.subList(1, source.size()))));
+                                : null, source.subList(1, source.size()))).lacks(empty
+                        ? partsLacking(parts - header.parts())
+                        : null));
             }
         }
         for (final List<String> source : sources) {
             options.add(new Option(sourceLabel(source), new Answer(source.getFirst(), null, null,
-                    source.subList(1, source.size()))));
+                    source.subList(1, source.size()))).lacks(required && asked != null
+                    ? asked.empties().get(source)
+                    : null));
         }
         for (final EventSourceHeaders.Header header : theirs) {
             final boolean lacks = header.parts() < parts;
             lacking = lacking || lacks;
-            options.add(new Option("Header '" + header.name() + "': " + shown(header, parts) + elseValue(lacks,
-                    fallback), new Answer(null, header.name(), lacks
-                    ? fallback
-                    : null)));
+            options.add(headerOption(header, parts, fallback, required));
         }
         if (fallback != null && SYSTEM_NAME.equals(element)) {
             // The draft's system_name: the agent's, so suggested (decided by the user 2026-12-14).
@@ -1547,14 +1597,26 @@ final class EventSourceForm {
             }
             final boolean lacks = header.parts() < parts;
             lacking = lacking || lacks;
-            options.add(new Option("Header '" + header.name() + "': " + shown(header, parts) + elseValue(lacks,
-                    fallback), new Answer(null, header.name(), lacks
-                    ? fallback
-                    : null)));
+            options.add(headerOption(header, parts, fallback, required));
         }
         return new Row(element, distinct(options), typedTitle(element, asked != null, lacking), asked == null
                 ? null
                 : asked.why());
+    }
+
+    // A header's option: its values, the parts lacking it and the fallback given for them; for a required value with
+    // none given, what the parts lacking it are left without (Option#lacking).
+    private static Option headerOption(final EventSourceHeaders.Header header,
+                                       final int parts,
+                                       final String fallback,
+                                       final boolean required) {
+        final boolean lacks = header.parts() < parts;
+        return new Option("Header '" + header.name() + "': " + shown(header, parts) + elseValue(lacks, fallback),
+                new Answer(null, header.name(), lacks
+                        ? fallback
+                        : null)).lacks(required && lacks && fallback == null
+                ? partsLacking(parts - header.parts())
+                : null);
     }
 
     // A row's typed box's title, in plain words (decided by the user 2026-12-14): what to type, the fallback beside a
@@ -2298,6 +2360,19 @@ final class EventSourceForm {
                     .toList();
         }
 
+        /// @return The options showing the typed box ([#revealing]) whose source some parts or sampled records lack,
+        /// for a required value, by label: what typing no fallback leaves without a value (e.g. `leaves 1 part without
+        /// a value`). Their fallback is required (decided by the user 2026-12-16; seen in chat 231: a header missing
+        /// from 1 of 15 parts accepted with its fallback blank). One carrying its own fallback isn't among them.
+        Map<String, String> fallbacksNeeded() {
+            final List<String> revealing = revealing();
+            final Map<String, String> out = new LinkedHashMap<>();
+            options.stream()
+                    .filter(option -> option.lacking() != null && revealing.contains(option.label()))
+                    .forEach(option -> out.put(option.label(), option.lacking()));
+            return out;
+        }
+
         // Whether an option reads the answer's sources with no fallback.
         private boolean offersAlone(final Answer answer) {
             final Answer alone = new Answer(answer.field(), answer.header(), null, answer.orFields());
@@ -2346,7 +2421,7 @@ final class EventSourceForm {
                         ? chosen.element() + ": "
                         : "") + chosen.label(), chosen.answer(), child
                         ? chosen.element()
-                        : null, chosen.why(), chosen.suggested()));
+                        : null, chosen.why(), chosen.suggested(), chosen.lacking()));
             }
             return withOptions(distinct(out));
         }
@@ -2372,7 +2447,7 @@ final class EventSourceForm {
                         : option.element()))) {
                     out.add(at++, new Option(label, proposal.answer(), child
                             ? proposal.element()
-                            : null, proposal.why(), proposal.suggested()));
+                            : null, proposal.why(), proposal.suggested(), proposal.lacking()));
                 }
             }
             return withOptions(distinct(out));
@@ -2388,7 +2463,24 @@ final class EventSourceForm {
     ///                  do (`Device/Name` of `Device`); null for its row's own.
     /// @param why       A one-line reason (the agent's for a suggestion), or null.
     /// @param suggested True where it is the agent's suggested value, not from the data.
-    record Option(String label, Answer answer, String element, String why, boolean suggested) {
+    /// @param lacking   For a required value's source some parts or sampled records lack, with no fallback of its own,
+    ///                  what it leaves without a value (e.g. `leaves 1 part without a value`); else null.
+    record Option(String label, Answer answer, String element, String why, boolean suggested, String lacking) {
+
+        /// An option lacking nothing.
+        ///
+        /// @param label     As the form shows it.
+        /// @param answer    What it writes.
+        /// @param element   The element it fills, or null for its row's own.
+        /// @param why       A one-line reason, or null.
+        /// @param suggested True where it is the agent's suggested value.
+        Option(final String label,
+               final Answer answer,
+               final String element,
+               final String why,
+               final boolean suggested) {
+            this(label, answer, element, why, suggested, null);
+        }
 
         /// An option of the data.
         ///
@@ -2402,7 +2494,12 @@ final class EventSourceForm {
         Option at(final String child, final boolean prefixed) {
             return new Option(prefixed && !label.startsWith(child + ": ")
                     ? child + ": " + label
-                    : label, answer, child, why, suggested);
+                    : label, answer, child, why, suggested, lacking);
+        }
+
+        // The option, its source lacking in some parts or records as said (null for none).
+        Option lacks(final String said) {
+            return new Option(label, answer, element, why, suggested, said);
         }
 
         /// @return Where it comes from, as the form marks it: `records`, `header`, `suggested`, or null for a value
@@ -2437,7 +2534,19 @@ final class EventSourceForm {
     /// @param answer    What it writes.
     /// @param why       The agent's short reason, with what the sample shows of it.
     /// @param suggested True where it is a plain value (not from the data).
-    record Proposal(String element, Answer answer, String why, boolean suggested) {
+    /// @param lacking   What its source, some parts or sampled records lacking it, leaves without a value; else null
+    ///                  ([Option#lacking]).
+    record Proposal(String element, Answer answer, String why, boolean suggested, String lacking) {
+
+        /// A suggestion whose source lacks nothing, or can't be told to.
+        ///
+        /// @param element   The element it fills.
+        /// @param answer    What it writes.
+        /// @param why       The agent's short reason, or null.
+        /// @param suggested True where it is a plain value.
+        Proposal(final String element, final Answer answer, final String why, final boolean suggested) {
+            this(element, answer, why, suggested, null);
+        }
 
         /// @return The option's label: where it comes from, a plain value marked as suggested.
         String label() {
@@ -2551,7 +2660,8 @@ final class EventSourceForm {
 
 
     // The fallback a row asks: for which required element, why, and the options proposing one.
-    private record Fallback(String required, String why, List<Option> proposals) {
+    // empties: what each source read, empty in some sampled records, leaves without a value ([Option#lacking]).
+    private record Fallback(String required, String why, List<Option> proposals, Map<List<String>, String> empties) {
 
     }
 

@@ -8877,7 +8877,10 @@ records hold no object of is left out.
     "title": <label>, "description"?: <reason>, "x-stroom-source"?: "records|header|suggested", "x-stroom-value"?:
     <bare value>}, ...]}` (no `enum`; `const` is the label, so answers read as before); its typed box `<key>_typed`
     has `x-stroom-typed-for: {"field": <key>, "options": [<the options showing it>], "required_for"?: [<those
-    needing text>]}` (the other option always; a source taking an optional fallback shows it without needing it; an
+    needing text>]}` (`required_for` wherever more than the other option shows the box; the other option always; a
+    source taking an optional fallback shows it without needing it, but for a required value a source some parts or
+    sampled records lack (a header missing from some parts, a record field empty in some records) with no fallback
+    of its own needs it, since 2026-12-16, seen in chat 231; an
     option already carrying its fallback, `Header 'Environment', else 'Production' (proposed)`, doesn't, where the row
     offers its source alone to type another fallback beside, since 2026-12-16, seen in chat 229; chosen with nothing
     typed, its own fallback is the answer);
@@ -8897,8 +8900,12 @@ records hold no object of is left out.
     client not checking `required_for` can. Such an answer is refused at once with the reason in the same form's
     message (`Generator: 'Another value' was chosen, but nothing was typed.`), asked again once, and given blank again
     is refused as any answer refused twice (kept as declined, the call refused; the optional values' kept as
-    declined under `optional`). An option whose typed box is an optional fallback (a header, a record field asking
-    one) sent blank is still that option alone.
+    declined under `optional`). An option whose typed box is an optional fallback (a header every part carries, a
+    record field every sampled record fills) sent blank is still that option alone. One whose fallback is needed
+    (above) sent blank is refused the same way (`System/Environment: 'Header 'Environment': Production (13 parts),
+    PreProduction (1 part); 1 of 15 parts lack it' leaves 1 part without a value: type one for them.`; for a record
+    field `... leaves 1 of 3 sampled records without a value: type one for them.`); an option carrying its own
+    fallback (`, else '...'`) and optional values are unaffected.
 * **Refuses**: no samples and no stream_ids; a pattern of the agent's that took too long on the sample
   (`PatternTimeoutException`, returned as the refusal); with `build`, a catalogue whose event types or catch-all are
   still to confirm (`The catalogue's N event type(s) and the catch-all for uncatalogued records are still to confirm:

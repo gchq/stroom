@@ -331,6 +331,13 @@ final class EventSourceAnswers {
                     refused.put(row.element(), row.element() + ": " + blank.get());
                     continue;
                 }
+                // A required value's source some parts or records lack, chosen with no fallback typed (decided by the
+                // user 2026-12-16; seen in chat 231): refused likewise.
+                final Optional<String> noFallback = fallbackMissing(row, given);
+                if (noFallback.isPresent()) {
+                    refused.put(row.element(), noFallback.get());
+                    continue;
+                }
                 if (offersEach && row.element().equals(nameRow.element()) && given != null
                     && EventSourceForm.EACH_SOURCE_TYPE.equals(given.chosen())) {
                     // Each source type's name asked in the next form; the choice kept at once, so the System form
@@ -529,6 +536,20 @@ final class EventSourceAnswers {
         return Optional.of("'" + needing + "' was chosen, but nothing was typed.");
     }
 
+    // Why an answer is refused where it chose an option whose fallback is needed ([EventSourceForm.Row#fallbacksNeeded])
+    // with none typed, e.g. `System/Environment: 'Header 'Environment': ...' leaves 1 part without a value: type one
+    // for them.`; else empty.
+    private static Optional<String> fallbackMissing(final EventSourceForm.Row row, final Consent.OpenAnswer given) {
+        if (given == null || NullSafe.isNonBlankString(given.typed())) {
+            return Optional.empty();
+        }
+        final String lacking = row.fallbacksNeeded().get(given.chosen());
+        return lacking == null
+                ? Optional.empty()
+                : Optional.of(row.at(given.chosen()) + ": '" + given.chosen() + "' " + lacking + ": type one for "
+                              + "them.");
+    }
+
     // The name a source type's System/Name question gave: the suggestion chosen, or the name typed; empty for none.
     private static Optional<String> nameGiven(final EventSourceForm.Row row, final Consent.OpenAnswer given) {
         final EventSourceForm.Answer answer = given == null
@@ -543,9 +564,14 @@ final class EventSourceAnswers {
     // text is their fallback, and for a set's own question which of its values a typed one is.
     private static Consent.OpenQuestion question(final EventSourceForm.Row row) {
         final Map<String, Consent.OptionNote> notes = new LinkedHashMap<>();
+        final Map<String, String> needed = row.fallbacksNeeded();
         row.options().forEach(option -> {
-            if (option.why() != null || option.source() != null || option.value() != null) {
-                notes.put(option.label(), new Consent.OptionNote(option.why(), option.source(), option.value()));
+            if (option.why() != null || option.source() != null || option.value() != null
+                || needed.containsKey(option.label())) {
+                // A required value's source some parts or records lack: its fallback needed (decided by the user
+                // 2026-12-16), so the form requires the typed box for it.
+                notes.put(option.label(), new Consent.OptionNote(option.why(), option.source(), option.value(),
+                        needed.containsKey(option.label())));
             }
         });
         return new Consent.OpenQuestion(EventSourceForm.title(row),

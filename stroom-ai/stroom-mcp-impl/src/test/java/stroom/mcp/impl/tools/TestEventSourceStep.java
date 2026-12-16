@@ -356,7 +356,8 @@ class TestEventSourceStep {
 
         final String shown = EventSourceForms.shown(world);
         // Filled in most records: a question of its own in the set of Device's values (decided by the user
-        // 2026-12-14), the fallback optional beside the field.
+        // 2026-12-14), the fallback beside the field, needed as the field is empty in some records (decided by the
+        // user 2026-12-16).
         assertThat(shown).contains("title=Device/HostName,", "Record field 'host'", "title=" + DEVICE_FALLBACK,
                 "('host' is empty in 1 of 3 sampled records)", Consent.AT_LEAST_ONE + "=Device",
                 Consent.LEAVE_OUT_KEY + "=" + Consent.LEAVE_OUT)
@@ -364,12 +365,12 @@ class TestEventSourceStep {
         // One row: the source and its fallback together, the typed box shown for the field too.
         assertThat(shown.split("title=Device/HostName", -1)).hasSize(2);
         assertThat(shown).contains("options=[" + EventSourceForm.OTHER + ", Record field 'host'], required_for=["
-                                   + EventSourceForm.OTHER + "]");
-        // The user took the field and left the fallback empty: none written, none kept.
-        assertThat(common(draft)).contains(Map.of("path", "EventSource/Device/HostName", "field", "host"));
+                                   + EventSourceForm.OTHER + ", Record field 'host']");
+        // The user took the field and typed its fallback, as the form requires.
         assertThat(world.world.records().draftChoice(BUILD, EventSourceForm.KEPT_KEY).orElseThrow()).asString()
-                .contains("Device/HostName=field:host");
-        assertThat(world.world.records().draftChoice(BUILD, EventSourceAnswers.FALLBACKS)).isEmpty();
+                .contains("Device/HostName=field:host|" + TranslationWorld.TYPED_BY_DEFAULT);
+        assertThat(common(draft)).anySatisfy(entry -> assertThat(entry).containsEntry("path",
+                "EventSource/Device/HostName").containsEntry("field", "host"));
     }
 
     @Test

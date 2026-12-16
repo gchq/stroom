@@ -40,6 +40,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 class TestEventSourceGroups {
 
     private static final String BUILD = "web-v1";
+    // The Environment header's option where one of the two parts lacks it.
+    private static final String LACKING = "Header 'Environment': Production (1 part); 1 of 2 parts lack it";
     private static final EventSchema SCHEMA = EventSchema.parse(TranslationWorld.resource(
             "event-logging-v4.1.0.xsd"));
     private static final String RECORDS = """
@@ -292,6 +294,61 @@ class TestEventSourceGroups {
                 .allSatisfy(intro -> assertThat(intro).doesNotContain("Asked again"));
         assertThat(world.world.records().draftChoice(BUILD, EventSourceForm.KEPT_KEY).orElseThrow()).asString()
                 .contains("System/Environment=meta:Environment");
+    }
+
+    @Test
+    void aHeaderMissingFromSomePartsNeedsItsFallbackTypedForARequiredValue() {
+        // Seen in chat 231: the Environment header, missing from 1 of 15 parts, accepted with its fallback blank, so
+        // that part's events lacked System/Environment (required). Decided by the user 2026-12-16: the fallback box
+        // is then required, the browser checking it as it does another value's.
+        environmentInOnePart();
+        listHeaders();
+        world.forms = true;
+        world.answers.put("Type another name", "Web shop");
+
+        shownThenCalled(environmentArgs());
+
+        assertThat(EventSourceForms.shown(world)).contains("default=" + LACKING, "required_for=["
+                                                                                 + EventSourceForm.OTHER + ", "
+                                                                                 + LACKING + "]");
+        // As a user must, the fallback typed.
+        assertThat(world.world.records().draftChoice(BUILD, EventSourceForm.KEPT_KEY).orElseThrow()).asString()
+                .contains("System/Environment=meta:Environment|" + TranslationWorld.TYPED_BY_DEFAULT);
+    }
+
+    @Test
+    void aHeaderMissingFromSomePartsChosenWithItsFallbackBlankIsAskedAgainAtOnceThenRefused() {
+        environmentInOnePart();
+        listHeaders();
+        world.forms = true;
+        world.chatPlace = new ChatTalk();
+        world.answers.put("Type another name", "Web shop");
+        world.answers.put("Environment", LACKING);
+
+        final Map<String, Object> refused = shownThenCalled(environmentArgs());
+
+        final String why = "System/Environment: '" + LACKING + "' leaves 1 part without a value: type one for them.";
+        assertThat(EventSourceForms.intros(world)).filteredOn(intro -> intro.startsWith("EventSource System"))
+                .hasSize(2)
+                .last()
+                .asString()
+                .contains("Asked again:", why);
+        assertThat(String.valueOf(refused.get("error"))).contains("refused again", why);
+        assertThat(world.world.records().draftChoice(BUILD, EventSourceAnswers.DECLINED).orElseThrow()).asString()
+                .contains("System/Environment");
+    }
+
+    // Stream 7's parts, the Environment header in the first only.
+    private void environmentInOnePart() {
+        Mockito.when(world.sampleStreamTexts.partHeaders(List.of(7L))).thenReturn(List.of(
+                Map.of("Environment", "Production", "MySecurityClassification", "OFFICIAL"),
+                Map.of("MySecurityClassification", "OFFICIAL")));
+    }
+
+    private static Map<String, Object> environmentArgs() {
+        return Map.of("stream_ids", List.of(7), "build", BUILD, EventSourceForm.HEADERS_ARG,
+                Map.of("Environment", "System/Environment"), EventSourceForm.PROPOSALS_ARG, Map.of(), "source_name",
+                "Shop app");
     }
 
     @Test

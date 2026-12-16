@@ -982,6 +982,58 @@ class TestEventSourceForm {
     }
 
     @Test
+    void aRequiredValuesHeaderMissingFromSomePartsNeedsItsFallbackTypedOneEveryPartCarriesDoesNot() {
+        // Seen in chat 231: "Header 'Environment': Production (13 parts), PreProduction (1 part); 1 of 15 parts lack
+        // it" accepted with its fallback blank, so that part's events lacked System/Environment. Decided by the user
+        // 2026-12-16: the fallback is then required; where every part carries the header it stays optional.
+        final EventSourceHeaders.Headers headers = EventSourceHeaders.of(List.of(
+                Map.of("Environment", "Prod", "Generator", "logstash"),
+                Map.of("Generator", "logstash")));
+        final EventSourceForm.Plan plan = EventSourceForm.plan(mapping(), CANDIDATES, headers,
+                Map.of("Environment", "System/Environment", "Generator", "Generator"), Map.of("System/Name", "Shop"),
+                Map.of(), Set.of(), List.of(), EventSourceForm.required(SCHEMA), EventSourceForm.SampleFill.NONE);
+
+        final EventSourceForm.Row environment = row(plan, "System/Environment");
+        final String lacking = "Header 'Environment': Prod (1 part); 1 of 2 parts lack it";
+        assertThat(labels(environment)).contains(lacking);
+        assertThat(environment.fallbacksNeeded()).containsExactly(Map.entry(lacking,
+                "leaves 1 part without a value"));
+        assertThat(row(plan, "Generator").revealing()).isNotEmpty();
+        assertThat(row(plan, "Generator").fallbacksNeeded()).isEmpty();
+    }
+
+    @Test
+    void aRequiredValuesRecordFieldEmptyInSomeRecordsNeedsItsFallbackTypedOneCarryingItsOwnDoesNot() {
+        final Map<String, Object> mapping = mapping(Map.of("path", "EventSource/Device/HostName", "field", "host"));
+        final Map<String, String> given = Map.of("System/Name", "Shop", "System/Environment", "Prod", "Generator",
+                "app");
+
+        final EventSourceForm.Row host = plan(mapping, given, fill(Map.of("host", Arrays.asList("a", "b", null))))
+                .rows().getFirst();
+        assertThat(host.fallbacksNeeded()).containsExactly(Map.entry("Record field 'host'",
+                "leaves 1 of 3 sampled records without a value"));
+
+        // Its own fallback proposed: that option needs none typed; the field alone still does.
+        final EventSourceForm.Row same = plan(mapping, given, fill(Map.of("host", Arrays.asList("gw", "gw", null))))
+                .rows().getFirst();
+        assertThat(labels(same)).contains("Record field 'host', else 'gw' (proposed)");
+        assertThat(same.fallbacksNeeded()).containsOnlyKeys("Record field 'host'");
+    }
+
+    @Test
+    void anOptionalValuesHeaderMissingFromSomePartsNeedsNoFallback() {
+        // No schema to tell what is required: every row asked, none needing its fallback typed.
+        final EventSourceHeaders.Headers headers = EventSourceHeaders.of(List.of(
+                Map.of("Environment", "Prod"), Map.of("Other", "x")));
+        final EventSourceForm.Plan plan = EventSourceForm.plan(mapping(), CANDIDATES, headers,
+                Map.of("Environment", "System/Environment"), Map.of(), Map.of(), Set.of(), List.of(), List.of(),
+                EventSourceForm.SampleFill.NONE);
+
+        assertThat(row(plan, "System/Environment").revealing()).isNotEmpty();
+        assertThat(row(plan, "System/Environment").fallbacksNeeded()).isEmpty();
+    }
+
+    @Test
     void anOptionCarryingItsFallbackWithNoOptionOfItsSourceAloneStillShowsTheTypedBox() {
         // A value the user gave as a header's fallback: no option of the header alone to type another one beside.
         final String withFallback = "Header 'Hostname': web01 (13 parts); 2 of 15 parts lack it, else 'gw'";
