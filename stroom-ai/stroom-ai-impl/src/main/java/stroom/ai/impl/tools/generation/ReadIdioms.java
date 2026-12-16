@@ -512,15 +512,21 @@ final class ReadIdioms {
         if (mapped != null && !mapped.isEmpty()) {
             return mapped;
         }
-        for (final String shape : List.of("map lookup, default", "map lookup")) {
+        for (final String shape : List.of("map lookup, as read", "map lookup, default", "map lookup")) {
             match = unify(shape, node);
             if (match != null && reading.maps().containsKey(match.expr(1).valueText())) {
-                final Map<String, Object> inner = converted(match.expr(2));
+                final Map<String, Object> inner = "map lookup, as read".equals(shape)
+                        ? convertedOrXpath(match.expr(2))
+                        : converted(match.expr(2));
                 if (inner != null && !inner.isEmpty()) {
                     final Map<String, Object> out = new LinkedHashMap<>(inner);
                     out.put("map", reading.maps().get(match.expr(1).valueText()));
                     if ("map lookup, default".equals(shape)) {
                         out.put("default", match.string(1));
+                    }
+                    if ("map lookup, as read".equals(shape)) {
+                        // A value the map doesn't hold written as read (keep_unmapped).
+                        out.put("keep_unmapped", true);
                     }
                     return out;
                 }
@@ -547,6 +553,16 @@ final class ReadIdioms {
             }
         }
         return converted(node);
+    }
+
+    // An input read as an idiom, else as the xpath entry it is (a stream meta header's read, say), as an element's
+    // whole value is kept when it is no idiom.
+    private Map<String, Object> convertedOrXpath(final XPathNode node) {
+        final Map<String, Object> inner = converted(node);
+        if (inner != null && !inner.isEmpty()) {
+            return inner;
+        }
+        return Map.of("xpath", portable(keptText(XPathTrees.normal(node))));
     }
 
     // A value cut to its max_length (capText): the entry it cuts, with the length. Null when it isn't one, or what it

@@ -109,7 +109,8 @@ public final class MappedCodes {
     /// @return True if it reads one field through a map with a default: a value the map doesn't hold is written as
     /// the default, and the field's own value is lost unless kept.
     public static boolean lossy(final FieldMapping entry) {
-        return entry.hasMap() && entry.defaultValue() != null && entry.field() != null && !entry.field().isBlank()
+        return entry.hasMap() && !entry.keepUnmapped() && entry.defaultValue() != null && entry.field() != null
+               && !entry.field().isBlank()
                && !entry.repeat() && entry.scope() == null && entry.group() == null && entry.item() == null
                && entry.pair() == null && entry.change() == null;
     }

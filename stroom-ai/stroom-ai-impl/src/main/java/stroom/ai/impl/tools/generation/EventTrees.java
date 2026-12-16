@@ -127,7 +127,7 @@ final class EventTrees {
             if (!bad.isEmpty()) {
                 note(problems, where + ": " + ToolText.list(bad) + " not allowed; " + child.name()
                                + " takes one of " + ToolText.list(allowed));
-            } else if (entry.value() == null && !entry.hasMap()) {
+            } else if (entry.value() == null && (!entry.hasMap() || entry.keepUnmapped())) {
                 note(warnings, where + ": " + child.name() + " only takes " + ToolText.list(allowed)
                                + "; the input value is written as it is, so add a map unless it already uses these "
                                + "values");

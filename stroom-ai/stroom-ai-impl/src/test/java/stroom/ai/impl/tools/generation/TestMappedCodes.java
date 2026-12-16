@@ -58,6 +58,17 @@ class TestMappedCodes extends XsltRuns {
             </records>""";
 
     @Test
+    void aMapKeepingTheValuesItDoesNotHoldLosesNoneSoIsNotLossy() {
+        final Map<String, Object> entry = new LinkedHashMap<>(Map.of("path", "EventSource/System/Organisation",
+                "field", "org", "map", Map.of("Contoso Limited", "Contoso Ltd"), "default", "Unknown"));
+        assertThat(MappedCodes.lossy(FieldMapping.fromJson(entry))).isTrue();
+
+        entry.put("keep_unmapped", true);
+
+        assertThat(MappedCodes.lossy(FieldMapping.fromJson(entry))).isFalse();
+    }
+
+    @Test
     void aMappedFieldWithADefaultIsKeptAsDataInEveryEvent() {
         final XsltGenerator.Generated result = XsltGenerator.generate(typed(TYPED), SCHEMA, "4.1.0");
         assertThat(result.problems()).isEmpty();

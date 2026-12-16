@@ -81,6 +81,7 @@ public final class ReadShapes {
         out.put("has value", shape(XPathText.hasValueText(expr(1))));
         out.put("map lookup", shape(XPathText.mapLookupText("$" + expr(1), expr(2), null)));
         out.put("map lookup, default", shape(XPathText.mapLookupText("$" + expr(1), expr(2), text(1))));
+        out.put("map lookup, as read", shape(XPathText.mapLookupElseReadText("$" + expr(1), expr(2))));
         out.put("map step", shape(XPathText.mapStepText(expr(1), text(1), text(2), expr(2))));
         out.put("default", shape(XPathText.defaultText(expr(1), expr(2), text(1))));
         // A value cut to an entry's max_length: the value, and the length (an integer).

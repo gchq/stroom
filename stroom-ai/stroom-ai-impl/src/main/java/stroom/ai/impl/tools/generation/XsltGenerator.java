@@ -365,6 +365,10 @@ public final class XsltGenerator {
                 xslMaps.add(items);
             }
         });
+        // A map keeping the values it doesn't hold is always an xsl:map, read with the input as its fallback.
+        mapping.allEntries().stream()
+                .filter(entry -> entry.hasMap() && entry.keepUnmapped())
+                .forEach(entry -> xslMaps.add(items(entry)));
         eventTrees.checkFunctions();
         eventTrees.checkXpaths(derived.keySet());
         eventTrees.checkReachable();
@@ -1242,7 +1246,7 @@ public final class XsltGenerator {
             final Source given = sourceOf(entry);
             return "exists((" + source(given.field(), given.xpath(), given.scope()) + ")[normalize-space(.)])";
         }
-        if (entry.hasMap()) {
+        if (entry.hasMap() && !entry.keepUnmapped()) {
             final String src = entryRef(entry);
             final String key = one(entry, src);
             if (asXslMap(entry)) {
@@ -1278,6 +1282,13 @@ public final class XsltGenerator {
         }
         final String src = entryRef(entry);
         final String key = one(entry, src);
+        if (entry.hasMap() && entry.keepUnmapped()) {
+            // A value the map doesn't hold is written as read (decided by the user 2026-12-17).
+            final String lookup = XPathText.mapLookupElseReadText(mapRef(entry, src), key);
+            return entry.defaultValue() != null
+                    ? XPathText.defaultText(entryHas(entry), lookup, entry.defaultValue())
+                    : lookup;
+        }
         if (entry.hasMap() && asXslMap(entry)) {
             // The lookup operator takes any number of keys, so an empty input gives no value rather than an error.
             return XPathText.mapLookupText(mapRef(entry, src), key, entry.defaultValue());

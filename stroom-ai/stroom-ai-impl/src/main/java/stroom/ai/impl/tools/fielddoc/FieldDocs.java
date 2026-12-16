@@ -193,7 +193,11 @@ public final class FieldDocs {
             text += ": " + entry.map().entrySet().stream()
                     .map(e -> e.getKey() + " -> " + e.getValue())
                     .collect(Collectors.joining(", "));
-            if (entry.defaultValue() != null) {
+            if (entry.keepUnmapped()) {
+                text += "; otherwise as read" + (entry.defaultValue() != null
+                        ? ", or \"" + entry.defaultValue() + "\" when empty"
+                        : "");
+            } else if (entry.defaultValue() != null) {
                 text += "; otherwise " + entry.defaultValue();
             }
         } else if (entry.defaultValue() != null) {

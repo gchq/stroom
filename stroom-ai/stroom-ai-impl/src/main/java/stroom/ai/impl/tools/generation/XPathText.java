@@ -245,6 +245,14 @@ public final class XPathText {
                 : lookup + "[1]";
     }
 
+    /// @param mapReference The xsl:map variable, e.g. `$organisation_to_organisation`.
+    /// @param key          The key's expression.
+    /// @return A value looked up in an xsl:map, else the key itself, as read (`keep_unmapped`): an empty input gives
+    /// no value.
+    public static String mapLookupElseReadText(final String mapReference, final String key) {
+        return "(" + mapReference + "?(" + key + "), " + key + ")[1]";
+    }
+
     /// @param key       The key's expression.
     /// @param match     A key of the map.
     /// @param out       Its value.

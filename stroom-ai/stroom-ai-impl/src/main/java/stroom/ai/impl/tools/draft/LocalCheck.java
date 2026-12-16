@@ -1563,7 +1563,9 @@ public final class LocalCheck {
                                                    final List<Map<String, String>> extracted,
                                                    final Set<String> derived) {
         // One input field read as it is: a transform changes the value matched, so it isn't told here.
-        if (!entry.hasMap() || !hasText(entry.field()) || entry.transform() != null || taken.isEmpty()) {
+        // A map keeping the values it doesn't hold (keep_unmapped) loses none of them.
+        if (!entry.hasMap() || entry.keepUnmapped() || !hasText(entry.field()) || entry.transform() != null
+            || taken.isEmpty()) {
             return Optional.empty();
         }
         final String field = entry.field();

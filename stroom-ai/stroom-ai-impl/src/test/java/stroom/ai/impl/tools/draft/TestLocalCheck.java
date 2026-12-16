@@ -225,6 +225,18 @@ class TestLocalCheck extends DraftFixtures {
     }
 
     @Test
+    void aMapKeepingTheValuesItDoesNotHoldIsNotWarnedOfAsNoneIsLost() {
+        final TranslationMapping mapping = mapping(json("""
+                {"input": "json", "json_layout": "lines", "common": [
+                   {"path": "EventSource/System/Organisation", "field": "org",
+                    "map": {"Contoso Limited": "Contoso Ltd"}, "keep_unmapped": true}],
+                 "events": [{"name": "any", "fields": [{"path": "EventDetail/TypeId", "value": "any"}]}]}"""));
+
+        assertThat(LocalCheck.mapKeysNotHeld(mapping, records(mapping, """
+                {"org": "Fabrikam"}""", null))).isEmpty();
+    }
+
+    @Test
     void rulesNoSampleRecordReachesAreNamed() {
         // Seen in testing: a sample of mostly one kind of event checked clean, and the rules it never reached
         // failed only in processing.

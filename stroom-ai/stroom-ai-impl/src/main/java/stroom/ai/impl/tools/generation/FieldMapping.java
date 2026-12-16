@@ -95,6 +95,9 @@ import java.util.regex.Pattern;
 /// @param change       A JSON old/new property-change list ([ListChange], 2026-11-23), its side the path's (Before
 ///                     the old values, After the new): one property's value (held in xpath, as a pair's), or at a
 ///                     Data path a Data per property. Null for none.
+/// @param keepUnmapped `keep_unmapped`: with map, an input matching no key is written as read, not left out (nor
+///                     given the default, which is then only for an empty input): variants of one value written as
+///                     one, the rest as they are (decided by the user 2026-12-17, EventSource values).
 public record FieldMapping(String path,
                            String field,
                            List<String> anyOf,
@@ -124,7 +127,8 @@ public record FieldMapping(String path,
                            MaskNames maskNames,
                            Integer maxLength,
                            ListPair pair,
-                           ListChange change) {
+                           ListChange change,
+                           boolean keepUnmapped) {
 
     /// The transforms an input may be given.
     public static final List<String> TRANSFORMS = List.of("lower", "upper", "trim", "strip_domain", "domain",
@@ -146,7 +150,7 @@ public record FieldMapping(String path,
     private static final List<String> GROUP_REFUSES = List.of("field", "any_of", "join", "value", "xpath", "meta",
             "lookup", "dictionary", "transform", "repeat", "scope", "time_format", "timezone", "map", "default",
             "data_parent", "separator", "rollover", "time_fallback", "meta_fallback", "item", "fill_template",
-            "mask_names", "max_length", "pair", "change");
+            "mask_names", "max_length", "pair", "change", "keep_unmapped");
     // An Event's own children: a group's field path starting with one is a path from Event, not from the group.
     private static final Set<String> EVENT_SECTIONS = Set.of("EventTime", "EventSource", "EventDetail", "EventChain",
             "Meta", "Followers");
@@ -169,7 +173,7 @@ public record FieldMapping(String path,
     public static FieldMapping data(final String path, final String dataName, final String field) {
         return new FieldMapping(path, field, null, null, null, null, null, null, null, false, null, null, null,
                 null, null, dataName, null, null, null, false, null, null, null, null, null, null, null, null, null,
-                null);
+                null, false);
     }
 
     /// Reads one from JSON-like values: lax types, defaults and the model's own checks, every error collected.
@@ -226,7 +230,8 @@ public record FieldMapping(String path,
                         ? (int) fields.integer("max_length", 1, 1)
                         : null,
                 fields.optionalModel("pair", (value, at) -> ListPair.read(reader, value, at)),
-                fields.optionalModel("change", (value, at) -> ListChange.read(reader, value, at)));
+                fields.optionalModel("change", (value, at) -> ListChange.read(reader, value, at)),
+                fields.bool("keep_unmapped", false));
         if (!fields.ok()) {
             return null;
         }
@@ -352,7 +357,7 @@ public record FieldMapping(String path,
                 ? path
                 : relative, null, null, null, null, null, null, null, null, false, null, null, null, null, null,
                 dataName, null, null, null, false, null, null, null, header.withFields(entries), null, null, null,
-                null, null, null);
+                null, null, null, false);
     }
 
     // Whether an input of a group's field (or of a group's for_each) reads what it may: item names a group it is in,
@@ -579,6 +584,10 @@ public record FieldMapping(String path,
                    + "order for a record whose input gives no value, so it goes with an input (not a value), one "
                    + "value, no map and no time_format (time_fallback is a time's)";
         }
+        if (keepUnmapped && (!hasMap() || repeat)) {
+            return "'" + path + "': keep_unmapped goes with a map (an input matching no key written as read) and one "
+                   + "value";
+        }
         if (zoneSource != null && (!isSet(timeFormat) || XPathText.EPOCH_FORMATS.contains(timeFormat) || repeat)) {
             return "'" + path + "': timezone from a field or meta attribute goes with a time_format pattern (not an "
                    + "epoch, which has no zone to read) and one value";
@@ -689,7 +698,7 @@ public record FieldMapping(String path,
                 : dataName;
         return new FieldMapping(path, field, anyOf, value, read, meta, lookup, dictionary, transform, repeat, scope,
                 timeFormat, timezone, map, defaultValue, named, dataParent, join, separator, rollover, timeFallback,
-                zoneSource, metaFallback, group, item, fillTemplate, maskNames, maxLength, pair, change);
+                zoneSource, metaFallback, group, item, fillTemplate, maskNames, maxLength, pair, change, keepUnmapped);
     }
 
     /// @param items Where the pair's list's items are ([ListItems]).
@@ -707,7 +716,8 @@ public record FieldMapping(String path,
     private FieldMapping withPair(final ListPair placed) {
         return new FieldMapping(path, field, anyOf, value, xpath, meta, lookup, dictionary, transform, repeat, scope,
                 timeFormat, timezone, map, defaultValue, dataName, dataParent, join, separator, rollover, timeFallback,
-                zoneSource, metaFallback, group, item, fillTemplate, maskNames, maxLength, placed, change);
+                zoneSource, metaFallback, group, item, fillTemplate, maskNames, maxLength, placed, change,
+                keepUnmapped);
     }
 
     /// @param except The names of the list's pairs the event's other entries read.
@@ -753,13 +763,13 @@ public record FieldMapping(String path,
                 : dataName;
         return new FieldMapping(path, field, anyOf, value, read, meta, lookup, dictionary, transform, repeat, scope,
                 timeFormat, timezone, map, defaultValue, named, dataParent, join, separator, rollover, timeFallback,
-                zoneSource, metaFallback, group, item, fillTemplate, maskNames, maxLength, pair, change);
+                zoneSource, metaFallback, group, item, fillTemplate, maskNames, maxLength, pair, change, keepUnmapped);
     }
 
     private FieldMapping withChange(final ListChange placed) {
         return new FieldMapping(path, field, anyOf, value, xpath, meta, lookup, dictionary, transform, repeat, scope,
                 timeFormat, timezone, map, defaultValue, dataName, dataParent, join, separator, rollover, timeFallback,
-                zoneSource, metaFallback, group, item, fillTemplate, maskNames, maxLength, pair, placed);
+                zoneSource, metaFallback, group, item, fillTemplate, maskNames, maxLength, pair, placed, keepUnmapped);
     }
 
     /// @param except The names of the list's properties the event's other entries read.
@@ -780,7 +790,7 @@ public record FieldMapping(String path,
         return new FieldMapping(path, field, anyOf, value, "stroom:meta('" + ToolText.strip(meta) + "')", null, lookup,
                 dictionary, transform, repeat, scope, timeFormat, timezone, map, defaultValue, dataName, dataParent,
                 join, separator, rollover, timeFallback, zoneSource, metaFallback, group, item, fillTemplate,
-                maskNames, maxLength, pair, change);
+                maskNames, maxLength, pair, change, keepUnmapped);
     }
 
     /// @param defaultValue The output when the input is empty.
@@ -788,7 +798,7 @@ public record FieldMapping(String path,
     public FieldMapping withDefault(final String defaultValue) {
         return new FieldMapping(path, field, anyOf, value, xpath, meta, lookup, dictionary, transform, repeat, scope,
                 timeFormat, timezone, map, defaultValue, dataName, dataParent, join, separator, rollover, timeFallback,
-                zoneSource, metaFallback, group, item, fillTemplate, maskNames, maxLength, pair, change);
+                zoneSource, metaFallback, group, item, fillTemplate, maskNames, maxLength, pair, change, keepUnmapped);
     }
 
     /// @param field The input field.
@@ -796,7 +806,7 @@ public record FieldMapping(String path,
     public FieldMapping withField(final String field) {
         return new FieldMapping(path, field, anyOf, value, xpath, meta, lookup, dictionary, transform, repeat, scope,
                 timeFormat, timezone, map, defaultValue, dataName, dataParent, join, separator, rollover, timeFallback,
-                zoneSource, metaFallback, group, item, fillTemplate, maskNames, maxLength, pair, change);
+                zoneSource, metaFallback, group, item, fillTemplate, maskNames, maxLength, pair, change, keepUnmapped);
     }
 
     /// @param dataName The Data element's Name.
@@ -804,7 +814,7 @@ public record FieldMapping(String path,
     public FieldMapping withDataName(final String dataName) {
         return new FieldMapping(path, field, anyOf, value, xpath, meta, lookup, dictionary, transform, repeat, scope,
                 timeFormat, timezone, map, defaultValue, dataName, dataParent, join, separator, rollover, timeFallback,
-                zoneSource, metaFallback, group, item, fillTemplate, maskNames, maxLength, pair, change);
+                zoneSource, metaFallback, group, item, fillTemplate, maskNames, maxLength, pair, change, keepUnmapped);
     }
 
     /// @return The Data entry's Name with the Names of the Data elements it is written in, e.g. `members/member`:
@@ -820,7 +830,7 @@ public record FieldMapping(String path,
     public FieldMapping withDataParent(final String dataParent) {
         return new FieldMapping(path, field, anyOf, value, xpath, meta, lookup, dictionary, transform, repeat, scope,
                 timeFormat, timezone, map, defaultValue, dataName, dataParent, join, separator, rollover, timeFallback,
-                zoneSource, metaFallback, group, item, fillTemplate, maskNames, maxLength, pair, change);
+                zoneSource, metaFallback, group, item, fillTemplate, maskNames, maxLength, pair, change, keepUnmapped);
     }
 
     /// @return This entry (a `repeat` of a field) as a group's field reads the same values: the group's own item,
@@ -828,7 +838,7 @@ public record FieldMapping(String path,
     FieldMapping asGroupItem() {
         return new FieldMapping(path, null, anyOf, value, xpath, meta, lookup, dictionary, transform, false, scope,
                 timeFormat, timezone, map, defaultValue, dataName, dataParent, join, separator, rollover, timeFallback,
-                zoneSource, metaFallback, group, "", fillTemplate, maskNames, maxLength, pair, change);
+                zoneSource, metaFallback, group, "", fillTemplate, maskNames, maxLength, pair, change, keepUnmapped);
     }
 
     /// @param path The path.
@@ -836,7 +846,7 @@ public record FieldMapping(String path,
     public FieldMapping withPath(final String path) {
         return new FieldMapping(path, field, anyOf, value, xpath, meta, lookup, dictionary, transform, repeat, scope,
                 timeFormat, timezone, map, defaultValue, dataName, dataParent, join, separator, rollover, timeFallback,
-                zoneSource, metaFallback, group, item, fillTemplate, maskNames, maxLength, pair, change);
+                zoneSource, metaFallback, group, item, fillTemplate, maskNames, maxLength, pair, change, keepUnmapped);
     }
 
     /// @param fields A group entry's fields.
@@ -845,7 +855,7 @@ public record FieldMapping(String path,
         return new FieldMapping(path, field, anyOf, value, xpath, meta, lookup, dictionary, transform, repeat, scope,
                 timeFormat, timezone, map, defaultValue, dataName, dataParent, join, separator, rollover, timeFallback,
                 zoneSource, metaFallback, group.withFields(fields), item, fillTemplate, maskNames,
-                maxLength, pair, change);
+                maxLength, pair, change, keepUnmapped);
     }
 
     /// @return True if it is a group (for_each): its element written once per item.
@@ -917,6 +927,9 @@ public record FieldMapping(String path,
                         ? null
                         : maskNames.toJson(mode))
                 .putIfSet("max_length", maxLength)
+                .putIfSet("keep_unmapped", keepUnmapped
+                        ? Boolean.TRUE
+                        : null)
                 .putIfSet("pair", pair == null
                         ? null
                         : pair.toJson(mode))
