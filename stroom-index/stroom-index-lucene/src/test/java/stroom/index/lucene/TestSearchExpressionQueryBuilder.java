@@ -281,17 +281,104 @@ public class TestSearchExpressionQueryBuilder {
     }
 
     @Test
-    void testDoubleNotOnVectorTermIsRefused() {
-        // Any NOT above a vector term is refused, even one that a second NOT cancels.
-        assertThatThrownBy(() -> buildQuery(ExpressionOperator.builder()
+    void testDoubleNotOnVectorTermIsANearestNeighbourSearch() {
+        // The two NOTs cancel, so it needs no threshold and nothing to narrow it.
+        final Query query = buildQuery(ExpressionOperator.builder()
                 .op(Op.NOT)
                 .addOperator(ExpressionOperator.builder()
                         .op(Op.NOT)
                         .addTerm(VECTOR_FIELD, Condition.EQUALS, "a")
                         .build())
+                .build());
+
+        assertThat(getKnnQueries(query))
+                .hasSize(1);
+        assertThat(getSimilarityChecks(query))
+                .isEmpty();
+    }
+
+    @Test
+    void testNotEqualsInsideNotIsANearestNeighbourSearch() {
+        final Query query = buildQuery(ExpressionOperator.builder()
+                .addTerm(FEED_FIELD, Condition.EQUALS, "x")
+                .addOperator(ExpressionOperator.builder()
+                        .op(Op.NOT)
+                        .addTerm(VECTOR_FIELD, Condition.NOT_EQUALS, "a")
+                        .build())
+                .build());
+
+        assertThat(getKnnQueries(query))
+                .singleElement()
+                .satisfies(knn -> assertThat(knn.getFilter()).isNotNull());
+    }
+
+    @Test
+    void testNotEqualsInsideNotFindsTheNearestRows() throws IOException {
+        try (final ByteBuffersDirectory directory = new ByteBuffersDirectory()) {
+            index(directory,
+                    row("same", "x", 1F, 0F),
+                    row("at", "x", 0.6F, 0.8F),
+                    row("below", "x", 0F, 1F),
+                    row("none", "x", null, null));
+
+            final Query notNotEquals = buildQuery(ExpressionOperator.builder()
+                    .addTerm(FEED_FIELD, Condition.EQUALS, "x")
+                    .addOperator(ExpressionOperator.builder()
+                            .op(Op.NOT)
+                            .addTerm(THRESHOLD_FIELD, Condition.NOT_EQUALS, "a")
+                            .build())
+                    .build());
+            final Query equals = buildQuery(ExpressionOperator.builder()
+                    .addTerm(FEED_FIELD, Condition.EQUALS, "x")
+                    .addTerm(THRESHOLD_FIELD, Condition.EQUALS, "a")
+                    .build());
+
+            assertThat(search(directory, notNotEquals))
+                    .containsExactlyInAnyOrder("same", "at")
+                    .containsExactlyInAnyOrderElementsOf(search(directory, equals));
+        }
+    }
+
+    @Test
+    void testConditionWrittenToMatchEveryValueDoesNotNarrow() {
+        assertThatThrownBy(() -> buildQuery(ExpressionOperator.builder()
+                .addTerm(FEED_FIELD, Condition.EQUALS, "**")
+                .addOperator(not(THRESHOLD_FIELD, "a"))
                 .build()))
                 .isInstanceOf(SearchException.class)
-                .hasMessage(NEGATED_MESSAGE);
+                .hasMessage(NOT_NARROWED_MESSAGE);
+
+        final Query query = buildQuery(ExpressionOperator.builder()
+                .addTerm(FEED_FIELD, Condition.EQUALS, "x*")
+                .addOperator(not(THRESHOLD_FIELD, "a"))
+                .build());
+        assertThat(getSimilarityChecks(query))
+                .hasSize(1);
+    }
+
+    @Test
+    void testShardIndexedWithMaximumInnerProductIsRefusedWhenAThresholdIsUsed() throws IOException {
+        // The field's similarity function was changed after these rows were indexed.
+        try (final ByteBuffersDirectory directory = new ByteBuffersDirectory()) {
+            final Document document = new Document();
+            document.add(new StringField("id", "old", Store.YES));
+            document.add(new StringField(FEED_FIELD, "x", Store.NO));
+            document.add(new KnnFloatVectorField(THRESHOLD_FIELD, new float[]{1F, 0F},
+                    VectorSimilarityFunction.MAXIMUM_INNER_PRODUCT));
+            index(directory, document);
+
+            final Query query = buildQuery(ExpressionOperator.builder()
+                    .addTerm(FEED_FIELD, Condition.EQUALS, "x")
+                    .addOperator(not(THRESHOLD_FIELD, "a"))
+                    .build());
+
+            assertThatThrownBy(() -> search(directory, query))
+                    .isInstanceOf(SearchException.class)
+                    .hasMessage("Vector field 'tvec' was indexed with maximum inner product, whose scores are "
+                                + "not limited to 0 to 1, so its similarity threshold cannot be used. Rebuild "
+                                + "the index after changing the similarity function, or leave the threshold "
+                                + "blank.");
+        }
     }
 
     @Test
@@ -1053,6 +1140,12 @@ public class TestSearchExpressionQueryBuilder {
                 if (leaf instanceof final KnnFloatVectorQuery knnQuery) {
                     knnQueries.add(knnQuery);
                 }
+            }
+
+            @Override
+            public QueryVisitor getSubVisitor(final Occur occur, final Query parent) {
+                // Inside NOTs too, as two NOTs around a vector term cancel.
+                return this;
             }
         });
         return knnQueries;

@@ -56,7 +56,6 @@ import org.apache.lucene.search.BooleanClause.Occur;
 import org.apache.lucene.search.BooleanQuery;
 import org.apache.lucene.search.BooleanQuery.Builder;
 import org.apache.lucene.search.FieldExistsQuery;
-import org.apache.lucene.search.FullPrecisionFloatVectorSimilarityValuesSource;
 import org.apache.lucene.search.IndexSearcher;
 import org.apache.lucene.search.KnnFloatVectorQuery;
 import org.apache.lucene.search.MatchAllDocsQuery;
@@ -92,6 +91,9 @@ class SearchExpressionQueryBuilder {
     static final int MAX_VECTOR_TEXTS = 32;
     // The cost, for ordering checks, of each dimension of a vector whose similarity is worked out.
     private static final float SIMILARITY_MATCH_COST_PER_DIMENSION = 2F;
+    // Wildcards and regular expressions that match every value, so they narrow nothing.
+    private static final Pattern MATCH_ANY_WILDCARD_PATTERN = Pattern.compile("\\*+");
+    private static final Pattern MATCH_ANY_REGEX_PATTERN = Pattern.compile("\\^?(\\.\\*)*\\$?");
     private final DocRef indexDocRef;
     private final IndexFieldCache indexFieldCache;
     private final WordListProvider wordListProvider;
@@ -165,8 +167,8 @@ class SearchExpressionQueryBuilder {
     /// @param terms  Collects the words searched for, for highlighting.
     /// @param filter The filter that vector terms in the item must apply when finding their nearest
     ///               neighbours, made from the conditions ANDed around the item. `null` if there is none.
-    /// @param underNot `true` if the item is inside a NOT. A NOT inside a NOT does not cancel it, as
-    ///                 the builder does not remove double negation from a NOT with one child.
+    /// @param underNot `true` if the item is negated by the NOTs around it: inside one NOT, or an odd
+    ///                 number of them, as two negations cancel.
     /// @return The query, or `null` if the item adds nothing to the search.
     private Query getQuery(final ExpressionItem item,
                            final Set<String> terms,
@@ -181,7 +183,7 @@ class SearchExpressionQueryBuilder {
                 // Create queries for expression tree nodes.
                 if (hasChildren(operator)) {
                     final Occur occur = getOccur(operator);
-                    final boolean childrenUnderNot = underNot || Occur.MUST_NOT.equals(occur);
+                    final boolean childrenUnderNot = underNot != Occur.MUST_NOT.equals(occur);
                     final List<Query> innerChildQueries = Occur.MUST.equals(occur)
                             ? getAndChildQueries(operator, terms, filter, childrenUnderNot)
                             : getChildQueries(operator.getChildren(), terms, filter, childrenUnderNot);
@@ -281,19 +283,19 @@ class SearchExpressionQueryBuilder {
     }
 
     /// @return `true` if the item is, or holds, a vector term that is a nearest-neighbour search: one
-    /// that is not inside a NOT and is not `!=`. A negated vector term is an exact check instead.
+    /// that is not negated, counting `!=` and each NOT around it, so that two negations cancel. A
+    /// negated vector term is an exact check instead.
     private boolean holdsKnnTerm(final ExpressionItem item,
                                  final boolean underNot) {
         if (!item.enabled()) {
             return false;
         }
         if (item instanceof final ExpressionTerm term) {
-            return !underNot
-                   && !Condition.NOT_EQUALS.equals(term.getCondition())
+            return underNot == Condition.NOT_EQUALS.equals(term.getCondition())
                    && holdsVectorTerm(term);
         }
         if (item instanceof final ExpressionOperator operator && operator.getChildren() != null) {
-            final boolean childrenUnderNot = underNot || Op.NOT.equals(operator.op());
+            final boolean childrenUnderNot = underNot != Op.NOT.equals(operator.op());
             for (final ExpressionItem child : operator.getChildren()) {
                 if (holdsKnnTerm(child, childrenUnderNot)) {
                     return true;
@@ -340,8 +342,9 @@ class SearchExpressionQueryBuilder {
 
     /// @return `true` if the term on a field that is not a vector field limits the rows. `!=` does
     /// not, nor does `= *`, which every row with a value matches, nor a term with nothing to match,
-    /// which is left out of the query. This goes by how the term is written, so it is a guard against
-    /// the plain cases, not a proof: a pattern such as `.*` that matches every value still counts.
+    /// which is left out of the query, nor a wildcard or regular expression written to match every
+    /// value, such as `**` or `.*`. This goes by how the term is written, so it is a guard against the
+    /// plain cases, not a proof: a pattern that only happens to match every value still counts.
     private static boolean narrowsRows(final ExpressionTerm term) {
         final Condition condition = term.getCondition();
         if (Condition.NOT_EQUALS.equals(condition)) {
@@ -355,7 +358,11 @@ class SearchExpressionQueryBuilder {
             // `in` with only commas has no values, so it is left out of the query.
             return Arrays.stream(value.split(",")).anyMatch(part -> !part.isBlank());
         }
-        return !value.isEmpty() && !"*".equals(value);
+        if (Condition.MATCHES_REGEX.equals(condition) || Condition.MATCHES_REGEX_CASE_SENSITIVE.equals(condition)) {
+            return !MATCH_ANY_REGEX_PATTERN.matcher(value).matches();
+        }
+        // `*`, `**` and so on match every value.
+        return !value.isEmpty() && !MATCH_ANY_WILDCARD_PATTERN.matcher(value).matches();
     }
 
     private Query createFilter(final Query enclosingFilter,
@@ -829,7 +836,8 @@ class SearchExpressionQueryBuilder {
                                       + "used. " + thresholdProblem);
         }
         final boolean notEquals = Condition.NOT_EQUALS.equals(condition);
-        final boolean negated = underNot || notEquals;
+        // `!=` inside a NOT is not negated, as the two negations cancel.
+        final boolean negated = underNot != notEquals;
         if (negated) {
             if (threshold == null) {
                 throw new SearchException("Vector field '" + field + "' cannot be negated without a similarity "
@@ -925,6 +933,7 @@ class SearchExpressionQueryBuilder {
             query = builder.build();
         }
         // Inside a NOT, the NOT removes the similar rows. `!=` removes them itself, as on other fields.
+        // `!=` inside a NOT finds the nearest neighbours, negated here and again by the NOT.
         return notEquals
                 ? negate(query)
                 : query;
@@ -965,7 +974,7 @@ class SearchExpressionQueryBuilder {
         // Working out the score reads the whole vector, so other checks on the row should run first.
         final float matchCost = Math.max(SIMILARITY_MATCH_COST_PER_DIMENSION * queryVector.length, 100F);
         return new FunctionMatchQuery(
-                new FullPrecisionFloatVectorSimilarityValuesSource(queryVector, fieldName),
+                new BoundedVectorSimilarityValuesSource(queryVector, fieldName),
                 score -> score >= minimum,
                 matchCost);
     }

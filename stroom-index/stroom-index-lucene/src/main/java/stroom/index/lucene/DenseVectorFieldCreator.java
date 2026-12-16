@@ -56,6 +56,12 @@ public class DenseVectorFieldCreator {
         this.vectorSimilarityFunction = vectorSimilarityFunction;
     }
 
+    /// Makes the vector field for a text. A text longer than one segment is split into segments, each
+    /// is embedded, and the row gets the average of their vectors, as Lucene allows only one vector per
+    /// field in a row.
+    ///
+    /// @param value The text.
+    /// @return The vector field, or no fields if the text could not be embedded.
     public Collection<Field> getFields(final String value) {
         try {
             LOGGER.trace("getFields for {}", value);
@@ -66,27 +72,69 @@ public class DenseVectorFieldCreator {
                             estimator)
                     .split(Document.from(value));
             LOGGER.debug("About to get vectors for {} segments", segments.size());
-            return segments.stream().map(segment -> {
-                try {
-                    LOGGER.trace("Getting vectors for {}", segment.text());
-                    final float[] vectors = embeddingModel.embed(segment).content().vector();
-                    LOGGER.trace("Got {} vectors for {}", vectors, segment.text());
-                    // Create KNN Float Vector Field.
-                    return (Field) new KnnFloatVectorField(
-                            luceneIndexField.getFldName(),
-                            vectors,
-                            vectorSimilarityFunction);
-                } catch (final Exception e) {
-                    // For now we are just going to log errors to the logger rather than disturbing the indexing
-                    // process.
-                    LOGGER.error(e::getMessage, e);
-                    throw new RuntimeException(e.getMessage(), e);
-                }
-            }).toList();
+            final List<float[]> segmentVectors = segments.stream()
+                    .map(segment -> {
+                        LOGGER.trace("Getting vectors for {}", segment.text());
+                        return embeddingModel.embed(segment).content().vector();
+                    })
+                    .toList();
+            if (segmentVectors.isEmpty()) {
+                return Collections.emptyList();
+            }
+            return List.of(new KnnFloatVectorField(
+                    luceneIndexField.getFldName(),
+                    combineSegmentVectors(segmentVectors, vectorSimilarityFunction),
+                    vectorSimilarityFunction));
         } catch (final Exception e) {
             // For now we are just going to log errors to the logger rather than disturbing the indexing process.
             LOGGER.error(e::getMessage, e);
         }
         return Collections.emptyList();
+    }
+
+    /// Combines the vectors of a text's segments into the one vector that Lucene allows for the field
+    /// in a row. It is their average, so it stands for the whole text. For cosine and dot product, it is
+    /// made unit length again, as dot product needs unit vectors and an average of unit vectors is
+    /// shorter.
+    ///
+    /// @param segmentVectors     The vector of each segment, all the same length. At least one.
+    /// @param similarityFunction The field's similarity function.
+    /// @return The combined vector. A single segment's vector is returned as it is.
+    static float[] combineSegmentVectors(final List<float[]> segmentVectors,
+                                         final VectorSimilarityFunction similarityFunction) {
+        if (segmentVectors.size() == 1) {
+            return segmentVectors.getFirst();
+        }
+        final int dimensions = segmentVectors.getFirst().length;
+        final float[] combined = new float[dimensions];
+        for (final float[] vector : segmentVectors) {
+            if (vector.length != dimensions) {
+                throw new IllegalArgumentException("The embedding model gave vectors of " + dimensions
+                                                   + " and " + vector.length + " dimensions for one text");
+            }
+            for (int i = 0; i < dimensions; i++) {
+                combined[i] += vector[i];
+            }
+        }
+        for (int i = 0; i < dimensions; i++) {
+            combined[i] /= segmentVectors.size();
+        }
+        if (VectorSimilarityFunction.COSINE.equals(similarityFunction)
+            || VectorSimilarityFunction.DOT_PRODUCT.equals(similarityFunction)) {
+            double sumOfSquares = 0;
+            for (final float component : combined) {
+                sumOfSquares += component * component;
+            }
+            if (sumOfSquares == 0) {
+                // Segments that point in opposite directions cancel out, and a zero vector cannot be
+                // indexed for these functions, so the first segment stands for the text.
+                return segmentVectors.getFirst();
+            }
+            final double length = Math.sqrt(sumOfSquares);
+            for (int i = 0; i < dimensions; i++) {
+                combined[i] = (float) (combined[i] / length);
+            }
+        }
+        return combined;
     }
 }

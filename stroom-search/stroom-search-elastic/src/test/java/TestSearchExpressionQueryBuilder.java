@@ -20,6 +20,7 @@ import stroom.docref.DocRef;
 import stroom.query.api.DateTimeSettings;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionOperator.Op;
+import stroom.query.api.ExpressionTerm;
 import stroom.query.api.ExpressionTerm.Condition;
 import stroom.query.api.datasource.DenseVectorFieldConfig;
 import stroom.query.api.datasource.DenseVectorFieldConfig.VectorSimilarityFunctionType;
@@ -85,7 +86,7 @@ public class TestSearchExpressionQueryBuilder {
     private static final String TIME_FIELD = "EventTime";
     private static final float THRESHOLD = 0.8F;
     private static final String DOT_PRODUCT_SCRIPT =
-            "Math.max((1.0 + dotProduct(params.query_vector, params.field)) / 2.0, 0.0)";
+            "Math.max((1.0f + (float) dotProduct(params.query_vector, params.field)) / 2.0f, 0.0f)";
     private static final String NEGATED_MESSAGE = "Vector field 'vec' cannot be negated without a similarity "
                                                   + "threshold. Set one on the index to exclude rows similar "
                                                   + "to the text.";
@@ -503,6 +504,60 @@ public class TestSearchExpressionQueryBuilder {
         assertThat(nested.nested().query().bool().filter())
                 .extracting(this::describe)
                 .containsExactly("similar:chunks.vec>=0.8");
+    }
+
+    @Test
+    void testDoubleNotOnVectorTermIsANearestNeighbourSearch() {
+        // The two NOTs cancel, so it needs no threshold and nothing to narrow it.
+        final ElasticQueryParams params = buildQuery(ExpressionOperator.builder()
+                .addOperator(ExpressionOperator.builder()
+                        .op(Op.NOT)
+                        .addOperator(not(VECTOR_FIELD, "a"))
+                        .build())
+                .build());
+
+        assertThat(getKnnQueries(params.getQuery()))
+                .hasSize(1);
+        assertThat(params.getKnnFieldQueries())
+                .containsOnlyKeys(VECTOR_FIELD);
+    }
+
+    @Test
+    void testNotEqualsInsideNotIsANearestNeighbourSearch() {
+        final ElasticQueryParams params = buildQuery(ExpressionOperator.builder()
+                .addTerm(FEED_FIELD, Condition.EQUALS, "x")
+                .addOperator(ExpressionOperator.builder()
+                        .op(Op.NOT)
+                        .addTerm(VECTOR_FIELD, Condition.NOT_EQUALS, "a")
+                        .build())
+                .build());
+
+        // Negated by `!=` and again by the NOT, so it finds the nearest neighbours.
+        assertThat(describe(params.getQuery().bool().must().get(1)))
+                .isEqualTo("bool:must_not[bool:must_not[knn:vec]]");
+        assertThat(getKnnQueries(params.getQuery()))
+                .singleElement()
+                .extracting(knn -> knn.filter().stream().map(this::describe).toList())
+                .isEqualTo(List.of("term:feed=x"));
+        assertThat(params.getKnnFieldQueries())
+                .containsOnlyKeys(VECTOR_FIELD);
+    }
+
+    @Test
+    void testConditionWrittenToMatchEveryValueDoesNotNarrow() {
+        for (final ExpressionTerm narrowsNothing : List.of(
+                ExpressionTerm.builder().field(FEED_FIELD).condition(Condition.EQUALS).value("**").build(),
+                ExpressionTerm.builder().field(FEED_FIELD).condition(Condition.MATCHES_REGEX).value(".*").build(),
+                ExpressionTerm.builder().field(FEED_FIELD).condition(Condition.MATCHES_REGEX).value("^.*$")
+                        .build())) {
+            assertThatThrownBy(() -> buildQuery(ExpressionOperator.builder()
+                    .addTerm(narrowsNothing)
+                    .addOperator(not(VECTOR_FIELD, "a"))
+                    .build(), THRESHOLD))
+                    .as(narrowsNothing.toString())
+                    .isInstanceOf(SearchException.class)
+                    .hasMessage(NOT_NARROWED_MESSAGE);
+        }
     }
 
     @Test
