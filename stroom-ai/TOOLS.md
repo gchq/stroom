@@ -8854,7 +8854,10 @@ records hold no object of is left out.
     (`event_source_names_each_chosen`), so in Stroom AI's chat, where each form stops the call and the call is made
     again with its answer, the System form changed by its other answers kept is not shown again with System/Name
     (since 2026-12-16, seen in chat 230). Each form's `n of m` is kept for the call while it stops for forms
-    (`event_source_numbering`), so a form keeps the numbering first shown as earlier forms drop out.
+    (`event_source_numbering`), so a form keeps the numbering first shown as earlier forms drop out. On such a call
+    made again, its own arguments (`system_name`, `environment`, `event_source_choices`), which predate the user's
+    answers, neither refuse it nor take an answer's place: no EventSource form of the draft or the save is shown twice
+    (a refused answer asked again and a form put aside excepted).
   * **Form contract** (`Consent.askOpen`, every `chooseOrTypeEach`/`chooseAndTypeEach` caller): each choice is
     `{"type": "string", "title": ..., "description"?: ..., "default": <first option>, "oneOf": [{"const": <label>,
     "title": <label>, "description"?: <reason>, "x-stroom-source"?: "records|header|suggested", "x-stroom-value"?:

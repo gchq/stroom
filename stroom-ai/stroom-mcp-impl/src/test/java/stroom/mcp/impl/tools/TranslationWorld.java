@@ -161,6 +161,8 @@ final class TranslationWorld {
     // As in the chat: a form's first asking stops the call (the run waits for the user), and the same call, made
     // again, gets the answer.
     boolean waitsForUser;
+    // The id of the calls made ([#call]): the chat makes a call again with its id; the agent's next call has its own.
+    String callId = "1";
     // As Stroom AI's chat since 2026-12-16: a table a tool shows is put in the chat above the form it asks next, once
     // for the call (by its id and the table's key).
     boolean showsTables;
@@ -339,7 +341,7 @@ final class TranslationWorld {
 
     /// @return The result of a call of the tool with the arguments, as JSON, its text as `error` when refused.
     Map<String, Object> call(final stroom.ai.impl.tools.StroomTool tool, final Object arguments) {
-        final ToolResult result = tool.execute(new ToolCall("1", tool.definition().name(),
+        final ToolResult result = tool.execute(new ToolCall(callId, tool.definition().name(),
                 JsonUtil.writeValueAsString(arguments, false)), context());
         if (result.isError()) {
             return Map.of("error", result.text());

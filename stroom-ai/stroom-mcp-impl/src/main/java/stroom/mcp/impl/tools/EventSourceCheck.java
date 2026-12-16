@@ -93,7 +93,7 @@ final class EventSourceCheck {
             return Map.of();
         }
         final List<String> candidates = EventSourceForm.candidates(schema);
-        return answers.unasked(build, EventSourceForm.choices(JsonValues.mapOrEmpty(ToolArgs.raw(call,
+        return answers.unasked(call, build, EventSourceForm.choices(JsonValues.mapOrEmpty(ToolArgs.raw(call,
                 EventSourceForm.CHOICES_ARG)), candidates), EventSourceForm.proposable(required, candidates));
     }
 

@@ -605,14 +605,22 @@ final class EventSourceAnswers {
     /// ([#PRESELECTED], the agent calling again with the same arguments). They are pre-selected in the forms instead,
     /// for the user to confirm or change. An optional value waiting for the agent's choices is never among them.
     ///
+    /// @param call     The call.
     /// @param build    The build, or null.
     /// @param chosen   The agent's choices, by element.
     /// @param required The required elements the agent may suggest values for ([EventSourceForm#proposable]).
-    /// @return The choices not settled, by element.
-    Map<String, EventSourceForm.Answer> unasked(final String build,
+    /// @return The choices not settled, by element: on a call made again after it stopped for a form
+    /// ([#madeAgain]), every one for a required element.
+    Map<String, EventSourceForm.Answer> unasked(final ToolCall call,
+                                                final String build,
                                                 final Map<String, EventSourceForm.Answer> chosen,
                                                 final List<String> required) {
-        final Set<String> asked = choice(build, ASKED).keySet();
+        // The call made again with a form's answer (Stroom AI's chat): its forms shown in it are not yet "shown" to
+        // the agent, which gave its choices before them (seen in the 2026-12-16 checks of chat 230's flow: the
+        // agent's choice settled the element on the call made again, over the user's answer to its form).
+        final Set<String> asked = madeAgain(call, build)
+                ? Set.of()
+                : choice(build, ASKED).keySet();
         final Map<String, Object> preselected = choice(build, PRESELECTED);
         final List<String> pending = optionalPending(build);
         final Map<String, EventSourceForm.Answer> out = new LinkedHashMap<>();
@@ -857,6 +865,36 @@ final class EventSourceAnswers {
         marked.put(AT, System.currentTimeMillis());
         remember(build, SHOWN, marked);
         return Optional.of(showing);
+    }
+
+    /// @param call  The call.
+    /// @param build The build, or null.
+    /// @return True where the call is being made again after it stopped for one of its EventSource forms (in Stroom
+    /// AI's chat, made again with the form's answer): the build keeps the forms' numbering for its id ([#NUMBERING]).
+    boolean madeAgain(final ToolCall call, final String build) {
+        return madeAgain(call, choice(build, NUMBERING));
+    }
+
+    /// @param call    The call.
+    /// @param records The build records.
+    /// @param build   The build, or null.
+    /// @return As [#madeAgain(ToolCall, String)], read from the build records given.
+    static boolean madeAgain(final ToolCall call, final BuildRecords records, final String build) {
+        if (NullSafe.isBlankString(build)) {
+            return false;
+        }
+        try {
+            return madeAgain(call, records.draftChoice(build, NUMBERING).map(JsonValues::mapOrEmpty)
+                    .orElse(Map.of()));
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("Couldn't read build {}'s {}: {}", build, NUMBERING,
+                    e.getMessage()));
+            return false;
+        }
+    }
+
+    private static boolean madeAgain(final ToolCall call, final Map<String, Object> numbering) {
+        return call != null && call.id() != null && call.id().equals(JsonValues.text(numbering.get(CALL)));
     }
 
     // The forms' numbering for the call: the one kept while the chat makes this call again with each form's answer

@@ -1064,6 +1064,20 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
         final String recordedName = (String) recorded.get("system_name");
         final String recordedEnvironment = (String) recorded.get("environment");
         final boolean changed = ToolArgs.flag(call, USER_CHANGED_ARG);
+        // The call made again after one of its EventSource forms recorded the user's answer (Stroom AI's chat): its
+        // arguments, the agent's, predate the answer, so the user's stand (seen in the 2026-12-16 checks of chat
+        // 230's flow: the call was refused for the agent's own system_name).
+        if (EventSourceAnswers.madeAgain(call, buildRecords.get(), build)
+            && (recordedName != null || recordedEnvironment != null)) {
+            final String keptName = recordedName != null
+                    ? recordedName
+                    : nameText;
+            return new SystemGiven(keptName != null && keptName.startsWith("{")
+                    ? ToolJson.loads(keptName)
+                    : keptName, recordedEnvironment != null
+                    ? recordedEnvironment
+                    : givenEnvironment);
+        }
         final boolean otherName = nameText != null && recordedName != null && !nameText.equals(recordedName);
         final boolean otherEnvironment = givenEnvironment != null && recordedEnvironment != null
                                          && !givenEnvironment.equals(recordedEnvironment);

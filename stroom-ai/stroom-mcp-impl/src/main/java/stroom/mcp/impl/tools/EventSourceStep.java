@@ -236,8 +236,12 @@ final class EventSourceStep {
         // A System/Name or Environment given now as a value is the latest word for it: an Environment settles it; a
         // System/Name other than the one the user chose is asked again, as suggested (decided by the user
         // 2026-12-14: the agent's system_name settles nothing unasked).
+        // Not on the call made again after one of its forms (Stroom AI's chat): its arguments predate the user's
+        // answers (seen in the 2026-12-16 checks of chat 230's flow: an Environment given with the call, the user's
+        // header answer was taken out and the System form shown again).
+        final boolean madeAgain = answers.madeAgain(call, build);
         given.forEach((element, value) -> {
-            if (ToolArgs.raw(call, argumentOf(element)) != null && NullSafe.isNonBlankString(value)
+            if (!madeAgain && ToolArgs.raw(call, argumentOf(element)) != null && NullSafe.isNonBlankString(value)
                 && !(EventSourceForm.SYSTEM_NAME.equals(element) && EventSourceForm.isValue(kept.get(element),
                     value))) {
                 kept.remove(element);
@@ -264,7 +268,7 @@ final class EventSourceStep {
         // The agent's choices for required elements whose form the user hasn't been shown settle nothing where forms
         // can be shown: pre-selected in the forms instead (decided by the user 2026-12-16; seen in Haiku eval 154).
         final Map<String, EventSourceForm.Answer> preselected = new LinkedHashMap<>(asksAgent
-                ? answers.unasked(build, chosen, mustHave)
+                ? answers.unasked(call, build, chosen, mustHave)
                 : Map.of());
         chosen.keySet().removeAll(preselected.keySet());
         // The agent's suggestions: given now (checked, and kept for the build), else kept from an earlier draft.
