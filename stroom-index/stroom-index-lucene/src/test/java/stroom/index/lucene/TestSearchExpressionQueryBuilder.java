@@ -96,13 +96,15 @@ public class TestSearchExpressionQueryBuilder {
     // A vector field with a threshold outside 0 to 1 saved, as from an import.
     private static final String BAD_THRESHOLD_FIELD = "bvec";
     private static final float THRESHOLD = 0.8F;
+    private static final String TIME_FIELD = "EventTime";
     private static final String NEGATED_MESSAGE = "Vector field 'vec' cannot be negated without a similarity "
                                                   + "threshold. Set one on the field to exclude rows similar to "
                                                   + "the text.";
     private static final String NOT_NARROWED_MESSAGE = "Vector field 'tvec' cannot be negated in a search that "
                                                        + "nothing else narrows, as the similarity of every row "
                                                        + "would be checked. AND it with another condition, such "
-                                                       + "as a feed, or set a time range.";
+                                                       + "as a feed, or set a time range if the index "
+                                                       + "has a time field.";
     private static final String AND_MESSAGE = "Two vector terms cannot be ANDed together. Each finds its own "
                                               + "nearest matches, so they rarely share any. Join them with OR, "
                                               + "or put both texts in one term.";
@@ -682,9 +684,11 @@ public class TestSearchExpressionQueryBuilder {
 
     @Test
     void testTimeRangeAroundTheExpressionNarrows() {
-        // The dashboard time range is ANDed around the whole expression as date conditions.
+        // The dashboard time range is ANDed around the whole expression as date conditions, as
+        // ResultStoreManager.addTimeRangeExpression builds it.
         final Query query = buildQuery(ExpressionOperator.builder()
-                .addTerm(TYPE_FIELD, Condition.EQUALS, "event")
+                .addTerm(TIME_FIELD, Condition.GREATER_THAN_OR_EQUAL_TO, "2026-12-01T00:00:00.000Z")
+                .addTerm(TIME_FIELD, Condition.LESS_THAN, "2026-12-02T00:00:00.000Z")
                 .addOperator(ExpressionOperator.builder()
                         .addOperator(not(THRESHOLD_FIELD, "a"))
                         .build())
@@ -692,6 +696,49 @@ public class TestSearchExpressionQueryBuilder {
 
         assertThat(getSimilarityChecks(query))
                 .hasSize(1);
+    }
+
+    @Test
+    void testNestedAndHoldingAVectorTermStillNarrows() {
+        // The feed in the inner AND narrows the rows, whatever else the AND holds.
+        final Query query = buildQuery(ExpressionOperator.builder()
+                .addOperator(ExpressionOperator.builder()
+                        .addTerm(FEED_FIELD, Condition.EQUALS, "x")
+                        .addTerm(VECTOR_FIELD, Condition.EQUALS, "b")
+                        .build())
+                .addOperator(not(THRESHOLD_FIELD, "a"))
+                .build());
+
+        assertThat(getSimilarityChecks(query))
+                .hasSize(1);
+    }
+
+    @Test
+    void testConditionMatchingEveryRowDoesNotNarrow() {
+        // `= *` matches every row with a value, so the similarity of every row would still be worked out.
+        assertThatThrownBy(() -> buildQuery(ExpressionOperator.builder()
+                .addTerm(FEED_FIELD, Condition.EQUALS, "*")
+                .addOperator(not(THRESHOLD_FIELD, "a"))
+                .build()))
+                .isInstanceOf(SearchException.class)
+                .hasMessage(NOT_NARROWED_MESSAGE);
+        assertThatThrownBy(() -> buildQuery(ExpressionOperator.builder()
+                .addTerm(THRESHOLD_FIELD, Condition.EQUALS, "*")
+                .addOperator(not(THRESHOLD_FIELD, "a"))
+                .build()))
+                .isInstanceOf(SearchException.class)
+                .hasMessage(NOT_NARROWED_MESSAGE);
+    }
+
+    @Test
+    void testBlankTermDoesNotNarrow() {
+        // A term with no value is left out of the query, so it limits nothing.
+        assertThatThrownBy(() -> buildQuery(ExpressionOperator.builder()
+                .addTerm(FEED_FIELD, Condition.EQUALS, " ")
+                .addOperator(not(THRESHOLD_FIELD, "a"))
+                .build()))
+                .isInstanceOf(SearchException.class)
+                .hasMessage(NOT_NARROWED_MESSAGE);
     }
 
     @Test
@@ -951,6 +998,7 @@ public class TestSearchExpressionQueryBuilder {
         for (final String field : List.of(FEED_FIELD, STATUS_FIELD, TYPE_FIELD)) {
             indexFieldCache.put(field, LuceneIndexField.createField(field, AnalyzerType.KEYWORD));
         }
+        indexFieldCache.put(TIME_FIELD, LuceneIndexField.createDateField(TIME_FIELD));
         indexFieldCache.put(VECTOR_FIELD, LuceneIndexField.builder()
                 .fldName(VECTOR_FIELD)
                 .fldType(FieldType.DENSE_VECTOR)

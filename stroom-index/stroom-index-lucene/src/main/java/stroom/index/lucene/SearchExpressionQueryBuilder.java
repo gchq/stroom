@@ -90,6 +90,8 @@ class SearchExpressionQueryBuilder {
     /// searches the index and becomes its own nearest neighbour search, with its own pass over any
     /// filter, so the cost grows with every text. Some embedding servers also refuse larger batches.
     static final int MAX_VECTOR_TEXTS = 32;
+    // The cost, for ordering checks, of each dimension of a vector whose similarity is worked out.
+    private static final float SIMILARITY_MATCH_COST_PER_DIMENSION = 2F;
     private final DocRef indexDocRef;
     private final IndexFieldCache indexFieldCache;
     private final WordListProvider wordListProvider;
@@ -314,13 +316,13 @@ class SearchExpressionQueryBuilder {
     }
 
     /// @return `true` if the item only matches rows meeting a condition that is not a vector term.
+    /// An AND does if any of its children does, even beside a vector term.
     private boolean narrowsRows(final ExpressionItem item) {
-        if (!item.enabled() || holdsVectorTerm(item)) {
+        if (!item.enabled()) {
             return false;
         }
         if (item instanceof final ExpressionTerm term) {
-            final boolean hasValue = term.getDocRef() != null || !NullSafe.isBlankString(term.getValue());
-            return hasValue && !Condition.NOT_EQUALS.equals(term.getCondition());
+            return !holdsVectorTerm(term) && narrowsRows(term);
         }
         if (item instanceof final ExpressionOperator operator && NullSafe.hasItems(operator.getChildren())) {
             return switch (operator.op()) {
@@ -334,6 +336,21 @@ class SearchExpressionQueryBuilder {
             };
         }
         return false;
+    }
+
+    /// @return `true` if the term on a field that is not a vector field limits the rows. `!=` does
+    /// not, nor does `= *`, which every row with a value matches, nor a term with nothing to match,
+    /// which is left out of the query.
+    private static boolean narrowsRows(final ExpressionTerm term) {
+        final Condition condition = term.getCondition();
+        if (Condition.NOT_EQUALS.equals(condition)) {
+            return false;
+        }
+        if (Condition.IN_DICTIONARY.equals(condition) || Condition.IS_DOC_REF.equals(condition)) {
+            return term.getDocRef() != null;
+        }
+        final String value = NullSafe.trim(term.getValue());
+        return !value.isEmpty() && !"*".equals(value);
     }
 
     private Query createFilter(final Query enclosingFilter,
@@ -818,7 +835,7 @@ class SearchExpressionQueryBuilder {
                 throw new SearchException("Vector field '" + field + "' cannot be negated in a search that "
                                           + "nothing else narrows, as the similarity of every row would be "
                                           + "checked. AND it with another condition, such as a feed, or "
-                                          + "set a time range.");
+                                          + "set a time range if the index has a time field.");
             }
         }
 
@@ -940,9 +957,12 @@ class SearchExpressionQueryBuilder {
                                   final float threshold) {
         // Both sides are floats widened to doubles, so a score equal to the threshold matches.
         final double minimum = threshold;
+        // Working out the score reads the whole vector, so other checks on the row should run first.
+        final float matchCost = Math.max(SIMILARITY_MATCH_COST_PER_DIMENSION * queryVector.length, 100F);
         return new FunctionMatchQuery(
                 new FullPrecisionFloatVectorSimilarityValuesSource(queryVector, fieldName),
-                score -> score >= minimum);
+                score -> score >= minimum,
+                matchCost);
     }
 
     /// @return `true` if the thread was interrupted, or the exception was caused by an interruption.
