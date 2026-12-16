@@ -24,6 +24,7 @@ import stroom.entity.client.presenter.ReadOnlyChangeHandler;
 import stroom.explorer.client.presenter.DocSelectionBoxPresenter;
 import stroom.openai.shared.OpenAIModelDoc;
 import stroom.pipeline.shared.PipelineDoc;
+import stroom.query.api.datasource.DenseVectorFieldConfig;
 import stroom.query.client.presenter.DynamicFieldSelectionListModel;
 import stroom.search.elastic.client.presenter.ElasticIndexSettingsPresenter.ElasticIndexSettingsView;
 import stroom.search.elastic.shared.ElasticClusterDoc;
@@ -31,6 +32,7 @@ import stroom.search.elastic.shared.ElasticIndexDoc;
 import stroom.search.elastic.shared.ElasticIndexResource;
 import stroom.security.shared.DocumentPermission;
 import stroom.task.client.TaskMonitorFactory;
+import stroom.util.shared.NullSafe;
 
 import com.google.gwt.core.client.GWT;
 import com.google.inject.Inject;
@@ -39,6 +41,7 @@ import com.gwtplatform.mvp.client.HasUiHandlers;
 import com.gwtplatform.mvp.client.View;
 
 import java.util.UUID;
+import javax.validation.ValidationException;
 
 public class ElasticIndexSettingsPresenter extends DocPresenter<ElasticIndexSettingsView, ElasticIndexDoc>
         implements ElasticIndexSettingsUiHandlers {
@@ -129,12 +132,25 @@ public class ElasticIndexSettingsPresenter extends DocPresenter<ElasticIndexSett
         getView().setRerankTextFieldSuffix(index.getRerankTextFieldSuffix());
         getView().setRerankScoreFieldSuffix(index.getRerankScoreFieldSuffix());
         getView().setRerankScoreMinimum(index.getRerankScoreMinimum());
+        getView().setVectorSimilarityThreshold(NullSafe.getOrElse(
+                index.getVectorSimilarityThreshold(),
+                String::valueOf,
+                ""));
 
         pipelinePresenter.setSelectedEntityReference(index.getDefaultExtractionPipeline(), true);
     }
 
     @Override
     protected ElasticIndexDoc onWrite(final ElasticIndexDoc index) {
+        final Float vectorSimilarityThreshold;
+        try {
+            vectorSimilarityThreshold = DenseVectorFieldConfig.parseSimilarityThreshold(
+                    getView().getVectorSimilarityThreshold());
+        } catch (final IllegalArgumentException e) {
+            // Nothing else reports an exception thrown here, so say why the save stopped.
+            AlertEvent.fireError(this, e.getMessage(), null);
+            throw new ValidationException(e.getMessage());
+        }
         return index
                 .copy()
                 .clusterRef(clusterPresenter.getSelectedEntityReference())
@@ -147,6 +163,7 @@ public class ElasticIndexSettingsPresenter extends DocPresenter<ElasticIndexSett
                 .rerankTextFieldSuffix(getView().getRerankTextFieldSuffix())
                 .rerankScoreFieldSuffix(getView().getRerankScoreFieldSuffix())
                 .rerankScoreMinimum(getView().getRerankScoreMinimum())
+                .vectorSimilarityThreshold(vectorSimilarityThreshold)
                 .defaultExtractionPipeline(pipelinePresenter.getSelectedEntityReference())
                 .build();
     }
@@ -189,6 +206,10 @@ public class ElasticIndexSettingsPresenter extends DocPresenter<ElasticIndexSett
         Float getRerankScoreMinimum();
 
         void setRerankScoreMinimum(Float rerankScoreMinimum);
+
+        String getVectorSimilarityThreshold();
+
+        void setVectorSimilarityThreshold(String vectorSimilarityThreshold);
 
         void setVectorGenerationModelView(final View view);
 

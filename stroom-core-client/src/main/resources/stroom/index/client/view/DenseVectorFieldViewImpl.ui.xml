@@ -30,6 +30,11 @@
                         helpText="The number of nearest neighbors to gather when querying.">
             <v:ValueSpinner ui:field="nearestNeighbourCount" width="200px"/>
         </form:FormGroup>
+        <form:FormGroup identity="similarityThreshold"
+                        label="Similarity Threshold"
+                        helpText="The lowest similarity score, from 0 to 1, at which a row counts as similar to a search text. Nearest matches scoring below it are dropped, and a vector term can only be negated with NOT or != when it is set. Leave blank for none.">
+            <g:TextBox ui:field="similarityThreshold" width="200px"/>
+        </form:FormGroup>
         <form:FormGroup identity="RerankModel"
                         label="Reranking Model"
                         helpText="Choose the AI model to rerank KNN search results.">
