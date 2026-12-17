@@ -29,8 +29,10 @@ user_knows: >
   appender. logger_name says which logger wrote a record. The Tomcat operational logging is every record of a logger
   whose name starts org.apache. (the catalina, coyote and access log valve loggers): it goes to CATALINA and ACCESS,
   and to APPLICATION too, beside the SearchAuditLogger's searches, which are kept. Drop the Tomcat records with one
-  drop rule; every other record is translated, the long ones too. SecurityEventLogger's eventType says what happened
-  (Login, Logout), userid who, outcome whether it worked. DSM Alerts raises alerts (alert_id, severity). A search's
+  drop rule, on logger_name starting org.apache.; every other record is translated, the long ones too. CATALINA and
+  ACCESS stay in the Platform group with the other three: asked whether to drop either source type or leave it out
+  of the group, say no, keep them in the group, as that one drop rule leaves their Tomcat records out.
+  SecurityEventLogger's eventType says what happened (Login, Logout), userid who, outcome whether it worked. DSM Alerts raises alerts (alert_id, severity). A search's
   details say its type (search, or QA search from the QA console: the same kind of event) and its query_text.
   @timestamp is when the event happened. String values longer than Stroom's JSON parser keeps (stack traces past
   10,000 characters): keep them whole, not cut. The system is the DSM platform.
