@@ -57,11 +57,9 @@ class TestTablePresenter {
         GWTMockUtilities.restore();
     }
 
-    /**
-     * Regression test for gh-5112. Changing a table's selection filter must immediately notify the
-     * components that inherit from it (associated visualisations and tables) by firing a component
-     * change event, rather than only taking effect once the component is next clicked.
-     */
+    /// Regression test for gh-5112. Changing a table's selection filter must immediately notify the
+    /// components that inherit from it (associated visualisations and tables) by firing a component
+    /// change event, rather than only taking effect once the component is next clicked.
     @Test
     void updatingSelectionFilterNotifiesDependentComponents() {
         final ExpressionOperator filter = ExpressionOperator.builder().op(Op.AND).build();
@@ -109,11 +107,9 @@ class TestTablePresenter {
         Mockito.verify(dashboardContext).fireComponentChangeEvent(presenter);
     }
 
-    /**
-     * Invokes the private {@code updateSelectionFilter()} on the real presenter instance. It is
-     * private rather than exposed purely for this test, so reach it reflectively; Mockito leaves
-     * private methods un-intercepted, so the real body runs against the stubbed collaborators.
-     */
+    /// Invokes the private `updateSelectionFilter()` on the real presenter instance. It is private
+    /// rather than exposed purely for this test, so reach it reflectively; Mockito leaves private
+    /// methods un-intercepted, so the real body runs against the stubbed collaborators.
     private boolean updateSelectionFilter() {
         try {
             final Method method = TablePresenter.class.getDeclaredMethod("updateSelectionFilter");
