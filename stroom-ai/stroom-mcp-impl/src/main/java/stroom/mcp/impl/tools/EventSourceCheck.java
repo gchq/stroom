@@ -277,7 +277,7 @@ final class EventSourceCheck {
                     rows, Map.of(), both(both(EventSourceStep.validator(eachNamed), validator), sourcesAsFallbacks),
                     askOptional && asksAgent
                             ? optional.size()
-                            : 0, table);
+                            : 0, table, EventSourceForm.optionalGaps(optional, headers, fill));
             answers.preselected(build, placed, asked.answered());
             asked.declined().forEach(row -> notAsked.add(row.element()));
             if (!asked.unanswered().isEmpty()) {

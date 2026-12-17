@@ -31,6 +31,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -189,7 +190,9 @@ class TestEventSourceStep {
                 "Header 'Hostname': web01, in 1 of 2 parts", "title=Generator",
                 "title=Optional values", "Accept all 1", EventSourceForm.LEAVE_ALL, EventSourceForm.CHANGE_SOME)
                 // Not a row of its own, and no Markdown in forms.
-                .doesNotContain("Header 'MySecurityClassification'", "**", "|---");
+                .doesNotContain("Header 'MySecurityClassification'", "**", "|---")
+                // Carried by every part: no fallback asked for it (decided by the user 2026-12-17).
+                .doesNotContain("No value where it is missing");
         final Map<String, Object> mapping = JsonValues.mapOrEmpty(draft.get("mapping"));
         assertThat(JsonValues.maps(mapping.get("common"))).contains(
                 Map.of("path", "EventSource/System/Name", "value", "Web shop"),
@@ -219,6 +222,72 @@ class TestEventSourceStep {
                 .contains(Map.of("path", "EventSource/System/Environment", "meta", "Environment"),
                         Map.of("path", "EventSource/System/Classification/Text", "meta",
                                 "MySecurityClassification"));
+    }
+
+    @Test
+    void anOptionalValuesHeaderSomePartsLackAsksAFallbackWrittenWhereItIsMissingAndNotMapped() {
+        // Seen in chat 238: System/Classification/Text from a header missing from 1 of 15 parts, and 151 of one
+        // stream's 515 events had no classification. Decided by the user 2026-12-17: the optional values' form asks
+        // a fallback for a source some parts or records lack, typed or none (the element left out there, as before).
+        classifiedSample(16L);
+        world.forms = true;
+        world.answers.put("Type another name", "Web shop");
+        world.answers.put("System/Classification/Text", "Type a value for where it is missing");
+        world.answers.put("Value where it is missing", "UNCLASSIFIED");
+        listHeaders(16L);
+        final Map<String, Object> args = new LinkedHashMap<>();
+        args.put("stream_ids", List.of(16));
+        args.put("build", BUILD);
+        args.put(EventSourceForm.HEADERS_ARG, matching());
+        args.put(EventSourceForm.PROPOSALS_ARG, Map.of());
+        args.put(EventSourceStandard.ARG, Map.of("System/Classification/Text", Map.of("OFFICIAL",
+                List.of("Official"))));
+
+        assertThat(world.callOnce(tool, args)).containsEntry("status", "needs_showing");
+        final Map<String, Object> draft = world.call(tool, args);
+
+        // One question more in the optional values' form, short, its gap said in the table shown first.
+        assertThat(EventSourceForms.shown(world)).contains("title=System/Classification/Text",
+                "No value where it is missing", "Type a value for where it is missing");
+        // Written where the header is missing, after the standardised map, which doesn't take it.
+        assertThat(JsonValues.maps(JsonValues.mapOrEmpty(draft.get("mapping")).get("common"))).contains(Map.of(
+                "path", "EventSource/System/Classification/Text", "meta", "MySecurityClassification",
+                "map", Map.of("Official", "OFFICIAL"), "keep_unmapped", true, "default", "UNCLASSIFIED"));
+    }
+
+    @Test
+    void anOptionalValuesFallbackLeftAsNoneLeavesTheElementOutWhereItIsMissing() {
+        classifiedSample(17L);
+        world.forms = true;
+        world.answers.put("Type another name", "Web shop");
+        listHeaders(17L);
+        final Map<String, Object> args = Map.of("stream_ids", List.of(17), "build", BUILD,
+                EventSourceForm.HEADERS_ARG, matching(), EventSourceForm.PROPOSALS_ARG, Map.of());
+
+        world.callOnce(tool, args);
+        final Map<String, Object> draft = world.call(tool, args);
+
+        assertThat(EventSourceForms.shown(world)).contains("No value where it is missing");
+        assertThat(JsonValues.maps(JsonValues.mapOrEmpty(draft.get("mapping")).get("common"))).contains(Map.of(
+                "path", "EventSource/System/Classification/Text", "meta", "MySecurityClassification"));
+    }
+
+    // A stream of three parts, the classification header written two ways and missing from the last.
+    private void classifiedSample(final long stream) {
+        Mockito.when(world.sampleStreamTexts.read(List.of(stream))).thenReturn(new SampleStreamTexts.Texts(
+                Map.of("stream " + stream, RECORDS), List.of()));
+        final List<Map<String, String>> parts = new ArrayList<>();
+        for (final String classification : Arrays.asList("OFFICIAL", "Official", null)) {
+            final Map<String, String> part = new LinkedHashMap<>();
+            part.put("Environment", "Production");
+            part.put("Generator", "logstash");
+            part.put("Hostname", "web01");
+            if (classification != null) {
+                part.put("MySecurityClassification", classification);
+            }
+            parts.add(part);
+        }
+        Mockito.when(world.sampleStreamTexts.partHeaders(List.of(stream))).thenReturn(parts);
     }
 
     @Test

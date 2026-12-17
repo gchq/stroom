@@ -77,6 +77,8 @@ final class EventSourceAnswers {
     static final String OPTIONAL_DECIDED = "event_source_optional";
     /// The build record's optional values waiting for the agent's choices.
     static final String OPTIONAL_PENDING = "event_source_optional_pending";
+    // The optional values' form's key of a value's fallback question, before its element.
+    private static final String FALLBACK_OF = "fallback:";
     /// The build record's mark that a draft asked the agent for suggestions.
     static final String PROPOSALS_ASKED = "event_source_proposals_asked";
     /// Whether the agent's standardised values kept were checked against the sample ([EventSourceStandard]).
@@ -175,6 +177,37 @@ final class EventSourceAnswers {
               final Validator validator,
               final int optional,
               final String table) {
+        return ask(call, context, action, build, rows, reasons, validator, optional, table, Map.of());
+    }
+
+    /// As [#ask(ToolCall, ToolCallContext, String, String, List, Map, Validator, int, String)], the optional values'
+    /// form also asking a fallback for each value whose source some parts or records lack (decided by the user
+    /// 2026-12-17, seen in chat 238): a value typed, written where the source is missing, or none (the element left
+    /// out there, as before).
+    ///
+    /// @param call         The call asking.
+    /// @param context      Its context.
+    /// @param action       The tool asking.
+    /// @param build        The build, or null.
+    /// @param rows         The rows to ask.
+    /// @param reasons      Why an earlier answer to a row was refused, by element.
+    /// @param validator    Checks an answer.
+    /// @param optional     How many optional values the table shows: 0 for no such form.
+    /// @param table        The optional values' table, or null.
+    /// @param optionalGaps What each optional value's source lacks, by element ([EventSourceForm#optionalGaps]).
+    /// @return As [#ask(ToolCall, ToolCallContext, String, String, List, Map, Validator, int, String)] does, with the
+    /// fallbacks typed.
+    @SuppressWarnings("checkstyle:ParameterNumber")
+    Asked ask(final ToolCall call,
+              final ToolCallContext context,
+              final String action,
+              final String build,
+              final List<EventSourceForm.Row> rows,
+              final Map<String, String> reasons,
+              final Validator validator,
+              final int optional,
+              final String table,
+              final Map<String, String> optionalGaps) {
         final Map<String, List<EventSourceForm.Row>> groups = new LinkedHashMap<>();
         rows.forEach(row -> groups.computeIfAbsent(EventSourceForm.group(row.element()), ignored -> new ArrayList<>())
                 .add(row));
@@ -221,10 +254,12 @@ final class EventSourceAnswers {
         if (optional > 0 && asking.cancelled) {
             asking.unanswered.add("Optional values");
         } else if (optional > 0 && asking.shown) {
-            final Map<String, Consent.OpenQuestion> questions = Map.of(OPTIONAL, new Consent.OpenQuestion(
-                    "Optional values", EventSourceForm.optionalOptions(optional), EventSourceForm.CHANGE_SOME,
-                    EventSourceForm.CHANGE_TITLE, Map.of(), List.of(), EventSourceForm.optionalDescription(optional),
-                    null));
+            final Map<String, Consent.OpenQuestion> questions = new LinkedHashMap<>();
+            questions.put(OPTIONAL, new Consent.OpenQuestion("Optional values", EventSourceForm.optionalOptions(
+                    optional), EventSourceForm.CHANGE_SOME, EventSourceForm.CHANGE_TITLE, Map.of(), List.of(),
+                    EventSourceForm.optionalDescription(optional), null));
+            // A source some parts or records lack: a fallback for it, or none (decided by the user 2026-12-17).
+            optionalGaps.keySet().forEach(element -> questions.put(FALLBACK_OF + element, fallbackQuestion(element)));
             if (table != null) {
                 ShownAgain.shownInChat(call, context, table);
             }
@@ -515,7 +550,7 @@ final class EventSourceAnswers {
             final Consent.OpenAnswer given = form.get().get(OPTIONAL);
             final Optional<String> blank = nothingTyped(EventSourceForm.CHANGE_SOME, given);
             if (blank.isEmpty()) {
-                return optionalAnswer(given);
+                return optionalAnswer(given, form.get());
             }
             if (round > 1) {
                 declined(build, context, List.of(OPTIONAL), blank.get());
@@ -580,20 +615,38 @@ final class EventSourceAnswers {
                 EventSourceForm.targets(row));
     }
 
-    // What the user said of the optional values; null where nothing.
-    private static OptionalAnswer optionalAnswer(final Consent.OpenAnswer given) {
+    // What the user said of the optional values, with the fallbacks typed; null where nothing.
+    private static OptionalAnswer optionalAnswer(final Consent.OpenAnswer given,
+                                                 final Map<String, Consent.OpenAnswer> form) {
         if (given == null) {
             return null;
         }
+        // A fallback chosen with nothing typed is none: the element left out where its source is missing.
+        final Map<String, String> fallbacks = new LinkedHashMap<>();
+        form.forEach((key, answer) -> {
+            if (key.startsWith(FALLBACK_OF) && answer != null
+                && EventSourceForm.TYPE_FALLBACK.equals(answer.chosen()) && NullSafe.isNonBlankString(answer.typed())) {
+                fallbacks.put(key.substring(FALLBACK_OF.length()), answer.typed().strip());
+            }
+        });
         if (EventSourceForm.LEAVE_ALL.equals(given.chosen())) {
-            return new OptionalAnswer(OptionalChoice.LEAVE, null);
+            return new OptionalAnswer(OptionalChoice.LEAVE, null, Map.of());
         }
         if (EventSourceForm.CHANGE_SOME.equals(given.chosen()) || NullSafe.isNonBlankString(given.typed())) {
             return NullSafe.isBlankString(given.typed())
                     ? null
-                    : new OptionalAnswer(OptionalChoice.CHANGE, given.typed());
+                    : new OptionalAnswer(OptionalChoice.CHANGE, given.typed(), fallbacks);
         }
-        return new OptionalAnswer(OptionalChoice.ACCEPT, null);
+        return new OptionalAnswer(OptionalChoice.ACCEPT, null, fallbacks);
+    }
+
+    // An optional value's fallback question: none, the default, or a value typed (decided by the user 2026-12-17);
+    // what its source lacks is said in the table shown first.
+    private static Consent.OpenQuestion fallbackQuestion(final String element) {
+        return new Consent.OpenQuestion(element, List.of(EventSourceForm.NO_FALLBACK), EventSourceForm.TYPE_FALLBACK,
+                EventSourceForm.FALLBACK_TYPED_TITLE, Map.of(), List.of(), "What to write where its source is "
+                                                                           + "missing (see the table above). With no "
+                                                                           + "value, it is left out there.", null);
     }
 
     /// @param build The build, or null.
@@ -784,7 +837,7 @@ final class EventSourceAnswers {
             for (final EventSourceForm.Extra extra : optional) {
                 if (pending.contains(extra.element())) {
                     now.put(extra.element(), ACCEPTED);
-                    accept(extra, settled, chosen);
+                    accept(withFallback(extra, fallbacks(build).get(extra.element())), settled, chosen);
                 }
             }
             pending.forEach(element -> {
@@ -824,9 +877,14 @@ final class EventSourceAnswers {
                                          final String again,
                                          final List<? super String> notes) {
         final Map<String, String> decided = new LinkedHashMap<>();
+        if (said.choice() != OptionalChoice.LEAVE) {
+            // Kept as their elements' fallbacks: a record field kept as drafted gets its own where it is written, and
+            // a value accepted once the agent's choices come takes it then.
+            keepFallbacks(build, said.fallbacks());
+        }
         switch (said.choice()) {
             case ACCEPT -> optional.forEach(extra -> {
-                accept(extra, settled, chosen);
+                accept(withFallback(extra, said.fallbacks().get(extra.element())), settled, chosen);
                 decided.put(extra.element(), ACCEPTED);
             });
             case LEAVE -> optional.forEach(extra -> decided.put(extra.element(), LEFT_OUT));
@@ -843,6 +901,26 @@ final class EventSourceAnswers {
         }
         decideOptional(build, decided);
         return decided;
+    }
+
+    // An optional value with the fallback the user typed for where its source is missing, if any.
+    private static EventSourceForm.Extra withFallback(final EventSourceForm.Extra extra, final String fallback) {
+        if (fallback == null) {
+            return extra;
+        }
+        final EventSourceForm.Answer answer = extra.proposed();
+        return new EventSourceForm.Extra(extra.element(), new EventSourceForm.Answer(answer.field(),
+                answer.header(), fallback, answer.orFields(), answer.written()), extra.fromRecords());
+    }
+
+    // Keeps fallbacks given as their elements' ([#FALLBACKS]), over those kept before.
+    private void keepFallbacks(final String build, final Map<String, String> given) {
+        if (NullSafe.isBlankString(build) || given.isEmpty()) {
+            return;
+        }
+        final Map<String, Object> fallbacks = new LinkedHashMap<>(choice(build, FALLBACKS));
+        fallbacks.putAll(given);
+        remember(build, FALLBACKS, fallbacks);
     }
 
     // An optional value accepted: a header or value written and kept; a record field alone kept as drafted.
@@ -1350,10 +1428,25 @@ final class EventSourceAnswers {
 
     /// What the user said of the optional values.
     ///
-    /// @param choice Accept all, leave them all out, or change some.
-    /// @param words  What the user typed to change, for [OptionalChoice#CHANGE]; else null.
-    record OptionalAnswer(OptionalChoice choice, String words) {
+    /// @param choice    Accept all, leave them all out, or change some.
+    /// @param words     What the user typed to change, for [OptionalChoice#CHANGE]; else null.
+    /// @param fallbacks The fallbacks typed for where an optional value's source is missing, by element.
+    record OptionalAnswer(OptionalChoice choice, String words, Map<String, String> fallbacks) {
 
+        /// @param choice    Accept all, leave them all out, or change some.
+        /// @param words     What the user typed to change, or null.
+        /// @param fallbacks The fallbacks typed, by element, or null for none.
+        OptionalAnswer {
+            fallbacks = NullSafe.map(fallbacks);
+        }
+
+        /// What the user said of the optional values, no fallback typed.
+        ///
+        /// @param choice Accept all, leave them all out, or change some.
+        /// @param words  What the user typed to change, or null.
+        OptionalAnswer(final OptionalChoice choice, final String words) {
+            this(choice, words, Map.of());
+        }
     }
 
 }

@@ -8808,7 +8808,7 @@ records hold no object of is left out.
     Device/Classification/Text, mapped, matched to a header or kept, never does, so Device is still asked, decided by
     the user 2026-12-16). Every other element found (a matched header, a record field
     the draft writes at it, Organisation, Version, Classification, Device/Location...) is an **optional value**: no
-    row; it goes in a Markdown table (`Element | From | Sample values | Filled in`), returned before the forms as
+    row; it goes in a Markdown table (`EventSource element | From | Sample values | Filled in`), returned before the forms as
     `status: needs_showing` with `table`, `hint` and `next` (the same arguments), as the Data names' table is (in
     Stroom AI's chat, shown there right above the last form, in the same call, since 2026-12-16). The
     last form then asks `Optional values` (description: "The table above lists N EventSource values ..."): `Accept
@@ -8816,7 +8816,12 @@ records hold no object of is left out.
     field alone stays as drafted. Left out, its entries are taken out, now and on every redraft
     (`event_source_optional`). Changed, the user's words go to the agent in a note; it drafts again with
     `event_source_choices` for those changed (`null` or `""` leaves one out), the others taken as proposed
-    (`event_source_optional_pending`). Without forms the table is `event_source_optional` in the result with a note
+    (`event_source_optional_pending`). Where an optional value's source is a header some parts lack, or a record
+    field (or those tried after it) empty in some sampled records, the same form asks a fallback for it, titled by
+    its element: `No value where it is missing` (the default: left out there, as before) or `Type a value for where it
+    is missing`; typed, it is the entry's `default`, written where the source is missing and not standardised by its
+    map, kept with the build's fallbacks (decided by the user 2026-12-17, seen in chat 238: a classification header
+    missing from 1 of 15 parts). Without forms the table is `event_source_optional` in the result with a note
     to show it and ask. No table and no question where there is no optional value.
   * **One form per group**, in the schema's order, shown one after another in the call: a group is the element
     directly below EventSource (System, Generator, Device), never a list of names; a group with nothing to ask is

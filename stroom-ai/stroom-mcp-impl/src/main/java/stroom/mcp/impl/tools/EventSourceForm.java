@@ -95,6 +95,13 @@ final class EventSourceForm {
     static final String CHANGE_SOME = "Change some";
     /// Its option leaving them all out.
     static final String LEAVE_ALL = "Leave them all out";
+    /// An optional value's fallback question's option writing nothing where its source is missing (decided by the
+    /// user 2026-12-17, seen in chat 238): the element left out there, as before.
+    static final String NO_FALLBACK = "No value where it is missing";
+    /// An optional value's fallback question's option taking a value typed for where its source is missing.
+    static final String TYPE_FALLBACK = "Type a value for where it is missing";
+    /// The typed box's title of an optional value's fallback question.
+    static final String FALLBACK_TYPED_TITLE = "Value where it is missing";
     /// Its typed box's title.
     static final String CHANGE_TITLE = "Type what to change";
     /// The title of a typed box for a source type's own System/Name.
@@ -2102,6 +2109,43 @@ final class EventSourceForm {
             out.append("\n");
         }
         return out.toString().stripTrailing();
+    }
+
+    /// The optional values whose source some sample parts or records lack, each asked a fallback in the optional
+    /// values' form (decided by the user 2026-12-17; seen in chat 238: a classification header missing from 1 of 15
+    /// parts left 151 of one stream's 515 events without one): a header missing from some parts, or a record field
+    /// (and those tried after it) empty in some sampled records; not a value given, nor a source whose gaps can't be
+    /// told.
+    ///
+    /// @param optional The optional values ([Plan#optional]).
+    /// @param headers  The sample parts' headers.
+    /// @param fill     What the sample's records hold in each record field.
+    /// @return What each lacks, by element, e.g. `missing from 1 of 15 parts` or `empty in 3 of 40 sampled records`.
+    static Map<String, String> optionalGaps(final List<Extra> optional,
+                                            final EventSourceHeaders.Headers headers,
+                                            final SampleFill fill) {
+        final Map<String, String> out = new LinkedHashMap<>();
+        for (final Extra extra : optional) {
+            final Answer answer = extra.proposed();
+            if (answer.value() != null) {
+                continue;
+            }
+            if (answer.field() != null) {
+                final List<String> fields = new ArrayList<>(List.of(answer.field()));
+                fields.addAll(answer.orFields());
+                valuesOf(fill, fields)
+                        .filter(values -> values.contains(null))
+                        .ifPresent(values -> out.put(extra.element(), "empty in " + values.stream()
+                                .filter(Objects::isNull).count() + " of " + values.size() + SAMPLED_RECORDS));
+            } else if (answer.header() != null) {
+                headers.named(answer.header())
+                        .filter(header -> header.parts() < headers.parts())
+                        .ifPresent(header -> out.put(extra.element(), "missing from " + (headers.parts()
+                                                                                         - header.parts()) + " of "
+                                                                      + headers.parts() + " parts"));
+            }
+        }
+        return out;
     }
 
     /// What the sample shows of the required values' sources, shown in the chat before their forms (decided by the

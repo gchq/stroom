@@ -510,6 +510,27 @@ class TestEventSourceForm {
     }
 
     @Test
+    void anOptionalValueWhoseSourceSomePartsOrRecordsLackHasItsGapSaidForItsFallback() {
+        // Decided by the user 2026-12-17 (chat 238): the optional values' form asks a fallback for these only.
+        final List<EventSourceForm.Extra> optional = List.of(
+                new EventSourceForm.Extra("System/Classification/Text", new EventSourceForm.Answer(null, "Hostname",
+                        null), false),
+                new EventSourceForm.Extra("System/Version", new EventSourceForm.Answer("ver", null, null), true),
+                new EventSourceForm.Extra("System/Organisation", new EventSourceForm.Answer(null, "Generator", null),
+                        false),
+                new EventSourceForm.Extra("Device/Location/Site", new EventSourceForm.Answer(null, null, "HQ"), false),
+                new EventSourceForm.Extra("System/Description", new EventSourceForm.Answer("desc", null, null),
+                        true));
+
+        assertThat(EventSourceForm.optionalGaps(optional, HEADERS, fill(Map.of("ver", Arrays.asList("1", null, "2"),
+                "desc", List.of("a", "b")))))
+                .containsExactly(Map.entry("System/Classification/Text", "missing from 2 of 15 parts"),
+                        Map.entry("System/Version", "empty in 1 of 3 sampled records"));
+        assertThat(EventSourceForm.optionalGaps(optional, HEADERS, EventSourceForm.SampleFill.NONE))
+                .containsOnlyKeys("System/Classification/Text");
+    }
+
+    @Test
     void aHeaderMissingFromSomePartsIsOneRowItsValuesThenWhatIsMissing() {
         // Seen in chat 237: the header's values in one row and what is missing in another, with no source named.
         // Decided by the user 2026-12-17: a row a source, each value with its count, what is missing after them.

@@ -67,6 +67,20 @@ class TestXsltGeneratorStandardValues extends XsltRuns {
     }
 
     @Test
+    void aHeadersFallbackIsWrittenWhereAPartLacksItAsTypedNotMapped() {
+        // Decided by the user 2026-12-17 (chat 238): an optional value's header some parts lack takes a fallback,
+        // typed by the user and written as typed, the standardising map applying only to the header's values.
+        final XsltGenerator.Generated generated = generate(entry(Map.of("meta", HEADER, "default",
+                "Contoso Limited")));
+
+        assertThat(organisations(generated.xslt(), List.of("x"), Map.of()))
+                .as(generated.xslt())
+                .containsExactly("Contoso Limited");
+        assertThat(organisations(generated.xslt(), List.of("x"), Map.of(HEADER, "Contoso Limited")))
+                .containsExactly("Contoso Ltd");
+    }
+
+    @Test
     void valuesHoldingQuotesAmpersandsAndAngleBracketsAreMatchedAndWrittenWhole() {
         final Map<String, Object> entry = new LinkedHashMap<>();
         entry.put("path", ORGANISATION);
