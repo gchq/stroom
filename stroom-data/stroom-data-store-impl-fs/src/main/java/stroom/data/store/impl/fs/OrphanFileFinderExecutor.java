@@ -23,7 +23,6 @@ import stroom.task.api.TaskContext;
 import stroom.task.api.TaskContextFactory;
 import stroom.util.date.DateUtil;
 import stroom.util.io.FileUtil;
-import stroom.util.io.PathCreator;
 import stroom.util.logging.DurationTimer;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
@@ -36,7 +35,6 @@ import jakarta.inject.Provider;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
@@ -57,19 +55,16 @@ class OrphanFileFinderExecutor {
     private final Duration oldAge;
     private final Provider<OrphanFileFinder> orphanFileFinderProvider;
     private final TaskContextFactory taskContextFactory;
-    private final PathCreator pathCreator;
 
 
     @Inject
     OrphanFileFinderExecutor(final FsVolumeService volumeService,
                              final Provider<OrphanFileFinder> orphanFileFinderProvider,
                              final TaskContextFactory taskContextFactory,
-                             final Provider<DataStoreServiceConfig> config,
-                             final PathCreator pathCreator) {
+                             final Provider<DataStoreServiceConfig> config) {
         this.volumeService = volumeService;
         this.orphanFileFinderProvider = orphanFileFinderProvider;
         this.taskContextFactory = taskContextFactory;
-        this.pathCreator = pathCreator;
 
         Duration age;
         age = config.get().getFileSystemCleanOldAge().getDuration();
@@ -156,13 +151,6 @@ class OrphanFileFinderExecutor {
                             final Consumer<Path> orphanConsumer,
                             final Instant oldestDirTime,
                             final TaskContext taskContext) {
-        final Path absDir = pathCreator.toAppPath(volume.getPath());
-        if (!Files.isDirectory(absDir)) {
-            LOGGER.error(() -> "Directory for file delete list does not exist '" +
-                               FileUtil.getCanonicalPath(absDir) +
-                               "'");
-        } else {
-            orphanFileFinderProvider.get().scanVolumePath(volume, orphanConsumer, oldestDirTime, taskContext);
-        }
+        orphanFileFinderProvider.get().findOrphanFiles(volume, orphanConsumer, oldestDirTime, taskContext);
     }
 }

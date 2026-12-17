@@ -65,6 +65,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
 // TODO - On master, move this class to stroom.data.store.impl.fs.standard
@@ -86,6 +87,7 @@ class FsStreamStore implements StreamStore {
     private final Provider<FsVolumeService> fsVolumeServiceProvider;
     private final PathCreator pathCreator;
     private final FsFileDeleter fsFileDeleter;
+    private final FsOrphanFileFinder fsOrphanFileFinder;
     private final Provider<DataStoreServiceConfig> dataStoreServiceConfigProvider;
     private final ScheduledExecutorService cleanUpExecutorService = Executors.newSingleThreadScheduledExecutor();
     private final AtomicBoolean hasShutdown = new AtomicBoolean(false);
@@ -97,6 +99,7 @@ class FsStreamStore implements StreamStore {
                   final Provider<FsVolumeService> fsVolumeServiceProvider,
                   final PathCreator pathCreator,
                   final FsFileDeleter fsFileDeleter,
+                  final FsOrphanFileFinder fsOrphanFileFinder,
                   final Provider<DataStoreServiceConfig> dataStoreServiceConfigProvider) {
 
         this.fileSystemStreamPathHelper = fileSystemStreamPathHelper;
@@ -105,6 +108,7 @@ class FsStreamStore implements StreamStore {
         this.fsVolumeServiceProvider = fsVolumeServiceProvider;
         this.pathCreator = pathCreator;
         this.fsFileDeleter = fsFileDeleter;
+        this.fsOrphanFileFinder = fsOrphanFileFinder;
         this.dataStoreServiceConfigProvider = dataStoreServiceConfigProvider;
     }
 
@@ -245,6 +249,15 @@ class FsStreamStore implements StreamStore {
                 isSuccessful,
                 volumePath,
                 dir);
+    }
+
+    /// Finds orphan files in the standard filesystem volume.
+    @Override
+    public void findOrphanFiles(final FsVolume volume,
+                                final Consumer<Path> orphanConsumer,
+                                final Instant oldestFileTime,
+                                final TaskContext taskContext) {
+        fsOrphanFileFinder.findOrphanFiles(volume, orphanConsumer, oldestFileTime, taskContext);
     }
 
     @Override

@@ -28,15 +28,22 @@ import stroom.data.store.impl.fs.shared.ValidationResult;
 import stroom.meta.shared.Meta;
 import stroom.meta.shared.SimpleMeta;
 import stroom.task.api.TaskContext;
+import stroom.util.logging.LambdaLogger;
+import stroom.util.logging.LambdaLoggerFactory;
+import stroom.util.logging.LogUtil;
 
+import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 
 /**
  * Interface for the various implementations of Stream Store, i.e. traditional FS, S3, etc.
  */
 public interface StreamStore {
+
+    LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(StreamStore.class);
 
     /**
      * Open a new target (i.e. new file) based on some meta data
@@ -53,6 +60,21 @@ public interface StreamStore {
     PhysicalDeleteOutcome physicallyDelete(final SimpleMeta simpleMeta,
                                            final DataVolume dataVolume,
                                            final Progress progress);
+
+    /**
+     * Finds files that are not associated with a Meta record.
+     *
+     * @param volume         the volume to scan
+     * @param orphanConsumer called for each orphan file
+     * @param oldestFileTime files newer than this time must not be reported as orphans
+     * @param taskContext    the task context for the scan
+     */
+    default void findOrphanFiles(final FsVolume volume,
+                                 final Consumer<Path> orphanConsumer,
+                                 final Instant oldestFileTime,
+                                 final TaskContext taskContext) {
+        // No-op for stores that do not expose a filesystem.
+    }
 
 //    /**
 //     * Scans a batch of meta records to identify ones where the data is missing.
@@ -95,6 +117,8 @@ public interface StreamStore {
     default void clean(final List<PhysicalDeleteOutcome> ignoredPhysicalDeleteOutcomes,
                        final Instant deleteThreshold,
                        final Progress progress) {
+        LOGGER.debug(() -> LogUtil.message("clean() called for stream store {}. A no-op",
+                this.getClass().getSimpleName()));
         // no-op
     }
 
