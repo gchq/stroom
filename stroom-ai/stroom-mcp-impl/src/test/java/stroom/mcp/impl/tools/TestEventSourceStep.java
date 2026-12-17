@@ -31,9 +31,11 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -162,7 +164,8 @@ class TestEventSourceStep {
         // there (decided by the user 2026-12-14).
         final Map<String, Object> showing = world.callOnce(tool, args);
         assertThat(showing).containsEntry("status", "needs_showing");
-        assertThat(String.valueOf(showing.get("table"))).contains("| Element | From | Sample values | Filled in |",
+        assertThat(String.valueOf(showing.get("table"))).contains("| EventSource element | From | Sample values | "
+                                                                  + "Filled in |",
                 "| System/Classification/Text | header 'MySecurityClassification' | OFFICIAL | 2 of 2 parts |");
         assertThat(world.labelled).noneMatch(EventSourceForms.ANY);
 
@@ -345,7 +348,7 @@ class TestEventSourceStep {
 
         final Map<String, Object> showing = world.callOnce(tool, args);
         assertThat(String.valueOf(showing.get("table"))).contains(
-                "| Element | From | Sample values | Filled in | Written as |",
+                "| EventSource element | From | Sample values | Filled in | Written as |",
                 "| 'Contoso Limited' written as 'Contoso Ltd' |");
         final Map<String, Object> draft = world.call(tool, args);
 
@@ -354,9 +357,9 @@ class TestEventSourceStep {
                 "Header 'Environment' (2 values, e.g. Production)" + EventSourceStandard.AS_READ)
                 .doesNotContain("written as");
         // What the standardised option writes is in the table shown before the form, for a client over /mcp too.
-        assertThat(String.valueOf(showing.get("table"))).contains("| System/Environment | Header 'Environment' (2 "
-                                                                  + "values, e.g. Production), standardised: 'Prod' "
-                                                                  + "written as 'Production' |");
+        assertThat(String.valueOf(showing.get("table"))).contains("| System/Environment | Header 'Environment', "
+                                                                  + "standardised | 'Prod' written as 'Production' "
+                                                                  + "|");
         assertThat(JsonValues.maps(JsonValues.mapOrEmpty(draft.get("mapping")).get("common"))).contains(
                 Map.of("path", "EventSource/System/Environment", "meta", "Environment",
                         "map", Map.of("Prod", "Production"), "keep_unmapped", true),
@@ -505,7 +508,7 @@ class TestEventSourceStep {
         assertThat(JsonValues.strings(asked.get("notes"))).anySatisfy(note -> assertThat(note)
                 .startsWith("EventSource values for the user to settle")
                 .contains("Device/HostName: Record field 'host', else 'gw01' (proposed) or Record field 'host'",
-                        "a fallback is asked, as 'host' is empty in 1 of 3 sampled records",
+                        "a fallback is asked, as record field 'host' is empty in 1 of 3 sampled records",
                         "\"field:host|gw01\"", "\"field:host|<fallback>\"", EventSourceForm.CHOICES_ARG));
 
         final Map<String, Object> answered = draft(SAME_HOST, Map.of(EventSourceForm.CHOICES_ARG, Map.of(
@@ -726,6 +729,79 @@ class TestEventSourceStep {
         assertThat(JsonValues.strings(wanting.get("notes"))).anySatisfy(note -> assertThat(note)
                 .contains("(in case or punctuation, e.g. Contoso Ltd, CONTOSO LTD, Contoso Ltd., or abbreviated, e.g. "
                           + "Contoso Limited), also give " + EventSourceStandard.ARG));
+    }
+
+    @Test
+    void nextAsksForStandardisedValuesWhereAHeaderHoldsSeveralValues() {
+        // Seen in chat 237: meta_headers listed Organisation as Contoso Ltd (14 parts) and Contoso Limited (1), the
+        // note said to give event_source_standard mid-paragraph, and next asked only for suggestions: none was given.
+        // Decided by the user 2026-12-17: next says it too, where a header or field holds two values or more; the
+        // agent, not the server, tells which are one value written several ways.
+        world.forms = true;
+
+        final Map<String, Object> listed = world.call(tool, Map.of("stream_ids", List.of(9), "build", BUILD));
+
+        assertThat(listed).containsKey("meta_headers").containsKey(EventSourceStep.WANTED_KEY);
+        final Map<String, Object> next = JsonValues.mapOrEmpty(listed.get("next"));
+        assertThat(String.valueOf(next.get("do"))).contains("Check header 'Environment' for one value written several "
+                                                           + "ways (case, punctuation, abbreviation) and give "
+                                                           + EventSourceStandard.ARG + " for each")
+                .doesNotContain("Generator'", "Production", "Test");
+        assertThat(JsonValues.mapOrEmpty(JsonValues.mapOrEmpty(next.get("call")).get("arguments")))
+                .containsEntry(EventSourceStandard.ARG, "<for each value written several ways: {\"<element>\": "
+                                                        + "{\"<written as>\": [\"<value read>\", ...]}}>");
+    }
+
+    @Test
+    void theSourcesCheckedForOneValueWrittenSeveralWaysAreThoseHoldingAFewValues() {
+        // The headers and the record fields read by the rows and the optional values, holding 2 to MOST_VALUES values.
+        final EventSourceHeaders.Headers headers = new EventSourceHeaders.Headers(List.of(
+                new EventSourceHeaders.Header("Organisation", Map.of("Contoso Ltd", 14, "Contoso Limited", 1), 15),
+                new EventSourceHeaders.Header("Generator", Map.of("logstash", 15), 15)), 15);
+        final EventSourceForm.Row row = new EventSourceForm.Row("System/Environment", List.of(
+                new EventSourceForm.Option("Record field 'env'", new EventSourceForm.Answer("env", null, null)),
+                new EventSourceForm.Option("Record field 'host'", new EventSourceForm.Answer("host", null, null)),
+                new EventSourceForm.Option("Record field 'one'", new EventSourceForm.Answer("one", null, null))),
+                "Type the environment");
+        final EventSourceForm.Extra tenant = new EventSourceForm.Extra("System/Organisation",
+                new EventSourceForm.Answer("tenant", null, null), true);
+        final Map<String, List<String>> values = Map.of(
+                "env", Arrays.asList("Prod", "PROD", null),
+                "host", List.of("a", "b", "c", "d", "e", "f"),
+                "one", List.of("x", "x", "x"),
+                "tenant", List.of("Contoso", "contoso", "Contoso"),
+                "unread", List.of("p", "q"));
+
+        assertThat(EventSourceStep.severalValued(headers, List.of(row), List.of(tenant),
+                field -> Optional.ofNullable(values.get(field))))
+                .containsExactly("header 'Organisation'", "record field 'env'", "record field 'tenant'");
+        assertThat(EventSourceStep.severalValued(new EventSourceHeaders.Headers(List.of(), 0), List.of(), List.of(),
+                EventSourceForm.SampleFill.NONE)).isEmpty();
+    }
+
+    @Test
+    void nextAsksForNoStandardisedValuesWhereEveryHeaderAndFieldHoldsOneValue() {
+        oneValueHeaders(14L, NO_HOST);
+        world.forms = true;
+
+        final Map<String, Object> listed = world.call(tool, Map.of("stream_ids", List.of(14), "build", BUILD));
+
+        assertThat(listed).containsKey(EventSourceStep.WANTED_KEY);
+        final Map<String, Object> next = JsonValues.mapOrEmpty(listed.get("next"));
+        assertThat(String.valueOf(next.get("do"))).startsWith("Suggest values for")
+                .doesNotContain("written several ways", EventSourceStandard.ARG);
+        assertThat(JsonValues.mapOrEmpty(JsonValues.mapOrEmpty(next.get("call")).get("arguments")))
+                .doesNotContainKey(EventSourceStandard.ARG);
+    }
+
+    // A stream of the records given, its two parts carrying one value of each header.
+    private void oneValueHeaders(final long stream, final String records) {
+        Mockito.when(world.sampleStreamTexts.read(List.of(stream))).thenReturn(new SampleStreamTexts.Texts(
+                Map.of("stream " + stream, records), List.of()));
+        final Map<String, String> part = new LinkedHashMap<>();
+        part.put("Environment", "Production");
+        part.put("Generator", "logstash");
+        Mockito.when(world.sampleStreamTexts.partHeaders(List.of(stream))).thenReturn(List.of(part, part));
     }
 
     @Test

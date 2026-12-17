@@ -172,8 +172,7 @@ final class EventSourceStandard {
                 // 2026-12-17).
                 out.add(new EventSourceForm.Option(option.label() + STANDARDISED,
                         withWritten(option.answer(), written), option.element(), option.why(), option.suggested(),
-                        option.lacking(), option.label() + STANDARDISED + ": "
-                                          + EventSourceForm.writtenSaid(written)));
+                        option.lacking(), EventSourceForm.writtenSaid(written)));
                 out.add(new EventSourceForm.Option(option.label() + AS_READ, option.answer(), option.element(),
                         option.why(), option.suggested(), option.lacking(), option.detail()));
             }

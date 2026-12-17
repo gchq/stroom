@@ -8765,7 +8765,11 @@ records hold no object of is left out.
   e.g. Production)` / `'Prod' (as given)` / `Another value (type it below)`; each value per part (`Header 'Environment':
   Production (12 parts), Test (3 parts)`), a source some parts or records lack, and a standardised value's mapping are
   in the chat's table above the forms (`What the sample shows of the required EventSource values:`, since 2026-12-17,
-  decided by the user: short form wording, the detail in the chat before the form).
+  decided by the user: short form wording, the detail in the chat before the form): `| EventSource element | Source |
+  Sample values |`, a row a source (`| System/Environment | Header 'Environment' | Production (13 parts), PreProduction
+  (1 part); missing from 1 of 15 parts |`; a record field's values with their records, `; empty in N of M sampled
+  records` after them; a standardised source's row what it writes), why a fallback is asked folded into its source's
+  row.
   A required element's row (System/Name, Environment, Generator, Device in its first child's row read from a source)
   asks its fallback too, the value written where its source is empty, in the same row (decided by the user
   2026-12-13, replacing the fallback the save asked from step_sample's `event_source_empty`, which went stale in Haiku
@@ -8865,7 +8869,9 @@ records hold no object of is left out.
     'Contoso Ltd'` then `..., as read`; the optional values' table gains a `Written as` column. Written as a map
     with `keep_unmapped`: a value not listed is written as read. The suggestions note names it in one sentence,
     the agent deciding: a value written several ways in case or punctuation (Contoso Ltd, CONTOSO LTD, Contoso Ltd.)
-    or abbreviated (Contoso Limited); the server lists no variants itself (decided by the user 2026-12-17). A case
+    or abbreviated (Contoso Limited); the server lists no variants itself (decided by the user 2026-12-17). Where a header, or a record field the rows or optional
+    values read, holds 2 to 5 values, the draft's `next.do` also says to check those sources (named, not their values)
+    and give `event_source_standard`, and `next.call` carries its template (seen in chat 237). A case
     or punctuation variant has the same words, so is never refused as a qualifier lost.
   * **Sets at least one of whose values is needed** (a required element none of whose children is required, found
     from the schema; 4.1's Device): a question per child the data fill well (a record field or header filling more

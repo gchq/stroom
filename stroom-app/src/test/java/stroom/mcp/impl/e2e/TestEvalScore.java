@@ -2426,9 +2426,9 @@ class TestEvalScore {
         final String table = """
                 What the sample shows of the required EventSource values:
 
-                | Value | In the sample |
-                |---|---|
-                | System/Environment | Header 'Environment': Production (4 parts), PreProduction (1 part) |
+                | EventSource element | Source | Sample values |
+                |---|---|---|
+                | System/Environment | Header 'Environment' | Production (4 parts), PreProduction (1 part) |
                 """;
         final String otherRow = table.replace("| System/Environment |", "| System/Name |");
 

@@ -67,6 +67,10 @@ final class EventSourceStep {
     /// The draft result's key, while suggestions are wanted for a group's System/Name ([#WANTED_KEY]), listing its
     /// source types, each one's name asked too; [#withRedraftNext] takes it out once `next` names them.
     static final String NAMES_EACH_KEY = "event_source_names_each_wanted";
+    /// The draft result's key, while suggestions are wanted ([#WANTED_KEY]), listing the headers and the record fields
+    /// offered for EventSource values that hold a few values each ([#severalValued]); [#withRedraftNext] takes it out
+    /// once `next` names them.
+    static final String SEVERAL_VALUES_KEY = "event_source_several_values";
     /// What `next`'s redraft gives an argument too long to repeat ([#withRedraftNext]).
     static final String AS_IN_THIS_CALL = "<as in this call>";
     /// The draft result's key holding the optional values' table where no form can be shown.
@@ -349,12 +353,16 @@ final class EventSourceStep {
             // The suggestions asked in the same round, never a round of their own after it.
             String proposalAsk = "";
             if (asksAgent && !proposalsSettled && !answers.proposalsAsked(build)) {
-                final List<String> wanting = wanting(rows(EventSourceForm.plan(mapping, candidates, headers,
+                final EventSourceForm.Plan unmatched = EventSourceForm.plan(mapping, candidates, headers,
                         Map.of(), givenValues, kept, skip, List.of(), required, EventSourceForm.SampleFill.NONE,
-                        forced), eachNamed, feed, proposals, required, candidates));
+                        forced);
+                final List<EventSourceForm.Row> unmatchedRows = rows(unmatched, eachNamed, feed, proposals,
+                        required, candidates);
+                final List<String> wanting = wanting(unmatchedRows);
                 if (!wanting.isEmpty()) {
                     answers.proposalsAsked(build, true);
-                    putWanted(result, wanting, eachNamed);
+                    putWanted(result, wanting, eachNamed, severalValued(headers, unmatchedRows, unmatched.optional(),
+                            fill));
                     proposalAsk = " " + proposalAsk(wanting, eachNamed);
                 }
             }
@@ -420,7 +428,7 @@ final class EventSourceStep {
             EventSourceForm.apply(mapping, settled);
             answers.keep(build, chosen);
             namedEach(build, eachNamed, namesEach, mapping);
-            putWanted(result, wanting, eachNamed);
+            putWanted(result, wanting, eachNamed, severalValued(headers, rows, optional, fill));
             notes.add(proposalAsk(wanting, eachNamed) + " The EventSource values are then asked in forms, "
                       + "one a group.");
             return Optional.empty();
@@ -718,11 +726,54 @@ final class EventSourceStep {
     // one's name asked too.
     private static void putWanted(final Map<String, Object> result,
                                   final List<String> wanting,
-                                  final SourceTypeScope eachNamed) {
+                                  final SourceTypeScope eachNamed,
+                                  final List<String> severalValued) {
         result.put(WANTED_KEY, wanting);
+        if (!severalValued.isEmpty()) {
+            result.put(SEVERAL_VALUES_KEY, severalValued);
+        }
         if (eachNamed != null && wanting.contains(EventSourceForm.SYSTEM_NAME)) {
             result.put(NAMES_EACH_KEY, eachNamed.names().stream().sorted(ToolText::compare).toList());
         }
+    }
+
+    /// The sources the agent is asked to check for one value written several ways (decided by the user 2026-12-17,
+    /// seen in chat 237: asked only in a note, the agent gave no `event_source_standard`): the headers, and the
+    /// record fields the rows and optional values read, holding from two values to as many as a source standardised
+    /// may ([EventSourceStandard#MOST_VALUES]). The agent, not the server, tells which values are one value.
+    ///
+    /// @param headers  The sample parts' headers.
+    /// @param rows     The rows asked.
+    /// @param optional The optional values.
+    /// @param fill     What the sample's records hold in each record field.
+    /// @return Each source, e.g. `header 'Organisation'` or `record field 'tenant'`; none where each holds one value.
+    static List<String> severalValued(final EventSourceHeaders.Headers headers,
+                                      final List<EventSourceForm.Row> rows,
+                                      final List<EventSourceForm.Extra> optional,
+                                      final EventSourceForm.SampleFill fill) {
+        final List<String> out = new ArrayList<>();
+        headers.headers().stream()
+                .filter(header -> fewValues(header.values().size()))
+                .forEach(header -> out.add("header '" + header.name() + "'"));
+        final Set<String> fields = new LinkedHashSet<>();
+        rows.forEach(row -> row.options().stream()
+                .map(EventSourceForm.Option::answer)
+                .filter(answer -> answer != null && answer.field() != null)
+                .forEach(answer -> fields.add(answer.field())));
+        optional.stream()
+                .map(EventSourceForm.Extra::proposed)
+                .filter(answer -> answer.field() != null)
+                .forEach(answer -> fields.add(answer.field()));
+        fields.stream()
+                .filter(field -> fill.values(field)
+                        .map(values -> fewValues(values.stream().filter(Objects::nonNull).distinct().count()))
+                        .orElse(false))
+                .forEach(field -> out.add("record field '" + field + "'"));
+        return out;
+    }
+
+    private static boolean fewValues(final long count) {
+        return count >= 2 && count <= EventSourceStandard.MOST_VALUES;
     }
 
     // Each source type's System/Name as one source gives them, e.g. `db=<name>, web=<name>`.
@@ -801,9 +852,19 @@ final class EventSourceStep {
         if (planNext.get("step") != null) {
             next.put("step", planNext.get("step"));
         }
+        // A header or field holding a few values: checked for one value written several ways, by the agent (decided
+        // by the user 2026-12-17, seen in chat 237).
+        final List<String> several = JsonValues.strings(result.get(SEVERAL_VALUES_KEY));
+        if (!several.isEmpty() && !arguments.containsKey(EventSourceStandard.ARG)) {
+            arguments.put(EventSourceStandard.ARG, "<for each value written several ways: {\"<element>\": "
+                                                   + "{\"<written as>\": [\"<value read>\", ...]}}>");
+        }
         next.put("do", "Suggest values for " + String.join(", ", wanted) + " (2-3 alternatives with reasons where "
                        + "the data don't settle one" + each + ") and draft again with them; never ask the user these "
-                       + "yourself");
+                       + "yourself" + (several.isEmpty()
+                ? ""
+                : ". Check " + EventSourceForm.joinedWithAnd(several) + " for one value written several ways (case, "
+                  + "punctuation, abbreviation) and give " + EventSourceStandard.ARG + " for each"));
         next.put("call", redraft);
         final Object planTool = JsonValues.mapOrEmpty(planNext.get("call")).get("tool");
         next.put("then", "The server's EventSource forms ask the user these values"
@@ -815,6 +876,7 @@ final class EventSourceStep {
         }
         final Map<String, Object> out = new LinkedHashMap<>(result);
         out.remove(NAMES_EACH_KEY);
+        out.remove(SEVERAL_VALUES_KEY);
         out.put("next", next);
         out.put("done", false);
         // Before what to decide and save, after what the user settled (the schema version chosen in its form).

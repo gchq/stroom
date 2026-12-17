@@ -105,7 +105,7 @@ final class EvalEventSourceForms {
 
     /// The values an element's question doesn't offer: each value must be in the label of an option of a question
     /// asking the element (titled with it, whole or its last part), in some EventSource form, or in a row of a table
-    /// the chat showed naming the element (its first cell, e.g. `| System/Environment | Header 'Environment':
+    /// the chat showed naming the element (its first cell, e.g. `| System/Environment | Header 'Environment' |
     /// Production (4 parts), PreProduction (1 part) |`: since 2026-12-17 an option's label names a header's first
     /// value only, the others shown in the chat above the form), as a word of its own (so `Production` isn't found in
     /// `PreProduction`).

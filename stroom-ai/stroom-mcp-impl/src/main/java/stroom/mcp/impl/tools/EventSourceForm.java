@@ -126,6 +126,7 @@ final class EventSourceForm {
     // How a placeholder value starts: the draft's, until the user gives the value.
     private static final String PLACEHOLDER = "TODO";
     private static final int VALUES_SHOWN = 3;
+    private static final String SAMPLED_RECORDS = " sampled records";
     // A stream meta header's read, as a mapping keeps a `meta` entry.
     private static final Pattern HEADER_READ = Pattern.compile("stroom:meta\\('([^']+)'\\)");
     // The most of a value an option shows: whole for any real value, as the paged forms' options wrap (the user,
@@ -438,7 +439,7 @@ final class EventSourceForm {
     /// @param proposed A value to propose (not the user's), or null.
     /// @return The row.
     static Row rowFor(final String element, final String proposed) {
-        return row(element, List.of(), List.of(), List.of(), 0, null, proposed, null, false);
+        return row(element, List.of(), List.of(), List.of(), 0, null, proposed, null, false, SampleFill.NONE);
     }
 
     /// The row a save asks for a required element with no value: as [#rowFor(String, String)]; for a set at least one
@@ -567,8 +568,9 @@ final class EventSourceForm {
                 .findFirst();
     }
 
-    // The items as a sentence lists them, e.g. `a, b and c`.
-    private static String joinedWithAnd(final List<String> items) {
+    /// @param items The items.
+    /// @return Them as a sentence lists them, e.g. `a, b and c`.
+    static String joinedWithAnd(final List<String> items) {
         if (items.size() < 2) {
             return String.join("", items);
         }
@@ -1142,8 +1144,8 @@ final class EventSourceForm {
                 // A child of a set at least one of whose children will do (Device): its own question where the set
                 // is asked and the data fill it well (decided by the user 2026-12-14).
                 childRows.put(element, new ChildRow(row(element, sources, theirs, offered, headers.parts(), givenValue,
-                        drafted, fallback, isRequired(required, element)), filled(sources, theirs, headers.parts(),
-                        fill)));
+                        drafted, fallback, isRequired(required, element), fill), filled(sources, theirs,
+                        headers.parts(), fill)));
             }
             if (!asked) {
                 if (sources.size() == 1) {
@@ -1156,7 +1158,7 @@ final class EventSourceForm {
             }
             askedElements.add(element);
             byElement.put(element, row(element, sources, theirs, offered, headers.parts(), givenValue, drafted,
-                    fallback, isRequired(required, element)));
+                    fallback, isRequired(required, element), fill));
         }
         if (required.isEmpty()) {
             // No schema to tell what is required: every row asked, as before 2026-12-14.
@@ -1437,9 +1439,11 @@ final class EventSourceForm {
             }
             empties.put(source, recordsLacking(empty.size(), values.get().size()));
             if (why == null) {
-                why = quotedFields(source) + (source.size() == 1
-                        ? " is"
-                        : " are") + " empty in " + empty.size() + " of " + values.get().size() + " sampled records";
+                // Named as the table before the form names the source ([#sourcesTable]), so it is said there once.
+                why = lowerFirst(sourceLabel(source)) + " is empty" + (others.isEmpty()
+                        ? ""
+                        : ", as are the other " + one.element() + " values,") + " in " + empty.size() + " of "
+                      + values.get().size() + SAMPLED_RECORDS;
             }
             proposalFor(source, empty, values.get(), sources, theirs, parts, fill).ifPresent(proposals::add);
         }
@@ -1459,9 +1463,9 @@ final class EventSourceForm {
         final String why = theirs.stream()
                 .filter(header -> header.parts() < parts)
                 .findFirst()
-                .map(header -> "'" + header.name() + "' is missing from " + (parts - header.parts()) + " of " + parts
-                               + " parts")
-                .orElse("a header can be missing from a part");
+                .map(header -> "header '" + header.name() + "' is missing from " + (parts - header.parts()) + " of "
+                               + parts + " parts")
+                .orElse("header '" + theirs.getFirst().name() + "' can be missing from a part");
         final List<Option> proposals = new ArrayList<>();
         theirs.forEach(header -> sameValue(header).ifPresent(proposals::add));
         return new Fallback(one.element(), why, proposals, Map.of());
@@ -1561,7 +1565,8 @@ final class EventSourceForm {
                            final String givenValue,
                            final String drafted,
                            final Fallback asked,
-                           final boolean required) {
+                           final boolean required,
+                           final SampleFill fill) {
         final String fallback = NullSafe.isBlankString(givenValue)
                 ? null
                 : givenValue;
@@ -1588,7 +1593,8 @@ final class EventSourceForm {
         }
         for (final List<String> source : sources) {
             options.add(new Option(sourceLabel(source), new Answer(source.getFirst(), null, null,
-                    source.subList(1, source.size()))).lacks(required && asked != null
+                    source.subList(1, source.size())), null, null, false, null, fieldShown(fill, source))
+                    .lacks(required && asked != null
                     ? asked.empties().get(source)
                     : null));
         }
@@ -1635,7 +1641,7 @@ final class EventSourceForm {
         return new Option(headerLabel(header, parts) + elseValue(lacks, fallback),
                 new Answer(null, header.name(), lacks
                         ? fallback
-                        : null), null, null, false, null, "Header '" + header.name() + "': " + shown(header, parts))
+                        : null), null, null, false, null, shown(header, parts))
                 .lacks(required && lacks && fallback == null
                         ? partsLacking(parts - header.parts())
                         : null);
@@ -1763,7 +1769,7 @@ final class EventSourceForm {
                 : "";
     }
 
-    // A header's values with their part counts, the first few, and the parts lacking it.
+    // A header's values with their part counts, the first few, and the parts it is missing from.
     private static String shown(final EventSourceHeaders.Header header, final int parts) {
         final List<String> each = new ArrayList<>();
         header.values().entrySet().stream().limit(VALUES_SHOWN).forEach(entry ->
@@ -1774,8 +1780,36 @@ final class EventSourceForm {
         return String.join(", ", each) + (more > 0
                 ? " and " + more + " more"
                 : "") + (header.parts() < parts
-                ? "; " + (parts - header.parts()) + " of " + parts + " parts lack it"
+                ? "; missing from " + (parts - header.parts()) + " of " + parts + " parts"
                 : "");
+    }
+
+    // A record field's values (or the fields' tried in turn) with their record counts, the commonest first few, and
+    // the sampled records it is empty in; null where they can't be told.
+    private static String fieldShown(final SampleFill fill, final List<String> source) {
+        final Optional<List<String>> values = valuesOf(fill, source);
+        if (values.isEmpty() || values.get().isEmpty()) {
+            return null;
+        }
+        final Map<String, Integer> counts = new LinkedHashMap<>();
+        values.get().stream().filter(Objects::nonNull).forEach(value -> counts.merge(cut(value), 1, Integer::sum));
+        final List<String> each = counts.entrySet().stream()
+                .sorted((first, second) -> Integer.compare(second.getValue(), first.getValue()))
+                .limit(VALUES_SHOWN)
+                .map(entry -> entry.getKey() + " (" + entry.getValue() + " record" + (entry.getValue() == 1
+                        ? ""
+                        : "s") + ")")
+                .toList();
+        final int more = counts.size() - VALUES_SHOWN;
+        final long empty = values.get().stream().filter(Objects::isNull).count();
+        final String gap = empty == 0
+                ? ""
+                : "empty in " + empty + " of " + values.get().size() + SAMPLED_RECORDS;
+        return String.join(", ", each) + (more > 0
+                ? " and " + more + " more"
+                : "") + (each.isEmpty() || gap.isEmpty()
+                ? gap
+                : "; " + gap);
     }
 
     private static String cut(final String value) {
@@ -1897,7 +1931,9 @@ final class EventSourceForm {
             // The agent asks in the chat: each source with what the sample shows of it, where known.
             final List<String> labels = row.options().stream()
                     .filter(option -> option.answer() != null)
-                    .map(option -> NullSafe.nonBlankStringElse(option.detail(), option.label()))
+                    .map(option -> option.detail() == null
+                            ? option.label()
+                            : sourceOf(option) + ": " + option.detail())
                     .toList();
             each.add(row.element() + ": " + (labels.isEmpty()
                     ? "nothing in the records or headers"
@@ -2022,7 +2058,8 @@ final class EventSourceForm {
         // A Written as column where a value is standardised (decided by the user 2026-12-17).
         final boolean standardised = optional.stream().anyMatch(extra -> !extra.proposed().written().isEmpty());
         final StringBuilder out = new StringBuilder("Optional EventSource values found (the schema doesn't require "
-                                                    + "them):\n\n| Element | From | Sample values | Filled in |"
+                                                    + "them):\n\n| EventSource element | From | Sample values | "
+                                                    + "Filled in |"
                                                     + (standardised
                 ? " Written as |\n|---|---|---|---|---|\n"
                 : "\n|---|---|---|---|\n"));
@@ -2068,35 +2105,74 @@ final class EventSourceForm {
     }
 
     /// What the sample shows of the required values' sources, shown in the chat before their forms (decided by the
-    /// user 2026-12-17: form wording short, the evidence said before the form, never in it): how well a source fills
-    /// a value, where it is empty, each header's values with the parts carrying them, and what a standardised option
-    /// writes.
+    /// user 2026-12-17: form wording short, the evidence said before the form, never in it). A row a source of a
+    /// value (decided by the user 2026-12-17, seen in chat 237: a header's values in one row, what it was missing
+    /// from in another, no source named): the element, the source as the forms' options name it (`Header
+    /// 'Environment'`, `Record field 'host'`, `Header 'Org', standardised`), and its values each with its count,
+    /// then where it is missing or empty, or what a standardised source writes. Why a row asks a fallback is said in
+    /// its source's row, once; how well a set's child is filled ([Row#evidence]) is what its sources' rows say.
     ///
     /// @param rows The rows asked.
     /// @return The table, Markdown, with a heading line; empty where there is nothing to show.
     static Optional<String> sourcesTable(final List<Row> rows) {
-        final Set<String> lines = new LinkedHashSet<>();
+        final Map<SourceRow, String> cells = new LinkedHashMap<>();
         for (final Row row : rows) {
             final String value = isPerType(row)
                     ? "System/Name (" + typeOf(row) + ")"
                     : row.element();
-            if (row.evidence() != null) {
-                lines.add(line(value, capitalised(row.evidence())));
-            }
-            if (row.fallbackWhy() != null) {
-                lines.add(line(value, capitalised(row.fallbackWhy())));
-            }
+            final List<SourceRow> own = new ArrayList<>();
             row.options().stream()
-                    .filter(option -> option.detail() != null)
-                    .forEach(option -> lines.add(line(option.element() == null
-                            ? value
-                            : option.element(), option.detail())));
+                    .filter(option -> option.detail() != null && option.answer() != null)
+                    .forEach(option -> {
+                        final SourceRow key = new SourceRow(option.element() == null
+                                ? value
+                                : option.element(), sourceOf(option));
+                        cells.putIfAbsent(key, option.detail());
+                        own.add(key);
+                    });
+            if (row.fallbackWhy() != null) {
+                foldWhy(cells, own, value, row.fallbackWhy());
+            }
         }
-        if (lines.isEmpty()) {
+        if (cells.isEmpty()) {
             return Optional.empty();
         }
-        return Optional.of("What the sample shows of the required EventSource values:\n\n| Value | In the sample |\n"
-                           + "|---|---|\n" + String.join("\n", lines));
+        final List<String> lines = new ArrayList<>();
+        cells.forEach((key, values) -> lines.add("| " + CatalogueTables.cell(key.element()) + " | "
+                                                 + CatalogueTables.cell(key.source()) + " | "
+                                                 + CatalogueTables.cell(values) + " |"));
+        return Optional.of("What the sample shows of the required EventSource values:\n\n| EventSource element | "
+                           + "Source | Sample values |\n|---|---|---|\n" + String.join("\n", lines));
+    }
+
+    // Why a row asks a fallback, said in the row of the source it names (e.g. `header 'Environment' is missing from 1
+    // of 15 parts`), unless that row says it already; in a row of its own where it names no source of the row.
+    private static void foldWhy(final Map<SourceRow, String> cells,
+                                final List<SourceRow> own,
+                                final String value,
+                                final String why) {
+        for (final SourceRow key : own) {
+            final String named = lowerFirst(key.source()) + " ";
+            if (why.startsWith(named)) {
+                final String said = why.substring(named.length()).replaceFirst("^is ", "");
+                final String values = cells.get(key);
+                if (!values.contains(said)) {
+                    cells.put(key, values.isEmpty()
+                            ? said
+                            : values + "; " + said);
+                }
+                return;
+            }
+        }
+        cells.putIfAbsent(new SourceRow(value, ""), capitalised(why));
+    }
+
+    // An option's source as the table names it: where it reads its value, and whether it is standardised.
+    private static String sourceOf(final Option option) {
+        final String source = capitalised(option.answer().sourceSaid());
+        return option.label().endsWith(EventSourceStandard.STANDARDISED)
+                ? source + EventSourceStandard.STANDARDISED
+                : source;
     }
 
     /// The table shown before the forms for a client over /mcp ([EventSourceAnswers#showing]): what the sample shows
@@ -2116,8 +2192,10 @@ final class EventSourceForm {
                 : sources + "\n\n" + optional;
     }
 
-    private static String line(final String value, final String fact) {
-        return "| " + CatalogueTables.cell(value) + " | " + CatalogueTables.cell(fact) + " |";
+    private static String lowerFirst(final String text) {
+        return text.isEmpty()
+                ? text
+                : Character.toLowerCase(text.charAt(0)) + text.substring(1);
     }
 
     private static String capitalised(final String text) {
@@ -2427,7 +2505,8 @@ final class EventSourceForm {
     /// @param other       The option taking a typed value (another value; for a set's own question, a value for its
     ///                    first child).
     /// @param evidence    How well the data fill a set's child, said (e.g. `the records' 'host' field fills it in 2
-    ///                    of 3 sampled records`), or null.
+    ///                    of 3 sampled records`), or null; not in the table before the form, where each source's row
+    ///                    says it ([EventSourceForm#sourcesTable]).
     /// @param typedElements For a set's own question, the elements a value typed for [#other] may be written at, the
     ///                    user choosing which beside the typed box ([#targets]), [#typedAt] first; none for others.
     record Row(String element,
@@ -2655,7 +2734,8 @@ final class EventSourceForm {
     /// @param lacking   For a required value's source some parts or sampled records lack, with no fallback of its own,
     ///                  what it leaves without a value (e.g. `leaves 1 part without a value`); else null.
     /// @param detail    What the sample shows of its source, or what it writes, for the table shown before the form,
-    ///                  not the form (e.g. `Header 'h': a (8 parts), b (6 parts)`); null for none.
+    ///                  not the form, its source named there ([EventSourceForm#sourcesTable]) (e.g. `a (8 parts), b
+    ///                  (6 parts)`); null for none.
     record Option(String label,
                   Answer answer,
                   String element,
@@ -2876,6 +2956,12 @@ final class EventSourceForm {
     // The fallback a row asks: for which required element, why, and the options proposing one.
     // empties: what each source read, empty in some sampled records, leaves without a value ([Option#lacking]).
     private record Fallback(String required, String why, List<Option> proposals, Map<List<String>, String> empties) {
+
+    }
+
+
+    // A row of the table of the required values' sources ([#sourcesTable]): the element, and the source as named.
+    private record SourceRow(String element, String source) {
 
     }
 

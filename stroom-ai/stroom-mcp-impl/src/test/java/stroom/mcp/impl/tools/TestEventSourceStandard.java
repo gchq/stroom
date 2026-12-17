@@ -135,11 +135,10 @@ class TestEventSourceStandard {
                 "'Contoso' (suggested)");
         assertThat(options.getFirst().answer().written()).containsExactly(Map.entry("Contoso Limited", "Contoso Ltd"));
         // Decided by the user 2026-12-17: the label short, what it writes said in the table before the form.
-        assertThat(options.getFirst().detail()).isEqualTo("Header 'Org' (2 values, e.g. Contoso Ltd), standardised: "
-                                                          + "'Contoso Limited' written as 'Contoso Ltd'");
+        assertThat(options.getFirst().detail()).isEqualTo("'Contoso Limited' written as 'Contoso Ltd'");
         assertThat(EventSourceForm.sourcesTable(offered.rows())).hasValueSatisfying(table -> assertThat(table)
-                .contains("| System/Organisation | Header 'Org' (2 values, e.g. Contoso Ltd), standardised: "
-                          + "'Contoso Limited' written as 'Contoso Ltd' |"));
+                .contains("| System/Organisation | Header 'Org', standardised | 'Contoso Limited' written as "
+                          + "'Contoso Ltd' |"));
         // Both read back to their answers.
         assertThat(EventSourceForm.answered(offered.rows().getFirst(), options.getFirst().label(), ""))
                 .isEqualTo(options.getFirst().answer());
@@ -194,7 +193,7 @@ class TestEventSourceStandard {
         final EventSourceForm.Extra written = offered.optional().getFirst();
         assertThat(written.proposed().written()).containsExactly(Map.entry("CONTOSO LTD", "Contoso Ltd"));
         final String table = EventSourceForm.table(offered.optional(), HEADERS, FILL);
-        assertThat(table).contains("| Element | From | Sample values | Filled in | Written as |")
+        assertThat(table).contains("| EventSource element | From | Sample values | Filled in | Written as |")
                 .contains("| 'CONTOSO LTD' written as 'Contoso Ltd' |")
                 // Said once, in its own column, not again in From (the 2026-12-17 audit).
                 .contains("| record field 'org' |").containsOnlyOnce("written as 'Contoso Ltd'");

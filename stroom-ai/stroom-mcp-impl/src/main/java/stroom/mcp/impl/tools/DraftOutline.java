@@ -157,7 +157,8 @@ final class DraftOutline {
             final boolean outlined = LargeResults.of(DraftTranslationMappingTool.NAME, build)
                     .keep(SAVED, OUTLINE, "schema_version", "schema_version_settled", "splitter", "read_with",
                             "format", "records", "source_notes.fields", "source_notes.unread_fields",
-                            EventSourceStep.WANTED_KEY, EventSourceStep.NAMES_EACH_KEY, META_HEADERS,
+                            EventSourceStep.WANTED_KEY, EventSourceStep.NAMES_EACH_KEY,
+                            EventSourceStep.SEVERAL_VALUES_KEY, META_HEADERS,
                             EventSourceStep.OPTIONAL_TABLE_KEY, EventSourceForm.KEPT_KEY)
                     .outline("source_notes", (value, room) -> sourceNotes(value))
                     .outline("notes", (value, room) -> notes(value))
