@@ -134,6 +134,35 @@ final class ShardNodes implements AutoCloseable {
         return document;
     }
 
+    /// Adds a document to a shard on a node, as indexing does. The first use of a closed shard asks for its
+    /// open and answers busy, so once that open has ended it is tried once more, which gives the open's
+    /// result: added, or the failure of the open.
+    ///
+    /// @param node  The node.
+    /// @param shard The shard.
+    /// @return How the add went.
+    static AddOutcome add(final Node node, final IndexShard shard) {
+        final AddOutcome first = addOnce(node, shard);
+        final ShardSlot slot = node.writerCache().getSlot(shard.getId());
+        if (first != AddOutcome.BUSY || slot == null) {
+            return first;
+        }
+        final long deadline = System.nanoTime() + STATUS_WAIT.toNanos();
+        while (slot.getRunning() == ShardSlot.Operation.OPEN || slot.getRunning() == ShardSlot.Operation.RECORD) {
+            if (System.nanoTime() > deadline) {
+                throw new AssertionError("Index shard " + shard.getId() + " is still being opened: " + slot);
+            }
+            LockSupport.parkNanos(Duration.ofMillis(1).toNanos());
+        }
+        return addOnce(node, shard);
+    }
+
+    private static AddOutcome addOnce(final Node node, final IndexShard shard) {
+        return node.writerCache()
+                .addDocument(shard.getId(), document(), IndexRunTracker.NONE)
+                .outcome();
+    }
+
     /// Waits until a shard's row has a status, e.g. for a close that runs in the background.
     ///
     /// @param indexShardId The shard.

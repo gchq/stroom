@@ -24,6 +24,7 @@ import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
 
 import jakarta.inject.Inject;
+import jakarta.inject.Provider;
 import jakarta.inject.Singleton;
 
 import java.util.List;
@@ -31,6 +32,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 
 /// Deletes what tasks indexed that is waiting to be purged from a shard, with a writer that has the shard open,
@@ -47,22 +49,27 @@ public class IndexShardPurger {
     private final IndexShardTaskDao taskDao;
     private final HeldProcessorTaskService heldProcessorTaskService;
     private final IndexRunRegistry runRegistry;
+    private final Provider<IndexShardWriterCache> indexShardWriterCacheProvider;
 
     /// Creates the purger.
     ///
-    /// @param purgeDao                 Reads and marks the purges.
-    /// @param taskDao                  Reads the rows of runs that may have to be stopped.
-    /// @param heldProcessorTaskService Reads the status of their tasks.
-    /// @param runRegistry              The runs on this node, which may have to be stopped.
+    /// @param purgeDao                      Reads and marks the purges.
+    /// @param taskDao                       Reads the rows of runs that may have to be stopped.
+    /// @param heldProcessorTaskService      Reads the status of their tasks.
+    /// @param runRegistry                   The runs on this node, which may have to be stopped.
+    /// @param indexShardWriterCacheProvider The slots, through which a purge before writing is made, so that it
+    ///                                      answers busy while a commit holds the writer.
     @Inject
     IndexShardPurger(final IndexShardPurgeDao purgeDao,
                      final IndexShardTaskDao taskDao,
                      final HeldProcessorTaskService heldProcessorTaskService,
-                     final IndexRunRegistry runRegistry) {
+                     final IndexRunRegistry runRegistry,
+                     final Provider<IndexShardWriterCache> indexShardWriterCacheProvider) {
         this.purgeDao = purgeDao;
         this.taskDao = taskDao;
         this.heldProcessorTaskService = heldProcessorTaskService;
         this.runRegistry = runRegistry;
+        this.indexShardWriterCacheProvider = indexShardWriterCacheProvider;
     }
 
     /// Logs that rows have been turned into purges, and why.
@@ -92,12 +99,13 @@ public class IndexShardPurger {
     /// @param writer       The writer the run is about to write to.
     /// @throws IndexRunTrackingException If the purge could not be done or recorded as done, so that nothing
     ///                                   must be added to the shard.
+    /// @throws ShardBusyException        If a commit holds the writer, so the document tries another shard.
     public void purgeBeforeWriting(final long indexShardId,
                                    final long taskId,
                                    final IndexShardWriter writer) {
         final Optional<IndexShardPurge> purge = purgeDao.fetch(indexShardId, taskId);
         if (purge.isPresent() && !writer.getWriterId().equals(purge.get().writerId())) {
-            if (!purge(indexShardId, taskId, writer)) {
+            if (!purge(indexShardId, taskId, writer, true)) {
                 throw new IndexRunTrackingException("Unable to purge what processor task " + taskId
                                                     + " indexed earlier from index shard " + indexShardId, null);
             }
@@ -114,7 +122,8 @@ public class IndexShardPurger {
         for (final IndexShardPurge purge : purgeDao.findByShard(indexShardId)) {
             if (purge.isWaiting()) {
                 try {
-                    purge(indexShardId, purge.taskId(), writer);
+                    // Not through the slot, as this is the commit's own purge, made holding the writer.
+                    purge(indexShardId, purge.taskId(), writer, false);
                 } catch (final RuntimeException e) {
                     LOGGER.error(() -> LogUtil.message(
                             "Unable to purge what processor task {} indexed from index shard {}: {}",
@@ -124,9 +133,26 @@ public class IndexShardPurger {
         }
     }
 
-    // Purges of one shard take turns on its writer, and each looks at the purge again before it deletes.
-    // Returns false if the purge was not done, or not recorded as done.
-    private boolean purge(final long indexShardId, final long taskId, final IndexShardWriter writer) {
+    // Purges of one shard take turns on its writer, and each looks at the purge again before it deletes. A purge
+    // through the slot answers busy while a commit holds the writer: it goes through the slot before it takes
+    // the writer's lock, which a commit holds for as long as it syncs. Returns false if the purge was not done,
+    // or not recorded as done.
+    private boolean purge(final long indexShardId,
+                          final long taskId,
+                          final IndexShardWriter writer,
+                          final boolean throughSlot) {
+        if (!throughSlot) {
+            return purgeHoldingWriter(indexShardId, taskId, writer);
+        }
+        final AtomicBoolean done = new AtomicBoolean();
+        indexShardWriterCacheProvider.get().runPurge(indexShardId, () ->
+                done.set(purgeHoldingWriter(indexShardId, taskId, writer)));
+        return done.get();
+    }
+
+    private boolean purgeHoldingWriter(final long indexShardId,
+                                       final long taskId,
+                                       final IndexShardWriter writer) {
         synchronized (writer) {
             final String writerId = Objects.requireNonNull(writer.getWriterId());
             Optional<IndexShardPurge> purge = purgeDao.fetch(indexShardId, taskId);

@@ -488,15 +488,7 @@ class TestActiveShards {
 
     @Test
     void testWorkingSetMadeAgain_newShardsStillCapped() {
-        final Set<Long> broken = ConcurrentHashMap.newKeySet();
-        Mockito.lenient().when(indexShardWriterCache.getSlotState(anyLong())).thenAnswer(invocation ->
-                broken.contains(invocation.<Long>getArgument(0))
-                        ? State.BROKEN
-                        : State.CLOSED);
-        Mockito.when(writers.getOrOpenWriter(anyLong())).thenAnswer(invocation -> {
-            broken.add(invocation.getArgument(0));
-            throw new ShardBrokenException("unreadable index");
-        });
+        Mockito.when(writers.getOrOpenWriter(anyLong())).thenThrow(new ShardBrokenException("unreadable index"));
         final NewShardHistory history = new NewShardHistory();
         final ActiveShards first = new ActiveShards(nodeInfo, indexShardWriterCache, indexShardDao,
                 indexShardCreator, 1, 100, indexShardKey, ActiveShards.DEFAULT_BUSY_SHARD_WAIT,
@@ -504,6 +496,9 @@ class TestActiveShards {
         // The first shard, and the one most that may be made in the window, both break.
         assertThatThrownBy(() -> first.addDocument(new IndexDocument())).isInstanceOf(IndexException.class);
         assertThat(indexShardDao.find(FindIndexShardCriteria.matchAll()).size()).isEqualTo(2);
+        // A new shard that can't be opened is deleted by the undoing of its open.
+        indexShardDao.find(FindIndexShardCriteria.matchAll())
+                .forEach(indexShard -> indexShardDao.setStatus(indexShard.getId(), IndexShardStatus.DELETED));
 
         // E.g. as the index changed, or it aged out of its cache.
         assertThatThrownBy(() -> new ActiveShards(nodeInfo, indexShardWriterCache, indexShardDao,
@@ -513,23 +508,6 @@ class TestActiveShards {
                 .hasMessageContaining("the most allowed");
 
         assertThat(indexShardDao.find(FindIndexShardCriteria.matchAll()).size()).isEqualTo(2);
-    }
-
-    @Test
-    void testShardBroken_passedOverButOneBeingOpenedOrClosedIsUsed() {
-        final long broken = createShard(VolumeType.LOCAL, nodeInfo.getThisNodeName(), 10);
-        final long closing = createShard(VolumeType.LOCAL, nodeInfo.getThisNodeName(), 20);
-        createShard(VolumeType.LOCAL, nodeInfo.getThisNodeName(), 30);
-        Mockito.when(indexShardWriterCache.getSlotState(anyLong())).thenReturn(State.CLOSED);
-        Mockito.when(indexShardWriterCache.getSlotState(broken)).thenReturn(State.BROKEN);
-        Mockito.when(indexShardWriterCache.getSlotState(closing)).thenReturn(State.CLOSING);
-        Mockito.when(writers.getOrOpenWriter(closing)).thenReturn(anotherIndexShardWriter);
-
-        // E.g. closed by the sweep as it was idle, which is waited for rather than another shard made.
-        createActiveShards().addDocument(new IndexDocument());
-
-        Mockito.verify(writers, times(1)).getOrOpenWriter(anyLong());
-        Mockito.verify(writers).getOrOpenWriter(closing);
     }
 
     @Test

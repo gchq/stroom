@@ -19,7 +19,10 @@ package stroom.index.impl;
 import stroom.index.impl.WriterFaults.Op;
 import stroom.index.shared.IndexException;
 
+import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
@@ -36,6 +39,7 @@ import java.util.function.Consumer;
 /// - A document with no fields is not added.
 /// - A document can break the writer, as Lucene's tragic errors do, once [#breakOnAddFailure(boolean)] is set.
 /// - The shard's lock is let go when the writer closes or is broken, as Lucene's write lock is.
+/// - Its file work is timed as file calls, a flush or a close as a sync, from which its slot sees a hang.
 ///
 /// What it does not do: tell a commit listener of its commits, or look for corruption again once closed.
 final class FaultyShardWriter implements IndexShardWriter {
@@ -64,6 +68,8 @@ final class FaultyShardWriter implements IndexShardWriter {
     // The exception that broke the writer, as Lucene's tragic exception, or null.
     private volatile Throwable tragic;
     private volatile String corruptReason;
+    // The file calls under way, each with when it was made.
+    private final Map<Object, FileCall> fileCalls = new ConcurrentHashMap<>();
 
     /// @param indexShardId     The shard.
     /// @param shared           Whether the shard is on a shared volume, where replaced commits are kept.
@@ -274,6 +280,14 @@ final class FaultyShardWriter implements IndexShardWriter {
         return e != null && e == tragic;
     }
 
+    @Override
+    public FileCall getOldestFileCall() {
+        return fileCalls.values()
+                .stream()
+                .min(Comparator.comparingLong(FileCall::startNanos))
+                .orElse(null);
+    }
+
     private boolean isLeaseHeld() {
         return !leaseLost && leaseHeld.getAsBoolean();
     }
@@ -325,8 +339,14 @@ final class FaultyShardWriter implements IndexShardWriter {
     }
 
     private void apply(final Op op) {
-        for (final WriterFaults writerFaults : faults) {
-            writerFaults.get(op).apply();
+        final Object call = new Object();
+        fileCalls.put(call, new FileCall(op == Op.FLUSH || op == Op.CLOSE, System.nanoTime()));
+        try {
+            for (final WriterFaults writerFaults : faults) {
+                writerFaults.get(op).apply();
+            }
+        } finally {
+            fileCalls.remove(call);
         }
     }
 }

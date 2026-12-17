@@ -27,10 +27,8 @@ import jakarta.inject.Singleton;
 
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
-import java.util.Map.Entry;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -38,7 +36,6 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BooleanSupplier;
 import java.util.function.LongConsumer;
 import java.util.function.LongSupplier;
@@ -78,12 +75,9 @@ public class IndexShardLeases {
     // When each lease was last known to be held.
     private final Map<Long, Renewal> lastRenewed = new ConcurrentHashMap<>();
 
-    // Leases this process could not give up because the database was unavailable, with the prune delay each
-    // was to be released with. They are given up when it next can be. Changed only under the lock.
-    private final Map<Long, FailedRelease> failedReleases = new ConcurrentHashMap<>();
-    // Held while a lease is claimed or given up, or failed releases are tried again, so that a failed release
-    // of a shard is always made before the shard is claimed again. Not held while leases are renewed.
-    private final ReentrantLock lock = new ReentrantLock();
+    // Guards only the start and stop of the renewal timer. Claims and releases need no lock, as each shard's
+    // slot makes them one at a time (D8).
+    private final Object renewalLock = new Object();
 
     private volatile LongConsumer lostLeaseHandler = shardId -> {
     };
@@ -144,74 +138,42 @@ public class IndexShardLeases {
     /// @return True if this process now holds the lease. False if the shard is not closed or another
     /// process holds its lease.
     public boolean claim(final long shardId) {
-        lock.lock();
-        try {
-            // A lease this process has still to give up must go first. A retry of that release cannot tell the
-            // old lease from the one claimed here, as this process holds both, so it would give up the new one.
-            final FailedRelease failedRelease = failedReleases.get(shardId);
-            if (failedRelease != null) {
-                releaseInDatabase(shardId, failedRelease);
-                failedReleases.remove(shardId);
-            }
-
-            // Taken before the claim is made, so the lease is never thought to last longer than it does.
-            final long leaseDurationMs = getLeaseDuration().toMillis();
-            final Renewal now = now(leaseDurationMs);
-            final boolean claimed = indexShardDao.claimLease(
-                    shardId,
-                    nodeInfo.getThisNodeName(),
-                    instanceId,
-                    leaseDurationMs);
-            if (claimed) {
-                lastRenewed.put(shardId, now);
-                startRenewing();
-            }
-            LOGGER.debug("claim() - shardId: {}, claimed: {}", shardId, claimed);
-            return claimed;
-        } finally {
-            lock.unlock();
+        // Taken before the claim is made, so the lease is never thought to last longer than it does.
+        final long leaseDurationMs = getLeaseDuration().toMillis();
+        final Renewal now = now(leaseDurationMs);
+        final boolean claimed = indexShardDao.claimLease(
+                shardId,
+                nodeInfo.getThisNodeName(),
+                instanceId,
+                leaseDurationMs);
+        if (claimed) {
+            lastRenewed.put(shardId, now);
+            startRenewing();
         }
+        LOGGER.debug("claim() - shardId: {}, claimed: {}", shardId, claimed);
+        return claimed;
     }
 
-    /// Gives up the lease on a shard, which also marks the shard as closed, so any node may claim it.
+    /// Gives up the lease on a shard, which also marks the shard as closed, so any node may claim it. Made by
+    /// the shard's slot as a record, which tries again until the database answers, so the lease goes on being
+    /// renewed until it is given up.
     ///
     /// @param shardId             The id of the shard.
     /// @param pruneCommitsDelayMs How long from now the shard's replaced commits must be kept for, or null
     ///                            if its writer left none behind.
+    /// @throws RuntimeException If the database could not be written.
     public void release(final long shardId, final Long pruneCommitsDelayMs) {
-        lock.lock();
-        try {
-            lastRenewed.remove(shardId);
-            final FailedRelease release = new FailedRelease(pruneCommitsDelayMs);
-            try {
-                releaseInDatabase(shardId, release);
-            } catch (final RuntimeException e) {
-                // Left as it is the shard would stay leased to this process, and unusable, until it restarts.
-                failedReleases.put(shardId, release);
-                LOGGER.error(() -> LogUtil.message("Unable to give up the lease on index shard {}. Will try again: {}",
-                        shardId, LogUtil.exceptionMessage(e)), e);
-            }
-        } finally {
-            lock.unlock();
-        }
+        final boolean released = indexShardDao.releaseLease(shardId, instanceId, pruneCommitsDelayMs);
+        LOGGER.debug("release() - shardId: {}, released: {}", shardId, released);
+        lastRenewed.remove(shardId);
     }
 
     /// Stops relying on and renewing the lease on a shard, which has been given up in the database by other
-    /// means, e.g. in the same transaction that closed the shard's writer, or is to be left to lapse.
+    /// means, e.g. in the same transaction that closed the shard's writer.
     ///
     /// @param shardId The id of the shard.
     public void forget(final long shardId) {
-        lock.lock();
-        try {
-            lastRenewed.remove(shardId);
-        } finally {
-            lock.unlock();
-        }
-    }
-
-    private void releaseInDatabase(final long shardId, final FailedRelease release) {
-        final boolean released = indexShardDao.releaseLease(shardId, instanceId, release.pruneCommitsDelayMs());
-        LOGGER.debug("releaseInDatabase() - shardId: {}, released: {}", shardId, released);
+        lastRenewed.remove(shardId);
     }
 
     /// Says whether this process can still rely on holding the lease on a shard.
@@ -219,7 +181,10 @@ public class IndexShardLeases {
     /// @param shardId The id of the shard.
     /// @return True if the lease was claimed or renewed recently enough that it cannot have expired.
     public boolean isHeld(final long shardId) {
-        final Renewal renewal = lastRenewed.get(shardId);
+        return isTrusted(lastRenewed.get(shardId));
+    }
+
+    private boolean isTrusted(final Renewal renewal) {
         if (renewal == null) {
             return false;
         }
@@ -235,6 +200,18 @@ public class IndexShardLeases {
         return new Renewal(nanoClock.getAsLong(), millisClock.getAsLong(), leaseDurationMs);
     }
 
+    /// Says whether this process still has the lease on a shard but can no longer rely on it, as renewals have
+    /// failed for too long, e.g. while the database is down. A lease that a renewal found gone is lost, not
+    /// untrusted.
+    ///
+    /// @param shardId The id of the shard.
+    /// @return True if the lease is too old to trust.
+    public boolean isUntrusted(final long shardId) {
+        // Read once, as a lease found lost meanwhile is forgotten, and is then not untrusted.
+        final Renewal renewal = lastRenewed.get(shardId);
+        return renewal != null && !isTrusted(renewal);
+    }
+
     /// Makes the check a writer uses before it adds a document or commits.
     ///
     /// @param shardId The id of the shard.
@@ -247,7 +224,6 @@ public class IndexShardLeases {
     public void renew() {
         final List<Long> lostShardIds = renewHeldLeases();
 
-        // Told outside the lock, as closing a writer releases its lease.
         for (final Long shardId : lostShardIds) {
             LOGGER.error(() -> LogUtil.message(
                     "The lease on index shard {} expired before it could be renewed. The shard will be closed " +
@@ -258,21 +234,10 @@ public class IndexShardLeases {
                 LOGGER.error("Error closing index shard {} after losing its lease", shardId, e);
             }
         }
-
-        // Last, and only if nothing else holds the lock, as the renewals that follow must never wait for a
-        // claim or release. If this is skipped it is tried at the next renewal.
-        if (!failedReleases.isEmpty() && lock.tryLock()) {
-            try {
-                retryFailedReleases();
-            } finally {
-                lock.unlock();
-            }
-        }
     }
 
-    // Not under this object's lock, so that renewal never waits behind claims and releases, whose database
-    // calls may be slow, until every lease is too old to trust. A lease claimed or given up meanwhile has a
-    // different entry by the time this records anything, and that entry is left as it is.
+    // A lease claimed or given up meanwhile has a different entry by the time this records anything, and that
+    // entry is left as it is.
     private List<Long> renewHeldLeases() {
         final Map<Long, Renewal> held = Map.copyOf(lastRenewed);
         if (held.isEmpty()) {
@@ -304,32 +269,13 @@ public class IndexShardLeases {
         return lostShardIds;
     }
 
-    private void retryFailedReleases() {
-        final Iterator<Entry<Long, FailedRelease>> iterator = failedReleases.entrySet().iterator();
-        while (iterator.hasNext()) {
-            final Entry<Long, FailedRelease> entry = iterator.next();
-            try {
-                releaseInDatabase(entry.getKey(), entry.getValue());
-                iterator.remove();
-            } catch (final RuntimeException e) {
-                LOGGER.debug(() -> LogUtil.message("Still unable to give up the lease on index shard {}",
-                        entry.getKey()), e);
-                // The database is probably still unavailable, so leave the rest for next time.
-                break;
-            }
-        }
-    }
-
     /// Stops renewing leases. For use once every writer has been closed and its lease given up.
     public void stop() {
-        lock.lock();
-        try {
+        synchronized (renewalLock) {
             if (renewalExecutor != null) {
                 renewalExecutor.shutdownNow();
                 renewalExecutor = null;
             }
-        } finally {
-            lock.unlock();
         }
     }
 
@@ -353,13 +299,15 @@ public class IndexShardLeases {
     // Renewal starts with the first lease, so that a process that never writes to a shared volume has no
     // timer, and one that does can't forget to start it.
     private void startRenewing() {
-        if (renewalExecutor == null) {
-            renewalExecutor = Executors.newSingleThreadScheduledExecutor(runnable -> {
-                final Thread thread = new Thread(runnable, "Index Shard Lease Renewal");
-                thread.setDaemon(true);
-                return thread;
-            });
-            scheduleNextRenewal(renewalExecutor);
+        synchronized (renewalLock) {
+            if (renewalExecutor == null) {
+                renewalExecutor = Executors.newSingleThreadScheduledExecutor(runnable -> {
+                    final Thread thread = new Thread(runnable, "Index Shard Lease Renewal");
+                    thread.setDaemon(true);
+                    return thread;
+                });
+                scheduleNextRenewal(renewalExecutor);
+            }
         }
     }
 
@@ -386,14 +334,6 @@ public class IndexShardLeases {
 
     private Duration getRenewInterval() {
         return indexWriterConfigProvider.get().getShardLeaseRenewInterval().getDuration();
-    }
-
-
-    // --------------------------------------------------------------------------------
-
-
-    private record FailedRelease(Long pruneCommitsDelayMs) {
-
     }
 
 

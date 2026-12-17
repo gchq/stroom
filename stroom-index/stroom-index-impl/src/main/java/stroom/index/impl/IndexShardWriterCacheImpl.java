@@ -17,7 +17,9 @@
 package stroom.index.impl;
 
 import stroom.docref.DocRef;
-import stroom.index.impl.ShardSlot.OpenedWriter;
+import stroom.index.impl.ShardSlot.OpenResult;
+import stroom.index.impl.ShardSlot.Operation;
+import stroom.index.impl.ShardSlot.Record;
 import stroom.index.impl.ShardSlot.SlotRetiredException;
 import stroom.index.impl.ShardSlot.State;
 import stroom.index.shared.FindIndexShardCriteria;
@@ -56,21 +58,24 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.function.LongSupplier;
 import java.util.function.Predicate;
@@ -84,30 +89,18 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(IndexShardWriterCacheImpl.class);
 
     private static final ThreadPool THREAD_POOL = new ThreadPoolImpl("Index Shard Writer Cache", 3);
-    // How soon a close that could not be recorded is first tried again, doubling up to the longest wait.
-    private static final long CLOSE_RETRY_FIRST_WAIT_MS = 1_000;
-    private static final long CLOSE_RETRY_LONGEST_WAIT_MS = 60_000;
-    // How long shutdown waits for the closes whose recording is being tried again.
-    private static final Duration SHUTDOWN_PENDING_CLOSE_WAIT = Duration.ofMinutes(1);
+    // How soon a record that failed is first tried again, doubling up to the longest wait (D4).
+    private static final Duration RECORD_FIRST_WAIT = Duration.ofSeconds(1);
+    private static final Duration RECORD_LONGEST_WAIT = Duration.ofMinutes(1);
+    // How long shutdown waits for the records still being tried.
+    private static final Duration SHUTDOWN_RECORD_WAIT = Duration.ofMinutes(1);
     // The most closed shards to remove replaced commits from in one run.
     private static final int PRUNE_BATCH_SIZE = 100;
-
-    // Marks a flush that is queued but has not begun.
-    private static final long FLUSH_QUEUED = Long.MIN_VALUE;
 
     private final NodeInfo nodeInfo;
     private final LuceneIndexDocCache luceneIndexDocCache;
     private final IndexShardDao indexShardDao;
     private final Map<Long, ShardSlot> slots = new ConcurrentHashMap<>();
-    // When each flush under way began, or FLUSH_QUEUED for one that has not begun, by shard.
-    private final Map<Long, Long> flushStartMs = new ConcurrentHashMap<>();
-    // The shards found corrupt whose closes were given up, with the reasons, until they are marked.
-    private final Map<Long, String> corruptShardsToMark = new ConcurrentHashMap<>();
-    // Shards whose background flush found a flush already under way, which may have begun before the latest
-    // documents, so another follows it.
-    private final Set<Long> flushAgainShardIds = ConcurrentHashMap.newKeySet();
-    // The shards whose closes could not be recorded, which are being tried again.
-    private final Set<Long> failingCloseShardIds = ConcurrentHashMap.newKeySet();
     // Set once shutdown begins, after which no writer is opened. Tasks that shutdown gave up waiting for may
     // still be running, and a writer they opened would be left open with its lease no longer renewed.
     private volatile boolean stopping;
@@ -120,14 +113,8 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
     private final IndexShardLeases indexShardLeases;
     private final IndexShardCommitRecorder commitRecorder;
     private final LongSupplier clock;
-    // Tries again soon to record closes the database could not take, as a shard is busy until its close is
-    // recorded, and indexing replaces a shard that stays busy for long. The sweep tries them too.
-    private final ScheduledExecutorService closeRetryExecutor = Executors.newSingleThreadScheduledExecutor(
-            runnable -> {
-                final Thread thread = new Thread(runnable, "Index Shard Close Retry");
-                thread.setDaemon(true);
-                return thread;
-            });
+    private volatile Duration firstRecordWait = RECORD_FIRST_WAIT;
+    private volatile Duration longestRecordWait = RECORD_LONGEST_WAIT;
     // Removes replaced commits from closed shards, apart from the sweep, as it reads and deletes files on shared
     // volumes, which can hang, and the sweep must go on flushing and closing writers meanwhile. Not on the pool
     // that flushes and closes run on, as a hung prune would hold one of its few threads.
@@ -140,10 +127,10 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
     private final AtomicBoolean pruning = new AtomicBoolean();
     // Set while a close of the least used writers, queued as a writer opened, has still to run.
     private final AtomicBoolean limitingOpenWriters = new AtomicBoolean();
-    // What the slots call on to open and close writers. Not exposed, as only a slot may do so.
-    private final ShardSlot.WriterLifecycle lifecycle = new ShardSlot.WriterLifecycle() {
+    // What the slots call on to do their work. Not exposed, as only a slot may do so.
+    private final ShardSlot.Operations operations = new ShardSlot.Operations() {
         @Override
-        public OpenedWriter open(final long indexShardId) {
+        public OpenResult open(final long indexShardId) {
             return openForSlot(indexShardId);
         }
 
@@ -153,8 +140,28 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
         }
 
         @Override
-        public boolean recordClose(final IndexShardWriter writer, final boolean leased) {
+        public Record recordClose(final IndexShardWriter writer, final boolean leased) {
             return recordWriterClose(writer, leased);
+        }
+
+        @Override
+        public boolean isLeaseUntrusted(final long indexShardId) {
+            return indexShardLeases.isUntrusted(indexShardId);
+        }
+
+        @Override
+        public void start(final String name, final Runnable work) {
+            startOperation(name, work);
+        }
+
+        @Override
+        public Duration getFirstRecordWait() {
+            return firstRecordWait;
+        }
+
+        @Override
+        public Duration getLongestRecordWait() {
+            return longestRecordWait;
         }
     };
 
@@ -228,10 +235,10 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
         indexShardLeases.setLostLeaseHandler(this::onLostLease);
     }
 
-    // Called on the thread that renews leases, which must not wait for a close, so the writer is closed on
-    // another thread.
+    // Called on the thread that renews leases, which must not wait for a close. Asking the slot to close never
+    // waits, as the close runs as the slot's own operation.
     private void onLostLease(final long indexShardId) {
-        runInBackground("Closing writer", () -> dropWriterOfLostLease(indexShardId));
+        dropWriterOfLostLease(indexShardId);
     }
 
     /// Closes the writer of a shard whose lease has been lost. If the lease is held again by then, the writer
@@ -242,8 +249,17 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
         final ShardSlot slot = slots.get(indexShardId);
         if (slot != null && !indexShardLeases.isHeld(indexShardId)) {
             // Checked again once any open under way has ended, as the writer it opens has a lease of its own.
-            slot.closeUnless(() -> indexShardLeases.isHeld(indexShardId));
+            slot.requestCloseUnless(() -> indexShardLeases.isHeld(indexShardId));
         }
+    }
+
+    /// Sets how long records wait between tries, for tests that make the database fail many times.
+    ///
+    /// @param first   How long after the first failure.
+    /// @param longest The longest wait, which the wait doubles up to.
+    void setRecordWaits(final Duration first, final Duration longest) {
+        this.firstRecordWait = first;
+        this.longestRecordWait = longest;
     }
 
     @Override
@@ -274,31 +290,60 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
     }
 
     @Override
+    public void runPurge(final long indexShardId, final Runnable purge) {
+        final ShardSlot slot = slots.get(indexShardId);
+        if (slot == null) {
+            throw new ShardBusyException("Unable to purge index shard " + indexShardId + " as it is not open");
+        }
+        slot.purge(purge);
+    }
+
+    @Override
     public boolean commit(final long indexShardId) {
-        while (true) {
-            final ShardSlot slot = slots.computeIfAbsent(indexShardId, this::createSlot);
-            final Optional<IndexShardWriter> opened;
-            // Read before the open, which is not a use, so that a use since shows.
-            final long lastUsedMs = slot.getLastUsedMs();
-            try {
-                opened = slot.openIfClosed();
-            } catch (final SlotRetiredException e) {
-                // The sweep dropped it from the map just now. A new one takes its place.
-                slots.remove(indexShardId, slot);
-                continue;
-            }
-            // A writer being opened by another thread is not waited for. Its own flushes commit the shard.
-            try {
-                return flush(slot);
-            } finally {
+        final ShardSlot slot = slots.computeIfAbsent(indexShardId, this::createSlot);
+        // Read before the open, which is not a use, so that a use since shows.
+        final long lastUsedMs = slot.getLastUsedMs();
+        // Only an open the commit starts itself is closed again. One under way was asked for by a use, which is
+        // about to use the writer.
+        final boolean openedHere = slot.getState() == State.CLOSED && slot.getRunning() == null;
+        // An open under way is waited for too, as until it ends a flush has nothing to commit, and the waiting
+        // purges the commit makes would not be made.
+        if (slot.getState() == State.CLOSED && !awaitResult(slot.requestOpen(), "the open")) {
+            // Busy, e.g. being pruned or its close recorded, or the open failed. Tried again later.
+            return false;
+        }
+        try {
+            return awaitResult(slot.requestFlush(), "the commit");
+        } finally {
+            if (openedHere) {
                 // Left open if indexing has started to use it meanwhile.
-                opened.ifPresent(writer -> slot.closeIfIdle(writer, lastUsedMs));
+                slot.offerClose(null, lastUsedMs);
             }
         }
     }
 
+    // Waits for an operation's result for up to flushTimeout. False if it failed or took longer.
+    private boolean awaitResult(final CompletableFuture<Boolean> result, final String what) {
+        final StroomDuration flushTimeout = indexWriterConfigProvider.get().getFlushTimeout();
+        try {
+            return flushTimeout.isZero() || flushTimeout.getDuration().isNegative()
+                    ? Boolean.TRUE.equals(result.get())
+                    : Boolean.TRUE.equals(result.get(toNanosCapped(flushTimeout), TimeUnit.NANOSECONDS));
+        } catch (final TimeoutException e) {
+            LOGGER.warn("Gave up waiting for {} of an index shard after {}. It carries on. Configure this with "
+                        + "property stroom.index.writer.flushTimeout", what, flushTimeout);
+            return false;
+        } catch (final InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new UncheckedInterruptedException(e);
+        } catch (final ExecutionException e) {
+            LOGGER.error(e::getMessage, e);
+            return false;
+        }
+    }
+
     private ShardSlot createSlot(final long indexShardId) {
-        return new ShardSlot(indexShardId, lifecycle, clock);
+        return new ShardSlot(indexShardId, operations, clock);
     }
 
     /// @param indexShardId The id of the shard.
@@ -320,31 +365,32 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
         return NullSafe.getOrElse(slots.get(indexShardId), ShardSlot::getState, State.CLOSED);
     }
 
-    private OpenedWriter openForSlot(final long indexShardId) {
+    private OpenResult openForSlot(final long indexShardId) {
         if (stopping) {
-            throw stoppingException(indexShardId);
+            return OpenResult.failed(stoppingException(indexShardId), null, null);
         }
-        final OpenedWriter opened = openWriter(indexShardId);
+        final OpenResult opened = openWriter(indexShardId);
+        if (opened.writer() == null) {
+            return opened;
+        }
         if (stopping) {
-            // Shutdown began while it was being opened, and may already have closed every writer it knows of,
-            // so this one must not be left open.
+            // Shutdown began while it was being opened, and may already have asked every slot to close, so
+            // this one must not be left open. Its close is recorded as the undoing of the open.
             try {
                 closeWriter(opened.writer(), opened.leased());
             } catch (final RuntimeException e) {
                 LOGGER.error(e::getMessage, e);
             }
-            try {
-                recordWriterClose(opened.writer(), opened.leased());
-            } catch (final RuntimeException e) {
-                LOGGER.error(e::getMessage, e);
-            } finally {
-                // No slot holds this close, so no retry would clear it, and a later close of the shard would
-                // take its failure as its own.
-                failingCloseShardIds.remove(indexShardId);
-            }
-            throw stoppingException(indexShardId);
+            return OpenResult.failed(stoppingException(indexShardId),
+                    recordWriterClose(opened.writer(), opened.leased()),
+                    null);
         }
-        limitOpenWriters();
+        try {
+            limitOpenWriters();
+        } catch (final RuntimeException e) {
+            // The writer is open, and must be given to the slot, which alone can close it.
+            LOGGER.error(e::getMessage, e);
+        }
         return opened;
     }
 
@@ -369,17 +415,21 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
         final boolean queued = runInBackground("Closing least used writers", () -> {
             try {
                 final int maxOpenWriters = indexWriterConfigProvider.get().getMaxOpenWriters();
+                // Each slot is offered a close once, as an offer dropped as the writer is in use would otherwise
+                // be offered again and again while over the limit.
+                final Set<ShardSlot> offered = new HashSet<>();
                 if (sweptOpen != null) {
-                    closeLeastUsed(sweptOpen, sweptOpen.size(), maxOpenWriters);
+                    closeLeastUsed(sweptOpen, sweptOpen.size(), maxOpenWriters, offered);
                 } else {
-                    boolean keptToLimit;
+                    boolean again;
                     do {
-                        final int openCount = (int) countSlots(slot -> slot.getState() == State.OPEN
-                                                                 || slot.getState() == State.OPENING);
-                        final int excess = openCount - maxOpenWriters;
-                        keptToLimit = closeLeastUsed(findOpenSlots(), openCount, maxOpenWriters) >= excess;
+                        final int openCount = (int) countSlots(slot ->
+                                (slot.getState() == State.OPEN && !isClosing(slot))
+                                || slot.getRunning() == Operation.OPEN);
                         // Again while it closed some, in case more have opened meanwhile.
-                    } while (keptToLimit && countSlots(slot -> slot.getState() == State.OPEN) > maxOpenWriters);
+                        again = openCount > maxOpenWriters
+                                && closeLeastUsed(findOpenSlots(), openCount, maxOpenWriters, offered) > 0;
+                    } while (again);
                 }
             } finally {
                 limitingOpenWriters.set(false);
@@ -390,11 +440,16 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
         }
     }
 
+    // The open slots not already asked to close.
     private List<ShardSlot> findOpenSlots() {
         return slots.values()
                 .stream()
-                .filter(slot -> slot.getState() == State.OPEN)
+                .filter(slot -> slot.getState() == State.OPEN && !isClosing(slot))
                 .toList();
+    }
+
+    private static boolean isClosing(final ShardSlot slot) {
+        return slot.getRunning() == Operation.CLOSE || slot.getWaiting() == Operation.CLOSE;
     }
 
     private static NodeStoppingException stoppingException(final long indexShardId) {
@@ -420,11 +475,6 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
         if (IndexShardStatus.CORRUPT.equals(indexShard.getStatus())) {
             throw new ShardBrokenException("Unable to open index shard " + indexShardId
                                            + " for writing as it is marked as corrupt");
-        }
-        final String corruptReason = corruptShardsToMark.get(indexShardId);
-        if (corruptReason != null) {
-            throw new ShardBrokenException("Unable to open index shard " + indexShardId
-                                           + " for writing as it was found to be corrupt: " + corruptReason);
         }
         try {
             LuceneVersionUtil.getLuceneVersion(indexShard.getIndexVersion());
@@ -452,146 +502,144 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
         }
     }
 
-    // Marks a shard found unusable at open as corrupt, giving up the lease this process holds on it, if any.
-    private void markCorrupt(final long indexShardId,
-                             final String leaseInstanceId,
-                             final ShardCorruptException corrupt) {
-        LOGGER.error(() -> LogUtil.message("Marking index shard {} as corrupt: {}",
-                indexShardId, corrupt.getMessage()), corrupt);
-        if (!indexShardDao.markCorrupt(indexShardId, leaseInstanceId, corrupt.getMessage())) {
-            LOGGER.warn("Unable to mark index shard {} as corrupt, as it has been deleted or another process "
-                        + "holds its lease", indexShardId);
-        }
-    }
-
-    private OpenedWriter openWriter(final long indexShardId) {
+    // Opens a writer, claiming the lease on a shared volume, or setting the status to OPENING on a local one.
+    // Never throws: a failure, an Error included, closes any writer that was made, and is given with the record
+    // that undoes what was done in the database.
+    private OpenResult openWriter(final long indexShardId) {
         LOGGER.debug(() -> "Opening " + indexShardId);
         return securityContext.asProcessingUserResult(() -> {
-            final Optional<IndexShard> optional = indexShardDao.fetch(indexShardId);
-            if (optional.isEmpty() || IndexShardStatus.DELETED.equals(optional.get().getStatus())) {
-                // Gone, so it is never written to again.
-                throw new ShardDeletedException("Unable to open index shard " + indexShardId
-                                                + " as it has been deleted");
-            }
-
-            // Get the index fields.
-            final IndexShard indexShard = optional.get();
-            checkUsable(indexShard);
-            checkReachable(indexShard);
-            final LuceneIndexDoc luceneIndexDoc = luceneIndexDocCache.get(new DocRef(LuceneIndexDoc.TYPE,
-                    indexShard.getIndexUuid()));
-
-            // Mark the index shard as opening.
-            final boolean isNew = IndexShardStatus.NEW.equals(indexShard.getStatus());
-            // Any node may write to a shard on a shared volume, so this node must first claim its lease,
-            // which also marks it as opening. Done outside the try block as a shard that another node holds
-            // is not this node's to reset or delete.
-            final boolean leased = isOnSharedVolume(indexShard);
-            if (leased) {
-                if (!indexShardLeases.claim(indexShardId)) {
-                    throw new ShardBusyException("Unable to claim the lease on index shard " + indexShardId
-                                                 + " as it is not closed or another node holds it");
-                }
-            }
+            boolean leased = false;
+            // Set once the row has been changed, so that a failure must undo it.
+            boolean changed = false;
+            boolean isNew = false;
+            IndexShardWriter writer = null;
             try {
-                if (!leased && !indexShardDao.setStatus(indexShardId, IndexShardStatus.OPENING)) {
+                final Optional<IndexShard> optional = indexShardDao.fetch(indexShardId);
+                if (optional.isEmpty() || IndexShardStatus.DELETED.equals(optional.get().getStatus())) {
+                    // Gone, so it is never written to again.
+                    throw new ShardDeletedException("Unable to open index shard " + indexShardId
+                                                    + " as it has been deleted");
+                }
+
+                final IndexShard indexShard = optional.get();
+                checkUsable(indexShard);
+                checkReachable(indexShard);
+                final LuceneIndexDoc luceneIndexDoc = luceneIndexDocCache.get(new DocRef(LuceneIndexDoc.TYPE,
+                        indexShard.getIndexUuid()));
+
+                isNew = IndexShardStatus.NEW.equals(indexShard.getStatus());
+                // Any node may write to a shard on a shared volume, so this node must first claim its lease,
+                // which also marks it as opening.
+                leased = isOnSharedVolume(indexShard);
+                if (leased) {
+                    if (!indexShardLeases.claim(indexShardId)) {
+                        throw new ShardBusyException("Unable to claim the lease on index shard " + indexShardId
+                                                     + " as it is not closed or another node holds it");
+                    }
+                } else if (!indexShardDao.setStatus(indexShardId, IndexShardStatus.OPENING)) {
                     // E.g. still marked as open after a restart, until it is reset, so it is waited for.
                     throw new ShardBusyException("Unable to set the status of index shard " + indexShardId
                                                  + " to OPENING as it is not closed");
                 }
+                changed = true;
 
                 final LuceneVersion luceneVersion = LuceneVersionUtil
                         .getLuceneVersion(indexShard.getIndexVersion());
                 final LuceneProvider luceneProvider = luceneProviderFactoryProvider.get().get(luceneVersion);
-                final IndexShardWriter writer = createWriterCheckedTwice(
-                        luceneProvider,
-                        indexShard,
-                        luceneIndexDoc.getMaxDocsPerShard());
-                try {
-                    if (leased) {
-                        writer.setLeaseCheck(
-                                indexShardLeases.getInstanceId(),
-                                indexShardLeases.leaseCheck(indexShardId));
-                    }
-
-                    // Each opening has an id of its own, recorded on the shard and on every row of the tasks that
-                    // write to it, so that it can be told whether the documents they gave it were committed.
-                    final String writerId = UUID.randomUUID().toString();
-                    writer.setWriterId(writerId);
-                    writer.setCommitListener(commitRecorder.createListener(indexShardId, writer));
-
-                    // We have opened the index so update the DB object.
-                    if (!indexShardDao.markOpen(indexShardId, writerId)) {
-                        throw new ShardDeletedException("Unable to mark index shard " + indexShardId
-                                                        + " as open as it is no longer being opened, e.g. as "
-                                                        + "it has been deleted");
-                    }
-                    LOGGER.debug(() -> LogUtil.message("Opened {} in {}ms",
-                            indexShardId, System.currentTimeMillis() - writer.getCreationTime()));
-                } catch (final RuntimeException e) {
-                    // Nothing else has this writer. Left open it would keep Lucene's lock on the shard, so
-                    // this process could not open it again.
-                    writer.close();
-                    throw e;
+                writer = luceneProvider.createIndexShardWriter(indexShard, luceneIndexDoc.getMaxDocsPerShard());
+                if (leased) {
+                    writer.setLeaseCheck(
+                            indexShardLeases.getInstanceId(),
+                            indexShardLeases.leaseCheck(indexShardId));
                 }
 
-                return new OpenedWriter(writer, leased);
+                // Each opening has an id of its own, recorded on the shard and on every row of the tasks that
+                // write to it, so that it can be told whether the documents they gave it were committed.
+                final String writerId = UUID.randomUUID().toString();
+                writer.setWriterId(writerId);
+                writer.setCommitListener(commitRecorder.createListener(indexShardId, writer));
 
-            } catch (final RuntimeException e) {
-                if (isNew && e instanceof ShardBrokenException) {
-                    try {
-                        // A new shard that is itself unusable is deleted at once. One that failed to open for
-                        // a reason that is not its own, e.g. a volume that can't be written to or the
-                        // database, is kept and set back to closed, to be tried again, so that a fault every
-                        // new shard would meet does not make a new shard for every try.
-                        LOGGER.error(() -> "Deleting new index shard because (" + e + ")", e);
-                        try {
-                            indexShardDao.logicalDelete(indexShardId, indexShardLeases.getInstanceId());
-                        } finally {
-                            if (leased) {
-                                indexShardLeases.release(indexShardId, null);
-                            }
-                        }
-                    } catch (final RuntimeException e2) {
-                        LOGGER.error(() -> "Unable to delete new index shard (" + e2.getMessage() + ")", e2);
-                    }
+                if (!indexShardDao.markOpen(indexShardId, writerId)) {
+                    throw new ShardDeletedException("Unable to mark index shard " + indexShardId
+                                                    + " as open as it is no longer being opened, e.g. as "
+                                                    + "it has been deleted");
+                }
+                final long openedMs = writer.getCreationTime();
+                LOGGER.debug(() -> LogUtil.message("Opened {} in {}ms",
+                        indexShardId, System.currentTimeMillis() - openedMs));
+                return OpenResult.opened(writer, leased);
 
-                } else if (e instanceof final ShardCorruptException corrupt) {
-                    try {
-                        markCorrupt(indexShardId, leased
-                                ? indexShardLeases.getInstanceId()
-                                : null, corrupt);
-                        if (leased) {
-                            // Given up in the same update.
-                            indexShardLeases.forget(indexShardId);
-                        }
-                    } catch (final RuntimeException e2) {
-                        LOGGER.error(() -> "Unable to mark index shard " + indexShardId + " as corrupt ("
-                                           + e2.getMessage() + ")", e2);
-                        resetOrReleaseQuietly(indexShardId, leased);
-                    }
-                } else {
-                    // Something went wrong so set the shard state back to closed.
+            } catch (final RuntimeException | Error e) {
+                if (writer != null) {
+                    // Nothing else has this writer. Left open it would keep Lucene's lock on the shard, so this
+                    // process could not open it again. Nothing has been added to it.
+                    closeQuietly(writer);
+                }
+                if (!(e instanceof ShardBusyException)) {
                     LOGGER.error(() -> "Error opening index shard " + indexShardId, e);
-                    resetOrReleaseQuietly(indexShardId, leased);
                 }
-
-                throw e;
+                if (!changed) {
+                    return OpenResult.failed(e, null, null);
+                }
+                return OpenResult.failed(e,
+                        undoOpen(indexShardId, leased, isNew, e),
+                        e instanceof final ShardCorruptException corrupt
+                                ? markCorrupt(indexShardId, leased, corrupt)
+                                : null);
             }
         });
     }
 
-    // A shard found corrupt is opened once more before it is taken to be, as a read that failed for a moment,
-    // e.g. of a network volume, can look the same, and a shard marked as corrupt is never written to again.
-    private IndexShardWriter createWriterCheckedTwice(final LuceneProvider luceneProvider,
-                                                      final IndexShard indexShard,
-                                                      final int maxDocsPerShard) {
+    // The record that undoes a failed open. A new shard that is itself unusable is deleted. One that failed to
+    // open for a reason that is not its own, e.g. a volume that can't be written to or the database, is kept
+    // and set back to closed, to be tried again, so that a fault every new shard would meet does not make a new
+    // shard for every try. A shard found corrupt is only set back to closed, as it is opened once more before it
+    // is marked.
+    private Record undoOpen(final long indexShardId,
+                            final boolean leased,
+                            final boolean isNew,
+                            final Throwable failure) {
+        if (isNew && failure instanceof ShardBrokenException && !(failure instanceof ShardCorruptException)) {
+            return new Record("the deletion of the new shard that could not be opened", () -> {
+                LOGGER.error(() -> "Deleting new index shard " + indexShardId + " because (" + failure + ")");
+                indexShardDao.logicalDelete(indexShardId, indexShardLeases.getInstanceId());
+                if (leased) {
+                    indexShardLeases.release(indexShardId, null);
+                }
+            });
+        }
+        return new Record("the undoing of the open", () -> resetOrRelease(indexShardId, null, leased));
+    }
+
+    // The record that marks a shard found unusable at open as corrupt, giving up the lease this process holds
+    // on it, if any, in the same update.
+    private Record markCorrupt(final long indexShardId,
+                               final boolean leased,
+                               final ShardCorruptException corrupt) {
+        return new Record("the marking as corrupt", () -> {
+            LOGGER.error(() -> LogUtil.message("Marking index shard {} as corrupt: {}",
+                    indexShardId, corrupt.getMessage()), corrupt);
+            final String leaseInstanceId = leased
+                    ? indexShardLeases.getInstanceId()
+                    : null;
+            if (!indexShardDao.markCorrupt(indexShardId, leaseInstanceId, corrupt.getMessage())) {
+                LOGGER.warn("Unable to mark index shard {} as corrupt, as it has been deleted or another process "
+                            + "holds its lease", indexShardId);
+                if (leased) {
+                    indexShardLeases.release(indexShardId, null);
+                }
+            } else if (leased) {
+                // Given up in the same update.
+                indexShardLeases.forget(indexShardId);
+            }
+        });
+    }
+
+    private static void closeQuietly(final IndexShardWriter writer) {
         try {
-            return luceneProvider.createIndexShardWriter(indexShard, maxDocsPerShard);
-        } catch (final ShardCorruptException e) {
-            LOGGER.warn(() -> LogUtil.message("Index shard {} was found to be corrupt, so it is being opened "
-                                              + "again to check: {}", indexShard.getId(), e.getMessage()));
-            return luceneProvider.createIndexShardWriter(indexShard, maxDocsPerShard);
+            writer.close();
+        } catch (final RuntimeException | Error e) {
+            LOGGER.error(e::getMessage, e);
         }
     }
 
@@ -607,7 +655,7 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
                 try {
                     indexShardDao.markClosing(indexShardId, indexShardLeases.getInstanceId());
                 } catch (final RuntimeException e) {
-                    // The writer is closed all the same.
+                    // The writer is closed all the same, and its record writes the result.
                     LOGGER.error("Unable to mark index shard {} as closing", indexShardId, e);
                 }
             }
@@ -615,153 +663,56 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
         });
     }
 
-    // Records the close, and if it was clean what it made safe, all in one transaction, and gives up the lease
-    // if there is one so that any node may write to the shard next. If the database can't be reached the slot
-    // stays CLOSING, and the sweep tries again.
-    private boolean recordWriterClose(final IndexShardWriter indexShardWriter, final boolean leased) {
+    // The record of a close: what it made safe, all in one transaction, giving up the lease if there is one so
+    // that any node may write to the shard next. The slot tries it until the database answers (D4).
+    private Record recordWriterClose(final IndexShardWriter indexShardWriter, final boolean leased) {
         final long indexShardId = indexShardWriter.getIndexShardId();
-        return securityContext.asProcessingUserResult(() -> {
-            if (indexShardWriter.getWriterId() == null) {
-                resetOrRelease(indexShardId, getPruneCommitsDelayMs(indexShardWriter), leased);
-                return true;
+        // Read once, now that the writer is closed.
+        final Long pruneCommitsDelayMs = getPruneCommitsDelayMs(indexShardWriter);
+        final String writerId = indexShardWriter.getWriterId();
+        final boolean clean = indexShardWriter.isClosedCleanly();
+        final String corruptReason = indexShardWriter.getCorruptReason();
+        return new Record("the close", () -> securityContext.asProcessingUser(() -> {
+            if (writerId == null) {
+                resetOrRelease(indexShardId, pruneCommitsDelayMs, leased);
+                return;
             }
-            final PendingClose close = new PendingClose(
+            final Optional<Set<Long>> result = indexShardDao.closeWriter(
                     indexShardId,
-                    indexShardWriter.getWriterId(),
-                    leased,
+                    writerId,
                     leased
                             ? indexShardLeases.getInstanceId()
                             : null,
-                    getPruneCommitsDelayMs(indexShardWriter),
-                    indexShardWriter.isClosedCleanly(),
-                    indexShardWriter.getCorruptReason());
-            if (tryCloseInDatabase(close)) {
-                failingCloseShardIds.remove(indexShardId);
-                return true;
-            }
-            if (failingCloseShardIds.add(indexShardId)) {
-                scheduleCloseRetry(indexShardId, CLOSE_RETRY_FIRST_WAIT_MS);
-            }
-            // Tried for as long as the lease lasts, however long it is set to be (R7). Once it has lapsed
-            // another node can take the shard, and what the writer had is counted as lost. A shard on a local
-            // volume has no lease to lapse, so its close is tried until it is recorded.
-            if (leased && !indexShardLeases.isHeld(indexShardId)) {
-                giveUpClose(close);
-                failingCloseShardIds.remove(indexShardId);
-                return true;
-            }
-            return false;
-        });
-    }
-
-    private void scheduleCloseRetry(final long indexShardId, final long waitMs) {
-        try {
-            closeRetryExecutor.schedule(() -> {
+                    pruneCommitsDelayMs,
+                    clean,
+                    corruptReason);
+            if (result.isPresent()) {
+                if (corruptReason != null) {
+                    LOGGER.error(() -> LogUtil.message("Marked index shard {} as corrupt: {}",
+                            indexShardId, corruptReason));
+                }
+                if (leased) {
+                    indexShardLeases.forget(indexShardId);
+                }
                 try {
-                    final ShardSlot slot = slots.get(indexShardId);
-                    if (slot != null && !slot.retryRecordClose() && slot.hasUnrecordedClose()) {
-                        scheduleCloseRetry(indexShardId, Math.min(waitMs * 2, CLOSE_RETRY_LONGEST_WAIT_MS));
-                    }
+                    commitRecorder.closed(result.get());
                 } catch (final RuntimeException e) {
-                    LOGGER.error(e::getMessage, e);
+                    // The job Index Shard Stream Recovery completes them once they have been held for 15 minutes.
+                    LOGGER.error("Unable to complete the tasks that index shard {} had committed", indexShardId, e);
                 }
-            }, waitMs, TimeUnit.MILLISECONDS);
-        } catch (final RuntimeException e) {
-            // E.g. after shutdown. The sweep, or the next start, deals with it.
-            LOGGER.debug(() -> LogUtil.message("Unable to schedule another try at recording the close of "
-                                               + "index shard {}: {}", indexShardId, LogUtil.exceptionMessage(e)));
-        }
-    }
-
-    // Returns false if the database could not be reached.
-    private boolean tryCloseInDatabase(final PendingClose close) {
-        final long indexShardId = close.indexShardId();
-        final Optional<Set<Long>> result;
-        try {
-            result = indexShardDao.closeWriter(
-                    indexShardId,
-                    close.writerId(),
-                    close.leaseInstanceId(),
-                    close.pruneCommitsDelayMs(),
-                    close.clean(),
-                    close.corruptReason());
-        } catch (final RuntimeException e) {
-            LOGGER.error(() -> LogUtil.message("Unable to record the close of index shard {}. Will try again: {}",
-                    indexShardId, LogUtil.exceptionMessage(e)), e);
-            return false;
-        }
-
-        if (result.isPresent()) {
-            if (close.corruptReason() != null) {
-                LOGGER.error(() -> LogUtil.message("Marked index shard {} as corrupt: {}",
-                        indexShardId, close.corruptReason()));
-            }
-            if (close.leased()) {
-                indexShardLeases.forget(indexShardId);
-            }
-            try {
-                commitRecorder.closed(result.get());
-            } catch (final RuntimeException e) {
-                // The job Index Shard Stream Recovery completes them once they have been held for 15 minutes.
-                LOGGER.error("Unable to complete the tasks that index shard {} had committed", indexShardId, e);
-            }
-        } else {
-            // The shard no longer has this writer, e.g. as it was taken over, so the rows its writer had are
-            // counted as lost. Any lease this process still holds on it is given up as before.
-            LOGGER.debug("Close of index shard {} not recorded as its writer has gone", indexShardId);
-            if (close.leased()) {
-                indexShardLeases.release(indexShardId, close.pruneCommitsDelayMs());
-            }
-        }
-        return true;
-    }
-
-    private void giveUpClose(final PendingClose close) {
-        LOGGER.error(() -> LogUtil.message("Gave up recording the close of index shard {}. What its writer " +
-                                           "had not committed before will be indexed again.", close.indexShardId()));
-        if (close.corruptReason() != null) {
-            // Marked by the sweep once the database can be reached, and not opened here meanwhile.
-            corruptShardsToMark.put(close.indexShardId(), close.corruptReason());
-        }
-        // No longer renewed, so the lease lapses, the shard is taken and its rows are found to be lost.
-        indexShardLeases.forget(close.indexShardId());
-    }
-
-    // Marks the corrupt shards whose closes could not be recorded. A shard is marked once its lease is this
-    // process's or no one's, e.g. once the lease has lapsed. Another process holding it finds the corruption
-    // itself.
-    private void markGivenUpCorruptShards() {
-        corruptShardsToMark.forEach((indexShardId, reason) -> {
-            try {
-                if (indexShardDao.markCorrupt(indexShardId, indexShardLeases.getInstanceId(), reason)) {
-                    LOGGER.error(() -> LogUtil.message("Marked index shard {} as corrupt: {}", indexShardId, reason));
-                    corruptShardsToMark.remove(indexShardId);
-                } else if (indexShardDao.fetch(indexShardId)
-                        .map(IndexShard::getStatus)
-                        .filter(status -> status != IndexShardStatus.DELETED && status != IndexShardStatus.CORRUPT)
-                        .isEmpty()) {
-                    // Gone, or already marked, e.g. by the process that held it.
-                    corruptShardsToMark.remove(indexShardId);
+            } else {
+                // The shard no longer has this writer, e.g. as it was taken over, so the rows its writer had are
+                // counted as lost. Any lease this process still holds on it is given up as before.
+                LOGGER.debug("Close of index shard {} not recorded as its writer has gone", indexShardId);
+                if (leased) {
+                    indexShardLeases.release(indexShardId, pruneCommitsDelayMs);
                 }
-            } catch (final RuntimeException e) {
-                LOGGER.debug(() -> LogUtil.message("Unable to mark index shard {} as corrupt yet: {}",
-                        indexShardId, LogUtil.exceptionMessage(e)));
             }
-        });
+        }));
     }
 
     private static boolean isOnSharedVolume(final IndexShard indexShard) {
         return NullSafe.test(indexShard.getVolume(), IndexVolume::isShared);
-    }
-
-    // Marks a shard as closed. A shard on a local volume is simply reset. One on a shared volume has its
-    // lease given up in the same update, and only if this process still holds it.
-    private void resetOrReleaseQuietly(final long indexShardId, final boolean leased) {
-        try {
-            resetOrRelease(indexShardId, null, leased);
-        } catch (final RuntimeException e) {
-            LOGGER.error(() -> "Unable to reset index shard (" + e.getMessage() + ")", e);
-        }
     }
 
     private void resetOrRelease(final long indexShardId, final Long pruneCommitsDelayMs, final boolean leased) {
@@ -805,16 +756,17 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
             indexShardDao.clearPruneCommitsTime(indexShardId);
             return;
         }
-        // Held by the slot, so that this node does not open a writer for the shard meanwhile. If it has one
+        // Run by the slot, so that this node does not open a writer for the shard meanwhile. If it has one
         // open, that writer prunes the shard itself.
-        slots.computeIfAbsent(indexShardId, this::createSlot).runWhileClosed(() -> {
+        slots.computeIfAbsent(indexShardId, this::createSlot).prune(() -> {
             // The shard is unleased, so any node may prune it, but only one at a time, and not while
             // another node is writing to it. Holding the lease ensures both. If it can't be claimed
             // another node is pruning it or has opened it, and the writer it opens will do the job.
             if (!indexShardLeases.claim(indexShardId)) {
-                return;
+                return null;
             }
             Long pruneCommitsDelayMs = null;
+            boolean pruned = false;
             try {
                 final LuceneIndexDoc luceneIndexDoc = luceneIndexDocCache.get(
                         new DocRef(LuceneIndexDoc.TYPE, indexShard.getIndexUuid()));
@@ -832,18 +784,22 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
                     writer.close();
                     pruneCommitsDelayMs = getPruneCommitsDelayMs(writer);
                 }
-                if (pruneCommitsDelayMs == null) {
-                    indexShardDao.clearPruneCommitsTime(indexShardId);
-                }
+                pruned = true;
                 LOGGER.debug(() -> "Pruned replaced commits of index shard " + indexShardId);
-            } catch (final RuntimeException e) {
+            } catch (final RuntimeException | Error e) {
                 LOGGER.error(() -> "Error pruning replaced commits of index shard " + indexShardId, e);
                 // Try again later rather than on every run, so that a shard that can't be pruned
                 // does not hold up the others.
                 pruneCommitsDelayMs = indexWriterConfigProvider.get().getReplacedCommitRetention().toMillis();
-            } finally {
-                indexShardLeases.release(indexShardId, pruneCommitsDelayMs);
             }
+            final Long delayMs = pruneCommitsDelayMs;
+            final boolean clear = pruned && delayMs == null;
+            return new Record("the end of a prune", () -> {
+                if (clear) {
+                    indexShardDao.clearPruneCommitsTime(indexShardId);
+                }
+                indexShardLeases.release(indexShardId, delayMs);
+            });
         });
     }
 
@@ -852,73 +808,16 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
         final ShardSlot slot = slots.get(indexShardId);
         if (slot != null) {
             LOGGER.debug(() -> "Flush index shard " + indexShardId);
-            flush(slot);
+            awaitResult(slot.requestFlush(), "the flush");
         }
     }
 
     @Override
     public void flushInBackground(final long indexShardId) {
         final ShardSlot slot = slots.get(indexShardId);
-        if (slot == null || slot.getState() != State.OPEN) {
-            return;
-        }
-        if (flushStartMs.putIfAbsent(indexShardId, FLUSH_QUEUED) != null) {
-            // The flush under way may have begun before the latest documents were added, so another follows
-            // it. It may have ended just now, before it could see this, so try once more to start one.
-            flushAgainShardIds.add(indexShardId);
-            if (flushStartMs.putIfAbsent(indexShardId, FLUSH_QUEUED) != null) {
-                return;
-            }
-            flushAgainShardIds.remove(indexShardId);
-        }
-        final boolean queued = runInBackground("Flushing writer", () -> {
-            try {
-                // Timed from now, as it may have waited behind other work, e.g. closes.
-                flushStartMs.put(indexShardId, clock.getAsLong());
-                flush(slot);
-            } finally {
-                endFlush(indexShardId);
-            }
-        });
-        if (!queued) {
-            endFlush(indexShardId);
-        }
-    }
-
-    // Called when any background flush of a shard ends, however it ends. Starts the one asked for while it ran.
-    private void endFlush(final long indexShardId) {
-        flushStartMs.remove(indexShardId);
-        if (flushAgainShardIds.remove(indexShardId)) {
-            flushInBackground(indexShardId);
-        }
-    }
-
-    // Flushes the writer if it is open, without counting as a use. A writer that the flush finds unusable can
-    // take no more documents, so it is closed.
-    // Says whether the writer was open to flush.
-    private boolean flush(final ShardSlot slot) {
-        final long startMs = clock.getAsLong();
-        final AtomicReference<IndexShardWriter> unusable = new AtomicReference<>();
-        try {
-            return slot.useIfOpen(writer -> {
-                try {
-                    writer.flush();
-                    if (!writer.isLastFlushFailed()) {
-                        // Otherwise the sweep tries again, as the documents are still not committed.
-                        slot.flushed(startMs);
-                    }
-                } finally {
-                    if (writer.isUnusable()) {
-                        unusable.set(writer);
-                    }
-                }
-                return Boolean.TRUE;
-            }).isPresent();
-        } finally {
-            final IndexShardWriter writer = unusable.get();
-            if (writer != null) {
-                runInBackground("Closing writer", () -> slot.closeIfCurrent(writer));
-            }
+        if (slot != null) {
+            // One more waits behind a flush under way, which may have begun before the latest documents.
+            slot.requestFlush();
         }
     }
 
@@ -928,18 +827,25 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
     }
 
     /// @param indexShardId The id of the index shard.
-    /// @return True if a background flush of it is running or queued.
+    /// @return True if a flush of it is running or waiting.
     boolean isFlushing(final long indexShardId) {
-        return flushStartMs.containsKey(indexShardId);
+        final ShardSlot slot = slots.get(indexShardId);
+        return slot != null
+               && (slot.getRunning() == Operation.FLUSH || slot.getWaiting() == Operation.FLUSH);
     }
 
-    /// Run every minute by the job Index Writer Cache Sweep (D4). For each shard of this node it:
+    /// @param indexShardId The id of the index shard.
+    /// @return The shard's slot, or null if this node has none, for tests.
+    ShardSlot getSlot(final long indexShardId) {
+        return slots.get(indexShardId);
+    }
+
+    /// Run every minute by the job Index Writer Cache Sweep (D5). For each shard of this node it:
     ///
-    /// - tries again to record a close that could not be recorded;
-    /// - closes a writer that has been idle for `idleClose`;
+    /// - offers a close of a writer that has been idle for `idleClose`;
     /// - flushes a writer that has been used since its last flush, once it has been idle for `idleFlush` or
     ///   its last commit is `maxCommitAge` old;
-    /// - forgets a shard with no writer, or a broken one once it has been broken for `idleClose`.
+    /// - forgets a shard with no writer and nothing running.
     ///
     /// It then closes the writers used least lately if more than `maxOpenWriters` are open, warns of flushes
     /// that have run for longer than `flushTimeout`, and starts a prune of the replaced commits of closed
@@ -954,26 +860,22 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
         final List<ShardSlot> open = new ArrayList<>();
 
         slots.forEach((indexShardId, slot) -> {
-            if (slot.hasUnrecordedClose()) {
-                slot.retryRecordClose();
-            } else if (slot.getState() == State.OPEN) {
-                final long idleMs = nowMs - slot.getLastUsedMs();
+            if (slot.getState() == State.OPEN) {
+                final long lastUsedMs = slot.getLastUsedMs();
+                final long idleMs = nowMs - lastUsedMs;
                 if (idleMs >= idleCloseMs) {
                     LOGGER.debug("Closing index shard {} as it has been idle for {}ms", indexShardId, idleMs);
-                    final long lastUsedMs = nowMs - idleMs;
-                    // Left open if used meanwhile, e.g. by a document that arrived as the sweep ran.
-                    runInBackground("Closing writer", () -> slot.closeIfIdle(lastUsedMs));
+                    // Dropped if used meanwhile, e.g. by a document that arrived as the sweep ran.
+                    slot.offerClose(null, lastUsedMs);
                 } else {
                     open.add(slot);
                     if (slot.hasUnflushedUse()
                         && (idleMs >= idleFlushMs || nowMs - slot.getLastFlushedMs() >= maxCommitAgeMs)) {
-                        flushInBackground(indexShardId);
+                        slot.requestFlush();
                     }
                 }
-            } else if (slot.getState() == State.CLOSED || slot.getState() == State.BROKEN) {
-                // A broken slot is kept for a while, as it keeps the working sets from taking its shard, which
-                // may not be marked as corrupt, e.g. if its Lucene version is unknown, or marking it failed.
-                slots.computeIfPresent(indexShardId, (k, v) -> v == slot && slot.retire(nowMs - idleCloseMs)
+            } else {
+                slots.computeIfPresent(indexShardId, (k, v) -> v == slot && slot.retire()
                         ? null
                         : v);
             }
@@ -982,7 +884,6 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
         if (open.size() > config.getMaxOpenWriters() && limitingOpenWriters.compareAndSet(false, true)) {
             closeLeastUsedInBackground(open);
         }
-        markGivenUpCorruptShards();
         warnOfSlowFlushes(config.getFlushTimeout(), nowMs);
         pruneInBackground();
     }
@@ -1011,10 +912,14 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
         }
     }
 
-    // Closes the writers used least lately, of the given open ones not in use, until no more than the most
-    // allowed are open. A writer in use is never closed to keep to the limit, which is exceeded instead, with a
-    // warning. Says how many it closed.
-    private int closeLeastUsed(final List<ShardSlot> open, final int openCount, final int maxOpenWriters) {
+    // Asks the writers used least lately, of the given open ones not in use, to close, until no more than the
+    // most allowed are open. A writer in use is never closed to keep to the limit, which is exceeded instead,
+    // with a warning. The closes are offers, which are not waited for, so this never waits on work queued
+    // behind it. Says how many it asked to close.
+    private int closeLeastUsed(final List<ShardSlot> open,
+                               final int openCount,
+                               final int maxOpenWriters,
+                               final Set<ShardSlot> offered) {
         final int excess = openCount - maxOpenWriters;
         int closed = 0;
         if (excess > 0) {
@@ -1029,7 +934,10 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
                 if (closed >= excess) {
                     break;
                 }
-                if (lastUse.slot().closeIfIdle(lastUse.lastUsedMs())) {
+                final ShardSlot slot = lastUse.slot();
+                if (!slot.isInUse() && !isClosing(slot) && offered.add(slot)) {
+                    // Dropped if used meanwhile, to be closed by a later sweep if still over the limit.
+                    slot.offerClose(null, lastUse.lastUsedMs());
                     closed++;
                 }
             }
@@ -1049,17 +957,13 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
             return;
         }
         final long limitMs = flushTimeout.toMillis();
-        final List<Long> slow = flushStartMs.entrySet()
-                .stream()
-                .filter(entry -> entry.getValue() != FLUSH_QUEUED && nowMs - entry.getValue() >= limitMs)
-                .map(Map.Entry::getKey)
-                .sorted()
-                .toList();
+        final List<Long> slow = findSlots(slot -> slot.getRunning() == Operation.FLUSH
+                                                  && nowMs - slot.getRunningSinceMs() >= limitMs);
         if (!slow.isEmpty()) {
             // The flushes carry on, so nothing is lost, and a commit of a large shard can be slow.
             LOGGER.warn(() -> LogUtil.message(
                     "Index shard(s) {} have been flushing for longer than {}. Later flushes of these shards " +
-                    "are skipped until they finish. Configure this with property " +
+                    "wait until they finish. Configure this with property " +
                     "stroom.index.writer.flushTimeout",
                     slow,
                     flushTimeout));
@@ -1072,7 +976,7 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
             LOGGER.debug("Deleted {}", indexShardId);
             final ShardSlot slot = slots.get(indexShardId);
             if (slot != null) {
-                runInBackground("Closing writer", () -> slot.close());
+                slot.requestClose();
             }
             return true;
         } else if (indexShardDao.isLeased(indexShardId)) {
@@ -1088,7 +992,15 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
     public void closeIfCurrent(final IndexShardWriter indexShardWriter) {
         final ShardSlot slot = slots.get(indexShardWriter.getIndexShardId());
         if (slot != null) {
-            runInBackground("Closing writer", () -> slot.closeIfCurrent(indexShardWriter));
+            slot.requestCloseIfCurrent(indexShardWriter);
+        }
+    }
+
+    // Starts a slot's operation in the background. If it can't be queued, e.g. after shutdown, it runs on this
+    // thread, as an operation that never runs would leave its slot busy for good.
+    private void startOperation(final String name, final Runnable work) {
+        if (!runInBackground(name, work)) {
+            work.run();
         }
     }
 
@@ -1147,7 +1059,7 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
         securityContext.asProcessingUser(() -> {
             LOGGER.info(() -> "Closing all index shard writers");
             try {
-                closeAllAndWait();
+                closeAllAndWait(false);
             } catch (final UncheckedInterruptedException e) {
                 LOGGER.error(e::getMessage, e);
                 // Continue to interrupt this thread.
@@ -1163,8 +1075,7 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
             stopping = true;
             LOGGER.logDurationIfDebugEnabled(() -> {
                 try {
-                    closeAllAndWait();
-                    closeRetryExecutor.shutdownNow();
+                    closeAllAndWait(true);
                     pruneExecutor.shutdownNow();
                     // Every writer has closed and given up its lease, so there is nothing left to renew.
                     // Renewal must carry on until then or a slow close could lose its lease part way.
@@ -1178,41 +1089,44 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
         });
     }
 
-    // Closes every writer, waiting for them for no longer than the shutdown timeout, and for the closes that
-    // can't be recorded for a while.
-    private void closeAllAndWait() {
-        // Close every writer. One being opened is closed by its open, which sees that this node is
-        // stopping.
-        slots.values().forEach(slot -> runInBackground("Closing writer", () -> slot.close()));
+    // Closes every writer, waiting for them for no longer than the shutdown timeout, and for the records that
+    // can't be written for a while. At shutdown, the records still not written are then given up.
+    private void closeAllAndWait(final boolean abandonRecords) {
+        // A writer being opened is closed by its open, which sees that this node is stopping, or by the close
+        // that waits behind the open.
+        slots.values().forEach(ShardSlot::requestClose);
 
-        // Report on closing progress. Closes whose recording is being tried again are waited for only
-        // a while, as the database may be down for longer.
-        final long giveUpPendingAtMs = System.currentTimeMillis() + SHUTDOWN_PENDING_CLOSE_WAIT.toMillis();
-        if (countSlots(ShardSlot::hasWriter) > 0 || countSlots(ShardSlot::hasUnrecordedClose) > 0) {
+        // Report on closing progress. Records are waited for only a while, as the database may be down for
+        // longer.
+        final long giveUpRecordsAtMs = System.currentTimeMillis() + SHUTDOWN_RECORD_WAIT.toMillis();
+        if (countSlots(ShardSlot::hasWriter) > 0 || countSlots(ShardSlot::hasRecord) > 0) {
             // Create a scheduled executor for us to continually log index shard writer action progress.
             try (final ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor()) {
                 // Start logging action progress.
                 executor.scheduleAtFixedRate(() ->
                                 LOGGER.info(() -> "Waiting for "
                                                   + countSlots(ShardSlot::hasWriter)
-                                                  + " index shards to close and the closes of "
-                                                  + countSlots(ShardSlot::hasUnrecordedClose)
-                                                  + " to be recorded"),
+                                                  + " index shards to close and the records of "
+                                                  + countSlots(ShardSlot::hasRecord)
+                                                  + " to be written"),
                         10,
                         10,
                         TimeUnit.SECONDS);
 
-                waitForWritersToClose(giveUpPendingAtMs);
+                waitForWritersToClose(giveUpRecordsAtMs);
                 // Shut down the progress logging executor.
                 executor.shutdown();
             }
         }
-        final List<Long> unrecorded = findSlots(ShardSlot::hasUnrecordedClose);
+        final List<Long> unrecorded = findSlots(ShardSlot::hasRecord);
         if (!unrecorded.isEmpty()) {
             // The shards stay marked open, so the node resets them as it starts, and what their
             // writers had is then found to be lost and indexed again.
-            LOGGER.warn(() -> LogUtil.message("Gave up recording the close of index shards {} as the "
-                                              + "database could not be reached", unrecorded));
+            LOGGER.warn(() -> LogUtil.message("Gave up waiting to record index shards {} as the "
+                                              + "database could not be written", unrecorded));
+            if (abandonRecords) {
+                slots.values().forEach(ShardSlot::abandonRecord);
+            }
         }
     }
 
@@ -1230,10 +1144,10 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
     }
 
     /// Waits for the open writers to close, but no longer than [IndexWriterConfig#getShutdownTimeout()],
-    /// and for the closes whose recording is being tried again, but only until the given time.
+    /// and for the records still being tried, but only until the given time.
     ///
-    /// @param giveUpPendingAtMs When to stop waiting for closes to be recorded, in epoch milliseconds.
-    private void waitForWritersToClose(final long giveUpPendingAtMs) {
+    /// @param giveUpRecordsAtMs When to stop waiting for records, in epoch milliseconds.
+    private void waitForWritersToClose(final long giveUpRecordsAtMs) {
         final StroomDuration shutdownTimeout = NullSafe.getOrElse(
                 indexWriterConfigProvider.get(),
                 IndexWriterConfig::getShutdownTimeout,
@@ -1245,8 +1159,8 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
         long nextRetryMs = 0;
 
         while (countSlots(ShardSlot::hasWriter) > 0
-               || (countSlots(ShardSlot::hasUnrecordedClose) > 0
-                   && System.currentTimeMillis() < giveUpPendingAtMs)) {
+               || (countSlots(ShardSlot::hasRecord) > 0
+                   && System.currentTimeMillis() < giveUpRecordsAtMs)) {
             if (countSlots(ShardSlot::hasWriter) > 0 && hasLimit && System.nanoTime() - startNanos >= limitNanos) {
                 LOGGER.error(() -> LogUtil.message(
                         "Gave up waiting for index shard(s) {} to close after {}. Documents added to them " +
@@ -1262,11 +1176,11 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
                 // not have seen that the node is stopping, so it is asked to close again.
                 slots.values().forEach(slot -> {
                     if (slot.getState() == State.OPEN) {
-                        runInBackground("Closing writer", () -> slot.close());
+                        slot.requestClose();
                     }
                 });
-                // The sweep no longer runs, so the closes that could not be recorded are tried again here.
-                slots.values().forEach(ShardSlot::retryRecordClose);
+                // The sweep no longer runs, so the records waiting between tries try again now.
+                slots.values().forEach(ShardSlot::retryRecordNow);
                 nextRetryMs = System.currentTimeMillis() + 1_000;
             }
             ThreadUtil.sleep(hasLimit
@@ -1344,18 +1258,4 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
 
     }
 
-
-    // --------------------------------------------------------------------------------
-
-
-    // A writer's close to be recorded, with all that is needed to record it.
-    private record PendingClose(long indexShardId,
-                                String writerId,
-                                boolean leased,
-                                String leaseInstanceId,
-                                Long pruneCommitsDelayMs,
-                                boolean clean,
-                                String corruptReason) {
-
-    }
 }

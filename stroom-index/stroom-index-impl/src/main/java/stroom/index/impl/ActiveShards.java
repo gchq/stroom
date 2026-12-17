@@ -611,8 +611,9 @@ public class ActiveShards {
     }
 
     // Whether the shard can take documents: not deleted, full or corrupt, nor taken out of the working set, on
-    // a volume in use with room, of the current version, and not found broken by this node. One being opened
-    // or closed here is usable: an add waits for it, as for any busy shard, rather than make another.
+    // a volume in use with room, and of the current version. A shard found broken here has left the working
+    // set. One being opened or closed here is usable: an add waits for it, as for any busy shard, rather than
+    // make another.
     private boolean isUsable(final IndexShard indexShard) {
         final IndexShardStatus status = indexShard.getStatus();
         final IndexVolume volume = indexShard.getVolume();
@@ -626,8 +627,7 @@ public class ActiveShards {
                                && VolumeUseState.ACTIVE.equals(volume.getState())
                                && isCurrentVersion(indexShard)
                                && !excludedShardIds.contains(indexShard.getId())
-                               && !busyShardIds.contains(indexShard.getId())
-                               && state != State.BROKEN;
+                               && !busyShardIds.contains(indexShard.getId());
         if (!usable) {
             LOGGER.debug(() -> LogUtil.message("Ignoring shard {} with status: {}, docCount: {}, slot: {}",
                     indexShard.getId(), status, indexShard.getDocumentCount(), state));

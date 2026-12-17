@@ -29,6 +29,7 @@ import org.junit.jupiter.api.io.TempDir;
 import java.nio.file.Path;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.LockSupport;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -68,6 +69,8 @@ class TestShardNodes {
         assertThat(shardNodes.lucene().committedCount(shard.getId())).isOne();
         assertThat(shardNodes.store().fetch(shard.getId()).orElseThrow().getDocumentCount()).isOne();
 
+        // nodeB's open that found the lease held is given for a second.
+        waitOutLastOpen();
         assertThat(add(nodeB, shard)).isEqualTo(AddOutcome.ADDED);
         assertThat(shardNodes.lucene().writers(shard.getId())).hasSize(2);
     }
@@ -78,6 +81,8 @@ class TestShardNodes {
         shardNodes.lucene().shard(shard.getId()).get(Op.OPEN).failNext(1, () -> new RuntimeException("no disk"));
 
         assertThat(add(nodeA, shard)).isNotEqualTo(AddOutcome.ADDED);
+        // The open's failure is given for a second, then the shard is opened again.
+        waitOutLastOpen();
         assertThat(add(nodeA, shard)).isEqualTo(AddOutcome.ADDED);
     }
 
@@ -105,6 +110,7 @@ class TestShardNodes {
         shardNodes.dao().method("claimLease").failNext(1, FaultyIndexShardDao::connectionLost);
 
         assertThat(add(nodeA, shard)).isNotEqualTo(AddOutcome.ADDED);
+        waitOutLastOpen();
         assertThat(add(nodeA, shard)).isEqualTo(AddOutcome.ADDED);
     }
 
@@ -126,9 +132,11 @@ class TestShardNodes {
     }
 
     private static AddOutcome add(final Node node, final IndexShard shard) {
-        return node.writerCache()
-                .addDocument(shard.getId(), ShardNodes.document(), IndexRunTracker.NONE)
-                .outcome();
+        return ShardNodes.add(node, shard);
+    }
+
+    private static void waitOutLastOpen() {
+        LockSupport.parkNanos(ShardSlot.LAST_OPEN_KEPT.plusMillis(50).toNanos());
     }
 
     private static void closeWriter(final Node node, final IndexShard shard) {

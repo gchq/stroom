@@ -115,12 +115,21 @@ public interface IndexShardWriterCache {
     /// afterwards.
     void shutdown();
 
-    /// Says what state the shard's slot is in on this node, e.g. so that shards found broken are not chosen
-    /// again.
+    /// Says what state the shard's slot is in on this node, e.g. so that shards open here are chosen first.
     ///
     /// @param indexShardId The shard.
     /// @return The state of its slot, which is closed if it has none.
     default ShardSlot.State getSlotState(final long indexShardId) {
         return ShardSlot.State.CLOSED;
+    }
+
+    /// Deletes documents from a shard from within a use of it, e.g. a task's purge before it writes (D3). The
+    /// purge answers busy while a commit holds the writer, rather than wait for the writer's lock behind it.
+    ///
+    /// @param indexShardId The shard.
+    /// @param purge        The deletion.
+    /// @throws ShardBusyException If a commit holds the writer.
+    default void runPurge(final long indexShardId, final Runnable purge) {
+        purge.run();
     }
 }

@@ -97,7 +97,7 @@ class TestIndexShardWriterImpl extends AbstractCoreIntegrationTest {
     }
 
     @Test
-    void testSingle() {
+    void testSingle() throws InterruptedException {
         assertThat(indexShardDao.find(FindIndexShardCriteria.matchAll()).size()).isZero();
 
         // Do some work.
@@ -111,7 +111,7 @@ class TestIndexShardWriterImpl extends AbstractCoreIntegrationTest {
         final IndexShard indexShard = indexShardCreator.createIndexShard(indexShardKey1, nodeInfo.getThisNodeName());
 
         // Create a writer in the pool
-        final IndexShardWriter writer1 = indexShardWriterCache.withWriter(indexShard.getId(), Function.identity());
+        final IndexShardWriter writer1 = openOnceClosed(indexShard.getId());
 
         // Assert that there is 1 writer in the pool.
         assertThat(indexShardDao.find(FindIndexShardCriteria.matchAll()).size()).isEqualTo(1);
@@ -145,7 +145,7 @@ class TestIndexShardWriterImpl extends AbstractCoreIntegrationTest {
     }
 
     @Test
-    void testSimple() {
+    void testSimple() throws InterruptedException {
         assertThat(indexShardDao.find(FindIndexShardCriteria.matchAll()).size()).isZero();
 
         // Do some work.
@@ -163,8 +163,8 @@ class TestIndexShardWriterImpl extends AbstractCoreIntegrationTest {
         final IndexShard indexShard2 = indexShardCreator.createIndexShard(indexShardKey2, nodeInfo.getThisNodeName());
 
         // Create 2 writers in the pool.
-        final IndexShardWriter writer1 = indexShardWriterCache.withWriter(indexShard1.getId(), Function.identity());
-        final IndexShardWriter writer2 = indexShardWriterCache.withWriter(indexShard2.getId(), Function.identity());
+        final IndexShardWriter writer1 = openOnceClosed(indexShard1.getId());
+        final IndexShardWriter writer2 = openOnceClosed(indexShard2.getId());
 
         // Assert that there are 2 writers in the pool.
         assertThat(indexShardDao.find(FindIndexShardCriteria.matchAll()).size()).isEqualTo(2);
@@ -235,7 +235,7 @@ class TestIndexShardWriterImpl extends AbstractCoreIntegrationTest {
         final ResultPage<IndexShard> indexShardResultPage = indexShardDao.find(FindIndexShardCriteria.matchAll());
         assertThat(indexShardResultPage.size()).isOne();
         final IndexShard indexShard1 = indexShardResultPage.getFirst();
-        final IndexShardWriter writer1 = indexShardWriterCache.withWriter(indexShard1.getId(), Function.identity());
+        final IndexShardWriter writer1 = openOnceClosed(indexShard1.getId());
 
         // Make sure the writer is full.
         assertThatThrownBy(() -> writer1.addDocument(document)).isInstanceOf(IndexException.class);
@@ -261,7 +261,8 @@ class TestIndexShardWriterImpl extends AbstractCoreIntegrationTest {
         assertThatThrownBy(() -> writer2.addDocument(document)).isInstanceOf(IndexException.class);
     }
 
-    // A shard is busy until the close of its last writer has been recorded.
+    // A shard is busy while its writer is opened, as the first use asks for the open, and until the close of
+    // its last writer has been recorded.
     private IndexShardWriter openOnceClosed(final long indexShardId) throws InterruptedException {
         final long giveUpAtMs = System.currentTimeMillis() + 10_000;
         while (true) {
