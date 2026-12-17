@@ -902,7 +902,8 @@ public class EventVersions {
         final List<String> versions = forks.stream().map(this::forkVersion).toList();
         for (int i = 0; i < forks.size(); i++) {
             final String forkVersion = versions.get(i);
-            shortLabels.put("Version " + forkVersion + (versions.indexOf(forkVersion) == versions.lastIndexOf(forkVersion)
+            final boolean once = versions.indexOf(forkVersion) == versions.lastIndexOf(forkVersion);
+            shortLabels.put("Version " + forkVersion + (once
                     ? ""
                     : " (document " + (i + 1) + ")"), List.copyOf(labels.keySet()).get(i));
             rows.add((i + 1) + " | " + forkVersion + " | " + heldSchemas.path(forks.get(i)));

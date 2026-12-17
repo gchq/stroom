@@ -503,7 +503,8 @@ class TestDraftCefMappingTool {
                                                                             + "from decides how its XSLT is written")
                 .endsWith("\n\n- " + offered.getFirst() + "\n- " + offered.getLast());
         // Two of one name and shape can't be told apart by their short labels: fewer, so the long ones are asked.
-        assertThat(DraftCefMappingTool.shortTemplateLabels(List.of(offered.getLast(), offered.getLast() + " "))).hasSize(1);
+        assertThat(DraftCefMappingTool.shortTemplateLabels(List.of(offered.getLast(), offered.getLast() + " ")))
+                .hasSize(1);
     }
 
     @Test

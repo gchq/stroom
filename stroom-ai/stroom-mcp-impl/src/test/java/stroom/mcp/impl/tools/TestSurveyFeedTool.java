@@ -550,7 +550,8 @@ class TestSurveyFeedTool {
         assertThat(user.chat()).containsExactly("table: The survey read only part of these streams, too big to read "
                                                 + "whole in one go:\n\n- Stream 7: 60 records from parts 0, 1, 2, 3, "
                                                 + "5, 6, …, 18, 20, 21, 22 and 24; it has 25 parts, more than a call "
-                                                + "reads (20), so 20 were read, spread through it from its first to its last.", "form: "
+                                                + "reads (20), so 20 were read, spread through it from its first "
+                                                + "to its last.", "form: "
                                                                                                     + question);
     }
 

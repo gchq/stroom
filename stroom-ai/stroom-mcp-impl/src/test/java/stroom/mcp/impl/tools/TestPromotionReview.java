@@ -44,8 +44,8 @@ class TestPromotionReview {
                 context, "acme", UserTimeZones.preference(context));
 
         assertThat(backfill.everything()).isTrue();
-        final String question = "Build 'acme' promotes a new version of a promoted pipeline. Which streams does the new "
-                                + "version's filter read?";
+        final String question = "Build 'acme' promotes a new version of a promoted pipeline. Which streams does the "
+                                + "new version's filter read?";
         assertThat(user.shown()).containsExactly(question);
         assertThat(user.chat()).containsExactly("table: Enabled, a filter reading everything reprocesses the whole "
                                                 + "feed, so both versions' Events exist for its old data. A feed no "

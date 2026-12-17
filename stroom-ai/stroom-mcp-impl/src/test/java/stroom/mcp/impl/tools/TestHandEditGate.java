@@ -377,8 +377,8 @@ class TestHandEditGate {
         assertSaved(save(plan(email())));
 
         final String upfront = "XSLT '" + NAME + "' was edited by hand in Stroom (by jane), and the proposed change "
-                               + "changes 1 field the edit changed too (listed above). Overwrite your hand edits, or decide "
-                               + "field by field?";
+                               + "changes 1 field the edit changed too (listed above). Overwrite your hand edits, or "
+                               + "decide field by field?";
         assertThat(world.asked).hasSize(2);
         assertThat(world.asked.getFirst()).isEqualTo(upfront);
         assertThat(world.asked.get(1)).startsWith("XSLT '" + NAME + "', field ")

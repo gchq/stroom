@@ -177,7 +177,8 @@ class HandEditGate {
             final Optional<String> chosen = upfront != null
                     ? Optional.empty()
                     : consent.choose(call, context.formTitled("Hand-edited XSLT"), ACTION, shownFirst(call, context,
-                            fieldDetail(doc, by, label, clash.getValue()), fieldShort(doc, label), question), List.of(KEEP,
+                            fieldDetail(doc, by, label, clash.getValue()), fieldShort(doc, label), question),
+                            List.of(KEEP,
                             OVERWRITE),
                             label + ", edited by hand: keep your edit, or use the proposed one?");
             if (chosen.isEmpty()) {

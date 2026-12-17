@@ -123,7 +123,8 @@ final class SurveyDepth {
     /// @return Each part and how far it was read, as a Markdown table shown before the form.
     static String detail(final String feed, final List<Part> parts) {
         final StringBuilder sb = new StringBuilder("Parts of feed '" + feed + "' the survey read only in part:\n\n"
-                                                   + "| Stream | Part | Records read | Of about |\n|---|---|---|---|\n");
+                                                   + "| Stream | Part | Records read | Of about |\n"
+                                                   + "|---|---|---|---|\n");
         parts.forEach(part -> sb.append("| ").append(part.stream()).append(" | ").append(part.part() + 1)
                 .append(" | ").append(StreamReader.thousands(part.readTo())).append(" | ")
                 .append(StreamReader.thousands(part.estimate())).append(" |\n"));

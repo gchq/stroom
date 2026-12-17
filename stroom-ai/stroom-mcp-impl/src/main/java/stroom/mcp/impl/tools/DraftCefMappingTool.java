@@ -130,11 +130,12 @@ class DraftCefMappingTool extends AbstractBuiltInTool {
                                           + "used either way; without keys outside the dictionary, values no key or "
                                           + "slot takes are not sent, and the documentation lists them.";
     // What the custom keys form's answers mean, shown in the chat before it.
-    private static final String CUSTOM_DETAIL = "Keys outside ArcSight's CEF dictionary (e.g. myCustomField1) are "
-                                                + "usually not indexed by ArcSight. Its built-in custom slots (cs1-cs6, "
-                                                + "cn1-cn3 and the rest, each with a label) are used either way; "
-                                                + "without keys outside the dictionary, values no key or slot takes "
-                                                + "are not sent, and the documentation lists them.";
+    private static final String CUSTOM_DETAIL = "Keys outside ArcSight's CEF dictionary (e.g. "
+                                                + "myCustomField1) are usually not indexed by ArcSight. Its "
+                                                + "built-in custom slots (cs1-cs6, cn1-cn3 and the rest, each "
+                                                + "with a label) are used either way; without keys outside the "
+                                                + "dictionary, values no key or slot takes are not sent, and the "
+                                                + "documentation lists them.";
     /// The custom keys form's short prompt.
     static final String CUSTOM_PROMPT = "May the CEF output use keys outside ArcSight's CEF dictionary?";
     static final List<String> CUSTOM_OPTIONS = List.of("No: only keys in ArcSight's CEF dictionary",
@@ -729,8 +730,8 @@ class DraftCefMappingTool extends AbstractBuiltInTool {
     /// @return How the template decides the XSLT, and each template's stages, shown before the form.
     static String templatesDetail(final List<String> offered) {
         return "The template the CEF pipeline inherits from decides how its XSLT is written: with two stages, the "
-               + "pipeline's own XSLT hands each CEF line to the template's shared XSLT, which writes the Kafka records "
-               + "and sets the topic; with one, its own XSLT writes the Kafka records, the topic in it.\n\n- "
+               + "pipeline's own XSLT hands each CEF line to the template's shared XSLT, which writes the Kafka "
+               + "records and sets the topic; with one, its own XSLT writes the Kafka records, the topic in it.\n\n- "
                + String.join("\n- ", offered);
     }
 

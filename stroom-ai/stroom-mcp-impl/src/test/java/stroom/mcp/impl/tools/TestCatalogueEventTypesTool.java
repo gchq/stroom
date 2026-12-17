@@ -2938,8 +2938,8 @@ class TestCatalogueEventTypesTool {
 
     @Test
     void theDropRulesOfACatalogueKeepingNoEventTypeAreListedInTheChatAboveAShortForm() {
-        // Decided by the user 2026-12-17: form wording short, the drop rules in the chat before the form (the 2026-12-17
-        // audit: every drop rule named in the form's message, however many).
+        // Decided by the user 2026-12-17: form wording short, the drop rules in the chat before the form (the
+        // 2026-12-17 audit: every drop rule named in the form's message, however many).
         final Map<String, Object> all = withKeys(operationalDrop(), "recognised_by", List.of(Map.of("when",
                 List.of(Map.of("field", "action", "one_of", List.of("view_case", "update_case", "login",
                         "delete_case", "heartbeat"))), "names", List.of())));
