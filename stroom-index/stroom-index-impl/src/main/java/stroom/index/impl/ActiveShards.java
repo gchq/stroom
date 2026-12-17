@@ -33,8 +33,6 @@ import stroom.util.logging.LogUtil;
 import stroom.util.shared.NullSafe;
 import stroom.util.shared.ResultPage;
 
-import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -51,7 +49,6 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
 
 public class ActiveShards {
@@ -202,10 +199,10 @@ public class ActiveShards {
     /// @throws RunStoppedException          If the run adding it must add nothing more.
     public void addDocument(final IndexDocument document, final IndexRunTracker tracker) {
         // Try and add the document silently without locking.
-        final AddOutcome outcome = addDocument(document, tracker, new HashMap<>());
+        final Attempt outcome = addDocument(document, tracker, new HashMap<>());
 
         // Attempt under lock if we failed to add.
-        if (outcome != AddOutcome.ADDED) {
+        if (outcome != Attempt.ADDED) {
             LOGGER.debug("Trying again under lock");
             // If we failed then try under lock to make sure we get a new writer.
             addDocumentUnderLock(document, tracker);
@@ -227,13 +224,13 @@ public class ActiveShards {
             int attempt = 0;
             while (!success && attempt < MAX_ATTEMPTS) {
                 refusals.clear();
-                final AddOutcome outcome = addDocument(document, tracker, refusals);
-                success = outcome == AddOutcome.ADDED;
-                if (outcome == AddOutcome.BUSY && System.currentTimeMillis() < busyDeadlineMs) {
+                final Attempt outcome = addDocument(document, tracker, refusals);
+                success = outcome == Attempt.ADDED;
+                if (outcome == Attempt.BUSY && System.currentTimeMillis() < busyDeadlineMs) {
                     // Every shard is busy, e.g. as its writer is closing or another node holds its lease. A new
                     // shard would stay in the partition for good, so wait for one of them instead.
                     waitForBusyShards();
-                } else if (outcome == AddOutcome.BUSY) {
+                } else if (outcome == Attempt.BUSY) {
                     // Still busy after the wait. The busy shards are taken out of use, and new ones take their
                     // places, so that a shard another node holds is not tried for ever.
                     removeBusyShards();
@@ -309,9 +306,9 @@ public class ActiveShards {
     // staying usable, is passed over and the refusal kept. A failure of this node rather than of a shard, e.g.
     // a volume or the database, is thrown, so that the task fails and is run again, and no shard is made for
     // it.
-    private AddOutcome addDocument(final IndexDocument document,
-                                   final IndexRunTracker tracker,
-                                   final Map<Long, RuntimeException> refusals) {
+    private Attempt addDocument(final IndexDocument document,
+                                final IndexRunTracker tracker,
+                                final Map<Long, RuntimeException> refusals) {
         final List<IndexShard> indexShards = getIndexShards();
         final int offset = sequence.getAndIncrement();
         final int rem = Math.abs(offset % indexShards.size());
@@ -320,10 +317,10 @@ public class ActiveShards {
         boolean anyFailed = false;
         for (int n = 0; n < indexShards.size(); n++) {
             final IndexShard indexShard = indexShards.get((rem + n) % indexShards.size());
-            final AddOutcome outcome = addDocument(document, tracker, refusals, indexShard);
+            final Attempt outcome = addDocument(document, tracker, refusals, indexShard);
             switch (outcome) {
                 case ADDED -> {
-                    return AddOutcome.ADDED;
+                    return Attempt.ADDED;
                 }
                 case BUSY -> anyBusy = true;
                 case FAILED -> anyFailed = true;
@@ -334,202 +331,45 @@ public class ActiveShards {
         }
         // A shard that left the working set is replaced at once, while a refusal waits for busy shards.
         return anyBusy && !anyFailed
-                ? AddOutcome.BUSY
-                : AddOutcome.FAILED;
+                ? Attempt.BUSY
+                : Attempt.FAILED;
     }
 
-    private AddOutcome addDocument(final IndexDocument document,
-                                   final IndexRunTracker tracker,
-                                   final Map<Long, RuntimeException> refusals,
-                                   final IndexShard indexShard) {
+    // Adds the document to one shard, and acts on how it went, as ShardAdds decided.
+    private Attempt addDocument(final IndexDocument document,
+                                final IndexRunTracker tracker,
+                                final Map<Long, RuntimeException> refusals,
+                                final IndexShard indexShard) {
         if (isBusy(indexShard)) {
-            return AddOutcome.BUSY;
+            return Attempt.BUSY;
         }
-        try {
-            final AtomicReference<IndexShardWriter> toClose = new AtomicReference<>();
-            try {
-                return indexShardWriterCache.withWriter(indexShard.getId(), indexShardWriter ->
-                        addToWriter(document, tracker, refusals, indexShard, indexShardWriter, toClose));
-            } finally {
-                // Closed once the use has ended, as the close waits for the uses under way.
-                final IndexShardWriter unusable = toClose.get();
-                if (unusable != null) {
-                    indexShardWriterCache.closeIfCurrent(unusable);
-                }
-            }
-        } catch (final DocumentRefusedException
-                       | DocumentBrokeWriterException
-                       | RunStoppedException
-                       | IndexRunTrackingException
-                       | NodeStoppingException
-                       | TaskTerminatedException e) {
-            // Nothing is wrong with the shard, e.g. the task was stopped while waiting for another's open.
-            throw e;
-        } catch (final ShardBusyException | UncheckedLockObtainException e) {
-            // Nothing is wrong with the shard, e.g. another node holds its lease, so it is kept and waited for.
-            LOGGER.debug(e::getMessage, e);
-            markBusy(indexShard);
-            return AddOutcome.BUSY;
-        } catch (final ShardBrokenException | ShardFullException e) {
-            // The shard can take nothing more, so another takes its place.
-            LOGGER.debug(e::getMessage, e);
-            recordFailure(indexShard, e);
-            // No fault if full or deleted, so the shard that takes its place is not counted against the most
-            // that may be made.
-            removeActiveShard(indexShard, e instanceof ShardFullException || e instanceof ShardDeletedException,
-                    false);
-            return AddOutcome.FAILED;
-        } catch (final ShardOfAnotherNodeException e) {
-            // This node can never write to it, so it is no longer tried. The shard itself is fine, so the one
-            // that takes its place is not counted. The task fails, as it would for any failure of this node.
-            LOGGER.debug(e::getMessage, e);
-            removeActiveShard(indexShard, true, false);
-            throw e;
-        } catch (final RuntimeException e) {
-            // A failure of this node, e.g. a volume that can't be read or a database that can't be reached,
-            // which every shard would meet. The shard is kept.
-            LOGGER.debug(e::getMessage, e);
-            throw e;
-        }
-    }
-
-    // Adds the document within a use of the shard's writer. A writer found to be unusable is put in toClose, to
-    // be closed once the use has ended.
-    private AddOutcome addToWriter(final IndexDocument document,
-                                   final IndexRunTracker tracker,
-                                   final Map<Long, RuntimeException> refusals,
-                                   final IndexShard indexShard,
-                                   final IndexShardWriter indexShardWriter,
-                                   final AtomicReference<IndexShardWriter> toClose) {
-        // Recorded first, so that the shard never holds documents of the run that the record does not
-        // know about. The tracker puts back what it saved if this fails.
-        try {
-            beforeAdd(tracker, indexShard, indexShardWriter);
-        } catch (final RunStoppedException | DocumentRefusedException e) {
-            throw e;
-        } catch (final IndexException e) {
-            if (indexShardWriter.isLeaseLost()) {
-                // The purge before writing found that the writer has lost its lease on the shard. The shard is
-                // fine, and is opened again once the lease can be claimed.
-                LOGGER.debug(e::getMessage, e);
-                toClose.set(indexShardWriter);
+        final ShardAddResult result = indexShardWriterCache.addDocument(indexShard.getId(), document, tracker);
+        return switch (result.outcome()) {
+            case ADDED -> Attempt.ADDED;
+            case BUSY -> {
+                // Nothing is wrong with the shard, so it is kept and waited for.
                 markBusy(indexShard);
-                return AddOutcome.BUSY;
+                yield Attempt.BUSY;
             }
-            if (indexShardWriter.isUnusable()) {
-                toClose.set(indexShardWriter);
+            case LEAVES -> {
+                // The shard can take nothing more, so another takes its place. A shard that left for no fault,
+                // e.g. full, deleted or another node's, is replaced without counting against the most that may
+                // be made.
+                LOGGER.debug(() -> LogUtil.message("Index shard {} of {} leaves the working set: {}",
+                        indexShard.getId(), indexShardKey, result.failure().getMessage()));
+                recordFailure(indexShard, result.failure());
+                removeActiveShard(indexShard, !result.shardAtFault(), false);
+                yield Attempt.FAILED;
             }
-            // E.g. a disk that is failing, met by the purge, which is no fault of the shard's. The shard is kept
-            // and the task fails, to be run again.
-            LOGGER.error(e::getMessage, e);
-            throw e;
-        }
-        try {
-            indexShardWriter.addDocument(document);
-            tracker.added(indexShard.getId(), indexShardWriter.getWriterId());
-            return AddOutcome.ADDED;
-
-        } catch (final ShardFullException e) {
-            tracker.addFailed(indexShard.getId(), indexShardWriter.getWriterId());
-            // Closed, as nothing more can be added to it.
-            toClose.set(indexShardWriter);
-            throw e;
-
-        } catch (final IndexException e) {
-            // The writer has lost its lease on the shard, which is fine, and is opened again once the lease can
-            // be claimed.
-            LOGGER.debug(e::getMessage, e);
-            tracker.addFailed(indexShard.getId(), indexShardWriter.getWriterId());
-            toClose.set(indexShardWriter);
-            markBusy(indexShard);
-            return AddOutcome.BUSY;
-
-        } catch (final RuntimeException e) {
-            tracker.addFailed(indexShard.getId(), indexShardWriter.getWriterId());
-            final boolean unusable = indexShardWriter.isUnusable();
-            if (isInterrupt(e)) {
-                // The task was stopped while Lucene waited, e.g. for a flush to catch up. Nothing is wrong
-                // with the document or the shard.
-                if (unusable) {
-                    toClose.set(indexShardWriter);
-                }
-                Thread.currentThread().interrupt();
-                throw new TaskTerminatedException();
-            }
-            if (unusable) {
-                // Close it or it would be used again for every document.
-                toClose.set(indexShardWriter);
-                final String corruptReason = indexShardWriter.getCorruptReason();
-                if (corruptReason != null) {
-                    // The shard itself is unusable. Closing the writer marks it as corrupt, and another shard
-                    // takes its place.
-                    throw new ShardCorruptException("Index shard " + indexShard.getId() + " is corrupt: "
-                                                    + corruptReason, e);
-                }
-            }
-            if (indexShardWriter.isLeaseLost()) {
-                // Lucene was refused a file as the lease had gone, which is no failure of the disk. The shard
-                // is fine, and is opened again once the lease can be claimed.
-                LOGGER.debug(e::getMessage, e);
-                toClose.set(indexShardWriter);
-                markBusy(indexShard);
-                return AddOutcome.BUSY;
-            }
-            if (isIoFailure(e)) {
-                // E.g. a disk that is failing or full, which is no fault of the shard's or the document's. The
-                // shard is kept and the task fails, to be run again.
-                LOGGER.error(e::getMessage, e);
-                throw e;
-            }
-            if (!unusable) {
-                // Lucene refused the document and its writer is fine.
-                LOGGER.debug(e::getMessage, e);
-                if (!indexShardWriter.isFieldTypeClash(e)) {
-                    // The fault is in the document, so no other shard would take it either, and none is
-                    // made for it.
-                    throw new DocumentRefusedException("Unable to index a document: " + e.getMessage(), e);
-                }
+            case FIELD_TYPE_CLASH -> {
                 // The type of a field has changed since the shard was made, which another shard may take.
-                refusals.put(indexShard.getId(), e);
-                return AddOutcome.REFUSED;
+                refusals.put(indexShard.getId(), result.failure());
+                yield Attempt.REFUSED;
             }
-            if (!indexShardWriter.isBrokenBy(e)) {
-                // Unusable for some other reason, e.g. it has lost its lease. The shard is fine, and is opened
-                // again.
-                LOGGER.debug(e::getMessage, e);
-                markBusy(indexShard);
-                return AddOutcome.BUSY;
-            }
-            // The document itself broke the writer. It would break every other writer it was tried in, so it
-            // is not tried again. The shard itself may be fine, so it is kept and opened again.
-            LOGGER.error(e::getMessage, e);
-            throw new DocumentBrokeWriterException(indexShard.getId(), e);
-        }
-    }
-
-    // A failure to read or write a file, e.g. of a full or failing disk, which no document or shard is to
-    // blame for.
-    // Lucene's ThreadInterruptedException carries the InterruptedException, which also cleared the flag.
-    private static boolean isInterrupt(final Throwable e) {
-        Throwable cause = e;
-        while (cause != null) {
-            if (cause instanceof InterruptedException) {
-                return true;
-            }
-            cause = cause.getCause();
-        }
-        return false;
-    }
-
-    private static boolean isIoFailure(final Throwable e) {
-        Throwable cause = e;
-        while (cause != null) {
-            if (cause instanceof IOException || cause instanceof UncheckedIOException) {
-                return true;
-            }
-            cause = cause.getCause();
-        }
-        return false;
+            // The document can't be indexed, or broke the writer, or this node has failed: no other shard would
+            // do better, so no shard is made for it, and the document fails.
+            case REFUSED, BROKE_WRITER, NODE_ERROR -> throw result.failure();
+        };
     }
 
     // Kept for the message of a document that no shard would take, so that it says why.
@@ -564,22 +404,6 @@ public class ActiveShards {
 
     private void markBusy(final IndexShard indexShard) {
         busyUntilMs.put(indexShard.getId(), System.currentTimeMillis() + BUSY_RETRY_INTERVAL.toMillis());
-    }
-
-    // Failing to record that the run is writing to the shard is no fault of the shard's, so it is not taken out
-    // of use, and nothing is added to it.
-    private static void beforeAdd(final IndexRunTracker tracker,
-                                  final IndexShard indexShard,
-                                  final IndexShardWriter indexShardWriter) {
-        try {
-            tracker.beforeAdd(indexShard.getId(), indexShardWriter);
-        } catch (final IndexException e) {
-            // Includes a stop of the run.
-            throw e;
-        } catch (final RuntimeException e) {
-            throw new IndexRunTrackingException("Unable to record that index shard " + indexShard.getId()
-                                                + " is being written to: " + e.getMessage(), e);
-        }
     }
 
     // The working set, reloaded once it is older than the refresh, and topped up if short.
@@ -884,7 +708,7 @@ public class ActiveShards {
 
 
     // How an attempt to add a document to a shard, or to any of the shards, went.
-    private enum AddOutcome {
+    private enum Attempt {
         ADDED,
         // Nothing is wrong with the shard, which is worth waiting for.
         BUSY,

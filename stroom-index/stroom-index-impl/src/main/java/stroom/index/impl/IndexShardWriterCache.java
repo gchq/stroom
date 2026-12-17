@@ -41,6 +41,24 @@ public interface IndexShardWriterCache {
     /// @throws ShardBrokenException If the shard is broken.
     <T> T withWriter(long indexShardId, Function<IndexShardWriter, T> action);
 
+    /// Adds a document to a shard, opening its writer first if need be, and says how it went. Failures of the
+    /// shard, the document or this node are given as the outcome, not thrown, so that the caller never has to
+    /// read writer flags or exceptions.
+    ///
+    /// @param indexShardId The id of the shard.
+    /// @param document     The document.
+    /// @param tracker      Told of the shard and writer the document goes to, before and after it is added.
+    /// @return How it went.
+    /// @throws RunStoppedException       If the run adding it must add nothing more.
+    /// @throws IndexRunTrackingException If the run could not record that it writes to the shard.
+    /// @throws NodeStoppingException     If this node is stopping.
+    /// @throws stroom.task.api.TaskTerminatedException If the task was stopped.
+    default ShardAddResult addDocument(final long indexShardId,
+                                       final IndexDocument document,
+                                       final IndexRunTracker tracker) {
+        return ShardAdds.add(this, indexShardId, document, tracker);
+    }
+
     /// Says whether this node has a writer for a shard, including one being opened or closed, or a closed
     /// shard whose replaced commits are being pruned, so that its files must not be deleted.
     ///

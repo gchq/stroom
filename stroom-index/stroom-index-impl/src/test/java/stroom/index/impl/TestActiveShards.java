@@ -101,6 +101,8 @@ class TestActiveShards {
         Mockito.lenient().when(indexShardWriterCache.withWriter(anyLong(), any())).thenAnswer(invocation ->
                 invocation.<Function<IndexShardWriter, Object>>getArgument(1)
                         .apply(writers.getOrOpenWriter(invocation.<Long>getArgument(0))));
+        // The slot's own decision on how an add went, made through the mocked uses above.
+        Mockito.lenient().when(indexShardWriterCache.addDocument(anyLong(), any(), any())).thenCallRealMethod();
     }
 
     private static final IndexVolume.Builder FULL = IndexVolume.builder().bytesUsed(1000L).bytesTotal(1000L);
@@ -871,7 +873,7 @@ class TestActiveShards {
     }
 
     @Test
-    void testShardOfAnotherNode_taskFailsAndShardNoLongerTried() {
+    void testShardOfAnotherNode_leavesAndAnotherShardTakesDocument() {
         final ActiveShards activeShards = createActiveShards();
         final long otherNodes = indexShardDao.find(FindIndexShardCriteria.matchAll()).getFirst().getId();
         Mockito.when(writers.getOrOpenWriter(anyLong())).thenAnswer(invocation -> {
@@ -881,14 +883,39 @@ class TestActiveShards {
             return anotherIndexShardWriter;
         });
 
-        assertThatThrownBy(() -> activeShards.addDocument(new IndexDocument()))
-                .isInstanceOf(ShardOfAnotherNodeException.class);
+        // The shard leaves, as this node can never write to it, and the document goes to the one that takes
+        // its place.
+        activeShards.addDocument(new IndexDocument());
         activeShards.addDocument(new IndexDocument());
 
         // Replaced without counting, as nothing is wrong with it.
         Mockito.verify(writers, times(1)).getOrOpenWriter(otherNodes);
-        Mockito.verify(anotherIndexShardWriter).addDocument(any());
+        Mockito.verify(anotherIndexShardWriter, times(2)).addDocument(any());
         assertThat(indexShardDao.find(FindIndexShardCriteria.matchAll()).size()).isEqualTo(2);
+    }
+
+    @Test
+    void testShardOfAnotherNode_replacedWithoutCounting() {
+        final ActiveShards activeShards = createActiveShards();
+        final long otherNodes = indexShardDao.find(FindIndexShardCriteria.matchAll()).getFirst().getId();
+        // The shard made in place of another node's shard is full, which is no fault either, and only one
+        // counted shard may be made in the window, as one is written to at once. Both replacements are made
+        // only if neither is counted.
+        Mockito.when(writers.getOrOpenWriter(anyLong())).thenAnswer(invocation -> {
+            final long id = invocation.<Long>getArgument(0);
+            if (id == otherNodes) {
+                throw new ShardOfAnotherNodeException("on a local volume of node B");
+            }
+            if (id == otherNodes + 1) {
+                throw new ShardFullException("full");
+            }
+            return anotherIndexShardWriter;
+        });
+
+        activeShards.addDocument(new IndexDocument());
+
+        Mockito.verify(anotherIndexShardWriter).addDocument(any());
+        assertThat(indexShardDao.find(FindIndexShardCriteria.matchAll()).size()).isEqualTo(3);
     }
 
     @Test
