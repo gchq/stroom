@@ -66,7 +66,7 @@ class TestAskStroomAiSteerOverSourceForm extends AbstractAiIntegrationTest {
 
     private static final String SOURCE = "Platform logs";
     // The source type field form's message says so.
-    private static final String SOURCE_FORM = "aggregates several sources";
+    private static final String SOURCE_FORM = "looks like it mixes several sources";
     private static final String TYPED = "Which of those fields did you read, and from how many streams?";
 
     @Inject

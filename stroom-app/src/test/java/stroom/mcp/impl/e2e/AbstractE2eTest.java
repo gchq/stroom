@@ -151,6 +151,7 @@ abstract class AbstractE2eTest extends AbstractAiIntegrationTest {
     private static final String CREATE_INDEX_DOC = "create_index_doc";
     // draft_translation_mapping, whose wrapper table is shown before its form ([#json]).
     private static final String DRAFT_TRANSLATION_MAPPING = "draft_translation_mapping";
+    private static final String SURVEY_FEED = "survey_feed";
     private static final String UNCONFIRMED = "Not created: the user hasn't confirmed the index plan";
     private static final Pattern NEXT_CALL = Pattern.compile("next (\\{.*\\})\\. Once they accept it");
 
@@ -235,6 +236,8 @@ abstract class AbstractE2eTest extends AbstractAiIntegrationTest {
 
     // False while [#agreedNotFollowed] makes its call.
     private boolean following = true;
+    // The tables shown before their forms ([#json]), in order.
+    private final List<String> tablesShown = new ArrayList<>();
 
     @BeforeEach
     void setUpClients() {
@@ -284,10 +287,11 @@ abstract class AbstractE2eTest extends AbstractAiIntegrationTest {
         }
         Map<String, Object> answer = client.json(tool, arguments);
         // A table shown first (the wrapper's, decided by the user 2026-12-07; the optional EventSource values',
-        // 2026-12-14); its form follows on the call after, made with the same arguments as an agent following the
-        // hint makes it. One table a call at most, each shown once.
-        for (int shown = 0; shown < 2 && DRAFT_TRANSLATION_MAPPING.equals(tool)
+        // 2026-12-14; the source type field's, 2026-12-17); its form follows on the call after, made with the same
+        // arguments as an agent following the hint makes it. One table a call at most, each shown once.
+        for (int shown = 0; shown < 2 && (DRAFT_TRANSLATION_MAPPING.equals(tool) || SURVEY_FEED.equals(tool))
                             && "needs_showing".equals(answer.get("status")); shown++) {
+            tablesShown.add(String.valueOf(answer.get("table")));
             answer = client.json(tool, arguments);
         }
         return answer;
@@ -2082,6 +2086,12 @@ abstract class AbstractE2eTest extends AbstractAiIntegrationTest {
             }
             return new ElicitResult(ElicitResult.Action.ACCEPT, content, null);
         };
+    }
+
+    /// @return The tables the user has been shown before their forms ([#json]: a `needs_showing` answer's), in
+    /// order.
+    List<String> tablesShown() {
+        return tablesShown;
     }
 
     /// @return The messages of the forms the user has been shown, in order.

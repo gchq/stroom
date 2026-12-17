@@ -66,7 +66,7 @@ class TestAskStroomAiMessageInsteadOfForm extends AbstractAiIntegrationTest {
     private static final String SOURCE = "Aggregated app";
     private static final String FEED = "AGGREGATED-APP";
     // The source type field form's message says so.
-    private static final String SOURCE_FORM = "aggregates several sources";
+    private static final String SOURCE_FORM = "looks like it mixes several sources";
     private static final String TYPED = "What's the difference between the app and source fields?";
     private static final String READ_MORE = "Read further into the stream before I answer";
     // The catalogue form's message says so ("Accept all N event types, or type your amendments").
@@ -186,10 +186,19 @@ class TestAskStroomAiMessageInsteadOfForm extends AbstractAiIntegrationTest {
         ask(chat, modelRef, "Survey the feed.");
 
         assertThat(sourceForms).as("the source type field form, shown once").hasSize(1);
-        assertThat(sourceForms.getFirst())
-                .contains("the first 4,000 records of 1 stream", "indication only",
-                        "reads it in every record of the build's sample")
-                .doesNotContain("you can ask for more streams or records");
+        assertThat(sourceForms.getFirst()).doesNotContain("Read from");
+        // What was read is said under the table shown right above the form (decided by the user 2026-12-17).
+        final List<String> tables = asUser(user, () -> aiService.getMessages(chat.getId())).stream()
+                .filter(message -> message.getMessageType() == AiMessageType.SHOWN_TABLE)
+                .map(message -> McpElicitations.readShownTable(message)
+                        .map(ShownTableRecord::table)
+                        .orElse(""))
+                .filter(table -> table.startsWith("| Field |"))
+                .toList();
+        assertThat(tables).as("the source type field table, shown once").singleElement().asString()
+                .contains("the first 4,000 records of 1 stream", "An indication only",
+                        "put to you before the source types are recorded")
+                .doesNotContain("You can ask for more streams or records");
         final Map<String, Object> after = model.agentRequests().stream()
                 .filter(request -> JsonUtil.writeValueAsString(request.get("messages"), false).contains(READ_MORE))
                 .findFirst()

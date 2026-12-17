@@ -79,8 +79,8 @@ class TestE2eSourceTypes extends AbstractE2eTest {
         assertThat(sources).containsEntry("field", "sourcetype").containsEntry("by", "user");
         assertThat(map(sources, "records_read_by_value")).containsOnlyKeys("PegaDB", "PegaRULES",
                 "PegaClusterHeartbeat", "PegaIntegration", "PegaSecurityEvent", "PegaALERT");
-        assertThat(formMessages()).anySatisfy(message -> assertThat(message).contains("aggregates several sources",
-                "sourcetype ("));
+        assertThat(formMessages()).anySatisfy(message -> assertThat(message).contains("mixes several sources"));
+        assertThat(tablesShown()).anySatisfy(table -> assertThat(table).contains("| sourcetype | "));
         // Covered, nothing asks where the survey doc goes: it stays in the build (decided 2026-11-13).
         assertThat(formMessages()).noneMatch(message -> message.contains("survey doc")
                                                   || message.contains("survey's findings"));

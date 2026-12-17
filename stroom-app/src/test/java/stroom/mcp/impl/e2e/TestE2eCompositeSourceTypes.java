@@ -85,11 +85,13 @@ class TestE2eCompositeSourceTypes extends AbstractE2eTest {
         final Map<String, Object> surveyed = json("survey_feed", args("feed", FEED, "build", BUILD));
         dump("survey_feed", surveyed);
         final ElicitFormRequest asked = formsSince(formsBefore).stream()
-                .filter(form -> form.message().contains("aggregates several sources"))
+                .filter(form -> form.message().contains("mixes several sources"))
                 .findFirst()
                 .orElseThrow();
-        assertThat(asked.message()).contains(PAIR, "pairs of values", "offered because", "within system = ",
-                "neither alone tells the sources");
+        // The detail in the table shown before the form (decided by the user 2026-12-17).
+        assertThat(asked.message()).doesNotContain("within system = ");
+        assertThat(tablesShown()).last().asString().contains("| " + PAIR + " | ", " pairs: ", "within system = ",
+                "neither alone tells the sources", "proposed source types: ");
         final Map<String, Object> sources = map(surveyed, "source_types");
         assertThat(sources).containsEntry("field", PAIR);
         assertThat((Map<String, Object>) sources.get("records_read_by_value")).containsKeys("Teams ‖ System",
