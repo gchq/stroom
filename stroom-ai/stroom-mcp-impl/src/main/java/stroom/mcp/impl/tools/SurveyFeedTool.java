@@ -1134,7 +1134,8 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
                 ? deepen(call, context, request, feed, reading, shapes, pending, earlier)
                 : List.of();
         final Map<String, Object> result = result(new Outcome(feed, span, chosen, exhausted, !known.isEmpty(),
-                state, streams.size(), request.maxStreams(), limits, request.build() != null), reading, shapes,
+                state, streams.size(), request.maxStreams(), limits, request.build() != null,
+                request.build() != null && request.find() == null), reading, shapes,
                 context, scopes.scope != null
                 ? scopes.scope
                 : scopes.reader);
@@ -2627,7 +2628,7 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
                                   + row.name() + "': " + whyNothingReadable(reading));
         }
         final Map<String, Object> result = result(new Outcome(feed, span(streams), chosen, false, !known.isEmpty(),
-                state, streams.size(), streams.size(), limits, true), reading, shapes, context, scopes.scope);
+                state, streams.size(), streams.size(), limits, true, false), reading, shapes, context, scopes.scope);
         // The survey's coverage is left as it was: a search for one source type doesn't judge it.
         result.remove("coverage");
         result.put("saturated", state != null && JsonValues.truthy(state.get("saturated")));
@@ -5095,7 +5096,7 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         // Records of a kind left untranslated are stepped too, expecting no Event.
         result.put("locations", locations(toStep, drop, naming));
         result.put("hint", FeedSampling.hint(covered(saturated, nothingNew, chosen),
-                !newShapes.isEmpty() || !newFields.isEmpty(), outcome.known()));
+                !newShapes.isEmpty() || !newFields.isEmpty(), outcome.known(), outcome.planned()));
         return result;
     }
 
@@ -5852,7 +5853,8 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
                            int picked,
                            int maxStreams,
                            Limits limits,
-                           boolean keptInDoc) {
+                           boolean keptInDoc,
+                           boolean planned) {
 
     }
 

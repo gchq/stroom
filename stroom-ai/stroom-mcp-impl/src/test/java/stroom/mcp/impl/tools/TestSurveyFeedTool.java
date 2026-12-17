@@ -699,6 +699,22 @@ class TestSurveyFeedTool {
     }
 
     @Test
+    void aBuildsSurveyHintLeavesTheNextStepToThePlan() {
+        // Chat 239 (2026-12-18): a group's survey, next catalogue_event_types, hinted "Translate every kind and check
+        // it with step_records ... Then run the broad check (step_sample ...)".
+        sampleFeedInABuild();
+        stream(7, "ACME-VPN", 0, JSON_LINES, false);
+
+        final String planned = String.valueOf(json(call("{\"stream_ids\": [7], \"build\": \"acme-v1\"}"))
+                .get("hint"));
+        final String unplanned = String.valueOf(json(call("{\"stream_ids\": [7]}")).get("hint"));
+
+        assertThat(planned).contains("Every stream of the sample was read", "next")
+                .doesNotContain("Translate", "step_records", "step_sample");
+        assertThat(unplanned).startsWith("Translate every kind");
+    }
+
+    @Test
     void shapesAndTheirLocationsAreGivenAndKeptInTheBuildsSurveyDoc() {
         sampleFeedInABuild();
         stream(7, "ACME-VPN", 1_700_000_000_000L, "{\"user\": \"a\", \"action\": \"login\"}\n"

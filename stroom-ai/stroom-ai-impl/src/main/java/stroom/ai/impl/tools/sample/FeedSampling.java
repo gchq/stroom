@@ -236,8 +236,36 @@ public final class FeedSampling {
     /// @param covered  Why the survey counts as covered, or [Covered#NOT_YET].
     /// @param newShapes True if the call found kinds of event, or fields of a kind, not known before.
     /// @param known     True if the call was given known kinds.
-    /// @return What the agent does next after a survey call.
+    /// @return What the agent does next after a survey call outside a build's plan.
     public static String hint(final Covered covered, final boolean newShapes, final boolean known) {
+        return hint(covered, newShapes, known, false);
+    }
+
+    /// @param covered   Why the survey counts as covered, or [Covered#NOT_YET].
+    /// @param newShapes True if the call found kinds of event, or fields of a kind, not known before.
+    /// @param known     True if the call was given known kinds.
+    /// @param planned   True if a build's plan gives the step after the survey (the result's `next`): the hint
+    ///                  leaves it to next rather than saying to translate (chat 239, 2026-12-18: a group's survey,
+    ///                  next catalogue_event_types, said to translate every kind and run the broad check).
+    /// @return What the agent does next after a survey call.
+    public static String hint(final Covered covered,
+                              final boolean newShapes,
+                              final boolean known,
+                              final boolean planned) {
+        final String then = " Then the build's next step (next).";
+        if (planned) {
+            if (known && !newShapes) {
+                return "No new kinds of event in these streams." + (covered != Covered.NOT_YET
+                        ? " " + (covered == Covered.NOTHING_NEW
+                        ? "The feed looks covered"
+                        : covered.said) + "." + then
+                        : " Read more with skip_stream_ids=every stream read so far.");
+            }
+            return (covered != Covered.NOT_YET
+                    ? covered.said + "."
+                    : "Call again with skip_stream_ids=every stream read so far and known_kinds=every kind so far, "
+                      + "until saturated.") + then;
+        }
         final String translate = "Translate every kind and check it with step_records(pipeline, locations, "
                                  + "draft_code): the feed's own records are stepped where they are.";
         final String broad = " Then run the broad check (step_sample over a few whole streams with "

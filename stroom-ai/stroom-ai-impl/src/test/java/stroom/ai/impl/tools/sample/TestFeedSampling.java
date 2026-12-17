@@ -205,6 +205,15 @@ class TestFeedSampling {
                 .contains("Every stream of the feed was read")
                 .startsWith("Translate every kind");
         assertThat(FeedSampling.hint(FeedSampling.Covered.NOT_YET, true, false)).endsWith("until saturated.");
+        // A build's plan says the step after the survey (next): the hint leaves it to next (chat 239).
+        assertThat(FeedSampling.hint(FeedSampling.Covered.NOTHING_NEW, false, true, true)).isEqualTo(
+                "No new kinds of event in these streams. The feed looks covered. Then the build's next step (next).");
+        assertThat(FeedSampling.hint(FeedSampling.Covered.FEED_READ, true, true, true)).isEqualTo(
+                "Every stream of the feed was read: these are the kinds of event it holds. Then the build's next "
+                + "step (next).");
+        assertThat(FeedSampling.hint(FeedSampling.Covered.NOT_YET, true, false, true)).isEqualTo(
+                "Call again with skip_stream_ids=every stream read so far and known_kinds=every kind so far, until "
+                + "saturated. Then the build's next step (next).");
         assertThat(FeedSampling.iso(1_760_000_000_123L)).isEqualTo("2025-10-09T08:53:20.123Z");
     }
 
