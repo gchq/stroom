@@ -793,6 +793,40 @@ class TestMappingSampleCheck {
                 .singleElement().asString().contains("System/Nope").contains("selects nothing in any of the 3");
     }
 
+    @Test
+    void heldXmlReadByItsPairsIsCheckedAsTheGeneratedXsltReadsIt() {
+        // Regression (eval case 133, Haiku round 2): a Data per pair of EventData's Data list, held as XML text, was
+        // said to select "nothing in any of the 232 sample records (Namespace prefix 'mcp' has not been declared)",
+        // though Stroom wrote every pair: the check couldn't call the generated XSLT's own mcp:parse-xml.
+        final TranslationMapping m = TranslationMapping.parse(ToolJson.loads("""
+                {"input": "json", "json_layout": "lines", "xml_fields": ["EventData"],
+                 "common": [{"path": "EventTime/TimeCreated", "field": "TimeGenerated"},
+                            {"path": "EventSource/User/Id",
+                             "field": "EventData/EventData/Data[@Name='TargetUserName']"}],
+                 "events": [{"name": "logon", "when": [{"field": "EventID", "equals": "4624"}],
+                             "fields": [{"path": "EventDetail/Authenticate/Data",
+                                         "pair": {"list": "EventData/EventData/Data", "name_key": "@Name",
+                                                  "value_key": "."}}]}]}"""));
+        final String sample = ToolJson.dumps(Map.of("TimeGenerated", "2026-11-20T08:00:55Z", "EventID", "4624",
+                "EventData", "<EventData xmlns=\"http://schemas.microsoft.com/win/2004/08/events/event\">"
+                             + "<Data Name=\"TargetUserName\">ivo.marsh</Data><Data Name=\"LogonType\">10</Data>"
+                             + "</EventData>"));
+
+        assertThat(MappingSampleCheck.xpathInputs(m).keySet()).anySatisfy(xpath -> assertThat(xpath)
+                .contains("mcp:parse-xml"));
+        assertThat(MappingSampleCheck.checkXPaths(m, List.of(sample), null)).isEmpty();
+        // A pair list no record holds is still said.
+        final TranslationMapping missing = TranslationMapping.parse(ToolJson.loads(ToolJson.dumps(
+                m.toJson(DumpMode.COMPACT)).replace("EventData/EventData/Data\"", "EventData/EventData/Nope\"")));
+        assertThat(MappingSampleCheck.checkXPaths(missing, List.of(sample), null))
+                .singleElement().asString().contains("Nope").contains("selects nothing in any of the 1")
+                .doesNotContain("Namespace prefix");
+        // Fragments with no single root, which the generated XSLT's helper reads as fragments: nothing said.
+        final String fragments = ToolJson.dumps(Map.of("TimeGenerated", "2026-11-20T08:00:55Z", "EventID", "4624",
+                "EventData", "<Data Name=\"TargetUserName\">ivo.marsh</Data><Data Name=\"LogonType\">10</Data>"));
+        assertThat(MappingSampleCheck.checkXPaths(missing, List.of(fragments), null)).isEmpty();
+    }
+
     // A record: a time, a host and a key=value body, every seventh without the user key.
     private static Map<String, Object> line(final int i, final String more) {
         final Map<String, String> pairs = new LinkedHashMap<>();

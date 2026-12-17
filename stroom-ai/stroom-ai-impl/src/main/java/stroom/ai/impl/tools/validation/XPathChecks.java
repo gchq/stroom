@@ -74,6 +74,8 @@ public final class XPathChecks {
     public static final int MAX_SOURCE_DOCUMENTS = 200;
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(XPathChecks.class);
+    // The generated XSLT's helper reading XML a field holds (XsltGenerator.SAFE_XML).
+    private static final String HELD_XML_CALL = "mcp:parse-xml(";
     private static final Pattern CONTROL = Pattern.compile("[\\x01-\\x08\\x0b\\x0c\\x0e-\\x1f]");
     private static final Pattern LITERAL = Pattern.compile("'[^']*'|\"[^\"]*\"");
     private static final Pattern VARIABLE = Pattern.compile("\\$[A-Za-z_]");
@@ -206,6 +208,17 @@ public final class XPathChecks {
                && importedPrefixes.stream().noneMatch(prefix -> xpath.contains(prefix + ":"));
     }
 
+    /// An xpath as the check evaluates it: a call of the generated XSLT's own helper for XML a field holds
+    /// (`mcp:parse-xml`, which only the XSLT declares) read as XPath's parse-xml, which reads a whole document as the
+    /// helper does. Seen in eval case 133 (Haiku, 2026-12-17): every held EventData pair list was said to select
+    /// nothing, "Namespace prefix 'mcp' has not been declared", though Stroom wrote every pair.
+    ///
+    /// @param xpath An xpath a mapping reads.
+    /// @return It as the check can evaluate it.
+    static String checkable(final String xpath) {
+        return xpath.replace(HELD_XML_CALL, "parse-xml(");
+    }
+
     /// Warnings for xpaths that select nothing in any sample record (or fail to evaluate), and for those that
     /// are refused ([XsltSafety#refused(String, Map)]), which are not evaluated.
     ///
@@ -241,7 +254,7 @@ public final class XPathChecks {
             for (final XdmNode doc : parsed) {
                 try {
                     final XPathSelector selector = compiler.compile(
-                            "exists((/*/(" + xpath + "))[normalize-space(string(.))])").load();
+                            "exists((/*/(" + checkable(xpath) + "))[normalize-space(string(.))])").load();
                     selector.setContextItem(doc);
                     if (selector.effectiveBooleanValue()) {
                         found = true;
@@ -253,6 +266,11 @@ public final class XPathChecks {
                         error = firstLine(e.getMessage(), 160);
                     }
                 }
+            }
+            if (!found && error != null && !checkable(xpath).equals(xpath)) {
+                // Held XML the check's parse-xml couldn't read whole (fragments with no single root, which the
+                // generated XSLT's helper reads as fragments): nothing can be said of it.
+                continue;
             }
             if (!found) {
                 final String hint = xpath.contains("json-to-xml")
@@ -297,7 +315,8 @@ public final class XPathChecks {
                 final List<String> values = new ArrayList<>();
                 try {
                     final XPathSelector selector = compiler.compile(
-                            "for $v in (/*/(" + xpath + "))[normalize-space(string(.))] return string($v)").load();
+                            "for $v in (/*/(" + checkable(xpath) + "))[normalize-space(string(.))] return string($v)")
+                            .load();
                     selector.setContextItem(parsed.get(record));
                     selector.evaluate().forEach(item -> values.add(item.getStringValue()));
                 } catch (final SaxonApiException | RuntimeException e) {
