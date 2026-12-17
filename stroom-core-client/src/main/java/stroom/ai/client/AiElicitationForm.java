@@ -37,6 +37,9 @@ final class AiElicitationForm {
     static final String AT_LEAST_ONE_KEY = "x-stroom-at-least-one";
     /// On a field of such a set: the value of its option that leaves it out.
     static final String LEAVE_OUT_KEY = "x-stroom-leave-out";
+    /// On a text field: what it shows while empty, an example then what it is for, e.g. `Microsoft 365 (the system's
+    /// name)`.
+    static final String PLACEHOLDER_KEY = "x-stroom-placeholder";
 
     private AiElicitationForm() {
         // Static only.
@@ -135,7 +138,8 @@ final class AiElicitationForm {
                                         : null)
                         : null,
                 blankToNull(text(definition, AT_LEAST_ONE_KEY)),
-                blankToNull(text(definition, LEAVE_OUT_KEY)));
+                blankToNull(text(definition, LEAVE_OUT_KEY)))
+                .withPlaceholder(blankToNull(text(definition, PLACEHOLDER_KEY)));
     }
 
     private static void options(final JSONObject definition, final List<Choice> choices) {
@@ -305,6 +309,7 @@ final class AiElicitationForm {
         private final TypedFor typedFor;
         private final String atLeastOne;
         private final String leaveOut;
+        private final String placeholder;
 
         /// @param name        Its name, the key its value is sent by.
         /// @param title       Its title.
@@ -358,6 +363,25 @@ final class AiElicitationForm {
               final TypedFor typedFor,
               final String atLeastOne,
               final String leaveOut) {
+            this(name, title, description, type, format, required, multi, choices, defaults, custom, typedFor,
+                    atLeastOne, leaveOut, null);
+        }
+
+        // As above, with what its text box shows while empty.
+        private Field(final String name,
+                      final String title,
+                      final String description,
+                      final String type,
+                      final String format,
+                      final boolean required,
+                      final boolean multi,
+                      final List<Choice> choices,
+                      final List<String> defaults,
+                      final boolean custom,
+                      final TypedFor typedFor,
+                      final String atLeastOne,
+                      final String leaveOut,
+                      final String placeholder) {
             this.name = name;
             this.title = title;
             this.description = description;
@@ -373,6 +397,19 @@ final class AiElicitationForm {
             this.typedFor = typedFor;
             this.atLeastOne = atLeastOne;
             this.leaveOut = leaveOut;
+            this.placeholder = placeholder;
+        }
+
+        /// @param shown What its text box shows while empty ([#PLACEHOLDER_KEY]), or null for nothing of the server's.
+        /// @return The field with it.
+        Field withPlaceholder(final String shown) {
+            return new Field(name, title, description, type, format, required, multi, choices, defaults, custom,
+                    typedFor, atLeastOne, leaveOut, shown);
+        }
+
+        /// @return What its text box shows while empty, as the server gave it, or null.
+        String getPlaceholder() {
+            return placeholder;
         }
 
         /// A field of text, built without a form's JSON (the browser's parser), e.g. in tests.

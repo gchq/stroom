@@ -192,6 +192,30 @@ class TestAiElicitationCard {
     }
 
     @Test
+    void eachTextBoxShowsTheServersPlaceholderElseItsOwn() {
+        // Decided by the user 2026-12-18: a placeholder on every text box, an example then what it is for.
+        final HtmlBuilder fields = new HtmlBuilder();
+        AiElicitationCard.appendFields(fields, List.of(
+                AiElicitationForm.Field.text("text", "Corrections", null, false)
+                        .withPlaceholder("Rename Send-Send to Send-Mail (your changes)"),
+                AiElicitationForm.Field.text("when", "When", "date", false)), "7");
+        assertThat(fields.toSafeHtml().asString())
+                .contains("placeholder=\"Rename Send-Send to Send-Mail (your changes)\"")
+                .contains("placeholder=\"YYYY-MM-DD\"");
+
+        // A choice's typed box.
+        assertThat(pages(List.of(NAME, NAME_TYPED.withPlaceholder("Acme Firewall (the system name)"), ENVIRONMENT)))
+                .contains("rows=\"1\" placeholder=\"Acme Firewall (the system name)\" aria-label=\"Your own name\"");
+
+        // A question's own answer.
+        final HtmlBuilder questions = new HtmlBuilder();
+        AiElicitationCard.appendPages(questions, List.of(AiElicitationForm.Field.text("q1", "Which zone?", null,
+                true).withPlaceholder("Australia/Sydney (the zone)")), "7", true, null, null);
+        assertThat(questions.toSafeHtml().asString()).contains("placeholder=\"Australia/Sydney (the zone)\"")
+                .doesNotContain("Type your answer");
+    }
+
+    @Test
     void aPagedFormHasATabForEachQuestionAndReview() {
         final String html = pages(List.of(NAME, NAME_TYPED, ENVIRONMENT));
 

@@ -264,7 +264,7 @@ final class AiElicitationCard {
             final List<Attribute> attributes = new ArrayList<>(List.of(
                     Attribute.className("allow-focus ai-elicitation-input " + GROWING_CLASS),
                     new Attribute("rows", "1"),
-                    new Attribute("placeholder", placeholder(field.getFormat())),
+                    new Attribute("placeholder", placeholder(field)),
                     new Attribute(FIELD_ATTRIBUTE, field.getName()),
                     new Attribute(KIND_ATTRIBUTE, TEXT)));
             if (field.isRequired()) {
@@ -278,7 +278,7 @@ final class AiElicitationCard {
                     Attribute.className("allow-focus ai-elicitation-input"),
                     new Attribute("type", "text"),
                     new Attribute("value", NullSafe.string(field.getDefault())),
-                    new Attribute("placeholder", placeholder(field.getFormat())),
+                    new Attribute("placeholder", placeholder(field)),
                     new Attribute(FIELD_ATTRIBUTE, field.getName()),
                     new Attribute(KIND_ATTRIBUTE, TEXT)));
             if (field.isRequired()) {
@@ -324,6 +324,14 @@ final class AiElicitationCard {
             box.elem(INPUT, attributes.toArray(new Attribute[0]));
             box.span(label);
         }, LABEL, Attribute.className("ai-elicitation-check"));
+    }
+
+    // What a text field shows while empty: the server's placeholder (an example, then what it is for), else its
+    // format's.
+    private static String placeholder(final AiElicitationForm.Field field) {
+        return NullSafe.isNonBlankString(field.getPlaceholder())
+                ? field.getPlaceholder()
+                : placeholder(field.getFormat());
     }
 
     private static String placeholder(final String format) {
@@ -784,6 +792,7 @@ final class AiElicitationCard {
             box.elem(NullSafe.string(typed.getDefault()), TEXTAREA,
                     Attribute.className("allow-focus ai-elicitation-input " + GROWING_CLASS),
                     new Attribute("rows", "1"),
+                    new Attribute("placeholder", placeholder(typed)),
                     new Attribute("aria-label", typed.getTitle()),
                     new Attribute(FIELD_ATTRIBUTE, typed.getName()),
                     new Attribute(KIND_ATTRIBUTE, TEXT),
@@ -841,9 +850,11 @@ final class AiElicitationCard {
                                                           + CUSTOM_ANSWER_CLASS + " "
                                                           + GROWING_CLASS),
                     new Attribute("rows", "1"),
-                    new Attribute("placeholder", field.getValues().isEmpty()
-                            ? "Type your answer"
-                            : "Or type your own answer"));
+                    new Attribute("placeholder", NullSafe.isNonBlankString(field.getPlaceholder())
+                            ? field.getPlaceholder()
+                            : field.getValues().isEmpty()
+                                    ? "Type your answer"
+                                    : "Or type your own answer"));
             custom.elem("Send", BUTTON,
                     Attribute.className("allow-focus ai-question-send"),
                     new Attribute("title", "Send this answer (Enter)"),
