@@ -94,6 +94,8 @@ public class LmdbDataStore implements DataStore {
 
     private static final long COMMIT_FREQUENCY_MS = 10000;
     private static final long WAIT_WARN_FREQUENCY_MS = 30_000;
+    // How often sync() checks whether the transfer thread has stopped without running its sync.
+    private static final long SYNC_CHECK_FREQUENCY_MS = 100;
     private static final int MAX_LIST_SIZE = 10_000;
 
     private final LmdbEnv env;
@@ -978,8 +980,6 @@ public class LmdbDataStore implements DataStore {
                         interrupted = true;
                     }
                 }
-
-                env.close();
             } finally {
                 if (interrupted) {
                     // Keep interrupting this thread.
@@ -987,6 +987,9 @@ public class LmdbDataStore implements DataStore {
                 }
             }
         }
+        // Outside the shutdown latch so a failed close can be retried: lmdbjava refuses to close
+        // an env while a txn is open and leaves it open. Closing a closed env does nothing.
+        env.close();
     }
 
     /**
@@ -1001,8 +1004,7 @@ public class LmdbDataStore implements DataStore {
             } catch (final RuntimeException e) {
                 // Log rather than propagate so the delete below is still attempted: if the
                 // env did close before the failure then bailing out here would leak the
-                // store dir on disk forever, and shutdown is already latched so a retried
-                // clear() would not close it either.
+                // store dir on disk forever. If it did not, a retried clear() closes it.
                 LOGGER.error(e::getMessage, e);
             }
             // Refuses to delete an env that is still open, so this can never delete under a
@@ -1154,13 +1156,27 @@ public class LmdbDataStore implements DataStore {
         valueBuffer.putLong(Objects.requireNonNullElse(l, -1L));
     }
 
+    /// Only for tests that need to hold a txn open on the store's env.
+    LmdbEnv getEnvForTesting() {
+        return env;
+    }
+
     public CurrentDbState sync() {
         final CurrentDbState currentDbState;
         try {
             // Synchronise the puts so we know all current items have been added to LMDB.
-            final CountDownLatch complete = new CountDownLatch(1);
-            put((Sync) complete::countDown);
-            complete.await();
+            final CountDownLatch synced = new CountDownLatch(1);
+            put((Sync) synced::countDown);
+            // Only the transfer thread runs the sync. Once it has stopped (the store was closed,
+            // its search completed or the transfer failed) the queue drops new items and clears
+            // queued ones, so the sync would never run and waiting for it would never end.
+            while (!synced.await(SYNC_CHECK_FREQUENCY_MS, TimeUnit.MILLISECONDS)) {
+                if (complete.getCount() == 0 && synced.getCount() != 0) {
+                    throw new IllegalStateException("Data store for queryKey=" + queryKey +
+                                                    ", componentId=" + componentId +
+                                                    " has stopped writing, so cannot sync");
+                }
+            }
 
             // Get the current DB state.
             currentDbState = getCurrentDbState();

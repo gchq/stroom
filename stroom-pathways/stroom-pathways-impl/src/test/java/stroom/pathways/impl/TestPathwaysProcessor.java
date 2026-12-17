@@ -25,6 +25,8 @@ import stroom.docstore.api.DocumentNotFoundException;
 import stroom.node.api.NodeInfo;
 import stroom.pathways.shared.FindPathwayCriteria;
 import stroom.pathways.shared.PathwaysDoc;
+import stroom.planb.impl.dao.LmdbWriter;
+import stroom.planb.impl.dao.trace.PathwaysDb;
 import stroom.planb.impl.data.archive.ArchiveShardLocator;
 import stroom.planb.impl.data.shard.ShardManager;
 import stroom.util.io.PathCreator;
@@ -109,6 +111,34 @@ class TestPathwaysProcessor {
 
         processor.exec();
 
+        assertThat(storeDir).doesNotExist();
+    }
+
+    /**
+     * lmdbjava refuses to close an env with a txn open and leaves it open, so the store must stay
+     * usable and its files kept until a later sweep's retried close succeeds.
+     */
+    @Test
+    void keepsAStoreThatFailsToCloseUntilALaterSweep(@TempDir final Path tempDir) {
+        final PathwaysStore pathwaysStore = Mockito.mock(PathwaysStore.class);
+        Mockito.when(pathwaysStore.list()).thenReturn(Collections.emptyList());
+        Mockito.when(pathwaysStore.readDocument(docRef(DELETED_UUID)))
+                .thenThrow(new DocumentNotFoundException(docRef(DELETED_UUID)));
+
+        final Path storeDir = tempDir.resolve("pathways").resolve(DELETED_UUID);
+        final PathwaysProcessor processor = createProcessor(
+                tempDir, pathwaysStore, new ByteBuffers(new ByteBufferFactoryImpl()));
+        final PathwaysDb pathwaysDb = processor.getDbForTesting(docRef(DELETED_UUID));
+
+        try (final LmdbWriter writer = pathwaysDb.createWriter()) {
+            writer.getWriteTxn();
+            processor.exec();
+
+            assertThat(storeDir.resolve("data.mdb")).exists();
+            assertThat(processor.getDbForTesting(docRef(DELETED_UUID))).isSameAs(pathwaysDb);
+        }
+
+        processor.exec();
         assertThat(storeDir).doesNotExist();
     }
 

@@ -53,6 +53,7 @@ import org.lmdbjava.Env.AlreadyClosedException;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
@@ -489,6 +490,32 @@ class TestSnapshotShard {
         assertThat(deleted).isTrue();
     }
 
+    // A DB that fails to close may still have its env open on the files, so they must not be deleted.
+    @Test
+    void testDeleteKeepsTheDirOfADbThatFailsToClose() throws IOException {
+        when(fileTransferClient.fetchSnapshot(any(), any(), any()))
+                .thenReturn(Instant.now());
+
+        final SnapshotShard shard = new SnapshotShard(
+                byteBuffers,
+                byteBufferFactory,
+                () -> config,
+                planBPaths,
+                fileTransferClient,
+                doc,
+                (planBDoc, dbDir, buffers, bufferFactory, readOnly) -> new TestDb(true),
+                executorService);
+        // Waits for the first fetch.
+        shard.get(db -> "read");
+
+        assertThat(shard.delete()).isTrue();
+
+        final Path snapshotUuidDir = planBPaths.getSnapshotDir().resolve(doc.getUuid());
+        try (final Stream<Path> dirs = Files.list(snapshotUuidDir).filter(Files::isDirectory)) {
+            assertThat(dirs.count()).isOne();
+        }
+    }
+
     @Test
     void testUnsupportedOperations() {
         // Given: A snapshot shard
@@ -728,6 +755,16 @@ class TestSnapshotShard {
     private static final class TestDb implements Db<String, String> {
 
         private final AtomicBoolean closed = new AtomicBoolean();
+        private final boolean closeFails;
+
+        private TestDb() {
+            this(false);
+        }
+
+        // A DB whose close fails, as an LMDB env with a txn open does, and stays open.
+        private TestDb(final boolean closeFails) {
+            this.closeFails = closeFails;
+        }
 
         @Override
         public void insert(final LmdbWriter writer, final KV<String, String> kv) {
@@ -819,6 +856,9 @@ class TestSnapshotShard {
 
         @Override
         public void close() {
+            if (closeFails) {
+                throw new RuntimeException("Env still in use");
+            }
             if (!closed.compareAndSet(false, true)) {
                 throw new AlreadyClosedException();
             }

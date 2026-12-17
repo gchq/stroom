@@ -414,7 +414,10 @@ class DuplicateCheckStore {
             // below. The env must always be closed; callers delete the dir after closing.
             LOGGER.error(e::getMessage, e);
         }
-        closeEnvQuietly();
+        // Not quiet: if the env refuses to close (a txn is still open) it stays open, and the
+        // caller must know so it keeps the files and can retry. Retrying is safe, as closing
+        // the writer again returns at once.
+        lmdbEnv.close();
     }
 
     public synchronized DuplicateCheckRows fetchData(final FindDuplicateCheckCriteria criteria) {

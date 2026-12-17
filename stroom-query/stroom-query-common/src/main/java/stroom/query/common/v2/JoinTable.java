@@ -471,16 +471,17 @@ public final class JoinTable implements AutoCloseable {
         closeLock.writeLock().lock();
         try {
             if (!closed) {
-                closed = true;
-                try {
-                    if (writeTxn != null) {
-                        writeTxn.close();
-                        writeTxn = null;
-                    }
-                } finally {
-                    env.close();
-                    env.delete();
+                // Each step that can fail leaves the table as it was, so its error is the one
+                // seen and a later close can retry. Closing the write txn fails on any thread
+                // but the one building the table, and lmdbjava refuses to close an env while a
+                // txn is open, leaving it open, so the table is only closed once its env is.
+                if (writeTxn != null) {
+                    writeTxn.close();
+                    writeTxn = null;
                 }
+                env.close();
+                closed = true;
+                env.delete();
             }
         } finally {
             closeLock.writeLock().unlock();
