@@ -25,6 +25,7 @@ import stroom.lmdb2.LmdbEnvDir;
 import stroom.lmdb2.LmdbEnvDirFactory;
 import stroom.query.api.Column;
 import stroom.query.api.DateTimeSettings;
+import stroom.query.api.Expansion;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionTerm;
 import stroom.query.api.ExpressionTerm.Condition;
@@ -44,6 +45,7 @@ import stroom.query.language.functions.ExpressionContext;
 import stroom.query.language.functions.FieldIndex;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValDateTime;
+import stroom.query.language.functions.ValList;
 import stroom.query.language.functions.ValLong;
 import stroom.query.language.functions.ValNull;
 import stroom.query.language.functions.ValString;
@@ -1118,6 +1120,42 @@ class TestLmdbDataStore extends AbstractDataStoreTest {
     @Test
     void nestedTest() {
         super.nestedTest();
+    }
+
+    @Test
+    void expandTest() {
+        super.expandTest();
+    }
+
+    // A table builder rule gives the store rows laid out by the store's field index, which with an expand clause
+    // must be the fields of the source and not those that the columns read.
+    @Test
+    void rowsLaidOutByTheFieldIndexAreReadWhenTheTableExpands() {
+        final TableSettings tableSettings = TableSettings.builder()
+                .expansions(List.of(new Expansion("${Groups}", "__expand_1__", null)))
+                .addColumns(Column.builder()
+                        .id("Group")
+                        .name("Group")
+                        .expression("${__expand_1__}")
+                        .build())
+                .addColumns(Column.builder()
+                        .id("UserId")
+                        .name("UserId")
+                        .expression(ParamUtil.create("UserId"))
+                        .build())
+                .build();
+        final LmdbDataStore dataStore = (LmdbDataStore) create(tableSettings);
+        final FieldIndex fieldIndex = dataStore.getFieldIndex();
+        assertThat(fieldIndex.getFields()).containsExactly("Groups", "UserId");
+
+        final Val[] values = new Val[fieldIndex.size()];
+        values[fieldIndex.getPos("UserId")] = ValString.create("ann");
+        values[fieldIndex.getPos("Groups")] = ValList.ofAny(List.of(ValString.create("a"), ValString.create("b")));
+        dataStore.accept(values);
+
+        assertThat(countDistinctRows(dataStore, tableSettings)).containsExactlyInAnyOrder(
+                List.of("a", "ann"),
+                List.of("b", "ann"));
     }
 
     @Test

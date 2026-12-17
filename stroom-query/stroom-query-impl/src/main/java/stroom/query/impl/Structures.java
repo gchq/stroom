@@ -360,6 +360,34 @@ class Structures {
                         midnight where a date and time is needed, as `toDateTime(2024-07-03)` makes it.
                         """,
                 "eval ${1:variable_name} = ${2:value}\n$0");
+        add(list, name(TokenType.EXPAND),
+                """
+                        Make a row for each value of a list, e.g.
+                        ```stroomql
+                        from "Logon events"
+                        expand Groups
+                        group by Groups
+                        select Groups, count() as Logons
+                        ```
+
+                        This counts the logons of each group: an event of a user in three groups gives three
+                        rows. After `expand`, `Groups` is the one value of each row, and the clauses before it
+                        still see the whole list. A list can be written as an expression, as `eval` does, e.g.
+                        ```stroomql
+                        expand Team = parseJson(Doc)['groups']
+                        ```
+
+                        Add `with index` to name the position of each value, from 0, e.g.
+                        ```stroomql
+                        expand Groups with index i
+                        ```
+
+                        An empty or null list gives one row with null, so no event is left out of the counts,
+                        and a value that isn't a list gives one row of itself, as a list of one would. An event
+                        gives at most 1,000 rows by default, counting each copy that a window clause makes, and
+                        the search warns where one had more.
+                        """,
+                "expand ${1:list}\n$0");
         add(list, name(TokenType.WINDOW),
                 """
                         Put rows into windows of time, and group them by the window they are in, e.g.

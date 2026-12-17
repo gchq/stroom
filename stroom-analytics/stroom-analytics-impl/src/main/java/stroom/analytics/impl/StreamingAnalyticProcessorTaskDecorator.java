@@ -171,7 +171,7 @@ public class StreamingAnalyticProcessorTaskDecorator implements ProcessorTaskDec
 
             return Optional.of(new StreamingAnalyticFieldListConsumer(
                     searchRequest,
-                    compiledColumns,
+                    fieldIndex,
                     fieldValueExtractor,
                     detectionConsumerProxy,
                     memoryIndex,

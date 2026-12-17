@@ -22,8 +22,8 @@ var TextHighlightRules = require("./text_highlight_rules").TextHighlightRules;
 // written to match either case.
 
 // The words that are keywords wherever they are.
-var KEYWORDS = ["from", "where", "filter", "eval", "select", "sort", "group", "by", "having", "limit", "window",
-    "show", "join", "on", "as"];
+var KEYWORDS = ["from", "where", "filter", "eval", "expand", "select", "sort", "group", "by", "having", "limit",
+    "window", "show", "join", "on", "as"];
 
 // The words that are operators.
 var OPERATOR_WORDS = ["and", "or", "not", "between", "is", "distinct", "in", "in~", "like", "like~", "matches",

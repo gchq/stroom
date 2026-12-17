@@ -1911,6 +1911,26 @@ content can change its meaning, so the branch isn't run against real content unt
      `.name`, `['name']` or `[0]` steps, reading text as JSON first. `toList()` makes a list of a list, of JSON that
      is one, as JSON, and of any other value, a list of one, and is null for other JSON; `toList(x, 'string')` casts each value as the cast to the type does, a JSON boolean being cast to a
      number as a boolean is. Lists and JSON have categories of their own in the help.
+   - **Decided for 7c**, 2026-12-16: `expand Groups` gives a row for each value of a field or an eval's name, and
+     `expand g = parseJson(Doc)['groups']` names an expression as eval does. It comes among the evals, after
+     `where` and before `filter`; clauses after it read the name as the one value of the row, and evals before it
+     still read the whole list. A list that is empty or null gives one row with null, so no event is lost from
+     the counts; a value that isn't a list gives one row of itself; JSON that is a list gives a row for each of
+     its values, as JSON. `expand Groups with index i` also names the value's position, from 0, null where the
+     list was empty and 0 for a value that isn't a list, which is as a list of one. An event gives at most
+     `maxExpandedRowsPerEvent` rows, 1,000 by default, of searches and of rules alike, and the search warns once
+     where an event had more. With a window clause the copies of each row in its windows count against it too,
+     so an event gives at most that many rows divided by the copies of each, and at least one.
+   - **How 7c was built**, 2026-12-16: `expand` is a keyword, so a field of that name is written `${expand}`. Each
+     clause adds an expansion to the table settings, of the list's expression and the hidden fields
+     `__expand_1__` and `__expand_1_index__` that hold the value and position of each row; the name then stands for
+     the hidden field in the clauses after it. The result stores, held in memory or in LMDB, copy each row of the
+     source into a row of fields of their own before expanding it, so the source is never asked for the hidden
+     fields, which a database source would warn of; a table builder rule lays out its rows by the source's fields
+     for the same reason. Two clauses give every pair, and the most rows counts them all. An expand of a
+     function of the window is refused, as the rows are made before they are put into windows. A streaming rule judges each event
+     alone, so one with `expand` is refused, as one with `window` is; scheduled and table builder rules use the
+     result stores.
 8. Sorting and grouping by these rules, and then sort tables.
 9. The checker that fixes what is saved, where the fix is certain.
 

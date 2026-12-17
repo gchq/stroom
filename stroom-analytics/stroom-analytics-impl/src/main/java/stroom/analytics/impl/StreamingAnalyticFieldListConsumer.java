@@ -17,7 +17,7 @@
 package stroom.analytics.impl;
 
 import stroom.query.api.SearchRequest;
-import stroom.query.common.v2.CompiledColumns;
+import stroom.query.language.functions.FieldIndex;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValuesConsumer;
 import stroom.search.extraction.FieldValueExtractor;
@@ -31,7 +31,7 @@ public class StreamingAnalyticFieldListConsumer extends AbstractAnalyticFieldLis
     private final ProcessLifecycleAware detectionConsumerProxy;
 
     public StreamingAnalyticFieldListConsumer(final SearchRequest searchRequest,
-                                              final CompiledColumns compiledColumns,
+                                              final FieldIndex fieldIndex,
                                               final FieldValueExtractor fieldValueExtractor,
                                               final ValuesConsumer valuesConsumer,
                                               final MemoryIndex memoryIndex,
@@ -40,7 +40,7 @@ public class StreamingAnalyticFieldListConsumer extends AbstractAnalyticFieldLis
                                               final Predicate<Val[]> valFilter) {
         super(
                 searchRequest,
-                compiledColumns,
+                fieldIndex,
                 fieldValueExtractor,
                 valuesConsumer,
                 memoryIndex,

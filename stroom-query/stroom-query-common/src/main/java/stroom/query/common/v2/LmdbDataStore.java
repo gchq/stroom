@@ -122,7 +122,10 @@ public class LmdbDataStore implements DataStore {
     private final CompletionState completionState = new CompletionStateImpl(this, complete);
     private final QueryKey queryKey;
     private final String componentId;
-    private final FieldIndex fieldIndex;
+    // The fields of the rows that the store is given.
+    private final FieldIndex sourceFieldIndex;
+    // Makes the rows of the table's expand clauses, or null if it has none.
+    private final RowExpander rowExpander;
     private final boolean producePayloads;
     private final Sizes maxResultSizes;
     private final ErrorConsumer errorConsumer;
@@ -170,7 +173,7 @@ public class LmdbDataStore implements DataStore {
                          final String componentId,
                          final TableSettings tableSettings,
                          final ExpressionContext expressionContext,
-                         final FieldIndex fieldIndex,
+                         final FieldIndex sourceFieldIndex,
                          final Map<String, String> paramMap,
                          final DataStoreSettings dataStoreSettings,
                          final Provider<Executor> executorProvider,
@@ -182,7 +185,17 @@ public class LmdbDataStore implements DataStore {
         this.bufferFactory = bufferFactory;
         this.queryKey = queryKey;
         this.componentId = componentId;
-        this.fieldIndex = fieldIndex;
+        this.sourceFieldIndex = sourceFieldIndex;
+        this.rowExpander = RowExpander.create(
+                tableSettings,
+                expressionContext,
+                sourceFieldIndex,
+                paramMap,
+                resultStoreConfig.getMaxExpandedRowsPerEvent(),
+                errorConsumer);
+        final FieldIndex fieldIndex = rowExpander == null
+                ? sourceFieldIndex
+                : rowExpander.getFieldIndex();
         this.producePayloads = dataStoreSettings.isProducePayloads();
         this.maxResultSizes = dataStoreSettings.getMaxResults() == null
                 ? Sizes.unlimited()
@@ -293,6 +306,11 @@ public class LmdbDataStore implements DataStore {
         // Create a mapper to add annotation data.
         storedValueMapper = annotationMapperFactory.createMapper(valueReferenceIndex);
 
+        // Ask the source for the fields that the table's rows read, now that they are known.
+        if (rowExpander != null) {
+            rowExpander.link();
+        }
+
         // Start transfer loop.
         executorProvider.get().execute(this::transfer);
     }
@@ -304,6 +322,15 @@ public class LmdbDataStore implements DataStore {
      */
     @Override
     public void accept(final Val[] values) {
+        if (rowExpander == null) {
+            acceptRow(values);
+        } else {
+            rowExpander.expand(values, this::acceptRow);
+        }
+    }
+
+    // Adds a row, of the fields that the table reads.
+    private void acceptRow(final Val[] values) {
         // Filter incoming data.
         if (valueFilter.test(values)) {
             // Now add the rows if we aren't filtering.
@@ -429,6 +456,11 @@ public class LmdbDataStore implements DataStore {
             if (copies > maxCopies) {
                 throw new IllegalArgumentException(TimeWindows.tooManyCopiesMessage(
                         timeWindows.getWindowsPerTime(), windowShifts.length, maxCopies));
+            }
+            // The rows of an expand clause are each added to their windows, so the copies share the most
+            // rows of an event.
+            if (rowExpander != null) {
+                rowExpander.shareWithWindowCopies(copies);
             }
         }
     }
@@ -1074,8 +1106,12 @@ public class LmdbDataStore implements DataStore {
         return keyFactory;
     }
 
+    /// Gets the fields of the rows that the store is given, by which [#accept] reads them. With an expand clause
+    /// they aren't the fields that the store's columns read, which [#getCompiledColumns] has.
+    ///
+    /// @return The fields.
     public FieldIndex getFieldIndex() {
-        return fieldIndex;
+        return sourceFieldIndex;
     }
 
     public CompiledColumns getCompiledColumns() {

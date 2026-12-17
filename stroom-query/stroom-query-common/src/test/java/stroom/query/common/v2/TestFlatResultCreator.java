@@ -223,6 +223,7 @@ class TestFlatResultCreator {
                 DataStoreSettings.createBasicSearchResultStoreSettings(),
                 errorConsumer,
                 new ResultStoreMapConfig(),
+                RowExpander.DEFAULT_MAX_ROWS_PER_EVENT,
                 () -> Runnable::run);
     }
 

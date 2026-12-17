@@ -17,31 +17,41 @@
 package stroom.query.common.v2;
 
 import stroom.query.api.Column;
+import stroom.query.api.DateTimeSettings;
 import stroom.query.api.Format;
 import stroom.query.api.OffsetRange;
 import stroom.query.api.ParamUtil;
+import stroom.query.api.Query;
 import stroom.query.api.QueryKey;
 import stroom.query.api.ResultRequest;
 import stroom.query.api.Row;
+import stroom.query.api.SearchRequest;
 import stroom.query.api.SearchRequestSource;
 import stroom.query.api.Sort;
 import stroom.query.api.Sort.SortDirection;
 import stroom.query.api.TableResult;
 import stroom.query.api.TableSettings;
+import stroom.query.api.datasource.QueryField;
+import stroom.query.language.MockDataSourceResolver;
+import stroom.query.language.SearchRequestFactory;
 import stroom.query.language.functions.ExpressionContext;
 import stroom.query.language.functions.Val;
+import stroom.query.language.functions.ValList;
 import stroom.query.language.functions.ValLong;
 import stroom.query.language.functions.ValString;
+import stroom.security.mock.MockSecurityContext;
 import stroom.util.io.ByteSize;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.SimpleMetrics;
 import stroom.util.shared.ModelStringUtil;
+import stroom.util.shared.ResultPage;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Set;
@@ -309,6 +319,43 @@ abstract class AbstractDataStoreTest {
             }
         }
         assertThat(lastErrorConsumer.getErrorMessages()).isEmpty();
+    }
+
+    /// Check that an expand clause gives a row for each value of a list, with its position, and one row with null for
+    /// an empty list, so that every event is counted.
+    void expandTest() {
+        final TableSettings tableSettings = parseTable("""
+                from events
+                expand Groups with index i
+                group by Groups
+                select Groups, count() as Events, max(i) as Last""");
+        final DataStore dataStore = createUnlimitedDataStore(tableSettings);
+        dataStore.accept(Val.of(ValList.ofAny(List.of(ValString.create("a"), ValString.create("b")))));
+        dataStore.accept(Val.of(ValList.ofAny(List.of(ValString.create("b")))));
+        dataStore.accept(Val.of(ValList.ofAny(List.of())));
+
+        assertThat(countDistinctRows(dataStore, tableSettings)).containsExactlyInAnyOrder(
+                List.of("a", "1", "0"),
+                List.of("b", "2", "1"),
+                Arrays.asList(null, "1", null));
+        assertThat(lastErrorConsumer.getErrorMessages()).isEmpty();
+    }
+
+    // The table of a StroomQL query.
+    private static TableSettings parseTable(final String stroomQl) {
+        final SearchRequestFactory factory = new SearchRequestFactory(
+                (keywordGroup, parentTableSettings) -> null,
+                MockDataSourceResolver.getInstance(),
+                () -> criteria -> ResultPage.createUnboundedList(List.of(QueryField.createText("Groups"))),
+                MockSecurityContext.getInstance());
+        final DateTimeSettings dateTimeSettings = DateTimeSettings.builder().referenceTime(0L).build();
+        final SearchRequest in = new SearchRequest(
+                null, null, Query.builder().build(), new ArrayList<ResultRequest>(0), dateTimeSettings, false);
+        final SearchRequest request = factory.create(stroomQl, in, ExpressionContext.builder()
+                .dateTimeSettings(dateTimeSettings)
+                .maxStringLength(100)
+                .build());
+        return request.getResultRequests().getFirst().getMappings().getFirst();
     }
 
     /// Create a table of the unique values in each group, estimated and exact, and how many rows there are.

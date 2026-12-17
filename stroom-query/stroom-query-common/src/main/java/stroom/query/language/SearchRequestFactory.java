@@ -18,6 +18,7 @@ package stroom.query.language;
 
 import stroom.docref.DocRef;
 import stroom.query.api.Column;
+import stroom.query.api.Expansion;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.GroupSelection;
 import stroom.query.api.HoppingWindow;
@@ -62,6 +63,7 @@ import stroom.query.language.grammar.StroomQLParser.AdditiveContext;
 import stroom.query.language.grammar.StroomQLParser.AllSelectItemContext;
 import stroom.query.language.grammar.StroomQLParser.ClauseContext;
 import stroom.query.language.grammar.StroomQLParser.EvalClauseContext;
+import stroom.query.language.grammar.StroomQLParser.ExpandClauseContext;
 import stroom.query.language.grammar.StroomQLParser.ExpressionSelectItemContext;
 import stroom.query.language.grammar.StroomQLParser.FilterClauseContext;
 import stroom.query.language.grammar.StroomQLParser.FromClauseContext;
@@ -129,6 +131,7 @@ public class SearchRequestFactory {
     private static final String WINDOW_KEY_FUNCTION = "windowKey()";
     private static final String WINDOW_START_FUNCTION = "windowStart()";
     private static final String WINDOW_EXAMPLE = "as in 'window EventTime by 1d advance 1h offset 6h'";
+    private static final String EXPAND_INDEX_EXAMPLE = "as in 'expand Groups with index i'";
     // The most windows one event may be in. A query that would put an event in more is refused.
     public static final String VIS_COMPONENT_ID = "vis";
 
@@ -273,6 +276,8 @@ public class SearchRequestFactory {
         // The windows of the query's window clause, which are read before any other clause so that a window
         // function can be written in a clause that comes before it.
         private HoppingWindow window;
+        // The lists of the expand clauses, in order.
+        private final List<Expansion> expansions = new ArrayList<>();
 
         // The text of the query, which a bracketed query shares.
         private SourceText source;
@@ -555,6 +560,7 @@ public class SearchRequestFactory {
                         whereExpression = conditionReader().read(rest, WHERE, null);
                     }
                     case final EvalClauseContext eval -> processEval(eval);
+                    case final ExpandClauseContext expand -> processExpand(expand);
                     case final WindowClauseContext windowClause -> processWindow(
                             windowClause, tableSettingsBuilder, queryBuilder);
                     case final FilterClauseContext filter -> filterExpression =
@@ -639,6 +645,9 @@ public class SearchRequestFactory {
             joinClauses.checkFieldlessAliasesUnused();
 
             final TableSettings tableSettings = tableSettingsBuilder
+                    .expansions(expansions.isEmpty()
+                            ? null
+                            : List.copyOf(expansions))
                     .extractValues(true)
                     .build();
             if (hasWindow) {
@@ -681,6 +690,7 @@ public class SearchRequestFactory {
                     case final JoinClauseContext ignored -> TokenType.JOIN;
                     case final WhereClauseContext ignored -> TokenType.WHERE;
                     case final EvalClauseContext ignored -> TokenType.EVAL;
+                    case final ExpandClauseContext ignored -> TokenType.EXPAND;
                     case final WindowClauseContext ignored -> TokenType.WINDOW;
                     case final FilterClauseContext ignored -> TokenType.FILTER;
                     case final SortClauseContext ignored -> TokenType.SORT;
@@ -905,6 +915,59 @@ public class SearchRequestFactory {
             final Expression expression = expressionParser.parse(expressionContext, fieldIndex, source,
                     ctx.expression());
             expressionMap.put(variable, expression);
+        }
+
+        // Reads an expand clause, as in `expand Groups` or `expand g = parseJson(Doc)['groups'] with index i`. The
+        // value of each row it makes is held in a field of the table that only it fills, which the name then
+        // stands for in the clauses after it, as an eval's name does; the clauses before it read the whole list.
+        private void processExpand(final ExpandClauseContext ctx) {
+            final String name = ConditionReader.name(ctx.name(0));
+            final String indexName;
+            if (ctx.WITH() == null) {
+                indexName = null;
+            } else if (!"index".equalsIgnoreCase(ctx.NAME().getText())) {
+                throw source.refuse(ctx.NAME().getSymbol(), "Expected 'index' and a name for the position of each "
+                                                            + "value, " + EXPAND_INDEX_EXAMPLE);
+            } else {
+                indexName = ConditionReader.name(ctx.name(1));
+                if (indexName.equals(name)) {
+                    throw source.refuse(ctx.name(1), "The position of each value needs a name of its own, "
+                                                     + EXPAND_INDEX_EXAMPLE);
+                }
+            }
+
+            final ExpressionParser expressionParser = new ExpressionParser(new ParamFactory(expressionMap));
+            final Expression list;
+            try {
+                list = ctx.expression() == null
+                        ? expressionParser.parseName(fieldIndex, name)
+                        : expressionParser.parse(expressionContext, fieldIndex, source, ctx.expression());
+            } catch (final ParseException e) {
+                throw new TokenException(source.token(ctx), e.getMessage());
+            }
+            // A function of the window is an aggregate too, but is refused for what it reads.
+            if (list.usesWindow()) {
+                throw source.refuse(ctx, "expand makes rows before they are put into windows, so it can't use a "
+                                         + "function of the window, such as windowStart()");
+            } else if (list.hasAggregate()) {
+                throw source.refuse(ctx, "expand makes rows of each row's list, so it can't use an aggregate, such "
+                                         + "as count()");
+            }
+
+            final int number = expansions.size() + 1;
+            final String valueField = "__expand_" + number + "__";
+            final String indexField = indexName == null
+                    ? null
+                    : "__expand_" + number + "_index__";
+            expansions.add(new Expansion(list.toString(), valueField, indexField));
+            try {
+                expressionMap.put(name, expressionParser.parseName(fieldIndex, valueField));
+                if (indexName != null) {
+                    expressionMap.put(indexName, expressionParser.parseName(fieldIndex, indexField));
+                }
+            } catch (final ParseException e) {
+                throw new TokenException(source.token(ctx), e.getMessage());
+            }
         }
 
         private void processSelect(final SelectClauseContext ctx,

@@ -82,21 +82,34 @@ public class MapDataStore implements DataStore {
     private final Executor executor;
 
     private volatile boolean hasEnoughData;
+    // Makes the rows of the table's expand clauses, or null if it has none.
+    private final RowExpander rowExpander;
 
     public MapDataStore(final String componentId,
                         final TableSettings tableSettings,
                         final ExpressionContext expressionContext,
-                        final FieldIndex fieldIndex,
+                        final FieldIndex sourceFieldIndex,
                         final Map<String, String> paramMap,
                         final DataStoreSettings dataStoreSettings,
                         final ErrorConsumer errorConsumer,
                         final ResultStoreMapConfig resultStoreMapConfig,
+                        final int maxExpandedRowsPerEvent,
                         final Provider<Executor> executorProvider) {
         this.componentId = componentId;
         if (tableSettings.getWindow() != null) {
             // Only the LMDB store puts rows into windows.
             throw new IllegalArgumentException("A window can't be used with this kind of result store");
         }
+        this.rowExpander = RowExpander.create(
+                tableSettings,
+                expressionContext,
+                sourceFieldIndex,
+                paramMap,
+                maxExpandedRowsPerEvent,
+                errorConsumer);
+        final FieldIndex fieldIndex = rowExpander == null
+                ? sourceFieldIndex
+                : rowExpander.getFieldIndex();
         final List<Column> columns = tableSettings.getColumns();
         this.dateTimeSettings = expressionContext == null
                 ? null
@@ -121,6 +134,11 @@ public class MapDataStore implements DataStore {
 
         // Find out if we have any sorting.
         this.hasSort = compiledSorters.hasSort();
+
+        // Ask the source for the fields that the table's rows read, now that they are known.
+        if (rowExpander != null) {
+            rowExpander.link();
+        }
     }
 
     /**
@@ -130,6 +148,15 @@ public class MapDataStore implements DataStore {
      */
     @Override
     public void accept(final Val[] values) {
+        if (rowExpander == null) {
+            acceptRow(values);
+        } else {
+            rowExpander.expand(values, this::acceptRow);
+        }
+    }
+
+    // Adds a row, of the fields that the table reads.
+    private void acceptRow(final Val[] values) {
         final int[] groupSizeByDepth = compiledDepths.getGroupSizeByDepth();
         final boolean[][] groupIndicesByDepth = compiledDepths.getGroupIndicesByDepth();
         final boolean[][] valueIndicesByDepth = compiledDepths.getValueIndicesByDepth();

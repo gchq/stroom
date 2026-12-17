@@ -40,6 +40,9 @@ clause : FROM source alias? sql?                                         # fromC
        | NAME* JOIN source alias? sql? (ON expression? joinWindow?)?     # joinClause
        | WHERE expression                                                # whereClause
        | EVAL name EQUALS expression                                     # evalClause
+       // A row for each value of a list, as in `expand Groups` or `expand g = parseJson(Doc)['groups']`, with
+       // its position if `with index i` is written.
+       | EXPAND name (EQUALS expression)? (WITH NAME name)?                # expandClause
        | WINDOW windowPart*                                              # windowClause
        | FILTER expression                                               # filterClause
        | SORT BY sortItem (COMMA sortItem)*                              # sortClause

@@ -557,7 +557,8 @@ public class TableBuilderAnalyticExecutor {
         // Cache the memory index for use across multiple streams.
         final MemoryIndex memoryIndex = memoryIndexProvider.get();
 
-        // Get the field index.
+        // Get the fields of the rows that the store is given, which with an expand clause aren't those that its
+        // columns read.
         final FieldIndex fieldIndex = lmdbDataStore.getFieldIndex();
 
         // Resolve the field names against the view we are actually extracting with, not the one the
@@ -572,7 +573,7 @@ public class TableBuilderAnalyticExecutor {
         final Predicate<Val[]> valFilter = Predicates.alwaysTrue();
         return new TableBuilderAnalyticFieldListConsumer(
                 searchRequest,
-                lmdbDataStore.getCompiledColumns(),
+                fieldIndex,
                 fieldValueExtractor,
                 lmdbDataStore,
                 memoryIndex,

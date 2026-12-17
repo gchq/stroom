@@ -299,6 +299,7 @@ public final class QueryHelpTokens {
             case StroomQLLexer.WHERE -> TokenType.WHERE;
             case StroomQLLexer.FILTER -> TokenType.FILTER;
             case StroomQLLexer.EVAL -> TokenType.EVAL;
+            case StroomQLLexer.EXPAND -> TokenType.EXPAND;
             case StroomQLLexer.SELECT -> TokenType.SELECT;
             case StroomQLLexer.SORT -> TokenType.SORT;
             case StroomQLLexer.GROUP -> TokenType.GROUP;

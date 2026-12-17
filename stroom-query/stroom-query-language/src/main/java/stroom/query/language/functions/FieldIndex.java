@@ -94,6 +94,16 @@ public class FieldIndex {
                 : fieldTypes.get(fieldName);
     }
 
+    /// Makes an index with no fields that has the types that this one has, for rows that are made from rows of
+    /// this one's fields.
+    ///
+    /// @return The new index.
+    public FieldIndex withTypesOnly() {
+        final FieldIndex copy = new FieldIndex();
+        copy.fieldTypes.putAll(fieldTypes);
+        return copy;
+    }
+
     public Integer getPos(final String fieldName) {
         return fieldToPos.get(fieldName);
     }

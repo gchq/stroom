@@ -20664,6 +20664,20 @@
           }
         }
       },
+      "Expansion" : {
+        "type" : "object",
+        "properties" : {
+          "expression" : {
+            "type" : "string"
+          },
+          "indexField" : {
+            "type" : "string"
+          },
+          "valueField" : {
+            "type" : "string"
+          }
+        }
+      },
       "ExplorerNode" : {
         "type" : "object",
         "properties" : {
@@ -31402,6 +31416,12 @@
             "type" : "array",
             "items" : {
               "$ref" : "#/components/schemas/ConditionalFormattingRule"
+            }
+          },
+          "expansions" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/Expansion"
             }
           },
           "extractValues" : {

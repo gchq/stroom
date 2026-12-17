@@ -46,6 +46,7 @@ FROM     : F R O M ;
 WHERE  : W H E R E ;
 FILTER : F I L T E R ;
 EVAL   : E V A L ;
+EXPAND : E X P A N D ;
 SELECT : S E L E C T ;
 SORT   : S O R T ;
 GROUP  : G R O U P ;

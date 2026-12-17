@@ -17,7 +17,6 @@
 package stroom.analytics.impl;
 
 import stroom.query.api.SearchRequest;
-import stroom.query.common.v2.CompiledColumns;
 import stroom.query.common.v2.StringFieldValue;
 import stroom.query.language.functions.FieldIndex;
 import stroom.query.language.functions.Val;
@@ -33,7 +32,8 @@ import java.util.function.Predicate;
 abstract class AbstractAnalyticFieldListConsumer implements AnalyticFieldListConsumer {
 
     private final SearchRequest searchRequest;
-    private final CompiledColumns compiledColumns;
+    // The fields of the rows that the consumer of values is given.
+    private final FieldIndex fieldIndex;
     private final FieldValueExtractor fieldValueExtractor;
     private final ValuesConsumer valuesConsumer;
     private final MemoryIndex memoryIndex;
@@ -43,14 +43,14 @@ abstract class AbstractAnalyticFieldListConsumer implements AnalyticFieldListCon
     private long eventId;
 
     AbstractAnalyticFieldListConsumer(final SearchRequest searchRequest,
-                                      final CompiledColumns compiledColumns,
+                                      final FieldIndex fieldIndex,
                                       final FieldValueExtractor fieldValueExtractor,
                                       final ValuesConsumer valuesConsumer,
                                       final MemoryIndex memoryIndex,
                                       final Long minEventId,
                                       final Predicate<Val[]> valFilter) {
         this.searchRequest = searchRequest;
-        this.compiledColumns = compiledColumns;
+        this.fieldIndex = fieldIndex;
         this.fieldValueExtractor = fieldValueExtractor;
         this.valuesConsumer = valuesConsumer;
         this.memoryIndex = memoryIndex;
@@ -62,7 +62,6 @@ abstract class AbstractAnalyticFieldListConsumer implements AnalyticFieldListCon
     public void acceptFieldValues(final List<FieldValue> fieldValues) {
         eventId++;
 
-        final FieldIndex fieldIndex = compiledColumns.getFieldIndex();
         // Filter events if we have already added them to LMDB.
         if (minEventId == null || minEventId <= eventId) {
 

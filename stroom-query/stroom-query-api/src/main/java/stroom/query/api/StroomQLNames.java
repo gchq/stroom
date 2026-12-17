@@ -27,7 +27,8 @@ public final class StroomQLNames {
     /// case. A test checks that these are the keywords that the grammar has.
     public static final Set<String> KEYWORDS = Set.of(
             "true", "false", "null", "and", "or", "not", "between", "is", "distinct", "from",
-            "where", "filter", "eval", "select", "sort", "group", "by", "having", "limit", "window", "show",
+            "where", "filter", "eval", "expand", "select", "sort", "group", "by", "having", "limit", "window",
+            "show",
             "join", "on", "as",
             "like", "in", "matches", "regex", "contains", "contains_cs", "starts", "ends", "with", "with_cs",
             "startswith", "startswith_cs", "endswith", "endswith_cs", "has", "has_cs");

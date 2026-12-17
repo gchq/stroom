@@ -48,6 +48,7 @@ class TestMapDataStore extends AbstractDataStoreTest {
                 dataStoreSettings,
                 errorConsumer,
                 resultStoreConfig.getMapConfig(),
+                resultStoreConfig.getMaxExpandedRowsPerEvent(),
                 Executors::newCachedThreadPool);
     }
 
@@ -59,6 +60,11 @@ class TestMapDataStore extends AbstractDataStoreTest {
     @Test
     void nestedTest() {
         super.nestedTest();
+    }
+
+    @Test
+    void expandTest() {
+        super.expandTest();
     }
 
     @Test

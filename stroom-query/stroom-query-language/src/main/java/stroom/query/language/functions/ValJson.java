@@ -28,7 +28,9 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 
+import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.List;
 import java.util.Objects;
 
 /// Parsed JSON, other than JSON's null, which is null. It is held as its text with no spaces, which two values that
@@ -120,6 +122,20 @@ public final class ValJson implements Val {
     /// @return The JSON.
     JsonNode node() {
         return node;
+    }
+
+    /// Gives the values of JSON that is a list, each as JSON, or null for JSON's null.
+    ///
+    /// @return The values, or `null` if the JSON isn't a list.
+    public List<Val> listValues() {
+        if (!node.isArray()) {
+            return null;
+        }
+        final List<Val> values = new ArrayList<>(node.size());
+        for (final JsonNode value : node) {
+            values.add(create(value));
+        }
+        return values;
     }
 
     @Override
