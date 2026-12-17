@@ -116,8 +116,8 @@ public interface IndexShardWriterCache {
     /// @return True if the shard has been marked as deleted.
     boolean delete(long indexShardId);
 
-    /// Flushes and closes idle writers, keeps to the most open writers, and tries again to record closes that
-    /// could not be recorded. Run every minute.
+    /// Flushes and closes idle writers, keeps to the most open writers, and forgets closed shards. Records that
+    /// could not be written try again by themselves. Run every minute.
     void sweep();
 
     /// Closes a writer in the background, once the uses under way have ended. Does nothing if the writer is not

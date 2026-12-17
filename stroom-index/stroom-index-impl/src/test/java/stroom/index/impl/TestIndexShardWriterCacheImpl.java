@@ -30,6 +30,7 @@ import stroom.node.mock.MockNodeInfo;
 import stroom.security.mock.MockSecurityContext;
 import stroom.task.api.ExecutorProvider;
 import stroom.task.api.SimpleTaskContextFactory;
+import stroom.util.concurrent.ThreadUtil;
 import stroom.util.io.PathCreator;
 import stroom.util.io.SimplePathCreator;
 import stroom.util.shared.ResultPage;
@@ -1672,6 +1673,39 @@ class TestIndexShardWriterCacheImpl {
 
             assertThat(writer.closeCount.get())
                     .isEqualTo(1);
+        }
+
+        @Test
+        void testShutdown_slowClose_itsRecordStillGetsItsWait() {
+            indexShardWriterCache.setShutdownRecordWait(Duration.ofMillis(400));
+            writerFactory = id -> new CountingWriter(id) {
+                @Override
+                public synchronized void close() {
+                    // A close longer than the record wait.
+                    ThreadUtil.sleep(800);
+                    super.close();
+                }
+            };
+            open(indexShardWriterCache, 1);
+            // The database fails the close's first try after 250ms, longer than shutdown's checks are apart
+            // but within the record wait.
+            final AtomicInteger tries = new AtomicInteger();
+            final AtomicBoolean recorded = new AtomicBoolean();
+            Mockito.when(indexShardDao.closeWriter(anyLong(), any(), any(), any(), anyBoolean(), any()))
+                    .thenAnswer(invocation -> {
+                        if (tries.incrementAndGet() == 1) {
+                            ThreadUtil.sleep(250);
+                            throw new RuntimeException("database unreachable");
+                        }
+                        recorded.set(true);
+                        return Optional.of(Set.of());
+                    });
+
+            assertThat(shutdownAsync()).succeedsWithin(HANG_LIMIT);
+
+            // Not given up as soon as the slow close ended.
+            assertThat(tries.get()).isEqualTo(2);
+            assertThat(recorded).isTrue();
         }
 
         @Test

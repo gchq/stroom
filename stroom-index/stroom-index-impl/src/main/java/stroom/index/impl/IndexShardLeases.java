@@ -74,6 +74,8 @@ public class IndexShardLeases {
     private final String instanceId = UUID.randomUUID().toString();
     // When each lease was last known to be held.
     private final Map<Long, Renewal> lastRenewed = new ConcurrentHashMap<>();
+    // The shards whose leases are being given up, which a renewal meanwhile must not take for lost.
+    private final Set<Long> releasing = ConcurrentHashMap.newKeySet();
 
     // Guards only the start and stop of the renewal timer. Claims and releases need no lock, as each shard's
     // slot makes them one at a time (D8).
@@ -163,9 +165,23 @@ public class IndexShardLeases {
     ///                            if its writer left none behind.
     /// @throws RuntimeException If the database could not be written.
     public void release(final long shardId, final Long pruneCommitsDelayMs) {
-        final boolean released = indexShardDao.releaseLease(shardId, instanceId, pruneCommitsDelayMs);
-        LOGGER.debug("release() - shardId: {}, released: {}", shardId, released);
-        lastRenewed.remove(shardId);
+        markReleasing(shardId);
+        try {
+            final boolean released = indexShardDao.releaseLease(shardId, instanceId, pruneCommitsDelayMs);
+            LOGGER.debug("release() - shardId: {}, released: {}", shardId, released);
+            lastRenewed.remove(shardId);
+        } finally {
+            releasing.remove(shardId);
+        }
+    }
+
+    /// Says that the lease on a shard is about to be given up in the database by other means, e.g. as its
+    /// writer's close is recorded, so that a renewal meanwhile does not take it for a lease that was lost.
+    /// Ended by [#forget(long)], or by [#release(long, Long)].
+    ///
+    /// @param shardId The id of the shard.
+    public void markReleasing(final long shardId) {
+        releasing.add(shardId);
     }
 
     /// Stops relying on and renewing the lease on a shard, which has been given up in the database by other
@@ -174,6 +190,7 @@ public class IndexShardLeases {
     /// @param shardId The id of the shard.
     public void forget(final long shardId) {
         lastRenewed.remove(shardId);
+        releasing.remove(shardId);
     }
 
     /// Says whether this process can still rely on holding the lease on a shard.
@@ -262,7 +279,8 @@ public class IndexShardLeases {
         held.forEach((shardId, renewal) -> {
             if (leasedShardIds.contains(shardId)) {
                 lastRenewed.replace(shardId, renewal, now);
-            } else if (lastRenewed.remove(shardId, renewal)) {
+            } else if (!releasing.contains(shardId) && lastRenewed.remove(shardId, renewal)) {
+                // Not one being given up, which the database may already show as gone.
                 lostShardIds.add(shardId);
             }
         });

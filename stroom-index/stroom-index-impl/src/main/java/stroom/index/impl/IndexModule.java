@@ -109,8 +109,7 @@ public class IndexModule extends AbstractModule {
                 .bindJobTo(IndexWriterCacheSweep.class, builder -> builder
                         .name("Index Writer Cache Sweep")
                         .description("Job to commit index shard writers that have been idle or have not " +
-                                     "committed for a while, close idle writers, and record closes that " +
-                                     "could not be recorded")
+                                     "committed for a while, close idle writers, and forget closed shards")
                         .frequencySchedule("1m"))
                 .bindJobTo(VolumeStatus.class, builder -> builder
                         .name("Index Volume Status")

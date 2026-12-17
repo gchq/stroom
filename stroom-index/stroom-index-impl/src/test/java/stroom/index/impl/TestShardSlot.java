@@ -434,6 +434,37 @@ class TestShardSlot {
     }
 
     @Test
+    void testOffer_flushJoinedItThenItWasDropped_flushRunsInItsPlace() throws Exception {
+        openSlot();
+        final Fault flush = lucene.shard(SHARD_ID).get(Op.FLUSH);
+        flush.hang();
+        slot.requestFlush();
+        flush.awaitInFlight(1);
+        // A use under way, so the offer below is not dropped as it is made.
+        final CountDownLatch inUse = new CountDownLatch(1);
+        final CountDownLatch endUse = new CountDownLatch(1);
+        final CompletableFuture<Void> use = CompletableFuture.runAsync(() -> slot.use(writer -> {
+            inUse.countDown();
+            await(endUse);
+            return null;
+        }));
+        await(inUse);
+        final CompletableFuture<Boolean> offer = slot.offerClose(null, slot.getLastUsedMs());
+        final CompletableFuture<Boolean> flushed = slot.requestFlush();
+        nowMs.addAndGet(1_000);
+        endUse.countDown();
+        use.join();
+
+        flush.release();
+
+        // The offer no longer applies, as the slot was used since, so the flush that joined it commits.
+        assertThat(flushed).isSameAs(offer);
+        assertThat(flushed.get(WAIT.toSeconds(), TimeUnit.SECONDS)).isTrue();
+        assertThat(flush.getCalls()).isEqualTo(2);
+        assertThat(slot.getState()).isEqualTo(State.OPEN);
+    }
+
+    @Test
     void testOffer_closesAnIdleWriter() throws Exception {
         openSlot();
 

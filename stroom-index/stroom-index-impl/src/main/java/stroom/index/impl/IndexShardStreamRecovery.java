@@ -32,10 +32,13 @@ import jakarta.inject.Singleton;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.LongPredicate;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
@@ -77,6 +80,8 @@ public class IndexShardStreamRecovery {
     private final SecurityContext securityContext;
     private final Provider<IndexWriterConfig> indexWriterConfigProvider;
     private volatile long lastWarningMs;
+    // The shards that stayed busy in the last sweep of purges.
+    private volatile Set<Long> busyAtLastSweep = Set.of();
 
     /// Creates the job's work.
     ///
@@ -267,8 +272,14 @@ public class IndexShardStreamRecovery {
     void sweepPurges() {
         final Predicate<IndexShard> isResponsible = indexShardResponsibility.createTest();
         final long deadlineNanos = System.nanoTime() + SWEEP_BUDGET.toNanos();
-        for (final Long indexShardId : indexShardResponsibility.inNodeOrder(
-                purgeDao.findShardsToSweep(BATCH_SIZE))) {
+        // Those that stayed busy last time go last, so that a few that stay busy can't use up every sweep's
+        // time ahead of the rest.
+        final Set<Long> busyBefore = busyAtLastSweep;
+        final List<Long> ordered = new ArrayList<>(indexShardResponsibility.inNodeOrder(
+                purgeDao.findShardsToSweep(BATCH_SIZE)));
+        ordered.sort(Comparator.comparing(busyBefore::contains));
+        final Set<Long> busy = new HashSet<>();
+        for (final Long indexShardId : ordered) {
             if (Thread.currentThread().isInterrupted()) {
                 break;
             }
@@ -279,8 +290,8 @@ public class IndexShardStreamRecovery {
             }
             try {
                 final Optional<IndexShard> indexShard = indexShardDao.fetch(indexShardId);
-                if (indexShard.isPresent() && isResponsible.test(indexShard.get())) {
-                    sweep(indexShardId);
+                if (indexShard.isPresent() && isResponsible.test(indexShard.get()) && !sweep(indexShardId)) {
+                    busy.add(indexShardId);
                 }
             } catch (final RuntimeException e) {
                 // Tried again next time, e.g. as another node has the shard open, which purges it itself.
@@ -288,18 +299,22 @@ public class IndexShardStreamRecovery {
                         indexShardId, LogUtil.exceptionMessage(e)), e);
             }
         }
+        busyAtLastSweep = Set.copyOf(busy);
     }
 
-    // Purges the shard in one run. The close offered afterwards commits the purge and gives up any lease, so
-    // that other nodes can write to the shard; if the shard is written to first, its next commit does.
-    private void sweep(final long indexShardId) {
+    // Purges the shard in one run, returning false if it stayed busy. The close offered afterwards commits the
+    // purge and gives up any lease, so that other nodes can write to the shard; if the shard is written to
+    // first, its next commit does.
+    private boolean sweep(final long indexShardId) {
         if (!indexShardWriterCache.purgeInOneRun(indexShardId,
                 writer -> purger.purgeWaitingInUse(indexShardId, writer),
                 ActiveShards.DEFAULT_BUSY_SHARD_WAIT)) {
             // E.g. its replaced commits are being pruned, or it is closing.
             LOGGER.debug("Index shard {} was not purged as it stayed busy, so its purges wait for the next sweep",
                     indexShardId);
+            return false;
         }
+        return true;
     }
 
     /// Warns, at most once an hour, of tasks that have been `Committing`, and purges that have been waiting,

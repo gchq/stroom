@@ -286,6 +286,27 @@ class TestIndexShardStreamRecovery {
     }
 
     @Test
+    void testSweepPurges_shardBusyLastTime_goesLast() {
+        Mockito.when(indexShardResponsibility.createTest()).thenReturn(shard -> true);
+        Mockito.when(purgeDao.findShardsToSweep(anyInt())).thenReturn(List.of(1L, 2L, 3L));
+        Mockito.when(indexShardDao.fetch(anyLong())).thenAnswer(invocation -> Optional.of(
+                IndexShard.builder().id(invocation.getArgument(0)).build()));
+        // Shard 3, first in this node's order, stays busy.
+        Mockito.when(indexShardWriterCache.purgeInOneRun(anyLong(), any(), any()))
+                .thenAnswer(invocation -> invocation.<Long>getArgument(0) != 3L);
+        recovery.sweepPurges();
+        Mockito.clearInvocations(indexShardWriterCache);
+
+        recovery.sweepPurges();
+
+        // So that shards that stay busy can't use up every sweep's time ahead of the rest.
+        final InOrder inOrder = Mockito.inOrder(indexShardWriterCache);
+        for (final long id : new long[]{2L, 1L, 3L}) {
+            inOrder.verify(indexShardWriterCache).purgeInOneRun(eq(id), any(), any());
+        }
+    }
+
+    @Test
     void testExec_aFailingPartDoesNotStopTheRest() {
         Mockito.when(indexShardDao.releaseLapsedLeases(anyLong(), anyLong()))
                 .thenThrow(new RuntimeException("no database"));

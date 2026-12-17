@@ -216,6 +216,36 @@ class TestIndexShardLeases {
     }
 
     @Test
+    void testRelease_renewalWhileTheDatabaseGivesItUp_notReportedAsLost() {
+        leases.claim(SHARD);
+        // A renewal runs after the database has given up the lease, but before release() has forgotten it.
+        Mockito.when(indexShardDao.releaseLease(anyLong(), any(), any())).thenAnswer(invocation -> {
+            leasedInDb.remove(SHARD);
+            leases.renew();
+            return true;
+        });
+
+        leases.release(SHARD, null);
+
+        assertThat(lostShardIds).isEmpty();
+    }
+
+    @Test
+    void testMarkReleasing_renewalBeforeForget_notReportedAsLost() {
+        leases.claim(SHARD);
+        leases.markReleasing(SHARD);
+        // Given up in the database by the close's record.
+        leasedInDb.remove(SHARD);
+
+        leases.renew();
+        leases.forget(SHARD);
+        leases.renew();
+
+        assertThat(lostShardIds).isEmpty();
+        assertThat(leases.isHeld(SHARD)).isFalse();
+    }
+
+    @Test
     void testRelease_databaseUnavailable_throwsAndLeaseIsStillRenewed() {
         leases.claim(SHARD);
         Mockito.when(indexShardDao.releaseLease(anyLong(), any(), any()))

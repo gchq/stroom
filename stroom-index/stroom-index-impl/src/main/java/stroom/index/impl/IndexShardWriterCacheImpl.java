@@ -118,6 +118,7 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
     private final LongSupplier clock;
     private volatile Duration firstRecordWait = RECORD_FIRST_WAIT;
     private volatile Duration longestRecordWait = RECORD_LONGEST_WAIT;
+    private volatile Duration shutdownRecordWait = SHUTDOWN_RECORD_WAIT;
     // Removes replaced commits from closed shards, apart from the sweep, as it reads and deletes files on shared
     // volumes, which can hang, and the sweep must go on flushing and closing writers meanwhile. Not on the pool
     // that flushes and closes run on, as a hung prune would hold one of its few threads.
@@ -268,6 +269,13 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
     void setRecordWaits(final Duration first, final Duration longest) {
         this.firstRecordWait = first;
         this.longestRecordWait = longest;
+    }
+
+    /// Sets how long shutdown waits for records once every writer has closed, for tests.
+    ///
+    /// @param shutdownRecordWait How long.
+    void setShutdownRecordWait(final Duration shutdownRecordWait) {
+        this.shutdownRecordWait = shutdownRecordWait;
     }
 
     @Override
@@ -674,6 +682,10 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
             final String leaseInstanceId = leased
                     ? indexShardLeases.getInstanceId()
                     : null;
+            if (leased) {
+                // So that a renewal while the update gives up the lease does not take it for lost.
+                indexShardLeases.markReleasing(indexShardId);
+            }
             if (!indexShardDao.markCorrupt(indexShardId, leaseInstanceId, corrupt.getMessage())) {
                 LOGGER.warn("Unable to mark index shard {} as corrupt, as it has been deleted or another process "
                             + "holds its lease", indexShardId);
@@ -737,6 +749,10 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
             if (writerId == null) {
                 resetOrRelease(indexShardId, pruneCommitsDelayMs, leased);
                 return;
+            }
+            if (leased) {
+                // So that a renewal while the update gives up the lease does not take it for lost.
+                indexShardLeases.markReleasing(indexShardId);
             }
             final Optional<Set<Long>> result = indexShardDao.closeWriter(
                     indexShardId,
@@ -1160,7 +1176,6 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
 
         // Report on closing progress. Records are waited for only a while, as the database may be down for
         // longer.
-        final long giveUpRecordsAtMs = System.currentTimeMillis() + SHUTDOWN_RECORD_WAIT.toMillis();
         if (countSlots(ShardSlot::hasWriter) > 0 || countSlots(ShardSlot::hasRecord) > 0) {
             // Create a scheduled executor for us to continually log index shard writer action progress.
             try (final ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor()) {
@@ -1175,7 +1190,7 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
                         10,
                         TimeUnit.SECONDS);
 
-                waitForWritersToClose(giveUpRecordsAtMs);
+                waitForWritersToClose();
                 // Shut down the progress logging executor.
                 executor.shutdown();
             }
@@ -1205,11 +1220,10 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
                 .toList();
     }
 
-    /// Waits for the open writers to close, but no longer than [IndexWriterConfig#getShutdownTimeout()],
-    /// and for the records still being tried, but only until the given time.
-    ///
-    /// @param giveUpRecordsAtMs When to stop waiting for records, in epoch milliseconds.
-    private void waitForWritersToClose(final long giveUpRecordsAtMs) {
+    // Waits for the open writers to close, but no longer than IndexWriterConfig#getShutdownTimeout(), and for
+    // the records still being tried, but only for shutdownRecordWait after the last writer has closed, so
+    // that the record of a slow close still gets its time.
+    private void waitForWritersToClose() {
         final StroomDuration shutdownTimeout = NullSafe.getOrElse(
                 indexWriterConfigProvider.get(),
                 IndexWriterConfig::getShutdownTimeout,
@@ -1219,6 +1233,7 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
         final long limitNanos = toNanosCapped(shutdownTimeout);
         final long startNanos = System.nanoTime();
         long nextRetryMs = 0;
+        long giveUpRecordsAtMs = System.currentTimeMillis() + shutdownRecordWait.toMillis();
 
         while (countSlots(ShardSlot::hasWriter) > 0
                || (countSlots(ShardSlot::hasRecord) > 0
@@ -1232,6 +1247,9 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
                         findSlots(ShardSlot::hasWriter),
                         shutdownTimeout));
                 return;
+            }
+            if (countSlots(ShardSlot::hasWriter) > 0) {
+                giveUpRecordsAtMs = System.currentTimeMillis() + shutdownRecordWait.toMillis();
             }
             if (System.currentTimeMillis() >= nextRetryMs) {
                 // A writer whose open was ending as the closes were asked for is open now, and its open may

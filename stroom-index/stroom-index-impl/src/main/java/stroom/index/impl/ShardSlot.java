@@ -291,7 +291,11 @@ final class ShardSlot {
                 return closeResult;
             }
             if (waiting != null) {
-                // A close waiting stands in for a flush; a flush waiting is shared.
+                // A close waiting stands in for a flush; a flush waiting is shared. A close that may yet be
+                // dropped is told that a flush joined it, so that it flushes instead if it is.
+                if (waiting.operation() == Operation.CLOSE && !waiting.flushJoined()) {
+                    waiting = new Request(Operation.CLOSE, waiting.close(), waiting.result(), true);
+                }
                 return waiting.result();
             }
             if (state != State.OPEN) {
@@ -302,7 +306,7 @@ final class ShardSlot {
                 return startFlush();
             }
             // A flush running, which may have begun before the latest documents.
-            waiting = new Request(Operation.FLUSH, null, new CompletableFuture<>());
+            waiting = new Request(Operation.FLUSH, null, new CompletableFuture<>(), false);
             return waiting.result();
         } finally {
             lock.unlock();
@@ -374,13 +378,13 @@ final class ShardSlot {
                     // A rollback takes the place of a close that would commit, e.g. into a deleted shard.
                     waiting = new Request(Operation.CLOSE, close.rollback() || !waiting.close().rollback()
                             ? close
-                            : close.withRollback(), waiting.result());
+                            : close.withRollback(), waiting.result(), waiting.flushJoined());
                 }
                 return waiting.result();
             }
             if (running == Operation.OPEN) {
                 // Closes what the open opens.
-                waiting = new Request(Operation.CLOSE, close, new CompletableFuture<>());
+                waiting = new Request(Operation.CLOSE, close, new CompletableFuture<>(), false);
                 return waiting.result();
             }
             if (state != State.OPEN) {
@@ -392,10 +396,10 @@ final class ShardSlot {
                 final CompletableFuture<Boolean> result = waiting == null
                         ? new CompletableFuture<>()
                         : waiting.result();
-                waiting = new Request(Operation.CLOSE, close, result);
+                waiting = new Request(Operation.CLOSE, close, result, waiting != null);
                 return result;
             }
-            return startClose(close, new CompletableFuture<>());
+            return startClose(close, new CompletableFuture<>(), false);
         } finally {
             lock.unlock();
         }
@@ -699,7 +703,7 @@ final class ShardSlot {
     // waiting for a flush it stood in for.
     private void dropWaitingOffer() {
         LOGGER.debug("Dropped the offered close of index shard {} as it is in use", indexShardId);
-        waiting = new Request(Operation.FLUSH, null, waiting.result());
+        waiting = new Request(Operation.FLUSH, null, waiting.result(), false);
     }
 
     // Called holding the lock.
@@ -720,7 +724,7 @@ final class ShardSlot {
         waiting = null;
         if (next.operation() == Operation.CLOSE) {
             if (state == State.OPEN) {
-                startClose(next.close(), next.result());
+                startClose(next.close(), next.result(), next.flushJoined());
             } else {
                 // Nothing was opened to close.
                 next.result().complete(true);
@@ -890,7 +894,7 @@ final class ShardSlot {
                     // of a flush or an offer waiting, whose caller gets the close's result.
                     waiting = new Request(Operation.CLOSE, new Close(flushing, null, null, false), waiting == null
                             ? new CompletableFuture<>()
-                            : waiting.result());
+                            : waiting.result(), waiting != null);
                 }
                 result.complete(committed);
                 endOperation();
@@ -901,13 +905,21 @@ final class ShardSlot {
     }
 
     // Called holding the lock, with the slot OPEN.
-    private CompletableFuture<Boolean> startClose(final Close close, final CompletableFuture<Boolean> result) {
+    // flushJoined: a flush was asked for while the close waited, and shares its result, so if the close no
+    // longer applies the flush runs in its place.
+    private CompletableFuture<Boolean> startClose(final Close close,
+                                                  final CompletableFuture<Boolean> result,
+                                                  final boolean flushJoined) {
         // An offer is dropped while the lease is too old to trust, as its commit would be refused (D4).
         if (!close.applies(writer, users, lastUsedMs)
             || (close.isOffer() && leased && operations.isLeaseUntrusted(indexShardId))) {
             LOGGER.debug("Not closing index shard {} as the close no longer applies", indexShardId);
-            result.complete(false);
-            endOperation();
+            if (flushJoined) {
+                startFlush().whenComplete((flushed, e) -> result.complete(Boolean.TRUE.equals(flushed)));
+            } else {
+                result.complete(false);
+                endOperation();
+            }
             return result;
         }
         setRunning(Operation.CLOSE);
@@ -1285,7 +1297,11 @@ final class ShardSlot {
 
 
     // A request waiting behind the running operation.
-    private record Request(Operation operation, Close close, CompletableFuture<Boolean> result) {
+    // flushJoined: for a close, whether a flush was asked for while it waited and shares its result.
+    private record Request(Operation operation,
+                           Close close,
+                           CompletableFuture<Boolean> result,
+                           boolean flushJoined) {
 
     }
 }

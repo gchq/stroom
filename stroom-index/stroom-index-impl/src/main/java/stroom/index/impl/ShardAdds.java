@@ -103,7 +103,8 @@ final class ShardAdds {
         // know about. The tracker puts back what it saved if this fails.
         try {
             beforeAdd(tracker, indexShardId, indexShardWriter);
-        } catch (final RunStoppedException | DocumentRefusedException e) {
+        } catch (final RunStoppedException | DocumentRefusedException | ShardBusyException e) {
+            // A busy answer, e.g. the purge before writing met a commit holding the writer, is no failure.
             throw e;
         } catch (final IndexException e) {
             if (indexShardWriter.isLeaseLost()) {
