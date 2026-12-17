@@ -123,6 +123,8 @@ class TestSourceTypeEvidence {
         final SourceTypeEvidence evidence = SourceTypeEvidence.of(records, "source");
 
         assertThat(evidence.said()).isEqualTo("Told apart by: f0, f1, f2, +7 more only in Wide.");
+        // As a table's cell shows it.
+        assertThat(evidence.listed()).isEqualTo("f0, f1, f2, +7 more only in Wide");
         assertThat(String.valueOf(evidence.json())).contains("more=2");
     }
 }

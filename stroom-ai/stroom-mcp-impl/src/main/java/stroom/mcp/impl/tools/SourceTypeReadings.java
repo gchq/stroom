@@ -32,7 +32,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.TreeSet;
 
 /// How survey_feed takes a source type field the user gives or chooses: a field of the records, or a reading into
 /// the structured data a field holds ([SourceTypeReading]: `event>logger_name`, readings tried in turn joined by
@@ -138,31 +137,6 @@ final class SourceTypeReadings {
     }
 
     /// @param candidate A source type field candidate.
-    /// @return It said in a line of a form (plain text): its label, values and records, and for a held reading the
-    /// formats it reads and the records it gives no value.
-    static String said(final SourceTypeFields.Candidate candidate) {
-        if (candidate.combination()) {
-            return candidate.label() + ": " + candidate.values().size() + " pairs of values over "
-                   + candidate.records() + " records, offered because " + String.join("; ",
-                    candidate.combined().evidence()) + ". Proposed source types: " + String.join(", ",
-                    candidate.combined().rows().stream().limit(ROWS_SAID).map(row -> row.row().name()).toList())
-                   + (candidate.combined().rows().size() > ROWS_SAID
-                    ? " and " + (candidate.combined().rows().size() - ROWS_SAID) + " more"
-                    : "");
-        }
-        final StringBuilder out = new StringBuilder(candidate.label() + ": " + candidate.values().size()
-                                                    + " values over " + candidate.records() + " records");
-        if (candidate.held()) {
-            out.append(", read inside a held field (").append(formats(candidate)).append(")");
-            if (candidate.noValue() > 0) {
-                out.append(", ").append(candidate.noValue()).append(" records with no value (plain text or "
-                                                                    + "another format: the (no value) source type)");
-            }
-        }
-        return out.toString();
-    }
-
-    /// @param candidate A source type field candidate.
     /// @return It for the agent: its field (or reading), values, records, and for a held reading its formats and
     /// the records it gives no value.
     static Map<String, Object> json(final SourceTypeFields.Candidate candidate) {
@@ -247,13 +221,5 @@ final class SourceTypeReadings {
                            + "event>logger_name | event>xml:Header.@logger) and pass it as they confirm it. A "
                            + "source type by the held value's format alone (event>#format) is a last resort, the "
                            + "user's choice only.");
-    }
-
-    // The formats a held reading reads, with their records.
-    private static String formats(final SourceTypeFields.Candidate candidate) {
-        final List<String> said = new ArrayList<>();
-        new TreeSet<>(candidate.formats().keySet()).forEach(format -> said.add(format + " "
-                                                                              + candidate.formats().get(format)));
-        return String.join(", ", said);
     }
 }

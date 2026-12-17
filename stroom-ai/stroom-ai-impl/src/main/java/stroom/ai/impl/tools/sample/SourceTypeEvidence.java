@@ -123,6 +123,14 @@ public final class SourceTypeEvidence {
     /// @return One short plain line for a form, e.g. `Told apart by: ObjectId, SiteUrl, +4 more only in SharePoint,
     /// OneDrive; text, xml html messages only in ExchangeOnline.`; empty where nothing tells the values apart.
     public String said() {
+        return found()
+                ? "Told apart by: " + listed() + "."
+                : "";
+    }
+
+    /// @return What tells the values apart, as a table's cell shows it, e.g. `ObjectId, SiteUrl, +4 more only in
+    /// SharePoint, OneDrive; text, xml html messages only in ExchangeOnline`; empty where nothing does.
+    public String listed() {
         if (!found()) {
             return "";
         }
@@ -136,7 +144,7 @@ public final class SourceTypeEvidence {
         formats.stream().limit(formatGroups).forEach(group -> parts.add(listed(group.names(), FORM_NAMES)
                                                                         + " messages only in "
                                                                         + listed(group.values(), VALUES_SAID)));
-        return "Told apart by: " + String.join("; ", parts) + ".";
+        return String.join("; ", parts);
     }
 
     /// @return The evidence as the agent is given it (survey_feed's `told_apart_by`): `fields_only_in` and

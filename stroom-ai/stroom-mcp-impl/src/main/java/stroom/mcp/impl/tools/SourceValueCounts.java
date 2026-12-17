@@ -123,19 +123,13 @@ final class SourceValueCounts {
         return new Counted(counted, records, streams, Math.max(picked, streams));
     }
 
-    /// How the form offers a candidate: its field, how many values it has in how many records of how many streams,
-    /// and its commonest values with the share of the records holding each, e.g. `event>appender_ref (6 values in
-    /// 1,850 records of 5 streams: a 41%, b 22%, c 9%, d 8%, +2 more)`. Where the call's time ran out before every
-    /// stream was read, it says how many were (`read from 1 of 5 streams`), not offering the values as all there
-    /// are. A pair of readings is offered by its own label.
+    /// A candidate's commonest values with the share of the records read holding each, as the source type field
+    /// table shows them ([SourceFieldForm#table]), e.g. `a 41%, b 22%, c 9%, d 8%, +2 more`.
     ///
     /// @param candidate A candidate, counted ([#count]).
     /// @param counted   What was read.
-    /// @return The option.
-    static String option(final SourceTypeFields.Candidate candidate, final Counted counted) {
-        if (candidate.combination()) {
-            return candidate.label();
-        }
+    /// @return Its values and their shares.
+    static String shares(final SourceTypeFields.Candidate candidate, final Counted counted) {
         final int size = candidate.values().size();
         final List<String> shares = new ArrayList<>();
         for (final String value : candidate.values().subList(0, Math.min(VALUES_SAID, size))) {
@@ -144,11 +138,7 @@ final class SourceValueCounts {
         if (size > VALUES_SAID) {
             shares.add("+" + (size - VALUES_SAID) + " more");
         }
-        final String streams = counted.streams() < counted.picked()
-                ? "read from " + counted.streams() + " of " + counted.picked() + " streams"
-                : "of " + plural(counted.streams(), "stream");
-        return candidate.field() + " (" + plural(size, "value") + " in " + plural(counted.records(), "record") + " "
-               + streams + ": " + String.join(", ", shares) + ")";
+        return String.join(", ", shares);
     }
 
     // The windows past a stream's head; none when it can't be read further.
@@ -209,12 +199,6 @@ final class SourceValueCounts {
         return rounded == 0 && count > 0
                 ? "<1%"
                 : rounded + "%";
-    }
-
-    private static String plural(final int count, final String noun) {
-        return String.format(Locale.ROOT, "%,d", count) + " " + noun + (count == 1
-                ? ""
-                : "s");
     }
 
 

@@ -41,25 +41,16 @@ class TestSourceValueCounts {
     private final StreamReader reader = Mockito.mock(StreamReader.class);
 
     @Test
-    void anOptionSaysTheValuesWithTheirSharesAndHowMuchWasRead() {
+    void theSharesSayTheCommonestValuesWithTheShareOfTheRecordsReadHoldingEach() {
         final SourceTypeFields.Candidate candidate = candidate("event>appender_ref",
                 counts("a", 760, "b", 410, "c", 170, "d", 150, "e", 3, "f", 2));
 
-        assertThat(SourceValueCounts.option(candidate, new SourceValueCounts.Counted(List.of(candidate), 1_850, 5,
-                5))).isEqualTo("event>appender_ref (6 values in 1,850 records of 5 streams: a 41%, b 22%, c 9%, "
-                               + "d 8%, +2 more)");
+        assertThat(SourceValueCounts.shares(candidate, new SourceValueCounts.Counted(List.of(candidate), 1_850, 5,
+                5))).isEqualTo("a 41%, b 22%, c 9%, d 8%, +2 more");
         // One value of a few records in many: not rounded away.
         final SourceTypeFields.Candidate rare = candidate("source", counts("a", 9_990, "b", 10));
-        assertThat(SourceValueCounts.option(rare, new SourceValueCounts.Counted(List.of(rare), 10_000, 1, 1)))
-                .isEqualTo("source (2 values in 10,000 records of 1 stream: a 100%, b <1%)");
-    }
-
-    @Test
-    void anOptionReadFromFewerStreamsThanPickedSaysSo() {
-        final SourceTypeFields.Candidate candidate = candidate("source", counts("a", 30, "b", 10));
-
-        assertThat(SourceValueCounts.option(candidate, new SourceValueCounts.Counted(List.of(candidate), 40, 1, 5)))
-                .isEqualTo("source (2 values in 40 records read from 1 of 5 streams: a 75%, b 25%)");
+        assertThat(SourceValueCounts.shares(rare, new SourceValueCounts.Counted(List.of(rare), 10_000, 1, 1)))
+                .isEqualTo("a 100%, b <1%");
     }
 
     @Test
@@ -89,7 +80,7 @@ class TestSourceValueCounts {
 
         assertThat(cut.records()).isEqualTo(50);
         assertThat(cut.streams()).isZero();
-        assertThat(SourceValueCounts.option(cut.candidates().getFirst(), cut)).contains("read from 0 of 2 streams");
+        assertThat(cut.picked()).isEqualTo(2);
     }
 
     private static SourceValueCounts.Head head(final long id, final RecordSplitter.Chunk chunk) {

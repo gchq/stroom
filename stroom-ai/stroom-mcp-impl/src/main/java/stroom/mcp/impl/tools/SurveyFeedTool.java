@@ -564,6 +564,9 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
 
     @Override
     public ToolResult execute(final ToolCall call, final ToolCallContext context) {
+        // When the call started, before its own work: a table shown within ShownAgain.SHOWN_FRESH_MS of it is in view
+        // for the form that follows.
+        final long startedMs = System.currentTimeMillis();
         try {
             final Request request = request(call);
             if (!documentAccess.canViewData()) {
@@ -580,7 +583,7 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
             // One sentinel per build for a field separator: the build's, else the first chosen, recorded (2026-12-02).
             final Map<String, Object> surveyed = SeparatorSentinels.recording(buildRecords, request.build(),
                     List.of(feed), List.of(), () -> withinTimeLimit(context, () -> survey(call, context, request, feed,
-                            chosen, fewer)));
+                            chosen, fewer, startedMs)));
             // A build's survey is a step of its plan (surveyed, then covered for an existing feed): what comes next.
             final Map<String, Object> result = new LinkedHashMap<>(request.build() == null || request.find() != null
                     ? surveyed
@@ -769,7 +772,8 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
                                        final Request request,
                                        final String feed,
                                        final List<Meta> chosen,
-                                       final Integer fewer) {
+                                       final Integer fewer,
+                                       final long startedMs) {
         final String build = request.build();
         final SurveyRecord record = build == null
                 ? null
@@ -987,7 +991,7 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         // An aggregated feed's source type field first: the kinds of event are told apart within its source types.
         final PartAttributes attributes = new PartAttributes(streamReader);
         final SourceDecision sources = withWholeFeed(decideSources(call, context, request, feed, keptSources, heads,
-                new Asked(streams.stream().map(Meta::getId).toList(), limits.maxParts(), attributes)),
+                new Asked(streams.stream().map(Meta::getId).toList(), limits.maxParts(), attributes), startedMs),
                 request.wholeFeed());
         if (sources.early() != null) {
             return sources.early();
@@ -2833,7 +2837,8 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
                                          final String feed,
                                          final Map<String, Object> keptSources,
                                          final Heads heads,
-                                         final Asked asked) {
+                                         final Asked asked,
+                                         final long startedMs) {
         final Map<String, Object> kept = withAnswer(keptSources, request.build(), feed);
         final String keptField = kept.get(SourceTypeProfiles.FIELD) instanceof final String field
                 ? field
@@ -2889,24 +2894,38 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
                 heads.streamHeads, heads.read().streams().size(), SurveyFeedTool::timeIsUp);
         final List<SourceTypeFields.Candidate> candidates = counted.candidates();
         final List<String> options = new ArrayList<>(candidates.stream()
-                .map(candidate -> SourceValueCounts.option(candidate, counted))
+                .map(SourceFieldForm::option)
                 .toList());
         options.add(SourceTypeFields.NOT_AGGREGATED);
         // Keyed by the fields offered, not their labels: the values a label lists change as more is read.
         final List<String> offered = new ArrayList<>(candidates.stream().map(SourceTypeFields.Candidate::field)
                 .toList());
         offered.add(SourceTypeFields.NOT_AGGREGATED);
-        final String suggested = given == null
-                ? null
-                : suggestFirst(given, heads.get(), options, offered);
+        final String keyedBy = String.join("\n", offered) + "\n" + heads.said();
+        // The agent's answer, given before the user was asked, offered first (the form's first option).
+        if (given != null) {
+            suggestFirst(given, heads.get(), options, offered);
+        }
+        // The candidates' detail in a table shown before a short form (decided by the user 2026-12-17, from chat
+        // 235): in Stroom AI's chat right above it, in this call; for a client over /mcp first, the form on the call
+        // after. The table is told apart by the fields it offers and what they were read from, not its counts.
+        final String table = SourceFieldForm.table(candidates, counted, heads.get(), heads.said(),
+                heads.canReadMore(), heads.read().indication());
+        final Optional<Map<String, Object>> showing = SourceFieldForm.showing(call, context, buildRecords.get(),
+                request.build(), feed, table, keyedBy, startedMs, heads.readMore());
+        if (showing.isPresent()) {
+            return new SourceDecision(null, null, showing.get(), false);
+        }
         if (heads.read().widened()) {
             // Read wider than by default, as the user asked: the form they put aside to ask for it is shown again.
             consent.showAgain(context, NAME, SOURCE_FIELD_QUESTION);
         }
-        final Optional<String> answer = consent.answer(call, context.formTitled("Source type field"), NAME,
-                sourceIntro(feed, candidates,
-                heads.get(), suggested, heads.said(), heads.canReadMore(), heads.read().indication()),
-                SOURCE_FIELD_QUESTION, options, heads.readMore(), offered);
+        if (context.userQuestions().canAsk()) {
+            SourceFieldForm.shownBeforeForm(call, context, buildRecords.get(), request.build(), feed, table,
+                    keyedBy);
+        }
+        final Optional<String> answer = consent.answer(call, context.formTitled(SourceFieldForm.TITLE), NAME,
+                SourceFieldForm.message(feed), SOURCE_FIELD_QUESTION, options, heads.readMore(), offered);
         if (answer.isEmpty()) {
             final String why = consent.whyInChat(context, NAME, SOURCE_FIELD_QUESTION);
             // Told to ask in the chat: the field the agent gives next is the user's answer.
@@ -3148,42 +3167,6 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         out.put(SourceTypeProfiles.BY, by);
         out.put("at", SurveyDoc.at(Instant.now()));
         return out;
-    }
-
-    // The form's message: which fields could say each record's source, in plain text, and what they were read
-    // from (seen in testing: asked how many streams had been surveyed, the agent couldn't say).
-    private static String sourceIntro(final String feed,
-                                      final List<SourceTypeFields.Candidate> candidates,
-                                      final List<Map<String, Object>> records,
-                                      final String suggested,
-                                      final String read,
-                                      final boolean more,
-                                      final boolean indication) {
-        final List<String> lines = new ArrayList<>();
-        candidates.forEach(candidate -> {
-            lines.add(SourceTypeReadings.said(candidate));
-            final String evidence = SourceTypeEvidence.of(records, candidate.field()).said();
-            if (!evidence.isEmpty()) {
-                lines.add(evidence);
-            }
-        });
-        if (suggested != null) {
-            // No "assistant" named (decided by the user 2026-12-17).
-            lines.add("Suggested: " + suggested + ".");
-        }
-        final String intro = "Feed '" + feed + "' looks like it aggregates several sources: the records of each value "
-                             + "of this field differ in their fields or messages, and each holds kinds of event of "
-                             + "its own:\n" + String.join("\n", lines) + "\nRead from " + read + " so far";
-        if (indication) {
-            // Decided by the user (2026-12-04): a quick look, labelled as one; every value is counted after.
-            return intro + ". These values are an indication only: once you confirm the field, the survey reads it "
-                   + "in every record of the build's sample, which will find more values, and every value found is "
-                   + "put to you before the source types are recorded.";
-        }
-        return intro + (more
-                ? ": you can ask for more streams or records to be read before answering"
-                : "") + ". Confirmed, the survey profiles each source type, and the build's source types step "
-               + "lists them for you to choose the source types of this build's group.";
     }
 
     /// @param records The records read from the heads of the streams.

@@ -20,6 +20,7 @@ import stroom.ai.impl.AiAuditLog;
 import stroom.ai.impl.AiConfig;
 import stroom.ai.impl.AiSamplingConfig;
 import stroom.ai.impl.AiWorkspaceConfig;
+import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.SessionLimits;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
@@ -69,6 +70,7 @@ import java.util.stream.IntStream;
 import java.util.stream.LongStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -87,6 +89,9 @@ class TestSurveyFeedTool {
     private final SecurityContext securityContext = Mockito.mock(SecurityContext.class);
     private final AiAuditLog auditLog = Mockito.mock(AiAuditLog.class);
     private final Consent consent = new Consent(() -> auditLog);
+    private static final String PAST_SOURCE_FORM = "Past the source type field form";
+    // The source type field tables shown to a client over /mcp before their forms (call), in order.
+    private final List<String> tablesShown = new ArrayList<>();
     // The plan's next step isn't what these tests are about: the result as the survey gave it.
     private final BuildPlan plan = Mockito.mock(BuildPlan.class);
     private final SourceTypeRegistries registries = besideFeed();
@@ -1090,7 +1095,8 @@ class TestSurveyFeedTool {
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("answer", "source"));
         final Map<String, Object> chosen = json(call("{\"stream_ids\": [7], \"max_streams\": 1, "
                                                      + "\"build\": \"acme-v1\"}", user.context()));
-        assertThat(user.shown()).first().asString().contains("source (", "aggregates several sources")
+        assertThat(user.shown()).first().asString().contains("looks like it mixes several sources");
+        assertThat(tablesShown.getLast()).contains("| source | ")
                 .containsPattern("Read from the first \\d+ records of 1 stream \\(the newest, 7\\) so far\\.");
         final Map<String, Object> sources = (Map<String, Object>) chosen.get("source_types");
         assertThat(sources).containsEntry("field", "source").containsEntry("by", "user");
@@ -1135,11 +1141,12 @@ class TestSurveyFeedTool {
                                                        + "\"build\": \"acme-v1\", \"source_type_field\": \"none\"}",
                 user.context()));
 
-        // The form is shown, the agent's answer first and said to be its suggestion, with what tells the values
+        // The form is shown, the agent's answer its first option, after the table saying what tells the values
         // apart.
         assertThat(user.shown()).hasSize(1);
-        assertThat(user.shown().getFirst()).contains("aggregates several sources",
-                "Suggested: " + SourceTypeFields.NOT_AGGREGATED + ".", "Told apart by:",
+        assertThat(user.shown().getFirst()).contains("looks like it mixes several sources")
+                .doesNotContain("Suggested");
+        assertThat(tablesShown.getLast()).contains("Told apart by",
                 "message>eventType, message>outcome only in Security", "xml Envelope messages only in Integration");
         final Map<String, Object> answer = (Map<String, Object>) ((Map<String, Object>) user.schemas().getFirst()
                 .get("properties")).get("answer");
@@ -1167,7 +1174,8 @@ class TestSurveyFeedTool {
                 .get("properties")).get("answer");
         assertThat((List<String>) answer.get("examples")).first().asString().startsWith("source (");
         assertThat((List<String>) answer.get("examples")).last().isEqualTo(SourceTypeFields.NOT_AGGREGATED);
-        assertThat(user.shown().getFirst()).contains("Suggested: source (");
+        assertThat(answer.get("examples")).asList().first().isEqualTo("source (3 values)");
+        assertThat(user.shown().getFirst()).doesNotContain("Suggested");
         assertThat((Map<String, Object>) surveyed.get("source_types")).containsEntry("aggregated", false);
     }
 
@@ -2048,6 +2056,188 @@ class TestSurveyFeedTool {
                 new ToolCaller(ToolCaller.Kind.EXTERNAL_CLIENT, "A test client"));
     }
 
+    // The source type field form's detail moved to a table shown before a short form (decided by the user
+    // 2026-12-17, from chat 235: the form's message had grown to about 900 characters, every candidate's values,
+    // evidence and what was read in it).
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void inTheChatTheSourceTypeFieldTableIsShownRightAboveAShortFormInTheSameCall() {
+        sampleFeedInABuild();
+        stream(7, "ACME-VPN", 0, wrappedLines(60), false);
+        final ChatTableUser user = ChatTableUser.answering(Map.of("answer", "source (3 values)"));
+
+        final Map<String, Object> surveyed = json(user.run(BuildToolCalls.call(SurveyFeedTool.NAME,
+                "{\"stream_ids\": [7], \"max_streams\": 1, \"build\": \"acme-v1\"}"), tool::execute,
+                user::context));
+
+        // The table first, the form straight after it, each once though the call was made again with the answer.
+        assertThat(user.chat()).hasSize(2);
+        assertThat(user.chat().getFirst()).isEqualTo(ChatTableUser.TABLE
+                                                     + "| Field | Values (share of 60 records) | Told apart by |");
+        assertThat(user.chat().get(1)).startsWith(ChatTableUser.FORM);
+        assertThat(user.tables()).singleElement().asString()
+                .contains("| source | Security 33%, Database 33%, Integration 33% | ",
+                        "message>eventType, message>outcome only in Security",
+                        "xml Envelope messages only in Integration")
+                .containsPattern("Read from the first \\d+ records of 1 stream \\(the newest, 7\\) so far\\.")
+                .doesNotContain("Suggested", "assistant", "max_records");
+        final String form = user.forms().getFirst();
+        assertThat(form).contains("Feed 'ACME-VPN' looks like it mixes several sources. Which field in the table "
+                                  + "above says which source each record came from?")
+                .doesNotContain("Told apart by", "Security", "Read from", "Suggested");
+        assertThat(form.length()).isLessThan(200);
+        final Map<String, Object> sources = (Map<String, Object>) surveyed.get("source_types");
+        assertThat(sources).containsEntry("field", "source").containsEntry("by", "user");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void overMcpTheSourceTypeFieldTableComesBackFirstAndTheShortFormFollowsOnTheCallAfter() {
+        sampleFeedInABuild();
+        stream(7, "ACME-VPN", 0, wrappedLines(60), false);
+        // Answered by the field's name, in another case.
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("answer", "SOURCE"));
+        final String args = "{\"stream_ids\": [7], \"max_streams\": 1, \"build\": \"acme-v1\"}";
+
+        final Map<String, Object> shown = json(callOnce(args, user.context()));
+
+        assertThat(shown).containsEntry("status", "needs_showing").doesNotContainKey("streams_read");
+        assertThat(String.valueOf(shown.get("table")))
+                .startsWith("| Field | Values (share of 60 records) | Told apart by |")
+                .contains("| source | Security 33%, Database 33%, Integration 33% | ");
+        assertThat(String.valueOf(shown.get("hint"))).startsWith("Show the table to the user in your reply, as it is, "
+                                                                 + "whole")
+                .contains("call survey_feed again with the same arguments");
+        assertThat(user.shown()).isEmpty();
+
+        final Map<String, Object> chosen = json(callOnce(args, user.context()));
+
+        assertThat(user.shown()).singleElement().asString()
+                .contains("looks like it mixes several sources", "the table above")
+                .doesNotContain("Told apart by", "Read from");
+        final Map<String, Object> answer = (Map<String, Object>) ((Map<String, Object>) user.schemas().getFirst()
+                .get("properties")).get("answer");
+        assertThat((List<String>) answer.get("examples")).containsExactly("source (3 values)",
+                SourceTypeFields.NOT_AGGREGATED);
+        assertThat((Map<String, Object>) chosen.get("source_types")).containsEntry("field", "source")
+                .containsEntry("by", "user");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void anOptionAsTheLongerFormOfferedItBeforeIsStillTakenForItsField() {
+        sampleFeedInABuild();
+        stream(7, "ACME-VPN", 0, wrappedLines(60), false);
+        final ChatTableUser user = ChatTableUser.answering(Map.of("answer",
+                "source (3 values in 60 records of 1 stream: Security 33%, Database 33%, Integration 33%)"));
+
+        final Map<String, Object> surveyed = json(user.run(BuildToolCalls.call(SurveyFeedTool.NAME,
+                "{\"stream_ids\": [7], \"max_streams\": 1, \"build\": \"acme-v1\"}"), tool::execute,
+                user::context));
+
+        assertThat((Map<String, Object>) surveyed.get("source_types")).containsEntry("field", "source");
+    }
+
+    // A call starting more than 90 s after the table was shown to a client over /mcp shows it again, saying why,
+    // before the form (as the Data names' table is, decided with the user 2026-12-07).
+    @Test
+    @SuppressWarnings("unchecked")
+    void overMcpALateCallShowsTheSourceTypeFieldTableAgainSayingWhy() {
+        sampleFeedInABuild();
+        stream(7, "ACME-VPN", 0, wrappedLines(60), false);
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("answer", "source"));
+        final String args = "{\"stream_ids\": [7], \"max_streams\": 1, \"build\": \"acme-v1\"}";
+        assertThat(json(callOnce(args, user.context()))).containsEntry("status", "needs_showing");
+        final Map<String, Object> mark = new LinkedHashMap<>(JsonValues.mapOrEmpty(
+                world.records().draftChoice("acme-v1", SourceFieldForm.SHOWN).orElseThrow()));
+        mark.put("at", System.currentTimeMillis() - 250_000);
+        world.records().rememberDraftChoice("acme-v1", SourceFieldForm.SHOWN, mark);
+
+        final Map<String, Object> late = json(callOnce(args, user.context()));
+
+        assertThat(late).containsEntry("status", "needs_showing");
+        assertThat(String.valueOf(late.get("hint"))).startsWith("Shown again: 4 min 10 s passed since it was shown, "
+                                                                + "more than 90 s; show it and call survey_feed again "
+                                                                + "with the same arguments straight after, in the "
+                                                                + "same turn. ");
+        assertThat(user.shown()).isEmpty();
+
+        // Made again straight after: the form follows.
+        final Map<String, Object> chosen = json(callOnce(args, user.context()));
+        assertThat(user.shown()).hasSize(1);
+        assertThat((Map<String, Object>) chosen.get("source_types")).containsEntry("field", "source");
+    }
+
+    @Test
+    void theChatMakingTheCallAgainWithTheAnswerDoesNotShowTheTableAgainThoughItsCountsChanged() {
+        // The values counted past the heads change between the call that asked and the call made again with the
+        // answer: the table is told apart by the fields it offers, not its counts.
+        sampleFeedInABuild();
+        stream(7, "ACME-VPN", 0, sourcedLines(40, "Security", "Database"), true);
+        final List<StreamReader.Window> asked = List.of(new StreamReader.Window(sourcedLines(20, "Mail",
+                "Security"), 5_001, 4_000_000));
+        final List<StreamReader.Window> madeAgain = List.of(new StreamReader.Window(sourcedLines(20, "Mail",
+                "Audit"), 5_001, 4_000_000));
+        Mockito.when(streamReader.readWindows(eq(7L), eq(0), anyLong(), anyInt(), anyInt())).thenReturn(asked)
+                .thenReturn(madeAgain);
+        final ChatTableUser user = new ChatTableUser((message, form) -> {
+            if (message.contains("mixes several sources")) {
+                return Map.of("answer", "source");
+            }
+            throw new IllegalStateException(PAST_SOURCE_FORM);
+        });
+
+        // The call goes on to ask how far to read the stream's part, read only in part: not answered here.
+        final Throwable past = catchThrowable(() -> user.run(BuildToolCalls.call(SurveyFeedTool.NAME,
+                "{\"stream_ids\": [7], \"max_streams\": 1, \"build\": \"acme-v1\"}"), tool::execute,
+                user::context));
+
+        assertThat(past).hasMessage(PAST_SOURCE_FORM);
+        assertThat(user.tables()).filteredOn(table -> table.startsWith("| Field |")).hasSize(1);
+        assertThat(world.records().sourceTypeAnswer("acme-v1", "ACME-VPN")).containsEntry("field", "source");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void aHeldReadingsRowSaysTheFormatsItReadsAndTheRecordsWithNoValue() {
+        sampleFeedInABuild();
+        stream(7, "ACME-VPN", 0, heldLines(72), false);
+        final ChatTableUser user = ChatTableUser.answering(Map.of("answer", SourceTypeFields.NOT_AGGREGATED));
+
+        json(user.run(BuildToolCalls.call(SurveyFeedTool.NAME, "{\"stream_ids\": [7], \"max_streams\": 1, "
+                                                               + "\"build\": \"acme-v1\"}"), tool::execute,
+                user::context));
+
+        assertThat(user.tables().getFirst()).contains("| event>logger_name \\| event>xml:@logger | ",
+                "read inside a held field (json ", "12 records with no value");
+        assertThat(user.forms().getFirst().length()).isLessThan(200);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void aPairOfReadingsRowSaysWhyItIsOfferedAndTheSourceTypesProposedAndIsOfferedByItsLabel() {
+        sampleFeedInABuild();
+        stream(7, "ACME-VPN", 0, pairLines(8), false);
+        final List<List<String>> offered = new ArrayList<>();
+        final ChatTableUser user = new ChatTableUser((message, form) -> {
+            final Map<String, Object> answer = (Map<String, Object>) ((Map<String, Object>) form.get("properties"))
+                    .get("answer");
+            offered.add((List<String>) answer.get("examples"));
+            return Map.of("answer", offered.getFirst().getFirst());
+        });
+
+        final Map<String, Object> surveyed = json(user.run(BuildToolCalls.call(SurveyFeedTool.NAME,
+                "{\"stream_ids\": [7], \"max_streams\": 1, \"build\": \"acme-v1\"}"), tool::execute,
+                user::context));
+
+        assertThat(user.tables().getFirst()).contains("| system + event>logger_name | 4 pairs", "within system = ",
+                "proposed source types: Skype Application, Skype System, Teams Application, Teams System");
+        assertThat(offered.getFirst().getFirst()).startsWith("system + event>logger_name (");
+        assertThat((Map<String, Object>) surveyed.get("source_types"))
+                .containsEntry("field", "system + event>logger_name");
+    }
+
     private ToolResult call(final String arguments) {
         return call(arguments, BuildToolCalls.context());
     }
@@ -2058,7 +2248,22 @@ class TestSurveyFeedTool {
         consent.askInChat(BuildToolCalls.context(), SurveyFeedTool.NAME, SurveyFeedTool.SOURCE_FIELD_QUESTION);
     }
 
+    // The call as an agent following its hint makes it: where the source type field's table comes back first (a
+    // client over /mcp), shown, and the call made again with the same arguments for its form.
     private ToolResult call(final String arguments, final ToolCallContext context) {
+        final ToolResult result = callOnce(arguments, context);
+        if (result.isError() || !result.text().startsWith("{")) {
+            return result;
+        }
+        final Map<?, ?> read = JsonUtil.readValue(result.text(), Map.class);
+        if (!"needs_showing".equals(read.get("status"))) {
+            return result;
+        }
+        tablesShown.add(String.valueOf(read.get("table")));
+        return callOnce(arguments, context);
+    }
+
+    private ToolResult callOnce(final String arguments, final ToolCallContext context) {
         final ToolCall call = BuildToolCalls.call(SurveyFeedTool.NAME, arguments);
         return tool.execute(call, context);
     }
@@ -2080,7 +2285,8 @@ class TestSurveyFeedTool {
         final String args = "{\"stream_ids\": [7], \"max_streams\": 1, \"build\": \"acme-v1\"}";
         final WaitingUser user = new WaitingUser("source (");
         assertThat(user.callWaiting(() -> call(args, user.context()))).isTrue();
-        assertThat(user.shown()).singleElement().asString().contains("source (Security, Database)");
+        assertThat(user.shown()).singleElement().asString().contains("looks like it mixes several sources");
+        assertThat(tablesShown).singleElement().asString().contains("| source | Security 50%, Database 50% |");
 
         // Made again once answered, its head now showing one more value: the answer is the form's, not asked again.
         stream(7, "ACME-VPN", 0, sourcedLines(40, "Security", "Database", "Mail"), false);
@@ -2104,7 +2310,7 @@ class TestSurveyFeedTool {
         assertThat(user.callWaiting(() -> call(args, user.context()))).isTrue();
 
         assertThat(user.shown()).as("forms shown").hasSize(2);
-        assertThat(user.shown().getLast()).contains("origin (Security, Database)");
+        assertThat(tablesShown.getLast()).contains("| origin | Security 50%, Database 50% |");
     }
 
     @Test
@@ -2160,7 +2366,8 @@ class TestSurveyFeedTool {
         assertThat(user.callWaiting(() -> call(args, user.context()))).isTrue();
 
         assertThat(user.options().getFirst()).filteredOn(option -> option.startsWith("source ("))
-                .containsExactly("source (3 values in 60 records of 1 stream: Security 50%, Database 33%, Mail 17%)");
+                .containsExactly("source (3 values)");
+        assertThat(tablesShown.getLast()).contains("| source | Security 50%, Database 33%, Mail 17% |");
 
         // Read again with yet another value further in: the counts change, the form (keyed by its fields) doesn't,
         // its answer taken. (The call goes on to ask how far to read the stream's part, read only in part.)
@@ -2169,7 +2376,7 @@ class TestSurveyFeedTool {
         user.callWaiting(() -> call(args, user.context()));
 
         assertThat(user.shown()).as("source type field forms shown")
-                .filteredOn(form -> form.contains("aggregates several sources")).hasSize(1);
+                .filteredOn(form -> form.contains("mixes several sources")).hasSize(1);
         assertThat(world.records().sourceTypeAnswer("acme-v1", "ACME-VPN"))
                 .containsEntry("field", "source");
     }
@@ -2189,7 +2396,7 @@ class TestSurveyFeedTool {
         final ToolResult result = call("{\"stream_ids\": [7], \"max_streams\": 1, \"build\": \"acme-v1\"}",
                 user.context());
 
-        assertThat(user.shown()).first().asString().contains("aggregates several sources");
+        assertThat(user.shown()).first().asString().contains("mixes several sources");
         assertThat(result.text()).as("what the agent is told")
                 .doesNotContain("names none of the records' fields")
                 .contains(question)
@@ -2250,9 +2457,10 @@ class TestSurveyFeedTool {
         // In a form: the reading said.
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("answer", "source"));
         json(call("{\"feed\": \"ACME-VPN\", \"build\": \"acme-v1\"}", user.context()));
-        assertThat(user.shown()).first().asString().contains("Read from the first records of 3 streams spread over "
-                                                             + "the feed's life (120 records) so far. Confirmed")
-                .doesNotContain("you can ask");
+        assertThat(user.shown()).hasSize(1);
+        assertThat(tablesShown.getLast()).contains("Read from the first records of 3 streams spread over the feed's "
+                                                   + "life (120 records) so far.", "Once confirmed")
+                .doesNotContain("You can ask");
     }
 
     @Test
@@ -2288,8 +2496,10 @@ class TestSurveyFeedTool {
         // The user writes in the form, told they can ask for more to be read: put to the agent, saying how.
         final BuildToolCalls.FormUser asking = BuildToolCalls.user(Map.of("answer", "Read more streams first"));
         final ToolResult wrote = call(args + "}", asking.context());
-        assertThat(asking.shown()).first().asString().contains("(4,000 records) so far: you can ask for more "
-                                                               + "streams or records to be read before answering.");
+        assertThat(asking.shown()).hasSize(1);
+        assertThat(tablesShown.getFirst()).contains("(4,000 records) so far.", "You can ask for more streams or "
+                                                                               + "records to be read before "
+                                                                               + "answering.");
         assertThat(wrote.isError()).isTrue();
         assertThat(wrote.text()).contains("Read more streams first", "call survey_feed again with max_streams of "
                                                                      + "10 or more");
@@ -2301,8 +2511,8 @@ class TestSurveyFeedTool {
         // each stream.
         final ToolResult wider = call(args + ", \"max_streams\": 10}", asking.context());
         assertThat(asking.shown()).as("forms shown").hasSize(2);
-        assertThat(asking.shown().getLast()).contains("Read from the first records of 10 streams spread over the "
-                                                      + "feed's life (4,000 records) so far");
+        assertThat(tablesShown.getLast()).contains("Read from the first records of 10 streams spread over the "
+                                                   + "feed's life (4,000 records) so far");
         assertThat(wider.text()).as("asked again, the user wrote in it again").contains("Read more streams first");
         final Map<String, Object> deeper = json(call(args + ", \"max_records_per_stream\": 1500}"));
         assertThat(deeper.get("candidates_read_from")).isEqualTo("the first records of 5 streams spread over the "

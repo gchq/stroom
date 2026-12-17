@@ -97,6 +97,24 @@ final class ShownAgain {
                 table);
     }
 
+    /// As [#shownInChat(ToolCall, ToolCallContext, String)], the table told apart by what it is about rather than
+    /// by its text, where that may differ each time the call is made (values counted as far as the call's time let
+    /// them be, say): the chat making the call again with the form's answer doesn't show it twice.
+    ///
+    /// @param call    The call asking the form.
+    /// @param context Its context.
+    /// @param table   The table, as the tool built it.
+    /// @param keyedBy What the table is about, the same each time the call shows it.
+    /// @return True if the chat shows it now, so the form is to be asked in this call; false where nothing can be
+    /// shown.
+    static boolean shownInChat(final ToolCall call,
+                               final ToolCallContext context,
+                               final String table,
+                               final String keyedBy) {
+        return context.userQuestions().show(call.name(), call.id(), TABLE_KEY + "-" + Consent.reviewId(keyedBy),
+                table);
+    }
+
     /// @param context The call's context.
     /// @return Where Stroom AI's chat stands at the call, to keep in a table's mark ([#CHAT], [#PLACE]); empty where
     /// it isn't known (a client over /mcp).

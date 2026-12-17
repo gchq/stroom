@@ -86,6 +86,8 @@ class TestSurveyFeedToolSample {
     private final AiAuditLog auditLog = Mockito.mock(AiAuditLog.class);
     private final AiConfig aiConfig = Mockito.mock(AiConfig.class);
     private final BuildPlan plan = Mockito.mock(BuildPlan.class);
+    // The source type field tables shown to a client over /mcp before their forms (call), in order.
+    private final List<String> tablesShown = new ArrayList<>();
     private final SurveyFeedTool tool = new SurveyFeedTool(streamReader, feedNames, world.guard(),
             new SurveyDocuments(world.guard(), world.documentAccess, new DocumentWrites(world.documentAccess)),
             new Consent(() -> auditLog), new FewerStreams(Mockito.mock(SecurityContext.class)), world.documentAccess,
@@ -439,10 +441,10 @@ class TestSurveyFeedToolSample {
         call(build(", \"latest_hours\": 24, \"aggregated\": true"), user.context());
 
         assertThat(user.shown()).isNotEmpty();
-        assertThat(user.shown().getFirst()).contains("10 streams spread over the build's sample (the 24 hours to the "
-                                                     + "newest stream", "These values are an indication only",
+        assertThat(tablesShown.getFirst()).contains("10 streams spread over the build's sample (the 24 hours to the "
+                                                    + "newest stream", "An indication only",
                         "put to you before the source types are recorded")
-                .doesNotContain("feed's life", "you can ask for more streams");
+                .doesNotContain("feed's life", "You can ask for more streams");
         // The first heads read are the candidates': the period's oldest (27) and newest (50) among them.
         final ArgumentCaptor<Long> read = ArgumentCaptor.forClass(Long.class);
         Mockito.verify(streamReader, Mockito.atLeastOnce()).readHead(read.capture(), anyInt(), anyInt());
@@ -596,7 +598,8 @@ class TestSurveyFeedToolSample {
 
         final Map<String, Object> result = json(call(build(", \"aggregated\": true"), user.context()));
 
-        assertThat(user.shown().getFirst()).contains("indication only");
+        assertThat(user.shown()).isNotEmpty();
+        assertThat(tablesShown.getFirst()).contains("An indication only");
         assertThat(ids(result.get("streams_read"))).isEmpty();
         assertThat(result).doesNotContainKey("kinds").containsEntry("saturated", false);
         final Map<String, Object> census = map(result.get(SurveyDoc.CENSUS));
@@ -837,9 +840,19 @@ class TestSurveyFeedToolSample {
         return registries;
     }
 
+    // The call as an agent following its hint makes it: where the source type field's table comes back first (a
+    // client over /mcp), shown, and the call made again with the same arguments for its form.
     private ToolResult call(final String arguments, final ToolCallContext context) {
-        final ToolCall call = BuildToolCalls.call(SurveyFeedTool.NAME, arguments);
-        return tool.execute(call, context);
+        final ToolResult result = tool.execute(BuildToolCalls.call(SurveyFeedTool.NAME, arguments), context);
+        if (result.isError() || !result.text().startsWith("{")) {
+            return result;
+        }
+        final Map<?, ?> read = JsonUtil.readValue(result.text(), Map.class);
+        if (!"needs_showing".equals(read.get("status"))) {
+            return result;
+        }
+        tablesShown.add(String.valueOf(read.get("table")));
+        return tool.execute(BuildToolCalls.call(SurveyFeedTool.NAME, arguments), context);
     }
 
     @SuppressWarnings("unchecked")
