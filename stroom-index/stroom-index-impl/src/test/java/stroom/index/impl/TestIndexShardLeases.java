@@ -103,6 +103,28 @@ class TestIndexShardLeases {
     }
 
     @Test
+    void testClaimForPrune_isAClaimOfItsOwn_renewedAndGivenUpAsAnyOther() {
+        Mockito.when(indexShardDao.claimPruneLease(anyLong(), any(), any(), anyLong())).thenReturn(true);
+
+        assertThat(leases.claimForPrune(SHARD)).isTrue();
+
+        Mockito.verify(indexShardDao).claimPruneLease(SHARD, "node1", leases.getInstanceId(), LEASE.toMillis());
+        Mockito.verify(indexShardDao, Mockito.never()).claimLease(anyLong(), any(), any(), anyLong());
+        assertThat(leases.isHeld(SHARD)).isTrue();
+        leases.release(SHARD, null);
+        Mockito.verify(indexShardDao).releaseLease(SHARD, leases.getInstanceId(), null);
+        assertThat(leases.isHeld(SHARD)).isFalse();
+    }
+
+    @Test
+    void testClaimForPrune_refusedByTheDatabase() {
+        Mockito.when(indexShardDao.claimPruneLease(anyLong(), any(), any(), anyLong())).thenReturn(false);
+
+        assertThat(leases.claimForPrune(SHARD)).isFalse();
+        assertThat(leases.isHeld(SHARD)).isFalse();
+    }
+
+    @Test
     void testEachProcessHasItsOwnInstanceId() {
         final IndexShardLeases otherProcess =
                 new IndexShardLeases(indexShardDao, null, null, nanoClock::get, millisClock::get);

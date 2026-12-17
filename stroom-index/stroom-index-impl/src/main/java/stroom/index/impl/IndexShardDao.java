@@ -141,6 +141,18 @@ public interface IndexShardDao {
     /// @return True if the lease was claimed, false if the shard is not closed or is leased already.
     boolean claimLease(long id, String nodeName, String instanceId, long leaseDurationMs);
 
+    /// Claims the lease on a closed shard on a shared volume so that its replaced commits can be pruned,
+    /// leaving the shard marked closed. While the lease is held no other node opens or prunes the shard. The
+    /// claiming node becomes the shard's node, so that it clears the lease if it restarts.
+    ///
+    /// @param id              The database ID of the shard.
+    /// @param nodeName        The name of the node claiming the lease, which becomes the shard's node.
+    /// @param instanceId      The id of the process claiming the lease.
+    /// @param leaseDurationMs How long the lease lasts if it is not renewed.
+    /// @return True if the lease was claimed, false if the shard is not closed, is leased already, or its
+    /// replaced commits are not due to be pruned, e.g. as a writer has closed since it was found.
+    boolean claimPruneLease(long id, String nodeName, String instanceId, long leaseDurationMs);
+
     /// Extends the leases a process holds on the given shards that have not yet expired. A lease that has
     /// expired is left alone, as its holder must stop writing before it can have the shard again, and so is
     /// one the process holds on a shard that is not given, which it has stopped relying on and must lapse.
@@ -189,11 +201,13 @@ public interface IndexShardDao {
     List<IndexShard> findUnleasedShardsOnSharedVolumes(String indexUuid, String partitionLabel);
 
     /// Finds closed, unleased shards on shared volumes whose replaced commits have been kept for long
-    /// enough and can now be removed.
+    /// enough and can now be removed. They are ordered by a hash of the node's name and the shard's id, so
+    /// that nodes don't all try to prune the same shards first.
     ///
-    /// @param limit The most shards to return.
+    /// @param nodeName The name of the node that is to prune them.
+    /// @param limit    The most shards to return.
     /// @return The shards.
-    List<IndexShard> findShardsWithCommitsToPrune(int limit);
+    List<IndexShard> findShardsWithCommitsToPrune(String nodeName, int limit);
 
     /// Records that a shard's replaced commits have been removed.
     ///
@@ -232,14 +246,15 @@ public interface IndexShardDao {
     ///                            kept for, or null if it can have left none behind.
     void resetAfterRestart(Long id, String nodeName, String instanceId, Long pruneCommitsDelayMs);
 
-    /// Clears the leases that an earlier process on this node held on shards that are deleted or corrupt,
-    /// keeping their status. Nothing else would clear them, and a leased shard's files are never deleted. For
-    /// use on startup.
+    /// Clears the leases that an earlier process on this node held on shards that are not open: closed ones
+    /// it was pruning, and deleted or corrupt ones, keeping their status. Nothing else would clear them before
+    /// they lapse, and a leased shard is neither written to by another node nor has its files deleted. Open
+    /// shards are reset one by one with [#resetAfterRestart(Long, String, String, Long)]. For use on startup.
     ///
     /// @param nodeName   The name of this node. Only leases held under its name are cleared.
     /// @param instanceId The id of the process that is starting, whose own leases are left alone.
     /// @return The number of leases cleared.
-    int clearLeasesOfUnusableShardsAfterRestart(String nodeName, String instanceId);
+    int clearLeasesOfClosedShardsAfterRestart(String nodeName, String instanceId);
 
     /// Records the details of a shard's contents after a commit, if the writer that committed may still
     /// change the shard's row: only while its process holds the shard's lease, or, for a shard on a local

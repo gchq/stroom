@@ -206,6 +206,22 @@ public class MockIndexShardDao implements IndexShardDao {
     }
 
     @Override
+    public synchronized boolean claimPruneLease(final long id,
+                                                final String nodeName,
+                                                final String instanceId,
+                                                final long leaseDurationMs) {
+        final IndexShard indexShard = map.get(id);
+        if (indexShard == null
+            || leases.containsKey(id)
+            || !IndexShardStatus.CLOSED.equals(indexShard.getStatus())) {
+            return false;
+        }
+        leases.put(id, instanceId);
+        map.put(id, indexShard.copy().nodeName(nodeName).build());
+        return true;
+    }
+
+    @Override
     public synchronized int renewLeases(final String instanceId,
                                         final Collection<Long> shardIds,
                                         final long leaseDurationMs) {
@@ -259,7 +275,7 @@ public class MockIndexShardDao implements IndexShardDao {
     }
 
     @Override
-    public synchronized List<IndexShard> findShardsWithCommitsToPrune(final int limit) {
+    public synchronized List<IndexShard> findShardsWithCommitsToPrune(final String nodeName, final int limit) {
         return List.of();
     }
 
@@ -301,8 +317,8 @@ public class MockIndexShardDao implements IndexShardDao {
     }
 
     @Override
-    public synchronized int clearLeasesOfUnusableShardsAfterRestart(final String nodeName,
-                                                                    final String instanceId) {
+    public synchronized int clearLeasesOfClosedShardsAfterRestart(final String nodeName,
+                                                                  final String instanceId) {
         final List<Long> cleared = leases.entrySet()
                 .stream()
                 .filter(entry -> !entry.getValue().equals(instanceId))
@@ -311,7 +327,8 @@ public class MockIndexShardDao implements IndexShardDao {
                     final IndexShard indexShard = map.get(id);
                     return indexShard != null
                            && nodeName.equals(indexShard.getNodeName())
-                           && (IndexShardStatus.DELETED.equals(indexShard.getStatus())
+                           && (IndexShardStatus.CLOSED.equals(indexShard.getStatus())
+                               || IndexShardStatus.DELETED.equals(indexShard.getStatus())
                                || IndexShardStatus.CORRUPT.equals(indexShard.getStatus()));
                 })
                 .toList();

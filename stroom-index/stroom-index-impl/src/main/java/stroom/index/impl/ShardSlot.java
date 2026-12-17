@@ -405,22 +405,28 @@ final class ShardSlot {
         }
     }
 
-    /// Runs a prune of the commits a closed shard has replaced, on the caller's thread, while the slot is
-    /// CLOSED with nothing running or waiting. Uses meanwhile are busy. The work gives the record to write once
-    /// it is done, e.g. giving up the lease it claimed, which the slot then writes as its own operation.
+    /// Asks for a prune of the commits a closed shard has replaced, which runs on a thread of its own, but only
+    /// if the slot is CLOSED with nothing running or waiting: a prune never waits. Uses meanwhile are busy. The
+    /// work gives the record to write once it is done, e.g. giving up the lease it claimed, which the slot then
+    /// writes as its own operation, on the same thread.
     ///
     /// @param work The prune, which gives its record, or null if it has none.
-    /// @return False if the prune was not run, as the slot is open or busy.
-    boolean prune(final Supplier<Record> work) {
+    /// @return False if the prune was not started, as the slot is open or busy.
+    boolean requestPrune(final Supplier<Record> work) {
         lock.lock();
         try {
             if (retired || state != State.CLOSED || running != null || waiting != null) {
                 return false;
             }
             setRunning(Operation.PRUNE);
+            start("Pruning index shard " + indexShardId, () -> runPrune(work));
+            return true;
         } finally {
             lock.unlock();
         }
+    }
+
+    private void runPrune(final Supplier<Record> work) {
         Record record = null;
         try {
             record = work.get();
@@ -438,7 +444,6 @@ final class ShardSlot {
                 lock.unlock();
             }
         }
-        return true;
     }
 
     /// Takes the slot out of use for good if it is CLOSED with nothing running, waiting or in use, so that it
@@ -971,8 +976,10 @@ final class ShardSlot {
     // Called holding the lock. The record runs on a thread of its own, unless the caller is already the
     // operation's own thread, as for a close or an open.
     private void startRecord(final Record record, final Runnable onRecorded) {
-        // A close's or an open's record goes on on its thread. A prune's is started apart from its caller's.
-        final boolean sameThread = running == Operation.CLOSE || running == Operation.OPEN;
+        // A close's, an open's or a prune's record goes on on its thread.
+        final boolean sameThread = running == Operation.CLOSE
+                                   || running == Operation.OPEN
+                                   || running == Operation.PRUNE;
         setRunning(Operation.RECORD);
         if (sameThread) {
             lock.unlock();

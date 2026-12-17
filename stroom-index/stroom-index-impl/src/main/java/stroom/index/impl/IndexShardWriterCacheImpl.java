@@ -56,8 +56,11 @@ import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.Deque;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -69,9 +72,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
-import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -95,10 +96,12 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
     private static final Duration RECORD_LONGEST_WAIT = Duration.ofMinutes(1);
     // How long shutdown waits for the records still being tried.
     private static final Duration SHUTDOWN_RECORD_WAIT = Duration.ofMinutes(1);
-    // The most closed shards to remove replaced commits from in one run.
-    private static final int PRUNE_BATCH_SIZE = 100;
+    // The most closed shards due to have their replaced commits removed that one sweep finds.
+    private static final int PRUNE_BATCH_SIZE = 1000;
     // How long a purge in one run waits before it tries a busy shard again.
     private static final Duration PURGE_RETRY_WAIT = Duration.ofMillis(100);
+    // Set while a slot's operation runs on the thread that asked for it, as the pool refused it.
+    private static final ThreadLocal<Boolean> RUNNING_REFUSED_WORK = ThreadLocal.withInitial(() -> false);
 
     private final NodeInfo nodeInfo;
     private final LuceneIndexDocCache luceneIndexDocCache;
@@ -119,16 +122,14 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
     private volatile Duration firstRecordWait = RECORD_FIRST_WAIT;
     private volatile Duration longestRecordWait = RECORD_LONGEST_WAIT;
     private volatile Duration shutdownRecordWait = SHUTDOWN_RECORD_WAIT;
-    // Removes replaced commits from closed shards, apart from the sweep, as it reads and deletes files on shared
-    // volumes, which can hang, and the sweep must go on flushing and closing writers meanwhile. Not on the pool
-    // that flushes and closes run on, as a hung prune would hold one of its few threads.
-    private final ExecutorService pruneExecutor = Executors.newSingleThreadExecutor(runnable -> {
-        final Thread thread = new Thread(runnable, "Index Shard Prune");
-        thread.setDaemon(true);
-        return thread;
-    });
-    // Set while a prune is queued or running, so that no more than one is.
-    private final AtomicBoolean pruning = new AtomicBoolean();
+    // Guards the prunes due and the volumes pruning.
+    private final Object pruneLock = new Object();
+    // The closed shards the last sweep found due to be pruned, by volume, in the order to try them. Replaced by
+    // each sweep whose query succeeds.
+    private Map<Integer, Deque<IndexShard>> duePrunes = new HashMap<>();
+    // The volumes with a prune running, of which there is at most one each, so that a volume that hangs holds up
+    // only its own prunes (D5).
+    private final Set<Integer> pruningVolumes = new HashSet<>();
     // Set while a close of the least used writers, queued as a writer opened, has still to run.
     private final AtomicBoolean limitingOpenWriters = new AtomicBoolean();
     // What the slots call on to do their work. Not exposed, as only a slot may do so.
@@ -808,75 +809,153 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
                 : null;
     }
 
-    /// Removes the replaced commits left in closed shards on shared volumes once they have been kept for
-    /// long enough. A closed shard has no writer to remove them, and a full shard may never have one again,
-    /// so without this their files would stay on disk for good.
-    void pruneReplacedCommits() {
-        securityContext.asProcessingUser(() -> {
-            try {
-                for (final IndexShard indexShard : indexShardDao.findShardsWithCommitsToPrune(PRUNE_BATCH_SIZE)) {
-                    if (Thread.currentThread().isInterrupted()) {
-                        break;
-                    }
-                    pruneReplacedCommits(indexShard);
+    // Finds the closed shards whose replaced commits are due to be pruned, and starts a prune on each volume
+    // that has none running. Skipped if the query fails, leaving the shards found by the last sweep.
+    private void startPrunes() {
+        if (stopping) {
+            return;
+        }
+        final List<IndexShard> due;
+        try {
+            due = indexShardDao.findShardsWithCommitsToPrune(nodeInfo.getThisNodeName(), PRUNE_BATCH_SIZE);
+        } catch (final RuntimeException e) {
+            LOGGER.error(() -> LogUtil.message(
+                    "Unable to find the index shards whose replaced commits are due to be pruned: {}",
+                    LogUtil.exceptionMessage(e)), e);
+            return;
+        }
+        final Map<Integer, Deque<IndexShard>> byVolume = new HashMap<>();
+        for (final IndexShard indexShard : due) {
+            byVolume.computeIfAbsent(indexShard.getVolume().getId(), k -> new ArrayDeque<>()).add(indexShard);
+        }
+        synchronized (pruneLock) {
+            duePrunes = byVolume;
+        }
+        byVolume.keySet().forEach(this::startNextPrune);
+    }
+
+    // Starts the prune of the next shard due on a volume, unless one is running there already. A shard whose
+    // slot is open or busy is passed over, as a prune never waits. A prune that ends starts the next, so that
+    // pruning keeps pace between sweeps.
+    private void startNextPrune(final Integer volumeId) {
+        synchronized (pruneLock) {
+            if (stopping || !pruningVolumes.add(volumeId)) {
+                return;
+            }
+        }
+        while (true) {
+            final IndexShard next;
+            synchronized (pruneLock) {
+                final Deque<IndexShard> queue = duePrunes.get(volumeId);
+                next = stopping || queue == null
+                        ? null
+                        : queue.poll();
+                if (next == null) {
+                    pruningVolumes.remove(volumeId);
+                    return;
                 }
-            } catch (final RuntimeException e) {
-                LOGGER.error(e::getMessage, e);
+            }
+            final boolean started;
+            try {
+                started = startPrune(next, volumeId);
+            } catch (final RuntimeException | Error e) {
+                // E.g. no thread could be made. The volume is free for the next sweep to try again.
+                synchronized (pruneLock) {
+                    pruningVolumes.remove(volumeId);
+                }
+                throw e;
+            }
+            if (started) {
+                return;
+            }
+        }
+    }
+
+    // Asks the shard's slot for a prune. Says whether it started. If the shard has a writer open here, that
+    // writer prunes the shard itself.
+    private boolean startPrune(final IndexShard indexShard, final Integer volumeId) {
+        final ShardSlot slot = slots.computeIfAbsent(indexShard.getId(), this::createSlot);
+        return slot.requestPrune(() -> {
+            try {
+                return pruneReplacedCommits(indexShard, volumeId);
+            } finally {
+                // The volume is free for its next prune, while this one's record is written.
+                synchronized (pruneLock) {
+                    pruningVolumes.remove(volumeId);
+                }
+                // Not if the prune ran on the caller's thread, as the pool refused it: the next would nest in
+                // this one, and the volume's prunes would all run on the sweep's thread. The next sweep goes on.
+                if (!RUNNING_REFUSED_WORK.get()) {
+                    startNextPrune(volumeId);
+                }
             }
         });
     }
 
-    private void pruneReplacedCommits(final IndexShard indexShard) {
+    // Removes the replaced commits left in a closed shard on a shared volume once they have been kept for long
+    // enough. A closed shard has no writer to remove them, and a full shard may never have one again, so
+    // without this their files would stay on disk for good. Run as the slot's prune, and gives its record.
+    private Record pruneReplacedCommits(final IndexShard indexShard, final Integer volumeId) {
         final long indexShardId = indexShard.getId();
+        if (stopping) {
+            // Shutdown may already have stopped waiting for slots and renewing leases, so no lease is claimed.
+            return null;
+        }
         if (!isWritable(indexShard)) {
             // Only read, so nothing has written to it to leave replaced commits.
-            indexShardDao.clearPruneCommitsTime(indexShardId);
-            return;
+            return new Record("the end of a prune", () -> indexShardDao.clearPruneCommitsTime(indexShardId));
         }
-        // Run by the slot, so that this node does not open a writer for the shard meanwhile. If it has one
-        // open, that writer prunes the shard itself.
-        slots.computeIfAbsent(indexShardId, this::createSlot).prune(() -> {
-            // The shard is unleased, so any node may prune it, but only one at a time, and not while
-            // another node is writing to it. Holding the lease ensures both. If it can't be claimed
-            // another node is pruning it or has opened it, and the writer it opens will do the job.
-            if (!indexShardLeases.claim(indexShardId)) {
-                return null;
+        // Any node may prune the shard, but only one at a time, and not while another node is writing to it.
+        // Holding the lease ensures both. If it can't be claimed another node is pruning it or has opened it,
+        // and the writer it opens will do the job.
+        final boolean claimed;
+        try {
+            claimed = indexShardLeases.claimForPrune(indexShardId);
+        } catch (final RuntimeException e) {
+            // The database can't be reached, so the volume's other claims would fail too. The next sweep tries
+            // again.
+            synchronized (pruneLock) {
+                duePrunes.remove(volumeId);
             }
-            Long pruneCommitsDelayMs = null;
-            boolean pruned = false;
+            throw e;
+        }
+        if (!claimed) {
+            return null;
+        }
+        Long pruneCommitsDelayMs = null;
+        boolean pruned = false;
+        try {
+            final LuceneIndexDoc luceneIndexDoc = luceneIndexDocCache.get(
+                    new DocRef(LuceneIndexDoc.TYPE, indexShard.getIndexUuid()));
+            final LuceneVersion luceneVersion = LuceneVersionUtil
+                    .getLuceneVersion(indexShard.getIndexVersion());
+            final IndexShardWriter writer = luceneProviderFactoryProvider.get()
+                    .get(luceneVersion)
+                    .createIndexShardWriter(indexShard, luceneIndexDoc.getMaxDocsPerShard());
             try {
-                final LuceneIndexDoc luceneIndexDoc = luceneIndexDocCache.get(
-                        new DocRef(LuceneIndexDoc.TYPE, indexShard.getIndexUuid()));
-                final LuceneVersion luceneVersion = LuceneVersionUtil
-                        .getLuceneVersion(indexShard.getIndexVersion());
-                final IndexShardWriter writer = luceneProviderFactoryProvider.get()
-                        .get(luceneVersion)
-                        .createIndexShardWriter(indexShard, luceneIndexDoc.getMaxDocsPerShard());
-                try {
-                    writer.setLeaseCheck(
-                            indexShardLeases.getInstanceId(),
-                            indexShardLeases.leaseCheck(indexShardId));
-                    writer.pruneReplacedCommits();
-                } finally {
-                    writer.close();
-                    pruneCommitsDelayMs = getPruneCommitsDelayMs(writer);
-                }
-                pruned = true;
-                LOGGER.debug(() -> "Pruned replaced commits of index shard " + indexShardId);
-            } catch (final RuntimeException | Error e) {
-                LOGGER.error(() -> "Error pruning replaced commits of index shard " + indexShardId, e);
-                // Try again later rather than on every run, so that a shard that can't be pruned
-                // does not hold up the others.
-                pruneCommitsDelayMs = indexWriterConfigProvider.get().getReplacedCommitRetention().toMillis();
+                writer.setLeaseCheck(
+                        indexShardLeases.getInstanceId(),
+                        indexShardLeases.leaseCheck(indexShardId));
+                writer.pruneReplacedCommits();
+            } finally {
+                writer.close();
+                pruneCommitsDelayMs = getPruneCommitsDelayMs(writer);
             }
-            final Long delayMs = pruneCommitsDelayMs;
-            final boolean clear = pruned && delayMs == null;
-            return new Record("the end of a prune", () -> {
-                if (clear) {
-                    indexShardDao.clearPruneCommitsTime(indexShardId);
-                }
-                indexShardLeases.release(indexShardId, delayMs);
-            });
+            pruned = true;
+            LOGGER.debug(() -> "Pruned replaced commits of index shard " + indexShardId);
+        } catch (final RuntimeException | Error e) {
+            LOGGER.error(() -> "Error pruning replaced commits of index shard " + indexShardId, e);
+            // Try again later rather than on every run, so that a shard that can't be pruned
+            // does not hold up the others.
+            pruneCommitsDelayMs = indexWriterConfigProvider.get().getReplacedCommitRetention().toMillis();
+        }
+        final Long delayMs = pruneCommitsDelayMs;
+        final boolean clear = pruned && delayMs == null;
+        return new Record("the end of a prune", () -> {
+            if (clear) {
+                indexShardDao.clearPruneCommitsTime(indexShardId);
+            }
+            indexShardLeases.release(indexShardId, delayMs);
         });
     }
 
@@ -924,9 +1003,10 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
     ///   its last commit is `maxCommitAge` old;
     /// - forgets a shard with no writer and nothing running.
     ///
-    /// It then closes the writers used least lately if more than `maxOpenWriters` are open, warns of flushes
-    /// that have run for longer than `flushTimeout`, and starts a prune of the replaced commits of closed
-    /// shards in the background, unless the last has still to finish.
+    /// It then closes the writers used least lately if more than `maxOpenWriters` are open, and warns of
+    /// flushes that have run for longer than `flushTimeout`. Its only database call is the query for the
+    /// closed shards whose replaced commits are due to be pruned. It starts a prune of the first of them on
+    /// each volume with none running, and each prune that ends starts the next on its volume.
     @Override
     public void sweep() {
         final IndexWriterConfig config = indexWriterConfigProvider.get();
@@ -962,31 +1042,7 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
             closeLeastUsedInBackground(open);
         }
         warnOfSlowFlushes(config.getFlushTimeout(), nowMs);
-        pruneInBackground();
-    }
-
-    // Starts a prune of replaced commits, unless one is already queued or running, e.g. as it has hung on a
-    // volume that can't be reached.
-    private void pruneInBackground() {
-        if (!pruning.compareAndSet(false, true)) {
-            LOGGER.debug("Not pruning replaced commits as an earlier prune has still to finish");
-            return;
-        }
-        try {
-            pruneExecutor.execute(() -> {
-                try {
-                    LOGGER.logDurationIfDebugEnabled(
-                            (Runnable) this::pruneReplacedCommits,
-                            "pruneReplacedCommits()");
-                } finally {
-                    pruning.set(false);
-                }
-            });
-        } catch (final RejectedExecutionException e) {
-            // After shutdown.
-            pruning.set(false);
-            LOGGER.debug("Not pruning replaced commits as this node is stopping");
-        }
+        startPrunes();
     }
 
     // Asks the writers used least lately, of the given open ones not in use, to close, until no more than the
@@ -1078,7 +1134,13 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
     // thread, as an operation that never runs would leave its slot busy for good.
     private void startOperation(final String name, final Runnable work) {
         if (!runInBackground(name, work)) {
-            work.run();
+            final boolean outer = RUNNING_REFUSED_WORK.get();
+            RUNNING_REFUSED_WORK.set(true);
+            try {
+                work.run();
+            } finally {
+                RUNNING_REFUSED_WORK.set(outer);
+            }
         }
     }
 
@@ -1119,10 +1181,11 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
                 for (final IndexShard indexShard : indexShardResultPage.getValues()) {
                     clean(indexShard);
                 }
-                // A shard deleted while it was open is not reset above, as it stays deleted, but the lease
-                // the earlier process held on it would stop its files ever being deleted.
+                // A shard the earlier process was pruning is closed, and one deleted while it was open stays
+                // deleted, so neither is reset above, but the lease that process held on it would keep other
+                // nodes from it, or stop its files ever being deleted, until it lapsed.
                 try {
-                    indexShardDao.clearLeasesOfUnusableShardsAfterRestart(
+                    indexShardDao.clearLeasesOfClosedShardsAfterRestart(
                             nodeInfo.getThisNodeName(),
                             indexShardLeases.getInstanceId());
                 } catch (final RuntimeException e) {
@@ -1154,7 +1217,6 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
             LOGGER.logDurationIfDebugEnabled(() -> {
                 try {
                     closeAllAndWait(true);
-                    pruneExecutor.shutdownNow();
                     // Every writer has closed and given up its lease, so there is nothing left to renew.
                     // Renewal must carry on until then or a slow close could lose its lease part way.
                     indexShardLeases.stop();

@@ -140,10 +140,29 @@ public class IndexShardLeases {
     /// @return True if this process now holds the lease. False if the shard is not closed or another
     /// process holds its lease.
     public boolean claim(final long shardId) {
+        final boolean claimed = claim(shardId, indexShardDao::claimLease);
+        LOGGER.debug("claim() - shardId: {}, claimed: {}", shardId, claimed);
+        return claimed;
+    }
+
+    /// Tries to claim the lease on a closed shard to prune its replaced commits, which leaves the shard marked
+    /// as closed and makes this node the shard's node. To other nodes it is a lease like any other: they
+    /// neither open nor prune the shard while it is held. Given up with [#release(long, Long)].
+    ///
+    /// @param shardId The id of the shard, which must be on a shared volume.
+    /// @return True if this process now holds the lease. False if the shard is not closed or another
+    /// process holds its lease.
+    public boolean claimForPrune(final long shardId) {
+        final boolean claimed = claim(shardId, indexShardDao::claimPruneLease);
+        LOGGER.debug("claimForPrune() - shardId: {}, claimed: {}", shardId, claimed);
+        return claimed;
+    }
+
+    private boolean claim(final long shardId, final LeaseClaim leaseClaim) {
         // Taken before the claim is made, so the lease is never thought to last longer than it does.
         final long leaseDurationMs = getLeaseDuration().toMillis();
         final Renewal now = now(leaseDurationMs);
-        final boolean claimed = indexShardDao.claimLease(
+        final boolean claimed = leaseClaim.claim(
                 shardId,
                 nodeInfo.getThisNodeName(),
                 instanceId,
@@ -152,7 +171,6 @@ public class IndexShardLeases {
             lastRenewed.put(shardId, now);
             startRenewing();
         }
-        LOGGER.debug("claim() - shardId: {}, claimed: {}", shardId, claimed);
         return claimed;
     }
 
@@ -361,5 +379,16 @@ public class IndexShardLeases {
     // When a lease was last known to be held, on each clock, and how long it was granted for then.
     private record Renewal(long nanos, long millis, long leaseDurationMs) {
 
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    // A claim of a lease in the database, for an open or for a prune.
+    @FunctionalInterface
+    private interface LeaseClaim {
+
+        boolean claim(long shardId, String nodeName, String instanceId, long leaseDurationMs);
     }
 }

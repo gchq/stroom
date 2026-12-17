@@ -64,6 +64,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -134,6 +135,7 @@ class TestIndexShardWriterCacheImpl {
         Mockito.when(firstWriter.getIndexShardId()).thenReturn(SHARD);
         Mockito.when(secondWriter.getIndexShardId()).thenReturn(SHARD);
         Mockito.when(indexShardLeases.claim(anyLong())).thenReturn(true);
+        Mockito.when(indexShardLeases.claimForPrune(anyLong())).thenReturn(true);
         Mockito.when(indexShardLeases.leaseCheck(anyLong())).thenReturn(() -> true);
         Mockito.when(indexShardLeases.getInstanceId()).thenReturn(INSTANCE_ID);
         // Work queued in the background runs at once.
@@ -263,13 +265,13 @@ class TestIndexShardWriterCacheImpl {
                 .thenReturn(firstWriter)
                 .thenThrow(new RuntimeException("no volume"))
                 .thenReturn(secondWriter);
-        Mockito.when(indexShardDao.findShardsWithCommitsToPrune(anyInt()))
+        Mockito.when(indexShardDao.findShardsWithCommitsToPrune(any(), anyInt()))
                 .thenReturn(List.of(createShard(VolumeType.SHARED)));
         open(writerCache, SHARD);
         writerCache.closeIfCurrent(firstWriter);
         assertThatThrownBy(() -> open(writerCache, SHARD)).hasMessage("no volume");
 
-        writerCache.pruneReplacedCommits();
+        writerCache.sweep();
 
         Mockito.verify(secondWriter).pruneReplacedCommits();
         Mockito.verify(secondWriter).close();
@@ -279,11 +281,11 @@ class TestIndexShardWriterCacheImpl {
     @Test
     void testPrune_failureIsTriedAgainLater() {
         Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt())).thenReturn(firstWriter);
-        Mockito.when(indexShardDao.findShardsWithCommitsToPrune(anyInt()))
+        Mockito.when(indexShardDao.findShardsWithCommitsToPrune(any(), anyInt()))
                 .thenReturn(List.of(createShard(VolumeType.SHARED)));
         Mockito.doThrow(new RuntimeException("cannot delete")).when(firstWriter).pruneReplacedCommits();
 
-        writerCache.pruneReplacedCommits();
+        writerCache.sweep();
 
         Mockito.verify(firstWriter).close();
         Mockito.verify(indexShardDao, Mockito.never()).clearPruneCommitsTime(anyLong());
@@ -291,13 +293,98 @@ class TestIndexShardWriterCacheImpl {
     }
 
     @Test
-    void testPrune_shardThatCanNoLongerBeClaimedIsLeftAlone() {
-        // Another node has opened it, or it has been deleted, since it was found.
-        Mockito.when(indexShardLeases.claim(SHARD)).thenReturn(false);
-        Mockito.when(indexShardDao.findShardsWithCommitsToPrune(anyInt()))
+    void testPrune_claimsALeaseThatLeavesTheShardClosed_notAnOpensLease() {
+        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt())).thenReturn(firstWriter);
+        Mockito.when(indexShardDao.findShardsWithCommitsToPrune(any(), anyInt()))
                 .thenReturn(List.of(createShard(VolumeType.SHARED)));
 
-        writerCache.pruneReplacedCommits();
+        writerCache.sweep();
+
+        Mockito.verify(indexShardLeases).claimForPrune(SHARD);
+        Mockito.verify(indexShardLeases, Mockito.never()).claim(anyLong());
+        // The query is for this node, so that nodes try the shards in orders of their own.
+        Mockito.verify(indexShardDao).findShardsWithCommitsToPrune(eq(new MockNodeInfo().getThisNodeName()),
+                anyInt());
+        Mockito.verify(firstWriter).pruneReplacedCommits();
+        Mockito.verify(indexShardLeases).release(SHARD, null);
+    }
+
+    @Test
+    void testPrune_queryFails_sweepGoesOn() {
+        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt())).thenReturn(firstWriter);
+        open(writerCache, SHARD);
+        clockMs.addAndGet(new IndexWriterConfig().getIdleClose().toMillis());
+        Mockito.when(indexShardDao.findShardsWithCommitsToPrune(any(), anyInt()))
+                .thenThrow(new RuntimeException("database unreachable"));
+
+        writerCache.sweep();
+
+        Mockito.verify(firstWriter).close();
+    }
+
+    @Test
+    void testPrune_poolRefusesIt_runsHereWithoutStartingTheNext() {
+        Mockito.when(executorProvider.get(any())).thenReturn(runnable -> {
+            throw new RejectedExecutionException("full");
+        });
+        final IndexShardWriterCacheImpl cache = createWriterCache(IndexWriterConfig::new, clockMs::get);
+        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt())).thenReturn(firstWriter);
+        Mockito.when(indexShardDao.findShardsWithCommitsToPrune(any(), anyInt()))
+                .thenReturn(List.of(createShard(1, VolumeType.SHARED), createShard(2, VolumeType.SHARED)))
+                .thenReturn(List.of(createShard(2, VolumeType.SHARED)));
+
+        cache.sweep();
+
+        // The rest of the volume's prunes would otherwise each nest in the last, all on the sweep's thread.
+        Mockito.verify(indexShardLeases).claimForPrune(1);
+        Mockito.verify(indexShardLeases, Mockito.never()).claimForPrune(2);
+        // The next sweep goes on with them.
+        cache.sweep();
+        Mockito.verify(indexShardLeases).claimForPrune(2);
+    }
+
+    @Test
+    void testPrune_noThreadCouldBeMade_volumeIsPrunedAgainByTheNextSweep() {
+        final AtomicBoolean fail = new AtomicBoolean(true);
+        Mockito.when(executorProvider.get(any())).thenReturn(runnable -> {
+            if (fail.getAndSet(false)) {
+                throw new OutOfMemoryError("unable to create native thread");
+            }
+            runnable.run();
+        });
+        final IndexShardWriterCacheImpl cache = createWriterCache(IndexWriterConfig::new, clockMs::get);
+        Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt())).thenReturn(firstWriter);
+        Mockito.when(indexShardDao.findShardsWithCommitsToPrune(any(), anyInt()))
+                .thenReturn(List.of(createShard(1, VolumeType.SHARED)))
+                .thenReturn(List.of(createShard(2, VolumeType.SHARED)));
+
+        assertThatThrownBy(cache::sweep).isInstanceOf(OutOfMemoryError.class);
+        cache.sweep();
+
+        // The volume was not left marked as pruning.
+        Mockito.verify(indexShardLeases).claimForPrune(2);
+    }
+
+    @Test
+    void testPrune_afterShutdown_noneStarted() {
+        Mockito.when(indexShardDao.findShardsWithCommitsToPrune(any(), anyInt()))
+                .thenReturn(List.of(createShard(VolumeType.SHARED)));
+        writerCache.shutdown();
+
+        writerCache.sweep();
+
+        Mockito.verify(indexShardDao, Mockito.never()).findShardsWithCommitsToPrune(any(), anyInt());
+        Mockito.verify(indexShardLeases, Mockito.never()).claimForPrune(anyLong());
+    }
+
+    @Test
+    void testPrune_shardThatCanNoLongerBeClaimedIsLeftAlone() {
+        // Another node has opened it, or it has been deleted, since it was found.
+        Mockito.when(indexShardLeases.claimForPrune(SHARD)).thenReturn(false);
+        Mockito.when(indexShardDao.findShardsWithCommitsToPrune(any(), anyInt()))
+                .thenReturn(List.of(createShard(VolumeType.SHARED)));
+
+        writerCache.sweep();
 
         Mockito.verify(luceneProvider, Mockito.never()).createIndexShardWriter(any(), anyInt());
         Mockito.verify(indexShardLeases, Mockito.never()).release(anyLong(), any());
@@ -307,13 +394,13 @@ class TestIndexShardWriterCacheImpl {
     void testPrune_shardOpenHere_isLeftToItsWriter() {
         Mockito.when(luceneProvider.createIndexShardWriter(any(), anyInt())).thenReturn(firstWriter);
         open(writerCache, SHARD);
-        Mockito.when(indexShardDao.findShardsWithCommitsToPrune(anyInt()))
+        Mockito.when(indexShardDao.findShardsWithCommitsToPrune(any(), anyInt()))
                 .thenReturn(List.of(createShard(VolumeType.SHARED)));
         Mockito.clearInvocations(indexShardLeases, luceneProvider);
 
-        writerCache.pruneReplacedCommits();
+        writerCache.sweep();
 
-        Mockito.verify(indexShardLeases, Mockito.never()).claim(anyLong());
+        Mockito.verify(indexShardLeases, Mockito.never()).claimForPrune(anyLong());
         Mockito.verify(luceneProvider, Mockito.never()).createIndexShardWriter(any(), anyInt());
     }
 
@@ -328,8 +415,8 @@ class TestIndexShardWriterCacheImpl {
 
         Mockito.verify(indexShardDao).resetAfterRestart(
                 SHARD, new MockNodeInfo().getThisNodeName(), INSTANCE_ID, getRetentionMs());
-        // Also the leases of the shards it had open that were deleted meanwhile.
-        Mockito.verify(indexShardDao).clearLeasesOfUnusableShardsAfterRestart(
+        // Also the leases of the shards it was pruning, and of those it had open that were deleted meanwhile.
+        Mockito.verify(indexShardDao).clearLeasesOfClosedShardsAfterRestart(
                 new MockNodeInfo().getThisNodeName(), INSTANCE_ID);
     }
 
@@ -514,15 +601,15 @@ class TestIndexShardWriterCacheImpl {
 
     @Test
     void testPrune_shardOfAnOlderLuceneVersion_isNotOpenedButNoLongerLookedAt() {
-        Mockito.when(indexShardDao.findShardsWithCommitsToPrune(anyInt()))
+        Mockito.when(indexShardDao.findShardsWithCommitsToPrune(any(), anyInt()))
                 .thenReturn(List.of(createShard(VolumeType.SHARED)
                         .copy()
                         .indexVersion(LuceneVersion.LUCENE_5_5_3.getDisplayValue())
                         .build()));
 
-        writerCache.pruneReplacedCommits();
+        writerCache.sweep();
 
-        Mockito.verify(indexShardLeases, Mockito.never()).claim(anyLong());
+        Mockito.verify(indexShardLeases, Mockito.never()).claimForPrune(anyLong());
         Mockito.verify(luceneProvider, Mockito.never()).createIndexShardWriter(any(), anyInt());
         Mockito.verify(indexShardDao).clearPruneCommitsTime(SHARD);
     }
@@ -1386,29 +1473,106 @@ class TestIndexShardWriterCacheImpl {
         }
 
         @Test
-        void testSweep_pruneHangs_sweepGoesOnAndStartsNoOtherPrune() throws InterruptedException {
-            final CountDownLatch pruneStarted = new CountDownLatch(1);
-            final CountDownLatch carryOn = new CountDownLatch(1);
-            Mockito.when(indexShardDao.findShardsWithCommitsToPrune(anyInt())).thenAnswer(invocation -> {
-                pruneStarted.countDown();
-                carryOn.await();
-                return List.of();
-            });
-            try {
-                final CompletableFuture<Void> sweep = CompletableFuture.runAsync(queuedWriterCache::sweep);
-                assertThat(sweep).succeedsWithin(HANG_LIMIT);
-                assertThat(pruneStarted.await(10, TimeUnit.SECONDS)).isTrue();
+        void testSweep_prunesOneShardAtATimeOnAVolume_eachStartsTheNext() throws InterruptedException {
+            Mockito.when(indexShardDao.findShardsWithCommitsToPrune(any(), anyInt()))
+                    .thenReturn(List.of(dueShard(2, 1), dueShard(1, 1)));
 
-                // E.g. a shared volume that can't be reached. Writers are still flushed and closed.
-                final IndexShardWriter writer = open(queuedWriterCache, SHARD);
-                nowMs.addAndGet(new IndexWriterConfig().getIdleClose().toMillis());
-                assertThat(CompletableFuture.runAsync(queuedWriterCache::sweep)).succeedsWithin(HANG_LIMIT);
-                runQueuedTask();
-                Mockito.verify(writer).close();
-                Mockito.verify(indexShardDao, Mockito.times(1)).findShardsWithCommitsToPrune(anyInt());
-            } finally {
-                carryOn.countDown();
-            }
+            queuedWriterCache.sweep();
+
+            // The first in the query's order, and nothing else until it ends.
+            final Runnable first = takeQueuedTask();
+            assertNothingQueued();
+            first.run();
+            Mockito.verify(indexShardLeases).claimForPrune(2);
+            Mockito.verify(indexShardLeases, Mockito.never()).claimForPrune(1);
+            // Its end started the next, without waiting for a sweep.
+            runQueuedTask();
+            assertNothingQueued();
+            Mockito.verify(indexShardLeases).claimForPrune(1);
+            Mockito.verify(indexShardLeases).release(2, null);
+            Mockito.verify(indexShardLeases).release(1, null);
+        }
+
+        @Test
+        void testSweep_pruneHangsOnOneVolume_anotherVolumePrunes_andTheSweepGoesOn() throws InterruptedException {
+            Mockito.when(indexShardDao.findShardsWithCommitsToPrune(any(), anyInt()))
+                    .thenReturn(List.of(dueShard(1, 1), dueShard(2, 2)))
+                    .thenReturn(List.of(dueShard(3, 1), dueShard(4, 2)));
+            queuedWriterCache.sweep();
+            // E.g. the prune of shard 1 on a shared volume that can't be reached.
+            final Runnable hungPrune = takeQueuedTask();
+            final Runnable otherVolumesPrune = takeQueuedTask();
+            assertNothingQueued();
+
+            // A sweep starts no other prune on either volume while each has one running, and still closes
+            // idle writers.
+            final IndexShardWriter writer = open(queuedWriterCache, 5);
+            nowMs.addAndGet(new IndexWriterConfig().getIdleClose().toMillis());
+            queuedWriterCache.sweep();
+            runQueuedTask();
+            Mockito.verify(writer).close();
+            assertNothingQueued();
+
+            // The other volume goes on to the shard the latest sweep found.
+            otherVolumesPrune.run();
+            runQueuedTask();
+            assertNothingQueued();
+            Mockito.verify(indexShardLeases).claimForPrune(2);
+            Mockito.verify(indexShardLeases).claimForPrune(4);
+            Mockito.verify(indexShardLeases, Mockito.never()).claimForPrune(3);
+
+            // Once the hung prune ends, its volume goes on too.
+            hungPrune.run();
+            runQueuedTask();
+            assertNothingQueued();
+            Mockito.verify(indexShardLeases).claimForPrune(3);
+        }
+
+        @Test
+        void testSweep_shardOpenHere_passedOverForTheNextOnItsVolume() throws InterruptedException {
+            final IndexShardWriter writer = open(queuedWriterCache, 1);
+            Mockito.when(indexShardDao.findShardsWithCommitsToPrune(any(), anyInt()))
+                    .thenReturn(List.of(dueShard(1, 1), dueShard(2, 1)));
+
+            queuedWriterCache.sweep();
+            runQueuedTask();
+            assertNothingQueued();
+
+            // Its writer sees to its own commits.
+            Mockito.verify(indexShardLeases, Mockito.never()).claimForPrune(1);
+            Mockito.verify(indexShardLeases).claimForPrune(2);
+            Mockito.verify(writer, Mockito.never()).pruneReplacedCommits();
+        }
+
+        @Test
+        void testSweep_pruneClaimFails_volumesOtherShardsWaitForTheNextSweep() throws InterruptedException {
+            Mockito.when(indexShardDao.findShardsWithCommitsToPrune(any(), anyInt()))
+                    .thenReturn(List.of(dueShard(1, 1), dueShard(2, 1)));
+            Mockito.when(indexShardLeases.claimForPrune(anyLong()))
+                    .thenThrow(new RuntimeException("database unreachable"))
+                    .thenReturn(true);
+
+            queuedWriterCache.sweep();
+            runQueuedTask();
+
+            // The database is down, so each claim would fail in turn.
+            assertNothingQueued();
+            Mockito.verify(indexShardLeases, Mockito.never()).claimForPrune(2);
+
+            queuedWriterCache.sweep();
+            runQueuedTask();
+            runQueuedTask();
+            assertNothingQueued();
+            Mockito.verify(indexShardLeases, Mockito.times(2)).claimForPrune(1);
+            Mockito.verify(indexShardLeases).claimForPrune(2);
+        }
+
+        // A shard on a shared volume, due to be pruned.
+        private IndexShard dueShard(final long id, final int volumeId) {
+            final IndexShard indexShard = createShard(id, VolumeType.SHARED);
+            return indexShard.copy()
+                    .volume(indexShard.getVolume().copy().id(volumeId).build())
+                    .build();
         }
 
         @Test

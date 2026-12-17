@@ -42,6 +42,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -101,9 +102,15 @@ class TestShardSlot {
     }
 
     @Test
-    void testClosed_pruneRuns() {
-        assertThat(slot.prune(() -> null)).isTrue();
-        assertThat(slot.getRunning()).isNull();
+    void testClosed_pruneRunsOnAThreadOfItsOwn() {
+        final AtomicReference<Thread> prunedOn = new AtomicReference<>();
+        assertThat(slot.requestPrune(() -> {
+            prunedOn.set(Thread.currentThread());
+            return null;
+        })).isTrue();
+
+        awaitIdle();
+        assertThat(prunedOn.get()).isNotNull().isNotSameAs(Thread.currentThread());
     }
 
     // An open running.
@@ -162,7 +169,7 @@ class TestShardSlot {
         final CountDownLatch gate = operations.holdOpen();
         startOpen();
 
-        assertThat(slot.prune(() -> null)).isFalse();
+        assertThat(slot.requestPrune(() -> null)).isFalse();
         gate.countDown();
     }
 
@@ -220,7 +227,7 @@ class TestShardSlot {
     void testOpen_pruneDoesNothing() {
         openSlot();
 
-        assertThat(slot.prune(() -> null)).isFalse();
+        assertThat(slot.requestPrune(() -> null)).isFalse();
     }
 
     // OPEN, a flush running.
@@ -273,7 +280,7 @@ class TestShardSlot {
         slot.requestFlush();
         flush.awaitInFlight(1);
 
-        assertThat(slot.prune(() -> null)).isFalse();
+        assertThat(slot.requestPrune(() -> null)).isFalse();
     }
 
     // A close running or waiting.
@@ -289,7 +296,7 @@ class TestShardSlot {
         assertThatThrownBy(() -> slot.use(Function.identity())).isInstanceOf(ShardBusyException.class);
         assertThat(slot.requestFlush()).isSameAs(closing);
         assertThat(slot.requestClose()).isSameAs(closing);
-        assertThat(slot.prune(() -> null)).isFalse();
+        assertThat(slot.requestPrune(() -> null)).isFalse();
         // A search does not read a writer that is closing.
         assertThat(slot.writerForSearch()).isEmpty();
 
@@ -342,30 +349,55 @@ class TestShardSlot {
     void testPruneRunning_otherRequests() throws Exception {
         final CountDownLatch inPrune = new CountDownLatch(1);
         final CountDownLatch endPrune = new CountDownLatch(1);
-        final CompletableFuture<Boolean> prune = CompletableFuture.supplyAsync(() -> slot.prune(() -> {
+        assertThat(slot.requestPrune(() -> {
             inPrune.countDown();
             await(endPrune);
             return null;
-        }));
+        })).isTrue();
         await(inPrune);
 
         assertThatThrownBy(() -> slot.use(Function.identity())).isInstanceOf(ShardBusyException.class);
         assertThat(slot.requestFlush()).isCompletedWithValue(true);
         assertThat(slot.requestClose()).isCompletedWithValue(true);
-        assertThat(slot.prune(() -> null)).isFalse();
+        assertThat(slot.requestPrune(() -> null)).isFalse();
         assertThat(slot.hasWriter()).isTrue();
 
         endPrune.countDown();
-        assertThat(prune.get(WAIT.toSeconds(), TimeUnit.SECONDS)).isTrue();
+        awaitIdle();
         assertThat(operations.opens.get()).isZero();
     }
 
     @Test
-    void testPrune_itsRecordIsWrittenByTheSlot() {
-        assertThat(slot.prune(() -> operations.record("the end of a prune"))).isTrue();
+    void testPrune_itsRecordIsWrittenByTheSlotOnThePrunesThread() {
+        final AtomicReference<Thread> prunedOn = new AtomicReference<>();
+        final AtomicReference<Thread> recordedOn = new AtomicReference<>();
+        assertThat(slot.requestPrune(() -> {
+            prunedOn.set(Thread.currentThread());
+            return new Record("the end of a prune", () -> recordedOn.set(Thread.currentThread()));
+        })).isTrue();
 
         awaitIdle();
-        assertThat(operations.records).containsExactly("the end of a prune");
+        assertThat(recordedOn.get()).isNotNull().isSameAs(prunedOn.get());
+    }
+
+    @Test
+    void testPrune_failsWithAnError_slotIsFreeAgain() {
+        assertThat(slot.requestPrune(() -> {
+            throw new OutOfMemoryError("pruning");
+        })).isTrue();
+
+        awaitIdle();
+        assertThat(slot.requestPrune(() -> null)).isTrue();
+        awaitIdle();
+    }
+
+    @Test
+    void testPrune_retiredSlot_isNotStarted() {
+        assertThat(slot.retire()).isTrue();
+
+        assertThat(slot.requestPrune(() -> {
+            throw new AssertionError("Not pruned");
+        })).isFalse();
     }
 
     // A record running.
@@ -382,7 +414,7 @@ class TestShardSlot {
         // The close is still to be recorded, so a flush and another close wait for it.
         assertThat(slot.requestFlush()).isSameAs(close);
         assertThat(slot.requestClose()).isSameAs(close);
-        assertThat(slot.prune(() -> null)).isFalse();
+        assertThat(slot.requestPrune(() -> null)).isFalse();
         // The writer's files are no longer used.
         assertThat(slot.hasWriter()).isFalse();
         assertThat(slot.hasRecord()).isTrue();

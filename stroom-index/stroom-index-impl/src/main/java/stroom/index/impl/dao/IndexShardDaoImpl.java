@@ -511,6 +511,25 @@ class IndexShardDaoImpl implements IndexShardDao {
     }
 
     @Override
+    public boolean claimPruneLease(final long id,
+                                   final String nodeName,
+                                   final String instanceId,
+                                   final long leaseDurationMs) {
+        return JooqUtil.contextResult(indexDbConnProvider, context -> context
+                .update(INDEX_SHARD)
+                .set(INDEX_SHARD.NODE_NAME, nodeName)
+                .set(INDEX_SHARD.LEASE_INSTANCE_ID, instanceId)
+                .set(INDEX_SHARD.LEASE_EXPIRY_MS, DB_TIME_MS.plus(leaseDurationMs))
+                .where(INDEX_SHARD.ID.eq(id))
+                .and(INDEX_SHARD.STATUS.eq(IndexShardStatus.CLOSED.getPrimitiveValue()))
+                .and(INDEX_SHARD.LEASE_INSTANCE_ID.isNull())
+                // Still due: a writer that closed since it was found may have replaced commits that readers
+                // on other nodes still use.
+                .and(INDEX_SHARD.PRUNE_COMMITS_AFTER_MS.le(DB_TIME_MS))
+                .execute()) > 0;
+    }
+
+    @Override
     public int renewLeases(final String instanceId,
                            final Collection<Long> shardIds,
                            final long leaseDurationMs) {
@@ -613,24 +632,35 @@ class IndexShardDaoImpl implements IndexShardDao {
                                                               final String partitionLabel) {
         return findUnleasedClosedShardsOnSharedVolumes(
                 INDEX_SHARD.INDEX_UUID.eq(indexUuid).and(INDEX_SHARD.PARTITION_NAME.eq(partitionLabel)),
+                INDEX_SHARD.ID,
                 Integer.MAX_VALUE);
     }
 
     @Override
-    public List<IndexShard> findShardsWithCommitsToPrune(final int limit) {
+    public List<IndexShard> findShardsWithCommitsToPrune(final String nodeName, final int limit) {
+        // A hash of the node's name and the shard's id, so that each node tries the shards in its own order.
+        final Field<Long> hash = DSL.field("CRC32(CONCAT({0}, ':', {1}))",
+                Long.class,
+                DSL.val(nodeName),
+                INDEX_SHARD.ID);
         return findUnleasedClosedShardsOnSharedVolumes(
                 INDEX_SHARD.PRUNE_COMMITS_AFTER_MS.le(DB_TIME_MS),
+                hash,
                 limit);
     }
 
     private List<IndexShard> findUnleasedClosedShardsOnSharedVolumes(final Condition condition,
+                                                                     final Field<Long> order,
                                                                      final int limit) {
         return findClosedShards(
                 condition.and(INDEX_VOLUME.VOLUME_TYPE.eq(VolumeType.SHARED.getPrimitiveValue())),
+                order,
                 limit);
     }
 
-    private List<IndexShard> findClosedShards(final Condition condition, final int limit) {
+    private List<IndexShard> findClosedShards(final Condition condition,
+                                              final Field<Long> order,
+                                              final int limit) {
         return JooqUtil.contextResult(indexDbConnProvider, context -> context
                         .select()
                         .from(INDEX_SHARD)
@@ -638,7 +668,7 @@ class IndexShardDaoImpl implements IndexShardDao {
                         .where(condition)
                         .and(INDEX_SHARD.STATUS.eq(IndexShardStatus.CLOSED.getPrimitiveValue()))
                         .and(INDEX_SHARD.LEASE_INSTANCE_ID.isNull())
-                        .orderBy(INDEX_SHARD.ID)
+                        .orderBy(order, INDEX_SHARD.ID)
                         .limit(limit)
                         .fetch())
                 .map(r -> {
@@ -687,7 +717,7 @@ class IndexShardDaoImpl implements IndexShardDao {
     }
 
     @Override
-    public int clearLeasesOfUnusableShardsAfterRestart(final String nodeName, final String instanceId) {
+    public int clearLeasesOfClosedShardsAfterRestart(final String nodeName, final String instanceId) {
         return JooqUtil.contextResult(indexDbConnProvider, context -> context
                 .update(INDEX_SHARD)
                 .setNull(INDEX_SHARD.LEASE_INSTANCE_ID)
@@ -696,6 +726,7 @@ class IndexShardDaoImpl implements IndexShardDao {
                 .where(INDEX_SHARD.NODE_NAME.eq(nodeName))
                 .and(INDEX_SHARD.LEASE_INSTANCE_ID.ne(instanceId))
                 .and(INDEX_SHARD.STATUS.in(
+                        IndexShardStatus.CLOSED.getPrimitiveValue(),
                         IndexShardStatus.DELETED.getPrimitiveValue(),
                         IndexShardStatus.CORRUPT.getPrimitiveValue()))
                 .execute());

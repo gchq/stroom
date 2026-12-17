@@ -215,15 +215,17 @@ class TestIndexShardLeasing extends AbstractCoreIntegrationTest {
         assertThat(countCommitPoints(indexShard)).isEqualTo(2);
         indexShardWriterCache.sweep();
         assertThat(countCommitPoints(indexShard)).isEqualTo(2);
-        assertThat(indexShardDao.findShardsWithCommitsToPrune(10)).isEmpty();
+        assertThat(indexShardDao.findShardsWithCommitsToPrune(nodeInfo.getThisNodeName(), 10)).isEmpty();
 
         // Bring the time forward, as if the retention period had passed with the shard still closed.
         assertThat(indexShardDao.claimLease(shardId, OTHER_NODE, OTHER_PROCESS, LEASE_MS)).isTrue();
         assertThat(indexShardDao.releaseLease(shardId, OTHER_PROCESS, -1_000L)).isTrue();
-        assertThat(indexShardDao.findShardsWithCommitsToPrune(10)).extracting(IndexShard::getId).contains(shardId);
+        assertThat(indexShardDao.findShardsWithCommitsToPrune(nodeInfo.getThisNodeName(), 10))
+                .extracting(IndexShard::getId)
+                .contains(shardId);
 
-        // Pruned in the background. A sweep while the last prune is still running starts no other, so it is
-        // swept again until the prune has been done.
+        // Pruned in the background. A sweep while the volume's last prune is still running starts no other, so
+        // it is swept again until the prune has been done.
         final long giveUpAtMs = System.currentTimeMillis() + 10_000;
         while ((countCommitPoints(indexShard) > 1
                 || !indexShardDao.findLeasedShardIds(indexShardLeases.getInstanceId()).isEmpty())
@@ -234,7 +236,7 @@ class TestIndexShardLeasing extends AbstractCoreIntegrationTest {
 
         // The replaced commit has gone, and the shard is closed, unleased and complete.
         assertThat(countCommitPoints(indexShard)).isEqualTo(1);
-        assertThat(indexShardDao.findShardsWithCommitsToPrune(10)).isEmpty();
+        assertThat(indexShardDao.findShardsWithCommitsToPrune(nodeInfo.getThisNodeName(), 10)).isEmpty();
         assertThat(getStatus(shardId)).isEqualTo(IndexShardStatus.CLOSED);
         assertThat(indexShardDao.findLeasedShardIds(indexShardLeases.getInstanceId())).isEmpty();
         assertThat(open(shardId).getDocumentCount()).isEqualTo(2);
