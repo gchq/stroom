@@ -107,9 +107,11 @@ class TestE2eDescribeInPlace extends AbstractE2eTest {
         dump("described in place", described);
         assertThat(described).as("described: %s", described).containsEntry("status", "described_in_place")
                 .doesNotContainKey("not_written");
+        // What it covers in the table shown before the short form (decided by the user 2026-12-17).
         assertThat(formsSince(formsBefore)).anySatisfy(form -> assertThat(form.message())
-                .contains(IN_PLACE, "no new version", "It runs in 1 pipeline ('PLACEVPN-Events')",
-                        "PLACEVPN (Raw Events): 1 stream"));
+                .startsWith("An existing pipeline already translates this feed. How should this build start?"));
+        assertThat(tablesShown()).anySatisfy(table -> assertThat(table).contains(IN_PLACE, "no new version",
+                "It runs in 1 pipeline ('PLACEVPN-Events')", "PLACEVPN (Raw Events): 1 stream"));
 
         // Its XSLT: the code as it was, the user's text first, the hidden mapping and link after it.
         final XsltDoc xslt = readXslt(vpn.xslt());

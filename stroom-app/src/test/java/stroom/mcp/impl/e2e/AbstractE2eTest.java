@@ -155,6 +155,12 @@ abstract class AbstractE2eTest extends AbstractAiIntegrationTest {
     // The tools whose call shows a table (needs_showing) before the form that follows on the call made again.
     private static final Set<String> SHOWS_BEFORE_ITS_FORM = Set.of(DRAFT_TRANSLATION_MAPPING, SURVEY_FEED,
             "build_translation_xslt");
+    // The starts of the catalogue's details shown before its short forms (2026-12-17).
+    private static final Pattern SHORT_FORM_DETAIL = Pattern.compile("^(An existing pipeline already translates|Its "
+                                                                     + "translation XSLT '|The catalogue's drop rules:"
+                                                                     + "|Not found by the last search step:)|event "
+                                                                     + "type\\(s\\) the build's sample has no "
+                                                                     + "record of:|not found in the feed \\(");
     private static final String UNCONFIRMED = "Not created: the user hasn't confirmed the index plan";
     private static final Pattern NEXT_CALL = Pattern.compile("next (\\{.*\\})\\. Once they accept it");
 
@@ -296,18 +302,21 @@ abstract class AbstractE2eTest extends AbstractAiIntegrationTest {
         // Any tool's short form whose detail is shown first (ShownAgain.showFirst, decided by the user 2026-12-17)
         // follows the same way: its next says so; a call may ask more than one such form in turn.
         for (int shown = 0; shown < 4 && "needs_showing".equals(answer.get("status"))
-                            && (SHOWS_BEFORE_ITS_FORM.contains(tool) || shortFormNext(answer)); shown++) {
+                            && (SHOWS_BEFORE_ITS_FORM.contains(tool) || shortFormNext(tool, answer)); shown++) {
             tablesShown.add(String.valueOf(answer.get("table")));
             answer = client.json(tool, arguments);
         }
         return answer;
     }
 
-    // Whether a needs_showing answer is a short form's detail shown first, the form following on the call made again
-    // with the same arguments (ShownAgain.showFirst's next).
-    private static boolean shortFormNext(final Map<String, Object> answer) {
+    // Whether a needs_showing answer is the detail of one of the short forms of 2026-12-17 (compare_feeds', and the
+    // catalogue's start, in-place feeds, drop rules and documented types forms), shown first, the form following on
+    // the call made again with the same arguments; the catalogue's other tables are the tests' to read.
+    private static boolean shortFormNext(final String tool, final Map<String, Object> answer) {
         return answer.get("next") instanceof final Map<?, ?> next
-               && "asks the user in a short form".equals(next.get("then"));
+               && "asks the user in a short form".equals(next.get("then"))
+               && ("compare_feeds".equals(tool) || SHORT_FORM_DETAIL.matcher(String.valueOf(answer.get("table")))
+                .find());
     }
 
     /// The index plan confirmed as an agent following create_index_doc's refusal does (decided by the user,
