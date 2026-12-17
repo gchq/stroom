@@ -392,8 +392,9 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
                                + "reviewed=<review_id> and " + GROUP_ARG + "=<a name you suggest for the group>: "
                                + "the user chooses in a form which source types go in this build's one source type "
                                + "group (one pipeline; any number of them, e.g. those of one kind of system) and "
-                               + "keeps or changes its name; the rest are parked for later builds. Suggest; don't "
-                               + "choose for them." + (result.containsKey("rare_source_types")
+                               + "keeps or changes its name; the rest are parked for later builds. That form (a "
+                               + "checkbox list) is the only ask: don't ask them yourself." + (result.containsKey(
+                                       "rare_source_types")
                     ? " Point out the rare source types (" + String.join(", ", JsonValues.strings(result.get(
                     "rare_source_types"))) + "): seen in very few records or streams of the sample, they are easily "
                       + "missed."

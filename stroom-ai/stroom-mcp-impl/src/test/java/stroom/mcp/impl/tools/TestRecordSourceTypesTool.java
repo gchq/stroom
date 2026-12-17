@@ -862,6 +862,22 @@ class TestRecordSourceTypesTool {
     }
 
     @Test
+    void theReviewsHintSaysItsCheckboxFormIsTheOnlyAsk() {
+        // Seen in chat 238: told "Suggest; don't choose for them.", the agent asked the user itself first (buttons,
+        // "All five" or "Only SharePoint"), then the scope form asked again. Decided by the user 2026-12-17: the
+        // hint says the form, a checkbox list, asks them.
+        replayed(List.of("Alpha", "Bravo"));
+        final GroupUser user = new GroupUser(List.of("Bravo"), "Messaging");
+
+        final Map<String, Object> shown = once(user.context(), Map.of());
+
+        assertThat(String.valueOf(shown.get("hint"))).contains("group=<a name you suggest for the group>", "That form (a checkbox list) is "
+                                                                                + "the only ask: don't ask them "
+                                                                                + "yourself.")
+                .doesNotContain("Suggest; don't choose for them.");
+    }
+
+    @Test
     void theScopeFormIsAskedOnceThroughTheCallsOfChats178And182() {
         // Seen in chats 178 and 182: the scope form answered, then asked again with the identical answer when the
         // agent called again (the rows given whole, or only the group's), with and without reviewed=.
