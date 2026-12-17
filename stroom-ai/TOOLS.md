@@ -394,9 +394,12 @@ asks the user in a short form`), and the form follows on the call made again wit
 `asked_by` call id, the why-shown-again text past that). Where the call has no build to keep the mark in, it is kept
 in the MCP session's own state, by tool, arguments and detail, never seen from another session. A confirmation or
 approval (`Consent.require`) shows its details first the same way (`- **Label:** value` lines in Sentence case), its
-form the action's one line then `Details are in the chat above.`; one bound to what was already shown (`boundTo`:
-promote_build's layout, an index template, the catalogue's sets and catch-all, set_shape_handling's kinds) is its one
-line alone, as before. The EventSource required values' table is always shown before their forms over /mcp too.
+form the action's one line then `Details are in the chat above.`, one bound to what was already shown too
+(`boundTo`: promote_build's layout, an index template, the Unknown records' rules, the catalogue's sets and
+catch-all, set_shape_handling's kinds; the binding kept, decided by the user 2026-12-17). Over /mcp, the forms the
+user answered in a call that a later form's detail stopped are not asked again: the same call (same tool, arguments
+and session) made again within 90 seconds takes their answers, which are then forgotten (decided by the user
+2026-12-17). The EventSource required values' table is always shown before their forms over /mcp too.
 
 ## Choosing between tools that overlap
 
