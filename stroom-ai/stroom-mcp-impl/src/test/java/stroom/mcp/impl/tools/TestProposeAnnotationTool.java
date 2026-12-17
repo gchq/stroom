@@ -310,8 +310,9 @@ class TestProposeAnnotationTool {
 
         assertThat(again).as("asked at once, not stopped again").containsEntry("status", ProposeAnnotationTool.DONE);
         assertThat(first).containsEntry("status", ProposeAnnotationTool.NEEDS_SHOWING);
+        // Its one detail only pointed at the summary: left out under it (decided by the user 2026-12-17).
         assertThat(String.valueOf(first.get("table"))).startsWith("## Annotation #3 'Case'")
-                .contains("- **What is written:** the rows, events and text summarised in the chat, as they are");
+                .doesNotContain("- **What is written:**");
         assertThat(user.shown()).hasSize(1);
     }
 
@@ -367,7 +368,8 @@ class TestProposeAnnotationTool {
         // The summary, its form's details under it (one message, decided by the user 2026-12-17), its form.
         assertThat(user.chat()).hasSize(2);
         assertThat(user.chat().getFirst()).startsWith(ChatTableUser.TABLE);
-        assertThat(user.tables()).singleElement().asString().contains("One thing.", "- **What is written:** ");
+        assertThat(user.tables()).singleElement().asString().contains("One thing.")
+                .doesNotContain("- **What is written:** ");
         assertThat(user.forms()).singleElement().asString().startsWith("Add 1 comment to annotation #3");
 
         // Called with confirm, as an agent used to the two calls may: the same, the summary shown with its form.

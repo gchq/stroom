@@ -42,6 +42,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.AbstractList;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
@@ -278,7 +279,11 @@ public class Consent {
         } else {
             ShownAgain.markShown(call, context, this, details);
         }
-        return table + "\n\n" + details;
+        // Marked whole, as the form asked next reads them; shown without the details only pointing at the table.
+        final String joined = chatDetails(request, request.shownByTable());
+        return joined.isEmpty()
+                ? table
+                : table + "\n\n" + joined;
     }
 
     /// As [#withDetails], in Stroom AI's chat only: the table the tool shows there, the details joined under it.
@@ -317,17 +322,23 @@ public class Consent {
     /// @param request The confirmation or approval.
     /// @return What the chat shows, or empty.
     static String chatDetails(final Request request) {
+        return chatDetails(request, Set.of());
+    }
+
+    // As chatDetails, the details of the keys given left out.
+    private static String chatDetails(final Request request, final Set<String> leftOut) {
         final List<String> lines = new ArrayList<>();
         final List<String> summary = NullSafe.string(request.summary()).strip().lines().toList();
         if (!summary.isEmpty() && summary.getFirst().strip().length() > HEADING_LIMIT) {
             lines.add(summary.getFirst().strip());
         }
         summary.stream().skip(1).map(String::strip).filter(NullSafe::isNonBlankString).forEach(lines::add);
-        if (!request.details().isEmpty() && !lines.isEmpty()) {
+        final Map<String, Object> details = new LinkedHashMap<>(request.details());
+        details.keySet().removeAll(leftOut);
+        if (!details.isEmpty() && !lines.isEmpty()) {
             lines.add("");
         }
-        request.details().forEach((key, value) -> lines.add("- " + key + ":" + chatValue(value,
-                request.documents())));
+        details.forEach((key, value) -> lines.add("- " + key + ":" + chatValue(value, request.documents())));
         return lines.isEmpty()
                 ? ""
                 : FormText.forChat(linked(String.join("\n", lines), request.documents()));
@@ -1559,7 +1570,7 @@ public class Consent {
         details.put("values proposed", new Listed(values));
         final Request confirming = new Request(request.kind(), request.action(), request.summary(), details,
                 Map.of(), request.documents(), NullSafe.string(request.binding()) + "\nshown " + shownId,
-                request.options(), request.questions());
+                request.options(), request.questions(), request.shownByTable());
         final Map<String, Object> schema = schema(confirming);
         final String problem = ElicitationSchema.check(message(confirming), schema);
         if (problem != null) {
@@ -2172,6 +2183,9 @@ public class Consent {
     ///                  key ([Consent#option]).
     /// @param questions The questions asked in the form beside agreeing, each a choice of its options, by key
     ///                  ([Consent#chosen]).
+    /// @param shownByTable The keys of the details that only point at what the tool's own table shows (the rows
+    ///                  "in the chat", the document the table links): left out where the details are joined under
+    ///                  that table ([Consent#withDetails]), kept where they are shown on their own.
     public record Request(Kind kind,
                           String action,
                           String summary,
@@ -2180,7 +2194,8 @@ public class Consent {
                           List<DocRef> documents,
                           String binding,
                           Map<String, Option> options,
-                          Map<String, Question> questions) {
+                          Map<String, Question> questions,
+                          Set<String> shownByTable) {
 
         /// @param kind      A confirmation or an approval.
         /// @param action    The tool.
@@ -2191,6 +2206,7 @@ public class Consent {
         /// @param binding   What the answer is bound to beyond the details, not shown, or null.
         /// @param options   The choices made in the form beside agreeing, by key.
         /// @param questions The questions asked in the form beside agreeing, by key.
+        /// @param shownByTable The keys of the details only pointing at what the tool's own table shows.
         public Request {
             Objects.requireNonNull(kind, "kind");
             Objects.requireNonNull(action, "action");
@@ -2200,6 +2216,42 @@ public class Consent {
             documents = List.copyOf(NullSafe.list(documents));
             options = Collections.unmodifiableMap(new LinkedHashMap<>(NullSafe.map(options)));
             questions = Collections.unmodifiableMap(new LinkedHashMap<>(NullSafe.map(questions)));
+            shownByTable = Set.copyOf(NullSafe.set(shownByTable));
+        }
+
+        /// A request with no detail only pointing at a table.
+        ///
+        /// @param kind      A confirmation or an approval.
+        /// @param action    The tool.
+        /// @param summary   What the user agrees to.
+        /// @param details   Its details.
+        /// @param editable  The values the user may correct in the form.
+        /// @param documents The documents it names, which its form links.
+        /// @param binding   What the answer is bound to beyond the details, not shown, or null.
+        /// @param options   The choices made in the form beside agreeing, by key.
+        /// @param questions The questions asked in the form beside agreeing, by key.
+        public Request(final Kind kind,
+                       final String action,
+                       final String summary,
+                       final Map<String, Object> details,
+                       final Map<String, Editable> editable,
+                       final List<DocRef> documents,
+                       final String binding,
+                       final Map<String, Option> options,
+                       final Map<String, Question> questions) {
+            this(kind, action, summary, details, editable, documents, binding, options, questions, Set.of());
+        }
+
+        /// @param keys The keys of the details that only point at what the tool's own table shows, e.g. the set
+        ///             "in the chat" or the document the table's first line links.
+        /// @return This request, those details left out where they are joined under that table (decided by the
+        /// user 2026-12-17: seen in chat 238, "Event types: the 6 event types in the chat, as they are" and "Every
+        /// row: <source notes>" under the catalogue's table, whose first line links the source notes).
+        public Request withShownByTable(final String... keys) {
+            final Set<String> more = new HashSet<>(shownByTable);
+            more.addAll(Arrays.asList(keys));
+            return new Request(kind, action, summary, details, editable, documents, binding, options, questions,
+                    more);
         }
 
         /// @param action  The tool.
@@ -2231,7 +2283,8 @@ public class Consent {
         public Request withEditable(final String key, final String title, final String proposed) {
             final Map<String, Editable> more = new LinkedHashMap<>(editable);
             more.put(key, new Editable(title, proposed));
-            return new Request(kind, action, summary, details, more, documents, binding, options, questions);
+            return new Request(kind, action, summary, details, more, documents, binding, options, questions,
+                    shownByTable);
         }
 
         /// @param key      The value's key, e.g. `amendments`.
@@ -2242,7 +2295,8 @@ public class Consent {
         public Request withSuggested(final String key, final String title, final String proposed) {
             final Map<String, Editable> more = new LinkedHashMap<>(editable);
             more.put(key, new Editable(title, proposed, List.of(proposed)));
-            return new Request(kind, action, summary, details, more, documents, binding, options, questions);
+            return new Request(kind, action, summary, details, more, documents, binding, options, questions,
+                    shownByTable);
         }
 
         /// @param key       The value's key, e.g. `timeline_roles`.
@@ -2255,7 +2309,8 @@ public class Consent {
         public Request withSuggested(final String key, final String title, final List<String> suggested) {
             final Map<String, Editable> more = new LinkedHashMap<>(editable);
             more.put(key, new Editable(title, "", suggested));
-            return new Request(kind, action, summary, details, more, documents, binding, options, questions);
+            return new Request(kind, action, summary, details, more, documents, binding, options, questions,
+                    shownByTable);
         }
 
         /// @param named The documents the request names, by their names in it.
@@ -2268,7 +2323,8 @@ public class Consent {
                     more.add(docRef);
                 }
             }
-            return new Request(kind, action, summary, details, editable, more, binding, options, questions);
+            return new Request(kind, action, summary, details, editable, more, binding, options, questions,
+                    shownByTable);
         }
 
         /// @param shown What the chat showed the user, which the answer is to agree to (a layout, a template, a
@@ -2277,7 +2333,7 @@ public class Consent {
         /// form doesn't show (asked for by the user: "as shown in the chat: e998d10dadc5" meant nothing to them).
         public Request boundTo(final String shown) {
             return new Request(kind, action, summary, details, editable, documents, reviewId(shown), options,
-                    questions);
+                    questions, shownByTable);
         }
 
         /// @param key    The choice's key, as [Consent#option] reads its answer.
@@ -2287,7 +2343,8 @@ public class Consent {
         public Request withOption(final String key, final String title, final boolean ticked) {
             final Map<String, Option> more = new LinkedHashMap<>(options);
             more.put(key, new Option(title, ticked));
-            return new Request(kind, action, summary, details, editable, documents, binding, more, questions);
+            return new Request(kind, action, summary, details, editable, documents, binding, more, questions,
+                    shownByTable);
         }
 
         /// @param key      The question's key, as [Consent#chosen] reads its answer.
@@ -2299,7 +2356,8 @@ public class Consent {
         public Request withQuestion(final String key, final Question question) {
             final Map<String, Question> more = new LinkedHashMap<>(questions);
             more.put(key, question);
-            return new Request(kind, action, summary, details, editable, documents, binding, options, more);
+            return new Request(kind, action, summary, details, editable, documents, binding, options, more,
+                    shownByTable);
         }
     }
 

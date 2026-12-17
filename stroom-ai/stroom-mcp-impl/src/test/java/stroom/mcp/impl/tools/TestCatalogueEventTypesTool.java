@@ -2091,9 +2091,10 @@ class TestCatalogueEventTypesTool {
                 JsonUtil.writeValueAsString(Map.of("build", BUILD, "confirm", true), false));
         assertThatThrownBy(() -> ShownFirst.execute(tool, call, user.context()))
                 .isInstanceOf(AiChatRunManager.WaitingForUserException.class);
-        // The set's table, its form's details under it (one message, decided by the user 2026-12-17), its form.
+        // The set's table (its form's details only pointing back at it left out, decided by the user 2026-12-17),
+        // then its form.
         assertThat(user.chat()).hasSize(2);
-        assertThat(user.tables().getFirst()).contains("- **Event types:** the event type in the chat, as it is");
+        assertThat(user.tables().getFirst()).contains("Authenticate-Logon").doesNotContain("- **Event types:**");
         now.addAndGet(5 * 60_000L);
 
         final Map<String, Object> answered = BuildToolCalls.json(user.run(call, tool::execute, user::context)
@@ -2136,9 +2137,29 @@ class TestCatalogueEventTypesTool {
         assertThat(again).as("asked at once, not stopped again").containsEntry("confirmed_now",
                 List.of("Authenticate-Logon"));
         assertThat(first).containsEntry("status", "needs_showing");
-        assertThat(String.valueOf(first.get("table"))).contains("`Authenticate-Logon`",
-                "- **Event types:** the event type in the chat, as it is");
+        // Its details only pointed at the table (the set "in the chat", the source notes its first line links):
+        // left out under it (decided by the user 2026-12-17, seen in chat 238).
+        assertThat(String.valueOf(first.get("table"))).contains("`Authenticate-Logon`")
+                .doesNotContain("- **Event types:**", "- **Every row:**");
         assertThat(user.shown()).singleElement().asString().startsWith("Accept the 1 event type");
+    }
+
+    @Test
+    void inTheChatASetsTableShowsNoDetailOnlyPointingBackAtIt() {
+        // Seen in chat 238: under the set's table, "- **Event types:** the 6 event types in the chat, as they are"
+        // and "- **Every row:** <source notes>", the table's first line linking the source notes already. Decided by
+        // the user 2026-12-17: such details left out where joined under the table; the form follows it as before.
+        propose(List.of(type("Authenticate-Logon", "Authenticate", "high", "login"),
+                type("Authenticate-Logoff", "Authenticate", "high", "logout")));
+        final ChatTableUser user = ChatTableUser.suggesting();
+
+        inChatOnce(Map.of("build", BUILD, "confirm", true, "catch_all", Map.of("allow_unknown",
+                "Test: kept as Unknown")), user);
+
+        assertThat(user.tables().getFirst()).contains("Authenticate-Logon")
+                .doesNotContain("- **Event types:**", "- **Every row:**");
+        assertThat(user.chat().get(1)).startsWith(ChatTableUser.FORM);
+        assertThat(user.forms().getFirst()).startsWith("Accept all 2 event types");
     }
 
     @Test

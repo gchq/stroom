@@ -343,7 +343,9 @@ class ProposeAnnotationTool extends AbstractBuiltInTool {
         return Consent.Request.approval(NAME, proposal.formLine(), details)
                 // Approve a button, the user's changes typed under it; declining discards.
                 .withSuggested(CHANGES, "Your answer", APPROVE)
-                .boundTo(binding);
+                .boundTo(binding)
+                // Only a pointer to the summary: left out under it (decided by the user 2026-12-17).
+                .withShownByTable("what is written");
     }
 
     // The proposal the call makes, checked: everything it names found, the user allowed to make it.

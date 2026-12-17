@@ -2626,7 +2626,10 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                 // user 2026-11-21: a prefilled box, as chat 182 showed, isn't a way to accept). The field's title
                 // short, as the form's message, shown above it, asks the question.
                 .withSuggested(AMENDMENTS, "Your answer", accept)
-                .boundTo(binding(shown, set, check, catalogue, confirming));
+                .boundTo(binding(shown, set, check, catalogue, confirming))
+                // Only pointers to the table, whose first line links the source notes: left out under it (decided
+                // by the user 2026-12-17, seen in chat 238).
+                .withShownByTable("event types", "every row");
         // The form links the source notes, where every row is, once the doc is there.
         return notesDoc.getUuid() == null
                 ? request
