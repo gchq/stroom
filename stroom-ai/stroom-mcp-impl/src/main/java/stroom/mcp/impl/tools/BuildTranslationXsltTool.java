@@ -122,6 +122,8 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
     private static final Pattern LOG_UNMAPPED_VARIABLE = Pattern.compile(
             "<xsl:variable\\b[^>]*\\bname=[\"'](?:[\\w.-]+_)?" + XsltGenerator.LOG_UNMAPPED + "[\"'][^>]*>");
     static final String NAME = "build_translation_xslt";
+    /// The key of the mark of the users' Ids that carry a domain shown before their form ([ShownAgain#showFirst]).
+    static final String DOMAIN_SHOWN = "domain_split_shown";
     static final String MAPPING_ARG = "mapping";
     static final String SCHEMA_VERSION_ARG = "schema_version";
     static final String FEEDS_ARG = "feeds";
@@ -664,6 +666,11 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         checkSample(context, b);
         final boolean snapshots = writeSnapshotChanges(b);
         final boolean split = splitDomains(call, context, b);
+        if (b.domainShowing != null) {
+            // The users' Ids that carry a domain shown first, for a client over /mcp; the form follows on the next
+            // call.
+            return b.domainShowing;
+        }
         final boolean leftOut = leavePlaceholdersOut(call, context, b);
         if (split || leftOut || snapshots) {
             // Changed as the user chose (or old/new lists written per property): generated and checked again, so
@@ -2470,12 +2477,33 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
                            + ", as in " + ToolText.list(feedAnswers.get(answer.get())) + "). Only if the user "
                            + "says otherwise in the chat, call again with " + DOMAIN_SPLIT_ARG + " as they say.";
         } else {
-            answer = consent.choose(call, context.formTitled("Split user domains"), NAME,
-                    DomainSplits.question(unasked) + (feedAnswers.isEmpty()
+            final String differ = feedAnswers.isEmpty()
                     ? ""
-                    : " The feed's groups differ: " + feedAnswers.entrySet().stream()
+                    : "The feed's groups differ: " + feedAnswers.entrySet().stream()
                             .map(entry -> entry.getKey() + " in " + ToolText.list(entry.getValue()))
-                            .collect(Collectors.joining("; ")) + "."),
+                            .collect(Collectors.joining("; ")) + ".";
+            // The fields shown before the form, its message short (decided by the user 2026-12-17).
+            final String build = buildOf(request);
+            final BuildRecords records = buildRecords == null
+                    ? null
+                    : buildRecords.get();
+            final String question;
+            if (context.userQuestions().canAsk() && ShownAgain.canShowFirst(context, records, build)) {
+                final Optional<Map<String, Object>> showing = ShownAgain.showFirst(call, context, records, build,
+                        DOMAIN_SHOWN, DomainSplits.detail(unasked, differ), b.startedMs, "a short form asks the "
+                                                                                       + "user whether to split the "
+                                                                                       + "domain off the users' Ids.");
+                if (showing.isPresent()) {
+                    b.domainShowing = showing.get();
+                    return false;
+                }
+                question = DomainSplits.shortQuestion(unasked);
+            } else {
+                question = DomainSplits.question(unasked) + (differ.isEmpty()
+                        ? ""
+                        : " " + differ);
+            }
+            answer = consent.choose(call, context.formTitled("Split user domains"), NAME, question,
                     List.of(DomainSplits.SPLIT, DomainSplits.KEEP), DomainSplits.PROMPT);
         }
         TranslationMapping mapping = b.mapping;
@@ -3015,6 +3043,11 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         private final List<String> placementNotes = new ArrayList<>();
         // Said when the domain question was answered by the feed's groups, not asked.
         private String domainNote;
+        // The users' Ids that carry a domain, shown before their form for a client over /mcp: the call's result.
+        private Map<String, Object> domainShowing;
+        // When the call started, before its own work: a table shown within ShownAgain.SHOWN_FRESH_MS of it is in
+        // view for its form.
+        private final long startedMs = System.currentTimeMillis();
         // The old/new lists written per property in the snapshots, in words (SnapshotChanges).
         private List<String> snapshotChanges = List.of();
         private String build;

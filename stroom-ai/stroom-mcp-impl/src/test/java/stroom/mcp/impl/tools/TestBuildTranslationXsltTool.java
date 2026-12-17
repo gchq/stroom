@@ -1368,6 +1368,62 @@ class TestBuildTranslationXsltTool {
     }
 
     @Test
+    void theUsersIdsThatCarryADomainAreShownInTheChatAboveTheirShortForm() {
+        // Decided by the user 2026-12-17: form wording short, the fields and their Ids shown in the chat before the
+        // form, never in it (seen in the 2026-12-17 audit: four fields with their paths in a 360-character message).
+        final Map<String, Object> mapping = JsonUtil.readValue(GOOD.replace("{\"input\": \"json\",",
+                "{\"input\": \"json\", \"json_layout\": \"lines\","), Map.class);
+        final String sample = """
+                {"ts": "2026-09-28T10:00:00.000Z", "host": "ws01", "user": "ACME\\\\alice"}
+                """;
+        world.forms = true;
+        world.showsTables = true;
+        world.answers.put("Split the domain off", DomainSplits.SPLIT);
+
+        final Map<String, Object> split = world.call(tool, Map.of("mapping", mapping, "build", "acme-v1",
+                "name", "N", "sample", sample));
+
+        final String message = "Split the domain off the users' Ids (e.g. ACME\\alice: Id alice, Domain ACME)? The "
+                               + "fields are listed above.";
+        assertThat(split).as(String.valueOf(split)).containsKey("saved");
+        assertThat(world.asked).singleElement().isEqualTo(message);
+        assertThat(world.chat).containsSubsequence("table: Users' Ids that carry a domain:", "form: " + message);
+        assertThat(list(split.get("changes_applied"))).singleElement().asString()
+                .startsWith("the domain split off 'user', as the user chose");
+    }
+
+    @Test
+    void aClientOverMcpIsGivenTheUsersIdsToShowAndTheShortFormFollowsOnTheNextCall() {
+        // The same, for a client over /mcp: the two-call needs_showing of the other tables shown before a form.
+        tool.setBuildRecords(world.world::records);
+        final Map<String, Object> mapping = JsonUtil.readValue(GOOD.replace("{\"input\": \"json\",",
+                "{\"input\": \"json\", \"json_layout\": \"lines\","), Map.class);
+        final String sample = """
+                {"ts": "2026-09-28T10:00:00.000Z", "host": "ws01", "user": "ACME\\\\alice"}
+                """;
+        final Map<String, Object> args = Map.of("mapping", mapping, "build", "acme-v1", "name", "N", "sample",
+                sample);
+        world.forms = true;
+        world.answers.put("Split the domain off", DomainSplits.SPLIT);
+
+        final Map<String, Object> shown = world.call(tool, args);
+
+        assertThat(shown).as(String.valueOf(shown)).containsEntry("status", "needs_showing")
+                .doesNotContainKey("saved");
+        assertThat(String.valueOf(shown.get("table")))
+                .contains("| user | EventDetail/Authenticate/User/Id | ACME\\alice |");
+        assertThat(String.valueOf(shown.get("hint"))).contains("build_translation_xslt again with the same arguments");
+        assertThat(world.asked).isEmpty();
+
+        world.callId = "2";
+        final Map<String, Object> saved = world.call(tool, args);
+
+        assertThat(saved).as(String.valueOf(saved)).containsKey("saved");
+        assertThat(world.asked).singleElement().asString()
+                .startsWith("Split the domain off the users' Ids (e.g. ACME\\alice:");
+    }
+
+    @Test
     void aRepeatedUsersIdIsSplitInAGroupAndSavedWithNoAgentWork() {
         // Seen (chat 183): "Split" answered, the tool put a Domain beside a repeated recipient's Id; its own check
         // refused the User written once per value with two elements below it, and the agent rewrote the rule as a

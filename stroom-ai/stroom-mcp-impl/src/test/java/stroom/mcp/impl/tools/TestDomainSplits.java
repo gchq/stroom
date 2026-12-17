@@ -70,6 +70,37 @@ class TestDomainSplits {
     }
 
     @Test
+    void theShortQuestionGivesAnExampleAndLeavesTheFieldsToTheDetailShownBeforeIt() {
+        // Decided by the user 2026-12-17: form wording short, the fields shown in the chat before the form.
+        final QualifiedIds upn = new QualifiedIds("event.MailboxOwnerUPN", List.of("EventSource/User/Id"),
+                List.of("sam.taylor@contoso.example"));
+
+        assertThat(DomainSplits.shortQuestion(List.of(upn, BY_USER)))
+                .isEqualTo("Split the domain off the users' Ids (e.g. sam.taylor@contoso.example: Id sam.taylor, "
+                           + "Domain contoso.example)? The fields are listed above.")
+                .startsWith("Split the domain off");
+        assertThat(DomainSplits.shortQuestion(List.of(BY_USER))).contains("(e.g. domain.com\\sam.lee: Id sam.lee, "
+                                                                          + "Domain domain.com)");
+        assertThat(DomainSplits.detail(List.of(upn, BY_USER), "")).isEqualTo("""
+                Users' Ids that carry a domain:
+
+                | Field | Goes into | e.g. |
+                |---|---|---|
+                | event.MailboxOwnerUPN | EventSource/User/Id | sam.taylor@contoso.example |
+                | by_user | EventSource/User/Id, EventDetail/Authenticate/User/Id | domain.com\\sam.lee |""");
+    }
+
+    @Test
+    void theDetailEscapesPipesAndSaysWhatIsAddedUnderItsTable() {
+        final QualifiedIds piped = new QualifiedIds("a|b", List.of("EventSource/User/Id"), List.of("x|y@z.example"));
+
+        assertThat(DomainSplits.detail(List.of(piped), " The feed's groups differ: Split in G1; Keep as is in G2. "))
+                .contains("| a\\|b | EventSource/User/Id | x\\|y@z.example |")
+                .endsWith("|\n\nThe feed's groups differ: Split in G1; Keep as is in G2.");
+        assertThat(DomainSplits.detail(List.of(piped), null)).endsWith("x\\|y@z.example |");
+    }
+
+    @Test
     void eachIdIsStrippedAndADomainAddedWhereNoneIsMapped() {
         final DomainSplits.Split split = DomainSplits.split(MAPPING, BY_USER, TranslationWorld.SCHEMA);
 

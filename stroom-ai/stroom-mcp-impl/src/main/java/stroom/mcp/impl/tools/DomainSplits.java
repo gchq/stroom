@@ -25,6 +25,7 @@ import stroom.ai.impl.tools.generation.ItemSource;
 import stroom.ai.impl.tools.generation.TranslationMapping;
 import stroom.ai.impl.tools.validation.EventSchema;
 import stroom.ai.impl.tools.validation.EventSchema.Child;
+import stroom.util.shared.NullSafe;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -54,6 +55,44 @@ final class DomainSplits {
         // Static only.
     }
 
+    /// The form's short message, its fields shown before it ([#detail]; decided by the user 2026-12-17: form wording
+    /// short, supporting detail in the chat before the form).
+    ///
+    /// @param found The fields whose values carry a domain, at least one.
+    /// @return The message, e.g. `Split the domain off the users' Ids (e.g. sam.taylor@contoso.example: Id
+    /// sam.taylor, Domain contoso.example)? The fields are listed above.`
+    static String shortQuestion(final List<QualifiedIds> found) {
+        final String example = found.getFirst().examples().getFirst();
+        return "Split the domain off the users' Ids (e.g. " + example + ": Id " + account(example) + ", Domain "
+               + domain(example) + ")? The fields are listed above.";
+    }
+
+    /// What the form is about, shown before it: each field, the Ids it goes into and an example, as a table, and
+    /// anything else said under it.
+    ///
+    /// @param found The fields whose values carry a domain, at least one.
+    /// @param also  Said under the table (e.g. how the feed's groups answered), or blank for nothing.
+    /// @return The detail, as Markdown.
+    static String detail(final List<QualifiedIds> found, final String also) {
+        final StringBuilder sb = new StringBuilder("Users' Ids that carry a domain:\n\n| Field | Goes into | e.g. |\n"
+                                                   + "|---|---|---|\n");
+        found.forEach(each -> sb.append("| ").append(cell(each.field())).append(" | ")
+                .append(cell(String.join(", ", each.paths()))).append(" | ")
+                .append(cell(NullSafe.first(each.examples()))).append(" |\n"));
+        if (also != null && !also.isBlank()) {
+            sb.append('\n').append(also.strip()).append('\n');
+        }
+        return sb.toString().stripTrailing();
+    }
+
+    // A table cell: its pipes escaped, on one line.
+    private static String cell(final String value) {
+        return NullSafe.string(value).replace("|", "\\|").replace('\n', ' ');
+    }
+
+    /// The question with its fields in it, for a form whose detail can't be shown before it
+    /// ([ShownAgain#canShowFirst]): a client over /mcp saving with no build to keep the detail's mark in.
+    ///
     /// @param found The fields whose values carry a domain, at least one.
     /// @return The one question put to the user for them all.
     static String question(final List<QualifiedIds> found) {

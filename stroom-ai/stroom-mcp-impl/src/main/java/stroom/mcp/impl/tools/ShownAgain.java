@@ -16,8 +16,14 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.impl.tools.AbstractBuiltInTool;
+import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
+import stroom.util.logging.LambdaLogger;
+import stroom.util.logging.LambdaLoggerFactory;
+import stroom.util.logging.LogUtil;
+import stroom.util.shared.NullSafe;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -47,6 +53,12 @@ final class ShownAgain {
 
     /// How long a table shown stays in view for the form that follows it: past it, the table is shown again first.
     static final long SHOWN_FRESH_MS = 90_000;
+
+    private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(ShownAgain.class);
+
+    private static final String DIGEST = "digest";
+    private static final String AT = "at";
+    private static final String ASKED_BY = "asked_by";
 
     private static final long MS_A_SECOND = 1_000L;
     private static final long SECONDS_A_MINUTE = 60L;
@@ -113,6 +125,106 @@ final class ShownAgain {
                                final String keyedBy) {
         return context.userQuestions().show(call.name(), call.id(), TABLE_KEY + "-" + Consent.reviewId(keyedBy),
                 table);
+    }
+
+    /// @param context The call's context.
+    /// @param records The build records, or null.
+    /// @param build   The build, or null.
+    /// @return True where a form's detail can be shown before it ([#showFirst]): in Stroom AI's chat, or for a client
+    /// over /mcp with a build to keep the table's mark in. False elsewhere, so the form says its detail itself.
+    static boolean canShowFirst(final ToolCallContext context, final BuildRecords records, final String build) {
+        return context.userQuestions().canShow() || (records != null && NullSafe.isNonBlankString(build));
+    }
+
+    /// A short form's detail (the fields it is about, their values, why one option is recommended) shown before it,
+    /// never inside it (decided by the user 2026-12-17: form wording short and concise, supporting detail in the
+    /// chat before the form). The same mechanism as the EventSource and wrapper tables: in Stroom AI's chat the
+    /// detail is shown there now and the form is asked in this call ([#shownInChat]); for a client over /mcp the
+    /// detail goes back in a `needs_showing` result, and the form follows on the next call made within
+    /// [#SHOWN_FRESH_MS] of it (else it is shown again first, saying why). Only where [#canShowFirst].
+    ///
+    /// @param call      The call asking the form.
+    /// @param context   Its context.
+    /// @param records   The build records, keeping the detail's mark for a client over /mcp.
+    /// @param build     The build.
+    /// @param key       The mark's key in the build's draft choices, one for each form, e.g. `domain_split_shown`.
+    /// @param detail    The detail, as Markdown (a table, a line or two under it).
+    /// @param startedMs When the call started, before its own work, in epoch milliseconds.
+    /// @param form      What the call made again asks, for the agent, e.g. `a short form asks the user whether to
+    ///                  split the domain off the users' Ids.`
+    /// @return The result showing the detail, the call to stop there; empty where the form is to be asked now.
+    @SuppressWarnings("checkstyle:ParameterNumber")
+    static Optional<Map<String, Object>> showFirst(final ToolCall call,
+                                                   final ToolCallContext context,
+                                                   final BuildRecords records,
+                                                   final String build,
+                                                   final String key,
+                                                   final String detail,
+                                                   final long startedMs,
+                                                   final String form) {
+        if (context.userQuestions().canShow()) {
+            shownInChat(call, context, detail);
+            return Optional.empty();
+        }
+        if (records == null || NullSafe.isBlankString(build)) {
+            return Optional.empty();
+        }
+        final String digest = Consent.reviewId(build + "\n" + detail);
+        final Map<String, Object> mark = markOf(records, build, key);
+        final boolean same = digest.equals(mark.get(DIGEST)) && mark.get(AT) instanceof Number;
+        if (same && (Objects.equals(call.id(), mark.get(ASKED_BY))
+                     || fresh(((Number) mark.get(AT)).longValue(), startedMs))) {
+            // The call asking the form, kept with the mark: made again with the answer, the detail is in view.
+            if (call.id() != null && !call.id().equals(mark.get(ASKED_BY))) {
+                final Map<String, Object> asking = new LinkedHashMap<>(mark);
+                asking.put(ASKED_BY, call.id());
+                remember(records, build, key, asking);
+            }
+            return Optional.empty();
+        }
+        final String again = call.name() + " again with the same arguments";
+        final String why = same
+                ? late(((Number) mark.get(AT)).longValue(), startedMs)
+                        .map(elapsed -> why(elapsed, SHOWN_FRESH_MS, again))
+                        .orElse("")
+                : "";
+        final Map<String, Object> showing = new LinkedHashMap<>();
+        showing.put("status", "needs_showing");
+        showing.put("table", detail);
+        showing.put("hint", why + "Show the table to the user in your reply, as it is, whole (Markdown: don't "
+                            + "shorten, restyle or summarise it), then, in the same turn and without waiting for a "
+                            + "reply (the form is what asks the user), call " + again + ": " + form);
+        final Map<String, Object> next = new LinkedHashMap<>();
+        next.put("tool", call.name());
+        next.put("arguments", JsonValues.mapOrEmpty(AbstractBuiltInTool.argsMap(call)));
+        next.put("then", "asks the user in a short form");
+        showing.put("next", next);
+        final Map<String, Object> marked = new LinkedHashMap<>();
+        marked.put(DIGEST, digest);
+        // Marked as late as can be, right before the result goes back.
+        marked.put(AT, System.currentTimeMillis());
+        remember(records, build, key, marked);
+        return Optional.of(showing);
+    }
+
+    private static Map<String, Object> markOf(final BuildRecords records, final String build, final String key) {
+        try {
+            return records.draftChoice(build, key).map(JsonValues::mapOrEmpty).orElse(Map.of());
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("Couldn't read build {}'s {}: {}", build, key, e.getMessage()));
+            return Map.of();
+        }
+    }
+
+    private static void remember(final BuildRecords records,
+                                 final String build,
+                                 final String key,
+                                 final Map<String, Object> mark) {
+        try {
+            records.rememberDraftChoice(build, key, mark);
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("Couldn't keep build {}'s {}: {}", build, key, e.getMessage()));
+        }
     }
 
     /// @param context The call's context.
