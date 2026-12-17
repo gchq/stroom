@@ -363,6 +363,36 @@ class TestHandEditGate {
     }
 
     @Test
+    void inTheChatTheHandEditsAreShownAboveShortForms() {
+        // Decided by the user 2026-12-17: form wording short, the edits and the values proposed in the chat before the
+        // forms (the 2026-12-17 audit: the edits and proposed values quoted in the forms, about 900 characters).
+        save(plan());
+        editByHand("\"EventSource/User/Id\"", "\"EventSource/User/Name\"");
+        editByHand("\"EventSource/User/Id\"", "\"EventSource/User/Name\"");
+        world.forms = true;
+        world.showsTables = true;
+        world.answers.put("XSLT '" + NAME + "' was edited by hand", HandEditGate.PER_FIELD);
+        world.answers.put("XSLT '" + NAME + "', field ", HandEditGate.OVERWRITE);
+
+        assertSaved(save(plan(email())));
+
+        final String upfront = "XSLT '" + NAME + "' was edited by hand in Stroom (by jane), and the proposed change "
+                               + "changes 1 field the edit changed too (listed above). Overwrite your hand edits, or decide "
+                               + "field by field?";
+        assertThat(world.asked).hasSize(2);
+        assertThat(world.asked.getFirst()).isEqualTo(upfront);
+        assertThat(world.asked.get(1)).startsWith("XSLT '" + NAME + "', field ")
+                .endsWith(": edited by hand, and the proposed change differs (shown above). Keep your hand edit, or "
+                          + "use the proposed field?")
+                .doesNotContain("EventSource/User/Name");
+        assertThat(world.chat).containsSubsequence("table: Fields of XSLT '" + NAME + "' edited by hand in Stroom "
+                                                   + "(by jane) that the proposed change changes too:",
+                "form: " + upfront, "table: XSLT '" + NAME + "', field user.name, edited by hand in Stroom (by jane):",
+                "form: " + world.asked.get(1));
+        assertThat(code()).contains("EventSource/User/Email");
+    }
+
+    @Test
     void theQuestionsNameAFewFieldsAndQuoteEditsShort() {
         // Seen: a question naming every field of a wide mapping, too long for a form.
         final List<String> labels = IntStream.rangeClosed(1, 50).mapToObj(i -> "attr_" + i).toList();

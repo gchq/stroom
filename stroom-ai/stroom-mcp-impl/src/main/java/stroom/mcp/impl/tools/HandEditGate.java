@@ -151,7 +151,8 @@ class HandEditGate {
             && !copied(decided).keySet().containsAll(clashes.keySet())) {
             upfront = upfrontQuestion(doc, by, items, clashes);
             final Optional<String> chosen = consent.choose(call, context.formTitled("Hand-edited XSLT"), ACTION,
-                    upfront,
+                    shownFirst(call, context, upfrontDetail(doc, by, items, clashes), upfrontShort(doc, by, clashes),
+                            upfront),
                     List.of(OVERWRITE_ALL, PER_FIELD), "XSLT '" + doc.getName() + "', edited by hand: overwrite it, "
                                                        + "or decide field by field?");
             if (chosen.isPresent()) {
@@ -175,7 +176,8 @@ class HandEditGate {
             // chat.
             final Optional<String> chosen = upfront != null
                     ? Optional.empty()
-                    : consent.choose(call, context.formTitled("Hand-edited XSLT"), ACTION, question, List.of(KEEP,
+                    : consent.choose(call, context.formTitled("Hand-edited XSLT"), ACTION, shownFirst(call, context,
+                            fieldDetail(doc, by, label, clash.getValue()), fieldShort(doc, label), question), List.of(KEEP,
                             OVERWRITE),
                             label + ", edited by hand: keep your edit, or use the proposed one?");
             if (chosen.isEmpty()) {
@@ -224,6 +226,98 @@ class HandEditGate {
                 ? " (the edit changed " + others + " other thing" + plural(others) + " as well)"
                 : "")
                + ". Overwrite the XSLT with the change, dropping your hand edits, or decide field by field?";
+    }
+
+    // A form's message: short in Stroom AI's chat, its detail (the edits and the values) shown right above it
+    // (decided by the user 2026-12-17: form wording short, supporting detail in the chat before the form); the long
+    // one elsewhere.
+    private static String shownFirst(final ToolCall call,
+                                     final ToolCallContext context,
+                                     final String detail,
+                                     final String shortQuestion,
+                                     final String longQuestion) {
+        return ShownAgain.asking(call, context, null, null, null, detail, 0L, "", shortQuestion, longQuestion)
+                .message();
+    }
+
+    /// @param doc     The XSLT.
+    /// @param by      Who edited it, as ` (by user)`, or empty.
+    /// @param clashes The fields both the hand edit and the change change.
+    /// @return The short upfront question, the fields shown above it ([#upfrontDetail]).
+    static String upfrontShort(final XsltDoc doc, final String by, final Map<String, HandEdits.Collision> clashes) {
+        return "XSLT '" + doc.getName() + "' was edited by hand in Stroom" + by + ", and the proposed change changes "
+               + clashes.size() + " field" + plural(clashes.size()) + " the edit changed too (listed above). "
+               + "Overwrite your hand edits, or decide field by field?";
+    }
+
+    /// @param doc     The XSLT.
+    /// @param by      Who edited it, as ` (by user)`, or empty.
+    /// @param items   What the hand edit changed.
+    /// @param clashes The fields both the hand edit and the change change.
+    /// @return What the upfront question is about, shown before it: each field and its edits, and how many other
+    /// things the edit changed.
+    static String upfrontDetail(final XsltDoc doc,
+                                final String by,
+                                final List<HandEdits.Undone> items,
+                                final Map<String, HandEdits.Collision> clashes) {
+        final Set<String> all = new HashSet<>();
+        items.forEach(item -> all.add(item.toString()));
+        clashes.values().forEach(clash -> clash.undone().forEach(item -> all.remove(item.toString())));
+        final StringBuilder sb = new StringBuilder("Fields of XSLT '" + doc.getName() + "' edited by hand in Stroom"
+                                                   + by + " that the proposed change changes too:\n");
+        clashes.forEach((label, clash) -> sb.append("\n- ").append(label).append(": ").append(edits(clash.undone())));
+        if (!all.isEmpty()) {
+            sb.append("\n\nThe edit changed ").append(all.size()).append(" other thing").append(plural(all.size()))
+                    .append(" as well.");
+        }
+        return sb.toString();
+    }
+
+    /// @param doc   The XSLT.
+    /// @param label The field.
+    /// @return The short question asked of a field, its edits and the values shown above it ([#fieldDetail]).
+    static String fieldShort(final XsltDoc doc, final String label) {
+        return "XSLT '" + doc.getName() + "', field " + label + ": edited by hand, and the proposed change differs "
+               + "(shown above). Keep your hand edit, or use the proposed field?";
+    }
+
+    /// @param doc   The XSLT.
+    /// @param by    Who edited it, as ` (by user)`, or empty.
+    /// @param label The field.
+    /// @param clash What the hand edit and the change do to it.
+    /// @return What the field's question is about, shown before it: the edits, the value proposed and the plan's.
+    static String fieldDetail(final XsltDoc doc,
+                              final String by,
+                              final String label,
+                              final HandEdits.Collision clash) {
+        final String old = oneLine(clash.had());
+        final String proposed = oneLine(clash.proposes());
+        return "XSLT '" + doc.getName() + "', field " + label + ", edited by hand in Stroom" + by + ":\n\n"
+               + "- Your edit: " + edits(clash.undone()) + "\n"
+               + "- Proposed: " + (NullSafe.isNonEmptyString(proposed)
+                ? proposed
+                : "the field removed")
+               + (NullSafe.isNonEmptyString(old) && NullSafe.isNonEmptyString(proposed)
+                ? "\n- The plan had: " + old
+                : "");
+    }
+
+    // What a hand edit did, each part on one line, joined.
+    private static String edits(final List<HandEdits.Undone> undone) {
+        final List<String> edits = new ArrayList<>();
+        for (final HandEdits.Undone item : undone) {
+            edits.add((item.again()
+                    ? "took out"
+                    : "added") + " " + oneLine(item.item()));
+        }
+        return String.join("; ", edits);
+    }
+
+    // Some code on one line; null for null.
+    private static String oneLine(final String text) {
+        return text == null
+                ? null
+                : text.replaceAll("\\s+", " ").strip();
     }
 
     private static String fieldQuestion(final XsltDoc doc,
